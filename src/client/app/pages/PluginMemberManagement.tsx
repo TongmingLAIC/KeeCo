@@ -1,5 +1,9 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
+import {
+  marketDetailOrigin,
+  useMarketDetailBack
+} from '@keeco/components/advanced/market/MarketDetailBack';
 import { Button, ContentState } from '@keeco/components/basic';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import {
@@ -133,10 +137,13 @@ export function PluginMemberManagement({
   const core = !!identity.embeddedService;
   const embedded = core && (panel === 'sharing' || (server && install && identity.embedded));
   const sharing = panel === 'sharing' && (core || pkg.sharesMcpTools);
-  const origin = location.state?.memberReturn;
-  const back =
-    typeof origin === 'string' && /^\/market\/plugins(?:\?|$)/.test(origin) ? origin : parent;
-  const returnToPlugin = () => go(back, { state: location.state?.catalogState });
+  const returnToPlugin = () => {
+    const origin = location.state?.memberReturn;
+    const fallback =
+      typeof origin === 'string' && /^\/market\/plugins(?:\?|$)/.test(origin) ? origin : parent;
+    go(fallback, { replace: true, state: location.state?.catalogState });
+  };
+  const memberBack = useMarketDetailBack(returnToPlugin);
   const title = selectedMember
     ? localText(selectedMember.name, language)
     : skill
@@ -167,7 +174,7 @@ export function PluginMemberManagement({
     body = matches.map((row) => (
       <p key={row.installation.id}>
         <Link
-          state={location.state}
+          state={marketDetailOrigin(location)}
           to={pluginMemberHref(pkg.packageKey, panel, {
             member: memberKey,
             installation: row.installation.id,
@@ -182,6 +189,7 @@ export function PluginMemberManagement({
     body = (
       <Navigate
         replace
+        state={location.state}
         to={
           catalogConnectionManagementHref(pkg.packageKey, server.key, install.installation.id) ??
           registeredMcpHref(install.installation.id, server.key)
@@ -196,7 +204,7 @@ export function PluginMemberManagement({
         packageKey={embedded ? identity.embeddedService! : pkg.packageKey}
         ownerKey={JSON.stringify([authSubjectId(user), user.tenantId])}
         drawer
-        onComplete={returnToPlugin}
+        onComplete={memberBack.onBack}
       />
     ) : !embedded && install ? (
       <StandardPluginManagement

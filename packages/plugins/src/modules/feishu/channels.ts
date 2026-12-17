@@ -27,40 +27,6 @@ import {
   type ChannelDeliveryBody
 } from '@keeco/channels/delivery';
 
-/**
- * Feishu channel adapter (P19 batches 34/35) — a fidelity port of the legacy
- * Go `plugins/builtin/channel/feishu/protocol.go` (Decode, Normalize,
- * decryptEvent, validSignature), line for line where the language allows.
- * The legacy plugin speaks the m2-sequence plugin envelope; KeeCo hosts the
- * same decode behind the ChannelRegistry seam, so webhook ingress behaves
- * exactly as the deployed Go plugin did:
- *
- *  - authenticity: sha256_hex(timestamp + nonce + encrypt_key + raw body)
- *    against X-Lark-Request-Signature (constant-time), plus the
- *    TimestampWindowSec replay window (<= 0 disables it, as legacy);
- *  - encrypted callbacks: Lark AES-256-CBC (`{"encrypt": base64(iv+ciphertext)}`,
- *    key = sha256(encrypt_key), full PKCS#7 padding validation), so apps with
- *    "加密回调" enabled decode exactly as before;
- *  - verification token: header.token || token must match when configured
- *    (token-only webhook mode is valid legacy configuration);
- *  - url_verification: the challenge is echoed verbatim (wire {challenge});
- *    a challenge on a non-verification type is invalid, as legacy;
- *  - schema "2.0" and the event's app-id match the configured app before
- *    normalization; a missing event app-id cannot adopt the configured identity;
- *  - Normalize keeps the legacy admission policy: sender must be a user,
- *    text only, group chats require the group-mentions policy + a known bot
- *    open id + a bot mention (mention keys stripped from the text), empty
- *    text is ignored, and AccountID is the APP id — never the sender;
- *  - required identity fields empty → invalid, never a half-built message.
- *
- * Credentials come from the database plane (0070+0071). Zero rows →
- * channel_event_credentials (503 channel_event_unavailable); a row with
- * neither verification token nor encrypt key is rejected at activation in
- * legacy — the same rule fails closed here. Identity resolution and
- * conversation start remain deliberately unwired ports: a decoded
- * message stops at the admission boundary, never a fabricated session.
- */
-
 const RECEIVE_MESSAGE_EVENT = 'im.message.receive_v1';
 
 export interface FeishuCredentials {
@@ -70,6 +36,11 @@ export interface FeishuCredentials {
   readonly botOpenId: string;
   readonly groupMentions: boolean;
   readonly timestampWindowSec: number;
+}
+
+interface FeishuMention {
+  key?: unknown;
+  id?: { open_id?: unknown };
 }
 
 interface FeishuEnvelope {
@@ -91,11 +62,12 @@ interface FeishuEnvelope {
       tenant_key?: unknown;
     };
     message?: {
+      message_id?: unknown;
       chat_id?: unknown;
       chat_type?: unknown;
       message_type?: unknown;
       content?: unknown;
-      mentions?: { key?: unknown; id?: { open_id?: unknown } }[];
+      mentions?: FeishuMention[];
     };
   };
 }
@@ -104,13 +76,14 @@ interface FeishuEvent {
   readonly appId: string;
   readonly tenantKey: string;
   readonly eventId: string;
+  readonly messageId: string;
   readonly senderOpenId: string;
   readonly senderType: string;
   readonly chatId: string;
   readonly chatType: string;
   readonly messageType: string;
   readonly content: string;
-  readonly mentions: { key: string; id: string; idType: string }[];
+  readonly mentions: readonly FeishuMention[];
 }
 
 /** Legacy Outcome: exactly one of challenge / ignored / message. */
@@ -203,67 +176,101 @@ function eventFromEnvelope(envelope: FeishuEnvelope): FeishuEvent {
       asText(envelope.header?.['tenant_key']),
       asText(envelope.event?.['sender']?.['tenant_key'])
     ]),
-    eventId: asText(envelope.header?.['event_id']),
+    eventId: asText(envelope.header?.['event_id']).trim(),
+    messageId: asText(envelope.event?.message?.message_id).trim(),
     senderOpenId: asText(envelope.event?.['sender']?.['sender_id']?.['open_id']),
     senderType: asText(envelope.event?.['sender']?.['sender_type']),
     chatId: asText(envelope.event?.['message']?.['chat_id']),
     chatType: asText(envelope.event?.['message']?.['chat_type']),
     messageType: asText(envelope.event?.['message']?.['message_type']),
     content: asText(envelope.event?.['message']?.['content']),
-    mentions: (envelope.event?.['message']?.['mentions'] ?? []).map((mention) => ({
-      key: asText(mention['key']),
-      id: asText(mention['id']?.['open_id']),
-      idType: 'open_id'
-    }))
+    mentions: envelope.event?.message?.mentions ?? []
   };
 }
 
-function mentionMatchesOpenId(mention: { id: string; idType: string }, openId: string): boolean {
-  if (mention.idType !== '' && mention.idType !== 'open_id') return false;
-  return mention.id !== '' && mention.id === openId;
+function postText(content: Record<string, unknown>, mention: (key: string) => string): string {
+  const invalid = () => new ChannelError('channel_invalid', 'Invalid Feishu post content.');
+  // The expanded content has structured at nodes. Raw Markdown may contain literal @ keys.
+  const rows = content['content'] ?? content['content_v2'];
+  if (!Array.isArray(rows)) throw invalid();
+  const lines = [asText(content['title'])];
+  for (const row of rows) {
+    if (!Array.isArray(row)) throw invalid();
+    const parts: string[] = [];
+    for (const item of row) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw invalid();
+      const node = item as Record<string, unknown>;
+      const text = asText(node['text']);
+      switch (node['tag']) {
+        case 'text':
+        case 'md':
+          parts.push(text);
+          break;
+        case 'at':
+          parts.push(mention(asText(node['user_id'])));
+          break;
+        case 'a': {
+          const href = asText(node['href']);
+          parts.push(href && href !== text ? (text ? `[${text}](${href})` : href) : text);
+          break;
+        }
+        case 'code_block':
+          if (text.trim()) parts.push(['```' + asText(node['language']), text, '```'].join('\n'));
+          break;
+        default:
+          parts.push(' ');
+      }
+    }
+    lines.push(parts.join(''));
+  }
+  return lines.join('\n');
 }
 
-/** Legacy Normalize: the shared admission policy for an authenticated event. */
 function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOutcome {
   if (event.senderType !== 'user') return { ignored: 'unsupported_sender' };
-  if (event.messageType !== 'text') return { ignored: 'unsupported_message_type' };
-  let content: { text?: unknown };
+  if (event.messageType !== 'text' && event.messageType !== 'post')
+    return { ignored: 'unsupported_message_type' };
+  const botKeys = new Set<string>();
+  if (event.chatType !== 'p2p') {
+    if (event.chatType !== 'group' || !credentials.groupMentions)
+      return { ignored: 'group_chat_not_enabled' };
+    if (!credentials.botOpenId.trim()) return { ignored: 'bot_identity_unavailable' };
+    if (!Array.isArray(event.mentions))
+      throw new ChannelError('channel_invalid', 'Invalid Feishu message mentions.');
+    for (const entry of event.mentions) {
+      const key = asText(entry?.key);
+      if (entry?.id?.open_id === credentials.botOpenId && /^@_user_\d+$/.test(key))
+        botKeys.add(key);
+    }
+  }
+  let content: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(event.content);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
       throw new Error('not an object');
-    content = parsed as { text?: unknown };
+    content = parsed as Record<string, unknown>;
   } catch {
     throw new ChannelError('channel_invalid', 'Feishu message content is not valid JSON.');
   }
-  let text = asText(content['text']);
-  switch (event.chatType) {
-    case 'p2p':
-      break;
-    case 'group': {
-      if (!credentials.groupMentions) return { ignored: 'group_chat_not_enabled' };
-      if (credentials.botOpenId.trim() === '') return { ignored: 'bot_identity_unavailable' };
-      let mentioned = false;
-      for (const mention of event.mentions) {
-        if (!mentionMatchesOpenId(mention, credentials.botOpenId)) continue;
-        mentioned = true;
-        text = text.replaceAll(`${mention.key} `, '');
-        text = text.replaceAll(mention.key, '');
-      }
-      if (!mentioned) return { ignored: 'bot_not_mentioned' };
-      text = text.trim();
-      break;
-    }
-    default:
-      return { ignored: 'group_chat_not_enabled' };
-  }
+  let mentioned = false;
+  const mention = (key: string) => {
+    if (!botKeys.has(key)) return key;
+    mentioned = true;
+    return '';
+  };
+  const text =
+    event.messageType === 'post'
+      ? postText(content, mention)
+      : asText(content['text']).replace(/@_user_\d+/g, mention);
+  if (event.chatType === 'group' && !mentioned) return { ignored: 'bot_not_mentioned' };
   if (text.trim() === '') return { ignored: 'empty_message' };
   const accountId = firstNonEmpty([event.appId, credentials.appId]);
   const message: InboundMessage = {
     provider: 'feishu',
     accountId,
     providerTenantId: event.tenantKey,
-    providerEventId: event.eventId,
+    // Feishu can redeliver the same message under different event IDs.
+    providerEventId: event.messageId || event.eventId,
     providerConversation: event.chatId,
     providerUserId: event.senderOpenId,
     text: text.trim()
@@ -271,7 +278,7 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
   if (
     message.accountId === '' ||
     message.providerTenantId === '' ||
-    message.providerEventId === '' ||
+    event.eventId === '' ||
     message.providerConversation === '' ||
     message.providerUserId === ''
   )
@@ -447,29 +454,41 @@ export async function feishuTenantToken(
   return result['tenant_access_token'];
 }
 
+export function renderFeishuMessageParts(delivery: ChannelDeliveryBody, receiveId: string) {
+  const text = deliveryText(delivery);
+  const content = delivery.content;
+  const card = (value: ChannelContent) => {
+    const part = { msg_type: 'interactive', content: JSON.stringify(renderFeishuCard(value)) };
+    if (Buffer.byteLength(JSON.stringify({ receive_id: receiveId, ...part })) > 30_000)
+      throw new ChannelError('channel_outbound_invalid', 'Feishu card request exceeds 30 KB.');
+    return part;
+  };
+  if (content?.type === 'card' || content?.type === 'genui') return [card(content)];
+  const parts = splitChannelText(text, 12_000);
+  if (content?.type !== 'markdown')
+    return parts.map((part) => ({ msg_type: 'text', content: JSON.stringify({ text: part }) }));
+
+  // Card JSON is itself a string in the request. A control byte can expand to seven bytes.
+  return parts
+    .flatMap((part) =>
+      Buffer.byteLength(JSON.stringify(JSON.stringify(part))) > 27_000
+        ? splitChannelText(part, 4_000)
+        : [part]
+    )
+    .map((part) => card({ type: 'markdown', text: part }));
+}
+
 export async function sendFeishuMessage(
   credentials: { appId: string; appSecret: string },
   delivery: ChannelDeliveryBody,
   apiBase = 'https://open.feishu.cn',
   request: FeishuChannelRequest = channelRequestJson
 ): Promise<OutboundReceipt> {
-  const text = deliveryText(delivery);
   const destination = delivery.providerConversation.trim();
   const type = destination.startsWith('user:') ? 'open_id' : 'chat_id';
   const receiveId = destination.replace(/^(?:user:|chat:)/, '');
   if (!receiveId) throw new Error('invalid_request');
-  const content = delivery.content;
-  const parts =
-    content?.type === 'card' || content?.type === 'genui'
-      ? [{ msg_type: 'interactive', content: JSON.stringify(renderFeishuCard(content)) }]
-      : splitChannelText(text, 12_000).map((part) => ({
-          msg_type: content?.type === 'markdown' ? 'interactive' : 'text',
-          content: JSON.stringify(
-            content?.type === 'markdown'
-              ? renderFeishuCard({ type: 'markdown', text: part })
-              : { text: part }
-          )
-        }));
+  const parts = renderFeishuMessageParts(delivery, receiveId);
   const token = await feishuTenantToken(credentials, apiBase, request);
   const messageIds: string[] = [];
   await sendChannelParts(parts, async (part) => {

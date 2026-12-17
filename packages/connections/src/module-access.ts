@@ -22,7 +22,8 @@ export async function readDisabledConnectionModules(
   tenantId: string,
   connectionId: string,
   reader?: CredentialReader,
-  defaultDisabled: readonly string[] = []
+  defaultDisabled: readonly string[] = [],
+  defaultModuleParent?: (module: string) => string | undefined
 ) {
   const policy = modulePolicy(
     await store.readRecord(
@@ -31,12 +32,14 @@ export async function readDisabledConnectionModules(
       reader
     )
   );
-  return [
-    ...new Set([
-      ...policy.disabledModules,
-      ...defaultDisabled.filter((id) => !policy.enabledModules.includes(id))
-    ])
-  ].sort();
+  const disabled = new Set(policy.disabledModules);
+  const enabled = new Set(policy.enabledModules.filter((id) => !disabled.has(id)));
+  for (const id of defaultDisabled) {
+    if (disabled.has(id) || enabled.has(id)) continue;
+    const parent = defaultModuleParent?.(id);
+    if (!parent || !enabled.has(parent)) disabled.add(id);
+  }
+  return [...disabled].sort();
 }
 
 export async function setConnectionModuleAccess(

@@ -77,7 +77,7 @@ describe('Computer Use authorization', () => {
       });
     });
     mount();
-    expect(await screen.findByText(/不是企业策略/)).toBeDefined();
+    expect(await screen.findByText(/电脑操作开关仅影响当前登录的账号/)).toBeDefined();
     const toggle = await screen.findByRole('switch', { name: '允许当前账号使用电脑操作' });
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));

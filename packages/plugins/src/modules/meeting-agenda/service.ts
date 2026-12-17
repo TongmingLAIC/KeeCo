@@ -716,6 +716,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
       manualCreate: true,
       ...(options.store.saveSeriesEvents ? { personalRecurrence: true } : {}),
       externalSourcesAvailable: !options.manualLocalOnly,
+      installedCalendarSources: !!options.manualLocalOnly && !!options.externalCalendars,
       meetingSession: !options.manualLocalOnly && !!options.meeting,
       nativeLaunch: !options.manualLocalOnly && !!options.meeting?.openExternal,
       feishuCalendar: !!options.feishu,

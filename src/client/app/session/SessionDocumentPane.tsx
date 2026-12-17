@@ -2,6 +2,7 @@ import { DocumentNavigationGuard } from '@keeco/plugins/documents/client/Documen
 import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import { OfficePreviewDock } from '@keeco/plugins/documents/client/OfficePreview';
 import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
+import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
 
 export function SessionDocumentPane({
@@ -19,6 +20,7 @@ export function SessionDocumentPane({
 }) {
   const office = useOfficePreview();
   const sync = useDocumentCollaborationSync();
+  const readOnly = useFileReadOnlyPresentation();
   return (
     <>
       <DocumentNavigationGuard
@@ -27,12 +29,16 @@ export function SessionDocumentPane({
           (await (canLeaveWorkspace?.() ?? true)) &&
           (await (office.canLeaveOfficeDocument?.() ?? true))
         }
-        flush={office.officeFile?.documentId || office.officeDocumentId ? sync.saveNow : undefined}
+        flush={
+          !readOnly && (office.officeFile?.documentId || office.officeDocumentId)
+            ? sync.saveNow
+            : undefined
+        }
       />
       <OfficePreviewDock
         files={files}
         resize={resize}
-        agentEditing={editable && sync.ready}
+        agentEditing={!readOnly && editable && sync.ready}
         actionsContainer={actionsContainer}
       />
       {sync.notice}

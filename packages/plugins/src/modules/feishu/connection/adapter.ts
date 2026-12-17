@@ -36,18 +36,25 @@ export function createFeishuCalendarConnector(
     },
     async refresh(value) {
       const previous = feishuCredential.parse(value);
-      if (previous.refreshExpiresAt <= api.now()) return { kind: 'expired' };
+      const scopes = new Set(previous.scopes);
+      if (!scopes.has('offline_access') || previous.refreshExpiresAt <= api.now())
+        return { kind: 'expired' };
       // A refresh token rotates once. An uncertain exchange must require fresh consent, not replay it.
       let next;
       try {
         next = await api.token(previous, {
           grant_type: 'refresh_token',
-          refresh_token: previous.refreshToken
+          refresh_token: previous.refreshToken,
+          scope: [...scopes].join(' ')
         });
       } catch {
         return { kind: 'expired' };
       }
-      if (next.subject !== previous.subject || next.tenant !== previous.tenant)
+      if (
+        next.subject !== previous.subject ||
+        next.tenant !== previous.tenant ||
+        next.scopes.some((scope) => !scopes.has(scope))
+      )
         return { kind: 'expired' };
       return { kind: 'refreshed', credential: next };
     },

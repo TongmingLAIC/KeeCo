@@ -295,6 +295,8 @@ describe('native bridge client adapter', () => {
     expect(android).toContain('PROTOCOL_MINOR = ' + MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR + 'L');
     for (const operation of [
       'session.commands',
+      'session.feedback.get',
+      'session.feedback.save',
       'session.recover',
       'session.goals.list',
       'session.goals.create',
@@ -1908,6 +1910,20 @@ describe('v1.2 durable conversation operations carry strict payloads', () => {
           }).ok
         ).toBe(false);
       }
+    }
+  });
+
+  it('accepts a reply identity and valid feedback without caller-supplied ownership', () => {
+    const target = { sessionId: '0199f0b6-0000-7000-8000-0000000000aa', itemId: 'run:reply' };
+    const input = { rating: 'down', reasons: ['速度慢或效率低'], details: '' };
+    const check = validateMobileNativeOperationPayload;
+    expect(check('session.feedback.get', target).ok).toBe(true);
+    expect(check('session.feedback.save', { ...target, input }).ok).toBe(true);
+    expect(check('session.feedback.get', { ...target, userId: target.sessionId }).ok).toBe(false);
+    for (const extra of [{ userId: 'forged' }, { rating: 'up' }, { reasons: [] }]) {
+      expect(check('session.feedback.save', { ...target, input: { ...input, ...extra } }).ok).toBe(
+        false
+      );
     }
   });
 

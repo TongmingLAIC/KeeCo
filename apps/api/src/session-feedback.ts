@@ -2,8 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ReplyFeedbackStore } from './feedback-store.js';
 import { replyFeedbackSchema } from '@keeco/contracts';
 import {
-  contentSourceInputSeq,
-  contentVisible,
+  visibleFeedbackReply,
   readingPositionOf,
   type SessionProjectionStore,
   type SessionStore
@@ -38,21 +37,14 @@ export function registerSessionFeedbackRoutes(
             actor.userId
           )
         : null;
-    const item = position
-      ? (await options.store.listItems(scope, sessionId, { itemIds: [itemId], limit: 1 }))[0]
-      : undefined;
-    if (
-      !position ||
-      !item ||
-      item.kind !== 'agent_message' ||
-      !contentVisible(position, item.audience, contentSourceInputSeq(item.payload))
-    ) {
+    const reference = { ...actor, sessionId, itemId };
+    if (!position || !(await visibleFeedbackReply(options.store, reference, position))) {
       reply
         .code(404)
         .send({ error: { code: 'reply_not_found', message: '回复不存在或无权访问。' } });
       return null;
     }
-    return { ...actor, sessionId, itemId };
+    return reference;
   };
   const path = '/api/v1/sessions/:sessionId/items/:itemId/feedback';
   app.get(path, async (request, reply) => {

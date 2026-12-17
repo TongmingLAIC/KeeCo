@@ -1,8 +1,11 @@
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
+import { FeishuChannelPermissions } from '@keeco/plugins/feishu/client';
 import { EnterpriseResult } from './EnterpriseResult';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { CircleCheck, X, ChevronRight, Copy, Globe, Send, Zap, MessageSquare } from 'lucide-react';
+import { useContext, useEffect, useState } from 'react';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { CircleCheck, X, ChevronRight, Copy, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
@@ -32,17 +35,14 @@ import {
   useUpdateEnterpriseAuthSettings
 } from '@keeco/shared/hooks';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
-import EnterpriseAccessSettings from './EnterpriseAccessSettings';
 import {
   integrationConfirmation,
-  IntegrationPanel,
   IntegrationView,
   useIntegrationNavigation
 } from './EnterpriseIntegrationLayout';
 
 const providers = ['feishu', 'dingtalk', 'wecom'] as const;
 type Provider = (typeof providers)[number];
-const providerIcons = { feishu: Send, dingtalk: Zap, wecom: MessageSquare };
 const providerNames = { feishu: '飞书', dingtalk: '钉钉', wecom: '企业微信' };
 /** Enterprise login and directory reads are composed only for Feishu; the others answer 503. */
 const unavailableReason: Partial<Record<Provider, string>> = {
@@ -73,17 +73,18 @@ export default function EnterpriseIntegrationPage() {
   const { t } = useTranslation();
   const { tid: tenantId, section } = useAdminRouteQuery();
   const canManage = useCan('user.create');
-  const canGrant = useCan('model.grant');
-  const previousSection = useRef(section);
-  useLayoutEffect(() => {
-    if (previousSection.current === section) return;
-    previousSection.current = section;
-    document
-      .querySelector<HTMLElement>(
-        '.enterprise-integration-toolbar [role="tab"][aria-selected="true"]'
-      )
-      ?.focus();
-  }, [section]);
+  const [params] = useSearchParams();
+  const { pathname } = useLocation();
+  if (section === 'access' || params.get('view') === 'assign' || params.has('grant'))
+    return (
+      <Navigate
+        replace
+        to={rebaseAdminHref(
+          tenantRoute(tenantId, 'resource-grants', { kind: 'Model', grant: params.get('grant') }),
+          pathname
+        )}
+      />
+    );
   return (
     <ProPageContainer surface="admin">
       {!tenantId ? (
@@ -92,10 +93,8 @@ export default function EnterpriseIntegrationPage() {
             <ContentState title={t('settings.tenantScopeRequired')} />
           </PagePanel>
         </IntegrationView>
-      ) : section === 'identity' ? (
-        <IdentitySettings key={tenantId} tenantId={tenantId} canManage={canManage} />
       ) : (
-        <EnterpriseAccessSettings key={tenantId} tenantId={tenantId} canManage={canGrant} />
+        <IdentitySettings key={tenantId} tenantId={tenantId} canManage={canManage} />
       )}
     </ProPageContainer>
   );
@@ -203,7 +202,7 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
           />
         </div>
       )}
-      <IntegrationPanel tab="identity">
+      <PagePanel aria-label="企业登录" flush>
         <div className="org-actions enterprise-login-url">
           <span>企业登录地址</span>
           <code className="enterprise-integration-origin">{window.location.origin}</code>
@@ -218,7 +217,7 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
             }}
           />
         </div>
-      </IntegrationPanel>
+      </PagePanel>
       <PagePanel
         className="enterprise-bindings-panel"
         title="企业绑定"
@@ -244,7 +243,6 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
               {providers.map((provider) => {
                 const setting = byProvider(provider);
                 const bound = isBound(setting);
-                const ProviderIcon = providerIcons[provider];
                 const reason = unavailableReason[provider];
                 const openable = canManage && (!reason || bound);
                 return (
@@ -259,9 +257,11 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
                       data-provider={provider}
                       title={reason}
                     >
-                      <span className="enterprise-binding-icon">
-                        <ProviderIcon size={18} aria-hidden />
-                      </span>
+                      <BrandLogoAvatar
+                        logo={resolveCommunicationLogo(provider)}
+                        className="enterprise-binding-icon"
+                        size={28}
+                      />
                       {openable ? (
                         <ListItemButton
                           variant="cell"
@@ -412,6 +412,7 @@ function BindingEditor({
     return (
       <IntegrationView
         title={name + '企业绑定'}
+        provider={provider}
         meta={<BindingStatusTag provider={provider} bound={false} />}
         back={{ onBack, label: '返回登录与企业绑定' }}
       >
@@ -421,6 +422,7 @@ function BindingEditor({
   return (
     <IntegrationView
       title={name}
+      provider={provider}
       meta={<BindingStatusTag provider={provider} bound={bound} />}
       description={reason || `绑定企业标识后，成员可使用${name}登录。`}
       aside={
@@ -539,6 +541,9 @@ function BindingEditor({
             : [])
         ]}
       />
+      {provider === 'feishu' && !readFailed && corpId.trim() === originalId.trim() && (
+        <FeishuChannelPermissions key={originalId} tenantId={tenantId} />
+      )}
       {!reason && (
         <Alert
           showIcon

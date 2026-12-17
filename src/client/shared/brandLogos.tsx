@@ -1,66 +1,4 @@
-import dingtalkLogoUrl from '@keeco/shared/assets/logos/communications/dingtalk.svg';
-import discordLogoUrl from '@keeco/shared/assets/logos/communications/discord.svg';
-import feishuLogoUrl from '@keeco/shared/assets/logos/communications/feishu.svg';
-import googleMeetLogoUrl from '@keeco/shared/assets/logos/communications/google-meet.svg';
-import microsoftTeamsLogoUrl from '@keeco/shared/assets/logos/communications/microsoft-teams.svg';
-import slackLogoUrl from '@keeco/shared/assets/logos/communications/slack.svg';
-import telegramLogoUrl from '@keeco/shared/assets/logos/communications/telegram.svg';
-import tencentMeetingLogoUrl from '@keeco/shared/assets/logos/communications/tencent-meeting.png';
-import wechatLogoUrl from '@keeco/shared/assets/logos/communications/wechat.svg';
-import wecomLogoUrl from '@keeco/shared/assets/logos/communications/wecom.svg';
-import zoomLogoUrl from '@keeco/shared/assets/logos/communications/zoom.svg';
-import claudeCodeLogoUrl from '@keeco/shared/assets/logos/coding-agents/claude-code.svg';
-import clineLogoUrl from '@keeco/shared/assets/logos/coding-agents/cline.svg';
-import codingAgentLogoUrl from '@keeco/shared/assets/logos/coding-agents/coding-agent.svg';
-import codexLogoUrl from '@keeco/shared/assets/logos/coding-agents/codex.svg';
-import opencodeLogoUrl from '@keeco/shared/assets/logos/coding-agents/opencode.svg';
-import openclawLogoUrl from '@keeco/shared/assets/logos/coding-agents/openclaw.svg';
-import traeLogoUrl from '@keeco/shared/assets/logos/coding-agents/trae.svg';
-import ai21LogoUrl from '@keeco/shared/assets/logos/llm/ai21.svg';
-import anthropicLogoUrl from '@keeco/shared/assets/logos/llm/anthropic.svg';
-import awsLogoUrl from '@keeco/shared/assets/logos/llm/aws.svg';
-import azureAiLogoUrl from '@keeco/shared/assets/logos/llm/azureai.svg';
-import baichuanLogoUrl from '@keeco/shared/assets/logos/llm/baichuan.svg';
-import baiduLogoUrl from '@keeco/shared/assets/logos/llm/baidu.svg';
-import bailianLogoUrl from '@keeco/shared/assets/logos/llm/bailian.svg';
-import bedrockLogoUrl from '@keeco/shared/assets/logos/llm/bedrock.svg';
-import chatglmLogoUrl from '@keeco/shared/assets/logos/llm/chatglm.svg';
-import claudeLogoUrl from '@keeco/shared/assets/logos/llm/claude.svg';
-import cohereLogoUrl from '@keeco/shared/assets/logos/llm/cohere.svg';
-import deepseekLogoUrl from '@keeco/shared/assets/logos/llm/deepseek.svg';
-import doubaoLogoUrl from '@keeco/shared/assets/logos/llm/doubao.svg';
-import geminiLogoUrl from '@keeco/shared/assets/logos/llm/gemini.svg';
-import grokLogoUrl from '@keeco/shared/assets/logos/llm/grok.svg';
-import groqLogoUrl from '@keeco/shared/assets/logos/llm/groq.svg';
-import huggingFaceLogoUrl from '@keeco/shared/assets/logos/llm/huggingface.svg';
-import hunyuanLogoUrl from '@keeco/shared/assets/logos/llm/hunyuan.svg';
-import iflytekLogoUrl from '@keeco/shared/assets/logos/llm/iflytek.svg';
-import kimiLogoUrl from '@keeco/shared/assets/logos/llm/kimi.svg';
-import metaLogoUrl from '@keeco/shared/assets/logos/llm/meta.svg';
-import minimaxLogoUrl from '@keeco/shared/assets/logos/llm/minimax.svg';
-import mistralLogoUrl from '@keeco/shared/assets/logos/llm/mistral.svg';
-import modelscopeLogoUrl from '@keeco/shared/assets/logos/llm/modelscope.svg';
-import moonshotLogoUrl from '@keeco/shared/assets/logos/llm/moonshot.svg';
-import nvidiaLogoUrl from '@keeco/shared/assets/logos/llm/nvidia.svg';
-import ollamaLogoUrl from '@keeco/shared/assets/logos/llm/ollama.svg';
-import openaiLogoUrl from '@keeco/shared/assets/logos/llm/openai.svg';
-import openrouterLogoUrl from '@keeco/shared/assets/logos/llm/openrouter.svg';
-import perplexityLogoUrl from '@keeco/shared/assets/logos/llm/perplexity.svg';
-import qwenLogoUrl from '@keeco/shared/assets/logos/llm/qwen.svg';
-import replicateLogoUrl from '@keeco/shared/assets/logos/llm/replicate.svg';
-import siliconflowLogoUrl from '@keeco/shared/assets/logos/llm/siliconflow.svg';
-import sparkLogoUrl from '@keeco/shared/assets/logos/llm/spark.svg';
-import stabilityLogoUrl from '@keeco/shared/assets/logos/llm/stability.svg';
-import stepfunLogoUrl from '@keeco/shared/assets/logos/llm/stepfun.svg';
-import tencentLogoUrl from '@keeco/shared/assets/logos/llm/tencent.svg';
-import togetherLogoUrl from '@keeco/shared/assets/logos/llm/together.svg';
-import volcengineLogoUrl from '@keeco/shared/assets/logos/llm/volcengine.svg';
-import wenxinLogoUrl from '@keeco/shared/assets/logos/llm/wenxin.svg';
-import xaiLogoUrl from '@keeco/shared/assets/logos/llm/xai.svg';
-import yiLogoUrl from '@keeco/shared/assets/logos/llm/yi.svg';
-import zaiLogoUrl from '@keeco/shared/assets/logos/llm/zai.svg';
-import zerooneLogoUrl from '@keeco/shared/assets/logos/llm/zeroone.svg';
-import zhipuLogoUrl from '@keeco/shared/assets/logos/llm/zhipu.svg';
+import * as logos from './assets/logos';
 
 export type BrandLogoCategory = 'communication' | 'codingAgent' | 'llm';
 
@@ -83,7 +21,7 @@ export const communicationLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'tencent-meeting',
     category: 'communication',
     name: '腾讯会议',
-    src: tencentMeetingLogoUrl,
+    src: logos.tencentMeetingLogoUrl,
     sourceUrl: 'https://cdn.meeting.tencent.com/assets/next-website/logo128.png',
     aliases: ['tencent-meeting', 'tencent meeting', 'wemeet', '腾讯会议'],
     tone: '#0086ff'
@@ -92,16 +30,17 @@ export const communicationLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'wecom',
     category: 'communication',
     name: '企业微信',
-    src: wecomLogoUrl,
-    sourceUrl: `${iconifySource}tdesign:logo-wecom-filled.svg`,
+    src: logos.wecomLogoUrl,
+    sourceUrl:
+      'https://wwcdn.weixin.qq.com/node/wwnl/wwnl/style/images/officialImages$h053b269.svg',
     aliases: ['wecom', 'weixin work', 'wechat work', 'wxwork', '企业微信', '企微'],
-    tone: '#19b366'
+    tone: '#0082f0'
   },
   feishu: {
     key: 'feishu',
     category: 'communication',
     name: '飞书',
-    src: feishuLogoUrl,
+    src: logos.feishuLogoUrl,
     sourceUrl:
       'https://raw.githubusercontent.com/flathub/cn.feishu.Feishu/master/cn.feishu.Feishu.svg',
     aliases: ['feishu', 'lark', '飞书', 'larksuite'],
@@ -111,16 +50,17 @@ export const communicationLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'dingtalk',
     category: 'communication',
     name: '钉钉',
-    src: dingtalkLogoUrl,
-    sourceUrl: `${iconifySource}ant-design:dingtalk.svg`,
+    src: logos.dingtalkLogoUrl,
+    sourceUrl:
+      'https://img.alicdn.com/imgextra/i3/O1CN01WMvMRG1ks3Ixc9x1v_!!6000000004738-55-tps-32-32.svg',
     aliases: ['dingtalk', 'dingding', '钉钉'],
-    tone: '#1677ff'
+    tone: '#007fff'
   },
   wechat: {
     key: 'wechat',
     category: 'communication',
     name: '微信',
-    src: wechatLogoUrl,
+    src: logos.wechatLogoUrl,
     sourceUrl: `${iconifySource}tdesign:logo-wechat.svg`,
     aliases: ['wechat', 'weixin', '微信'],
     tone: '#07c160'
@@ -129,7 +69,7 @@ export const communicationLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'slack',
     category: 'communication',
     name: 'Slack',
-    src: slackLogoUrl,
+    src: logos.slackLogoUrl,
     sourceUrl: `${iconifySource}logos:slack-icon.svg`,
     aliases: ['slack'],
     tone: '#4a154b'
@@ -138,7 +78,7 @@ export const communicationLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'microsoftTeams',
     category: 'communication',
     name: 'Microsoft Teams',
-    src: microsoftTeamsLogoUrl,
+    src: logos.microsoftTeamsLogoUrl,
     sourceUrl: `${iconifySource}logos:microsoft-teams.svg`,
     aliases: ['microsoft teams', 'teams', 'ms teams'],
     tone: '#6264a7'
@@ -147,7 +87,7 @@ export const communicationLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'zoom',
     category: 'communication',
     name: 'Zoom',
-    src: zoomLogoUrl,
+    src: logos.zoomLogoUrl,
     sourceUrl: `${iconifySource}logos:zoom-icon.svg`,
     aliases: ['zoom', 'zoom meeting'],
     tone: '#0b5cff'
@@ -156,7 +96,7 @@ export const communicationLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'googleMeet',
     category: 'communication',
     name: 'Google Meet',
-    src: googleMeetLogoUrl,
+    src: logos.googleMeetLogoUrl,
     sourceUrl: `${iconifySource}logos:google-meet.svg`,
     aliases: ['google meet', 'meet'],
     tone: '#00897b'
@@ -165,7 +105,7 @@ export const communicationLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'discord',
     category: 'communication',
     name: 'Discord',
-    src: discordLogoUrl,
+    src: logos.discordLogoUrl,
     sourceUrl: `${iconifySource}logos:discord-icon.svg`,
     aliases: ['discord'],
     tone: '#5865f2'
@@ -174,7 +114,7 @@ export const communicationLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'telegram',
     category: 'communication',
     name: 'Telegram',
-    src: telegramLogoUrl,
+    src: logos.telegramLogoUrl,
     sourceUrl: `${iconifySource}logos:telegram.svg`,
     aliases: ['telegram'],
     tone: '#229ed9'
@@ -186,7 +126,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'openai',
     category: 'llm',
     name: 'OpenAI',
-    src: openaiLogoUrl,
+    src: logos.openaiLogoUrl,
     sourceUrl: `${lobeIconSource}openai.svg`,
     aliases: [
       'openai',
@@ -207,7 +147,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'anthropic',
     category: 'llm',
     name: 'Anthropic',
-    src: anthropicLogoUrl,
+    src: logos.anthropicLogoUrl,
     sourceUrl: `${lobeIconSource}anthropic.svg`,
     aliases: ['anthropic', 'anthropic claude'],
     tone: '#d97757'
@@ -216,7 +156,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'claude',
     category: 'llm',
     name: 'Claude',
-    src: claudeLogoUrl,
+    src: logos.claudeLogoUrl,
     sourceUrl: `${lobeIconSource}claude-color.svg`,
     aliases: [
       'claude',
@@ -234,7 +174,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'gemini',
     category: 'llm',
     name: 'Gemini',
-    src: geminiLogoUrl,
+    src: logos.geminiLogoUrl,
     sourceUrl: `${lobeIconSource}gemini-color.svg`,
     aliases: ['gemini', 'google gemini', 'bard', 'gemini pro', 'gemini flash'],
     tone: '#4285f4'
@@ -243,16 +183,23 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'deepseek',
     category: 'llm',
     name: 'DeepSeek',
-    src: deepseekLogoUrl,
+    src: logos.deepseekLogoUrl,
     sourceUrl: `${lobeIconSource}deepseek-color.svg`,
-    aliases: ['deepseek', 'deep seek', 'deepseek ai', 'deepseek-chat', 'deepseek-reasoner'],
+    aliases: [
+      'deepseek',
+      'deep seek',
+      '深度求索',
+      'deepseek ai',
+      'deepseek-chat',
+      'deepseek-reasoner'
+    ],
     tone: '#4d6bfe'
   },
   qwen: {
     key: 'qwen',
     category: 'llm',
     name: '通义千问',
-    src: qwenLogoUrl,
+    src: logos.qwenLogoUrl,
     sourceUrl: `${lobeIconSource}qwen-color.svg`,
     aliases: [
       'qwen',
@@ -272,7 +219,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'kimi',
     category: 'llm',
     name: 'Kimi',
-    src: kimiLogoUrl,
+    src: logos.kimiLogoUrl,
     sourceUrl: `${lobeIconSource}kimi-color.svg`,
     aliases: ['kimi', 'kimi k1', 'kimi k2', 'kimi-k', 'moonshot kimi'],
     tone: '#111827'
@@ -281,7 +228,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'moonshot',
     category: 'llm',
     name: 'Moonshot AI',
-    src: moonshotLogoUrl,
+    src: logos.moonshotLogoUrl,
     sourceUrl: `${lobeIconSource}moonshot.svg`,
     aliases: ['moonshot', 'moonshot ai', '月之暗面'],
     tone: '#111827'
@@ -290,13 +237,14 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'zhipu',
     category: 'llm',
     name: '智谱 AI',
-    src: zhipuLogoUrl,
+    src: logos.zhipuLogoUrl,
     sourceUrl: `${lobeIconSource}zhipu-color.svg`,
     aliases: [
       'zhipu',
       'zhipu ai',
       '智谱',
       '智谱ai',
+      '智谱开放平台',
       'glm-cn',
       'bigmodel',
       '智谱 Coding Plan（中国）',
@@ -308,7 +256,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'zai',
     category: 'llm',
     name: 'Z.ai',
-    src: zaiLogoUrl,
+    src: logos.zaiLogoUrl,
     sourceUrl: `${lobeIconSource}zai.svg`,
     aliases: ['z-ai', 'z.ai', 'zai', 'glm-5', 'glm'],
     tone: '#111827'
@@ -317,7 +265,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'chatglm',
     category: 'llm',
     name: 'ChatGLM',
-    src: chatglmLogoUrl,
+    src: logos.chatglmLogoUrl,
     sourceUrl: `${lobeIconSource}chatglm-color.svg`,
     aliases: ['chatglm', 'glm', 'glm-4', 'glm-5', 'glm-v'],
     tone: '#2468ff'
@@ -326,7 +274,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'minimax',
     category: 'llm',
     name: 'MiniMax',
-    src: minimaxLogoUrl,
+    src: logos.minimaxLogoUrl,
     sourceUrl: `${lobeIconSource}minimax-color.svg`,
     aliases: ['minimax', 'mini max', 'abab', '海螺'],
     tone: '#111827'
@@ -335,7 +283,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'doubao',
     category: 'llm',
     name: '豆包',
-    src: doubaoLogoUrl,
+    src: logos.doubaoLogoUrl,
     sourceUrl: `${lobeIconSource}doubao-color.svg`,
     aliases: ['doubao', 'doubao-seed', 'seed', '豆包'],
     tone: '#1e6fff'
@@ -344,7 +292,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'volcengine',
     category: 'llm',
     name: '火山引擎',
-    src: volcengineLogoUrl,
+    src: logos.volcengineLogoUrl,
     sourceUrl: `${lobeIconSource}volcengine-color.svg`,
     aliases: ['volcengine', 'volc engine', 'volces', '火山引擎', '火山方舟', 'ark'],
     tone: '#1664ff'
@@ -353,7 +301,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'baidu',
     category: 'llm',
     name: '百度',
-    src: baiduLogoUrl,
+    src: logos.baiduLogoUrl,
     sourceUrl: `${lobeIconSource}baidu-color.svg`,
     aliases: ['baidu', '百度', 'baidu ai cloud', '百度智能云', 'qianfan', '千帆'],
     tone: '#2932e1'
@@ -362,7 +310,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'wenxin',
     category: 'llm',
     name: '文心一言',
-    src: wenxinLogoUrl,
+    src: logos.wenxinLogoUrl,
     sourceUrl: `${lobeIconSource}wenxin-color.svg`,
     aliases: ['wenxin', 'ernie', '文心', '文心一言', '千帆'],
     tone: '#1d4ed8'
@@ -371,7 +319,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'tencent',
     category: 'llm',
     name: '腾讯',
-    src: tencentLogoUrl,
+    src: logos.tencentLogoUrl,
     sourceUrl: `${lobeIconSource}tencent-color.svg`,
     aliases: ['tencent', '腾讯', 'tencent cloud', '腾讯云'],
     tone: '#0052d9'
@@ -380,7 +328,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'hunyuan',
     category: 'llm',
     name: '腾讯混元',
-    src: hunyuanLogoUrl,
+    src: logos.hunyuanLogoUrl,
     sourceUrl: `${lobeIconSource}hunyuan-color.svg`,
     aliases: ['hunyuan', '腾讯混元', '混元'],
     tone: '#0052d9'
@@ -389,7 +337,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'iflytek',
     category: 'llm',
     name: '讯飞开放平台',
-    src: iflytekLogoUrl,
+    src: logos.iflytekLogoUrl,
     sourceUrl: `${lobeIconSource}iflytekcloud-color.svg`,
     aliases: ['iflytek', '科大讯飞', '讯飞开放平台', '讯飞'],
     tone: '#2563eb'
@@ -398,7 +346,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'spark',
     category: 'llm',
     name: '讯飞星火',
-    src: sparkLogoUrl,
+    src: logos.sparkLogoUrl,
     sourceUrl: `${lobeIconSource}spark-color.svg`,
     aliases: ['spark', '讯飞星火', '星火', 'sparkdesk'],
     tone: '#f97316'
@@ -407,7 +355,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'baichuan',
     category: 'llm',
     name: '百川智能',
-    src: baichuanLogoUrl,
+    src: logos.baichuanLogoUrl,
     sourceUrl: `${lobeIconSource}baichuan-color.svg`,
     aliases: ['baichuan', '百川', '百川智能'],
     tone: '#111827'
@@ -416,7 +364,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'zeroone',
     category: 'llm',
     name: '零一万物',
-    src: zerooneLogoUrl,
+    src: logos.zerooneLogoUrl,
     sourceUrl: `${lobeIconSource}zeroone-color.svg`,
     aliases: ['01.ai', '01ai', 'zeroone', 'lingyiwanwu', '零一万物'],
     tone: '#111827'
@@ -425,7 +373,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'yi',
     category: 'llm',
     name: 'Yi',
-    src: yiLogoUrl,
+    src: logos.yiLogoUrl,
     sourceUrl: `${lobeIconSource}yi-color.svg`,
     aliases: ['yi', 'yi model', 'yi-large'],
     tone: '#111827'
@@ -434,7 +382,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'stepfun',
     category: 'llm',
     name: '阶跃星辰',
-    src: stepfunLogoUrl,
+    src: logos.stepfunLogoUrl,
     sourceUrl: `${lobeIconSource}stepfun-color.svg`,
     aliases: ['stepfun', 'step', '阶跃星辰', '阶跃'],
     tone: '#111827'
@@ -443,7 +391,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'mistral',
     category: 'llm',
     name: 'Mistral AI',
-    src: mistralLogoUrl,
+    src: logos.mistralLogoUrl,
     sourceUrl: `${lobeIconSource}mistral-color.svg`,
     aliases: ['mistral', 'mistral ai', 'mixtral'],
     tone: '#ff7000'
@@ -452,7 +400,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'cohere',
     category: 'llm',
     name: 'Cohere',
-    src: cohereLogoUrl,
+    src: logos.cohereLogoUrl,
     sourceUrl: `${lobeIconSource}cohere-color.svg`,
     aliases: ['cohere', 'command r'],
     tone: '#39594d'
@@ -461,7 +409,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'ollama',
     category: 'llm',
     name: 'Ollama',
-    src: ollamaLogoUrl,
+    src: logos.ollamaLogoUrl,
     sourceUrl: `${lobeIconSource}ollama.svg`,
     aliases: ['ollama'],
     tone: '#111827'
@@ -470,7 +418,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'openrouter',
     category: 'llm',
     name: 'OpenRouter',
-    src: openrouterLogoUrl,
+    src: logos.openrouterLogoUrl,
     sourceUrl: `${lobeIconSource}openrouter.svg`,
     aliases: ['openrouter', 'open router'],
     tone: '#111827'
@@ -479,7 +427,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'siliconflow',
     category: 'llm',
     name: '硅基流动',
-    src: siliconflowLogoUrl,
+    src: logos.siliconflowLogoUrl,
     sourceUrl: `${lobeIconSource}siliconcloud-color.svg`,
     aliases: ['siliconflow', 'silicon flow', 'siliconcloud', '硅基流动', '硅基'],
     tone: '#111827'
@@ -488,7 +436,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'huggingface',
     category: 'llm',
     name: 'Hugging Face',
-    src: huggingFaceLogoUrl,
+    src: logos.huggingFaceLogoUrl,
     sourceUrl: `${lobeIconSource}huggingface-color.svg`,
     aliases: ['huggingface', 'hugging face', 'hf'],
     tone: '#ffcc4d'
@@ -497,7 +445,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'xai',
     category: 'llm',
     name: 'xAI',
-    src: xaiLogoUrl,
+    src: logos.xaiLogoUrl,
     sourceUrl: `${lobeIconSource}xai.svg`,
     aliases: ['xai', 'x.ai'],
     tone: '#111827'
@@ -506,7 +454,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'grok',
     category: 'llm',
     name: 'Grok',
-    src: grokLogoUrl,
+    src: logos.grokLogoUrl,
     sourceUrl: `${lobeIconSource}grok.svg`,
     aliases: ['grok'],
     tone: '#111827'
@@ -515,7 +463,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'meta',
     category: 'llm',
     name: 'Meta',
-    src: metaLogoUrl,
+    src: logos.metaLogoUrl,
     sourceUrl: `${lobeIconSource}meta-color.svg`,
     aliases: ['meta', 'llama', 'meta ai'],
     tone: '#0467df'
@@ -524,7 +472,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'perplexity',
     category: 'llm',
     name: 'Perplexity',
-    src: perplexityLogoUrl,
+    src: logos.perplexityLogoUrl,
     sourceUrl: `${lobeIconSource}perplexity-color.svg`,
     aliases: ['perplexity', 'pplx'],
     tone: '#1fb8cd'
@@ -533,7 +481,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'groq',
     category: 'llm',
     name: 'Groq',
-    src: groqLogoUrl,
+    src: logos.groqLogoUrl,
     sourceUrl: `${lobeIconSource}groq.svg`,
     aliases: ['groq'],
     tone: '#f55036'
@@ -542,7 +490,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'together',
     category: 'llm',
     name: 'Together AI',
-    src: togetherLogoUrl,
+    src: logos.togetherLogoUrl,
     sourceUrl: `${lobeIconSource}together-color.svg`,
     aliases: ['together', 'together ai'],
     tone: '#111827'
@@ -551,7 +499,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'replicate',
     category: 'llm',
     name: 'Replicate',
-    src: replicateLogoUrl,
+    src: logos.replicateLogoUrl,
     sourceUrl: `${lobeIconSource}replicate.svg`,
     aliases: ['replicate'],
     tone: '#111827'
@@ -560,7 +508,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'nvidia',
     category: 'llm',
     name: 'NVIDIA',
-    src: nvidiaLogoUrl,
+    src: logos.nvidiaLogoUrl,
     sourceUrl: `${lobeIconSource}nvidia-color.svg`,
     aliases: ['nvidia', 'nim', 'nvidia ai'],
     tone: '#76b900'
@@ -569,7 +517,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'azureai',
     category: 'llm',
     name: 'Azure AI',
-    src: azureAiLogoUrl,
+    src: logos.azureAiLogoUrl,
     sourceUrl: `${lobeIconSource}azureai-color.svg`,
     aliases: ['azure ai', 'azureai', 'azure openai', 'microsoft azure ai'],
     tone: '#0078d4'
@@ -578,7 +526,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'bedrock',
     category: 'llm',
     name: 'Amazon Bedrock',
-    src: bedrockLogoUrl,
+    src: logos.bedrockLogoUrl,
     sourceUrl: `${lobeIconSource}bedrock-color.svg`,
     aliases: ['bedrock', 'amazon bedrock'],
     tone: '#ff9900'
@@ -587,7 +535,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'aws',
     category: 'llm',
     name: 'AWS',
-    src: awsLogoUrl,
+    src: logos.awsLogoUrl,
     sourceUrl: `${lobeIconSource}aws-color.svg`,
     aliases: ['aws', 'amazon web services'],
     tone: '#ff9900'
@@ -596,7 +544,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'modelscope',
     category: 'llm',
     name: '魔搭 ModelScope',
-    src: modelscopeLogoUrl,
+    src: logos.modelscopeLogoUrl,
     sourceUrl: `${lobeIconSource}modelscope-color.svg`,
     aliases: ['modelscope', 'model scope', '魔搭'],
     tone: '#615ced'
@@ -605,7 +553,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'bailian',
     category: 'llm',
     name: '阿里云百炼',
-    src: bailianLogoUrl,
+    src: logos.bailianLogoUrl,
     sourceUrl: `${lobeIconSource}bailian-color.svg`,
     aliases: ['bailian', '阿里云百炼', '百炼'],
     tone: '#615ced'
@@ -614,7 +562,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'stability',
     category: 'llm',
     name: 'Stability AI',
-    src: stabilityLogoUrl,
+    src: logos.stabilityLogoUrl,
     sourceUrl: `${lobeIconSource}stability-color.svg`,
     aliases: ['stability', 'stability ai', 'stable diffusion'],
     tone: '#111827'
@@ -623,7 +571,7 @@ export const llmProviderLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'ai21',
     category: 'llm',
     name: 'AI21 Labs',
-    src: ai21LogoUrl,
+    src: logos.ai21LogoUrl,
     sourceUrl: `${lobeIconSource}ai21-brand-color.svg`,
     aliases: ['ai21', 'ai21 labs', 'jamba'],
     tone: '#111827'
@@ -635,7 +583,7 @@ export const codingAgentLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'codex',
     category: 'codingAgent',
     name: 'Codex',
-    src: codexLogoUrl,
+    src: logos.codexLogoUrl,
     sourceUrl: `${lobeIconSource}codex-color.svg`,
     aliases: ['codex', 'openai codex', 'codex cli', 'codex agent', 'chatgpt codex'],
     tone: '#3941ff'
@@ -644,7 +592,7 @@ export const codingAgentLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'claudeCode',
     category: 'codingAgent',
     name: 'Claude Code',
-    src: claudeCodeLogoUrl,
+    src: logos.claudeCodeLogoUrl,
     sourceUrl: `${lobeIconSource}claudecode-color.svg`,
     aliases: [
       'claude code',
@@ -659,7 +607,7 @@ export const codingAgentLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'opencode',
     category: 'codingAgent',
     name: 'OpenCode',
-    src: opencodeLogoUrl,
+    src: logos.opencodeLogoUrl,
     sourceUrl: 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/opencode.svg',
     aliases: ['opencode', 'open code', 'sst opencode'],
     tone: '#211e1e'
@@ -668,7 +616,7 @@ export const codingAgentLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'openclaw',
     category: 'codingAgent',
     name: 'OpenClaw',
-    src: openclawLogoUrl,
+    src: logos.openclawLogoUrl,
     sourceUrl: `${lobeIconSource}openclaw-color.svg`,
     aliases: ['openclaw', 'open claw'],
     tone: '#dc2626'
@@ -677,7 +625,7 @@ export const codingAgentLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'trae',
     category: 'codingAgent',
     name: 'TRAE',
-    src: traeLogoUrl,
+    src: logos.traeLogoUrl,
     sourceUrl: `${lobeIconSource}trae-color.svg`,
     aliases: ['trae', 'trae ide'],
     tone: '#16a34a'
@@ -686,7 +634,7 @@ export const codingAgentLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'cline',
     category: 'codingAgent',
     name: 'Cline',
-    src: clineLogoUrl,
+    src: logos.clineLogoUrl,
     sourceUrl: `${lobeIconSource}cline.svg`,
     aliases: ['cline', 'cline bot', 'cline vscode', 'cline extension'],
     tone: '#635bff'
@@ -695,7 +643,7 @@ export const codingAgentLogoRecords: Record<string, BrandLogoRecord> = {
     key: 'codingAgent',
     category: 'codingAgent',
     name: 'Coding Agent',
-    src: codingAgentLogoUrl,
+    src: logos.codingAgentLogoUrl,
     sourceUrl: 'local:frontend/src/client/shared/assets/logos/coding-agents/coding-agent.svg',
     aliases: [
       'coding agent',
@@ -752,6 +700,10 @@ export function resolveCommunicationLogo(...candidates: Array<string | undefined
   return resolveBrandLogo('communication', candidates, false);
 }
 
+export function resolveProviderIdentityLogo(...candidates: Array<string | undefined | null>) {
+  return resolveBrandLogo('llm', candidates, false);
+}
+
 export function resolveModelProviderLogo(...candidates: Array<string | undefined | null>) {
   return resolveBrandLogo('llm', candidates, true);
 }
@@ -771,7 +723,7 @@ function resolveBrandLogo(
   candidates: Array<string | undefined | null>,
   allowPartialMatch: boolean
 ) {
-  const modelSeriesLogo = resolvePriorityModelSeriesLogo(category, candidates);
+  const modelSeriesLogo = allowPartialMatch && resolvePriorityModelSeriesLogo(category, candidates);
   if (modelSeriesLogo) return modelSeriesLogo;
 
   for (const candidate of candidates) {

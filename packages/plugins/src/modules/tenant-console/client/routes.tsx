@@ -24,7 +24,7 @@ export function createTenantConsoleRoutes() {
   const AgentObservabilityPage = lazy(() => import('./pages/tenant/agents/AgentObservabilityPage'));
   const PluginsPage = lazy(() => import('./pages/tenant/PluginsPage'));
   const SkillsPage = lazy(() => import('./pages/tenant/SkillsPage'));
-  const CapabilityPolicyPage = lazy(() => import('./pages/tenant/CapabilityPolicyPage'));
+  const EnterpriseAccessSettings = lazy(() => import('./pages/tenant/EnterpriseAccessSettings'));
   const EnterpriseAuditPage = lazy(() => import('./pages/tenant/EnterpriseAuditPage'));
   const ExchangeRatesPage = lazy(() => import('./pages/tenant/ExchangeRatesPage'));
   const UsagePage = lazy(() => import('./pages/tenant/UsagePage'));
@@ -46,16 +46,17 @@ export function createTenantConsoleRoutes() {
   const SpeechRecognitionPage = lazy(() => import('./pages/tenant/SpeechRecognitionPage'));
 
   const pages: RouteObject[] = [
+    { path: 'capability-policies', element: <QueryPreservingNavigate to="../resource-grants" /> },
     {
-      path: 'capability-policies',
+      path: 'resource-grants',
       handle: {
         adminPageTitle: (params: URLSearchParams) =>
-          params.get('capability') ? '设置能力策略' : undefined
+          params.get('resource') ? '管理授权' : undefined
       },
       element: (
-        <RequirePermission perm="capability.policy.manage">
-          <CapabilityPolicyPage />
-        </RequirePermission>
+        <RequireAnyPermission perms={['capability.policy.manage', 'model.grant']}>
+          <EnterpriseAccessSettings />
+        </RequireAnyPermission>
       )
     },
     { index: true, element: <OverviewPage /> },
@@ -82,15 +83,10 @@ export function createTenantConsoleRoutes() {
       path: 'enterprise-integration',
       handle: {
         adminPageTitle: (params: URLSearchParams) => {
-          if (params.get('section') === 'identity') {
-            if (params.get('view') === 'domains') return '允许登录邮箱域';
-            if (params.get('view') === 'domain-error') return '邮箱域规则读取失败';
-            if (params.get('provider'))
-              return params.get('provider') === 'feishu' ? '飞书企业绑定' : '企业绑定';
-          } else {
-            if (params.get('view') === 'assign') return '分配权限';
-            if (params.get('grant')) return '模型授权';
-          }
+          if (params.get('view') === 'domains') return '允许登录邮箱域';
+          if (params.get('view') === 'domain-error') return '邮箱域规则读取失败';
+          if (params.get('provider'))
+            return params.get('provider') === 'feishu' ? '飞书企业绑定' : '企业绑定';
           return undefined;
         }
       },
@@ -164,7 +160,11 @@ export function createTenantConsoleRoutes() {
         adminPageTitle: (params: URLSearchParams) =>
           params.get('session') ? '会话执行过程' : undefined
       },
-      element: <SessionMonitorPage />
+      element: (
+        <RequirePermission perm="agent.manage">
+          <SessionMonitorPage />
+        </RequirePermission>
+      )
     },
     {
       path: 'agent/observability',
@@ -176,7 +176,11 @@ export function createTenantConsoleRoutes() {
               ? '运行详情'
               : undefined
       },
-      element: <AgentObservabilityPage />
+      element: (
+        <RequirePermission perm="agent.manage">
+          <AgentObservabilityPage />
+        </RequirePermission>
+      )
     },
     { path: 'agent', element: <AgentCenterPage /> },
     {
@@ -226,16 +230,31 @@ export function createTenantConsoleRoutes() {
         </RequirePermission>
       )
     },
-    { path: 'traces', element: <GatewayRequestTracesPage /> },
+    {
+      path: 'traces',
+      element: (
+        <RequirePermission perm="usage.viewAll">
+          <GatewayRequestTracesPage />
+        </RequirePermission>
+      )
+    },
     {
       path: 'traces/span',
       handle: { adminPageTitle: '步骤详情' },
-      element: <SpanDetailPage />
+      element: (
+        <RequirePermission perm="usage.viewAll">
+          <SpanDetailPage />
+        </RequirePermission>
+      )
     },
     {
       path: 'traces/detail',
       handle: { adminPageTitle: '请求详情' },
-      element: <TraceDetailPage />
+      element: (
+        <RequirePermission perm="usage.viewAll">
+          <TraceDetailPage />
+        </RequirePermission>
+      )
     },
     { path: 'gateway-requests', element: <GatewayRequestsRedirect /> },
     {

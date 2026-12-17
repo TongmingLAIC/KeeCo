@@ -4,7 +4,7 @@ import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { browserSearchUrl } from '@keeco/shared/browserAddress';
 import { useBrowserPreferences } from '@keeco/shared/browserPreferences';
-import googleWordmark from '@keeco/shared/assets/logos/google-wordmark.png';
+import { googleWordmarkUrl } from '@keeco/shared/assets/logos';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interactionsApi, type InteractionResourceSummary } from '@keeco/shared/api/interactions';
 import { notifyBrowserPagesChanged } from './BrowserActivityIndicator';
@@ -72,7 +72,7 @@ export function BrowserTabStart({
               {preferences.searchEngine === 'Google' ? (
                 <img
                   className="ix-browser-google-logo"
-                  src={googleWordmark}
+                  src={googleWordmarkUrl}
                   alt="Google"
                   width={272}
                   height={92}

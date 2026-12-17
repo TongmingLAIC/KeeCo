@@ -1,3 +1,4 @@
+import { RouteReturnProvider } from '@keeco/shared/hooks/useRouteReturn';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider } from 'antd';
@@ -97,7 +98,7 @@ function AgentDirectory({
       directory={directory}
       agents={agents}
       context={(pluginFocus) => ({ pluginFocus, pluginScroll: 0 })}
-      management={management}
+      management={management || location.pathname === '/settings/capabilities/agents'}
     />
   );
 }
@@ -113,8 +114,10 @@ function mount({
     >
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter initialEntries={[path]}>
-          <AgentDirectory search={search} installedOnly={installedOnly} management={management} />
-          <Location />
+          <RouteReturnProvider>
+            <AgentDirectory search={search} installedOnly={installedOnly} management={management} />
+            <Location />
+          </RouteReturnProvider>
         </MemoryRouter>
       </ConfigProvider>
     </QueryClientProvider>
@@ -186,11 +189,14 @@ it('labels catalog states with the external agent vocabulary and per-state tags'
 it('links to specific agent settings and preserves the detail return path', () => {
   mount({ path: '/market/agents?section=installed&search=Codex&external=codex' });
   expect(screen.getByRole('heading', { name: 'Codex' })).toBeTruthy();
+  const detail = screen.getByLabelText('navigation').textContent;
   fireEvent.click(screen.getByRole('button', { name: '管理' }));
   const location = JSON.parse(screen.getByLabelText('navigation').textContent!);
   expect(location.pathname).toBe('/settings/capabilities/agents');
   expect(new URLSearchParams(location.search).get('external')).toBe('codex');
   expect(new URLSearchParams(location.search).get('returnTo')).toContain('search=Codex');
+  fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+  expect(screen.getByLabelText('navigation').textContent).toBe(detail);
   expect(mocks.setSwitch).not.toHaveBeenCalled();
 });
 it('keeps native-only history on the selected agent page and loads it without writing', async () => {

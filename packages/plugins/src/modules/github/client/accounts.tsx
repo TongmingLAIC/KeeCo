@@ -2,10 +2,10 @@ import type { AccountPresentation } from '../../connections/client/AccountPresen
 import { ConnectServiceForm } from '../../connections/client/ConnectServiceForm';
 import { RepositoryAuthorization } from '../../projects/client/RepositoryAuthorization';
 import { RepositoryBrowserDialog } from '../../projects/client/RepositoryBrowserDialog';
-import { GithubOutlined } from '@ant-design/icons';
+import { GitHubLogo } from '@keeco/shared/assets/logos/vendors';
 export const githubAccountPresentation: AccountPresentation = {
   title: 'GitHub',
-  icon: <GithubOutlined />,
+  icon: <GitHubLogo />,
   connectorIds: ['github'],
   accessTitle: '代码仓库访问权限',
   resourceTitle: '代码仓库',

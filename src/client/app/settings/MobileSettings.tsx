@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from 'react-router-dom';
+import { parsePath, useLocation, useNavigate } from 'react-router-dom';
 import { MobileWordmark } from '@keeco/components/mobile/MobileWordmark';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAuth } from '@keeco/shared/auth';
@@ -95,7 +95,7 @@ export function MobileSettingsDevice() {
   const navigate = useNavigate();
   const { state } = useLocation();
   const from = state?.settingsReturnTo;
-  const [pathname = '', search = ''] = typeof from === 'string' ? from.split('?') : [];
+  const { pathname = '', search = '' } = parsePath(typeof from === 'string' ? from : '');
   const params = new URLSearchParams(search);
   const selected = params.get(pathname.startsWith('/session/') ? 'device' : 'homeDevice') ?? '';
   const localName = androidPresentation()

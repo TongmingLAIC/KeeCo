@@ -58,7 +58,10 @@ export type CapabilityPermissionHost =
       /** Task evidence readers over this database, in the dialect their SQL is written for. */
       readonly taskEvidence?: { readonly query: TaskEvidenceQuery; readonly sqlite: boolean };
     }
-  | { readonly owner: 'account' };
+  | {
+      readonly owner: 'account';
+      readonly resourceAccess: CapabilityPermissionStorage['resourceAccess'];
+    };
 
 const json = (value: EngineValue | undefined) =>
   value === null || value === undefined ? null : JSON.parse(String(value));
@@ -178,27 +181,10 @@ export class SqlCapabilityPermissionStorage
     return this.host.owner === 'local-owner';
   }
 
-  async policies(ids: string[], tenants: string[]) {
-    if (this.local) {
-      if (tenants.length) throw new Error('local_enterprise_authority_unavailable');
-      return [];
-    }
-    if (!ids.length || !tenants.length) return [];
-    const { rows } = await this.engine.query(
-      `SELECT capability,tenant_id,allow_use,allow_delegation,allow_persistent,require_confirmation,revision
-       FROM capability_enterprise_policies
-       WHERE capability IN (${placeholders(ids.length)}) AND tenant_id IN (${placeholders(tenants.length)})`,
-      [...ids, ...tenants]
-    );
-    return rows.map((r) => ({
-      capability: String(r['capability']),
-      tenant_id: String(r['tenant_id']),
-      allow_use: flag(r['allow_use']),
-      allow_delegation: flag(r['allow_delegation']),
-      allow_persistent: flag(r['allow_persistent']),
-      require_confirmation: flag(r['require_confirmation']),
-      revision: Number(r['revision'])
-    }));
+  async resourceAccess(...args: Parameters<CapabilityPermissionStorage['resourceAccess']>) {
+    if (this.host.owner === 'account') return this.host.resourceAccess(...args);
+    if (args[1].length) throw new Error('local_enterprise_authority_unavailable');
+    return [];
   }
   async updateSettings(
     ownerId: string,

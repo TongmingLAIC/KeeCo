@@ -203,7 +203,12 @@ export async function mountModelRouting(options: {
               row === primary ||
               (settings.candidates.includes(routingKey(row)) &&
                 (!request.requireMatchingParameterProfile ||
-                  isDeepStrictEqual(row.protocolCapabilities, primary.protocolCapabilities)))
+                  (row.sessionProtocol === primary.sessionProtocol &&
+                    isDeepStrictEqual(
+                      row.sessionParameterProfile,
+                      primary.sessionParameterProfile
+                    ) &&
+                    isDeepStrictEqual(row.protocolCapabilities, primary.protocolCapabilities))))
           )
           .map((row) => {
             const pricing = comparablePrice(row, primary.pricing?.['currency']);

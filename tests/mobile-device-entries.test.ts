@@ -310,12 +310,13 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
   const permissions = new CapabilityPermissions(
     await SqliteCapabilityPermissionStorage.open(db, runs)
   );
+  const resolveOwner = vi.fn(async () => current);
   const plugins = await openTrustedPluginRegistry({
     platform: 'android',
     driver: db,
     runs,
     permissions,
-    resolve: async () => current,
+    resolve: resolveOwner,
     composition
   });
   const declared = readDeviceOperations();
@@ -473,6 +474,32 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     };
     const component = await plugins.components.resolve(principal, tool);
     expect(component?.installationId).toBe(photo.installation.id);
+    const photoTools = [
+      'media.pick',
+      'photo.save',
+      'photos.read',
+      'photo.fetch',
+      'albums.read'
+    ].map((action) => ({ ...tool, capability: 'device.' + action, component: component! }));
+    const guards = vi.spyOn(db, 'withCommitGuard');
+    const commit = async (tools: typeof photoTools) => {
+      resolveOwner.mockClear();
+      await plugins.components.withCommitGuard(principal, tools, () => db.query('SELECT 1'));
+      return resolveOwner.mock.calls.length;
+    };
+    const single = await commit(photoTools.slice(0, 1));
+    expect(await commit(photoTools)).toBe(single);
+    expect(guards.mock.lastCall?.[0]).toHaveLength(1);
+    const calendarTool = { ...tool, capability: 'device.calendar.read' };
+    await commit([
+      ...photoTools,
+      { ...calendarTool, component: (await plugins.components.resolve(principal, calendarTool))! }
+    ]);
+    expect(guards.mock.lastCall?.[0]).toHaveLength(2);
+    guards.mockRestore();
+    await expect(
+      commit([...photoTools, { ...calendarTool, component: component! }])
+    ).rejects.toThrow('plugin_component_changed');
     // The manifest states each operation's effect: reading the calendar is not an outbound action.
     expect(
       host.tools.filter((item) => item.sideEffect !== 'external-unknown').map((item) => item.id)
@@ -759,7 +786,11 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
       plugins.components.revalidate(principal, { ...tool, component: component! })
     ).rejects.toThrow('plugin_component_changed');
     await expect(admit('media.pick', component!)).rejects.toThrow('device_plugin_changed');
-    expect(await plugins.components.resolve(principal, tool)).not.toEqual(component);
+    const reenabled = await plugins.components.resolve(principal, tool);
+    expect(reenabled).not.toEqual(component);
+    await expect(
+      commit([{ ...tool, component: reenabled! }, ...photoTools.slice(1)])
+    ).rejects.toThrow('plugin_component_changed');
     expect(await call('device.poll', { id: pending.id })).toMatchObject({ ok: false });
     expect(await call('device.start', { action: 'media.pick', input: {} })).toHaveProperty('id');
     current = null;

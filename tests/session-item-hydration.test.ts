@@ -58,6 +58,145 @@ function sources() {
 }
 
 describe('Session item fact hydration', () => {
+  it('hydrates only the linked native text continuation across pages', async () => {
+    const reads = sources();
+    const prefix = call('first', '第一段，\n');
+    const answer = call('second', ' 第二段');
+    const first = {
+      ...prefix,
+      receipt: {
+        ...prefix.receipt!,
+        blocks: [
+          ...prefix.receipt!.blocks!,
+          { type: 'reasoning', publicSummary: true, text: '核对资料。' } as const
+        ],
+        result: { finish: { kind: 'max-tokens' }, toolCalls: [] }
+      }
+    };
+    const second = {
+      ...answer,
+      receipt: {
+        ...answer.receipt!,
+        result: { finish: { kind: 'stop' }, toolCalls: [], continuedFromCallId: 'first' }
+      }
+    };
+    const loadProgressCorrelations = vi.fn(async (_id: string, ids: readonly string[]) =>
+      [first, second].filter((row) => ids.includes(row.callId))
+    );
+    const source = item('second');
+    const [reply] = await hydrateSessionItems(scope, [source], {
+      ...reads,
+      ledger: { ...reads.ledger, loadProgressCorrelations }
+    });
+    expect(loadProgressCorrelations.mock.calls).toEqual([
+      ['run', ['second']],
+      ['run', ['first']]
+    ]);
+    expect(reads.ledger.loadCorrelations).not.toHaveBeenCalled();
+    expect(source.payload).toEqual({ runId: 'run', callId: 'second' });
+    expect(reply?.payload).toMatchObject({
+      text: '第一段，\n 第二段',
+      reasoningSummary: '核对资料。',
+      reasoning: '',
+      continuedFromItemId: 'message:run:first'
+    });
+    expect(JSON.stringify(reply)).not.toContain('actual summary');
+    reads.ledger.loadCorrelations.mockResolvedValue([first, second]);
+    const together = await hydrateSessionItems(scope, [item('first'), source], reads);
+    expect(together[1]).toEqual(reply);
+    expect(together[0]?.payload).toMatchObject({ text: '第一段，\n' });
+    for (const records of [
+      [{ ...first, requestPurpose: 'tool-review' }, second],
+      [{ ...first, runId: 'other' }, second],
+      [first, call('intervening', 'progress'), second],
+      [prefix, second],
+      [first, answer],
+      [
+        first,
+        {
+          ...second,
+          receipt: {
+            ...second.receipt,
+            result: {
+              ...second.receipt.result,
+              toolCalls: [{ name: 'tools.load' }]
+            }
+          }
+        }
+      ]
+    ]) {
+      reads.ledger.loadCorrelations.mockResolvedValue(records);
+      const [unlinked] = await hydrateSessionItems(scope, [reply!], reads);
+      expect(unlinked?.payload).not.toHaveProperty('continuedFromItemId');
+      expect(unlinked?.payload).not.toHaveProperty('reasoningSummary');
+      expect(unlinked?.payload).toMatchObject({ text: ' 第二段' });
+    }
+  });
+
+  it('joins adjacent ordinary receipts without trimming or repeating a full restart', async () => {
+    const reads = sources();
+    const first = {
+      id: 'first',
+      kind: 'model',
+      status: 'failed',
+      error: { code: 'provider_truncated', message: 'limit' },
+      result: {
+        termination: 'max-tokens',
+        toolCalls: [],
+        content: 'one, two, three, ',
+        reasoningSummary: 'Read sources.'
+      }
+    } as const;
+    const second = {
+      id: 'second',
+      kind: 'model',
+      status: 'succeeded',
+      error: null,
+      result: {
+        continuedFromCallId: 'first',
+        toolCalls: [],
+        content: 'four',
+        reasoningSummary: 'Compare results.'
+      }
+    } as const;
+    const hydrate = async (
+      before: Record<string, unknown> = first.result,
+      after: Record<string, unknown> = second.result
+    ) => {
+      const [reply] = await hydrateSessionItems(scope, [item('second')], {
+        ...reads,
+        runs: {
+          ...reads.runs,
+          listCalls: async () => [
+            { ...first, result: before },
+            { ...second, result: after }
+          ]
+        }
+      });
+      return reply?.payload;
+    };
+    expect(await hydrate()).toMatchObject({
+      text: 'one, two, three, four',
+      reasoningSummary: 'Read sources.\n\nCompare results.',
+      continuedFromItemId: 'message:run:first'
+    });
+    expect(
+      await hydrate(first.result, {
+        ...second.result,
+        content: first.result.content + 'four',
+        reasoningSummary: 'Read sources. Compare results.'
+      })
+    ).toMatchObject({
+      text: 'one, two, three, four',
+      reasoningSummary: 'Read sources. Compare results.'
+    });
+    expect(await hydrate({ ...first.result, truncatedToolCall: true })).not.toHaveProperty(
+      'continuedFromItemId'
+    );
+    expect(await hydrate({ ...first.result, content: ' ' })).toMatchObject({ text: 'four' });
+    expect(second.result.content).toBe('four');
+  });
+
   it('batches only this page’s bound receipts and keeps tool reviews private', async () => {
     const reads = sources();
     const loadProgressCorrelations = vi.fn(async () => [

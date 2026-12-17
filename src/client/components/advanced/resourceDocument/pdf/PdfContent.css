@@ -21,6 +21,30 @@
   position: absolute;
   inset: 0;
 }
+.file-visual-preview:has(> .pdf-content[data-continuous]) {
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.pdf-content-scroll {
+  flex: 1;
+  min-height: 0;
+  max-height: 100dvh;
+  overflow: auto;
+  padding: var(--keeco-space-2);
+  background: var(--keeco-color-bg-layout);
+}
+.pdf-content-slot {
+  display: flex;
+  flex-direction: column;
+  background: var(--keeco-color-bg-container);
+}
+.pdf-content-slot + .pdf-content-slot {
+  margin-block-start: var(--keeco-space-2);
+}
+.pdf-content-slot .pdf-content-frame {
+  margin: 0;
+}
 .pdf-content-controls {
   box-sizing: border-box;
   max-width: calc(100% - 24px);

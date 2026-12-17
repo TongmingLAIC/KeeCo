@@ -11,8 +11,7 @@ import { AdminConsoleLayout } from './AdminConsoleLayout';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 import { apiRequest } from '@keeco/shared/api/client';
-import markUrl from '@keeco/shared/assets/logo-mark.svg';
-import wordmarkUrl from '@keeco/shared/assets/logo.svg';
+import { markUrl, wordmarkUrl } from '@keeco/shared/productBrand';
 import type { AuthUser } from '@keeco/shared/auth/AuthContext';
 
 vi.mock('@keeco/shared/branding', () => ({
@@ -293,7 +292,7 @@ describe('AdminConsoleLayout', () => {
     fireEvent.change(input, { target: { value: '组织与访问' } });
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     expect(screen.getByRole('option', { selected: true }).textContent).toContain('团队');
-    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 });
+    expect(fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 })).toBe(false);
     expect(screen.getByTestId('console-path').textContent).toBe('/console/teams?tid=tenant-1');
     expect(screen.getByRole('button', { name: '展开菜单' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '团队', selected: true })).toBeTruthy();
@@ -365,7 +364,7 @@ describe('AdminConsoleLayout', () => {
     expect(screen.getByTestId('console-path').textContent).toBe('/');
   });
 
-  it('closes the narrow navigation after a round trip and restores the menu trigger', () => {
+  it('closes narrow navigation and restores focus after clicks and keyboard search', () => {
     const original = window.matchMedia;
     const compact = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
       ...original(query),
@@ -387,6 +386,14 @@ describe('AdminConsoleLayout', () => {
       );
       fireEvent.click(screen.getByRole('menuitem', { name: '企业首页' }));
       expect(screen.getByTestId('console-path').textContent).toBe('/console?tid=tenant-1');
+      expect(screen.queryByRole('navigation', { name: '控制台导航' })).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+      fireEvent.click(trigger);
+      const search = screen.getByRole('textbox', { name: '搜索管理页面' });
+      fireEvent.change(search, { target: { value: '监控与排障 链路追踪' } });
+      expect(screen.getByRole('menuitem', { name: '模型请求' })).toBeTruthy();
+      expect(fireEvent.keyDown(search, { key: 'Enter', keyCode: 13 })).toBe(false);
+      expect(screen.getByTestId('console-path').textContent).toBe('/console/traces?tid=tenant-1');
       expect(screen.queryByRole('navigation', { name: '控制台导航' })).toBeNull();
       expect(document.activeElement).toBe(trigger);
     } finally {

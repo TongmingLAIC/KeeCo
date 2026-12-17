@@ -1,10 +1,17 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { apiGet, apiCommand, ApiError } from '@keeco/shared/api';
 import { App } from '@keeco/components/basic';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import EnterpriseAccessSettings from './EnterpriseAccessSettings';
 
-const mock = vi.hoisted(() => ({ create: vi.fn(), remove: vi.fn(), failed: false }));
+const mock = vi.hoisted(() => ({
+  create: vi.fn(),
+  remove: vi.fn(),
+  failed: false,
+  modelOnly: false
+}));
 vi.mock('@keeco/shared/hooks', () => {
   const result = (data: unknown) => ({
     data,
@@ -36,64 +43,207 @@ vi.mock('@keeco/shared/hooks', () => {
           status: 'active'
         }
       ]),
-    useTeams: () => result([]),
+    useTeams: () => result([{ id: 'research', name: '研究组', status: 'active' }]),
     useCreateGrant: () => ({ isPending: false, mutateAsync: mock.create }),
     useDeleteGrant: () => ({ isPending: false, mutateAsync: mock.remove })
   };
 });
+vi.mock('@keeco/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/api')>()),
+  apiGet: vi.fn(),
+  apiCommand: vi.fn(),
+  useActiveTenantScope: () => 'enterprise'
+}));
+vi.mock('@keeco/shared/auth', () => ({
+  useCan: (permission: string) => !mock.modelOnly || permission === 'model.grant'
+}));
+const endpoint = '/api/v1/enterprise-resource-grants';
+const directory = {
+  tenantId: 'enterprise',
+  resources: [
+    { kind: 'Agent', id: 'shared', name: '销售助手' },
+    { kind: 'Skill', id: 'shared', name: '周报汇总' },
+    { kind: 'Plugin', id: 'plugin', name: '文档处理' },
+    { kind: 'Mcp', id: 'mcp', name: '数据检索', binding: 'v2' },
+    { kind: 'Workflow', id: 'workflow', name: '合同审批' }
+  ],
+  grants: [
+    {
+      id: 'agent-grant',
+      kind: 'Agent',
+      resourceId: 'shared',
+      scope: 'tenant',
+      subjectId: 'enterprise'
+    }
+  ]
+};
 beforeEach(() => {
   mock.create.mockReset();
   mock.remove.mockReset();
   mock.failed = false;
+  mock.modelOnly = false;
+  vi.mocked(apiGet).mockReset().mockResolvedValue(directory);
+  vi.mocked(apiCommand).mockReset().mockResolvedValue({ ok: true });
 });
-const mount = () =>
+function mount(search = '') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <App>
-      <MemoryRouter>
-        <EnterpriseAccessSettings tenantId="enterprise" canManage />
-      </MemoryRouter>
-    </App>
+    <QueryClientProvider client={client}>
+      <App>
+        <MemoryRouter initialEntries={['/console/resource-grants?tid=enterprise' + search]}>
+          <EnterpriseAccessSettings />
+        </MemoryRouter>
+      </App>
+    </QueryClientProvider>
   );
+  return client;
+}
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
 
-it('requires explicit revoke confirmation and preserves the grant on failure for retry', async () => {
+it('separates permissions by kind for resources sharing an ID and restores filters on return', async () => {
+  mount();
+  expect(await screen.findByText('销售助手')).toBeTruthy();
+  expect(screen.getAllByText('管理授权')).toHaveLength(6);
+  expect(button(/销售助手.*全体有效成员/)).toBeTruthy();
+  expect(button(/周报汇总.*未授权/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('搜索资源'), { target: { value: '周报' } });
+  expect(screen.queryByText('销售助手')).toBeNull();
+  fireEvent.click(button(/周报汇总.*管理授权/));
+  expect(screen.getByText('暂未授权')).toBeTruthy();
+  fireEvent.click(button('返回资源授权'));
+  expect(screen.queryByText('销售助手')).toBeNull();
+  expect(button(/周报汇总.*管理授权/)).toBeTruthy();
+});
+
+it('binds an assignment to the selected version and tenant', async () => {
+  mount('&resourceKind=Mcp&resource=mcp');
+  fireEvent.click(await screen.findByRole('button', { name: '添加授权' }));
+  expect(button('确认授权').hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByText('全体有效成员'));
+  fireEvent.click(button('确认授权'));
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenCalledWith(
+      endpoint,
+      {
+        tenantId: 'enterprise',
+        kind: 'Mcp',
+        resourceId: 'mcp',
+        binding: 'v2',
+        scope: 'tenant',
+        subjectId: 'enterprise'
+      },
+      { query: { tenantId: 'enterprise' } }
+    )
+  );
+  expect(mock.create).not.toHaveBeenCalled();
+});
+
+it('confirms the specific grant before revoking and leaves unrelated grants untouched', async () => {
+  mount('&resourceKind=Agent&resource=shared');
+  fireEvent.click(await screen.findByRole('button', { name: /撤销 全体有效成员 的授权/ }));
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.click(button('确认撤销'));
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenCalledWith(
+      endpoint + '/revoke',
+      {
+        tenantId: 'enterprise',
+        id: 'agent-grant'
+      },
+      { query: { tenantId: 'enterprise' } }
+    )
+  );
+  expect(mock.remove).not.toHaveBeenCalled();
+});
+
+it('keeps model assignments on the model grant API', async () => {
+  mount('&kind=Model&resource=model');
+  fireEvent.click(button('添加授权'));
+  fireEvent.click(screen.getByText('指定团队'));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '授权对象' }));
+  fireEvent.click(
+    await screen.findByText('研究组', { selector: '.ant-select-item-option-content' })
+  );
+  fireEvent.click(button('确认授权'));
+  await waitFor(() =>
+    expect(mock.create).toHaveBeenCalledWith({
+      modelCatalogId: 'model',
+      scope: 'team',
+      subjectId: 'research'
+    })
+  );
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+it('preserves a model grant on failure for retry', async () => {
   mock.remove
     .mockRejectedValueOnce(Error('企业服务暂不可用'))
     .mockResolvedValueOnce({ id: 'grant' });
-  mount();
-  fireEvent.click(screen.getByRole('button', { name: '张三' }));
-  fireEvent.click(screen.getByRole('button', { name: '撤销此项授权' }));
+  mount('&kind=Model&grant=grant');
+  fireEvent.click(button(/撤销 .*张三.* 的授权/));
   expect(mock.remove).not.toHaveBeenCalled();
-  expect(screen.getByText(/如仍有成员、团队或全企业授权/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '确认撤销' }));
+  fireEvent.click(button('确认撤销'));
   expect(await screen.findByText('企业服务暂不可用')).toBeTruthy();
-  expect(screen.getByRole('dialog')).toBeTruthy();
-  expect(screen.getByRole('button', { name: '确认撤销' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '确认撤销' }));
+  fireEvent.click(button(/确认撤销/));
   await waitFor(() => expect(mock.remove).toHaveBeenCalledTimes(2));
   expect(mock.remove).toHaveBeenLastCalledWith('grant');
 });
-it('does not create permissions when the assignment form is canceled', () => {
-  mount();
-  fireEvent.click(screen.getByRole('button', { name: '分配权限' }));
-  expect(screen.getByRole('button', { name: '保存授权' }).hasAttribute('disabled')).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: '取消' }));
-  expect(mock.create).not.toHaveBeenCalled();
-  expect(mock.remove).not.toHaveBeenCalled();
-});
-it('does not present a failed permission read as an empty list or allow blind writes', () => {
-  mock.failed = true;
-  mount();
-  expect(screen.getByText('权限信息读取失败')).toBeTruthy();
-  expect(screen.queryByText('还未分配模型权限')).toBeNull();
-  expect(screen.getByRole('button', { name: '分配权限' }).hasAttribute('disabled')).toBe(true);
+it('blocks writes when the response belongs to another enterprise', async () => {
+  vi.mocked(apiGet).mockResolvedValue({ ...directory, tenantId: 'other' });
+  mount('&resourceKind=Agent&resource=shared');
+  expect(await screen.findByText('资源授权读取失败')).toBeTruthy();
+  expect(screen.queryByText('添加授权')).toBeNull();
 });
 
-it('applies search as it is typed and restores the grant list when cleared', () => {
+it('closes the assignment dialog if the resource is replaced while editing', async () => {
+  const client = mount('&resourceKind=Mcp&resource=mcp');
+  fireEvent.click(await screen.findByRole('button', { name: '添加授权' }));
+  fireEvent.click(screen.getByText('全体有效成员'));
+  expect(button('确认授权').hasAttribute('disabled')).toBe(false);
+  vi.mocked(apiGet).mockResolvedValue({
+    ...directory,
+    resources: [{ kind: 'Mcp', id: 'mcp', name: '新数据源', binding: 'v3' }]
+  });
+  await act(async () => {
+    await client.invalidateQueries();
+  });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByText('新数据源')).toBeTruthy();
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('prevents reassigning an existing grant to all members', async () => {
+  mount('&resourceKind=Agent&resource=shared');
+  fireEvent.click(await screen.findByRole('button', { name: '添加授权' }));
+  fireEvent.click(screen.getByRole('radio', { name: '全体有效成员' }));
+  expect(screen.getByText('已存在相同授权，无需重复分配。')).toBeTruthy();
+  expect(button('确认授权').hasAttribute('disabled')).toBe(true);
+  fireEvent.click(button('取消'));
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('refreshes after a grant conflict instead of retrying against a replacement', async () => {
+  vi.mocked(apiCommand).mockRejectedValueOnce(new ApiError(409, 'conflict'));
+  mount('&resourceKind=Mcp&resource=mcp');
+  fireEvent.click(await screen.findByRole('button', { name: '添加授权' }));
+  fireEvent.click(screen.getByText('全体有效成员'));
+  fireEvent.click(button('确认授权'));
+  expect(await screen.findByText('资源或授权已变化，请核对最新信息后重试。')).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(apiGet).toHaveBeenCalledTimes(2);
+  expect(apiCommand).toHaveBeenCalledTimes(1);
+});
+
+it('does not read other resource directories with only model management permission', () => {
+  mock.modelOnly = true;
   mount();
-  const search = screen.getByRole('textbox', { name: '授权对象或模型' });
-  fireEvent.change(search, { target: { value: '不存在' } });
-  expect(screen.getByText('没有匹配的授权')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: '查询' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
-  expect(screen.getByRole('button', { name: '张三' })).toBeTruthy();
+  expect(button(/企业模型.*管理授权/)).toBeTruthy();
+  expect(screen.getAllByText('管理授权')).toHaveLength(1);
+  expect(apiGet).not.toHaveBeenCalled();
+});
+
+it('blocks new grants when subjects cannot be loaded', () => {
+  mock.failed = true;
+  mount('&resourceKind=Agent&resource=shared');
+  expect(screen.getByText('资源授权读取失败')).toBeTruthy();
+  expect(screen.queryByText('添加授权')).toBeNull();
 });

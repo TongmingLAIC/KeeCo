@@ -1,4 +1,5 @@
 import type { AssetLocalization } from '@keeco/contracts';
+import { planOutputRecovery } from '@keeco/contracts/language-protocol';
 import { modelFacingToolSchema } from './execution/tool-schema.js';
 import { resolveSealedToolAlias } from './execution/tool-alias.js';
 import { discoveredModelTools } from './execution/tool-discovery.js';
@@ -100,6 +101,7 @@ import {
 import type { ModelStreamDelta, ModelToolSpec } from './execution/model.js';
 import { measureModelInputSize } from './model-input-size.js';
 import { sessionToolEvidence } from './context-evidence.js';
+import { attachmentReadGuidance, legacyToolEvidence } from './tool-evidence.js';
 import {
   passthroughAgentContextComposer,
   sessionContextTranscript,
@@ -134,10 +136,42 @@ export interface SessionModelDelta {
   attemptId: string;
   streamEpoch?: string;
   chunkIndex: number;
+  modelThinking?: boolean;
   contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
   /** `tool` deltas: the tool call's position in this response and its name. */
   toolCall?: { index: number; name?: string };
   delta: string;
+}
+
+/** A separate status sequence keeps a dropped indicator from breaking the reply stream. */
+export function sessionThinkingPreview(
+  send: (frame: { modelThinking: boolean; chunkIndex: number; delta: '' }) => void
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let active = false;
+  let output = false;
+  let chunkIndex = 0;
+  const publish = (modelThinking: boolean) => {
+    active = modelThinking;
+    try {
+      send({ modelThinking, chunkIndex: chunkIndex++, delta: '' });
+    } catch {
+      // Preview delivery cannot fail a dispatch.
+    }
+  };
+  return (phase: 'reasoning' | 'output' | 'reset') => {
+    if (phase === 'reasoning') {
+      if (output || active || timer) return;
+      // The same provider delta can also publish a summary. Give that row precedence.
+      timer = setTimeout(() => publish(true), 100);
+      timer.unref?.();
+      return;
+    }
+    output = phase === 'output';
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    if (active) publish(false);
+  };
 }
 
 export interface ServiceObservation {
@@ -1677,16 +1711,25 @@ export class AgentRunService {
     round: number
   ): Record<string, unknown> {
     const { assembled, tools, projectionId, appliedSkills } = prepared;
+    const recovery = isDriverState(run.driverState) ? run.driverState.outputRecovery : undefined;
     const instructions = [
       ...(run.input.sessionContext
         ? [
             sessionExecutionInstructions(run.binding),
+            ...attachmentReadGuidance(assembled.transcript),
             `Current server time (UTC): ${this.now().toISOString()}. Use this current time rather than timestamps in older conversation messages.`
           ]
         : []),
       ...assembled.instructions
     ];
     return {
+      ...(run.input.sessionContext ? { acceptTruncatedOutput: true } : {}),
+      ...(recovery?.round === round && recovery.afterCallId
+        ? { continuedFromCallId: recovery.afterCallId }
+        : {}),
+      ...(recovery?.round === round && recovery.previousOutputTokens
+        ? { previousOutputTokens: recovery.previousOutputTokens }
+        : {}),
       transcript: assembled.transcript,
       context: {
         pack: createContextPackManifest(
@@ -2982,12 +3025,25 @@ export class AgentRunService {
         timer.unref?.();
       }
     };
+    const thinking =
+      sessionPublish && sessionId
+        ? sessionThinkingPreview((frame) => {
+            enqueue(`thinking:${frame.chunkIndex}`, '', async () => {
+              try {
+                await sessionPublish({ ...dispatch, sessionId, ...frame });
+              } catch {
+                // The model receipt still settles the activity.
+              }
+            });
+          })
+        : undefined;
     const announcedTools = new Set<number>();
     return {
       signal,
       beforeModelDispatch,
       onModelDelta: (delta: ModelStreamDelta) => {
         if (delta.reset && sessionPublish && sessionId) {
+          thinking?.('reset');
           flushPending();
           const previous = preview;
           const epoch = previewState(`${claim.attempt.id}:retry:${++resets}`);
@@ -3010,7 +3066,9 @@ export class AgentRunService {
             }
           });
         }
-        if (typeof delta.reasoning === 'string') append('reasoning', delta.reasoning);
+        if (delta.reasoningSummary || delta.text || delta.toolCall) thinking?.('output');
+        else if (delta.reasoning) thinking?.('reasoning');
+        if (delta.reasoning && publish && contextId) append('reasoning', delta.reasoning);
         if (delta.reasoningSummary && sessionPublish)
           append('reasoning_summary', delta.reasoningSummary);
         if (typeof delta.text === 'string') append('answer', delta.text);
@@ -3036,6 +3094,7 @@ export class AgentRunService {
         }
       },
       flushModelDeltas: async () => {
+        thinking?.('output');
         flushPending();
         await chain;
       }
@@ -3349,6 +3408,47 @@ export class AgentRunService {
       const action = this.driver.next(structuredClone(state));
       if (action.action !== 'create-model-call' || settled.input.round !== action.iteration) return;
       if (settled.status !== 'succeeded') {
+        if (
+          run.input.sessionContext &&
+          settled.status === 'failed' &&
+          settled.error?.code === 'provider_truncated' &&
+          settled.result?.termination === 'max-tokens' &&
+          !state.pendingSteers?.length &&
+          !runDeadlineExceeded(run, this.now())
+        ) {
+          const partial = typeof settled.result?.content === 'string' ? settled.result.content : '';
+          const usage = settled.result?.usage as { completionTokens?: number } | undefined;
+          const recovery = planOutputRecovery({
+            attempted: !!state.outputRecovery,
+            partialText: partial,
+            hasToolCall: settled.result?.truncatedToolCall === true,
+            priorToolResult: state.transcript.some((entry) => entry.role === 'tool'),
+            completionTokens: usage?.completionTokens
+          });
+          if (recovery) {
+            const round = action.iteration + 1;
+            await this.applyDriverTransition(state, run.driverVersion, runId, (current) => {
+              if (partial.trim()) current.transcript.push({ role: 'assistant', content: partial });
+              current.transcript.push({ role: 'user', content: recovery.instruction });
+              return {
+                ...current,
+                phase: 'model',
+                iteration: round,
+                outputRecovery: {
+                  round,
+                  ...(partial.trim() && !settled.result?.truncatedToolCall
+                    ? { afterCallId: settled.id }
+                    : {}),
+                  ...(recovery.previousOutputTokens
+                    ? { previousOutputTokens: recovery.previousOutputTokens }
+                    : {})
+                }
+              };
+            });
+            await this.step(runId);
+            return;
+          }
+        }
         const retryCount = state.modelRetryCount ?? 0;
         const transient =
           settled.status === 'failed' &&
@@ -3372,7 +3472,11 @@ export class AgentRunService {
           return;
         }
         const code: RunFailureCode =
-          settled.status === 'unknown' ? 'unknown_side_effect' : 'model_unavailable';
+          settled.status === 'unknown'
+            ? 'unknown_side_effect'
+            : settled.result?.termination === 'max-tokens'
+              ? 'provider_truncated'
+              : 'model_unavailable';
         await this.failRun(run, code, settled.error?.message ?? 'Model call failed');
         return;
       }
@@ -3509,8 +3613,7 @@ export class AgentRunService {
   }
 
   private toolOutputText(call: CallRecord): string {
-    const text = call.result?.['text'];
-    return typeof text === 'string' ? text : JSON.stringify(call.result ?? {});
+    return legacyToolEvidence(call).result.content;
   }
 
   /**

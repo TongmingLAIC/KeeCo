@@ -1,6 +1,7 @@
+import { Boxes, Globe2, MonitorCog, WalletCards } from 'lucide-react';
 import { describe, expect, it, vi } from 'vitest';
 import { tenantMenu, testRegistry } from './fixtures.test-support';
-import { registryForScopes } from './registry';
+import { createMenuRegistry, registryForScopes } from './registry';
 import {
   defaultApplicationForScope,
   normalizeManagementPathname,
@@ -94,6 +95,18 @@ describe('application use surface', () => {
 });
 
 describe('complete management menu registry', () => {
+  it.each([
+    ['Globe2', Globe2],
+    ['MonitorCog', MonitorCog],
+    ['WalletCards', WalletCards],
+    ['unknown', Boxes],
+    ['constructor', Boxes]
+  ] as const)('resolves installed console menu icon %s', (icon, expected) => {
+    const app = { ...tenantMenu.applications[0], icon };
+    const registry = createMenuRegistry([{ ...tenantMenu, applications: [app] }]);
+    expect(registry.menuApplicationById(app.id)?.icon.glyph).toBe(expected);
+  });
+
   it('keeps memory in its existing work application instead of personal-center submenus', () => {
     expect(menuApplicationById('personal.center')!.pages.map((page) => page.id)).toEqual([
       'overview',
@@ -118,11 +131,11 @@ describe('complete management menu registry', () => {
     }
   });
 
-  it('splits the catalog into 8 platform, 8 tenant and 1 personal applications', () => {
-    expect(menuApplications).toHaveLength(17);
+  it('splits the catalog into 8 platform, 9 tenant and 1 personal applications', () => {
+    expect(menuApplications).toHaveLength(18);
     expect(countRegistryPages()).toBe(44);
     expect(menuApplications.filter(({ scope }) => scope === 'platform')).toHaveLength(8);
-    expect(menuApplications.filter(({ scope }) => scope === 'tenant')).toHaveLength(8);
+    expect(menuApplications.filter(({ scope }) => scope === 'tenant')).toHaveLength(9);
     expect(menuApplications.filter(({ scope }) => scope === 'personal')).toHaveLength(1);
   });
 
@@ -166,7 +179,7 @@ describe('management route resolution', () => {
 
   it('prefers the longer submenu path so 运行监控 is not swallowed by 智能体管理', () => {
     const resolution = resolveManagementRoute('/tenant/agent/observability', testRegistry);
-    expect(resolution?.applicationId).toBe('tenant.agent-apps');
+    expect(resolution?.applicationId).toBe('tenant.monitoring');
     expect(resolution?.pageId).toBe('observability');
     expect(resolveManagementRoute('/tenant/agent', testRegistry)?.pageId).toBe('agent-center');
   });
@@ -182,10 +195,10 @@ describe('management route resolution', () => {
       expect.objectContaining({ applicationId: 'tenant.agent-apps', pageId: 'agent-center' })
     );
     expect(resolveManagementRoute('/tenant/traces/detail', testRegistry)).toEqual(
-      expect.objectContaining({ applicationId: 'tenant.models-and-providers', pageId: 'traces' })
+      expect.objectContaining({ applicationId: 'tenant.monitoring', pageId: 'traces' })
     );
     expect(resolveManagementRoute('/tenant/traces/span', testRegistry)).toEqual(
-      expect.objectContaining({ applicationId: 'tenant.models-and-providers', pageId: 'traces' })
+      expect.objectContaining({ applicationId: 'tenant.monitoring', pageId: 'traces' })
     );
   });
 
@@ -255,6 +268,17 @@ describe('permission aggregation', () => {
     expect(visible.has('audit')).toBe(false);
   });
 
+  it('opens model requests for usage admins even after a previous session monitor visit', () => {
+    const usage = context(['usage_admin'], 't1');
+    const monitoring = menuApplicationById('tenant.monitoring')!;
+    expect(visiblePages(monitoring, usage).map(({ id }) => id)).toEqual(['traces']);
+    expect(
+      registryEntryLocation(testRegistry, monitoring.id, usage, {
+        lastLocation: '/tenant/session-monitor?tid=t1'
+      })
+    ).toBe('/tenant/traces?tid=t1');
+  });
+
   it('hides the whole platform group without platform permissions', () => {
     expect(
       visibleApplicationsForScope(testRegistry, 'platform', context(tenantAdminRoles))
@@ -298,6 +322,12 @@ describe('permission aggregation', () => {
     expect(visiblePages(settings, access('organization')).map((page) => page.id)).toContain(
       'enterprise-integration'
     );
+    const audit = menuApplicationById('tenant.audit')!;
+    expect(visiblePages(audit, access('personal')).map((page) => page.id)).not.toContain(
+      'resource-grants'
+    );
+    for (const kind of ['team', 'organization'] as const)
+      expect(visiblePages(audit, access(kind)).map((page) => page.id)).toContain('resource-grants');
     expect(grants('personal')).not.toContain('tenant.organization');
     expect(grants('team')).not.toContain('tenant.organization');
     expect(grants('organization')).toContain('tenant.organization');
@@ -399,15 +429,21 @@ describe('menu preferences and entry locations', () => {
   });
 
   it('restores the last accessible page for the same application', () => {
-    const location = registryEntryLocation(
-      testRegistry,
-      'tenant.models-and-providers',
-      context(adminRoles),
-      {
-        lastLocation: '/tenant/traces/detail?request=r1&tid=t1'
-      }
-    );
+    const location = registryEntryLocation(testRegistry, 'tenant.monitoring', context(adminRoles), {
+      lastLocation: '/tenant/traces/detail?request=r1&tid=t1'
+    });
     expect(location).toBe('/tenant/traces/detail?request=r1&tid=t1');
+  });
+
+  it('keeps old monitoring bookmarks out of the resource menu when reopening it', () => {
+    expect(
+      resolveManagementRoute('/console/session-monitor?tid=t1', testRegistry)?.applicationId
+    ).toBe('tenant.monitoring');
+    expect(
+      registryEntryLocation(testRegistry, 'tenant.agent-apps', context(adminRoles, 't1'), {
+        lastLocation: '/tenant/agent/observability?tid=t1'
+      })
+    ).toBe('/tenant/agent?tid=t1');
   });
 
   it('appends the tenant scope to stored locations that lack one', () => {

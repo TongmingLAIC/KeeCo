@@ -13,7 +13,9 @@ import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
 import { agentRuntimeTools, extendEvidencePageSchema } from '@keeco/plugins/sessions';
 import {
   CapabilityPermissions,
+  builtinCapabilityProvider,
   createRunToolApprovalPolicy,
+  createSessionApprovalPolicy,
   permissionDigest,
   type CapabilityPermissionStorage
 } from '@keeco/execution-plane';
@@ -79,14 +81,8 @@ async function fixture(
         }
       }))
     ),
-    policies: vi.fn(async (ids: string[]) =>
-      ids.map((id) => ({
-        capability: id,
-        tenant_id: 'tenant',
-        allow_use: !blocked.has(id),
-        allow_delegation: true,
-        allow_persistent: true
-      }))
+    resourceAccess: vi.fn(async (ids: string[]) =>
+      ids.filter((id) => !blocked.has(id)).map((capability) => ({ capability, tenantId: 'tenant' }))
     ),
     updateSettings: vi.fn(),
     executors: vi.fn(),
@@ -485,8 +481,18 @@ it('continues searching after a denied best match without authorizing unrelated 
       loadedTools: ['workspace.files.read'],
       hasMore: false
     });
-    expect(f.storage.policies).toHaveBeenCalledWith(['files.read'], ['tenant']);
-    expect(f.storage.policies).toHaveBeenCalledWith(['workspace.files.read'], ['tenant']);
+    expect(f.storage.resourceAccess).toHaveBeenCalledWith(
+      ['files.read'],
+      ['tenant'],
+      'account',
+      f.run
+    );
+    expect(f.storage.resourceAccess).toHaveBeenCalledWith(
+      ['workspace.files.read'],
+      ['tenant'],
+      'account',
+      f.run
+    );
     expect(f.storage.settings).not.toHaveBeenCalled();
   } finally {
     await f.native.close();
@@ -658,6 +664,61 @@ it('allows interactive automation lookups without a grant and rechecks denial at
     await f.native.close();
   }
 });
+
+it.each([
+  { id: 'tools.load', args: { query: 'web search fetch public webpage' }, effect: 'none' },
+  { id: 'session.question', args: { question: '哪个集市？' }, effect: 'idempotent' },
+  { id: 'agent.plan', args: {}, effect: 'idempotent' },
+  { id: 'genui.publish', args: {}, effect: 'idempotent' }
+] as const)(
+  'allows bound $id in a live session without granting enterprise resource use',
+  async ({ id, args, effect }) => {
+    const f = await fixture(id, 'web.search');
+    try {
+      f.run.input.approvalMode = 'on_risk';
+      const definition = f.definitions[0]!;
+      definition.sideEffect = effect;
+      definition.provider = builtinCapabilityProvider({ name: id })!;
+      vi.mocked(f.storage.resourceAccess).mockResolvedValue([]);
+      vi.mocked(f.storage.getRun).mockResolvedValue(f.run);
+      const approve = createRunToolApprovalPolicy(
+        { getRun: f.storage.getRun, revalidateSessionRun: async () => ({ ok: true as const }) },
+        createSessionApprovalPolicy({}),
+        f.permissions,
+        permissionControl
+      );
+      const decide = () =>
+        approve({
+          runId: f.run.id,
+          tenantId: f.run.tenantId,
+          capabilityId: id,
+          toolName: id,
+          arguments: args,
+          toolSchema: definition.schema,
+          sideEffect: effect,
+          signal: new AbortController().signal
+        });
+      expect(await decide()).toMatchObject({ kind: 'allow' });
+      await expect(f.permissions.assertCall(f.run, id, args)).resolves.toMatchObject({
+        capability: id
+      });
+      expect(await f.permissions.discoverable(f.run, [id, 'web.search'])).toEqual(new Set([id]));
+      expect(await f.permissions.offer(f.run, 'web.search', {})).toBeNull();
+      await expect(f.discover({ names: ['web.search'] })).rejects.toThrow(
+        'Only tools currently available'
+      );
+
+      const binding = f.run.binding!;
+      f.run.binding = { ...binding, tools: [] };
+      expect(await decide()).toMatchObject({ kind: 'deny' });
+      f.run.binding = binding;
+      vi.mocked(f.storage.identity).mockResolvedValueOnce({ accountId: 'account', contexts: [] });
+      expect(await decide()).toMatchObject({ kind: 'deny' });
+    } finally {
+      await f.native.close();
+    }
+  }
+);
 
 it('keeps trusted conversation discovery available without a global grant despite a historical disable of session foundations', async () => {
   const f = await fixture();

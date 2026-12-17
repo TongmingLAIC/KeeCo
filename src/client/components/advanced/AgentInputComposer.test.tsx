@@ -1086,6 +1086,88 @@ describe('AgentInputComposer', () => {
     expect(screen.queryByRole('menuitem', { name: /速度/ })).toBeNull();
   });
 
+  it('offers service defaults, custom effort choices, toggles and a clearable integer budget', async () => {
+    const change = vi.fn();
+    function Controls() {
+      const [parameters, setParameters] = useState<Record<string, string | number | boolean>>({
+        'thinking.enabled': false
+      });
+      return (
+        <AntdApp>
+          <AgentInputComposer
+            value=""
+            onValueChange={vi.fn()}
+            onSubmit={vi.fn()}
+            modelId="model"
+            onModelParameterChange={(id, value) => {
+              change(id, value);
+              const next = { ...parameters };
+              if (value === undefined) delete next[id];
+              else next[id] = value;
+              setParameters(next);
+            }}
+            modelParameters={parameters}
+            models={[
+              {
+                modelId: 'model',
+                sessionProtocol: 'openai.responses',
+                nativeProtocols: ['openai.chat'],
+                protocolCapabilities: {
+                  'openai.chat': { parameterProfile: { revision: 'other', controls: [] } }
+                },
+                sessionParameterProfile: {
+                  revision: 'r1',
+                  controls: [
+                    {
+                      id: 'reasoning.effort',
+                      label: '推理强度',
+                      widget: 'select',
+                      options: [
+                        { value: 'medium', label: '中' },
+                        { value: 'xhigh', label: '极高' }
+                      ],
+                      bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                    },
+                    {
+                      id: 'thinking.enabled',
+                      label: '思考',
+                      widget: 'toggle',
+                      bindings: [{ target: 'body', path: 'thinking' }]
+                    },
+                    {
+                      id: 'thinking.budget',
+                      label: '思考预算',
+                      widget: 'integer',
+                      minimum: 1,
+                      maximum: 1000,
+                      bindings: [{ target: 'body', path: 'thinking.budget' }]
+                    }
+                  ]
+                }
+              }
+            ]}
+          />
+        </AntdApp>
+      );
+    }
+    render(<Controls />);
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    const effort = within(await screen.findByRole('group', { name: '推理强度' }));
+    const defaults = effort.getByRole('menuitemradio', { name: '默认', checked: true });
+    fireEvent.click(effort.getByRole('menuitemradio', { name: '极高' }));
+    expect(change).toHaveBeenLastCalledWith('reasoning.effort', 'xhigh');
+    fireEvent.click(defaults);
+    expect(change).toHaveBeenLastCalledWith('reasoning.effort', undefined);
+    expect(screen.getByRole('menuitem', { name: /思考.*关闭/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: /思考预算/ }));
+    const budget = await screen.findByRole<HTMLInputElement>('spinbutton', { name: '思考预算' });
+    expect(budget.value).toBe('');
+    fireEvent.change(budget, { target: { value: '250' } });
+    expect(change).toHaveBeenLastCalledWith('thinking.budget', 250);
+    fireEvent.change(budget, { target: { value: '' } });
+    expect(change).toHaveBeenLastCalledWith('thinking.budget', undefined);
+  });
+
   it('keeps a model selectable when no protocol route is configured', async () => {
     const onModelChange = vi.fn();
     render(

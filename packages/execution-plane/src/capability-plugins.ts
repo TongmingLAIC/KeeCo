@@ -1,4 +1,5 @@
 import { localizedAssetField } from '@keeco/contracts';
+import { builtinCapabilityOwner } from '@keeco/plugins/catalog/portable';
 
 import type { CapabilityProvider, ToolDefinition } from '@keeco/harness/runtime/tools';
 
@@ -18,7 +19,10 @@ export function builtinCapabilityProvider(
   tool: Pick<ToolDefinition, 'name' | 'display'>
 ): CapabilityProvider | undefined {
   const id = tool.name;
-  if (/^device\.(files|material)\./.test(id))
+  const owner = builtinCapabilityOwner(id);
+  if (owner === 'meeting') return builtin('@keeco/meeting', '会议');
+  if (owner === 'authoring') return builtin('@keeco/authoring', '资源创作');
+  if (owner === 'project-files' || /^device\.(files|material)\./.test(id))
     return builtin('@keeco/project-workspace', '项目文件与执行环境');
   if (id === 'local.paths.search' || id.startsWith('workspace.files.'))
     return builtin('@keeco/workspace-files', '工作区文件');

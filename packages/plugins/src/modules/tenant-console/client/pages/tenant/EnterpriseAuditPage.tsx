@@ -43,7 +43,7 @@ function failureOf(error: unknown): Failure | undefined {
 
 const COVERAGE =
   '成员邀请、团队与成员归属、预算配额、企业角色、服务账号和 API Key 等身份与授权事件。';
-const NOT_COVERED = '成员停用与删除、模型授权、登录设置和能力策略的修改不在此记录。';
+const NOT_COVERED = '成员停用与删除、资源授权和登录设置的修改不在此记录。';
 
 const actionTitles: Record<string, string> = {
   'enterprise_code.issue': '生成成员邀请',

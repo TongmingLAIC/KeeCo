@@ -306,7 +306,10 @@
   background: var(--keeco-color-primary-soft);
   color: var(--keeco-color-primary-on-soft);
 }
-.org-sync-sources li[data-disabled] .org-sync-source-icon {
+.org-sync-source-icon:has([data-brand]) {
+  background: transparent;
+}
+.org-sync-sources li[data-disabled] .org-sync-source-icon:not(:has([data-brand])) {
   background: var(--keeco-color-bg-fill);
   color: var(--keeco-color-text-tertiary);
 }

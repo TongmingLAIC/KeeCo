@@ -82,6 +82,7 @@ const DEVICE_ID = newEntityId();
 
 const USER_TEXT = '企业模型现在可用吗？';
 const ANSWER = '可用：本回复经由受信企业设备模型通道生成。';
+const TITLE = '企业模型可用性';
 
 /** The remote's one connected resource — the shape the device-model wire owns. */
 const CONNECTED_MODEL = {
@@ -639,7 +640,12 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
           case '/api/v1/device-resources/conversation':
             return {
               status: 200,
-              json: { response: { content: ANSWER, toolCalls: [] } }
+              json: {
+                response: {
+                  content: request.body?.includes('You name conversations.') ? TITLE : ANSWER,
+                  toolCalls: []
+                }
+              }
             };
           default:
             return { status: 404 };
@@ -781,23 +787,38 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
           engine.host,
           submissionToken,
           payload,
-          async () => settledPayloads(await pollEvents(engine.host, sessionId)).length > 0,
-          'the enterprise run settlement'
+          async () => {
+            const page = await pollEvents(engine.host, sessionId);
+            return (
+              settledPayloads(page).length > 0 &&
+              page.events.some(
+                (event) =>
+                  event['type'] === 'session.renamed' &&
+                  (event['payload'] as { title: string }).title === TITLE
+              )
+            );
+          },
+          'the enterprise run settlement and generated title'
         );
         const settled = settledPayloads(await pollEvents(engine.host, sessionId))[0]!;
         expect(settled['status']).toBe('succeeded');
         expect(settled['outputLength']).toBe(ANSWER.length);
 
-        // The conversation request named the SAVED resource on the live
-        // connection's device key — exactly one dispatch, no duplicates.
         const conversations = engine.http.calls.filter(
           (call) => call.pathname === '/api/v1/device-resources/conversation'
         );
-        expect(conversations).toHaveLength(1);
-        expect(conversations[0]!.body['resourceId']).toBe(CONNECTED_MODEL.id);
-        expect(conversations[0]!.body['tenantId']).toBe(TENANT_ID);
-        expect(conversations[0]!.bearer).toMatch(/^[A-Za-z0-9_-]{43}$/u);
-        expect(JSON.stringify(conversations[0]!.body['transcript'])).toContain(USER_TEXT);
+        expect(conversations).toHaveLength(2);
+        expect(
+          conversations.filter(({ body }) =>
+            JSON.stringify(body['instructions'])?.includes('You name conversations.')
+          )
+        ).toHaveLength(1);
+        for (const { body, bearer } of conversations) {
+          expect(body['resourceId']).toBe(CONNECTED_MODEL.id);
+          expect(body['tenantId']).toBe(TENANT_ID);
+          expect(bearer).toMatch(/^[A-Za-z0-9_-]{43}$/u);
+          expect(JSON.stringify(body['transcript'])).toContain(USER_TEXT);
+        }
 
         // REVOKE: the durable truth updates everywhere on the next read.
         const starmap = await starmapInstallation(engine.host);

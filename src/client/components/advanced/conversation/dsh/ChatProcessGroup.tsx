@@ -87,6 +87,7 @@ function useStableLiveTitle(desired: LiveTitle, active: boolean): LiveTitle {
 
 export function ChatProcessGroup({
   grouped,
+  defaultOpen = false,
   inlineSingle = false,
   groupKey,
   disclosureKey,
@@ -102,6 +103,7 @@ export function ChatProcessGroup({
 }: {
   groupKey: string;
   grouped: boolean;
+  defaultOpen?: boolean;
   inlineSingle?: boolean;
   disclosureKey: string;
   closed: boolean;
@@ -115,7 +117,7 @@ export function ChatProcessGroup({
   deferDetails?: boolean;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useSessionDisclosure(disclosureKey, false);
+  const [open, setOpen] = useSessionDisclosure(disclosureKey, grouped && defaultOpen);
   const bodyRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const bodyId = useId();

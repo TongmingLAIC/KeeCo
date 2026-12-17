@@ -24,7 +24,7 @@ import { buildApp } from '../apps/api/src/app.js';
 import { permissionControl } from './helpers/permission-policy.js';
 
 it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
-  'commits approval and delegation together, preserves retries, isolates executors and enforces enterprise mandatory confirmation',
+  'commits approval and delegation together, preserves retries, isolates executors and rechecks resource grants after a mandatory confirmation request',
   async () => {
     const loaded = await loadConfig(
       process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
@@ -202,9 +202,9 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         [member, owner.account_id, tenant]
       );
       await pool.query(
-        `INSERT INTO capability_enterprise_policies(tenant_id,capability,allow_use,allow_delegation,allow_persistent,require_confirmation,updated_by)
-      VALUES($1,'organization.people.search',true,true,false,true,$2)`,
-        [tenant, member]
+        `INSERT INTO enterprise_resource_grants(id,tenant_id,kind,resource_id,scope,subject_id,granted_by_account_id)
+          VALUES ($1,$2,'Plugin','directory','tenant',$2,$3)`,
+        [newEntityId(), tenant, owner.account_id]
       );
       run.input.approvalMode = 'full_access';
       const policy = createRunToolApprovalPolicy(
@@ -218,6 +218,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         tenantId: run.tenantId,
         capabilityId: 'organization.people.search',
         toolName: 'organization.people.search',
+        mandatoryReason: 'Confirm directory access',
         arguments: {},
         sideEffect: 'none' as const,
         signal: new AbortController().signal
@@ -272,8 +273,8 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       const enterprise = (await permissions.offer(run, 'organization.people.search', {}))!;
       expect(enterprise.canRemember).toBe(false);
       await pool.query(
-        'UPDATE capability_enterprise_policies SET allow_delegation=false WHERE tenant_id=$1',
-        [tenant]
+        'UPDATE enterprise_resource_grants SET revoked_at=now(), revoked_by_account_id=$2 WHERE tenant_id=$1',
+        [tenant, owner.account_id]
       );
       expect(await policy(prepared)).toMatchObject({ kind: 'deny' });
     } finally {

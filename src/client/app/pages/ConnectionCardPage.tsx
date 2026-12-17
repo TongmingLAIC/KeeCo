@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
 import { useQueryFocus } from '@keeco/shared/hooks/useQueryFocus';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   ChevronRight,
   Copy,
@@ -49,6 +49,7 @@ import { ConnectionVerification } from '@keeco/plugins/connections/client/Connec
 
 export default function ConnectionCardPage() {
   useInterfaceLanguage();
+  const location = useLocation();
   const { user, refreshUser } = useAuth();
   const canInvite = useCan('user.create');
   const [invite, setInvite] = useState(false);
@@ -120,7 +121,7 @@ export default function ConnectionCardPage() {
                   <AccountLoginMethods />
                 </div>
               </Disclosure>
-              <Link className="profile-usage-link" to="/profile/token">
+              <Link className="profile-usage-link" to="/profile/token" state={location.state}>
                 <ChartNoAxesColumn size={20} aria-hidden />
                 <span>{interfaceCopy('用量与账单')}</span>
                 <ChevronRight size={14} aria-hidden />

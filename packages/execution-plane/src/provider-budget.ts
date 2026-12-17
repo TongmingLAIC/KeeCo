@@ -9,7 +9,7 @@ import {
   type TokenUsage
 } from '@keeco/usage';
 import type { ModelUnitUsage } from '@keeco/contracts/model-usage';
-import type { AuthorizedNativeBinding } from '@keeco/model-gateway';
+import { sessionGenerationLimit, type AuthorizedNativeBinding } from '@keeco/model-gateway';
 import type { ModelGenerateRequest } from '@keeco/agent-protocol';
 import type { NativeModelRequest } from '@keeco/agent-protocol';
 import { lookupProtocol } from '@keeco/model-adapters';
@@ -113,7 +113,9 @@ export function providerBudgetRequest(
       maxInputTokens: input,
       maxOutputTokens: Math.min(
         output,
-        request.invocation?.modelGenerationParameters?.maxOutputTokens ?? DEFAULT_MAX_TOKENS
+        request.invocation?.modelGenerationParameters?.maxOutputTokens ??
+          sessionGenerationLimit(request, binding) ??
+          DEFAULT_MAX_TOKENS
       ),
       inputAccounting: 'capacity-reservation'
     }

@@ -17,6 +17,8 @@ import * as officeApi from '@keeco/plugins/documents/client/api/office';
 import * as platformApi from '../../shared/api';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initialSessionViewState } from './sessionReducer';
+import { MobileSessionActionsContext } from './SessionConversationPane';
+import { MobileTurnHeading } from './MobileSessionActions';
 import RunTree from './RunTree';
 import type { SessionLayoutContext } from './SessionLayoutContext';
 import type { UseSessionViewResult } from './useSessionView';
@@ -179,14 +181,27 @@ vi.mock('./SessionComposerAdapter', () => ({
 vi.mock('./SessionTimeline', () => ({
   default: ({
     onRestore,
+    onReferenceLink,
     renderInteraction,
     tail
   }: {
     onRestore?: (seq: number) => void;
+    onReferenceLink?: (url: string) => void;
     renderInteraction?: (id: string) => ReactNode;
     tail?: (scrollHint: ReactNode) => ReactNode;
   }) => (
     <>
+      <MobileSessionActionsContext.Consumer>
+        {(onOpen) =>
+          onOpen && (
+            <MobileTurnHeading
+              profile={{ name: '写作助手' }}
+              timestamp={undefined}
+              onOpen={onOpen}
+            />
+          )
+        }
+      </MobileSessionActionsContext.Consumer>
       <p>既有正文</p>
       {mocks.view.state.itemOrder.map((id: string) => {
         const item = mocks.view.state.items[id];
@@ -201,6 +216,11 @@ vi.mock('./SessionTimeline', () => ({
         );
       })}
       {onRestore ? <button onClick={() => onRestore(2)}>回到此检查点</button> : null}
+      {onReferenceLink && (
+        <button onClick={() => onReferenceLink('https://team.feishu.cn/docx/abc')}>
+          引用链接到输入框
+        </button>
+      )}
       {tail?.(null)}
     </>
   )
@@ -278,6 +298,29 @@ const open = () =>
       </Routes>
     </MemoryRouter>
   );
+
+it('prefills an editable link only for a writable current session, scoped to its account', () => {
+  mocks.remoteFileOwner = 'owner-account';
+  const page = () => (
+    <MemoryRouter initialEntries={['/session/session-one']}>
+      <Routes>
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const view = render(page());
+  fireEvent.click(screen.getByRole('button', { name: '引用链接到输入框' }));
+  expect(JSON.parse(screen.getByLabelText('会话带入内容').textContent!)).toMatchObject({
+    text: 'https://team.feishu.cn/docx/abc',
+    oncePerNavigation: true
+  });
+  mocks.remoteFileOwner = 'next-account';
+  view.rerender(page());
+  expect(screen.getByLabelText('会话带入内容').textContent).toBe('');
+  mocks.view.state = { ...mocks.view.state, role: 'viewer' };
+  view.rerender(page());
+  expect(screen.queryByRole('button', { name: '引用链接到输入框' })).toBeNull();
+});
 
 it('pauses a snapshot source jump when history fails and resumes after a successful retry', () => {
   vi.useFakeTimers();
@@ -629,7 +672,11 @@ it.each([false, true])(
     openMobileSession(remote);
     const back = screen.getByRole('button', { name: remote ? '返回设备会话' : '返回首页' });
     expect(screen.getByRole('heading', { name: '原名称' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '更多操作' })).toBeTruthy();
+    const header = within(screen.getByRole('group', { name: '原名称' }));
+    expect(header.getAllByRole('button')).toEqual([
+      back,
+      header.getByRole('button', { name: '新建会话' })
+    ]);
     expect(screen.queryByRole('button', { name: '展开导航' })).toBeNull();
     mocks.beforeNavigate.mockReturnValueOnce(false);
     fireEvent.click(back);
@@ -680,21 +727,14 @@ it('returns to the originating project only after the draft guard accepts', () =
 });
 
 it.each([false, true])(
-  'opens the fresh local composer from the mobile actions menu (remote=%s)',
+  'opens a fresh local composer directly from the guarded mobile header (remote=%s)',
   async (remote) => {
     openMobileSession(remote);
-    const trigger = screen.getByRole('button', { name: '更多操作' });
-    fireEvent.click(trigger);
-    const sheet = within(await screen.findByRole('dialog', { name: '会话操作' }));
-    const fresh = await sheet.findByRole('button', {
-      name: remote ? '在本机新建会话' : '新会话'
-    });
-    if (remote) {
-      expect(sheet.queryByRole('button', { name: '打开工作区' })).toBeNull();
-      expect(screen.queryByRole('button', { name: '新会话' })).toBeNull();
-    } else {
-      expect(sheet.getByRole('button', { name: '打开工作区' })).toBeTruthy();
-    }
+    const fresh = screen.getByRole('button', { name: '新建会话' });
+    mocks.beforeNavigate.mockReturnValueOnce(false);
+    fireEvent.click(fresh);
+    expect(screen.queryByLabelText('首页位置')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
     const command = vi.spyOn(platformApi, 'apiCommand');
     try {
       fireEvent.click(fresh);
@@ -1426,7 +1466,9 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   mocks.compact = true;
   open();
   const conversation = screen.getByText('既有正文');
-  fireEvent.click(screen.getByRole('button', { name: '打开工作区' }));
+  const opener = screen.getByRole('button', { name: '更多操作' });
+  fireEvent.click(opener);
+  fireEvent.click(await screen.findByRole('button', { name: '打开工作区' }));
   expect(screen.getByRole('navigation', { name: '工具快捷入口' })).toBeTruthy();
   expect(screen.queryByRole('tablist')).toBeNull();
   expect(screen.queryByRole('button', { name: '打开标签页菜单' })).toBeNull();
@@ -1434,10 +1476,9 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   fireEvent.click(await screen.findByRole('menuitem', { name: '目标与续行' }));
   expect(screen.getByRole('region', { name: '目标与续行' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回会话' }));
-  const opener = screen.getByRole('button', { name: '打开工作区' });
   expect(document.activeElement).toBe(opener);
   expect(screen.getByText('既有正文')).toBe(conversation);
-  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+  fireEvent.click(opener);
   const sheet = within(await screen.findByRole('dialog', { name: '会话操作' }));
   fireEvent.click(sheet.getByRole('button', { name: '打开工作区' }));
   fireEvent.click(screen.getByRole('button', { name: '目标与续行' }));

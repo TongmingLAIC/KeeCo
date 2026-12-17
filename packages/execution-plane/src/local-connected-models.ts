@@ -330,9 +330,9 @@ export class LocalConnectedModels {
           (await this.list(principal)).find((item) => item.resource.preferred)?.identifier ?? null
         );
       },
-      resolveAuthorized: async (principal, identifier, catalogId) => {
+      resolveAuthorized: async (principal, identifier, catalogId, ...options) => {
         if (!isConnectedModel(identifier))
-          return local.resolveAuthorized(principal, identifier, catalogId);
+          return local.resolveAuthorized(principal, identifier, catalogId, ...options);
         if (catalogId != null)
           throw new ModelAuthorityError('model_not_authorized', '企业模型引用不匹配。');
         return this.semantics(await this.resolve(principal, identifier));

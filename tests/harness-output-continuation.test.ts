@@ -434,15 +434,49 @@ it.each(['live', 'receipt', 'assistant', 'legacy-notice', 'legacy-queued'] as co
   }
 );
 
+it('links only the direct text continuation and omits interrupted reasoning from its input', async () => {
+  const f = await fixture();
+  vi.mocked(f.client.generate).mockImplementation(async (request) => {
+    f.requests.push(request);
+    return f.requests.length === 1
+      ? { content: 'first half, ', reasoning: 'private', toolCalls: [], termination: 'max-tokens' }
+      : { content: 'second half.', toolCalls: [] };
+  });
+  const orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
+  try {
+    const selected = await orchestrator.selectOrCreate(f.start);
+    if (selected.path !== 'bridge') throw Error('bridge expected');
+    await orchestrator.deliver(f.runId, newEntityId(), 'Complete the sentence');
+    await selected.run.whenIdle();
+    expect(f.requests).toHaveLength(2);
+    expect(f.requests[1]?.transcript.at(-2)).toEqual({
+      role: 'assistant',
+      content: 'first half, '
+    });
+    const receipt = (await f.ledger.loadCorrelations(f.runId)).find(
+      (call) => call.callId === f.requests[1]?.invocation?.callId
+    )?.receipt;
+    expect(receipt?.result).toMatchObject({
+      text: 'second half.',
+      continuedFromCallId: f.requests[0]?.invocation?.callId
+    });
+  } finally {
+    await orchestrator.dispose();
+    await f.host.close();
+  }
+});
+
 it.each(['live', 'recover'] as const)(
-  'settles reasoning-only truncation without another call (%s)',
+  'bounds reasoning-only recovery to one new model call (%s)',
   async (mode) => {
     const f = await fixture();
     vi.mocked(f.client.generate).mockImplementation(async (request) => {
       f.requests.push(request);
       return {
         content: null,
+        reasoning: 'private reasoning',
         reasoningSummary: 'unfinished analysis',
+        usage: { promptTokens: 12, completionTokens: 25600, totalTokens: 25612 },
         toolCalls: [],
         termination: 'max-tokens'
       };
@@ -479,7 +513,12 @@ it.each(['live', 'recover'] as const)(
         run = recovered.run;
         await run.whenIdle();
       }
-      expect(f.requests).toHaveLength(1);
+      expect(f.requests).toHaveLength(2);
+      expect(f.requests[1]?.previousOutputTokens).toBe(25600);
+      expect(f.requests[1]?.invocation?.callId).not.toBe(f.requests[0]?.invocation?.callId);
+      expect(JSON.stringify(f.requests[1]?.transcript)).not.toMatch(
+        /private reasoning|unfinished analysis/
+      );
       expect(
         run.agent.session.workingEvents().findLast((e) => e.type === 'turn/end')?.data
       ).toMatchObject({

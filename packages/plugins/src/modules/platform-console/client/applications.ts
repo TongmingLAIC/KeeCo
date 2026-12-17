@@ -1,4 +1,5 @@
 import type { ConsoleMenuRecord } from '@keeco/shared/menu/types';
+import { consoleIconNames } from '../../console-ui/client/iconNames.ts';
 
 export const platformApplications: ConsoleMenuRecord[] = [
   {
@@ -8,7 +9,7 @@ export const platformApplications: ConsoleMenuRecord[] = [
     name: '平台首页',
     description: '平台调用、节点状态与入驻企业概况',
     scope: 'platform',
-    icon: 'Gauge',
+    icon: consoleIconNames.page.overview,
     entrancePermissions: ['tenant.manage'],
     pages: [{ id: 'overview', label: '首页', path: '', aliases: ['平台总览', '总览'] }]
   },
@@ -19,7 +20,7 @@ export const platformApplications: ConsoleMenuRecord[] = [
     name: '企业',
     description: '创建、停用与配置入驻企业',
     scope: 'platform',
-    icon: 'Building2',
+    icon: consoleIconNames.page.tenants,
     entrancePermissions: ['tenant.manage'],
     pages: [
       {
@@ -37,7 +38,7 @@ export const platformApplications: ConsoleMenuRecord[] = [
     name: '模型规格',
     description: '社区模型库中的标准模型规格，只读',
     scope: 'platform',
-    icon: 'Boxes',
+    icon: consoleIconNames.page['model-specs'],
     entrancePermissions: ['platform.catalog.manage'],
     pages: [
       {
@@ -55,7 +56,7 @@ export const platformApplications: ConsoleMenuRecord[] = [
     name: '运行与运维',
     description: '平台服务实例与执行隔离环境',
     scope: 'platform',
-    icon: 'Activity',
+    icon: consoleIconNames.group.operations,
     entrancePermissions: ['tenant.manage'],
     pages: [
       {
@@ -81,7 +82,7 @@ export const platformApplications: ConsoleMenuRecord[] = [
     name: '平台用量分析',
     description: '跨企业的调用、Token 与成本',
     scope: 'platform',
-    icon: 'ChartColumn',
+    icon: consoleIconNames.page.usage,
     entrancePermissions: ['tenant.manage'],
     pages: [
       {
@@ -100,7 +101,7 @@ export const platformApplications: ConsoleMenuRecord[] = [
     name: '平台审计日志',
     description: '平台管理员的身份与授权操作记录',
     scope: 'platform',
-    icon: 'ScrollText',
+    icon: consoleIconNames.page.audit,
     entrancePermissions: ['platform.audit.view'],
     pages: [{ id: 'audit', label: '审计日志', path: 'audit', aliases: ['平台审计'] }]
   },
@@ -111,7 +112,7 @@ export const platformApplications: ConsoleMenuRecord[] = [
     name: '域名与登录',
     description: '登录域名与登录方式',
     scope: 'platform',
-    icon: 'Globe2',
+    icon: consoleIconNames.page['login-hosts'],
     entrancePermissions: ['tenant.manage'],
     pages: [
       {
@@ -129,7 +130,7 @@ export const platformApplications: ConsoleMenuRecord[] = [
     name: '网站外观',
     description: '品牌、站点外观与上传资源',
     scope: 'platform',
-    icon: 'Palette',
+    icon: consoleIconNames.page.branding,
     entrancePermissions: ['tenant.manage'],
     pages: [
       {

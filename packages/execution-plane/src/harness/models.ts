@@ -250,6 +250,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     const mapped = mapNativeModelParts(selected ? { ...options, ...selected.route } : options);
     const request: ModelGenerateRequest = {
       acceptTruncatedOutput: true,
+      ...(mapped.previousOutputTokens ? { previousOutputTokens: mapped.previousOutputTokens } : {}),
       diagnosticPurpose: options.purpose ?? 'model',
       transcript: mapped.transcript,
       tools: mapped.tools,
@@ -278,6 +279,8 @@ export class GovernedLlmAdapter extends LlmAdapter {
       ...(mapped.history?.entries ?? []),
       ...(projected?.transcript ?? mapped.transcript)
     ];
+    const guidance = attachmentReadGuidance(request.transcript);
+    if (guidance.length) request.instructions = [...(request.instructions ?? []), ...guidance];
     const receipts =
       options.contextEvidence?.filter((entry) => entry.kind === 'keeco.references') ?? [];
     if (receipts.length > 1) throw new Error('native_context_adoption_ambiguous');
@@ -764,6 +767,17 @@ function mapNativeModelParts(
   const instructions: string[] = [];
   if (options.system !== undefined) instructions.push(options.system);
   const transcript: DriverTranscriptEntry[] = [];
+  let previousOutputTokens: number | undefined;
+  const interrupted = new Set<string>();
+  for (const message of options.messages) {
+    if (message.role === 'assistant' || message.source?.kind === 'user')
+      previousOutputTokens = undefined;
+    if (message.source?.kind === 'runtime-notice' && message.source.outputRecovery) {
+      const recovery = message.source.outputRecovery;
+      interrupted.add(recovery.afterMessageId);
+      previousOutputTokens = recovery.previousOutputTokens;
+    }
+  }
   // The native journal keeps superseded dynamic snapshots. Only the latest
   // host-owned snapshot enters the model view, including after policy rollback;
   // ordinary user messages, tools and the durable journal remain complete.
@@ -821,6 +835,13 @@ function mapNativeModelParts(
         break;
       }
       case 'assistant': {
+        if (message.id && interrupted.has(message.id)) {
+          const partial = blocks
+            .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+            .join('');
+          if (partial.trim()) transcript.push({ role: 'assistant', content: partial });
+          break;
+        }
         const text: string[] = [];
         const reasoning: string[] = [];
         const toolCalls: DriverTranscriptToolCall[] = [];
@@ -873,6 +894,7 @@ function mapNativeModelParts(
   }
   return {
     transcript,
+    previousOutputTokens,
     history,
     tools: (options.tools ?? []).map((tool) => ({
       id: tool.name,
@@ -946,6 +968,7 @@ import {
   readHistoryTranscript,
   historyContentDigest,
   assertHistoryAdoption,
+  attachmentReadGuidance,
   assertContextPackInput,
   validateModelDispatch,
   type AgentReferenceAssembly

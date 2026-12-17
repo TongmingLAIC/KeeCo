@@ -65,7 +65,9 @@ export type ProviderRefreshResult =
 export interface ProviderDefinitionHooks {
   /** Historical OAuth scopes do not opt an account into newly introduced effects. */
   readonly defaultDisabledModules?: readonly string[];
-  permissionModule?(operation: string): string | undefined;
+  /** Only an explicitly enabled parent can lift a child's default denial. */
+  readonly defaultModuleParent?: (module: string) => string | undefined;
+  permissionModule?(operation: string, connectorId: string): string | undefined;
   /** Pure classification of the original authentication method. Unknown kinds
    * cannot replace an existing connection; callers must authorize a new one. */
   credentialIdentityKind?(input: { readonly authMethod: string }): 'user' | 'app' | null;
@@ -192,6 +194,10 @@ export interface ConnectorDefinition {
   readonly version: string;
   readonly hostRequirements?: HostRequirements;
   readonly operations: readonly OperationManifest[];
+  /** Allow the connector to narrow its tool set using the selected connection's live grant. */
+  readonly includeGrant?: boolean;
+  /** Independent anonymous read channel. Its origin is never added to credentialed egress. */
+  readonly publicCatalog?: { readonly baseUrl: string; readonly transport: EgressTransport };
   /** 只允许受信内置包（如 CLI 托管）读取秘密。 */
   readonly needsSecret?: boolean;
   /** Domain implementation owned by an installed application. Never offered as
@@ -204,8 +210,14 @@ export interface ConnectorDefinition {
 
 /** 调用执行环境；凭据只经出站网关注入，连接器拿不到令牌本体。 */
 export interface ConnectorExec {
+  readonly grant?: {
+    readonly grantedScopes: readonly string[];
+    readonly disabledModules: readonly string[];
+    readonly enabledOperations: readonly string[];
+  };
   /** 只能访问 provider.endpoints.origins。 */
   readonly fetch: AuthorizedFetch;
+  readonly catalogFetch?: AuthorizedFetch;
   readonly signal: AbortSignal;
   /** 沿用现有写边界。 */
   markEffectStarted(): void;

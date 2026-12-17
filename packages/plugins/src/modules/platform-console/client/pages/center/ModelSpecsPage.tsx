@@ -26,7 +26,7 @@ import {
   Tabs,
   Tag
 } from '@keeco/components/basic';
-import { Activity, ChartColumn, ChevronRight, Ellipsis, Layers, RefreshCw } from 'lucide-react';
+import { BadgeCheck, ChevronRight, Ellipsis, Eye, Layers, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 
@@ -329,7 +329,7 @@ export default function ModelSpecsPage() {
           />
           <MetricCard
             label="稳定"
-            icon={Activity}
+            icon={BadgeCheck}
             value={statusCount('stable').toLocaleString()}
             unit="个"
             meta="已正式发布"
@@ -337,7 +337,7 @@ export default function ModelSpecsPage() {
           />
           <MetricCard
             label="预览"
-            icon={ChartColumn}
+            icon={Eye}
             value={statusCount('preview').toLocaleString()}
             unit="个"
             meta={`另有 ${statusCount('deprecated').toLocaleString()} 个已弃用`}

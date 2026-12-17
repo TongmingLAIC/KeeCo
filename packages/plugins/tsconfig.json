@@ -5,7 +5,7 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "src/modules/feishu/catalog/labels.json"],
   "references": [
     {
       "path": "../files"

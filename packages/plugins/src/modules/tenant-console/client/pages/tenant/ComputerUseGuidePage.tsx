@@ -2,7 +2,6 @@ import { RecordOverlayTitle } from './RecordOverlayTitle';
 import { MousePointer2 } from 'lucide-react';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Fragment, useContext, useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
 import {
   Drawer,
   Switch,
@@ -25,7 +24,6 @@ import {
   type ComputerUseStatus
 } from '@keeco/shared/api/interactions';
 import { useActiveTenantScope } from '@keeco/shared/api/tenantScope';
-import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import DeviceConsolePage from './DeviceConsolePage';
 import { EnterpriseResult } from './EnterpriseResult';
 import { AvailabilityFacts, computerGates, type CapacityFact } from './InteractionAvailability';
@@ -128,8 +126,6 @@ function ComputerStatus({
   onShowPermissions: (() => void) | undefined;
 }) {
   const [details, setDetails] = useState<'driver' | 'account'>();
-  const { tid } = useAdminRouteQuery();
-  const { pathname } = useLocation();
   const account = useContext(AuthContext)?.user?.name || '当前账号';
   const { driver, composed, probeError } = status;
   const {
@@ -360,11 +356,7 @@ function ComputerStatus({
         />
         {setting && (
           <p className="computer-guide-setting-hint">
-            电脑操作开关只作用于你当前登录的账号，不是企业策略。成员能否使用企业能力在
-            <Link to={rebaseAdminHref(tenantRoute(tid, 'capability-policies'), pathname)}>
-              能力策略
-            </Link>
-            中设置。关闭后，当前账号的电脑操作立即停止，系统权限保持不变。
+            电脑操作开关仅影响当前登录的账号。关闭后，当前账号的电脑操作立即停止，系统权限保持不变。
           </p>
         )}
       </PagePanel>
@@ -394,14 +386,8 @@ function ComputerStatus({
               <dt>允许电脑操作</dt>
               <dd>{status.setting.enabled ? '开启' : '关闭'}</dd>
               {permissionFields}
-              <dt>企业成员规则</dt>
-              <dd>
-                <Link to={rebaseAdminHref(tenantRoute(tid, 'capability-policies'), pathname)}>
-                  能力策略
-                </Link>
-              </dd>
             </dl>
-            <p>该开关仅影响当前登录账号。系统权限和企业成员的授权规则保持不变。</p>
+            <p>该开关仅影响当前登录账号。系统权限和企业资源授权保持不变。</p>
           </div>
         </Drawer>
       )}

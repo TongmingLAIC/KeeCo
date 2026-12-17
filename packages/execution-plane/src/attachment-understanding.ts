@@ -3,11 +3,15 @@ import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import type { DocumentAttachment } from '@keeco/document';
 import type { ModelContentPart } from '@keeco/agent-runtime';
 import type { AttachmentUnderstanding } from '@keeco/plugins/documents';
+import { attachmentTextWindow, ATTACHMENT_TURN_BYTES } from './attachment-text-window.js';
 
 /** Original media is never gated on a text parser; Office data retains its source structure. */
 export async function prepareAttachmentInput(input: {
   attachment: DocumentAttachment;
   protocol: string;
+  /** Session inputs can carry a bounded view. Other consumers require the complete source. */
+  reader?: string | null;
+  maxBytes?: number;
   understand?: () => Promise<AttachmentUnderstanding>;
   extractText?: () => Promise<import('@keeco/plugins/documents').AttachmentTextExtraction>;
 }): Promise<{
@@ -51,8 +55,11 @@ export async function prepareAttachmentInput(input: {
   if (mime.startsWith('image/')) return native('image');
   if (mime.startsWith('audio/')) return native('audio');
   if (mime.startsWith('video/')) return native('video');
+  const windowed = input.reader !== undefined;
+  const oversized = windowed && file.content.length > (input.maxBytes ?? ATTACHMENT_TURN_BYTES);
   if (
     mime === 'application/pdf' &&
+    !oversized &&
     ['openai.chat', 'openai.responses', 'anthropic.messages', 'gemini.generate_content'].includes(
       input.protocol
     )
@@ -63,37 +70,53 @@ export async function prepareAttachmentInput(input: {
   const rangeNotice =
     'Use an available attachment reader with this attachmentId and contentDigest for missing pages or cells needed for the request. Report any remaining gaps.';
   let processing: 'plain-text-v1' | 'document-parse-v1' = 'plain-text-v1';
-  if (mime.startsWith('text/') || mime === 'application/json')
-    text = JSON.stringify({
+  const windowText = (source: Parameters<typeof attachmentTextWindow>[0]) => {
+    const view = attachmentTextWindow(source, input);
+    partial = view.coverage === 'partial';
+    return JSON.stringify(view);
+  };
+  if (mime.startsWith('text/') || mime === 'application/json') {
+    const source = {
       attachmentId: file.id,
       name: file.name,
       contentDigest,
       text: decodeUtf8Bytes(file.content)
-    });
-  else if (input.understand) {
+    };
+    text = windowed
+      ? windowText({ ...source, format: 'text', coverage: 'complete' })
+      : JSON.stringify(source);
+  } else if (input.understand) {
     const result = await input.understand();
     if (result.contentDigest !== contentDigest) throw new Error('attachment_version_changed');
-    if (result.coverage === 'no-extractable-text') return native('file');
+    if (!windowed && result.coverage === 'no-extractable-text') return native('file');
     processing = 'document-parse-v1';
     partial = result.coverage === 'partial';
-    text = JSON.stringify({
-      ...result,
-      handling: 'document-structure',
-      ...(partial ? { notice: rangeNotice } : {})
-    });
+    text = windowed
+      ? windowText(result)
+      : JSON.stringify({
+          ...result,
+          handling: 'document-structure',
+          ...(partial ? { notice: rangeNotice } : {})
+        });
   } else if (input.extractText) {
     processing = 'document-parse-v1';
     const result = await input.extractText();
     if (result.contentDigest !== contentDigest) throw new Error('attachment_version_changed');
     partial = result.truncated;
-    text = JSON.stringify({
+    const source = {
       attachmentId: file.id,
       name: file.name,
       ...result,
       ...(result.truncated ? { notice: rangeNotice } : {}),
       coverage: result.truncated ? 'partial' : 'complete'
-    });
-  } else return native('file');
+    } as const;
+    text = windowed
+      ? windowText({ ...source, format: file.name.split('.').at(-1)?.toLowerCase() ?? 'document' })
+      : JSON.stringify(source);
+  } else {
+    if (oversized) throw new Error('attachment_reader_unavailable');
+    return native('file');
+  }
   return {
     text,
     ...(partial ? { partial: true } : {}),

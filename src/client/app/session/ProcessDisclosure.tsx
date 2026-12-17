@@ -39,6 +39,7 @@ export default function ProcessDisclosure({
 }) {
   const desktop = useContext(DesktopSessionContext);
   const mobile = useContext(MobileSessionActionsContext);
+  const conversation = desktop || !!mobile;
   const entries = [...(process?.entries ?? inline), ...(answer ? [answer] : [])].filter((entry) => {
     if (entry.kind !== 'item') return true;
     // A completed model dispatch has no visible row. It must not split adjacent file operations.
@@ -62,12 +63,8 @@ export default function ProcessDisclosure({
     !answer && !background
   );
   const completed = !!process?.settled && !process.running;
-  const latestPlan =
-    mobile && completed && !background
-      ? entries.findLast((entry) => entry.kind === 'item' && entry.item.kind === 'plan')
-      : undefined;
   const keepVisible = (entry: TimelineEntry) => {
-    if (entry === answer || entry === latestPlan) return true;
+    if (entry === answer) return true;
     if (entry.kind !== 'item') return false;
     if (entry.memberArrival) return true;
     const eventType = record(entry.item.payload)?.lastEventType;
@@ -99,17 +96,9 @@ export default function ProcessDisclosure({
     transcriptPolicy.foldCompletedTurns &&
     (answerHasReasoning || entries.some((entry) => !keepVisible(entry)));
   const open = !foldable || expanded;
-  const planSummary =
-    latestPlan &&
-    answer &&
-    entries.length === 2 &&
-    !answerHasReasoning &&
-    process?.outcome === 'succeeded'
-      ? [answer, latestPlan]
-      : undefined;
   const steps = entries.filter((entry) => entry !== answer);
   const readsOnly =
-    desktop &&
+    conversation &&
     foldable &&
     process.outcome === 'succeeded' &&
     !answerHasReasoning &&
@@ -148,11 +137,11 @@ export default function ProcessDisclosure({
     .join(' · ');
   return (
     <section className="sess-process" aria-label={process ? interfaceCopy('处理过程') : undefined}>
-      {completed && (!planSummary || process.duration) ? (
+      {completed ? (
         <ChatTurnProcess
           turnKey={process.key}
           icon={
-            desktop &&
+            conversation &&
             (process.outcome === 'succeeded' ? (
               <CircleCheck size={16} aria-hidden />
             ) : process.outcome === 'failed' || process.outcome === 'blocked' ? (
@@ -179,7 +168,7 @@ export default function ProcessDisclosure({
       {process?.observation && problem ? <p>{problem}</p> : null}
       <ConversationProcessFlow
         sessionId={sessionId}
-        entries={planSummary ?? entries}
+        entries={entries}
         groupActivity={groupActivity}
         settled={!!process?.settled}
         runStates={process?.runStates}

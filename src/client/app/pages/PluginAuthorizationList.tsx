@@ -1,3 +1,4 @@
+import { useDirectoryReturn } from './capabilities/useDirectoryReturn';
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ChevronRight, RefreshCw } from 'lucide-react';
@@ -18,6 +19,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { useRouteReturn, useRouteScroll } from '@keeco/shared/hooks/useRouteReturn';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
 import { standardPluginActionFailure } from '../plugins/catalog/standardFailure';
@@ -61,6 +63,7 @@ function detailHref(row: CatalogInstall, catalog?: string, mobile = false) {
 
 /** Settings lists installed plugins and only changes whether each one is enabled. */
 export function PluginAuthorizationList() {
+  const returnToDirectory = useDirectoryReturn();
   const language = useInterfaceLanguage();
   const { user } = useAuth();
   const location = useLocation();
@@ -71,17 +74,25 @@ export function PluginAuthorizationList() {
   const shell = useSharedSessionLayout();
   const [params, setParams] = useSearchParams();
   const returned = (location.state ?? null) as CatalogReturn | null;
+  const { back, previous, returnedFrom } = useRouteReturn();
+  const focus = returnedFrom?.state?.marketReturnTo?.state ?? location.state;
   const settingsReturnTo = location.state?.settingsReturnTo;
   const market = mobile
-    ? (safeCapabilityReturn(typeof settingsReturnTo === 'string' ? settingsReturnTo : undefined) ??
-      safeCapabilityReturn(typeof returned?.catalog === 'string' ? returned.catalog : undefined) ??
-      safeCapabilityReturn(params.get('returnTo')))
+    ? previous
+      ? safeCapabilityReturn(previous.pathname + previous.search + previous.hash)
+      : (safeCapabilityReturn(
+          typeof settingsReturnTo === 'string' ? settingsReturnTo : undefined
+        ) ??
+        safeCapabilityReturn(
+          typeof returned?.catalog === 'string' ? returned.catalog : undefined
+        ) ??
+        safeCapabilityReturn(params.get('returnTo')))
     : undefined;
   const search = mobile ? (params.get('q') ?? '') : '';
   const term = search.trim().toLocaleLowerCase();
   const status = mobile ? params.get('status') : null;
   const stateFilter = status === 'active' || status === 'inactive' ? status : null;
-  const [expanded, setExpanded] = useState(!!stateFilter || !!location.state?.pluginFilters);
+  const [expanded, setExpanded] = useState(!!stateFilter || !!focus?.pluginFilters);
   const update = (values: { q?: string | null; status?: string | null }) => {
     const nextParams = new URLSearchParams(params);
     for (const [key, value] of Object.entries(values))
@@ -135,10 +146,11 @@ export function PluginAuthorizationList() {
         row.pkg.originalVersion?.toLocaleLowerCase().includes(term))
   );
   useLayoutEffect(() => {
-    if (!mobile || !query.isSuccess || !focused.current) return;
+    if (!query.isSuccess || !focused.current) return;
     focused.current.focus({ preventScroll: true });
     focused.current.scrollIntoView?.({ block: 'nearest' });
-  }, [mobile, location.key, query.isSuccess]);
+  }, [focus?.focusInstallation, location.key, query.isSuccess]);
+  const list = useRouteScroll<HTMLUListElement>('.settings-layout-panel', results.length > 0);
   const toggle = async (row: (typeof rows)[number], enabled: boolean) => {
     if (busyKey) return;
     setBusyKey(row.packageKey);
@@ -186,7 +198,7 @@ export function PluginAuthorizationList() {
             ? {
                 label: copy('返回能力入口'),
                 onBack: () => {
-                  if (shell?.beforeNavigate?.() ?? true)
+                  if ((shell?.beforeNavigate?.() ?? true) && !back())
                     go(market, {
                       replace: true,
                       state: returned?.catalog === market ? returned : undefined
@@ -243,7 +255,11 @@ export function PluginAuthorizationList() {
                     count: rows.filter((row) => row.active).length
                   })}
             </strong>
-            <Link to="/market/plugins" state={marketDetailOrigin(location)}>
+            <Link
+              to="/market/plugins"
+              state={marketDetailOrigin(location)}
+              onClick={(event) => returnToDirectory('/market/plugins', event)}
+            >
               {copy('浏览目录')}
               <img src={next} alt="" />
             </Link>
@@ -264,9 +280,10 @@ export function PluginAuthorizationList() {
           title={copy('尚未安装插件')}
           actions={
             <Button
-              onClick={() =>
-                go('/market/plugins', { state: mobile ? marketDetailOrigin(location) : undefined })
-              }
+              onClick={() => {
+                if (!returnToDirectory('/market/plugins'))
+                  go('/market/plugins', { state: marketDetailOrigin(location) });
+              }}
             >
               {copy('浏览目录')}
             </Button>
@@ -285,6 +302,7 @@ export function PluginAuthorizationList() {
       )}
       {results.length > 0 && (
         <ul
+          ref={list}
           className="plugin-authorization-list"
           data-mobile={mobile || undefined}
           aria-label={copy('插件')}
@@ -297,16 +315,15 @@ export function PluginAuthorizationList() {
               : summary;
             const target = detailHref(row.installation, returned?.catalog, mobile);
             const id = row.installation.installation.id;
-            const origin = mobile
-              ? marketDetailOrigin({
-                  ...location,
-                  state: {
-                    ...location.state,
-                    focusInstallation: id,
-                    pluginFilters: expanded
-                  }
-                })
-              : returned;
+            const origin = marketDetailOrigin({
+              ...location,
+              state: {
+                ...location.state,
+                focusInstallation: id,
+                pluginFilters: expanded
+              }
+            });
+            const focusRef = focus?.focusInstallation === id ? focused : undefined;
             const identity = (
               <>
                 <PluginMark pkg={row.pkg} />
@@ -327,7 +344,7 @@ export function PluginAuthorizationList() {
                 {mobile ? (
                   <Link
                     className="plugin-authorization-identity"
-                    ref={location.state?.focusInstallation === id ? focused : undefined}
+                    ref={focusRef}
                     to={target}
                     state={origin}
                     aria-label={copy('查看{{v0}}详情', { v0: name })}
@@ -357,6 +374,7 @@ export function PluginAuthorizationList() {
                   {!mobile && (
                     <Link
                       className="plugin-authorization-open"
+                      ref={focusRef}
                       to={target}
                       state={origin}
                       aria-label={copy('查看{{v0}}详情', { v0: name })}

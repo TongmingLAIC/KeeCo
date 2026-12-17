@@ -16,6 +16,7 @@ import { MobileTopBar } from '@keeco/components/mobile/MobileTopBar';
 import type { SelfMaasCatalogView, SelfMaasProviderView } from '@keeco/shared/api';
 import { useSelfMaasModels, useSelfMaasProviders } from '@keeco/shared/hooks';
 import { useModelServices } from '@keeco/shared/hooks/modelServices';
+import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import { useUserDefaultModel } from '@keeco/shared/hooks/useUserDefaultModel';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
@@ -25,15 +26,7 @@ import next from '@keeco/shared/assets/mobile/chevronRight.svg';
 import more from '@keeco/shared/assets/mobile/search/more.svg';
 import settings from '@keeco/shared/assets/mobile/sidebar/settings.svg';
 import plus from '@keeco/shared/assets/mobile/projects/plus.svg';
-import glm from '@keeco/shared/assets/mobile/models/glm.svg';
-import glmDetail from '@keeco/shared/assets/mobile/models/glmDetail.svg';
-import coding from '@keeco/shared/assets/mobile/models/coding.svg';
-import deep from '@keeco/shared/assets/mobile/models/deep.svg';
-import ali from '@keeco/shared/assets/mobile/models/ali.svg';
-import dou from '@keeco/shared/assets/mobile/models/dou.svg';
-import openai from '@keeco/shared/assets/mobile/models/openai.svg';
-import custom from '@keeco/shared/assets/mobile/models/custom.svg';
-import customLarge from '@keeco/shared/assets/mobile/models/customLarge.svg';
+import * as marks from '@keeco/shared/assets/logos/mobileModels';
 import { ModelSetupWizard } from '../onboarding/ModelConnectionForm';
 import key from '@keeco/shared/assets/mobile/models/key.svg';
 import modelIcon from '@keeco/shared/assets/mobile/models/model.svg';
@@ -55,11 +48,20 @@ import '@keeco/components/mobile/MobileModelHero.css';
 import './MobileModelServices.css';
 
 const brands = new Map([
-  ['Model/keeco/zhipu', { label: '智谱 GLM', subtitle: '智谱标准 API', icon: glm }],
-  ['Model/keeco/deepseek', { label: 'DeepSeek', subtitle: 'DeepSeek API', icon: deep }],
-  ['Model/keeco/volcengine-ark', { label: '豆包', subtitle: '火山方舟', icon: dou }],
-  ['Model/keeco/alibaba-cn', { label: '通义千问', subtitle: '阿里云百炼', icon: ali }],
-  ['Model/keeco/openai', { label: 'OpenAI', subtitle: 'OpenAI API', icon: openai }]
+  ['Model/keeco/zhipu', { label: '智谱 GLM', subtitle: '智谱标准 API', icon: marks.glmLogoUrl }],
+  [
+    'Model/keeco/deepseek',
+    { label: 'DeepSeek', subtitle: 'DeepSeek API', icon: marks.deepseekLogoUrl }
+  ],
+  [
+    'Model/keeco/volcengine-ark',
+    { label: '豆包', subtitle: '火山方舟', icon: marks.doubaoLogoUrl }
+  ],
+  [
+    'Model/keeco/alibaba-cn',
+    { label: '通义千问', subtitle: '阿里云百炼', icon: marks.qwenLogoUrl }
+  ],
+  ['Model/keeco/openai', { label: 'OpenAI', subtitle: 'OpenAI API', icon: marks.openaiLogoUrl }]
 ]);
 
 function titleOf(service: Service) {
@@ -75,17 +77,13 @@ const directory = path({ view: 'directory' });
 const modelName = (item: SelfMaasCatalogView) =>
   item.displayName || item.upstreamModelName || item.upstreamModelId;
 const mark = (src: string) => (
-  <img alt="" src={src} className={src === openai ? 'mobile-service-openai' : undefined} />
+  <img
+    alt=""
+    src={src}
+    className={src === marks.openaiLogoUrl ? 'mobile-service-openai' : undefined}
+  />
 );
 const icon = (src: string) => <span className="mobile-model-icon">{mark(src)}</span>;
-
-function nextPage({ state }: ReturnType<typeof useLocation>) {
-  return {
-    ...state,
-    modelPage: true,
-    ...(state?.fromModelSetup && { modelSetupDepth: (state.modelSetupDepth ?? 1) + 1 })
-  };
-}
 
 function Row({
   to,
@@ -102,7 +100,7 @@ function Row({
 }) {
   const location = useLocation();
   return (
-    <Link to={to} state={nextPage(location)}>
+    <Link to={to} state={location.state}>
       {logo}
       <span className="mobile-model-copy">
         <strong>{name}</strong>
@@ -187,7 +185,7 @@ function ManageModels({
     <section className="mobile-service-manage">
       <h2>
         {brand ? (
-          mark(brand.icon === glm ? glmDetail : brand.icon)
+          mark(brand.icon === marks.glmLogoUrl ? marks.glmDetailLogoUrl : brand.icon)
         ) : (
           <ProviderMark name={provider.name} address={provider.baseUrl} />
         )}
@@ -228,6 +226,7 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
   const [busy, setBusy] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+  const { back: returnToParent } = useRouteReturn();
   const shell = useSharedSessionLayout();
   const [params, setParams] = useSearchParams();
   const serviceId = params.get('service');
@@ -308,26 +307,25 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
   const title = copy(
     customPage ? '连接模型服务' : modelId ? '模型设置' : providerId ? '管理模型' : '模型服务'
   );
-  const go = (to: string) => navigate(to, { state: nextPage(location) });
+  const go = (to: string) => navigate(to, { state: location.state });
   const back = () => {
-    if (busy || !(shell?.beforeNavigate?.() ?? true)) return;
-    if (location.state?.modelPage || location.state?.fromModelOverview || fromSetup) {
-      navigate(-1);
-      return;
-    }
+    if (busy || shell?.beforeNavigate?.() === false || returnToParent()) return;
     const parent =
       modelId && provider
         ? path({ provider: provider.id })
         : selection
           ? manage
-          : customPage || management || serviceId || expanded
+          : customPage || view === 'connections' || serviceId || expanded
             ? path()
             : '/settings/models';
     navigate(
       location.state?.settingsReturnTo === '/market' && (!selection || search) && !customPage
         ? '/market'
         : parent,
-      { replace: true, state: location.state }
+      {
+        replace: true,
+        state: { ...location.state, fromModelSetup: false, fromModelOverview: false }
+      }
     );
   };
   const parts = {
@@ -356,12 +354,10 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
     return '?' + next;
   };
   const closeDialog = () => {
-    if (location.state?.modelPage) navigate(-1);
-    else {
-      const next = new URLSearchParams(params);
-      for (const k of ['connect', 'edit', 'add']) next.delete(k);
-      setParams(next, { replace: true, state: location.state });
-    }
+    if (busy || shell?.beforeNavigate?.() === false || returnToParent()) return;
+    const next = new URLSearchParams(params);
+    for (const k of ['connect', 'edit', 'add']) next.delete(k);
+    setParams(next, { replace: true, state: location.state });
   };
   const connected = (saved: boolean, connection?: SelfMaasProviderView) => {
     if (saved) onDefaultSaved();
@@ -413,7 +409,7 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
       ) : customPage ? (
         <section className="mobile-model-custom">
           <ListItemButton variant="mobile-card" onClick={back} disabled={busy}>
-            {mark(customLarge)}
+            {mark(marks.customLargeLogoUrl)}
             <span className="mobile-model-copy">
               <strong>{copy('自定义服务')}</strong>
               <small>{copy('填写兼容的 API 地址')}</small>
@@ -438,7 +434,11 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
         (!provider || (modelId && (!model || model.providerId !== provider.id)) ? (
           <ContentState
             title={copy(modelId ? '此模型已不可用' : '连接已不可用')}
-            actions={<Link to={manage}>{copy('全部服务')}</Link>}
+            actions={
+              <Link to={manage} state={location.state}>
+                {copy('全部服务')}
+              </Link>
+            }
           />
         ) : (
           <>
@@ -460,7 +460,7 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
         ))
       ) : management ? (
         <>
-          <Link className="mobile-model-hero" to={servicesLink} state={nextPage(location)}>
+          <Link className="mobile-model-hero" to={servicesLink} state={location.state}>
             <strong>{copy('我的连接')}</strong>
             {count !== undefined && <small>{copy('已启用 {{count}} 个模型', { count })}</small>}
           </Link>
@@ -492,7 +492,7 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
             <Link
               className="mobile-model-hero"
               to={saved.length === 1 ? path({ provider: saved[0]!.id }) : addLink}
-              state={nextPage(location)}
+              state={location.state}
             >
               <strong>{titleOf(selected)}</strong>
               {providers.isSuccess && (
@@ -511,9 +511,9 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
                     detail={operationNames([item]).join('、')}
                     logo={
                       item.key === 'glm-cn' ? (
-                        mark(coding)
+                        mark(marks.glmCodingLogoUrl)
                       ) : item.key === 'bigmodel' ? (
-                        icon(custom)
+                        icon(marks.customLogoUrl)
                       ) : (
                         <ProviderMark name={item.label} address={item.baseUrl} />
                       )
@@ -535,7 +535,7 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
           <Link
             className="mobile-model-hero"
             to={featured[0] ? path({ service: featured[0].definition.id }) : directory}
-            state={nextPage(location)}
+            state={location.state}
           >
             <strong>{copy('模型服务')}</strong>
             <small>{copy('选择提供 API Key 的服务商')}</small>
@@ -543,7 +543,7 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
           <section className="mobile-service-directory">
             <header>
               <h2>{copy(choice === 'directory' ? '供应商目录' : '服务商')}</h2>
-              <Link to={manage} state={nextPage(location)}>
+              <Link to={manage} state={location.state}>
                 {copy('管理连接')}
                 {mark(more)}
               </Link>
@@ -604,7 +604,7 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
               {matches(['custom', copy('自定义服务')]) && (
                 <Row
                   to={queryPath({ connect: 'custom' })}
-                  logo={<span className="mobile-model-brand">{mark(custom)}</span>}
+                  logo={<span className="mobile-model-brand">{mark(marks.customLogoUrl)}</span>}
                   name={copy('自定义服务')}
                   detail={copy('填写兼容的 API 地址')}
                 />
@@ -617,7 +617,7 @@ export function MobileModelServices({ onDefaultSaved }: { onDefaultSaved(): void
               !pending &&
               !savedError && <ContentState title={copy('没有匹配的模型服务')} />}
             {!expanded && services.length > featured.length && (
-              <Link className="mobile-services-more" to={directory} state={nextPage(location)}>
+              <Link className="mobile-services-more" to={directory} state={location.state}>
                 {copy('更多供应商')}
                 {mark(more)}
               </Link>

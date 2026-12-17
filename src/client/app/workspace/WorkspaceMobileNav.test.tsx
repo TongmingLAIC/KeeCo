@@ -8,8 +8,9 @@ const state = vi.hoisted(() => ({
   toggle: vi.fn(),
   guard: vi.fn(() => true),
   login: vi.fn(),
+  loadMore: vi.fn(),
   native: false,
-  user: null as { productSurface: 'web' | 'application' } | null,
+  user: null as { productSurface: 'web' | 'application'; deviceName?: string } | null,
   status: 'authenticated'
 }));
 vi.mock('../../shared/api/mobileNativeTransport', () => ({
@@ -29,11 +30,17 @@ vi.mock('./WorkspaceAccountMenu', () => ({
 vi.mock('../desktop/MobileHomeDevices', () => ({
   MobileHomeDevices: ({
     selected,
+    localLabel,
     onSelect
   }: {
     selected: string;
+    localLabel?: string;
     onSelect: (id: string) => void;
-  }) => <button onClick={() => onSelect(selected ? '' : 'computer')}>{selected || '本机'}</button>
+  }) => (
+    <button onClick={() => onSelect(selected ? '' : 'computer')}>
+      {selected || localLabel || '本机'}
+    </button>
+  )
 }));
 vi.mock('../session/SessionLayoutContext', () => ({
   useSharedSessionLayout: () => ({
@@ -41,7 +48,9 @@ vi.mock('../session/SessionLayoutContext', () => ({
     toggleHistory: state.toggle,
     beforeNavigate: state.guard,
     mobileSidebarHistory: { recent: '最近会话摘要', all: '完整会话列表' },
-    recentHistory: { home: { catalog: { available: true } } }
+    recentHistory: {
+      home: { catalog: { available: true }, hasMore: true, loadMore: state.loadMore }
+    }
   })
 }));
 function Location() {
@@ -96,6 +105,7 @@ function show(path = '/files', returnTo?: string) {
 }
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
   state.guard.mockReturnValue(true);
   state.status = 'authenticated';
@@ -125,7 +135,9 @@ it('keeps native navigation aligned with the shared application groups', () => {
 });
 it('keeps native settings in the footer and conversation actions in shared history', () => {
   state.native = true;
+  state.user = { productSurface: 'application', deviceName: '测试手机' };
   show();
+  expect(screen.getByRole('button', { name: '本机' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
   expect(document.querySelector('a[href="/session/companion"]')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -193,16 +205,45 @@ it('starts a fresh conversation only when the draft guard permits it', () => {
   expect(state.activate).not.toHaveBeenCalled();
 });
 
-it('offers the full history behind recent sessions and hands search to the workspace', () => {
+it('loads older sessions inside the drawer and hands search to the workspace', () => {
+  let reveal!: () => void;
+  let root: Element | Document | null | undefined;
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        root = options?.root;
+        reveal = () =>
+          callback(
+            [{ isIntersecting: true } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver
+          );
+      }
+      observe() {}
+      disconnect() {}
+    }
+  );
   show('/');
   expect(screen.getByText('最近会话摘要')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '最近使用' }));
-  expect(screen.getByText('完整会话列表')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '最近使用' })).toBeNull();
+  expect(screen.queryByText('完整会话列表')).toBeNull();
+  expect(root).toBe(document.querySelector('.mobile-menu-scroll'));
+  expect(state.loadMore).not.toHaveBeenCalled();
+  reveal();
+  reveal();
+  expect(state.loadMore).toHaveBeenCalledOnce();
   const search = vi.fn();
   window.addEventListener('keeco:open-search', search, { once: true });
   fireEvent.click(screen.getByRole('button', { name: '搜索' }));
   expect(search).toHaveBeenCalledOnce();
   expect(state.toggle).toHaveBeenCalledOnce();
+});
+
+it('keeps the project directory behind explicit project navigation', () => {
+  show('/session?navigation=projects');
+  expect(screen.getByText('完整会话列表')).toBeTruthy();
+  expect(screen.queryByText('最近会话摘要')).toBeNull();
+  expect(screen.queryByRole('button', { name: '更多会话' })).toBeNull();
 });
 
 it('changes device through the guarded home route without offering local actions remotely', () => {

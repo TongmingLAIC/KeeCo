@@ -1,5 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
+import { publicWordmarkLightUrl, publicWordmarkUrl } from '@keeco/shared/productBrand';
 import { App, Button, KeeCoLogo, Menu } from '@keeco/components/basic';
 import { PanelLeft, Plus } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -103,14 +104,14 @@ export function AppSidebar({
               <>
                 <img
                   className="app-app-sidebar-lockup app-app-sidebar-lockup-light"
-                  src={resolveBrandingAsset(branding, 'logo', '/logo.svg')}
+                  src={resolveBrandingAsset(branding, 'logo', publicWordmarkUrl)}
                   alt={branding.productName}
                   draggable={false}
                   data-brand-asset={branding.assets.logo ? 'custom' : undefined}
                 />
                 <img
                   className="app-app-sidebar-lockup app-app-sidebar-lockup-dark"
-                  src={resolveBrandingAsset(branding, 'logo_dark', '/logo-dark.svg')}
+                  src={resolveBrandingAsset(branding, 'logo_dark', publicWordmarkLightUrl)}
                   alt=""
                   draggable={false}
                   data-brand-asset={branding.assets.logo_dark ? 'custom' : undefined}

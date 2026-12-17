@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { brandingApi, defaultBrandingProfile } from '@keeco/shared/branding';
 import { App, ComponentsProvider } from '@keeco/components/basic';
 import { ApiError, type LoginHost } from '@keeco/shared/api';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -48,16 +50,22 @@ vi.mock('@keeco/shared/hooks', () => ({
 vi.mock('./LoginHostOAuthDrawer', () => ({ LoginHostOAuthDrawer: () => null }));
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.spyOn(brandingApi, 'manageProfile').mockResolvedValue(defaultBrandingProfile);
   listState.error = null;
   listState.cached = false;
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function show(child: React.ReactNode) {
   render(
     <ComponentsProvider theme={{ token: { motion: false } }}>
       <App>
-        <MemoryRouter>{child}</MemoryRouter>
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>{child}</MemoryRouter>
+        </QueryClientProvider>
       </App>
     </ComponentsProvider>
   );
@@ -72,6 +80,7 @@ it('rejects malformed or duplicate hosts and retains the draft after a concurren
     isDefault: false
   });
   show(<LoginHostsPage />);
+  expect(brandingApi.manageProfile).toHaveBeenCalledWith(host.id);
   fireEvent.click(screen.getByRole('button', { name: '新建域名' }));
   const dialog = within(await screen.findByRole('dialog', { name: '新建域名' }));
   const hostname = dialog.getByRole('textbox', { name: '域名' });

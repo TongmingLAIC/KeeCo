@@ -2,7 +2,9 @@ import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { App, Button, Drawer, Form, QueryState, Tag } from '@keeco/components/basic';
-import { ChevronRight, Globe } from 'lucide-react';
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
+import { ChevronRight } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import {
@@ -104,7 +106,7 @@ export function LoginHostOAuthDrawer({
       title={
         host && (
           <div className="platform-detail-heading">
-            <Globe size={20} aria-hidden />
+            <BrandLogoAvatar logo={resolveCommunicationLogo(provider)} size={32} />
             <div>
               <strong>
                 {provider === 'feishu'
@@ -164,7 +166,12 @@ export function LoginHostOAuthDrawer({
               onChange={setProvider}
               items={(['feishu', 'dingtalk', 'wecom'] as const).map((item) => ({
                 key: item,
-                label: providerLabel(t, item)
+                label: (
+                  <span className="login-host-method">
+                    <BrandLogoAvatar logo={resolveCommunicationLogo(item)} size={16} />
+                    {providerLabel(t, item)}
+                  </span>
+                )
               }))}
             />
           </div>

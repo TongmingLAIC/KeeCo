@@ -12,9 +12,12 @@ import {
 
 import { ChevronRight } from 'lucide-react';
 import { useContext } from 'react';
-import officeIcon from '@keeco/shared/assets/logos/office-document.svg';
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
+import { formatAttachmentSize } from '@keeco/components/advanced/composerAttachments';
+import { officeDocumentLogoUrl } from '@keeco/shared/assets/logos';
+import nextIcon from '../../shared/assets/mobile/chevronRight.svg';
 import { formatFileSize } from '@keeco/shared/domain/fileMetadata';
-import { DesktopSessionContext } from './SessionConversationPane';
+import { DesktopSessionContext, MobileSessionActionsContext } from './SessionConversationPane';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { OpenSessionArtifact } from './useOpenSessionArtifact';
 import {
@@ -26,6 +29,41 @@ import { ArtifactIcon, useResourceDescription, useResourceObjectUrl } from './Ar
 import type { SessionItemView } from './types';
 
 const THUMBNAIL_LIMIT = 4 * 1024 * 1024;
+
+export function MobileFileLine({
+  name,
+  mediaType,
+  sizeBytes,
+  stale,
+  canOpen
+}: {
+  name: string;
+  mediaType?: string | undefined;
+  sizeBytes?: number | undefined;
+  stale?: boolean;
+  canOpen: boolean;
+}) {
+  const kind = artifactKind(name, mediaType);
+  const meta = [
+    kind === 'sheet' ? interfaceCopy('电子表格') : interfaceCopy(artifactTypeLabel(kind)),
+    sizeBytes !== undefined && Number.isSafeInteger(sizeBytes) && sizeBytes >= 0
+      ? formatAttachmentSize(sizeBytes)
+      : undefined,
+    stale ? interfaceCopy('待复核') : undefined
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <span className="sess-file-line">
+      <FileTypeIcon name={name} mediaType={mediaType} size={48} />
+      <span className="sess-file-text">
+        <span className="sess-file-name">{name}</span>
+        <span className="sess-file-meta">{meta}</span>
+      </span>
+      {canOpen && <img className="sess-file-chevron" src={nextIcon} alt="" />}
+    </span>
+  );
+}
 
 export function ArtifactCard({
   item,
@@ -54,6 +92,7 @@ export function ArtifactCard({
   );
   const kind = artifactKind(description?.name, description?.mediaType);
   const desktopCard = useContext(DesktopSessionContext) && !list && !compact;
+  const mobile = !!useContext(MobileSessionActionsContext);
   const office = desktopCard && ['word', 'sheet', 'slides'].includes(kind);
   const visual =
     !list &&
@@ -84,18 +123,32 @@ export function ArtifactCard({
           <img src={url} alt="" />
         </span>
       ) : null}
-      <span className="sess-file-line">
-        <span className="sess-artifact-glyph" data-kind={kind}>
-          {office ? <img src={officeIcon} alt="" /> : <ArtifactIcon kind={kind} size={16} />}
+      {mobile && description ? (
+        <MobileFileLine
+          name={name}
+          mediaType={description.mediaType}
+          sizeBytes={description.contentLength}
+          stale={payload.state === 'stale'}
+          canOpen={!!onOpen && !!resourceId && !!versionRef && !failed}
+        />
+      ) : (
+        <span className="sess-file-line">
+          <span className="sess-artifact-glyph" data-kind={kind}>
+            {office ? (
+              <img src={officeDocumentLogoUrl} alt="" />
+            ) : (
+              <ArtifactIcon kind={kind} size={16} />
+            )}
+          </span>
+          <span className="sess-file-text">
+            <span className="sess-file-name">{name}</span>
+            {meta ? <span className="sess-file-meta">{meta}</span> : null}
+          </span>
+          {onOpen && !failed ? (
+            <ChevronRight size={desktopCard ? 18 : 15} className="sess-file-chevron" aria-hidden />
+          ) : null}
         </span>
-        <span className="sess-file-text">
-          <span className="sess-file-name">{name}</span>
-          {meta ? <span className="sess-file-meta">{meta}</span> : null}
-        </span>
-        {onOpen && !failed ? (
-          <ChevronRight size={desktopCard ? 18 : 15} className="sess-file-chevron" aria-hidden />
-        ) : null}
-      </span>
+      )}
     </>
   );
   if (!onOpen || !resourceId || !versionRef || failed)

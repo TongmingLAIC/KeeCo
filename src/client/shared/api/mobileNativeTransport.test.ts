@@ -205,6 +205,44 @@ beforeEach(() => {
   resetMobileNativeTransportForTest();
 });
 
+it.each([31, 32])(
+  'gates reply feedback by bridge support and preserves the item identity (minor %i)',
+  async (minor) => {
+    const sessionId = ownerView.ownerId;
+    const itemId = 'run:reply/one';
+    const path =
+      '/api/v1/sessions/' + sessionId + '/items/' + encodeURIComponent(itemId) + '/feedback';
+    const input = { rating: 'down', reasons: ['速度慢或效率低'], details: '' };
+    const feedback = { ...input, id: ownerView.deviceId, updatedAt: new Date().toISOString() };
+    const { calls } = installCarrier((call, key) => {
+      if (call.operation === 'host.describe') return describeResult(key, READY_CAPABILITIES, minor);
+      if (call.operation === 'owner.current') return resultEnvelope(key, ownerView);
+      return resultEnvelope(key, {
+        feedback: call.operation === 'session.feedback.get' ? null : feedback
+      });
+    });
+    const request = handleMobileNativeApiRequest;
+    const me = await (await request('GET', '/api/center/v1/me'))?.json();
+    expect(me.unavailableFeatures.includes('sessionReplyFeedback')).toBe(minor < 32);
+    const read = await request('GET', path);
+    const save = await request('POST', path, undefined, input);
+    if (minor < 32) {
+      expect([read?.status, save?.status]).toEqual([503, 503]);
+      expect(calls.some((call) => call.operation.startsWith('session.feedback.'))).toBe(false);
+      return;
+    }
+    expect(await read?.json()).toEqual({ feedback: null });
+    expect(await save?.json()).toEqual({ feedback });
+    expect((await request('POST', path, undefined, { ...input, itemId: 'forged' }))?.status).toBe(
+      400
+    );
+    expect(calls.slice(-2)).toEqual([
+      { operation: 'session.feedback.get', payload: { sessionId, itemId } },
+      { operation: 'session.feedback.save', payload: { sessionId, itemId, input } }
+    ]);
+  }
+);
+
 it('routes goals by session and goal id and preserves the goal receipt, execution options and conflict', async () => {
   const sessionId = ownerView.ownerId;
   const goalId = ownerView.deviceId;
@@ -1365,6 +1403,7 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
               {
                 sessionId: '0192abba-0000-7000-8000-000000000010',
                 title: 'durable conversation',
+                preview: '已核对季度数据。',
                 lifecycle: 'open',
                 liveRun: { runId: 'run-a', status: 'running' },
                 revision: 1,
@@ -1384,6 +1423,7 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
       {
         id: '0192abba-0000-7000-8000-000000000010',
         title: 'durable conversation',
+        preview: '已核对季度数据。',
         projectId: null,
         lifecycle: 'open',
         revision: 1,
@@ -2165,11 +2205,13 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
       return resultEnvelope(key, script.shift() ?? outcome({}));
     });
     const envelopes: { kind: string; [field: string]: unknown }[] = [];
+    const onOpeningCursor = vi.fn();
     const controller = new AbortController();
     const streamed = streamSessionEvents(
       SID,
       undefined,
       {
+        onOpeningCursor,
         onEnvelope: (envelope) => envelopes.push(envelope as { kind: string }),
         onServerError: (code) => {
           throw new Error(`unexpected stream error: ${code}`);
@@ -2193,6 +2235,7 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
     // route; every later request carries the durable cursor AND the advanced
     // preview cursor — past the evicted gap, not stuck before it.
     expect(polls[0]).toMatchObject({ sessionId: SID, from: 'head' });
+    expect(onOpeningCursor).toHaveBeenCalledExactlyOnceWith('cur-1');
     expect(polls[1]).toEqual({ sessionId: SID, cursor: 'cur-1', previewSeq: 1 });
     expect(polls[2]).toEqual({ sessionId: SID, cursor: 'cur-2', previewSeq: 5 });
 
@@ -2217,6 +2260,45 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
       policyRevision: 7
     });
     expect(envelopes[3]).toEqual({ kind: 'preview', frame: previewFrame('好', 1) });
+  });
+
+  it('drains the opening backlog and briefly polls faster at delivery and during preview', async () => {
+    vi.useFakeTimers();
+    const polls: (Record<string, unknown> | null)[] = [];
+    installCarrier((call, key) => {
+      if (call.operation !== 'session.events') return describeResult(key);
+      polls.push(call.payload);
+      const n = polls.length;
+      return resultEnvelope(key, {
+        events: n === 3 ? [{ type: 'input.delivered' }] : [],
+        cursor: `cursor-${n}`,
+        policyRevision: 1,
+        previews: n === 4 ? [{ seq: 1, frame: { chunkIndex: 0, delta: '文' } }] : [],
+        nextPreviewSeq: n >= 4 ? 1 : 0,
+        previewPending: n === 1,
+        eventsPending: n === 2
+      });
+    });
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/sessions/${SID}/events?stream=1&cursor=resume`
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(10);
+      expect(polls).toEqual([
+        { sessionId: SID, cursor: 'resume', previewSeq: 0 },
+        { sessionId: SID, cursor: 'cursor-1', previewSeq: 0 },
+        { sessionId: SID, cursor: 'cursor-2', previewSeq: 0 }
+      ]);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(polls).toHaveLength(4);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(polls).toHaveLength(5);
+      await vi.advanceTimersByTimeAsync(700);
+      expect(polls).toHaveLength(5);
+    } finally {
+      await response?.body?.cancel();
+    }
   });
 
   it('backs off quiet native reads and wakes immediately after accepted input', async () => {
@@ -2245,9 +2327,10 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
     });
     const response = await handleMobileNativeApiRequest(
       'GET',
-      `/api/v1/sessions/${SID}/events?stream=1`
+      `/api/v1/sessions/${SID}/events?stream=1&from=head`
     );
     try {
+      expect(response?.headers.get('x-keeco-session-cursor')).toBe('quiet');
       await vi.advanceTimersByTimeAsync(10_000);
       expect(polls).toBeLessThanOrEqual(5);
       const quiet = polls;

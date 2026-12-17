@@ -1,7 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PluginConnectionRow } from '@keeco/components/advanced/market/PluginConnectionRow';
 import { Button } from '@keeco/components/basic';
-import type { AppStoreInstallation } from '@keeco/contracts';
+import type { CatalogResourceControls } from '@keeco/shared/pluginUI/catalogDetail';
 import { CredentialSourceAccount } from '@keeco/plugins/connections/client/CredentialReferenceField';
 import {
   PluginResourceContext,
@@ -17,20 +17,8 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { installationStatus } from '@keeco/shared/pluginUI/installationStatus';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays } from 'lucide-react';
-import type { ComponentType } from 'react';
 import { useMemo } from 'react';
 import { feishuCalendarClient } from './resourceApi';
-
-interface ResourceControls {
-  Actions: ComponentType<{
-    compact?: boolean;
-    detail: PluginResourceDetail;
-    installations: AppStoreInstallation[];
-    queryScope: string[];
-    onInstalled(): void;
-  }>;
-  Settings: ComponentType<{ installation: PluginResourceInstallationDetail; queryScope: string[] }>;
-}
 
 /** Data-source records retain their original credentials, grants and encrypted containers. */
 export function FeishuCalendarSources({
@@ -39,7 +27,7 @@ export function FeishuCalendarSources({
   connectionId,
   controls: { Actions, Settings }
 }: {
-  controls: ResourceControls;
+  controls: CatalogResourceControls;
   itemId: string;
   pluginInstallationId: string;
   connectionId: string;
@@ -128,21 +116,22 @@ export function FeishuCalendarSources({
               )
             )}
           </PluginConnectionRow>
-          {sources.data?.records.map((record) => (
-            <SourceRow
-              Settings={Settings}
-              key={record.installation.id}
-              record={record}
-              queryScope={queryScope}
-            >
-              <Actions
-                detail={sources.data!.detail}
-                installations={[record.installation]}
+          {!sources.isError &&
+            sources.data?.records.map((record) => (
+              <SourceRow
+                Settings={Settings}
+                key={record.installation.id}
+                record={record}
                 queryScope={queryScope}
-                onInstalled={() => void sources.refetch()}
-              />
-            </SourceRow>
-          ))}
+              >
+                <Actions
+                  detail={sources.data!.detail}
+                  installations={[record.installation]}
+                  queryScope={queryScope}
+                  onInstalled={() => void sources.refetch()}
+                />
+              </SourceRow>
+            ))}
         </section>
       </CredentialSourceAccount.Provider>
     </PluginResourceContext.Provider>
@@ -155,7 +144,7 @@ function SourceRow({
   children,
   Settings
 }: {
-  Settings: ResourceControls['Settings'];
+  Settings: CatalogResourceControls['Settings'];
   record: PluginResourceInstallationDetail;
   queryScope: string[];
   children: React.ReactNode;

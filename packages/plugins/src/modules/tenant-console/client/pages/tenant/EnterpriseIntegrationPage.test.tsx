@@ -6,10 +6,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import EnterpriseIntegrationPage from './EnterpriseIntegrationPage';
 
-// The new access flow is exercised against real APIs in the isolated browser
-// suite; these tests retain their provider-binding and email-domain boundary.
-vi.mock('./EnterpriseAccessSettings', () => ({ default: () => null }));
-
 const enterpriseState = vi.hoisted(() => ({
   settings: [] as Array<Record<string, unknown>>,
   canManage: true,
@@ -52,8 +48,13 @@ afterEach(() => {
 
 describe('EnterpriseIntegrationPage responsibilities', () => {
   it('offers a new binding only for Feishu and explains the unavailable providers', () => {
-    renderPage();
+    const { container } = renderPage();
 
+    for (const key of ['feishu', 'dingtalk', 'wecom']) {
+      expect(
+        container.querySelector('[data-provider="' + key + '"] [data-brand="' + key + '"] img')
+      ).toBeTruthy();
+    }
     expect(screen.getByRole('button', { name: '飞书' })).toBeTruthy();
     for (const provider of ['钉钉', '企业微信']) {
       expect(screen.queryByRole('button', { name: new RegExp(provider) })).toBeNull();

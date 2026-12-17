@@ -202,21 +202,10 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
   );
 }
 
-export function SessionContextStatistics({
-  sessionId,
-  onOpenChange
-}: {
-  sessionId: string | undefined;
-  onOpenChange?: (open: boolean) => void;
-}) {
+export function SessionContextStatistics({ sessionId }: { sessionId: string | undefined }) {
   useInterfaceLanguage();
   const api = useSessionApi();
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open || !onOpenChange) return;
-    onOpenChange(true);
-    return () => onOpenChange(false);
-  }, [open, onOpenChange]);
   const [retry, setRetry] = useState(0);
   const [loaded, setLoaded] = useState<{
     sessionId: string;

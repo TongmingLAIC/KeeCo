@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AgentRunService,
+  InMemoryRunStore,
+  LocalTrustedTarget,
   generateWithEmptyCompletionRetry,
   ProviderHttpError,
   type ModelGenerateRequest,
@@ -121,3 +124,76 @@ describe('single provider dispatch with explicit caller retry', () => {
     }
   });
 });
+
+it.each(['text', 'reasoning', 'tool', 'twice'] as const)(
+  'recovers confirmed session output truncation once, with separate receipts (%s)',
+  async (kind) => {
+    const store = new InMemoryRunStore();
+    vi.spyOn(store, 'revalidateSessionRun').mockResolvedValue({ ok: true });
+    const calls: ModelGenerateRequest[] = [];
+    const service = new AgentRunService({
+      store,
+      authority: 'local-test',
+      scope: { tenantId: 'test', workspaceId: 'test' },
+      targets: [
+        new LocalTrustedTarget(
+          {
+            id: 'length-stop',
+            async generate(input) {
+              calls.push(input);
+              if (calls.length > 1 && kind !== 'twice')
+                return { content: 'done', toolCalls: [], continuedFromCallId: 'untrusted' };
+              return {
+                usage,
+                content: kind === 'text' ? 'prefix' : null,
+                reasoning: 'private reasoning',
+                termination: 'max-tokens',
+                toolCalls:
+                  kind === 'tool' ? [{ id: 'unfinished', name: 'bad-tool', arguments: '{' }] : []
+              };
+            }
+          },
+          []
+        )
+      ]
+    });
+    const submitted = await service.submit(
+      { prompt: 'complete', idempotencyKey: 'output-recovery-test', tools: [] },
+      {
+        principal: null,
+        sessionContext: {
+          sessionId: 'session',
+          sourceInputSeq: 1,
+          policyRevision: 1,
+          digest: 'test',
+          sections: []
+        }
+      }
+    );
+    if (submitted.outcome === 'refused') throw new Error(submitted.reason);
+    await service.drain(5);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.acceptTruncatedOutput).toBe(true);
+    expect(calls[1]?.previousOutputTokens).toBe(usage.completionTokens);
+    const transcript = calls[1]!.transcript;
+    expect(JSON.stringify(transcript)).not.toMatch(/private reasoning|bad-tool/);
+    if (kind === 'text')
+      expect(transcript.at(-2)).toMatchObject({ role: 'assistant', content: 'prefix' });
+    const receipts = await store.listCalls(submitted.run.id);
+    expect(receipts).toHaveLength(2);
+    expect(receipts[0]).toMatchObject({
+      status: 'failed',
+      error: { code: 'provider_truncated' },
+      result: { usage, toolCalls: [] }
+    });
+    expect(receipts[1]?.id).not.toBe(receipts[0]?.id);
+    expect(receipts[1]?.result?.continuedFromCallId).toBe(
+      kind === 'text' ? receipts[0]?.id : undefined
+    );
+    expect(await store.getRun(submitted.run.id)).toMatchObject(
+      kind === 'twice'
+        ? { status: 'failed', failure: { code: 'provider_truncated' } }
+        : { status: 'succeeded' }
+    );
+  }
+);

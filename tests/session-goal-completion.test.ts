@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { sessionGoalCompletionReportSchema } from '@keeco/contracts';
 import type { SessionGoalCompletionReport, SessionGoalCompletionEvidence } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import { historyContentDigest, SqliteRunStore, type CallRecord } from '@keeco/agent-runtime';
@@ -945,4 +946,102 @@ it('requires cited reads of the same attachment version to cover every page of a
     await expect(goalCompletionEvidence(report, incomplete)).rejects.toThrow(
       'goal_attachment_coverage_incomplete'
     );
+});
+
+it('requires contiguous ranges of one complete text source for whole attachment coverage', async () => {
+  const wholeAttachment = {
+    attachmentId: newEntityId(),
+    contentDigest: 'sha256:' + 'a'.repeat(64)
+  };
+  const report = {
+    objective: 'Read document',
+    summary: 'Reviewed',
+    criteria: [{ requirement: 'Read every paragraph', wholeAttachment, callIds: ['last', 'first'] }]
+  };
+  const read =
+    (offset: number, sourceCoverage = 'complete', verifiedPreviewEnd?: number) =>
+    async (callId: string) => ({
+      callId,
+      tool: 'session.attachment.read',
+      arguments: null,
+      result: {
+        encoding: 'stored-json' as const,
+        content: JSON.stringify({
+          ...wholeAttachment,
+          format: 'docx',
+          sourceCoverage,
+          verifiedPreviewEnd,
+          coverage: 'partial',
+          totalCharacters: 4,
+          offset: callId === 'last' ? offset : 0,
+          text: callId === 'last' ? 'abcd'.slice(offset) : 'ab'
+        })
+      }
+    });
+  await expect(goalCompletionEvidence(report, read(2))).resolves.toHaveLength(2);
+  await expect(goalCompletionEvidence(report, read(3))).rejects.toThrow(
+    'goal_attachment_coverage_incomplete'
+  );
+  await expect(goalCompletionEvidence(report, read(2, 'partial'))).rejects.toThrow(
+    'goal_attachment_coverage_incomplete'
+  );
+  report.criteria[0]!.callIds = ['last'];
+  await expect(goalCompletionEvidence(report, read(2, 'complete', 2))).resolves.toHaveLength(1);
+  await expect(goalCompletionEvidence(report, read(3, 'complete', 2))).rejects.toThrow(
+    'goal_attachment_coverage_incomplete'
+  );
+});
+
+it('joins only long, consecutive text reads for the same attachment version and purpose across criteria', async () => {
+  const wholeAttachment = {
+    attachmentId: newEntityId(),
+    contentDigest: 'sha256:' + 'a'.repeat(64)
+  };
+  const ids = Array.from({ length: 21 }, (_, index) => String(index));
+  const report = sessionGoalCompletionReportSchema.parse({
+    objective: 'Read the entire document',
+    summary: 'Reviewed',
+    criteria: [
+      { requirement: 'First part', wholeAttachment, callIds: ids.slice(0, 20) },
+      { requirement: 'Last part', wholeAttachment, callIds: ids.slice(20) }
+    ]
+  });
+  const read =
+    (size = 24000) =>
+    async (callId: string) => ({
+      callId,
+      tool: 'session.attachment.read',
+      arguments: null,
+      result: {
+        encoding: 'stored-json' as const,
+        content: JSON.stringify({
+          ...wholeAttachment,
+          format: 'docx',
+          sourceCoverage: 'complete',
+          coverage: 'partial',
+          totalCharacters: ids.length * size,
+          offset: Number(callId) * size,
+          text: 'a'.repeat(size)
+        })
+      }
+    });
+  await expect(goalCompletionEvidence(report, read())).resolves.toHaveLength(21);
+  await expect(goalCompletionEvidence(report, read(1))).rejects.toThrow(
+    'goal_attachment_coverage_incomplete'
+  );
+  for (const change of [
+    { purpose: 'observation' as const },
+    { wholeAttachment: { ...wholeAttachment, attachmentId: newEntityId() } },
+    { wholeAttachment: { ...wholeAttachment, contentDigest: 'sha256:' + 'b'.repeat(64) } },
+    { callIds: ['19', '20'] },
+    { callIds: ['19'] }
+  ]) {
+    const changed = {
+      ...report,
+      criteria: [report.criteria[0]!, { ...report.criteria[1]!, ...change }]
+    };
+    await expect(goalCompletionEvidence(changed, read())).rejects.toThrow(
+      'goal_attachment_coverage_incomplete'
+    );
+  }
 });

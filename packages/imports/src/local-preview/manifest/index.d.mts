@@ -24,6 +24,8 @@ export type ManifestModelDiscovery =
   { mode: 'manual' } | { mode: 'list'; protocol: string; endpoint?: string };
 export interface ManifestModelRoute {
   wire?: import('@keeco/contracts/omniroute/model-service-setup').ModelRouteWire;
+  parameterProfiles?: import('@keeco/contracts/omniroute/model-service-setup').RegisteredModelServiceRoute['parameterProfiles'];
+  discoverEffort?: true;
   endpoint: string;
   protocol: string;
   adapter?: import('@keeco/contracts/model-operation-schema').ModelAdapterDeclaration;
