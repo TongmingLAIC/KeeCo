@@ -287,7 +287,8 @@ function trendlineFit(
   period: number | undefined,
   samples: Array<{ index: number; value: number }>,
   forward = 0,
-  backward = 0
+  backward = 0,
+  intercept?: number
 ): Array<{ index: number; value: number }> | undefined {
   const n = samples.length;
   if (type === 'movingAvg') {
@@ -336,6 +337,13 @@ function trendlineFit(
         return coeffs.reduce((sum, c, power) => sum + c * index ** power, 0);
       }
       default: {
+        // c:intercept pins the y-intercept: slope = Σx(y-b)/Σx² with b fixed.
+        if (intercept !== undefined) {
+          const sumXX = xs.reduce((a, x) => a + x * x, 0);
+          if (sumXX === 0) return NaN;
+          const slope = xs.reduce((a, x, i) => a + x * (ys[i]! - intercept), 0) / sumXX;
+          return slope * index + intercept;
+        }
         const fit = linearFit(xs, ys);
         return fit ? fit.slope * index + fit.intercept : NaN;
       }
@@ -1545,7 +1553,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           color: trendColor,
           width: trendWidth,
           forward: trendForward,
-          backward: trendBackward
+          backward: trendBackward,
+          intercept: trendIntercept
         } = series.trendline;
         const samples = series.values
           .map((value, index) => ({ index, value }))
@@ -1556,7 +1565,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           period,
           samples,
           trendForward ?? 0,
-          trendBackward ?? 0
+          trendBackward ?? 0,
+          trendIntercept
         );
         if (fitted) {
           const fittedPoints = fitted.map((point) => ({

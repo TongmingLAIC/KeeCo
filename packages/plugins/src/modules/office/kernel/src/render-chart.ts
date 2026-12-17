@@ -342,6 +342,8 @@ export interface DisplayChart {
            *  the last / before the first point. */
           forward?: number | undefined;
           backward?: number | undefined;
+          /** c:trendline/c:intercept: pin the fit's y-intercept to this value. */
+          intercept?: number | undefined;
         }
       | undefined;
   }>;
@@ -1037,6 +1039,9 @@ function seriesOf(
       const trendBackward = numberValue(
         trendlineNode && directChildren(trendlineNode, NS.chart, 'backward')[0]
       );
+      const trendIntercept = numberValue(
+        trendlineNode && directChildren(trendlineNode, NS.chart, 'intercept')[0]
+      );
       const trendline = trendlineKind
         ? {
             type: trendlineKind,
@@ -1049,7 +1054,8 @@ function seriesOf(
             ...(trendlineLine.color ? { color: trendlineLine.color } : {}),
             ...(trendlineLine.width ? { width: trendlineLine.width } : {}),
             ...(trendForward !== undefined ? { forward: trendForward } : {}),
-            ...(trendBackward !== undefined ? { backward: trendBackward } : {})
+            ...(trendBackward !== undefined ? { backward: trendBackward } : {}),
+            ...(trendIntercept !== undefined ? { intercept: trendIntercept } : {})
           }
         : undefined;
       // c:dPt on this series colours individual points (keyed by idx). Reading
