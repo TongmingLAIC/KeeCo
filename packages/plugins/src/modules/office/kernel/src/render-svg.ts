@@ -1361,7 +1361,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (showLeader) {
           const rimX = sliceX + r * Math.cos(middle);
           const rimY = sliceY + r * Math.sin(middle);
-          body += `<line x1="${rimX.toFixed(2)}" y1="${rimY.toFixed(2)}" x2="${labelX.toFixed(2)}" y2="${labelY.toFixed(2)}" stroke="${chart.axisLineColor ?? '#94A3B8'}" stroke-width="1"/>`;
+          // c:leaderLines/c:spPr/a:ln colours/widths the connector; absent uses
+          // the axis grey at 1px.
+          const leaderStroke = chart.leaderLineColor ?? chart.axisLineColor ?? '#94A3B8';
+          const leaderWidth = (((chart.leaderLineWidth ?? 0.75) * 4) / 3).toFixed(2);
+          body += `<line x1="${rimX.toFixed(2)}" y1="${rimY.toFixed(2)}" x2="${labelX.toFixed(2)}" y2="${labelY.toFixed(2)}" stroke="${leaderStroke}" stroke-width="${leaderWidth}"/>`;
         }
         const style = point?.style ?? chart.dataLabelStyle;
         const size = ((style?.fontSizePt ?? 10) * 4) / 3;
