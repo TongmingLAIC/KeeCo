@@ -1028,6 +1028,25 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
       }
     });
+    // c:hiLowLines spans each category's highest and lowest series values with a
+    // vertical line at the category's centre.
+    if (chart.kind === 'line' && chart.hiLowLines) {
+      const hiLowStroke = drawable[0]?.color ?? axisStroke;
+      for (let index = 0; index < groups; index++) {
+        let high = -Infinity;
+        let low = Infinity;
+        for (const series of drawable) {
+          const value = series.values[index];
+          if (value === undefined) continue;
+          if (series.blanks?.includes(index)) continue;
+          high = Math.max(high, value);
+          low = Math.min(low, value);
+        }
+        if (!Number.isFinite(high) || !Number.isFinite(low) || high === low) continue;
+        const cx = x + slot * (categorySlot(index) + 0.5);
+        body += `<line x1="${cx.toFixed(2)}" y1="${valueY(high).toFixed(2)}" x2="${cx.toFixed(2)}" y2="${valueY(low).toFixed(2)}" stroke="${hiLowStroke}" stroke-width="1"/>`;
+      }
+    }
     return body + areaSuffix;
   }
   const barW = slot / groupFactor;
