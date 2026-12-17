@@ -707,40 +707,57 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   });
   // Axis captions (c:catAx/c:title, c:valAx/c:title). On a column chart the
   // value-axis title runs vertically at the far left and the category-axis
-  // title sits under the category labels; a bar chart swaps them.
-  const axisTitleAttrs = `text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}"`;
-  const verticalTitle = (text: string, cx: number, cy: number) =>
-    `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" transform="rotate(-90 ${cx.toFixed(2)} ${cy.toFixed(2)})" ${axisTitleAttrs}>${escape(text)}</text>`;
-  const horizontalTitle = (text: string, cx: number, cy: number) =>
-    `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" ${axisTitleAttrs}>${escape(text)}</text>`;
+  // title sits under the category labels; a bar chart swaps them. A caption's
+  // own c:title/c:txPr overrides the axis tick-label style.
+  const titleAttrs = (style: DisplayChart['axisLabelStyle']) => {
+    const size = ((style?.fontSizePt ?? chart.axisLabelStyle?.fontSizePt ?? 10) * 4) / 3;
+    const color = style?.color ?? axisColor;
+    const font = cssFontFamily(
+      style?.fontFamily ?? chart.axisLabelStyle?.fontFamily ?? defaultFont,
+      style?.eaFontFamily ?? chart.axisLabelStyle?.eaFontFamily ?? defaultEaFont
+    );
+    return `text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(font)}"${chartTextWeight(style ?? chart.axisLabelStyle)} fill="${color}"`;
+  };
+  const verticalTitle = (text: string, cx: number, cy: number, attrs: string) =>
+    `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" transform="rotate(-90 ${cx.toFixed(2)} ${cy.toFixed(2)})" ${attrs}>${escape(text)}</text>`;
+  const horizontalTitle = (text: string, cx: number, cy: number, attrs: string) =>
+    `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" ${attrs}>${escape(text)}</text>`;
   // c:title/c:txPr/a:bodyPr@rot overrides the default orientation: 0° keeps the
   // caption horizontal, any other angle rotates it clockwise about its anchor.
-  const orientedTitle = (text: string, cx: number, cy: number, rotation: number | undefined) => {
+  const orientedTitle = (
+    text: string,
+    cx: number,
+    cy: number,
+    rotation: number | undefined,
+    attrs: string
+  ) => {
     if (rotation === undefined) return undefined;
     const transform =
       Math.abs(rotation) < 0.01
         ? ''
         : ` transform="rotate(${rotation} ${cx.toFixed(2)} ${cy.toFixed(2)})"`;
-    return `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}"${transform} ${axisTitleAttrs}>${escape(text)}</text>`;
+    return `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}"${transform} ${attrs}>${escape(text)}</text>`;
   };
   const barChart = chart.kind === 'bar';
   if (chart.valueAxisTitle) {
+    const attrs = titleAttrs(chart.valueAxisTitleStyle);
     const cx = barChart ? x + w / 2 : item.x + geometry.axisTitleLine * 0.5;
     const cy = barChart ? y + h + geometry.axisPx * 1.1 + geometry.axisTitleLine : y + h / 2;
     body +=
-      orientedTitle(chart.valueAxisTitle, cx, cy, chart.valueAxisTitleRotation) ??
+      orientedTitle(chart.valueAxisTitle, cx, cy, chart.valueAxisTitleRotation, attrs) ??
       (barChart
-        ? horizontalTitle(chart.valueAxisTitle, cx, cy)
-        : verticalTitle(chart.valueAxisTitle, cx, cy));
+        ? horizontalTitle(chart.valueAxisTitle, cx, cy, attrs)
+        : verticalTitle(chart.valueAxisTitle, cx, cy, attrs));
   }
   if (chart.categoryAxisTitle) {
+    const attrs = titleAttrs(chart.categoryAxisTitleStyle);
     const cx = barChart ? item.x + geometry.axisTitleLine * 0.5 : x + w / 2;
     const cy = barChart ? y + h / 2 : y + h + geometry.categoryBaseline + geometry.axisTitleLine;
     body +=
-      orientedTitle(chart.categoryAxisTitle, cx, cy, chart.categoryAxisTitleRotation) ??
+      orientedTitle(chart.categoryAxisTitle, cx, cy, chart.categoryAxisTitleRotation, attrs) ??
       (barChart
-        ? verticalTitle(chart.categoryAxisTitle, cx, cy)
-        : horizontalTitle(chart.categoryAxisTitle, cx, cy));
+        ? verticalTitle(chart.categoryAxisTitle, cx, cy, attrs)
+        : horizontalTitle(chart.categoryAxisTitle, cx, cy, attrs));
   }
   // A deleted category axis drops both its line and its labels; tickLblPos=none
   // keeps the line but hides the labels, matching PowerPoint.

@@ -279,10 +279,14 @@ export interface DisplayChart {
   categoryAxisTitle?: string | undefined;
   /** c:catAx/c:title/c:txPr/a:bodyPr@rot: caption rotation in degrees. */
   categoryAxisTitleRotation?: number | undefined;
+  /** c:catAx/c:title/c:txPr: the category-axis caption's own text style. */
+  categoryAxisTitleStyle?: ChartTextStyle | undefined;
   /** c:valAx/c:title: the value-axis caption, when present. */
   valueAxisTitle?: string | undefined;
   /** c:valAx/c:title/c:txPr/a:bodyPr@rot: caption rotation in degrees. */
   valueAxisTitleRotation?: number | undefined;
+  /** c:valAx/c:title/c:txPr: the value-axis caption's own text style. */
+  valueAxisTitleStyle?: ChartTextStyle | undefined;
   /** Names of the series whose value or category references broke (`#REF!`).
    * Their cached values are a historical snapshot only: the renderer skips
    * them and shows a data-source-deleted notice instead. */
@@ -1481,6 +1485,12 @@ export function parseChart(
     const value = rot !== undefined ? Number(rot) : NaN;
     return Number.isFinite(value) ? value / 60000 : undefined;
   };
+  // c:catAx/c:title/c:txPr and c:valAx/c:title/c:txPr give each caption its own
+  // font/size/colour, independent of the axis tick-label style.
+  const axisTitleStyle = (axis: XmlElement | undefined): ChartTextStyle | undefined => {
+    const title = axis && directChildren(axis, NS.chart, 'title')[0];
+    return title ? textStyle(directChildren(title, NS.chart, 'txPr')[0], resolveColor) : undefined;
+  };
   const axisScaling = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'scaling')[0];
   const categoryScaling =
     categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'scaling')[0];
@@ -1732,9 +1742,15 @@ export function parseChart(
     ...(axisTitleRotation(categoryAxisNode) !== undefined
       ? { categoryAxisTitleRotation: axisTitleRotation(categoryAxisNode) }
       : {}),
+    ...(axisTitleStyle(categoryAxisNode)
+      ? { categoryAxisTitleStyle: axisTitleStyle(categoryAxisNode) }
+      : {}),
     valueAxisTitle: axisTitle(valueAxisNode),
     ...(axisTitleRotation(valueAxisNode) !== undefined
       ? { valueAxisTitleRotation: axisTitleRotation(valueAxisNode) }
+      : {}),
+    ...(axisTitleStyle(valueAxisNode)
+      ? { valueAxisTitleStyle: axisTitleStyle(valueAxisNode) }
       : {}),
     titleSourceDeleted: titleBroken || undefined,
     deletedSources: series.some((item) => item.broken)
