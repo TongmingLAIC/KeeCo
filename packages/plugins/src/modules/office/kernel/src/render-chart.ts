@@ -318,6 +318,9 @@ export interface DisplayChart {
           value?: number | undefined;
           direction?: 'both' | 'plus' | 'minus' | undefined;
           noEndCap?: boolean | undefined;
+          /** c:errBars/c:spPr/a:ln: the whisker's own line colour/width. */
+          color?: string | undefined;
+          width?: number | undefined;
         }
       | undefined;
     /** c:trendline: the fit line's type, plus c:order (polynomial) or c:period
@@ -958,12 +961,17 @@ function seriesOf(
       // c:noEndCap val="1" omits the caps at the whisker ends.
       const noEndCapNode = errBarsNode && directChildren(errBarsNode, NS.chart, 'noEndCap')[0];
       const noEndCap = !!noEndCapNode && !['0', 'false'].includes(attr(noEndCapNode, 'val') ?? '1');
+      // c:errBars/c:spPr/a:ln colours the whisker independently of the series.
+      const errBarsProps = errBarsNode && directChildren(errBarsNode, NS.chart, 'spPr')[0];
+      const errBarsLine = lineStyle(errBarsProps, resolveColor);
       const errorBar = errorBarType
         ? {
             type: errorBarType,
             value: errorBarValue,
             ...(errBarDirection !== undefined ? { direction: errBarDirection } : {}),
-            ...(noEndCap ? { noEndCap } : {})
+            ...(noEndCap ? { noEndCap } : {}),
+            ...(errBarsLine.color ? { color: errBarsLine.color } : {}),
+            ...(errBarsLine.width ? { width: errBarsLine.width } : {})
           }
         : undefined;
       // c:trendline/c:trendlineType picks the fit: linear, exp, log, poly,
