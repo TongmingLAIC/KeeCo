@@ -150,6 +150,7 @@ export function CreateProjectDialog({
   const [name, setName] = useState('');
   const [appearance, setAppearance] = useState<ProjectAppearance>(defaultProjectAppearance);
   const [operation, setOperation] = useState<'choose' | 'auxiliary' | 'save' | null>(null);
+  const [suppressFocusRestore, setSuppressFocusRestore] = useState(false);
   const [error, setError] = useState('');
   const [folderError, setFolderError] = useState('');
   const [folder, setFolder] = useState<LocalFolderSelection>();

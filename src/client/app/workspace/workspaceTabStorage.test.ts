@@ -11,7 +11,7 @@ import {
   terminalContainerKey,
   workspaceLayoutKey,
   writeWorkspaceLayout
-} from './workspaceTabStorage';
+, type WorkspaceLayoutDraft, type TerminalSubTab} from './workspaceTabStorage';
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -30,13 +30,25 @@ const code: SessionTab = {
   projectId: 'p',
   path: 'main.ts'
 };
-const editorPlaceholder = { key: editorContainerKey, kind: 'editor-container', title: '编辑器' };
-const browserPlaceholder = { key: browserContainerKey, kind: 'browser-container', title: '浏览器' };
-const terminalPlaceholder = { key: terminalContainerKey, kind: 'terminal-container', title: '终端' };
+const editorPlaceholder = {
+  key: editorContainerKey,
+  kind: 'editor-container',
+  title: '编辑器'
+} as const;
+const browserPlaceholder = {
+  key: browserContainerKey,
+  kind: 'browser-container',
+  title: '浏览器'
+} as const;
+const terminalPlaceholder = {
+  key: terminalContainerKey,
+  kind: 'terminal-container',
+  title: '终端'
+} as const;
 // The terminal provider validates resource ids as UUIDv7.
 const terminalId = (n: number) =>
   `0199a8ee-1111-7000-8000-${String(n).padStart(12, '0')}`;
-const terminalTab = (id: string): SessionTab => ({
+const terminalTab = (id: string): TerminalSubTab => ({
   key: `resource:terminal:${id}`,
   kind: 'resource',
   provider: 'terminal',
@@ -224,8 +236,7 @@ it('falls back through the corruption chain: broken v2, then v1 migration, then 
   expect(readWorkspaceLayout('legacy-behind')?.tabs).toEqual([doc]);
 });
 it('round-trips a strict v2 layout with containers, placeholders and closed entries', () => {
-  const layout = {
-    version: 2 as const,
+  const layout: WorkspaceLayoutDraft = {
     tabs: [doc, editorPlaceholder, browserPlaceholder, terminalPlaceholder],
     active: editorContainerKey,
     containers: {
@@ -243,7 +254,7 @@ it('round-trips a strict v2 layout with containers, placeholders and closed entr
         }
       },
       browser: {
-        subTabs: [{ key: 'browser', kind: 'browser', title: '浏览器' } as SessionTab],
+        subTabs: [{ key: 'browser', kind: 'browser', title: '浏览器' }],
         activeSub: 'browser'
       },
       terminal: {

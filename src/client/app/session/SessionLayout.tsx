@@ -139,7 +139,7 @@ interface SessionLayoutProps {
 /** Nested session routes reuse the host's history rather than mount a second sidebar. */
 export default function SessionLayout(props: SessionLayoutProps) {
   useInterfaceLanguage();
-  const mobile = useCompactViewport();
+  const mobile = useMobileForm();
   const shared = useSharedSessionLayout();
   const { user } = useAuth();
   if (shared) return <Outlet context={shared} />;
@@ -166,7 +166,7 @@ function SessionLayoutHost({
   navigation,
   historyAvailable = true,
   historyVisited = historyAvailable,
-  historyPersistent = false, (feat(client): 会话侧栏全窗口常驻——桌面各应用面左侧恒在，rail 切换钮统一开合)
+  historyPersistent = false,
   routeBackRefusal
 }: SessionLayoutProps) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -189,7 +189,7 @@ function SessionLayoutHost({
   // compact viewports keep it to the surfaces historyAvailable describes.
   const historyColumnAvailable = mobile
     ? historyAvailable
-    : historyAvailable || historyPersistent; (feat(client): 会话侧栏全窗口常驻——桌面各应用面左侧恒在，rail 切换钮统一开合)
+    : historyAvailable || historyPersistent;
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const desktopWindow = useDesktopWindow();
@@ -491,7 +491,7 @@ function SessionLayoutHost({
     return () => {
       historyRequest.current += 1;
     };
-  }, [activeId, identity, status, reload, historyRetry, historyColumnAvailable, readHistory]); (feat(client): 会话侧栏全窗口常驻——桌面各应用面左侧恒在，rail 切换钮统一开合)
+  }, [activeId, identity, status, reload, historyRetry, historyColumnAvailable, readHistory]);
   useEffect(() => {
     const changed = () => setReload((value) => value + 1);
     window.addEventListener('keeco-projects-changed', changed);

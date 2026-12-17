@@ -442,6 +442,8 @@ it('rechecks access when opening a reference from the mobile sheet and keeps the
   expect(await screen.findByRole('dialog', { name: '项目参考' })).toBeTruthy();
   expect(await screen.findByText('尚未添加项目参考')).toBeTruthy();
   expect(screen.queryByText('需求.md')).toBeNull();
+});
+
 it('lands a plain new project in its conversation composer without a files intent', async () => {
   api.create.mockResolvedValue({ project: { id: 'plain-project', name: '纯分组' } });
   mount('/projects');
