@@ -125,6 +125,9 @@ export type SessionTab =
     }
   | { key: 'project-details'; kind: 'project-details'; title: string; projectId?: string; tab?: string }
   | { key: 'materials'; kind: 'materials'; title: string; section?: string }
+  // Settings live in the tool panel as one main tab; `address` seeds its
+  // embedded router so deep links highlight the requested sub-section.
+  | { key: 'settings'; kind: 'settings'; title: string; address?: string }
   // Container placeholders occupy the top-level list; nested tabs live in `containers`.
   | { key: string; kind: 'editor-container'; title: string }
   | { key: string; kind: 'browser-container'; title: string }

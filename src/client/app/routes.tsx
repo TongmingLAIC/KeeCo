@@ -53,6 +53,7 @@ import {
 import { LegacyAuthorizationsRedirect } from './pages/LegacyAuthorizationsRedirect';
 import { SettingsCenter } from './settings/SettingsCenter';
 import { isSettingsManagedPath } from './settings/settingsNavigation';
+import { SettingsPanelGate } from './settings/settingsPanelRoute';
 import { profileRoutes } from './settings/profileRoutes';
 import { ProjectSessionEntry } from './session/ProjectSessionEntry';
 
@@ -369,9 +370,11 @@ const windowRoutes: RouteObject[] = [
         ),
       {
         element: (
-          <SettingsCenter>
-            <Outlet />
-          </SettingsCenter>
+          <SettingsPanelGate>
+            <SettingsCenter>
+              <Outlet />
+            </SettingsCenter>
+          </SettingsPanelGate>
         ),
         children: [
           ...applicationRoutes.filter((route) => isSettingsManagedPath(route.path ?? '')),

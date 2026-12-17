@@ -55,7 +55,10 @@ import {
 import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
 import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
-import { WorkspaceNewTabButton } from './WorkspaceNewTabButton';
+import {
+  WorkspaceNewTabButton,
+  type WorkspaceCapabilityItem
+} from './WorkspaceNewTabButton';
 import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileType';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { workspaceTabLabel } from './workspaceTabLabel';
@@ -98,7 +101,9 @@ export function WorkspaceTabs({
   documentPane,
   documentTabKey,
   directoryTab,
-  hideLabel
+  hideLabel,
+  capabilities,
+  onOpenCapability
 }: {
   scopeToken?: object;
   tabs: SessionTab[];
@@ -125,6 +130,9 @@ export function WorkspaceTabs({
   documentTabKey?: string;
   directoryTab?: { title: string; tabId: string; panelId: string; toolbar: ReactNode };
   hideLabel?: string;
+  /** Declared main-tab capabilities for the "+" popup; the session tool panel supplies them. */
+  capabilities?: readonly WorkspaceCapabilityItem[];
+  onOpenCapability?: (key: string) => void;
 }) {
   useInterfaceLanguage();
   const id = useId();
@@ -441,7 +449,7 @@ export function WorkspaceTabs({
           <WorkspaceNewTabButton
             // The "+" button is a permanent strip-tail function button, never a
             // tab; clicking while the guide is open refocuses the guide.
-            onNew={onNew}
+            onNew={capabilities?.length ? undefined : onNew}
             onNewResource={onNewResource}
             showMenu
             onOpen={onOpen}
@@ -455,6 +463,8 @@ export function WorkspaceTabs({
             }))}
             active={active}
             onSelect={onSelect}
+            capabilities={capabilities}
+            onOpenCapability={onOpenCapability}
           />
         )}
         <span className="workspace-tab-controls-spacer" aria-hidden />
@@ -484,7 +494,7 @@ export function WorkspaceTabs({
   const content = (
     <aside
       className="sess-tabs"
-      aria-label={interfaceCopy(compact ? '工作区' : '会话协作标签页')}
+      aria-label={interfaceCopy(compact ? '工作区' : '工具面板')}
       hidden={!active}
       data-resizing={resizing}
       onPointerDownCapture={() => setKeyboardTarget(undefined)}

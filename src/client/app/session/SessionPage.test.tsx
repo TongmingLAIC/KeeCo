@@ -594,9 +594,11 @@ function openChanges() {
   // gone while the changes tab is still mounted — go through the strip then.
   if (!screen.queryByRole('tablist'))
     fireEvent.click(screen.getByRole('button', { name: /^(打开|恢复)工作区$/ }));
-  if (!screen.queryByRole('region', { name: '标签页首页' }))
+  if (!screen.queryByRole('region', { name: '产物与变更' })) {
+    // The strip-tail "+" opens the capability popup; the changes entry lives there.
     fireEvent.click(screen.getByRole('button', { name: '新建标签页' }));
-  fireEvent.click(screen.getByRole('button', { name: '变更' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^产物与变更/ }));
+  }
 }
 it('omits the desktop header history toggle when the sidebar is collapsed', () => {
   mocks.historyOpen = false;
@@ -1451,11 +1453,10 @@ it('keeps new-tab controls in one place, replaces the chooser and restores the l
   fireEvent.click(await screen.findByRole('menuitem', { name: '目标与续行' }));
   expect(screen.queryByRole('tab', { name: '新标签页' })).toBeNull();
   expect(screen.getByRole('tab', { name: '目标与续行' })).toBeTruthy();
-  // From a tool tab the standalone 新建标签页 button returns; it reopens the tab
-  // home so the 更多工具 menu is reachable again.
+  // From a tool tab the standalone 新建标签页 button opens the capability
+  // popup; every main-tab entry is reachable from there without the guide.
   fireEvent.click(screen.getByRole('button', { name: '新建标签页' }));
-  fireEvent.click(screen.getByRole('button', { name: '更多工具' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '参与与权限' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^参与与权限/ }));
   fireEvent.click(screen.getByRole('tab', { name: '目标与续行' }));
   fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
   // With a resumable workspace the opener now reads 恢复工作区 and restores the
@@ -1707,6 +1708,11 @@ it.each(['start', 'collapsed'])(
           name: target === 'start' ? '新建标签页' : '收起标签页'
         })
       );
+      if (target === 'start') {
+        // The "+" popup's terminal entry (no terminal container yet) opens the
+        // start guide, which holds the panel without being a strip tab.
+        fireEvent.click(await screen.findByRole('menuitem', { name: /^终端/ }));
+      }
       mocks.refreshEpoch++;
       mounted.rerender(authoringPage());
       await act(async () => {});
@@ -1767,7 +1773,10 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
     const first = render(page('initial-link'));
     await screen.findByRole('textbox', { name: '编辑第 1 段' });
     await act(async () => {});
+    // The "+" popup's terminal entry (no terminal container yet) opens the
+    // start guide so the remount replays against a guide-held panel.
     fireEvent.click(screen.getByRole('button', { name: '新建标签页' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^终端/ }));
     first.unmount();
     const reopened = render(page('initial-link'));
     await act(async () => {});

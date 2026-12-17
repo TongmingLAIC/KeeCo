@@ -16,6 +16,7 @@ import {
 import { MemoryRouter, UNSAFE_LocationContext, useLocation, useNavigate } from 'react-router-dom';
 import { ProjectDetails } from '../session/ProjectViews';
 import CapabilitiesPage from '../pages/CapabilitiesPage';
+import { MainTabSettings } from '../settings/settingsTabContent';
 import { capabilitySection, capabilitySections } from './capabilitySections';
 import { MainTabMaterials } from './MainTabMaterials';
 import type { SessionTab } from './useWorkspaceTabs';
@@ -24,6 +25,7 @@ import type { SessionTab } from './useWorkspaceTabs';
 export const MARKET_TAB_KEY = 'market';
 export const PROJECT_DETAILS_TAB_KEY = 'project-details';
 export const MATERIALS_TAB_KEY = 'materials';
+export const SETTINGS_TAB_KEY = 'settings';
 export const MATERIALS_SECTION_DEFAULT = 'self';
 const MARKET_CATEGORY_DEFAULT = 'plugins';
 
@@ -49,13 +51,14 @@ function isMaterialSection(value: unknown): value is string {
 
 export type WorkspaceMainTab = Extract<
   SessionTab,
-  { kind: 'market' | 'project-details' | 'materials' }
+  { kind: 'market' | 'project-details' | 'materials' | 'settings' }
 >;
 
 export type WorkspaceMainTabRequest =
   | { id: number; kind: 'market'; category?: string; seed?: string }
   | { id: number; kind: 'project-details'; projectId?: string; tab?: string }
-  | { id: number; kind: 'materials'; section?: string };
+  | { id: number; kind: 'materials'; section?: string }
+  | { id: number; kind: 'settings'; address?: string };
 
 export interface WorkspaceMainTabsApi {
   /** Deep ?market= links and the rail button open the market main tab. */
@@ -64,6 +67,8 @@ export interface WorkspaceMainTabsApi {
   openProject: (projectId?: string, tab?: string) => void;
   /** The rail 资料 entry and retired /files-family deep links open the materials main tab. */
   openMaterials: (section?: string) => void;
+  /** Retired /settings-family routes land on the settings main tab, seeded with the address. */
+  openSettings: (address?: string) => void;
 }
 
 const WorkspaceMainTabsContext = createContext<WorkspaceMainTabsApi | undefined>(undefined);
@@ -113,6 +118,12 @@ export function WorkspaceMainTabsProvider({ children }: { children: ReactNode })
           id: ++sequence.current,
           kind: 'materials',
           ...(section && isMaterialSection(section) ? { section } : {})
+        }),
+      openSettings: (address) =>
+        setRequest({
+          id: ++sequence.current,
+          kind: 'settings',
+          ...(address ? { address } : {})
         })
     }),
     []
@@ -194,6 +205,26 @@ export function useWorkspaceMainTabHost(workspace: WorkspaceMainTabHostWorkspace
           request.section && isMaterialSection(request.section)
             ? request.section
             : (existing?.section ?? MATERIALS_SECTION_DEFAULT)
+      });
+      return;
+    }
+    if (request.kind === 'settings') {
+      // The existing tab is replaced in place, so a repeat open (e.g. 模型配置
+      // while the tab already shows 常规) re-seeds the address and the embedded
+      // router remounts highlighting the requested sub-section. A bare open
+      // keeps the tab's current address instead of resetting the section.
+      const existing = latest.current.tabs.find(
+        (tab): tab is Extract<WorkspaceMainTab, { kind: 'settings' }> => tab.kind === 'settings'
+      );
+      latest.current.open({
+        key: SETTINGS_TAB_KEY,
+        kind: 'settings',
+        title: interfaceCopy('设置'),
+        ...(request.address
+          ? { address: request.address }
+          : existing?.address
+            ? { address: existing.address }
+            : {})
       });
       return;
     }
@@ -332,6 +363,7 @@ export function WorkspaceMainTabView({
   onMaterialsSectionChange: (section: string) => void;
   onUnavailable: () => void;
 }) {
+  if (tab.kind === 'settings') return <MainTabSettings address={tab.address} />;
   if (tab.kind === 'market')
     return (
       <MainTabMarket

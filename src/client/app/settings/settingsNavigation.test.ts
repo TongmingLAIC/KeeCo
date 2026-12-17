@@ -72,18 +72,20 @@ it('exposes a dedicated model destination on Web, desktop and native hosts', () 
 });
 
 it.each(['agents', 'plugins', 'skills', 'mcp'])(
-  'exposes %s management on all hosts without conflating discovery',
+  'resolves %s deep links without listing them beside the market',
   (category) => {
     const path = `/settings/capabilities/${category}`;
     expect(isSettingsManagedPath(path)).toBe(true);
     expect(isSettingsManagedPath(`/market/${category}`)).toBe(false);
     expect(settingsSectionFor(path)).toBe(`capability-${category}`);
+    // The settings navigation no longer repeats the market's capability
+    // entries; management lives under the tool panel's capability market.
     for (const options of [{}, { local: true }, { native: true }])
       expect(
         translatedSettingsGroups(options)
           .flatMap((group) => group.items)
           .some((item) => item.href === path)
-      ).toBe(true);
+      ).toBe(false);
   }
 );
 

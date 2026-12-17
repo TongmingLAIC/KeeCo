@@ -69,6 +69,11 @@ import {
   TerminalContainerView
 } from '../workspace/ContainerViews';
 import {
+  MARKET_TAB_KEY,
+  MATERIALS_SECTION_DEFAULT,
+  MATERIALS_TAB_KEY,
+  PROJECT_DETAILS_TAB_KEY,
+  SETTINGS_TAB_KEY,
   WorkspaceMainTabView,
   useWorkspaceMainTabHost
 } from '../workspace/WorkspaceMainTabs';
@@ -78,6 +83,11 @@ import {
   editorContainerKey,
   terminalContainerKey
 } from '../workspace/workspaceTabStorage';
+import {
+  TOOL_PANEL_CAPABILITIES,
+  type ToolPanelCapability
+} from '../workspace/toolPanelCapabilities';
+import type { WorkspaceCapabilityItem } from '../workspace/WorkspaceNewTabButton';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
@@ -225,6 +235,7 @@ import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 const EMPTY_APPROVALS: ApprovalRequest[] = [];
 const EMPTY_APPROVALS_BY_ITEM_ID: ReadonlyMap<string, readonly ApprovalRequest[]> = new Map();
 const EMPTY_QUESTIONS: SessionItemView[] = [];
+const MARKET_CATEGORY_DEFAULT = 'plugins';
 
 export interface SessionPageProps {
   sessionId?: string | undefined;
@@ -569,7 +580,8 @@ function SessionPageContent({
     activeWorkspaceTab &&
     (activeWorkspaceTab.kind === 'market' ||
       activeWorkspaceTab.kind === 'materials' ||
-      activeWorkspaceTab.kind === 'project-details')
+      activeWorkspaceTab.kind === 'project-details' ||
+      activeWorkspaceTab.kind === 'settings')
       ? activeWorkspaceTab.kind
       : null;
   const mainTabHost = useMemo(
@@ -846,6 +858,122 @@ function SessionPageContent({
     },
     [openTool, hideIfActive]
   );
+  // The "+" popup's dispatch: the tool panel capability manifest declares every
+  // main-tab entry and its appendable flag; the live tabs decide per click
+  // whether the capability creates its main tab, appends a sub-tab, or focuses.
+  const isCapabilityOpen = (entry: ToolPanelCapability) => {
+    switch (entry.key) {
+      case 'files':
+        return Boolean(tabs.containers.editor);
+      case 'terminal':
+        return Boolean(tabs.containers.terminal);
+      case 'browser':
+        return Boolean(tabs.containers.browser);
+      case 'agents':
+        return tabs.tabs.some((tab) => tab.kind === 'market');
+      case 'settings-models':
+        return tabs.tabs.some((tab) => tab.kind === 'settings');
+      default:
+        return tabs.tabs.some((tab) => tab.kind === entry.key);
+    }
+  };
+  const capabilityItems: WorkspaceCapabilityItem[] = TOOL_PANEL_CAPABILITIES.filter(
+    (entry) =>
+      (!entry.requiresSession || Boolean(sessionId)) &&
+      (!entry.interactionResource || interactionResourcesAvailable) &&
+      (entry.key !== 'terminal' || !user?.unavailableFeatures?.includes('userTerminals')) &&
+      (entry.key !== 'whiteboard' || whiteboard.available)
+  ).map((entry) => ({
+    key: entry.key,
+    label: entry.label,
+    icon: entry.icon,
+    group: entry.group,
+    state: isCapabilityOpen(entry) ? (entry.appendable ? 'append' : 'open') : 'new'
+  }));
+  const openCapability = (key: string) => {
+    if (workspaceInactive) return;
+    switch (key) {
+      case 'files':
+        tabs.openFilesContainer();
+        return;
+      case 'terminal':
+        // Appends go through the terminal container's own create popup; the
+        // first terminal opens the guide whose launcher owns shell discovery.
+        if (tabs.containers.terminal) {
+          tabs.select(terminalContainerKey);
+          window.dispatchEvent(new CustomEvent('keeco:terminal-create'));
+        } else {
+          office.cancelPendingOfficeOpen();
+          tabs.newTab();
+        }
+        return;
+      case 'browser':
+        tabs.openBrowserTab();
+        return;
+      case 'changes':
+        setChangesOpen(true);
+        return;
+      case 'goals':
+      case 'participants':
+      case 'fork':
+        if (sessionId) openTool(key as 'goals' | 'participants' | 'fork');
+        return;
+      case 'collaboration':
+      case 'computer':
+        openTool(key as 'collaboration' | 'computer');
+        return;
+      case 'whiteboard':
+        tabs.open({ key: 'whiteboard-library', kind: 'whiteboard', title: interfaceCopy('白板') });
+        return;
+      case 'market':
+      case 'agents': {
+        const existing = tabs.tabs.find((tab) => tab.kind === 'market');
+        const category =
+          key === 'agents' ? 'agents' : (existing?.category ?? MARKET_CATEGORY_DEFAULT);
+        tabs.open({
+          key: MARKET_TAB_KEY,
+          kind: 'market',
+          title: interfaceCopy('能力市场'),
+          category,
+          categoryVersion: (existing?.categoryVersion ?? 0) + 1
+        });
+        return;
+      }
+      case 'materials': {
+        const existing = tabs.tabs.find((tab) => tab.kind === 'materials');
+        tabs.open({
+          key: MATERIALS_TAB_KEY,
+          kind: 'materials',
+          title: interfaceCopy('资料'),
+          section: existing?.section ?? MATERIALS_SECTION_DEFAULT
+        });
+        return;
+      }
+      case 'project-details': {
+        const existing = tabs.tabs.find((tab) => tab.kind === 'project-details');
+        tabs.open({
+          key: PROJECT_DETAILS_TAB_KEY,
+          kind: 'project-details',
+          title: interfaceCopy('项目详情'),
+          ...(existing?.projectId ? { projectId: existing.projectId } : {}),
+          ...(existing?.tab ? { tab: existing.tab } : {})
+        });
+        return;
+      }
+      case 'settings':
+      case 'settings-models': {
+        const existing = tabs.tabs.find((tab) => tab.kind === 'settings');
+        const address = key === 'settings-models' ? '/settings/models' : existing?.address;
+        tabs.open({
+          key: SETTINGS_TAB_KEY,
+          kind: 'settings',
+          title: interfaceCopy('设置'),
+          ...(address ? { address } : {})
+        });
+        return;
+      }
+    }
+  };
   const activeDocumentTab = office.officeFile ? documentTabKey(office.officeFile) : undefined;
   const officeActivation = JSON.stringify([
     documentScope,
@@ -1897,7 +2025,12 @@ function SessionPageContent({
       );
     if (tab.kind === 'project-files')
       return <ProjectFilesHome key={tab.projectId} projectId={tab.projectId} />;
-    if (tab.kind === 'market' || tab.kind === 'project-details' || tab.kind === 'materials')
+    if (
+      tab.kind === 'market' ||
+      tab.kind === 'project-details' ||
+      tab.kind === 'materials' ||
+      tab.kind === 'settings'
+    )
       return (
         <WorkspaceMainTabView
           tab={tab}
@@ -3126,6 +3259,8 @@ function SessionPageContent({
                     (workspaceOpener.current ?? conversationRegion.current)?.focus()
                   }
                   onOpen={() => setOpenDocument({})}
+                  capabilities={capabilityItems}
+                  onOpenCapability={openCapability}
                   renderTab={renderTab}
                   documentTabKey={activeDocumentTab}
                   documentPane={(actionsContainer) => (

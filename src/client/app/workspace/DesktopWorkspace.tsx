@@ -28,7 +28,6 @@ import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { desktopHomeRoute } from '../session/preloadSessionRoute';
 import { applicationForLocation, type DesktopApplication } from './applications';
 import { WorkspaceMainTabsProvider } from './WorkspaceMainTabs';
-import { ToolPanel, ToolPanelProvider } from './ToolPanel';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { WorkspaceSidebarProvider } from './WorkspaceSidebarContext';
@@ -170,50 +169,50 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
   return (
     <LocalFoldersProvider host={readHostBridge()?.localFiles}>
       <WorkspaceMainTabsProvider>
-        <ToolPanelProvider>
-          <SessionLayout
-            toolPanel={<ToolPanel />}
-            historyAvailable={homeActive}
-            historyVisited={surfaces.some(({ id }) => id === 'home' || id === 'session')}
-            historyPersistent
-            routeBackRefusal={routeBackRefusal}
-            navigation={
-              <WorkspaceNavigation
-                surfaces={surfaces}
-                homeActive={homeActive}
+        {/* The dock tool panel is retired: the session window's tab strip is the
+            one tool panel (complementary 工具面板), so SessionLayout mounts no
+            second right-hand dock. */}
+        <SessionLayout
+          historyAvailable={homeActive}
+          historyVisited={surfaces.some(({ id }) => id === 'home' || id === 'session')}
+          historyPersistent
+          routeBackRefusal={routeBackRefusal}
+          navigation={
+            <WorkspaceNavigation
+              surfaces={surfaces}
+              homeActive={homeActive}
+              activateApplication={activateApplication}
+            />
+          }
+        >
+          <HomeSessionOpeningContext.Provider value={homeSessionOpening}>
+            {surfaces.map((surface) => (
+              <SurfacePanel
+                key={surface.id}
+                registry={registry}
+                surface={surface}
+                active={surface.id === current.id}
+                visible={openingDestination ? surface.id === 'home' : surface.id === current.id}
+                openingText={
+                  surface.id === 'home' && (openingFromHome || openingDestination)
+                    ? opening?.text
+                    : undefined
+                }
+                onOpenFailed={
+                  surface.id === 'session' && openingDestination
+                    ? () => completeOpening(openingDestination.sessionId)
+                    : undefined
+                }
+                routes={routes}
                 activateApplication={activateApplication}
+                onWarning={(warning) => {
+                  if (warning) warnings.current.set(surface.id, warning);
+                  else warnings.current.delete(surface.id);
+                }}
               />
-            }
-          >
-            <HomeSessionOpeningContext.Provider value={homeSessionOpening}>
-              {surfaces.map((surface) => (
-                <SurfacePanel
-                  key={surface.id}
-                  registry={registry}
-                  surface={surface}
-                  active={surface.id === current.id}
-                  visible={openingDestination ? surface.id === 'home' : surface.id === current.id}
-                  openingText={
-                    surface.id === 'home' && (openingFromHome || openingDestination)
-                      ? opening?.text
-                      : undefined
-                  }
-                  onOpenFailed={
-                    surface.id === 'session' && openingDestination
-                      ? () => completeOpening(openingDestination.sessionId)
-                      : undefined
-                  }
-                  routes={routes}
-                  activateApplication={activateApplication}
-                  onWarning={(warning) => {
-                    if (warning) warnings.current.set(surface.id, warning);
-                    else warnings.current.delete(surface.id);
-                  }}
-                />
-              ))}
-            </HomeSessionOpeningContext.Provider>
-          </SessionLayout>
-        </ToolPanelProvider>
+            ))}
+          </HomeSessionOpeningContext.Provider>
+        </SessionLayout>
       </WorkspaceMainTabsProvider>
     </LocalFoldersProvider>
   );

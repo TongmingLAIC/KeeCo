@@ -523,6 +523,20 @@ function descriptor(value: unknown): SessionTab | undefined {
         : {}),
       ...(typeof value.tab === 'string' && value.tab ? { tab: value.tab } : {})
     };
+  // The settings main tab persists with its seeded address; only settings-managed
+  // route families qualify so a corrupted address cannot steer the embedded router.
+  if (
+    kind === 'settings' &&
+    key === 'settings' &&
+    (value.address === undefined ||
+      (text(value.address, 512) && /^\/(settings|notifications|profile)(\/|$|\?|#)/.test(value.address)))
+  )
+    return {
+      key,
+      title,
+      kind,
+      ...(typeof value.address === 'string' && value.address ? { address: value.address } : {})
+    };
   if (kind === 'artifact' && text(value.resourceId) && text(value.versionRef))
     return { key, title, kind, resourceId: value.resourceId, versionRef: value.versionRef };
   if (kind === 'document' && object(value.file) && text(value.file.name, 1024)) {
