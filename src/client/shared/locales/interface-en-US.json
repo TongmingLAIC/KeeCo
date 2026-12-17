@@ -13428,8 +13428,6 @@
   "仅浏览可查看文件名和定位文件。信任后可打开原文件。": "Browse only lets you see file names and locate files. Trust this folder to open the originals.",
   "所选目录": "Selected folder",
   "此决定适用于当前目录及其子目录。": "This choice applies to the selected folder and its subfolders.",
-  "正在连接{{v0}}": "Connecting to {{v0}}",
-  "请在{{v0}}完成授权，随后将返回当前工作区。": "Complete authorization in {{v0}} to return to this workspace.",
   "撤销共享授权？": "Revoke sharing access?",
   "对方将无法继续访问，之前保存的副本仍会保留。": "They will lose access. Any copies they already saved will remain.",
   "请更新对方设备上的 KeeCo，再查找附近设备。": "Update KeeCo on the other device, then look for nearby devices again.",

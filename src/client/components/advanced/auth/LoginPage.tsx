@@ -11,12 +11,12 @@ import {
   Form,
   FieldActions,
   Input,
-  Modal,
   Typography
 } from '@keeco/components/basic/index';
 import { TranslationOutlined } from '@ant-design/icons';
 import { ChevronDown, Eye, EyeOff, Lock, Mail, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { preload } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -45,6 +45,7 @@ import {
   createOAuthState,
   saveOAuthAttempt
 } from '@keeco/shared/auth/authProcessing';
+import { FeishuLoginProgress } from './FeishuLoginProgress';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveCommunicationLogo, type BrandLogoRecord } from '@keeco/shared/brandLogos';
 
@@ -141,7 +142,7 @@ export function LoginPage({
   const [otpSending, setOtpSending] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [otpCooldown, setOtpCooldown] = useState(0);
-  const [pendingProvider, setPendingProvider] = useState<PublicSocialProvider['id']>();
+  const [redirectingToFeishu, setRedirectingToFeishu] = useState(false);
   const [loginConfig, setLoginConfig] = useState<PublicLoginConfig | null>(null);
   const [loginMode, setLoginMode] = useState<LoginMode>('password');
   const [error, setError] = useState<string | null>(null);
@@ -192,6 +193,13 @@ export function LoginPage({
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!redirectingToFeishu) return;
+    const restore = () => setRedirectingToFeishu(false);
+    window.addEventListener('pageshow', restore);
+    return () => window.removeEventListener('pageshow', restore);
+  }, [redirectingToFeishu]);
 
   const fail = (err: unknown, fallback = t('auth.passwordIncorrect')) => {
     const nextError = localizedApiErrorMessage(err, t, fallback);
@@ -250,6 +258,9 @@ export function LoginPage({
   const passwordEnabled = loginConfig?.passwordEnabled ?? true;
   const emailOtpEnabled = loginConfig?.emailOtpEnabled ?? false;
   const socialProviders = useMemo(() => resolveSocialProviders(loginConfig), [loginConfig]);
+  if (socialProviders.some(({ id, ready }) => id === 'feishu' && ready)) {
+    preload(resolveBrandingAsset(branding, 'logo_mark'), { as: 'image' });
+  }
   const showLoginModeSwitch = passwordEnabled && emailOtpEnabled;
   const showSocialLogin = socialProviders.length > 0;
   const dialog = variant === 'dialog';
@@ -326,7 +337,6 @@ export function LoginPage({
       </ControlButton>
     </Dropdown>
   );
-  const providerName = pendingProvider ? t(`auth.${pendingProvider}`) : '';
   const startSocialLogin = (provider: PublicSocialProvider['id'], ready: boolean) => {
     if (!ready || typeof window === 'undefined') {
       message.warning(
@@ -341,15 +351,21 @@ export function LoginPage({
       return;
     }
     setError(null);
-    const state = createOAuthState();
-    saveOAuthAttempt(provider, { state, remember, returnTo });
-    const url =
-      provider === 'wecom'
-        ? authApi.wecomAuthorizeUrl(state)
-        : provider === 'dingtalk'
-          ? authApi.dingtalkAuthorizeUrl(state)
-          : authApi.feishuAuthorizeUrl(state);
-    window.location.assign(url);
+    try {
+      const state = createOAuthState();
+      saveOAuthAttempt(provider, { state, remember, returnTo });
+      const url =
+        provider === 'wecom'
+          ? authApi.wecomAuthorizeUrl(state)
+          : provider === 'dingtalk'
+            ? authApi.dingtalkAuthorizeUrl(state)
+            : authApi.feishuAuthorizeUrl(state);
+      if (provider === 'feishu') setRedirectingToFeishu(true);
+      window.location.assign(url);
+    } catch {
+      setRedirectingToFeishu(false);
+      setError(t(`auth.${provider}LoginFailed`));
+    }
   };
 
   const switchLoginMode = (mode: LoginMode) => {
@@ -426,7 +442,8 @@ export function LoginPage({
         )}
 
         <section className="tm-login-panel">
-          <div className="tm-login-card">
+          {redirectingToFeishu && <FeishuLoginProgress step="redirect" />}
+          <div className="tm-login-card" hidden={redirectingToFeishu}>
             {dialog ? (
               <div className="tm-login-heading">
                 <h2 className="tm-login-dialog-title">{t('auth.signIn')}</h2>
@@ -645,7 +662,7 @@ export function LoginPage({
                         `auth.${provider.id}${provider.ready ? 'Login' : 'NotConfigured'}`
                       )}
                       disabled={!provider.ready}
-                      onClick={() => setPendingProvider(provider.id)}
+                      onClick={() => startSocialLogin(provider.id, provider.ready)}
                     />
                   ))}
                 </div>
@@ -655,35 +672,6 @@ export function LoginPage({
           </div>
         </section>
       </main>
-      {pendingProvider && (
-        <Modal
-          open
-          overlaySize="compact"
-          title={interfaceCopy('正在连接{{v0}}', { v0: providerName })}
-          cancelText={interfaceCopy('取消')}
-          okText={interfaceCopy('继续')}
-          onCancel={() => setPendingProvider(undefined)}
-          onOk={() => {
-            setPendingProvider(undefined);
-            startSocialLogin(
-              pendingProvider,
-              socialProviders.some((item) => item.id === pendingProvider && item.ready)
-            );
-          }}
-        >
-          <p>{interfaceCopy('请在{{v0}}完成授权，随后将返回当前工作区。', { v0: providerName })}</p>
-          <dl className="tm-login-authorization">
-            <div>
-              <dt>{interfaceCopy('登录方式')}</dt>
-              <dd>{providerName}</dd>
-            </div>
-            <div>
-              <dt>{interfaceCopy('授权状态')}</dt>
-              <dd>{interfaceCopy('等待确认')}</dd>
-            </div>
-          </dl>
-        </Modal>
-      )}
     </div>
   );
 }
