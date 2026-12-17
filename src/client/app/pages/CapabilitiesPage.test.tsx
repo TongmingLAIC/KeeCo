@@ -3844,6 +3844,84 @@ it('finds skills installed in a session by repository and counts each usable loc
   expect(within(screen.getByLabelText('技能')).queryByText('writing-plans')).toBeNull();
 });
 
+it('uninstalls a hub-acquired community skill after confirmation', async () => {
+  const skill = (n: number, name: string, versions: number[]): InstalledSkillEntry => ({
+    name,
+    state: 'installed',
+    skillId: id(n),
+    source: {
+      kind: 'community',
+      sourceKey: 'public.https',
+      remoteAssetId: 'https://github.com/obra/superpowers#' + name
+    },
+    versions: versions.map((v) => ({
+      label: 'v' + v,
+      acquisitionId: id(v + 1000),
+      selections: [{ skillId: id(n), revisionId: id(v) }]
+    }))
+  });
+  const brainstorming = skill(860, 'brainstorming', [861]);
+  let uninstalled = false;
+  memberCatalog([brainstorming, skill(870, 'writing-plans', [871])]);
+  const readCatalog = vi.mocked(pluginApiGet).getMockImplementation()!;
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
+    if (path === '/api/v1/skills/hub/installed')
+      return {
+        data: uninstalled
+          ? []
+          : [
+              {
+                acquisitionId: id(1861),
+                sourceKey: 'public.https',
+                remoteAssetId: 'https://github.com/obra/superpowers#brainstorming',
+                version: 'v861',
+                archiveDigest: null,
+                skill: { id: id(860), key: 'superpowers.brainstorming', name: 'brainstorming' },
+                revisionId: id(861),
+                revision: null,
+                publicationDigest: null,
+                installedAt: '2026-01-01T00:00:00.000Z'
+              }
+            ]
+      } as never;
+    if (path === '/api/v1/skill/installed' && uninstalled) {
+      const catalog = (await readCatalog(path, options)) as { data: InstalledSkillEntry[] };
+      return { ...catalog, data: catalog.data.filter((entry) => entry.skillId !== id(860)) };
+    }
+    return readCatalog(path, options);
+  });
+  mount('/market/skills');
+  const directory = within(await screen.findByLabelText('技能'));
+  fireEvent.click(await directory.findByRole('link', { name: /brainstorming/ }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'brainstorming' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '卸载' }));
+  const dialog = await screen.findByRole('dialog', { name: '卸载「brainstorming」？' });
+  expect(within(dialog).getByText(/采集记录/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  expect(pluginApiCommand).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '卸载' }));
+  const retry = await screen.findByRole('dialog', { name: '卸载「brainstorming」？' });
+  vi.mocked(pluginApiCommand).mockImplementationOnce(async () => {
+    uninstalled = true;
+    return { data: { uninstalled: true } } as never;
+  });
+  fireEvent.click(within(retry).getByRole('button', { name: '卸载' }));
+  await waitFor(() =>
+    expect(
+      vi
+        .mocked(pluginApiCommand)
+        .mock.calls.filter(([path]) => String(path).endsWith('/uninstall'))
+    ).toEqual([['/api/v1/skills/hub/installed/' + id(860) + '/uninstall', {}]])
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: '卸载「brainstorming」？' })).toBeNull()
+  );
+  const list = within(await screen.findByLabelText('技能'));
+  await waitFor(() => expect(list.queryByText('brainstorming')).toBeNull());
+  expect(list.getByText('writing-plans')).toBeTruthy();
+  expect(screen.getByLabelText('location').textContent).toBe('/market/skills');
+});
+
 it.each([
   ['agents', '添加智能体', ['手工创建', 'A2A 接入', 'ACP 接入', '关联社区账号']],
   ['skills', '添加技能', ['本地导入', '外部导入', '发现技能', '关联社区账号']],
