@@ -636,11 +636,14 @@ function parseDataLabels(
   let fill: string | undefined;
   const points: Record<number, ChartPointLabel> = {};
   for (const block of blocks) {
+    // c:dLbls/c:delete val="1" turns every label off for the series, overriding
+    // any show* flags still present.
+    const blockDeleted = labelFlag(block, 'delete') === true;
     const defaults = {
-      showValues: labelFlag(block, 'showVal'),
-      showPercent: labelFlag(block, 'showPercent'),
-      showCategoryName: labelFlag(block, 'showCatName'),
-      showSeriesName: labelFlag(block, 'showSerName')
+      showValues: !blockDeleted && labelFlag(block, 'showVal'),
+      showPercent: !blockDeleted && labelFlag(block, 'showPercent'),
+      showCategoryName: !blockDeleted && labelFlag(block, 'showCatName'),
+      showSeriesName: !blockDeleted && labelFlag(block, 'showSerName')
     };
     const blockSeparator = labelSeparator(block) ?? separator;
     const numFmt = directChildren(block, NS.chart, 'numFmt')[0];
