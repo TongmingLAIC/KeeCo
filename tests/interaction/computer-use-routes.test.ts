@@ -296,7 +296,6 @@ describe('computer-use status route (slice ① guidance face)', () => {
   });
 });
 
-
 it('binds local computer settings to the live desktop owner and hides the executable path', async () => {
   const app = Fastify();
   let owner: string | null = ACCOUNT;

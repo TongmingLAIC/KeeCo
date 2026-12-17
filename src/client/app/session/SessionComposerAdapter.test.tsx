@@ -5191,15 +5191,21 @@ it('restores the unsent draft after saving a queued edit', async () => {
   const onQueueEditSettled = vi.fn();
   const scope = 'session:s1';
   const session = {
-    ...hookWith(submit, { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    ...hookWith(submit, {
+      session: { id: 's1', lifecycle: 'open' },
+      liveRun: { runId: 'run' },
+      inputs: [queuedMessage]
+    }),
     editQueued
   };
   const view = renderWithProps(session, { scope });
   const input = screen.getByLabelText('message') as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: '还没发的草稿' } });
   view.rerenderWith({ scope, queueEditRequest: { inputId: 'q1', key: 1 }, onQueueEditSettled });
+  await screen.findByText('正在编辑排队消息');
   fireEvent.change(input, { target: { value: '十一点出发' } });
-  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  const sendButton = screen.getByRole('button', { name: 'send' });
+  fireEvent.click(sendButton);
   await waitFor(() => expect(onQueueEditSettled).toHaveBeenCalledOnce());
 
   expect(editQueued).toHaveBeenCalledExactlyOnceWith('q1', '十一点出发');

@@ -176,9 +176,9 @@ describe('session context panel', () => {
     const segments = Array.from(document.querySelector('.sess-context-bar')!.children);
     expect(segments.at(-1)?.classList.contains('sess-context-free')).toBe(true);
     // Every category is now a share of the window, so the used and unused rows close at 100%.
-    const shares = Array.from(
-      document.querySelectorAll('.sess-context-categories dd')
-    ).map((value) => Number.parseFloat(value.textContent!.replace('%', '')));
+    const shares = Array.from(document.querySelectorAll('.sess-context-categories dd')).map(
+      (value) => Number.parseFloat(value.textContent!.replace('%', ''))
+    );
     expect(shares.reduce((total, share) => total + share, 0)).toBeCloseTo(100, 0);
   });
 });
