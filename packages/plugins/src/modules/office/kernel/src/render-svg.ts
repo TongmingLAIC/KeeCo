@@ -197,9 +197,30 @@ function errorBarHalfLength(
   };
 }
 
+/** c:errBarType "plus"/"minus" draws a one-sided whisker: plus keeps only the
+ *  upper half (from the value up), minus only the lower half, both keeps all. */
+function errorBarEnds(
+  value: number,
+  whisker: number,
+  direction: 'both' | 'plus' | 'minus' | undefined
+): { high: number; low: number } {
+  const high = direction === 'minus' ? value : value + whisker;
+  const low = direction === 'plus' ? value : value - whisker;
+  return { high, low };
+}
+
 /** c:errBars: a stem between the two ends of the whisker, with a cap at each
- *  end running perpendicular to the stem. */
-function errorBarWhisker(x1: number, y1: number, x2: number, y2: number, color: string): string {
+ *  drawn end running perpendicular to the stem. A one-sided whisker caps only
+ *  its far end (the value end sits on the point). */
+function errorBarWhisker(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  color: string,
+  capStart = true,
+  capEnd = true
+): string {
   const cap = 4;
   const vertical = Math.abs(x1 - x2) < Math.abs(y1 - y2);
   const capLine = (cx: number, cy: number) =>
@@ -208,8 +229,8 @@ function errorBarWhisker(x1: number, y1: number, x2: number, y2: number, color: 
       : `<line x1="${cx.toFixed(2)}" y1="${(cy - cap).toFixed(2)}" x2="${cx.toFixed(2)}" y2="${(cy + cap).toFixed(2)}" stroke="${color}" stroke-width="1"/>`;
   return (
     `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${color}" stroke-width="1"/>` +
-    capLine(x1, y1) +
-    capLine(x2, y2)
+    (capStart ? capLine(x1, y1) : '') +
+    (capEnd ? capLine(x2, y2) : '')
   );
 }
 
@@ -1243,13 +1264,17 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             series.values.filter((v) => Number.isFinite(v))
           )(raw);
           if (whisker > 0) {
+            const direction = series.errorBar.direction;
+            const { high, low } = errorBarEnds(endValue, whisker, direction);
             const cy = top + barH / 2;
             body += errorBarWhisker(
-              valueX(raw - whisker),
+              valueX(low),
               cy,
-              valueX(raw + whisker),
+              valueX(high),
               cy,
-              series.color
+              series.color,
+              direction !== 'minus',
+              direction !== 'plus'
             );
           }
         }
@@ -1466,17 +1491,21 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           (v, i) => Number.isFinite(v) && (!blankSet.has(i) || keepBlank)
         );
         const halfLength = errorBarHalfLength(series.errorBar, measured);
+        const direction = series.errorBar.direction;
         points.forEach((point, index) => {
           if (!keepBlank && blankSet.has(index)) return;
           const value = series.values[index] ?? 0;
           const whisker = halfLength(value);
           if (!(whisker > 0)) return;
+          const { high, low } = errorBarEnds(value, whisker, direction);
           body += errorBarWhisker(
             point.x,
-            valueY(value + whisker),
+            valueY(high),
             point.x,
-            valueY(value - whisker),
-            series.color
+            valueY(low),
+            series.color,
+            direction !== 'minus',
+            direction !== 'plus'
           );
         });
       }
@@ -1586,13 +1615,17 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           series.values.filter((v) => Number.isFinite(v))
         )(raw);
         if (whisker > 0) {
+          const direction = series.errorBar.direction;
+          const { high, low } = errorBarEnds(endValue, whisker, direction);
           const cx = left + barW / 2;
           body += errorBarWhisker(
             cx,
-            valueY(endValue + whisker),
+            valueY(high),
             cx,
-            valueY(endValue - whisker),
-            series.color
+            valueY(low),
+            series.color,
+            direction !== 'minus',
+            direction !== 'plus'
           );
         }
       }
