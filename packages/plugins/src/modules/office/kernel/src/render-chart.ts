@@ -35,6 +35,8 @@ export interface ChartPointLabel {
   rotation?: number | undefined;
   /** c:dLbl/c:spPr/a:solidFill: this point's label background fill. */
   fill?: string | undefined;
+  /** c:dLbl/c:spPr/a:ln: this point's label box outline colour. */
+  border?: string | undefined;
   style?: ChartTextStyle | undefined;
 }
 
@@ -792,11 +794,14 @@ function parseDataLabels(
       const entryRotation = Number.isFinite(entryRot) ? entryRot / 60000 : undefined;
       // c:delete val="1" on the entry turns that point's label off outright.
       const deleted = labelFlag(entry, 'delete') === true;
-      // c:dLbl/c:spPr/a:solidFill paints this point's label background.
+      // c:dLbl/c:spPr/a:solidFill paints this point's label background; a:ln
+      // outlines it.
       const entrySpPr = directChildren(entry, NS.chart, 'spPr')[0];
       const entryFill = entrySpPr
         ? colorValue(directChildren(entrySpPr, NS.drawing, 'solidFill')[0], resolveColor)
         : undefined;
+      const entryLine = lineStyle(entrySpPr, resolveColor);
+      const entryBorder = entryLine.color;
       points[index] = {
         ...(deleted ? { deleted: true } : {}),
         showValues: deleted
@@ -825,6 +830,7 @@ function parseDataLabels(
         ...(entryText ? { text: entryText } : {}),
         ...(entryRotation !== undefined ? { rotation: entryRotation } : {}),
         ...(entryFill !== undefined ? { fill: entryFill } : {}),
+        ...(entryBorder ? { border: entryBorder } : {}),
         style: textStyle(directChildren(entry, NS.chart, 'txPr')[0], resolveColor) ?? blockStyle
       };
     }
