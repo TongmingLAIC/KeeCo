@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, postgresIsolatedEngine } from '@keeco/storage';
+import { createPool, numberedParameters, postgresIsolatedEngine } from '@keeco/storage';
 import { SqlConnectionCoreStore } from '@keeco/connections';
 import { SqlCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
@@ -34,11 +34,7 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
           new SecretsBox({ masterKey: generateMasterKey() })
         ),
         query: (sql, params = []) => {
-          let index = 0;
-          return pool.query(
-            sql.replace(/\?/g, () => `$${++index}`),
-            params
-          );
+          return pool.query(numberedParameters(sql), params);
         },
         rejectIndexInsert: async () => {
           await pool.query(
@@ -63,7 +59,7 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
             throw new Error('Preparation must not run with a different credential database scope');
           }
         )
-      ).rejects.toThrow('legacy_migration_invalid_scope');
+      ).rejects.toThrow('legacy_migration_source_missing');
     } finally {
       await dropTestSchema(pool, schema);
       await pool.end();

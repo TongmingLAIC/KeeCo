@@ -433,6 +433,7 @@ export class CoreMemory<Actor> {
       throw new CoreMemoryError('memory_invalid');
     return this.read(actor, async (scopes) => {
       this.allowed(scopes, scope);
+      if (revision > 2_147_483_647) return null;
       const row = (
         await this.engine.query(
           `SELECT revision,data,command_id FROM memory_versions
