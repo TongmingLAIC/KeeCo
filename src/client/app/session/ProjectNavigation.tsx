@@ -17,7 +17,6 @@ import {
   SidebarItemButton,
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Dropdown, Popover } from '@keeco/components/basic';
@@ -83,6 +82,8 @@ interface ProjectNavigationProps {
   home?: boolean;
   refreshingHistory?: boolean;
   knownSessions?: SessionSummary[];
+  /** Partition title; the unified workspace sidebar renames it 项目会话. */
+  sectionLabel?: string;
 }
 
 // Standalone project navigation owns its catalog. The session sidebar shares its
@@ -108,7 +109,8 @@ export function SidebarProjects({
   compactEmpty = false,
   home = false,
   refreshingHistory = false,
-  knownSessions = []
+  knownSessions = [],
+  sectionLabel = '全部项目'
 }: ProjectNavigationProps & { catalog: ReturnType<typeof useProjectsCatalog> }) {
   useInterfaceLanguage();
   const mobile = useMobileForm();
@@ -303,15 +305,28 @@ export function SidebarProjects({
           {pinnedProjects.map(renderProjectRow)}
         </section>
       ) : null}
-      <section className="sess-project-nav" aria-label={interfaceCopy('全部项目')}>
+      <section className="sess-project-nav" aria-label={interfaceCopy(sectionLabel)}>
         {home ? null : emptyCatalog ? (
           <div className="sess-project-heading">
-            <ControlButton className="sess-project-create-empty" onClick={() => setCreating(true)}>
-              <Plus size={16} aria-hidden />
-              {interfaceCopy('新建项目')}
-            </ControlButton>
-            {refreshStatus}
-            <BrowserActivityIndicator />
+            <h2>{interfaceCopy(sectionLabel)}</h2>
+            <div className="sess-project-row-actions">
+              <SidebarIconButton
+                htmlType="button"
+                className="sess-icon-button"
+                aria-label={interfaceCopy('新建项目')}
+                disabled={catalog.loading || !catalog.available}
+                title={
+                  !catalog.loading && !catalog.available
+                    ? interfaceCopy('项目暂不可用，请重试')
+                    : interfaceCopy('新建项目')
+                }
+                onClick={() => setCreating(true)}
+              >
+                <Plus size={16} />
+              </SidebarIconButton>
+              {refreshStatus}
+              <BrowserActivityIndicator />
+            </div>
           </div>
         ) : (
           <div className="sess-project-heading">
@@ -323,7 +338,7 @@ export function SidebarProjects({
                 aria-controls={projectListId}
                 onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
               >
-                {interfaceCopy('全部项目')}
+                {interfaceCopy(sectionLabel)}
                 {preferences.sectionCollapsed ? (
                   <ChevronRight size={13} />
                 ) : (

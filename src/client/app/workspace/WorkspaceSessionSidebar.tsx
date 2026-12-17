@@ -441,37 +441,45 @@ export function WorkspaceSidebarHistory({
             overlay
             onPendingChange={mobile ? undefined : onSidebarPendingChange}
           >
+            {/* Two resident partitions under the new-session button: recent
+                conversations (pins, the recents list, scheduled runs) and
+                project conversations (the project folder tree). */}
             {status === 'authenticated' ? (
-              <PinnedSessions
-                heading={interfaceCopy('置顶')}
-                key={`pins:${identity}`}
-                activeId={activeId}
-                reload={reload}
-                onOpen={() => {
-                  if (mobile) onClose?.();
-                }}
-              />
+              <div className="sess-partition sess-partition-recent">
+                <PinnedSessions
+                  heading={interfaceCopy('置顶')}
+                  key={`pins:${identity}`}
+                  activeId={activeId}
+                  reload={reload}
+                  onOpen={() => {
+                    if (mobile) onClose?.();
+                  }}
+                />
+                {historyList}
+              </div>
             ) : null}
             {status === 'authenticated' ? (
-              <SidebarProjects
-                catalog={catalog}
-                key={identity}
-                compactEmpty={unified}
-                activeId={activeId}
-                activeProjectId={
-                  layout?.activeSession?.id === activeId
-                    ? layout.activeSession.projectId
-                    : sessions.find((session) => session.id === activeId)?.projectId
-                }
-                knownSessions={sessions}
-                reload={reload}
-                beforeNavigate={() => beforeNavigate?.() ?? true}
-                onOpen={() => {
-                  if (mobile) onClose?.();
-                }}
-              />
+              <div className="sess-partition sess-partition-projects">
+                <SidebarProjects
+                  catalog={catalog}
+                  key={identity}
+                  compactEmpty={unified}
+                  sectionLabel={interfaceCopy('项目会话')}
+                  activeId={activeId}
+                  activeProjectId={
+                    layout?.activeSession?.id === activeId
+                      ? layout.activeSession.projectId
+                      : sessions.find((session) => session.id === activeId)?.projectId
+                  }
+                  knownSessions={sessions}
+                  reload={reload}
+                  beforeNavigate={() => beforeNavigate?.() ?? true}
+                  onOpen={() => {
+                    if (mobile) onClose?.();
+                  }}
+                />
+              </div>
             ) : null}
-            {status === 'authenticated' ? historyList : null}
           </SidebarLoadingScope>
         )}
       </div>

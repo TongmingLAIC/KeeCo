@@ -22,7 +22,6 @@ import { Link, useLocation, useNavigate, type Location } from 'react-router-dom'
 import {
   homeDeviceParams,
   isDesktopHome,
-  peerDirectoryView,
   peerHomePath
 } from '../desktop/isDesktopHome';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
@@ -34,9 +33,6 @@ import type { WorkspaceNavEntry } from './workspaceNavEntries';
 
 const mobileIcons: Partial<Record<string, SpectrumIconName>> = {
   home: 'home',
-  projects: 'project',
-  files: 'folder',
-  knowledge: 'knowledge',
   capabilities: 'agent',
   automation: 'workflow'
 };
@@ -79,7 +75,6 @@ export function WorkspaceMobileNav({
   const params = new URLSearchParams(location.search);
   const device = params.get(/^\/session\//.test(location.pathname) ? 'device' : 'homeDevice') ?? '';
   const peer = !tablet && device;
-  const projects = peer && peerDirectoryView(params) === 'projects';
   const home = device
     ? peerHomePath(device)
     : returnTo?.startsWith('/?') || returnTo === '/'
@@ -147,13 +142,11 @@ export function WorkspaceMobileNav({
         )}
         <nav className="mobile-menu-links" aria-label={interfaceCopy('应用')}>
           {entries.map(({ key, label, href, icon, matches }) => {
-            const scoped = peer && (key === 'home' || key === 'projects');
-            const active = projects
-              ? key === 'projects'
-              : matches(location.pathname, location.search);
+            const scoped = peer && key === 'home';
+            const active = matches(location.pathname, location.search);
             const artwork = mobileIcons[key];
             const destination = scoped
-              ? peerHomePath(device, key === 'projects' ? 'projects' : undefined)
+              ? peerHomePath(device)
               : key === 'capabilities'
                 ? marketRootPath
                 : href;
@@ -184,7 +177,7 @@ export function WorkspaceMobileNav({
                     <NavigationIcon name={icon} active={active} />
                   )}
                 </span>
-                <span>{key === 'capabilities' ? interfaceCopy('能力中心') : label}</span>
+                <span>{label}</span>
               </Link>
             );
           })}

@@ -116,7 +116,7 @@ it('keeps native navigation aligned with the shared application groups', () => {
   show();
   expect(screen.getByRole('link', { name: '主页' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
-  for (const name of ['文件', '知识', '能力中心', '自动化']) {
+  for (const name of ['资料', '能力市场', '自动化']) {
     expect(screen.getAllByRole('link', { name })).toHaveLength(1);
   }
   for (const name of ['应用商店', '考拉', '授权']) {
@@ -170,7 +170,7 @@ it('opens the requested destination when no matching surface is retained', () =>
 
 it('opens the capabilities overview even when a plugin surface is retained', () => {
   show();
-  fireEvent.click(screen.getByRole('link', { name: '能力中心' }));
+  fireEvent.click(screen.getByRole('link', { name: '能力市场' }));
   expect(state.activate).not.toHaveBeenCalled();
   expect(screen.getByLabelText('地址').textContent).toBe('/market');
 });
@@ -230,23 +230,22 @@ it('opens native settings directly and gives guests the real login action', () =
   expect(state.login).toHaveBeenCalledWith('manual');
 });
 
-it('keeps projects, search and home on the selected device even with a retained local session', () => {
+it('keeps search and home on the selected device even with a retained local session', () => {
   show('/session/current?device=computer', '/?homeDevice=another');
-  const projects = screen.getByRole('link', { name: '项目' });
-  expect(projects.getAttribute('href')).toBe('/?homeDevice=computer&homeView=projects');
-  fireEvent.click(projects);
-  expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer&homeView=projects');
-  expect(projects.getAttribute('aria-current')).toBe('page');
+  // Projects enter through the session sidebar; the phone menu carries no 项目 entry.
+  expect(screen.queryByRole('link', { name: '项目' })).toBeNull();
+  const homeLink = screen.getByRole('link', { name: '主页' });
+  expect(homeLink.getAttribute('href')).toBe('/?homeDevice=computer');
+  expect(homeLink.getAttribute('aria-current')).toBe('page');
   const search = screen.getByRole('button', { name: '搜索' });
   state.guard.mockReturnValueOnce(false);
   fireEvent.click(search);
-  expect(projects.getAttribute('aria-current')).toBe('page');
+  expect(homeLink.getAttribute('aria-current')).toBe('page');
   fireEvent.click(search);
   expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer&homeView=search');
-  fireEvent.click(screen.getByRole('link', { name: '主页' }));
+  fireEvent.click(homeLink);
   expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer');
   expect(state.activate).not.toHaveBeenCalled();
-  fireEvent.click(projects);
   fireEvent.click(screen.getByRole('button', { name: 'computer' }));
   expect(screen.getByLabelText('地址').textContent).toBe('/');
 });

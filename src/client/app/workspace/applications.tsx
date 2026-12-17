@@ -99,6 +99,10 @@ export function applicationForLocation(
     const application = id && registry.menuApplicationById(id);
     if (application) return managementDesktopApplication(application);
   }
+  // 收藏夹 shares the 资料 window identity: the materials main tab carries it,
+  // so a /highlights link must not open a second knowledge window.
+  if (/^\/highlights(\/|$)/.test(pathname))
+    return desktopApplications.find((item) => item.id === 'files')!;
   const materials = materialArea(pathname, location.search);
   if (materials) return desktopApplications.find((item) => item.id === materials)!;
   let id = 'session';

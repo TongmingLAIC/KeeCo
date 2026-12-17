@@ -2,6 +2,12 @@
 .sess-project-nav {
   padding: 8px 0 14px;
 }
+/* The session column's two partitions (最近会话 / 项目会话) separate on a
+   hairline so the project folder tree reads as its own group. */
+.sess-partition-projects {
+  border-top: 1px solid var(--keeco-color-split);
+  margin-top: 2px;
+}
 .sess-project-heading {
   display: flex;
   align-items: center;

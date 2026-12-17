@@ -253,7 +253,7 @@ it('retires the projects rail entry into the session surface without a dock pane
   const entries = rail.querySelectorAll('.workspace-rail-primary > a, .workspace-rail-primary > button');
   expect(
     Array.from(entries).map((entry) => entry.getAttribute('aria-label') ?? entry.textContent)
-  ).toEqual(['资料', '能力市场', '自动化任务']);
+  ).toEqual(['KeeBot', '资料', '能力市场', '自动化任务']);
   expect(within(rail).queryByRole('link', { name: '项目' })).toBeNull();
   expect(
     applicationForLocation({ pathname: '/projects', search: '?project=a&tab=memory' }).id
