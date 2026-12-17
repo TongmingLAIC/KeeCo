@@ -102,7 +102,7 @@ function record(overrides: Partial<GatewayApiKeyRecord>): GatewayApiKeyRecord {
     tenantId: TENANT,
     userId: null,
     name: 'imported',
-    tokenPreview: 'sk-tl-AB…WXYZ',
+    tokenPreview: 'keeco-sk-abcd…1234',
     tokenHash: '',
     scopes: {},
     status: 'active',
@@ -127,7 +127,7 @@ describe('governed key create (memory)', () => {
       name: '  Deploy key  '
     });
 
-    expect(token.startsWith('lkdg_')).toBe(true);
+    expect(token).toMatch(/^keeco-sk-[0-9a-f]{48}$/);
     expect(key.userId).toBe(OWNER);
     expect(key.userId).not.toBe(ACTOR.userId);
     expect(key.serviceAccountId).toBe(ACCOUNT);
@@ -296,6 +296,7 @@ describe('governed key rotate (memory)', () => {
       overlapHours: 2,
       reason: 'monthly'
     });
+    expect(rotated.token).toMatch(/^keeco-sk-[0-9a-f]{48}$/);
     expect(rotated.key.name).toBe('narrow');
     expect(rotated.key.userId).toBe(OWNER);
     expect(rotated.key.serviceAccountId).toBe(ACCOUNT);
@@ -427,9 +428,24 @@ describe('audit and transaction discipline (memory)', () => {
 });
 
 describe('hash schemes (memory)', () => {
+  it('rejects incorrect key formats even when the stored hash matches', async () => {
+    const { keys, keysStore } = makeStack();
+    for (const token of [
+      `lkdg_${'a'.repeat(32)}`,
+      `sk-tl-${'a'.repeat(48)}`,
+      'a'.repeat(57),
+      `keeco-sk-${'a'.repeat(47)}`,
+      `keeco-sk-${'a'.repeat(49)}`,
+      `keeco-sk-${'A'.repeat(48)}`
+    ]) {
+      await keysStore.insert(record({ tokenHash: hashGatewayToken(token) }));
+      await expect(keys.verify(token)).rejects.toSatisfy(keyError('gateway_key_invalid'));
+    }
+  });
+
   it('authenticates a legacy v1 row and CAS-upgrades it to the current scheme in place', async () => {
     const stack = makeStack();
-    const token = `sk-tl-${randomBytes(24).toString('base64url')}`;
+    const token = `keeco-sk-${randomBytes(24).toString('hex')}`;
     await stack.keysStore.insert(
       record({
         id: 'gk_legacy1',
@@ -451,7 +467,7 @@ describe('hash schemes (memory)', () => {
   it('authenticates a legacy v2 row only when the deployment pepper is configured', async () => {
     const stack = makeStack();
     const pepper = randomBytes(32);
-    const token = `sk-tl-${randomBytes(24).toString('base64url')}`;
+    const token = `keeco-sk-${randomBytes(24).toString('hex')}`;
     await stack.keysStore.insert(
       record({
         id: 'gk_legacy2',
@@ -472,7 +488,7 @@ describe('hash schemes (memory)', () => {
 
   it('rejects a row whose stored hash does not match its declared scheme', async () => {
     const stack = makeStack();
-    const token = `sk-tl-${randomBytes(24).toString('base64url')}`;
+    const token = `keeco-sk-${randomBytes(24).toString('hex')}`;
     // A v1 digest filed under the current scheme: the lookup hits it, the
     // constant-time compare for the declared scheme must not.
     await stack.keysStore.insert(

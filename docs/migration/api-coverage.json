@@ -2395,10 +2395,10 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/gateway/anthropic",
+      "key": "GET /api/llm/anthropic",
       "method": "GET",
-      "path": "/api/gateway/anthropic",
-      "matchPath": "/api/gateway/anthropic",
+      "path": "/api/llm/anthropic",
+      "matchPath": "/api/llm/anthropic",
       "protocol": "http",
       "surface": "gateway",
       "domain": "anthropic",
@@ -2411,8 +2411,8 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:431",
-        "route": "GET /api/gateway/anthropic"
+        "locator": "apps/api/src/gateway.ts:411",
+        "route": "GET /api/llm/anthropic"
       },
       "evidence": [
         {
@@ -2435,10 +2435,10 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/gateway/anthropic/v1/messages",
+      "key": "GET /api/llm/anthropic/v1/messages",
       "method": "GET",
-      "path": "/api/gateway/anthropic/v1/messages",
-      "matchPath": "/api/gateway/anthropic/v1/messages",
+      "path": "/api/llm/anthropic/v1/messages",
+      "matchPath": "/api/llm/anthropic/v1/messages",
       "protocol": "http",
       "surface": "gateway",
       "domain": "anthropic",
@@ -2451,8 +2451,8 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:412",
-        "route": "GET /api/gateway/anthropic/v1/messages"
+        "locator": "apps/api/src/gateway.ts:392",
+        "route": "GET /api/llm/anthropic/v1/messages"
       },
       "evidence": [
         {
@@ -2483,10 +2483,10 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/gateway/v1/chat/completions",
+      "key": "GET /api/llm/v1/chat/completions",
       "method": "GET",
-      "path": "/api/gateway/v1/chat/completions",
-      "matchPath": "/api/gateway/v1/chat/completions",
+      "path": "/api/llm/v1/chat/completions",
+      "matchPath": "/api/llm/v1/chat/completions",
       "protocol": "http",
       "surface": "gateway",
       "domain": "v1",
@@ -2499,8 +2499,8 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:335",
-        "route": "GET /api/gateway/v1/chat/completions"
+        "locator": "apps/api/src/gateway.ts:316",
+        "route": "GET /api/llm/v1/chat/completions"
       },
       "evidence": [
         {
@@ -2531,10 +2531,10 @@
       "unsupportedDecision": null
     },
     {
-      "key": "POST /api/gateway/v1/chat/completions",
+      "key": "POST /api/llm/v1/chat/completions",
       "method": "POST",
-      "path": "/api/gateway/v1/chat/completions",
-      "matchPath": "/api/gateway/v1/chat/completions",
+      "path": "/api/llm/v1/chat/completions",
+      "matchPath": "/api/llm/v1/chat/completions",
       "protocol": "http",
       "surface": "gateway",
       "domain": "v1",
@@ -2544,18 +2544,18 @@
           "file": "src/client/shared/api/gateway.ts",
           "line": 440,
           "group": "res",
-          "anchor": "/api/gateway/v1/chat/completions"
+          "anchor": "/api/llm/v1/chat/completions"
         },
         {
           "file": "src/client/shared/api/gateway.ts",
           "line": 456,
           "group": "res",
-          "anchor": "/api/gateway/v1/chat/completions"
+          "anchor": "/api/llm/v1/chat/completions"
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:204",
-        "route": "POST /api/gateway/v1/chat/completions"
+        "locator": "apps/api/src/gateway.ts:184",
+        "route": "POST /api/llm/v1/chat/completions"
       },
       "evidence": [
         {
@@ -2586,10 +2586,10 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/gateway/v1/embeddings",
+      "key": "GET /api/llm/v1/embeddings",
       "method": "GET",
-      "path": "/api/gateway/v1/embeddings",
-      "matchPath": "/api/gateway/v1/embeddings",
+      "path": "/api/llm/v1/embeddings",
+      "matchPath": "/api/llm/v1/embeddings",
       "protocol": "http",
       "surface": "gateway",
       "domain": "v1",
@@ -2602,8 +2602,8 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:362",
-        "route": "GET /api/gateway/v1/embeddings"
+        "locator": "apps/api/src/gateway.ts:343",
+        "route": "GET /api/llm/v1/embeddings"
       },
       "evidence": [
         {
@@ -2626,10 +2626,10 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/gateway/v1/models",
+      "key": "GET /api/llm/v1/models",
       "method": "GET",
-      "path": "/api/gateway/v1/models",
-      "matchPath": "/api/gateway/v1/models",
+      "path": "/api/llm/v1/models",
+      "matchPath": "/api/llm/v1/models",
       "protocol": "http",
       "surface": "gateway",
       "domain": "v1",
@@ -2639,12 +2639,12 @@
           "file": "src/client/shared/api/gateway.ts",
           "line": 432,
           "group": "res",
-          "anchor": "/api/gateway/v1/models"
+          "anchor": "/api/llm/v1/models"
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:184",
-        "route": "GET /api/gateway/v1/models"
+        "locator": "apps/api/src/gateway.ts:164",
+        "route": "GET /api/llm/v1/models"
       },
       "evidence": [
         {
@@ -2675,10 +2675,10 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/gateway/v1/models/{}",
+      "key": "GET /api/llm/v1/models/{}",
       "method": "GET",
-      "path": "/api/gateway/v1/models/{model}:generateContent",
-      "matchPath": "/api/gateway/v1/models/{}",
+      "path": "/api/llm/v1/models/{model}:generateContent",
+      "matchPath": "/api/llm/v1/models/{}",
       "protocol": "http",
       "surface": "gateway",
       "domain": "v1",
@@ -2691,8 +2691,8 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:380",
-        "route": "GET /api/gateway/v1/models/:model"
+        "locator": "apps/api/src/gateway.ts:360",
+        "route": "GET /api/llm/v1/models/*"
       },
       "evidence": [
         {
@@ -2719,10 +2719,10 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/gateway/v1/multimodal-embeddings",
+      "key": "GET /api/llm/v1/multimodal-embeddings",
       "method": "GET",
-      "path": "/api/gateway/v1/multimodal-embeddings",
-      "matchPath": "/api/gateway/v1/multimodal-embeddings",
+      "path": "/api/llm/v1/multimodal-embeddings",
+      "matchPath": "/api/llm/v1/multimodal-embeddings",
       "protocol": "http",
       "surface": "gateway",
       "domain": "v1",
@@ -2750,10 +2750,10 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/gateway/v1/operations",
+      "key": "GET /api/llm/v1/operations",
       "method": "GET",
-      "path": "/api/gateway/v1/operations",
-      "matchPath": "/api/gateway/v1/operations",
+      "path": "/api/llm/v1/operations",
+      "matchPath": "/api/llm/v1/operations",
       "protocol": "http",
       "surface": "gateway",
       "domain": "v1",
@@ -2776,10 +2776,10 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/gateway/v1/responses",
+      "key": "GET /api/llm/v1/responses",
       "method": "GET",
-      "path": "/api/gateway/v1/responses",
-      "matchPath": "/api/gateway/v1/responses",
+      "path": "/api/llm/v1/responses",
+      "matchPath": "/api/llm/v1/responses",
       "protocol": "http",
       "surface": "gateway",
       "domain": "v1",
@@ -2792,8 +2792,8 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:345",
-        "route": "GET /api/gateway/v1/responses"
+        "locator": "apps/api/src/gateway.ts:326",
+        "route": "GET /api/llm/v1/responses"
       },
       "evidence": [
         {
@@ -6447,7 +6447,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:349",
+        "locator": "apps/api/src/self-gateway.ts:355",
         "route": "GET /api/self/v1/gateway"
       },
       "evidence": [
@@ -6491,7 +6491,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:357",
+        "locator": "apps/api/src/self-gateway.ts:363",
         "route": "GET /api/self/v1/gateway/anthropic/messages"
       },
       "evidence": [
@@ -6528,7 +6528,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:121",
+        "locator": "apps/api/src/self-gateway.ts:127",
         "route": "GET /api/self/v1/gateway/api-keys"
       },
       "evidence": [
@@ -6585,7 +6585,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:138",
+        "locator": "apps/api/src/self-gateway.ts:144",
         "route": "POST /api/self/v1/gateway/api-keys"
       },
       "evidence": [
@@ -6642,7 +6642,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:167",
+        "locator": "apps/api/src/self-gateway.ts:173",
         "route": "POST /api/self/v1/gateway/api-keys/copy"
       },
       "evidence": [
@@ -6691,7 +6691,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:167",
+        "locator": "apps/api/src/self-gateway.ts:173",
         "route": "POST /api/self/v1/gateway/api-keys/delete"
       },
       "evidence": [],
@@ -6723,7 +6723,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:133",
+        "locator": "apps/api/src/self-gateway.ts:139",
         "route": "GET /api/self/v1/gateway/api-keys/models"
       },
       "evidence": [],
@@ -6753,7 +6753,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:167",
+        "locator": "apps/api/src/self-gateway.ts:173",
         "route": "POST /api/self/v1/gateway/api-keys/rotate"
       },
       "evidence": [],
@@ -6809,7 +6809,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:410",
+        "locator": "apps/api/src/self-gateway.ts:413",
         "route": "GET /api/self/v1/gateway/chat/completions"
       },
       "evidence": [
@@ -6864,7 +6864,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:222",
+        "locator": "apps/api/src/self-gateway.ts:228",
         "route": "POST /api/self/v1/gateway/chat/completions"
       },
       "evidence": [
@@ -6913,7 +6913,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:202",
+        "locator": "apps/api/src/self-gateway.ts:208",
         "route": "GET /api/self/v1/gateway/models"
       },
       "evidence": [],
@@ -6944,7 +6944,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:377",
+        "locator": "apps/api/src/self-gateway.ts:380",
         "route": "GET /api/self/v1/gateway/models/:model"
       },
       "evidence": [
@@ -7018,7 +7018,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:365",
+        "locator": "apps/api/src/self-gateway.ts:371",
         "route": "GET /api/self/v1/gateway/responses"
       },
       "evidence": [
@@ -30588,7 +30588,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/service-accounts.ts:300",
+        "locator": "apps/api/src/service-accounts.ts:305",
         "route": "POST /api/v1/service-accounts"
       },
       "evidence": [
@@ -30637,7 +30637,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/service-accounts.ts:362",
+        "locator": "apps/api/src/service-accounts.ts:367",
         "route": "POST /api/v1/service-accounts/api-keys"
       },
       "evidence": [
@@ -30678,7 +30678,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/service-accounts.ts:389",
+        "locator": "apps/api/src/service-accounts.ts:400",
         "route": "POST /api/v1/service-accounts/api-keys/copy"
       },
       "evidence": [
@@ -30713,7 +30713,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/service-accounts.ts:451",
+        "locator": "apps/api/src/service-accounts.ts:462",
         "route": "POST /api/v1/service-accounts/api-keys/delete"
       },
       "evidence": [
@@ -30754,7 +30754,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/service-accounts.ts:414",
+        "locator": "apps/api/src/service-accounts.ts:425",
         "route": "POST /api/v1/service-accounts/api-keys/rotate"
       },
       "evidence": [
@@ -30795,7 +30795,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/service-accounts.ts:227",
+        "locator": "apps/api/src/service-accounts.ts:232",
         "route": "GET /api/v1/service-accounts/governance"
       },
       "evidence": [
@@ -30836,7 +30836,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/service-accounts.ts:330",
+        "locator": "apps/api/src/service-accounts.ts:335",
         "route": "POST /api/v1/service-accounts/update"
       },
       "evidence": [
@@ -43862,18 +43862,18 @@
       "note": "用户明确删除该 OCI/Docker 智能体 API；负向 API 测试证明未注册。"
     },
     {
-      "key": "GET /api/gateway/anthropic/v1",
+      "key": "GET /api/llm/anthropic/v1",
       "method": "GET",
-      "path": "/api/gateway/anthropic/v1",
-      "matchPath": "/api/gateway/anthropic/v1",
+      "path": "/api/llm/anthropic/v1",
+      "matchPath": "/api/llm/anthropic/v1",
       "protocol": "http",
       "surface": "gateway",
       "domain": "anthropic",
       "queryTemplate": null,
       "frontendCallers": [],
       "node": {
-        "route": "GET /api/gateway/anthropic/v1",
-        "locator": "apps/api/src/gateway.ts:436"
+        "route": "GET /api/llm/anthropic/v1",
+        "locator": "apps/api/src/gateway.ts:416"
       },
       "evidence": [
         {
@@ -48440,45 +48440,45 @@
     },
     {
       "method": "POST",
-      "path": "/api/gateway/v1/responses",
-      "matchPath": "/api/gateway/v1/responses",
-      "locator": "apps/api/src/gateway.ts:353"
+      "path": "/api/llm/v1/responses",
+      "matchPath": "/api/llm/v1/responses",
+      "locator": "apps/api/src/gateway.ts:334"
     },
     {
       "method": "POST",
-      "path": "/api/gateway/v1/embeddings",
-      "matchPath": "/api/gateway/v1/embeddings",
-      "locator": "apps/api/src/gateway.ts:370"
+      "path": "/api/llm/v1/embeddings",
+      "matchPath": "/api/llm/v1/embeddings",
+      "locator": "apps/api/src/gateway.ts:351"
     },
     {
       "method": "POST",
-      "path": "/api/gateway/v1/models/:model",
-      "matchPath": "/api/gateway/v1/models/{}",
-      "locator": "apps/api/src/gateway.ts:388"
+      "path": "/api/llm/v1/models/*",
+      "matchPath": "/api/llm/v1/models/{}",
+      "locator": "apps/api/src/gateway.ts:368"
     },
     {
       "method": "POST",
-      "path": "/api/gateway/anthropic/v1/messages",
-      "matchPath": "/api/gateway/anthropic/v1/messages",
-      "locator": "apps/api/src/gateway.ts:420"
+      "path": "/api/llm/anthropic/v1/messages",
+      "matchPath": "/api/llm/anthropic/v1/messages",
+      "locator": "apps/api/src/gateway.ts:400"
     },
     {
       "method": "GET",
-      "path": "/api/gateway/anthropic/v1",
-      "matchPath": "/api/gateway/anthropic/v1",
-      "locator": "apps/api/src/gateway.ts:436"
+      "path": "/api/llm/anthropic/v1",
+      "matchPath": "/api/llm/anthropic/v1",
+      "locator": "apps/api/src/gateway.ts:416"
     },
     {
       "method": "POST",
-      "path": "/api/gateway/v1/responses/input_tokens",
-      "matchPath": "/api/gateway/v1/responses/input_tokens",
-      "locator": "apps/api/src/gateway.ts:442"
+      "path": "/api/llm/v1/responses/input_tokens",
+      "matchPath": "/api/llm/v1/responses/input_tokens",
+      "locator": "apps/api/src/gateway.ts:422"
     },
     {
       "method": "POST",
-      "path": "/api/gateway/anthropic/v1/messages/count_tokens",
-      "matchPath": "/api/gateway/anthropic/v1/messages/count_tokens",
-      "locator": "apps/api/src/gateway.ts:452"
+      "path": "/api/llm/anthropic/v1/messages/count_tokens",
+      "matchPath": "/api/llm/anthropic/v1/messages/count_tokens",
+      "locator": "apps/api/src/gateway.ts:432"
     },
     {
       "method": "POST",
@@ -49282,37 +49282,37 @@
       "method": "POST",
       "path": "/api/self/v1/gateway/models/:model",
       "matchPath": "/api/self/v1/gateway/models/{}",
-      "locator": "apps/api/src/self-gateway.ts:385"
+      "locator": "apps/api/src/self-gateway.ts:388"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/gateway/responses",
       "matchPath": "/api/self/v1/gateway/responses",
-      "locator": "apps/api/src/self-gateway.ts:419"
+      "locator": "apps/api/src/self-gateway.ts:422"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/gateway/embeddings",
       "matchPath": "/api/self/v1/gateway/embeddings",
-      "locator": "apps/api/src/self-gateway.ts:428"
+      "locator": "apps/api/src/self-gateway.ts:431"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/gateway/responses/input_tokens",
       "matchPath": "/api/self/v1/gateway/responses/input_tokens",
-      "locator": "apps/api/src/self-gateway.ts:437"
+      "locator": "apps/api/src/self-gateway.ts:440"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/gateway/anthropic/messages",
       "matchPath": "/api/self/v1/gateway/anthropic/messages",
-      "locator": "apps/api/src/self-gateway.ts:447"
+      "locator": "apps/api/src/self-gateway.ts:450"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/gateway/anthropic/messages/count_tokens",
       "matchPath": "/api/self/v1/gateway/anthropic/messages/count_tokens",
-      "locator": "apps/api/src/self-gateway.ts:457"
+      "locator": "apps/api/src/self-gateway.ts:460"
     },
     {
       "method": "GET",
@@ -49850,14 +49850,14 @@
     },
     {
       "method": "POST",
-      "path": "/api/gateway/v1/websearch/search",
-      "matchPath": "/api/gateway/v1/websearch/search",
+      "path": "/api/llm/v1/websearch/search",
+      "matchPath": "/api/llm/v1/websearch/search",
       "locator": "apps/api/src/websearch.ts:103"
     },
     {
       "method": "POST",
-      "path": "/api/gateway/v1/websearch/fetch",
-      "matchPath": "/api/gateway/v1/websearch/fetch",
+      "path": "/api/llm/v1/websearch/fetch",
+      "matchPath": "/api/llm/v1/websearch/fetch",
       "locator": "apps/api/src/websearch.ts:110"
     },
     {

@@ -90,9 +90,9 @@ describe.skipIf(!configPath)('video and multimodal embedding in native API assem
     expect(typeof token).toBe('string');
     const denied = await api.app.inject({
       method: 'POST',
-      url: '/api/gateway/v1/multimodal-embeddings',
+      url: '/api/llm/v1/multimodal-embeddings',
       headers: { authorization: `Bearer ${token}` },
-      payload: { model: embedding.data.id, input: [{ type: 'text', text: 'query' }] }
+      payload: { model: 'video/embedding', input: [{ type: 'text', text: 'query' }] }
     });
     expect(denied.statusCode).toBe(403);
     const embedded = await api.app.inject({
@@ -116,11 +116,12 @@ describe.skipIf(!configPath)('video and multimodal embedding in native API assem
     ]);
     const created = await api.app.inject({
       method: 'POST',
-      url: '/api/gateway/v1/videos',
+      url: '/api/llm/v1/videos',
       headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'api-restart' },
-      payload: { model: video.data.id, prompt: 'fixture', seconds: 4, size: '1280x720' }
+      payload: { model: 'video/upstream-video', prompt: 'fixture', seconds: 4, size: '1280x720' }
     });
     expect(created.statusCode, created.body).toBe(202);
+    expect(created.json().model).toBe('video/upstream-video');
     const id = created.json().id;
     for (let n = 0; n < 20; n++) {
       if (
@@ -137,7 +138,7 @@ describe.skipIf(!configPath)('video and multimodal embedding in native API assem
     for (let n = 0; n < 40; n++) {
       const res = await api.app.inject({
         method: 'GET',
-        url: `/api/gateway/v1/videos/${id}`,
+        url: `/api/llm/v1/videos/${id}`,
         headers: { authorization: `Bearer ${token}` }
       });
       expect(res.statusCode, res.body).toBe(200);
@@ -146,7 +147,7 @@ describe.skipIf(!configPath)('video and multimodal embedding in native API assem
     }
     const result = await api.app.inject({
       method: 'GET',
-      url: `/api/gateway/v1/videos/${id}/content`,
+      url: `/api/llm/v1/videos/${id}/content`,
       headers: { authorization: `Bearer ${token}` }
     });
     expect(result.statusCode, result.body).toBe(200);

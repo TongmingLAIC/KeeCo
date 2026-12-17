@@ -30,6 +30,7 @@ const sharedMock = vi.hoisted(() => ({
   useCreateGatewayAPIKey: vi.fn(),
   useDeleteGatewayAPIKey: vi.fn(),
   useGatewayAPIKeys: vi.fn(),
+  useGatewayKeyModels: vi.fn(),
   useRevokeGatewayAPIKey: vi.fn(),
   useSelfModels: vi.fn(),
   useSelfUsage: vi.fn()
@@ -42,6 +43,7 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     useCreateGatewayAPIKey: sharedMock.useCreateGatewayAPIKey,
     useDeleteGatewayAPIKey: sharedMock.useDeleteGatewayAPIKey,
     useGatewayAPIKeys: sharedMock.useGatewayAPIKeys,
+    useGatewayKeyModels: sharedMock.useGatewayKeyModels,
     useRevokeGatewayAPIKey: sharedMock.useRevokeGatewayAPIKey,
     useSelfModels: sharedMock.useSelfModels,
     useSelfUsage: sharedMock.useSelfUsage
@@ -92,6 +94,10 @@ describe('CodingAgentPage', () => {
 
     sharedMock.useSelfModels.mockReturnValue({
       data: [authorizedModelFixture()],
+      isLoading: false
+    });
+    sharedMock.useGatewayKeyModels.mockReturnValue({
+      data: [{ id: 'model-1', name: 'Qwen Plus', modelId: 'dashscope/qwen-plus' }],
       isLoading: false
     });
     sharedMock.useGatewayAPIKeys.mockReturnValue({
@@ -241,18 +247,23 @@ describe('CodingAgentPage', () => {
     );
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('# KeeCo / Codex'));
     expect(writeText).toHaveBeenCalledWith(
-      expect.stringContaining(
-        `responses_url = "${window.location.origin}/api/gateway/v1/responses"`
-      )
+      expect.stringContaining(`responses_url = "${window.location.origin}/api/llm/v1/responses"`)
     );
     expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining('qwen-plus'));
   });
 
   it('shows only authorized Responses-capable models in the Codex document', async () => {
+    sharedMock.useGatewayKeyModels.mockReturnValue({
+      data: [
+        { id: 'model-1', name: 'GPT-5.3 Codex', modelId: 'sophnet/gpt-5.3-codex' },
+        { id: 'model-2', name: 'GPT-5.5', modelId: 'sophnet/gpt-5.5' },
+        { id: 'model-3', name: 'Claude Sonnet 4.6', modelId: 'sophnet/claude-sonnet-4-6' }
+      ]
+    });
     sharedMock.useSelfModels.mockReturnValue({
       data: [
         authorizedModelFixture({
-          modelId: 'sophnet/gpt-5.3-codex',
+          modelId: 'sophnet:gpt-5.3-codex',
           upstreamModelId: 'gpt-5.3-codex',
           displayName: 'GPT-5.3 Codex',
           codingAgentReady: true,
@@ -262,17 +273,19 @@ describe('CodingAgentPage', () => {
           }
         }),
         authorizedModelFixture({
-          modelId: 'sophnet/gpt-5.5',
+          id: 'model-2',
+          modelId: 'custom-alias',
           upstreamModelId: 'gpt-5.5',
           displayName: 'GPT-5.5',
-          codingAgentReady: true,
+          codingAgentReady: undefined,
           nativeProtocols: ['openai.responses'],
           protocolCapabilities: {
             'openai.responses': { streaming: false, nonStreaming: true, tools: false }
           }
         }),
         authorizedModelFixture({
-          modelId: 'sophnet/claude-sonnet-4-6',
+          id: 'model-3',
+          modelId: 'sophnet:claude-sonnet-4-6',
           upstreamModelId: 'claude-sonnet-4-6',
           displayName: 'Claude Sonnet 4.6',
           codingAgentReady: false,
@@ -325,8 +338,9 @@ describe('CodingAgentPage', () => {
     const { container } = renderCodingAgent('/maas/coding-agent/claude-code');
 
     expect(await screen.findByText('Claude Code 文档')).toBeTruthy();
+    expect(screen.getByText('dashscope/qwen-plus')).toBeTruthy();
     expect(
-      screen.getAllByText(`${window.location.origin}/api/gateway/anthropic`).length
+      screen.getAllByText(`${window.location.origin}/api/llm/anthropic`).length
     ).toBeGreaterThan(0);
     expect(container.textContent).toContain('Anthropic Messages 兼容入口');
     expect(container.textContent).toContain('count_tokens');
@@ -347,7 +361,7 @@ describe('CodingAgentPage', () => {
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
         expect.stringContaining(
-          `messagesUrl: ${window.location.origin}/api/gateway/anthropic/v1/messages`
+          `messagesUrl: ${window.location.origin}/api/llm/anthropic/v1/messages`
         )
       )
     );
@@ -440,7 +454,8 @@ function LocationProbe({ locations }: { locations: string[] }) {
 
 function authorizedModelFixture(overrides: Record<string, unknown> = {}) {
   return {
-    modelId: 'qwen-plus',
+    id: 'model-1',
+    modelId: 'dashscope:qwen-plus',
     upstreamModelId: 'qwen-plus',
     displayName: 'Qwen Plus',
     modelTypes: ['文本生成'],

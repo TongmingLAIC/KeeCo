@@ -168,9 +168,9 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
       ];
       const response = await api.app.inject({
         method: 'POST',
-        url: '/api/gateway/v1/responses',
+        url: '/api/llm/v1/responses',
         headers: { authorization: `Bearer ${copied.json().token}` },
-        payload: { model: 'vision', input }
+        payload: { model: 'fixture/vision-upstream', input }
       });
       expect(response.statusCode, response.body).toBe(200);
       expect(received[0]).toEqual({

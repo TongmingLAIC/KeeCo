@@ -101,7 +101,7 @@ describe('protocol catalog', () => {
     expect(codingAgentNativeProtocol('claude-code')?.id).toBe('anthropic.messages');
     expect(codingAgentNativeProtocol('cursor')?.id).toBe('openai.chat');
     const claude = lookupProtocol('anthropic.messages')!;
-    expect(claude.ingress.some((item) => item.pathPrefix === '/api/gateway/anthropic')).toBe(true);
+    expect(claude.ingress.some((item) => item.pathPrefix === '/api/llm/anthropic')).toBe(true);
     expect(claude.operations).toEqual(
       expect.arrayContaining([
         { name: 'inference', path: '/v1/messages', billable: true },

@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { readResourceIdentity } from '@keeco/identity';
-import { keyModelIds, keyExpiration, auditKeyCopy, type KeyCatalog } from './gateway-key-models.js';
+import {
+  keyModelIds,
+  keyExpiration,
+  auditKeyCopy,
+  validKeyModelScope,
+  type KeyCatalog
+} from './gateway-key-models.js';
 import {
   nativeGatewayInference,
   registerNativeMediaRoutes,
@@ -145,9 +151,9 @@ export function registerSelfGatewayRoutes(
       });
     const { name, modelScope, expiresAt } = parsed.data;
     const available = await ctx.models(ctx.actor, false, modelScope);
-    if (!modelScope.every((id) => available.some((m) => m.id === id)))
+    if (!validKeyModelScope(modelScope, available))
       return reply.code(403).send({
-        error: { code: 'gateway_scope_denied', message: '模型授权已变化，请刷新后重试。' }
+        error: { code: 'gateway_scope_denied', message: '请选择可用且调用标识不重复的模型。' }
       });
     if (!ctx.keys.canSeal)
       return reply
@@ -371,9 +377,6 @@ export function registerSelfGatewayRoutes(
     });
   });
 
-  // Gemini generateContent template (`models/{model}:generateContent`): one
-  // path segment after /models/ carries both the model id and the action —
-  // same fold as the /api/gateway/v1 surface.
   app.get('/api/self/v1/gateway/models/:model', async (_request, reply) => {
     return reply.code(405).send({
       error: {

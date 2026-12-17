@@ -88,7 +88,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return actor;
   };
 
-  // (The API-key gateway surface /api/gateway/v1/* and /api/gateway/anthropic*
+  // (The API-key gateway surface /api/llm/v1/* and /api/llm/anthropic*
   // lives in gateway.ts — registering it here too made Fastify abort boot
   // with "Method 'GET' already declared".)
 

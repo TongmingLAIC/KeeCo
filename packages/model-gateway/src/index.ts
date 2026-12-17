@@ -144,7 +144,7 @@ export type {
   GatewayKeyErrorCode,
   GatewayKeyStatus
 } from './access/types.js';
-export { CURRENT_HASH_SCHEME, LEGACY_TOKEN_PREFIX, GatewayKeyError } from './access/types.js';
+export { CURRENT_HASH_SCHEME, GatewayKeyError } from './access/types.js';
 export type { GatewayApiKeyPatch, GatewayApiKeyStore } from './access/port.js';
 export { InMemoryGatewayApiKeyStore } from './access/memory.js';
 export { SqlGatewayApiKeyStore } from './access/sql.js';

@@ -1,8 +1,13 @@
 import type { SecretsBox } from '@keeco/secrets';
-import { randomBytes } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { GatewayApiKeyStore } from './port.js';
-import { hashGatewayToken, isPlausibleToken, lookupDigests, schemeMatches } from './hashing.js';
+import {
+  generateGatewayToken,
+  hashGatewayToken,
+  isPlausibleToken,
+  lookupDigests,
+  schemeMatches
+} from './hashing.js';
 import {
   CURRENT_HASH_SCHEME,
   GatewayKeyError,
@@ -26,16 +31,6 @@ export function gatewayKeyContext(key: KeyBinding): Uint8Array {
       key.serviceAccountId ?? null
     ])
   );
-}
-
-const TOKEN_PREFIX = 'lkdg_';
-
-function generateToken(): string {
-  return `${TOKEN_PREFIX}${randomBytes(24).toString('base64url')}`;
-}
-
-function previewOf(token: string): string {
-  return `${token.slice(0, 9)}…${token.slice(-4)}`;
 }
 
 export function toGatewayKeyView(record: GatewayApiKeyRecord): GatewayApiKeyView {
@@ -131,7 +126,7 @@ export class GatewayKeyService {
 
   async create(input: CreateGatewayKeyInput): Promise<{ key: GatewayApiKeyView; token: string }> {
     return this.track(async () => {
-      const token = generateToken();
+      const { token, tokenPreview, tokenHash } = generateGatewayToken();
       const now = this.now().toISOString();
       const id = newEntityId();
       const record: GatewayApiKeyRecord = {
@@ -139,8 +134,8 @@ export class GatewayKeyService {
         tenantId: input.tenantId,
         userId: input.userId ?? null,
         name: input.name,
-        tokenPreview: previewOf(token),
-        tokenHash: hashGatewayToken(token),
+        tokenPreview,
+        tokenHash,
         scopes: input.scopes ?? {},
         status: 'active',
         expiresAt: input.expiresAt ?? null,
@@ -289,7 +284,7 @@ export class GatewayKeyService {
         throw new GatewayKeyError('gateway_key_unavailable', '密钥无法取回，请重新创建');
       try {
         const token = this.options.secrets.decrypt(key.tokenCiphertext, gatewayKeyContext(key));
-        if (hashGatewayToken(token) === key.tokenHash) return token;
+        if (isPlausibleToken(token) && hashGatewayToken(token) === key.tokenHash) return token;
       } catch {
         /* Do not expose keyring details. */
       }
@@ -322,14 +317,14 @@ export class GatewayKeyService {
     return this.track(async () => {
       const record = await this.requirePersonalKey(tenantId, id);
       this.assertUsable(record, this.now());
-      const token = generateToken();
+      const { token, tokenPreview, tokenHash } = generateGatewayToken();
       const now = this.now().toISOString();
       const next: GatewayApiKeyRecord = {
         ...record,
         tokenCiphertext: this.options.secrets?.encrypt(token, gatewayKeyContext(record)) ?? null,
         hashScheme: CURRENT_HASH_SCHEME,
-        tokenHash: hashGatewayToken(token),
-        tokenPreview: previewOf(token),
+        tokenHash,
+        tokenPreview,
         updatedAt: now
       };
       await this.store.update(tenantId, id, {

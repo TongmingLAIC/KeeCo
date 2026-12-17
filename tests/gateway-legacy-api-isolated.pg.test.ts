@@ -63,7 +63,7 @@ describePg('model grants in the assembled API', () => {
             [newEntityId(), digest, scheme]
           );
           const response = await api.app.inject({
-            url: '/api/gateway/v1/models',
+            url: '/api/llm/v1/models',
             headers: { authorization: 'Bearer ' + token }
           });
           expect(response.statusCode).toBe(401);

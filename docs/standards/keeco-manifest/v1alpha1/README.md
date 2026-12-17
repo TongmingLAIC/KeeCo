@@ -132,7 +132,7 @@ Seed-Audio 通过 `model.media` 的 `ark.audio.generations` 同步调用。音�
 
 `response({model, operation, taskId, status, body})` 处理 `create`、`status` 和带结果的 `cancel` 响应。返回 `{body: {id, status, progress, url, last_frame_url, usage}}`。必填的 `id` 仅允许字母、数字、下划线和连字符，`status` 接受 `queued`、`running`、`succeeded`、`completed`、`cancelled`、`failed`。用量可含 `video_seconds` 和 `completion_tokens`。成功后通过 `contentPath` 取回视频，或从原始响应中选择公网 HTTPS 视频和尾帧链接。宿主下载这些链接时不附带凭据。
 
-在模型行打开「视频任务」，或向 `POST /api/self/v1/gateway/videos` 发送 `{"model":"<模型 ID>","prompt":"云层移动","seconds":4,"size":"1280x720"}`，同一次创建的重试复用 `Idempotency-Key` 请求头。在该路径后追加 `/{id}` 用 GET 查询，追加 `/{id}/cancel` 用 POST 取消，追加 `/{id}/content` 或 `/{id}/last-frame` 用 GET 取回产物。使用网关密钥时，前缀改为 `/api/gateway/v1`。会话工具 `model.media` 同样支持该协议。
+在模型行打开「视频任务」，或向 `POST /api/self/v1/gateway/videos` 发送 `{"model":"<模型 ID>","prompt":"云层移动","seconds":4,"size":"1280x720"}`，同一次创建的重试复用 `Idempotency-Key` 请求头。在该路径后追加 `/{id}` 用 GET 查询，追加 `/{id}/cancel` 用 POST 取消，追加 `/{id}/content` 或 `/{id}/last-frame` 用 GET 取回产物。使用网关密钥时，请求地址为 `POST /api/llm/v1/videos`，`model` 填写 `{provider}/{model}`。会话工具 `model.media` 同样支持该协议。
 
 ### WebSocket
 
@@ -144,7 +144,7 @@ Seed-Audio 通过 `model.media` 的 `ark.audio.generations` 同步调用。音�
 
 `request` 与 `response` 接收 `{model, protocol, sessionId, body}`。`request` 可返回 `{type:'text',data:'BYE'}` 这样的纯文本控制帧。`request` 另有独立的 `eventId`，`response` 通过 `finishing` 判断宿主是否已请求结束。消息为 `{type:'json',data:对象}` 或 `{type:'binary',data:Base64字符串}`。宿主在建立和结束时分别向 `request` 传入 `{type:'open'}` 和 `{type:'finish'}`。函数可返回转换后的消息、`{type:'skip'}` 或结束信号 `{type:'close'}`。如需等待上游确认，在打开时的返回值上设置 `waitForReady: true`，再由 `response` 返回 `{type:'ready'}`。语音适配器将识别结果转换为带 `kind` 的 JSON 消息，示例包含部分文本、最终文本、音频用量与结束事件。
 
-打开「实时连接」，或使用子协议 `keeco.model.realtime.v1` 连接 `/api/self/v1/gateway/realtime?model=<编码后的模型 ID>`。携带网关密钥的客户端使用 `/api/gateway/v1/realtime` 和 Authorization 请求头。收到 `{"type":"ready"}` 后可收发 JSON 对象和二进制帧，每条消息最多 1 MiB。发送 `{"type":"finish"}` 请求结束并等待剩余结果。会话关闭时释放上游连接。
+打开「实时连接」，或使用子协议 `keeco.model.realtime.v1` 连接 `/api/self/v1/gateway/realtime?model=<编码后的模型 ID>`。携带网关密钥的客户端使用 `/api/llm/v1/realtime?model=<编码后的 {provider}/{model}>` 和 Authorization 请求头。收到 `{"type":"ready"}` 后可收发 JSON 对象和二进制帧，每条消息最多 1 MiB。发送 `{"type":"finish"}` 请求结束并等待剩余结果。会话关闭时释放上游连接。
 
 通用双向流按连接计量，语音识别按音频用量计量。适配器只能连接公网 WSS。启用内容防泄漏、应用防火墙、强制系统提示或禁止工具的环境中，通用双向流无法执行相应的内容检查，网关会拒绝连接。
 

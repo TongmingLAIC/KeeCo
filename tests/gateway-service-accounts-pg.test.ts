@@ -337,11 +337,11 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
   it('authenticates imported legacy rows by declared scheme and CAS-upgrades them', async () => {
     const { pool } = world!;
     const keysStore = new SqlGatewayApiKeyStore(postgresEngine(pool, { detached: true }));
-    const v1Token = `sk-tl-${randomBytes(24).toString('base64url')}`;
+    const v1Token = `keeco-sk-${randomBytes(24).toString('hex')}`;
     await pool.query(
       `INSERT INTO gateway_api_keys
          (id, tenant_id, name, token_preview, token_hash, hash_scheme, service_account_id)
-       VALUES ('gk_legacy_v1', '${TENANT}', 'imported v1', 'sk-tl-AA…1234', $1,
+       VALUES ('gk_legacy_v1', '${TENANT}', 'imported v1', 'keeco-sk-aaaa…1234', $1,
                'legacy-sha256-hex', NULL)`,
       [legacySha256Hex(v1Token)]
     );
@@ -352,11 +352,11 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
 
     // Legacy v2 needs the deployment pepper: without it the row is
     // unreachable; with it, first use upgrades to the current scheme.
-    const v2Token = `sk-tl-${randomBytes(24).toString('base64url')}`;
+    const v2Token = `keeco-sk-${randomBytes(24).toString('hex')}`;
     await pool.query(
       `INSERT INTO gateway_api_keys
          (id, tenant_id, name, token_preview, token_hash, hash_scheme, service_account_id)
-       VALUES ('gk_legacy_v2', '${TENANT}', 'imported v2', 'sk-tl-BB…5678', $1,
+       VALUES ('gk_legacy_v2', '${TENANT}', 'imported v2', 'keeco-sk-bbbb…5678', $1,
                'legacy-hmac-sha256-b64', NULL)`,
       [legacyHmacB64(v2Token, PEPPER)]
     );

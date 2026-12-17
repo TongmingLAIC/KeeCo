@@ -47,8 +47,9 @@ const converge =
   (s.resume && ['model-entry-exhausted', 'tool-intent-exhausted'].includes(s.fault));
 if (!/^harnessreal_[a-f0-9]+$/.test(s.schema)) throw new Error('isolated_schema_required');
 const baseUrl = process.env.HARNESS_REAL_BASE_URL;
+const modelId = process.env.HARNESS_REAL_MODEL_ID;
 const apiKey = process.env.HARNESS_REAL_RELAY_KEY;
-if (!baseUrl || !apiKey) throw new Error('real_provider_required');
+if (!baseUrl || !modelId || !apiKey) throw new Error('real_provider_required');
 const send = (value: object) =>
   new Promise<void>((done, reject) => {
     if (!process.send) return reject(new Error('IPC_required'));
@@ -183,7 +184,7 @@ try {
   const upstream = new OpenAIChatModelAdapter({
     baseUrl,
     apiKey,
-    model: 'authorized-real-model',
+    model: modelId,
     requestedOutputTokens: 2048
   });
   let calls = 0;
@@ -260,7 +261,7 @@ try {
         generationId: generation.id,
         createdAt: new Date().toISOString()
       },
-      agentOptions: { provider: 'governed', model: 'authorized-real-model' },
+      agentOptions: { provider: 'governed', model: modelId },
       resume: s.resume,
       leaseMs: 1500
     },

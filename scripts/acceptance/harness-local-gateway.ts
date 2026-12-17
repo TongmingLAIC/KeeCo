@@ -149,9 +149,9 @@ export async function openLocalHarnessGateway(path: string): Promise<HarnessQual
     const address = await app.listen({ port: 0, host: '127.0.0.1' });
     const calls: HarnessQualificationProvider['calls'] = [];
     return {
-      model: { modelId: 'authorized-real-model' },
+      model: { modelId: `local-inference/${config.modelId}` },
       calls,
-      baseUrl: address + '/api/gateway/v1',
+      baseUrl: address + '/api/llm/v1',
       apiKey: token,
       close,
       async refreshCalls() {

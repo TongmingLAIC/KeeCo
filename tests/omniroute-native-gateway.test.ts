@@ -194,9 +194,13 @@ describe('native OmniRoute core integration', () => {
       const call = createNativeModelCall({ ...f.deps, structuredGeneration });
       const result = await call({
         ...f.input,
+        responseModelId: 'primary/primary-model',
         request: { protocol: 'openai.chat', body: { messages: [{ role: 'user', content: 'OK' }] } }
       });
       expect(result.status).toBe(200);
+      expect(await new Response(result.body).json()).toMatchObject({
+        model: 'primary/primary-model'
+      });
       expect(f.captured.map((item) => item.path)).toEqual([
         '/primary/v1/models/primary-model',
         '/primary/v1/messages'

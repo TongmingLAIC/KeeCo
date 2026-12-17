@@ -1,6 +1,5 @@
-import { randomBytes } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
-import { hashGatewayToken } from './hashing.js';
+import { generateGatewayToken } from './hashing.js';
 import {
   CURRENT_HASH_SCHEME,
   GatewayKeyError,
@@ -208,14 +207,6 @@ function subsetOrInherited(requested: readonly string[], allowed: readonly strin
   return cleanedRequested;
 }
 
-function generateToken(): string {
-  return `lkdg_${randomBytes(24).toString('base64url')}`;
-}
-
-function previewOf(token: string): string {
-  return `${token.slice(0, 9)}…${token.slice(-4)}`;
-}
-
 /**
  * Materialize the legacy scope arrays into the 0010 `scopes` jsonb. Legacy
  * enforcement treats an EMPTY array as unrestricted; this repo's
@@ -337,7 +328,7 @@ export class GovernedGatewayKeyService {
       // IP allowlist narrows the account grant but is enforced by the wire
       // path, not by scopeAllows; stored verbatim (legacy parity).
       const ipAllowlist = subsetOrInherited(command.ipAllowlist ?? [], grant.ipAllowlist);
-      const token = generateToken();
+      const { token, tokenPreview, tokenHash } = generateGatewayToken();
       const now = this.now().toISOString();
       const id = newEntityId();
       const record: GatewayApiKeyRecord = {
@@ -346,8 +337,8 @@ export class GovernedGatewayKeyService {
         // Attribution: the grant's owner, never the acting principal.
         userId: grant.ownerUserId,
         name,
-        tokenPreview: previewOf(token),
-        tokenHash: hashGatewayToken(token),
+        tokenPreview,
+        tokenHash,
         scopes:
           ipAllowlist.length > 0
             ? { ...scopeArraysToJsonb(resolved), ipAllowlist }
@@ -441,7 +432,7 @@ export class GovernedGatewayKeyService {
       const grant = await this.authorizeManagement(actor, serviceAccountId);
       const now = this.now();
       const deadline = new Date(now.getTime() + hours * 3_600_000);
-      const token = generateToken();
+      const { token, tokenPreview, tokenHash } = generateGatewayToken();
       const successorId = newEntityId();
       const rotated = await this.transactor.within(async (tx) => {
         // Round 20 FK ordering: gateway_api_keys_replacement_key_id_fkey is
@@ -468,8 +459,8 @@ export class GovernedGatewayKeyService {
           tenantId: actor.tenantId,
           userId: grant.ownerUserId,
           name: held.name,
-          tokenPreview: previewOf(token),
-          tokenHash: hashGatewayToken(token),
+          tokenPreview,
+          tokenHash,
           scopes: held.scopes,
           status: 'active',
           expiresAt: held.expiresAt,

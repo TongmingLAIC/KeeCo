@@ -55,6 +55,12 @@ export type KeyCatalog = (
   selected?: readonly string[]
 ) => Promise<KeyModel[]>;
 
+export function validKeyModelScope(ids: readonly string[], available: readonly KeyModel[]) {
+  const byId = new Map(available.map((m) => [m.id, m.modelId]));
+  const names = ids.map((id) => byId.get(id));
+  return !names.includes(undefined) && new Set(names).size === ids.length;
+}
+
 export function keyCatalog(
   store: ModelCatalogStore | null,
   policy: ModelAccessPolicy | null
@@ -98,8 +104,8 @@ export function keyCatalog(
               return null;
             return {
               id: m.id,
-              modelId: m.modelId,
-              name: m.name?.trim() || m.modelId,
+              modelId: `${provider.providerKey}/${m.upstreamModelId}`,
+              name: m.name?.trim() || m.upstreamModelId,
               provider: provider.name
             };
           })

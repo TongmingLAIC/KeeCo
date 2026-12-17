@@ -429,7 +429,7 @@ async function parseChatResponse(
 
 export const maasGatewayApi = {
   listModels: async (options?: GatewayRequestOptions) => {
-    const res = await gatewayFetch('/api/gateway/v1/models', options);
+    const res = await gatewayFetch('/api/llm/v1/models', options);
     return (await parseGatewayBody(res)) as GatewayModelListResponse;
   },
   listSelfModels: async () => {
@@ -437,7 +437,7 @@ export const maasGatewayApi = {
     return (await parseGatewayBody(res)) as GatewayModelListResponse;
   },
   chatCompletions: async (body: ChatCompletionRequest, options?: GatewayRequestOptions) => {
-    const res = await gatewayFetch('/api/gateway/v1/chat/completions', {
+    const res = await gatewayFetch('/api/llm/v1/chat/completions', {
       ...options,
       method: 'POST',
       body
@@ -453,7 +453,7 @@ export const maasGatewayApi = {
     return parseChatResponse(res, body);
   },
   chatCompletionsStream: async (body: ChatCompletionRequest, options?: ChatStreamOptions) => {
-    const res = await gatewayFetch('/api/gateway/v1/chat/completions', {
+    const res = await gatewayFetch('/api/llm/v1/chat/completions', {
       gatewayToken: options?.gatewayToken,
       signal: options?.signal,
       method: 'POST',

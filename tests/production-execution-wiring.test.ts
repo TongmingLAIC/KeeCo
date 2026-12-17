@@ -317,10 +317,10 @@ describePg('production API and worker execution composition', () => {
         expect(copied.statusCode).toBe(200);
         const keyDenied = await built.app.inject({
           method: 'POST',
-          url: '/api/gateway/v1/chat/completions',
+          url: '/api/llm/v1/chat/completions',
           headers: { authorization: `Bearer ${copied.json().token}` },
           payload: {
-            model: 'wire-model',
+            model: 'wire/fixture',
             messages: [{ role: 'user', content: 'blocked' }],
             tools: [{}]
           }

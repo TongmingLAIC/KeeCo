@@ -19,16 +19,13 @@ export type GatewayHashScheme = 'sha256-b64url' | 'legacy-sha256-hex' | 'legacy-
 
 export const CURRENT_HASH_SCHEME: GatewayHashScheme = 'sha256-b64url';
 
-/** Legacy token alphabet; accepted at verification alongside `lkdg_`. */
-export const LEGACY_TOKEN_PREFIX = 'sk-tl-';
-
 /** Stored row shape (0010 + P01c forward-only columns). `tokenHash` never leaves the server. */
 export interface GatewayApiKeyRecord {
   readonly id: string;
   readonly tenantId: string;
   readonly userId: string | null;
   readonly name: string;
-  /** Masked display form, e.g. `lkdg_abc1…xyz9` — never the full token. */
+  /** Masked display form only. Never include the full token. */
   readonly tokenPreview: string;
   readonly tokenHash: string;
   readonly scopes: Record<string, unknown>;

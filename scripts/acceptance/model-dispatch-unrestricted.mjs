@@ -127,7 +127,7 @@ try {
   const request = (token) =>
     api.app.inject({
       method: 'POST',
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       headers: { authorization: `Bearer ${token ?? copied.json().token}` },
       payload: {
         model: 'isolated/chat',

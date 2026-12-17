@@ -2,6 +2,7 @@ import type { KeyAccess } from './gateway-key-models.js';
 import {
   nativeGatewayInference,
   registerNativeMediaRoutes,
+  type NativeGatewayActor,
   type NativeGatewayOptions
 } from './gateway-native.js';
 import {
@@ -19,20 +20,6 @@ import {
 import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { GatewayKeyService } from '@keeco/model-gateway';
-
-/**
- * API-key gateway — the OpenAI-compatible inference surface external coding
- * agents call with `Authorization: Bearer <gateway key>`. The same verified
- * resolution underneath as the session-authenticated self gateway
- * (self-gateway.ts): model list from the tenant-authorized catalog, chat
- * completions proxied through the ad-hoc model dispatch client.
- *
- * Protocol variants whose serving adapters are not composed (anthropic
- * messages, responses, embeddings, gemini generateContent) answer honest 503
- * boundaries — never a fabricated envelope. The bare BaseURL prefixes the
- * documentation strings reference (`/api/gateway/anthropic`,
- * `/api/gateway/anthropic/v1`) hold no resource and answer 404.
- */
 
 export interface GatewayRouteOptions extends NativeGatewayOptions {
   keys: GatewayKeyService | null;
@@ -57,16 +44,12 @@ export interface GatewayRouteOptions extends NativeGatewayOptions {
   ) => Promise<Array<{ id: string; name: string }>>;
 }
 
-interface GatewayActor {
-  tenantId: string;
-  userId: string;
+interface GatewayActor extends NativeGatewayActor {
   keyScopes: Record<string, unknown>;
-  serviceAccountId?: string;
-  resolveModel?: (model: string) => string;
   scopedModels?: Array<{ id: string; name: string }>;
   gatewayKeyId: string;
   remoteAddress: string | null;
-  authorizeModel: (model: string, protocol: string) => Promise<void>;
+  authorizeModel: (id: string, protocol: string) => Promise<void>;
 }
 
 export function gatewayKeyAdmission(
@@ -105,26 +88,22 @@ export function gatewayKeyAdmission(
         return null;
       }
       const available = await access?.(key, remoteAddress);
-      const resolveModel = (value: string) => {
-        if (!available) return value;
-        const exact = available.find((m) => m.id === value);
-        const matches = exact ? [exact] : available.filter((m) => m.modelId === value);
-        if (matches.length !== 1)
+      // Different owners can register the same provider and model. Never pick one by order.
+      const unique = available?.filter(
+        (m) => !available.some((other) => other.id !== m.id && other.modelId === m.modelId)
+      );
+      const granted = (field: 'modelId' | 'id', value: string) => {
+        const model = unique?.find((m) => m[field] === value);
+        if (!model)
           throw new GatewayAuthError('gateway_scope_denied', 403, 'Model is outside the key grant');
-        return matches[0]!.id;
+        return model;
       };
       return {
-        ...(available
+        ...(unique
           ? {
-              resolveModel,
-              scopedModels: available.map((m) => ({
-                id:
-                  available.filter((a) => a.modelId === m.modelId).length === 1 &&
-                  !available.some((a) => a.id === m.modelId)
-                    ? m.modelId
-                    : m.id,
-                name: m.name
-              }))
+              resolveModel: (value: string) => granted('modelId', value).id,
+              publicModelId: (id: string) => granted('id', id).modelId,
+              scopedModels: unique.map((m) => ({ id: m.modelId, name: m.name }))
             }
           : {}),
         ...(key.serviceAccountId ? { serviceAccountId: key.serviceAccountId } : {}),
@@ -133,7 +112,7 @@ export function gatewayKeyAdmission(
         keyScopes: key.scopes ?? {},
         gatewayKeyId: key.id,
         remoteAddress,
-        authorizeModel: async (model, protocol) => {
+        authorizeModel: async (id, protocol) => {
           // Re-read revocation, expiry and scopes immediately before dispatch.
           const current = await keys.verify(token).catch(() => {
             throw Object.assign(new Error('Gateway key rejected'), {
@@ -154,11 +133,12 @@ export function gatewayKeyAdmission(
             });
           }
           assertGatewayKeyAddress(current.scopes ?? {}, remoteAddress);
-          const id = resolveModel(model);
           assertGatewayKeyScope(current.scopes ?? {}, protocol, id);
           if (
             access &&
-            !(await access(current, remoteAddress, protocol, id)).some((m) => m.id === id)
+            !(await access(current, remoteAddress, protocol, id)).some(
+              (m) => m.id === id && m.modelId === granted('id', id).modelId
+            )
           )
             throw new GatewayAuthError('gateway_scope_denied', 403, 'Model access was revoked');
         }
@@ -181,7 +161,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
   const requireKey = gatewayKeyAdmission(options.keys, options.keyAccess);
 
   // ---- model listing (OpenAI-compatible shape) ----
-  app.get('/api/gateway/v1/models', async (request, reply) => {
+  app.get('/api/llm/v1/models', async (request, reply) => {
     const actor = await requireKey(request, reply);
     if (!actor) return reply;
     const models = actor.scopedModels ?? (await listAuthorizedModels(actor.tenantId, actor.userId));
@@ -202,7 +182,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
 
   // ---- inference: chat/completions ----
   app.post(
-    '/api/gateway/v1/chat/completions',
+    '/api/llm/v1/chat/completions',
     { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);
@@ -272,11 +252,12 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
           content: [{ type: 'text', text: policy.systemPrompt }]
         });
       try {
-        await actor.authorizeModel(model, 'openai.chat');
+        const modelIdentifier = actor.resolveModel?.(model) ?? model;
+        await actor.authorizeModel(modelIdentifier, 'openai.chat');
         const response = await modelCall({
           tenantId: actor.tenantId,
           userId: actor.userId,
-          modelIdentifier: actor.resolveModel?.(model) ?? model,
+          modelIdentifier,
           generate: { transcript, tools: [], stream: false }
         });
         if (
@@ -332,17 +313,17 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
 
   // The inference route speaks POST only; a GET is a method mismatch, not a
   // missing dependency.
-  app.get('/api/gateway/v1/chat/completions', async (_request, reply) => {
+  app.get('/api/llm/v1/chat/completions', async (_request, reply) => {
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
-        message: 'POST /api/gateway/v1/chat/completions with a gateway API key.'
+        message: 'POST /api/llm/v1/chat/completions with a gateway API key.'
       }
     });
   });
 
   // Native inference uses POST; GET must not suggest the composed protocol is unavailable.
-  app.get('/api/gateway/v1/responses', async (_request, reply) => {
+  app.get('/api/llm/v1/responses', async (_request, reply) => {
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
@@ -351,7 +332,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
     });
   });
   app.post(
-    '/api/gateway/v1/responses',
+    '/api/llm/v1/responses',
     { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);
@@ -359,7 +340,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
       return nativeGatewayInference(request, reply, actor, options, 'openai.responses');
     }
   );
-  app.get('/api/gateway/v1/embeddings', async (_request, reply) => {
+  app.get('/api/llm/v1/embeddings', async (_request, reply) => {
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
@@ -368,31 +349,30 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
     });
   });
   app.post(
-    '/api/gateway/v1/embeddings',
+    '/api/llm/v1/embeddings',
     { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);
       if (!actor) return reply;
       return nativeGatewayInference(request, reply, actor, options, 'openai.embeddings');
     }
-  ); // Gemini generateContent template (`models/{model}:generateContent`): one
-  // path segment after /models/ carries both the model id and the action.
-  app.get('/api/gateway/v1/models/:model', async (_request, reply) => {
+  );
+  app.get('/api/llm/v1/models/*', async (_request, reply) => {
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
-        message: 'POST /api/gateway/v1/models/{model}:generateContent.'
+        message: 'POST /api/llm/v1/models/{model}:generateContent.'
       }
     });
   });
   app.post(
-    '/api/gateway/v1/models/:model',
+    '/api/llm/v1/models/*',
     { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);
       if (!actor) return reply;
       const match = /^(.*):(generateContent|streamGenerateContent)$/.exec(
-        (request.params as { model: string }).model
+        (request.params as { '*': string })['*']
       );
       if (!match)
         return reply
@@ -409,7 +389,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
       );
     }
   );
-  app.get('/api/gateway/anthropic/v1/messages', async (_request, reply) => {
+  app.get('/api/llm/anthropic/v1/messages', async (_request, reply) => {
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
@@ -418,7 +398,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
     });
   });
   app.post(
-    '/api/gateway/anthropic/v1/messages',
+    '/api/llm/anthropic/v1/messages',
     { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);
@@ -428,19 +408,19 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
   );
   // Bare BaseURL prefixes referenced by the documentation strings: no
   // resource lives at these paths.
-  app.get('/api/gateway/anthropic', async (_request, reply) => {
+  app.get('/api/llm/anthropic', async (_request, reply) => {
     return reply
       .code(404)
       .send({ error: { code: 'not_found', message: 'No resource at this BaseURL prefix.' } });
   });
-  app.get('/api/gateway/anthropic/v1', async (_request, reply) => {
+  app.get('/api/llm/anthropic/v1', async (_request, reply) => {
     return reply
       .code(404)
       .send({ error: { code: 'not_found', message: 'No resource at this BaseURL prefix.' } });
   });
-  registerNativeMediaRoutes(app, '/api/gateway/v1', requireKey, options);
+  registerNativeMediaRoutes(app, '/api/llm/v1', requireKey, options);
   app.post(
-    '/api/gateway/v1/responses/input_tokens',
+    '/api/llm/v1/responses/input_tokens',
     { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);
@@ -450,7 +430,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
     }
   );
   app.post(
-    '/api/gateway/anthropic/v1/messages/count_tokens',
+    '/api/llm/anthropic/v1/messages/count_tokens',
     { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);

@@ -150,7 +150,7 @@ async function fixture(
 }
 
 describe('native gateway composition without shared database writes', () => {
-  it.each(['/api/gateway/v1', '/api/self/v1/gateway'])(
+  it.each(['/api/llm/v1', '/api/self/v1/gateway'])(
     'routes authorized Ark audio through %s',
     async (prefix) => {
       const f = await fixture('ark.audio.generations', () => ({ usage: { duration_ms: 1600 } }));
@@ -209,7 +209,7 @@ describe('native gateway composition without shared database writes', () => {
     });
     const response = await app.inject({
       method: 'POST',
-      url: '/api/gateway/anthropic/v1/messages',
+      url: '/api/llm/anthropic/v1/messages',
       headers: { 'x-api-key': 'synthetic' },
       payload: { model: 'synthetic', messages: [], max_tokens: 1 }
     });
@@ -222,7 +222,7 @@ describe('native gateway composition without shared database writes', () => {
     });
     expect(response.json().error.message).toContain('预占');
   });
-  it.each(['/api/gateway/v1/embeddings', '/api/self/v1/gateway/embeddings'])(
+  it.each(['/api/llm/v1/embeddings', '/api/self/v1/gateway/embeddings'])(
     'serves authorized embedding at %s and keeps it out of language execution',
     async (url) => {
       const f = await fixture('openai.embeddings');
@@ -292,7 +292,7 @@ describe('native gateway composition without shared database writes', () => {
     }));
     const response = await f.app.inject({
       method: 'POST',
-      url: '/api/gateway/v1/embeddings',
+      url: '/api/llm/v1/embeddings',
       headers: { authorization: 'Bearer test-key' },
       payload: { model: 'model', input: 'hello' }
     });
@@ -305,11 +305,11 @@ describe('native gateway composition without shared database writes', () => {
   });
 
   it.each([
-    ['openai.responses', '/api/gateway/v1/responses', 'authorization', 'Bearer test-key'],
-    ['anthropic.messages', '/api/gateway/anthropic/v1/messages', 'x-api-key', 'test-key'],
+    ['openai.responses', '/api/llm/v1/responses', 'authorization', 'Bearer test-key'],
+    ['anthropic.messages', '/api/llm/anthropic/v1/messages', 'x-api-key', 'test-key'],
     [
       'gemini.generate_content',
-      '/api/gateway/v1/models/model:generateContent',
+      '/api/llm/v1/models/model:generateContent',
       'x-goog-api-key',
       'test-key'
     ]
@@ -351,7 +351,7 @@ describe('native gateway composition without shared database writes', () => {
     const f = await fixture('openai.chat');
     const result = await f.app.inject({
       method: 'POST',
-      url: '/api/gateway/v1/responses',
+      url: '/api/llm/v1/responses',
       headers: { authorization: 'Bearer test-key' },
       payload: {
         model: 'model',
@@ -393,7 +393,7 @@ describe('native gateway composition without shared database writes', () => {
     await f.service.updateProvider(actor, f.model.providerId, { status: 'disabled' });
     const result = await f.app.inject({
       method: 'POST',
-      url: '/api/gateway/v1/responses',
+      url: '/api/llm/v1/responses',
       headers: { authorization: 'Bearer test-key' },
       payload: { model: 'model', input: 'hello' }
     });
@@ -416,7 +416,7 @@ describe('native gateway composition without shared database writes', () => {
       };
       const result = await f.app.inject({
         method: 'POST',
-        url: '/api/gateway/v1/responses',
+        url: '/api/llm/v1/responses',
         headers: { authorization: 'Bearer test-key' },
         payload
       });
