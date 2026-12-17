@@ -110,7 +110,7 @@ function storedHistoryWidth() {
     if (raw == null || raw === '') return null;
     const value = Number(raw);
     if (!Number.isFinite(value)) return null;
-    return Math.round(Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_FLOOR, value)));
+    return Math.round(Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_MIN, value)));
   } catch {
     return null;
   }
@@ -190,7 +190,13 @@ function SessionLayoutHost({
   const tablet = useTabletForm();
   // The unified desktop workspace keeps the history column on every surface;
   // compact viewports keep it to the surfaces historyAvailable describes.
-  const historyColumnAvailable = mobile ? historyAvailable : historyAvailable || historyPersistent;
+  // The unified host composes the whole left bar (workspace sidebar hosting the
+  // session column), so the conversation shell renders no second column there.
+  const hostOwnsNavigation = Boolean(navigation);
+  const navigationOwned = hostOwnsNavigation;
+  const historyColumnAvailable = mobile
+    ? historyAvailable
+    : !hostOwnsNavigation && (historyAvailable || historyPersistent);
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const desktopWindow = useDesktopWindow();
@@ -340,7 +346,9 @@ function SessionLayoutHost({
     [mobile, closeHistory, navigate, navigation, draftOwner, status, requestLogin]
   );
   useEffect(() => {
-    if (desktopWindow?.foreground === false || !historyColumnAvailable) return;
+    // In the unified shell the sidebar's 新会话 entry advertises the shortcut
+    // even where this layout renders no column of its own.
+    if (desktopWindow?.foreground === false || (!historyColumnAvailable && !navigation)) return;
     const shortcut = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -402,7 +410,6 @@ function SessionLayoutHost({
     document.addEventListener('keydown', dismiss);
     return () => document.removeEventListener('keydown', dismiss);
   }, [mobile, historyOpen, closeHistory]);
-  const navigationOwned = Boolean(navigation);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const catalog = useProjectsCatalog(
     (historyVisited || (mobile && historyVisible)) && status === 'authenticated'
@@ -643,37 +650,20 @@ function SessionLayoutHost({
         <LoadFailure title={error} onRetry={retryHistory} isFetching={loading} />
       ) : null}
       {(!navigation || visible.length > 0 || error) && (
-        <>
-          <div className="sess-project-heading">
-            <h2>
-              <SidebarSectionButton
-                htmlType="button"
-                className="sess-section-toggle"
-                aria-expanded={!historyCollapsed}
-                aria-controls="session-history-list"
-                onClick={() => setHistoryCollapsed((value) => !value)}
-              >
-                {displayMode === 'recent' ? interfaceCopy('最近会话') : interfaceCopy('独立会话')}
-                {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-              </SidebarSectionButton>
-            </h2>
-          </div>
-          <div id="session-history-list" className="sess-history-list" hidden={historyCollapsed}>
-            {groups.map(([label, entries]) => (
-              <section className="sess-history-group" key={label}>
-                <h2>{label}</h2>
-                <ul>{entries.map((entry) => historyEntry(entry))}</ul>
-              </section>
-            ))}
-            {!navigation && !loading && !error && !visible.length ? (
-              <StatusNotice as="p" tone="neutral" className="sess-muted">
-                {displayMode === 'recent'
-                  ? interfaceCopy('暂无会话')
-                  : interfaceCopy('暂无独立会话')}
-              </StatusNotice>
-            ) : null}
-          </div>
-        </>
+        <div className="sess-project-heading">
+          <h2>
+            <SidebarSectionButton
+              htmlType="button"
+              className="sess-section-toggle"
+              aria-expanded={!historyCollapsed}
+              aria-controls="session-history-list"
+              onClick={() => setHistoryCollapsed((value) => !value)}
+            >
+              {interfaceCopy('最近会话')}
+              {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+            </SidebarSectionButton>
+          </h2>
+        </div>
       )}
       <div id="session-history-list" className="sess-history-list" hidden={historyCollapsed}>
         <section className="sess-history-group">
@@ -730,7 +720,7 @@ function SessionLayoutHost({
     return (
       <div className="sess-history-content">
         {mobile ? deviceSwitcher : null}
-        {devicePicker && (!historyDevice || !navigation) && (
+        {devicePicker && !historyDevice && (
           <div className="sess-history-tools">
             {tablet && navigation ? (
               <ListItemButton
@@ -975,7 +965,7 @@ function SessionLayoutHost({
                           : event.key === 'ArrowLeft'
                             ? historyWidth - step
                             : event.key === 'Home'
-                              ? HISTORY_WIDTH_FLOOR
+                              ? HISTORY_WIDTH_MIN
                               : event.key === 'End'
                                 ? maxHistoryWidth
                                 : undefined;

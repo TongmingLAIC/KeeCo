@@ -282,11 +282,11 @@
   gap: var(--keeco-space-2);
   min-width: 0;
 }
-.knowledge-voice-entry > .ant-select {
+.knowledge-voice-entry > .keeco-select {
   flex: 1 1 auto;
   min-width: 0;
 }
-.knowledge-voice-entry > .ant-btn {
+.knowledge-voice-entry > .keeco-button {
   flex: none;
 }
 .knowledge-voice-option-name {

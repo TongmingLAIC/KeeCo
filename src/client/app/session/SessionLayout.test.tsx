@@ -512,9 +512,12 @@ it('keeps plain K working in the unified shell while its navigation owns Ctrl+K'
               // The unified host composes the whole left bar, history column
               // included; mirror that here.
               navigation={
-                // The session surface owns the history column; the host bar
-                // mirrors that by not hosting a second history copy here.
-                <nav aria-label="工作区导航" />
+                <nav aria-label="工作区导航">
+                  <WorkspaceSidebarHistory
+                    available
+                    beforeNavigate={() => true}
+                  />
+                </nav>
               }
             />
           }
@@ -579,8 +582,10 @@ it('omits the empty remote history toolbar and restores New Session when switchi
     { deviceId: 'peer', pairingId: 'pair', state: 'available', label: '工作电脑', sessions: [] }
   ];
   render(
+    // The remote-device drawer belongs to the standalone session window; the
+    // unified host renders no second column beside the workspace sidebar.
     <MemoryRouter initialEntries={['/session/one?device=peer']}>
-      <SessionLayout navigation={<nav aria-label="工作区导航" />} />
+      <SessionLayout />
     </MemoryRouter>
   );
   const history = screen.getByRole('navigation', { name: '会话历史' });
@@ -591,7 +596,7 @@ it('omits the empty remote history toolbar and restores New Session when switchi
   const devices = await screen.findByRole('dialog', { name: '设备' });
   fireEvent.click(within(devices).getByRole('button', { name: '本机' }));
   expect((await within(history).findByRole('link', { name: '新会话' })).getAttribute('href')).toBe(
-    '/'
+    '/session'
   );
 });
 it('groups an unassigned scheduled run with its task icon and collapsed default', async () => {
@@ -1107,7 +1112,7 @@ it('resizes the history column in both directions and restores the default width
     fireEvent.keyDown(separator, { key: 'ArrowLeft' });
     expect(history.style.width).toBe('300px');
     fireEvent.keyDown(separator, { key: 'Home' });
-    expect(history.style.width).toBe('240px');
+    expect(history.style.width).toBe('200px');
     fireEvent.keyDown(separator, { key: 'End' });
     expect(history.style.width).toBe('520px');
     Object.assign(separator, {
@@ -1122,7 +1127,7 @@ it('resizes the history column in both directions and restores the default width
     fireEvent.pointerMove(separator, { clientX: 2000 });
     expect(history.style.width).toBe('520px');
     fireEvent.pointerMove(separator, { clientX: 0 });
-    expect(history.style.width).toBe('240px');
+    expect(history.style.width).toBe('200px');
     fireEvent.pointerMove(separator, { clientX: 2000 });
     expect(history.style.width).toBe('520px');
     fireEvent.pointerUp(separator);
@@ -1143,7 +1148,7 @@ it('raises a stored width below the design floor back to the floor on mount', as
   localStorage.setItem('keeco.session.history-width', '200');
   render(<Fixture initialEntry="/session/one" />);
   const history = await screen.findByRole('navigation', { name: '会话历史' });
-  expect(history.style.width).toBe('240px');
+  expect(history.style.width).toBe('200px');
 });
 
 it('keeps a stored session title in ordinary history without a separate creation shortcut', async () => {

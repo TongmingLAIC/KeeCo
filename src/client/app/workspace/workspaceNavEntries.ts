@@ -2,7 +2,6 @@ import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { NavigationIconName } from '@keeco/shared/icons/NavigationIcon';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
-import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import { materialsPanelRequest } from './materialsPanel';
 import { marketPanelRequest } from './marketPanel';
 
@@ -42,14 +41,6 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
   workspaceHomeEntry,
   // 'projects' retired: projects enter through the session sidebar and the
   // session surface's dock tool panel (2026-12 三栏布局二期).
-  {
-    key: 'kee',
-    label: applicationCatalog.kee.name,
-    title: applicationCatalog.kee.name,
-    href: applicationCatalog.kee.href,
-    icon: 'agents',
-    matches: (path) => path === applicationCatalog.kee.href
-  },
   {
     key: 'resources',
     get label() {
