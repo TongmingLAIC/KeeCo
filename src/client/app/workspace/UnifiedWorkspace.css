@@ -644,6 +644,8 @@
   }
   .sess-history-content > .session-device-picker:last-child {
     padding-inline: 0;
+  }
+}
 @media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-history-scroll {
     padding-top: 0;
@@ -678,3 +680,4 @@
   .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-nav .sess-history-pagination {
     margin-inline-start: calc(var(--keeco-sidebar-entry-indent) - var(--keeco-space-2));
   }
+}
