@@ -1049,7 +1049,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     py: number,
     anchor: string,
     style = chart.dataLabelStyle,
-    rotation = chart.dataLabelRotation
+    rotation = chart.dataLabelRotation,
+    fill = chart.dataLabelFill
   ) => {
     const size = ((style?.fontSizePt ?? 10) * 4) / 3;
     const color = style?.color ?? dataColor;
@@ -1058,7 +1059,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily ?? defaultEaFont
     );
     const swatch = legendKeySwatch(String(value), px, py, anchor, size, color);
-    const background = labelBackground(String(value), px, py, anchor, size);
+    const background = labelBackground(String(value), px, py, anchor, size, fill);
     const transform = labelRotation(px, py, rotation);
     return `${background}${swatch}<text x="${px.toFixed(2)}" y="${py.toFixed(2)}"${transform} text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
   };
@@ -1075,12 +1076,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     px: number,
     baseline: number,
     anchor: string,
-    size: number
+    size: number,
+    fill = chart.dataLabelFill
   ) => {
-    if (!chart.dataLabelFill || !text) return '';
+    if (!fill || !text) return '';
     const width = text.length * size * 0.55 + 6;
     const left = anchor === 'middle' ? px - width / 2 : anchor === 'end' ? px - width : px;
-    return `<rect x="${left.toFixed(2)}" y="${(baseline - size).toFixed(2)}" width="${width.toFixed(2)}" height="${(size * 1.35).toFixed(2)}" fill="${chart.dataLabelFill}"/>`;
+    return `<rect x="${left.toFixed(2)}" y="${(baseline - size).toFixed(2)}" width="${width.toFixed(2)}" height="${(size * 1.35).toFixed(2)}" fill="${fill}"/>`;
   };
   // c:showLegendKey puts a small colour swatch before a data label. Text width
   // is estimated from the glyph count so the swatch sits just left of the label.
@@ -1199,7 +1201,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           (parts.length ? parts.join(point?.separator ?? chart.dataLabelSeparator ?? ' · ') : '');
         if (text) {
           const baseline = labelY + size * 0.35;
-          body += labelBackground(text, labelX, labelY, 'middle', size);
+          body += labelBackground(text, labelX, labelY, 'middle', size, point?.fill);
           body += legendKeySwatch(text, labelX, labelY, 'middle', size, color);
           body += `<text x="${labelX.toFixed(2)}" y="${baseline.toFixed(2)}"${labelRotation(labelX, baseline, point?.rotation)} text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(text)}</text>`;
         }
@@ -1310,7 +1312,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             top + barH / 2 + geometry.dataPx * 0.35,
             anchor,
             point?.style,
-            point?.rotation
+            point?.rotation,
+            point?.fill
           );
         }
       });
@@ -1448,7 +1451,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             labelY,
             anchor,
             chart.pointLabels?.[index]?.style,
-            chart.pointLabels?.[index]?.rotation
+            chart.pointLabels?.[index]?.rotation,
+            chart.pointLabels?.[index]?.fill
           );
         });
       }
@@ -1653,7 +1657,15 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
               : position === 'inEnd'
                 ? end + (value < 0 ? -geometry.dataPx * 0.4 : geometry.dataPx)
                 : end + (value < 0 ? 12 : -3);
-        body += valueLabel(label, left + barW / 2, labelY, 'middle', point?.style, point?.rotation);
+        body += valueLabel(
+          label,
+          left + barW / 2,
+          labelY,
+          'middle',
+          point?.style,
+          point?.rotation,
+          point?.fill
+        );
       }
     });
   });
