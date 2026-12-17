@@ -365,6 +365,41 @@ function trendlineFit(
   return out;
 }
 
+/** c:trendline/c:dispEqn + c:dispRSqr: the fitted equation and/or R² shown
+ *  beside the trendline. Only the linear fit has a printable slope/intercept;
+ *  other types show R² alone. */
+function trendlineLabelText(
+  type: 'linear' | 'exp' | 'log' | 'poly' | 'power' | 'movingAvg',
+  samples: Array<{ index: number; value: number }>,
+  fitted: Array<{ index: number; value: number }>,
+  dispEqn: boolean,
+  dispRSqr: boolean
+): string | undefined {
+  const xs = samples.map((s) => s.index);
+  const ys = samples.map((s) => s.value);
+  const parts: string[] = [];
+  if (dispEqn && type === 'linear') {
+    const fit = linearFit(xs, ys);
+    if (fit) {
+      const round = (n: number) => Math.round(n * 1000) / 1000;
+      const sign = fit.intercept < 0 ? '-' : '+';
+      parts.push(`y = ${round(fit.slope)}x ${sign} ${round(Math.abs(fit.intercept))}`);
+    }
+  }
+  if (dispRSqr) {
+    const mean = ys.reduce((a, b) => a + b, 0) / ys.length;
+    const ssTot = ys.reduce((a, y) => a + (y - mean) ** 2, 0);
+    const byIndex = new Map(fitted.map((f) => [f.index, f.value]));
+    const ssRes = samples.reduce((a, s) => {
+      const pred = byIndex.get(s.index);
+      return pred === undefined ? a : a + (s.value - pred) ** 2;
+    }, 0);
+    const r2 = ssTot > 0 ? 1 - ssRes / ssTot : 1;
+    parts.push(`R² = ${Math.round(r2 * 1000) / 1000}`);
+  }
+  return parts.length ? parts.join('  ') : undefined;
+}
+
 /** Ordinary least-squares line y = slope·x + intercept. */
 function linearFit(xs: number[], ys: number[]): { slope: number; intercept: number } | undefined {
   const n = xs.length;
@@ -1554,7 +1589,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           width: trendWidth,
           forward: trendForward,
           backward: trendBackward,
-          intercept: trendIntercept
+          intercept: trendIntercept,
+          dispEqn: trendDispEqn,
+          dispRSqr: trendDispRSqr
         } = series.trendline;
         const samples = series.values
           .map((value, index) => ({ index, value }))
@@ -1575,6 +1612,20 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           }));
           const strokeWidth = trendWidth !== undefined ? (trendWidth * 4) / 3 : 2;
           body += `<polyline points="${fittedPoints.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}" fill="none" stroke="${trendColor ?? series.color}" stroke-width="${strokeWidth.toFixed(2)}" stroke-dasharray="6 3"/>`;
+          // c:dispEqn/c:dispRSqr print the fitted equation and R² above the line.
+          if (trendDispEqn || trendDispRSqr) {
+            const label = trendlineLabelText(
+              type,
+              samples,
+              fitted,
+              !!trendDispEqn,
+              !!trendDispRSqr
+            );
+            if (label) {
+              const anchorPoint = fittedPoints[0]!;
+              body += `<text x="${anchorPoint.x.toFixed(2)}" y="${(anchorPoint.y - 4).toFixed(2)}" text-anchor="start" font-size="${(((chart.dataLabelStyle?.fontSizePt ?? 10) * 4) / 3).toFixed(2)}" font-family="${escape(defaultFont)}" fill="${trendColor ?? series.color}">${escape(label)}</text>`;
+            }
+          }
         }
       }
     });
