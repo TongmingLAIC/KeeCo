@@ -68,6 +68,8 @@ import {
  * tenant observes `agent_not_found`, never the row.
  */
 export class AgentAuthoringService {
+  private readonly displayNameLocks = new Map<string, Promise<void>>();
+
   constructor(
     private readonly store: AgentPlatformStore,
     private readonly now: () => Date = () => new Date(),
@@ -77,6 +79,20 @@ export class AgentAuthoringService {
       source: AgentRecord
     ) => Promise<boolean>
   ) {}
+
+  private async withDisplayNameLock<T>(tenantId: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.displayNameLocks.get(tenantId);
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => (release = resolve));
+    this.displayNameLocks.set(tenantId, current);
+    await previous;
+    try {
+      return await task();
+    } finally {
+      release();
+      if (this.displayNameLocks.get(tenantId) === current) this.displayNameLocks.delete(tenantId);
+    }
+  }
 
   /**
    * Idempotent create: same key + same fingerprint replays; mismatch 409s.
@@ -313,14 +329,6 @@ export class AgentAuthoringService {
       const workflow = await this.store.getWorkflow(input.tenantId, boundWorkflowId);
       if (!workflow) throw new AgentPlatformError('workflow_not_found', 'workflow not found');
     }
-    // Idempotent replay returned above, so the creation name itself never
-    // collides with its own replayed row. The draft metadata name is the
-    // view name — views project it over the row — so both spellings of the
-    // identity must be free, never just the row snapshot.
-    await this.assertDisplayNameAvailable(input.tenantId, displayName);
-    const specDisplayName = localizedText(assetLocalization(spec.metadata).name).trim();
-    if (specDisplayName && specDisplayName.toLowerCase() !== displayName.trim().toLowerCase())
-      await this.assertDisplayNameAvailable(input.tenantId, specDisplayName);
     const avatarRef = normalizeAvatarRef(input.avatarRef);
     const now = this.now();
     const agent: AgentRecord = {
@@ -366,20 +374,32 @@ export class AgentAuthoringService {
       updatedAt: now
     };
     try {
-      await execution?.assertCurrent();
-      await jobContext?.assertCurrent();
-      await assertDerivation();
-      await this.store.createAgent(
-        agent,
-        draft,
-        editor,
-        principal
-          ? newAgentCreationEvidence(agent, draft, principal, executionEvidence)
-          : jobOrigin
-            ? newAgentJobCreationEvidence(agent, draft, jobOrigin)
-            : undefined,
-        source
-      );
+      return await this.withDisplayNameLock(input.tenantId, async () => {
+        if (key !== null) {
+          const existing = await this.store.findAgentByIdempotencyKey(input.tenantId, key);
+          if (existing) return replay(existing);
+        }
+        // Creation name and draft metadata name share one tenant namespace.
+        await this.assertDisplayNameAvailable(input.tenantId, displayName);
+        const specDisplayName = localizedText(assetLocalization(spec.metadata).name).trim();
+        if (specDisplayName && specDisplayName.toLowerCase() !== displayName.toLowerCase())
+          await this.assertDisplayNameAvailable(input.tenantId, specDisplayName);
+        await execution?.assertCurrent();
+        await jobContext?.assertCurrent();
+        await assertDerivation();
+        await this.store.createAgent(
+          agent,
+          draft,
+          editor,
+          principal
+            ? newAgentCreationEvidence(agent, draft, principal, executionEvidence)
+            : jobOrigin
+              ? newAgentJobCreationEvidence(agent, draft, jobOrigin)
+              : undefined,
+          source
+        );
+        return { agent, replayed: false };
+      });
     } catch (error) {
       if (
         key !== null &&
@@ -391,7 +411,6 @@ export class AgentAuthoringService {
       }
       throw error;
     }
-    return { agent, replayed: false };
   }
 
   async getAgent(tenantId: string, id: string): Promise<AgentRecord> {
@@ -549,9 +568,6 @@ export class AgentAuthoringService {
     } catch {
       throw new AgentPlatformError('agent_invalid', 'name or i18n is invalid');
     }
-    // Rename uniqueness: the saved agent keeps its creation name; the list
-    // view projects this draft metadata, so that is the name space to check.
-    await this.assertDisplayNameAvailable(input.tenantId, nextDisplayName, input.agentId);
     const wantsAgentUpdate = input.boundWorkflowId !== undefined || input.avatarRef !== undefined;
     const savedAgent = await this.getAgent(input.tenantId, input.agentId);
     if (isGraphAgentSpec(spec)) {
@@ -592,10 +608,14 @@ export class AgentAuthoringService {
       updatedBy: input.actor,
       updatedAt: this.now()
     };
-    if (nextAgent)
-      await this.store.saveDraftWithAgent(next, current.version, nextAgent, expectedAgentVersion);
-    else await this.store.saveDraft(next, current.version);
-    return preserveDraftSource(current, next);
+    return this.withDisplayNameLock(input.tenantId, async () => {
+      // Rename uniqueness: draft metadata is the list view's displayed name.
+      await this.assertDisplayNameAvailable(input.tenantId, nextDisplayName, input.agentId);
+      if (nextAgent)
+        await this.store.saveDraftWithAgent(next, current.version, nextAgent, expectedAgentVersion);
+      else await this.store.saveDraft(next, current.version);
+      return preserveDraftSource(current, next);
+    });
   }
 
   async getEditorDocument(tenantId: string, agentId: string): Promise<DraftEditorDocumentRecord> {

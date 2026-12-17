@@ -36,6 +36,20 @@ describe('AgentAuthoringService display-name uniqueness', () => {
     expect(second.replayed).toBe(false);
   });
 
+  it('serializes concurrent creates with the same normalized name', async () => {
+    const authoring = service();
+    const results = await Promise.allSettled([
+      create(authoring, 'Concurrent'),
+      create(authoring, ' concurrent ')
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(
+      results.filter(
+        (result) => result.status === 'rejected' && result.reason?.code === 'agent_name_conflict'
+      )
+    ).toHaveLength(1);
+  });
+
   it('rename through the draft conflicts with another agent but not with itself', async () => {
     const authoring = service();
     const first = (await create(authoring, 'Alpha')).agent;

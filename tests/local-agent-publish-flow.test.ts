@@ -44,6 +44,9 @@ interface Harness {
 async function openHarness(): Promise<Harness> {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-local-publish-flow-'));
   const db = await SqliteDatabase.open(join(directory, 'state.sqlite'));
+  await db.query(
+    'CREATE TABLE sessions (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, authoring_agent_id TEXT, authoring_draft_version INTEGER)'
+  );
   const owners = await openTestLocalOwner(db);
   const owner = await owners.ensure();
   const actor: LocalActor = {
