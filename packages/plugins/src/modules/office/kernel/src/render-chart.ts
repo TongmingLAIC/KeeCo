@@ -108,6 +108,8 @@ export interface DisplayChart {
   /** c:chartSpace/c:txPr: the chart-wide default text style (font, size). */
   chartTextStyle?: ChartTextStyle | undefined;
   pointColors?: Record<number, string>;
+  /** c:dPt/c:spPr/a:ln fills on a pie/doughnut slice: per-slice border colours. */
+  pointBorders?: Record<number, string> | undefined;
   /** c:explosion on a pie/doughnut slice (c:dPt/c:explosion), as a percent of
    *  the radius pushed outward. A series-wide c:explosion lives in
    *  explosionPercent and applies to slices without their own value. */
@@ -1120,6 +1122,7 @@ export function parseChart(
       ? directChildren(overrides[0]!, NS.chart, 'idx')[0]
       : undefined;
   const pointColors: Record<number, string> = {};
+  const pointBorders: Record<number, string> = {};
   const pointExplosion: Record<number, number> = {};
   const seriesExplosion =
     kind === 'pie' || kind === 'doughnut'
@@ -1130,6 +1133,14 @@ export function parseChart(
     const fill = elementsByNs(point, NS.drawing, 'solidFill')[0];
     const color = resolveColor?.(fill);
     if (index && color) pointColors[Number(attr(index, 'val'))] = color;
+    // c:dPt/c:spPr/a:ln fills the slice's own border, overriding the series.
+    const pointProps = directChildren(point, NS.chart, 'spPr')[0];
+    const pointLine = pointProps && directChildren(pointProps, NS.drawing, 'ln')[0];
+    const pointBorder = colorValue(
+      pointLine && directChildren(pointLine, NS.drawing, 'solidFill')[0],
+      resolveColor
+    );
+    if (index && pointBorder) pointBorders[Number(attr(index, 'val'))] = pointBorder;
     const explosion = numberValue(directChildren(point, NS.chart, 'explosion')[0]);
     if (index && explosion !== undefined) pointExplosion[Number(attr(index, 'val'))] = explosion;
   }
@@ -1308,6 +1319,7 @@ export function parseChart(
     invertIfNegative:
       kind === 'bar' || kind === 'column' ? invertIfNegativeValue(firstSeries) : undefined,
     pointColors,
+    ...(Object.keys(pointBorders).length ? { pointBorders } : {}),
     pointExplosion: Object.keys(pointExplosion).length ? pointExplosion : undefined,
     explosionPercent: seriesExplosion,
     highlightCategory: emphasis ? categories[Number(attr(emphasis, 'val'))] : undefined,
