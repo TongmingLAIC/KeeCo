@@ -15,15 +15,10 @@ import {
   prepareProjectEnvironment
 } from '@keeco/plugins/projects/client/projectApi';
 import './ProjectEnvironment.css';
+import { formatEnvironmentBytes as bytes } from './environment-bytes';
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : interfaceCopy('操作失败，请重试。');
-const bytes = (value: number) =>
-  value < 1024
-    ? `${value} B`
-    : value < 1024 * 1024
-      ? `${(value / 1024).toFixed(1)} KB`
-      : `${(value / 1024 / 1024).toFixed(1)} MB`;
 function state(review?: ProjectEnvironmentReview) {
   if (!review?.record || review.record.status === 'cleared') return interfaceCopy('未准备');
   if (review.record.status === 'preparing') return interfaceCopy('准备中');
