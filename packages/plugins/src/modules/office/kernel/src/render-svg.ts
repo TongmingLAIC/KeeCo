@@ -1028,6 +1028,26 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
       }
     });
+    // c:upDownBars fills a bar between the first two series at each category:
+    // green (upBars) when the second series is higher, red (downBars) when lower.
+    if (chart.kind === 'line' && chart.upDownBars && drawable.length >= 2) {
+      const bars = chart.upDownBars;
+      const gap = Math.max(0, bars.gapWidth ?? 150) / 100;
+      const barW = slot / (1 + gap);
+      const first = drawable[0]!;
+      const second = drawable[1]!;
+      for (let index = 0; index < groups; index++) {
+        const a = first.values[index];
+        const b = second.values[index];
+        if (a === undefined || b === undefined) continue;
+        if (first.blanks?.includes(index) || second.blanks?.includes(index)) continue;
+        const cx = x + slot * (categorySlot(index) + 0.5);
+        const top = valueY(Math.max(a, b));
+        const bottom = valueY(Math.min(a, b));
+        if (bottom - top < 0.5) continue;
+        body += `<rect x="${(cx - barW / 2).toFixed(2)}" y="${top.toFixed(2)}" width="${barW.toFixed(2)}" height="${(bottom - top).toFixed(2)}" fill="${b > a ? bars.upColor : bars.downColor}"/>`;
+      }
+    }
     // c:hiLowLines spans each category's highest and lowest series values with a
     // vertical line at the category's centre.
     if (chart.kind === 'line' && chart.hiLowLines) {

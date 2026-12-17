@@ -75,6 +75,9 @@ export interface DisplayChart {
   /** c:lineChart/c:hiLowLines: a vertical line spanning each category's
    *  highest and lowest series values. */
   hiLowLines?: boolean | undefined;
+  /** c:lineChart/c:upDownBars: a filled bar between two series per category.
+   *  upBars/upColor colour a rising bar, downBars/downColor a falling one. */
+  upDownBars?: { upColor: string; downColor: string; gapWidth?: number | undefined } | undefined;
   /** Line marker symbol (c:marker/c:symbol@val); 'circle' when unset. */
   markerSymbol?: string | undefined;
   /** Line marker size in points (c:marker/c:size@val); 4px when unset. */
@@ -301,6 +304,28 @@ function titleText(node: XmlElement | undefined): string {
     .map((paragraph) => xmlText(paragraph).trim())
     .filter((line) => line.length > 0)
     .join('\n');
+}
+
+/** c:lineChart/c:upDownBars: a filled bar between two series per category. The
+ *  up/down bars carry their own fills via c:upBars/c:spPr and c:downBars/c:spPr,
+ *  defaulting to PowerPoint's green/red. */
+function upDownBarsValue(
+  host: XmlElement,
+  resolveColor?: ResolveColor
+): { upColor: string; downColor: string; gapWidth?: number | undefined } | undefined {
+  const node = directChildren(host, NS.chart, 'upDownBars')[0];
+  if (!node) return undefined;
+  const barFill = (name: string, fallback: string) => {
+    const bars = directChildren(node, NS.chart, name)[0];
+    const fill = bars && elementsByNs(bars, NS.drawing, 'solidFill')[0];
+    return colorValue(fill, resolveColor) ?? fallback;
+  };
+  const gap = numberValue(directChildren(node, NS.chart, 'gapWidth')[0]);
+  return {
+    upColor: barFill('upBars', '#4F81BD'),
+    downColor: barFill('downBars', '#C0504D'),
+    ...(gap !== undefined ? { gapWidth: gap } : {})
+  };
 }
 
 /** A cache omits the points for blank cells but keeps each surviving point's
@@ -1136,6 +1161,7 @@ export function parseChart(
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     dropLines: kind === 'line' && !!directChildren(host, NS.chart, 'dropLines').length,
     hiLowLines: kind === 'line' && !!directChildren(host, NS.chart, 'hiLowLines').length,
+    upDownBars: kind === 'line' ? upDownBarsValue(host, resolveColor) : undefined,
     markerSymbol: kind === 'line' && markerSymbolName ? markerSymbolName : undefined,
     markerSizePt: kind === 'line' ? markerSize : undefined,
     valueAxis: valueAxisNode
