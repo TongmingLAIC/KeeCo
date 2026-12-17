@@ -154,6 +154,9 @@ export interface DisplayChart {
   categoryLabelAtFarEnd?: boolean | undefined;
   /** c:catAx/c:lblAlgn: category-label alignment within its slot (ctr default). */
   categoryLabelAlign?: 'ctr' | 'l' | 'r' | undefined;
+  /** c:catAx/c:lblOffset: distance of the category labels from the axis as a
+   *  percentage of the default (100 = default). */
+  categoryLabelOffset?: number | undefined;
   /** c:catAx/c:crosses val="max": the value axis crosses the category axis at
    *  its maximum, so on a column chart the value axis moves to the right edge. */
   valueAxisAtMax?: boolean | undefined;
@@ -1070,6 +1073,10 @@ export function parseChart(
     categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'crosses')[0];
   const valueAxisAtMax = categoryCrossesNode ? attr(categoryCrossesNode, 'val') === 'max' : false;
   const categoryLblAlgn = categoryLblAlgnNode ? attr(categoryLblAlgnNode, 'val') : undefined;
+  // c:catAx/c:lblOffset: label distance from the axis, 100 = default.
+  const categoryLabelOffset = numberValue(
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'lblOffset')[0]
+  );
   const categoryLabelAlign: 'ctr' | 'l' | 'r' | undefined =
     categoryLblAlgn === 'l' || categoryLblAlgn === 'r' || categoryLblAlgn === 'ctr'
       ? categoryLblAlgn
@@ -1210,6 +1217,7 @@ export function parseChart(
     ...(categoryLabelAtFarEnd ? { categoryLabelAtFarEnd } : {}),
     ...(valueAxisAtMax ? { valueAxisAtMax } : {}),
     ...(categoryLabelAlign ? { categoryLabelAlign } : {}),
+    ...(categoryLabelOffset !== undefined ? { categoryLabelOffset } : {}),
     ...(categoryAxisNode ? { categoryTickMark: tickMarkValue(categoryAxisNode) } : {}),
     ...(categoryLabelSkip !== undefined ? { categoryLabelSkip } : {}),
     ...(categoryTickMarkSkip !== undefined ? { categoryTickMarkSkip } : {}),
