@@ -169,6 +169,50 @@ function markerShape(
   }
 }
 
+/** c:errBars half-length per point, from c:errValType and c:val. fixedVal is
+ *  c:val absolute units, stdErr the series standard error, stdDev scales the
+ *  sample deviation by c:val, percentage scales each point by c:val percent. */
+function errorBarHalfLength(
+  errorBar: NonNullable<DisplayChart['series'][number]['errorBar']>,
+  measured: number[]
+): (value: number) => number {
+  const { type, value: amount } = errorBar;
+  const mean = measured.length ? measured.reduce((a, b) => a + b, 0) / measured.length : 0;
+  const variance =
+    measured.length > 1
+      ? measured.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (measured.length - 1)
+      : 0;
+  const deviation = Math.sqrt(variance);
+  return (value: number): number => {
+    switch (type) {
+      case 'stdErr':
+        return measured.length > 0 ? deviation / Math.sqrt(measured.length) : 0;
+      case 'stdDev':
+        return deviation * (amount ?? 1);
+      case 'percentage':
+        return Math.abs(value) * ((amount ?? 5) / 100);
+      default:
+        return amount ?? 0;
+    }
+  };
+}
+
+/** c:errBars: a stem between the two ends of the whisker, with a cap at each
+ *  end running perpendicular to the stem. */
+function errorBarWhisker(x1: number, y1: number, x2: number, y2: number, color: string): string {
+  const cap = 4;
+  const vertical = Math.abs(x1 - x2) < Math.abs(y1 - y2);
+  const capLine = (cx: number, cy: number) =>
+    vertical
+      ? `<line x1="${(cx - cap).toFixed(2)}" y1="${cy.toFixed(2)}" x2="${(cx + cap).toFixed(2)}" y2="${cy.toFixed(2)}" stroke="${color}" stroke-width="1"/>`
+      : `<line x1="${cx.toFixed(2)}" y1="${(cy - cap).toFixed(2)}" x2="${cx.toFixed(2)}" y2="${(cy + cap).toFixed(2)}" stroke="${color}" stroke-width="1"/>`;
+  return (
+    `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${color}" stroke-width="1"/>` +
+    capLine(x1, y1) +
+    capLine(x2, y2)
+  );
+}
+
 /** Solve an n×n linear system with Gaussian elimination; undefined when the
  *  matrix is singular. */
 function solveLinear(matrix: number[][], rhs: number[]): number[] | undefined {
@@ -1191,6 +1235,24 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const barOpacity =
           series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
         body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${barFill(barColor(series, seriesIndex, index), value, series)}"${barOutline(series)}${barOpacity}/>`;
+        // c:errBars on a horizontal bar: a whisker through the bar's value.
+        if (series.errorBar) {
+          const raw = series.values[index] ?? 0;
+          const whisker = errorBarHalfLength(
+            series.errorBar,
+            series.values.filter((v) => Number.isFinite(v))
+          )(raw);
+          if (whisker > 0) {
+            const cy = top + barH / 2;
+            body += errorBarWhisker(
+              valueX(raw - whisker),
+              cy,
+              valueX(raw + whisker),
+              cy,
+              series.color
+            );
+          }
+        }
         const point = chart.pointLabels?.[index];
         const label = cartesianLabel(series, index, value);
         if (label) {
@@ -1400,39 +1462,22 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       // standard error, stdDev scales the sample deviation by c:val, percentage
       // scales each point by c:val percent.
       if (series.errorBar) {
-        const { type, value: amount } = series.errorBar;
-        const capWidth = 4;
         const measured = series.values.filter(
           (v, i) => Number.isFinite(v) && (!blankSet.has(i) || keepBlank)
         );
-        const mean = measured.length ? measured.reduce((a, b) => a + b, 0) / measured.length : 0;
-        const variance =
-          measured.length > 1
-            ? measured.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (measured.length - 1)
-            : 0;
-        const deviation = Math.sqrt(variance);
-        const halfLength = (value: number): number => {
-          switch (type) {
-            case 'stdErr':
-              return measured.length > 0 ? deviation / Math.sqrt(measured.length) : 0;
-            case 'stdDev':
-              return deviation * (amount ?? 1);
-            case 'percentage':
-              return Math.abs(value) * ((amount ?? 5) / 100);
-            default:
-              return amount ?? 0;
-          }
-        };
+        const halfLength = errorBarHalfLength(series.errorBar, measured);
         points.forEach((point, index) => {
           if (!keepBlank && blankSet.has(index)) return;
           const value = series.values[index] ?? 0;
           const whisker = halfLength(value);
           if (!(whisker > 0)) return;
-          const top = valueY(value + whisker);
-          const bottom = valueY(value - whisker);
-          body += `<line x1="${point.x.toFixed(2)}" y1="${top.toFixed(2)}" x2="${point.x.toFixed(2)}" y2="${bottom.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
-          body += `<line x1="${(point.x - capWidth).toFixed(2)}" y1="${top.toFixed(2)}" x2="${(point.x + capWidth).toFixed(2)}" y2="${top.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
-          body += `<line x1="${(point.x - capWidth).toFixed(2)}" y1="${bottom.toFixed(2)}" x2="${(point.x + capWidth).toFixed(2)}" y2="${bottom.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
+          body += errorBarWhisker(
+            point.x,
+            valueY(value + whisker),
+            point.x,
+            valueY(value - whisker),
+            series.color
+          );
         });
       }
       // c:trendline: a dashed fit line through the series points. The type picks
@@ -1533,6 +1578,24 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const left = stacked ? groupLeft : groupLeft + seriesIndex * barW * (1 - overlap / 100);
       const barOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
       body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${barFill(barColor(series, seriesIndex, index), value, series)}"${barOutline(series)}${barOpacity}/>`;
+      // c:errBars on a column: a whisker through the bar's value.
+      if (series.errorBar) {
+        const raw = series.values[index] ?? 0;
+        const whisker = errorBarHalfLength(
+          series.errorBar,
+          series.values.filter((v) => Number.isFinite(v))
+        )(raw);
+        if (whisker > 0) {
+          const cx = left + barW / 2;
+          body += errorBarWhisker(
+            cx,
+            valueY(endValue + whisker),
+            cx,
+            valueY(endValue - whisker),
+            series.color
+          );
+        }
+      }
       const point = chart.pointLabels?.[index];
       const label = cartesianLabel(series, index, value);
       if (label) {
