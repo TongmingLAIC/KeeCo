@@ -13,7 +13,7 @@ export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
     git: '源代码管理',
     'project-files': '文件',
     'project-environment': '项目依赖',
-    'editor-container': '编辑器',
+    'editor-container': '文件',
     'browser-container': '浏览器',
     'terminal-container': '终端',
     settings: '设置'
