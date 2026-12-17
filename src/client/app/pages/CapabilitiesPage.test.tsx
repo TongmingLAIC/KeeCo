@@ -3818,6 +3818,39 @@ it.each([
   }
 );
 
+it.each([
+  ['agents', '添加智能体'],
+  ['skills', '添加技能'],
+  ['plugins', '添加插件']
+] as const)(
+  'links the community account from the %s add menu without leaving the page',
+  async (category, label) => {
+    const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+    vi.mocked(pluginApiGet).mockImplementation(async (path, options) =>
+      path.endsWith('/linkee-community')
+        ? ({
+            enabled: true,
+            settingsUrl: 'https://ops.linkee.ac.cn/admin/publish/tokens',
+            credentialStorage: true,
+            authorizationRequest: null,
+            authorizationNotice: null,
+            account: null,
+            expiresAt: null,
+            authorization: { state: 'unchecked' }
+          } as never)
+        : fallback(path, options)
+    );
+    const mounted = mount('/market/' + category);
+    fireEvent.click(await screen.findByRole('button', { name: label }));
+    // Settling queries swap the open dropdown's items; clicking before they do loses the click.
+    await waitFor(() => expect(mounted.client.isFetching()).toBe(0));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '关联社区账号' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByRole('button', { name: '前往社区授权' })).toBeTruthy();
+    expect(screen.getByLabelText('location').textContent).toBe('/market/' + category);
+  }
+);
+
 it.each(['A2A', 'ACP'] as const)(
   'adds a new %s agent from its configuration and opens a conversation',
   async (protocol) => {
@@ -3990,6 +4023,49 @@ it('uses keywords from community agents as filters', async () => {
   expect(screen.queryByRole('link', { name: /编程助手/ })).toBeNull();
 });
 
+it('loads the community market one page at a time and extends it on demand', async () => {
+  const plugins = ['甲', '乙', '丙'].map((name, index) => ({
+    id: id(60 + index),
+    name,
+    summary: name,
+    tags: [] as string[],
+    version: null,
+    detailUrl: 'https://example.org/' + name
+  }));
+  const calls: Record<string, unknown>[] = [];
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
+    if (path.endsWith('/linkee-community'))
+      return {
+        enabled: true,
+        account: linkedCommunityAccount,
+        expiresAt: communityExpiration(),
+        authorization: verifiedCommunityAuthorization,
+        credentialStorage: true
+      } as never;
+    if (path.endsWith('/markets/community')) {
+      const query = options?.query as { limit: number; offset: number };
+      calls.push({ ...query });
+      // Simulates the gateway serving this fixture two rows per page.
+      const start = Number(query.offset);
+      return {
+        configured: true,
+        total: plugins.length,
+        plugins: plugins.slice(start, start + 2)
+      } as never;
+    }
+    throw new Error('Unexpected get: ' + path);
+  });
+  mount('/market/plugins?view=community');
+  await screen.findByRole('link', { name: /甲/ });
+  expect(screen.queryByRole('link', { name: /丙/ })).toBeNull();
+  expect(calls.at(-1)).toMatchObject({ limit: 50, offset: 0 });
+  fireEvent.click(screen.getByRole('button', { name: '加载更多' }));
+  await screen.findByRole('link', { name: /丙/ });
+  expect(calls.at(-1)).toMatchObject({ limit: 50, offset: 2 });
+  expect(screen.queryByRole('button', { name: '加载更多' })).toBeNull();
+  expect(screen.getByText('共 3 个插件')).toBeTruthy();
+});
+
 it('opens the community source and keeps remote keywords separate from verified labels', async () => {
   let linked = false;
   vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
@@ -4071,16 +4147,22 @@ it('opens the community source and keeps remote keywords separate from verified 
 
     fireEvent.click(within(drawer).getByRole('button', { name: '前往社区授权' }));
     const retry = await within(drawer).findByRole('button', { name: '重试授权' });
+    // An untrusted identity is reported in place; the reserved tab is cancelled, not reused.
     expect(
-      within(drawer).getByText('网页授权中，请前往网页操作。').closest('[role=status]')
-    ).not.toBeNull();
+      within(drawer)
+        .getAllByRole('status')
+        .map((s) => s.textContent)
+    ).toContain('社区尚未信任当前 KeeCo 身份，请先在社区完成实名核验。');
+    expect(within(drawer).queryByText('网页授权中，请前往网页操作。')).toBeNull();
     expect(within(drawer).queryByRole('alert')).toBeNull();
-    expect(popup.location.replace).toHaveBeenCalledWith(settingsUrl);
-    expect(popup.close).not.toHaveBeenCalled();
+    expect(popup.location.replace).not.toHaveBeenCalled();
+    expect(popup.close).toHaveBeenCalledOnce();
 
     fireEvent.click(retry);
     await waitFor(() => expect(popup.location.replace).toHaveBeenCalledWith(target));
-    expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/linkee-community/authorize', {});
+    expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/linkee-community/authorize', {
+      returnTo: window.location.origin
+    });
     const remote = await screen.findByRole('link', { name: /社区项目/ });
     expect(remote.getAttribute('href')).toContain(id(42));
     expect(within(remote).getByText('协作')).toBeTruthy();
