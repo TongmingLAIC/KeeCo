@@ -17,6 +17,10 @@
       "types": "./dist/provider-catalog-model.d.ts",
       "import": "./dist/provider-catalog-model.js"
     },
+    "./model-operation-schema": {
+      "types": "./dist/model-operation-schema.d.ts",
+      "import": "./dist/model-operation-schema.js"
+    },
     "./model-protocol": {
       "types": "./dist/model-protocol.d.ts",
       "import": "./dist/model-protocol.js"
@@ -37,6 +41,10 @@
       "types": "./dist/local-browser-access.d.ts",
       "import": "./dist/local-browser-access.js"
     },
+    "./desktop-host": {
+      "types": "./dist/desktop-host.d.ts",
+      "import": "./dist/desktop-host.js"
+    },
     "./mobile-device": {
       "types": "./dist/mobile-device.d.ts",
       "import": "./dist/mobile-device.js"
@@ -52,6 +60,10 @@
     "./mobile-native-bridge": {
       "types": "./dist/mobile-native-bridge.d.ts",
       "import": "./dist/mobile-native-bridge.js"
+    },
+    "./file-catalog": {
+      "types": "./dist/file-catalog.d.ts",
+      "import": "./dist/file-catalog.js"
     },
     "./session-a2ui": {
       "types": "./dist/session-a2ui.d.ts",
@@ -96,6 +108,10 @@
     "./project-routes": {
       "types": "./dist/project-routes.d.ts",
       "import": "./dist/project-routes.js"
+    },
+    "./workspace-search": {
+      "types": "./dist/workspace-search.d.ts",
+      "import": "./dist/workspace-search.js"
     },
     "./graph-definition": {
       "types": "./dist/graph-definition.d.ts",

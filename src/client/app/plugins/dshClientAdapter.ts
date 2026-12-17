@@ -51,6 +51,7 @@ export function dshClientPlugin(
             throw new Error('DSH Client slot registration requires an unsupported contract');
           return registry.register(ctx, {
             id: `${descriptor.installationId}:${options.id}`,
+            installationId: descriptor.installationId,
             slot: slot(options.name),
             pluginKey: descriptor.moduleId,
             version: descriptor.version,

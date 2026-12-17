@@ -1,0 +1,43 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: motion
+  version: 1.0.0
+  icon: icon.svg
+  title: 运动与健身
+  description: 读取手机记录的步数、步行距离和爬楼层数，最多回看 7 天。每次读取都要你在手机上确认，并且先由你在系统里允许访问运动与健身。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Motion and fitness
+      description: 'Reads the steps, walking distance and floors climbed the phone recorded, up to 7 days back. You confirm each read on the phone, after allowing access to Motion & Fitness in the system.'
+  tags:
+    zh-CN:
+      - 运动与健身
+    en:
+      - Motion and fitness
+spec:
+  patches:
+    insert:
+      - id: keeco-system-motion
+        name: '@keeco/plugins/motion'
+  platforms: [ios]
+  operations:
+    steps.read:
+      kind: application
+      entry: keeco-system-motion
+      version: 1.0.0
+      title: 读取步数
+
+      description: 读取一段时间内的步数、步行距离和爬楼层数，每次读取都由你在手机上确认。
+
+      operation: steps.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/steps.read
+      permissions:
+        device:
+          resourceType: device
+          action: steps.read

@@ -21,7 +21,7 @@ export function RemoteSessionNavigation({
   showDirectoryError?: boolean;
   beforeNavigate?: () => boolean;
 }) {
-  const query = useRemoteSessionGroups(refresh, deviceId);
+  const query = useRemoteSessionGroups(refresh, deviceId, true);
   if (!query.enabled) return null;
   return (
     <div className="remote-session-navigation">
@@ -107,6 +107,7 @@ export function RemoteSessionNavigation({
             {!query.isError &&
               group.state === 'available' &&
               !group.sessions.length &&
+              !group.projects?.length &&
               group.sessionsState !== 'partial' &&
               group.sessionsState !== 'unavailable' && (
                 <StatusNotice as="p" tone="neutral" className="remote-session-status">

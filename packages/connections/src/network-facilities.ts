@@ -7,6 +7,7 @@ import type {
 /** OS facilities consumed by the portable peer owner. */
 export interface HostNetworkPort {
   addresses(): HostNetworkAddress[];
+  isPersonalHotspot?(address: HostNetworkAddress): boolean;
 }
 
 export interface DeviceDiscoveryDriver {

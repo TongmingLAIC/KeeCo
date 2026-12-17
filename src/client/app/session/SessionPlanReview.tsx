@@ -74,7 +74,7 @@ export function SessionPlanReview({
       </Button>
       <Modal
         title={interfaceCopy('实施方案')}
-        overlaySize="wide"
+        overlaySize="reading"
         open={open}
         onCancel={() => !busy && setOpen(false)}
         footer={[
@@ -111,7 +111,9 @@ export function SessionPlanReview({
           </Button>
         ]}
       >
-        <SessionMessageText text={plan.markdown} />
+        <div className="sess-plan-document">
+          <SessionMessageText text={plan.markdown} />
+        </div>
         <p className="sess-muted">
           {interfaceCopy('执行将沿用输入框中选择的模型、技能和审批设置，草稿及附件会保留。')}
         </p>

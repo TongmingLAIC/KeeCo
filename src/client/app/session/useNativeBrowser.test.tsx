@@ -59,8 +59,9 @@ beforeEach(() => {
       }
     }
   });
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
-    setTimeout(callback, 16)
+  vi.stubGlobal(
+    'requestAnimationFrame',
+    vi.fn((callback: FrameRequestCallback) => setTimeout(callback, 16))
   );
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   vi.stubGlobal(
@@ -116,6 +117,29 @@ const settle = () =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(32);
   });
+
+it('only tracks geometry while a live page is presented in the visible window', async () => {
+  await settle();
+  expect(requestAnimationFrame).not.toHaveBeenCalled();
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const view = render(<Surface />);
+  await settle();
+  const frame = vi.mocked(requestAnimationFrame);
+  expect(frame).toHaveBeenCalled();
+  hidden.mockReturnValue(true);
+  act(() => document.dispatchEvent(new Event('visibilitychange')));
+  frame.mockClear();
+  await settle();
+  expect(frame).not.toHaveBeenCalled();
+  hidden.mockReturnValue(false);
+  act(() => document.dispatchEvent(new Event('visibilitychange')));
+  await settle();
+  expect(frame).toHaveBeenCalled();
+  view.unmount();
+  frame.mockClear();
+  await settle();
+  expect(frame).not.toHaveBeenCalled();
+});
 
 it('keeps the same webview through menus, splitters and tab switches without a screenshot fallback', async () => {
   const view = render(<Surface />);

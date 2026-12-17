@@ -21,13 +21,16 @@ import {
 } from './run-compaction.js';
 import type { StreamResult } from './native-model-receipt.js';
 
-/** This marker is written only after a typed rejection of the whole request,
- * with no observed output, has been durably settled by the native dispatch
- * owner: a provider's context refusal (400, 403) or a transport's size refusal (413). */
+/** This marker is written only after a context-overflow fact, with no
+ * observed output, has been durably settled by the native dispatch owner:
+ * a provider's context refusal (400, 403), a transport's size refusal (413),
+ * or a locally assessed budget refusal before any provider call (status
+ * 'budget'). All prove the same recoverable state — the exact request failed
+ * unobserved. */
 export interface NativeContextOverflow {
   version: 'native-context-overflow-v1';
   requestDigest: string;
-  status: 400 | 403 | 413;
+  status: 400 | 403 | 413 | 'budget';
 }
 
 export function confirmedContextOverflow(call: CallCorrelationRecord, digest: string): boolean {
@@ -50,7 +53,8 @@ export function confirmedContextOverflow(call: CallCorrelationRecord, digest: st
     !result.media?.length &&
     result.contextOverflow?.version === 'native-context-overflow-v1' &&
     result.contextOverflow.requestDigest === digest &&
-    [400, 403, 413].includes(result.contextOverflow.status)
+    (result.contextOverflow.status === 'budget' ||
+      [400, 403, 413].includes(result.contextOverflow.status))
   );
 }
 

@@ -1,0 +1,20 @@
+.workspace-plugin-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-block-size: var(--keeco-space-8);
+  max-inline-size: min(100%, 15rem);
+  padding-inline: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.workspace-plugin-switch:has(:disabled) {
+  color: var(--keeco-color-text-secondary);
+  cursor: not-allowed;
+}

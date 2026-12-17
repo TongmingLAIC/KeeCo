@@ -1,4 +1,4 @@
-import { currentCapabilityId } from '@keeco/contracts';
+import { supportsFolderWriteRecovery } from '@keeco/execution-plane';
 import {
   executionValueDigest,
   nativeToolDispatchQuery,
@@ -12,6 +12,15 @@ import { localRunLedgerOptions } from './local-run-ledger.js';
 import type { SqliteDatabase } from '@keeco/storage';
 import { discardLocalWriteStage } from '@keeco/plugins/project-files';
 
+const matchingOperation = `c.provider_or_tool = json_extract(c.intent,'$.executionPin.capability')
+  AND json_type(c.intent,'$.resourceCommit') IS NULL
+  AND ((c.provider_or_tool IN ('workspace.files.write','project.files.write')
+        AND json_type(j.evidence,'$.edit') IS NULL)
+    OR (c.provider_or_tool IN ('workspace.files.edit','project.files.edit')
+        AND json_type(j.evidence,'$.edit.beforeDigest')='text'
+        AND json_type(j.evidence,'$.edit.replacements')='integer'
+        AND json_extract(j.evidence,'$.edit.replacements') > 0))`;
+
 const journal = `SELECT c.call_id,c.attempt_id,c.provider_or_tool,c.writer_fence,c.intent,
   m.writer_fence AS current_fence,m.runtime_session_id,j.original_generation,j.original_fence,j.evidence,j.file_result
   FROM local_folder_write_evidence j JOIN agent_call_correlations c ON c.run_id=j.run_id
@@ -24,7 +33,7 @@ const journal = `SELECT c.call_id,c.attempt_id,c.provider_or_tool,c.writer_fence
    AND r.status='running' AND r.execution_kind='harness' AND json_extract(r.barrier,'$.active')=0
    AND json_extract(r.binding,'$.closureDigest')=j.binding_digest
    AND c.kind='tool' AND c.receipt IS NULL AND c.receipt_recorded_at IS NULL
-   AND json_extract(c.intent,'$.executionPin.capability') IN ('workspace.files.write','project.files.write')
+   AND ${matchingOperation}
    AND json_extract(c.intent,'$.sideEffect')='external-unknown'
    AND json_type(c.intent,'$.notDispatched') IS NULL`;
 
@@ -32,6 +41,7 @@ export async function originalFolderWrite(
   db: SqliteDatabase,
   runId: string,
   generation: number,
+  capability: string,
   args: Record<string, unknown>,
   callId?: string
 ) {
@@ -40,8 +50,8 @@ export async function originalFolderWrite(
     journal +
       ` AND ((c.dispatch_state='external-unknown' AND m.writer_fence<>c.writer_fence)
     OR (c.dispatch_state='in-flight' AND m.writer_fence=c.writer_fence))` +
-      ' AND c.call_id=?',
-    [runId, generation, callId]
+      ' AND c.call_id=? AND c.provider_or_tool=?',
+    [runId, generation, callId, capability]
   );
   const matching = rows.rows.filter(
     (row) =>
@@ -179,17 +189,32 @@ export class LocalFolderRunLedger extends LocalRunLedger {
   override async recordReceipt(...[record, receipt]: Parameters<LocalRunLedger['recordReceipt']>) {
     if (
       record.kind === 'tool' &&
-      (currentCapabilityId(record.intent?.executionPin?.capability ?? '') ===
-        'workspace.files.write' ||
-        currentCapabilityId(record.providerOrTool) === 'workspace.files.write')
+      (supportsFolderWriteRecovery(record.intent?.executionPin?.capability) ||
+        supportsFolderWriteRecovery(record.providerOrTool))
     ) {
       const row = (
         await this.db.query(
-          'SELECT evidence,file_result FROM local_folder_write_evidence WHERE run_id=? AND call_id=? AND attempt_id=? AND active_fence=?',
-          [record.runId, record.callId, record.attemptId, record.writerFence]
+          `SELECT j.evidence,j.file_result,j.attempt_id,j.active_fence,c.provider_or_tool,c.intent,
+            (${matchingOperation}) AS matches_operation
+           FROM local_folder_write_evidence j
+           JOIN agent_call_correlations c ON c.run_id=j.run_id AND c.call_id=j.call_id
+           WHERE j.run_id=? AND j.call_id=?`,
+          [record.runId, record.callId]
         )
       ).rows[0];
       if (row) {
+        if (
+          !row.matches_operation ||
+          row.attempt_id !== record.attemptId ||
+          row.active_fence !== record.writerFence ||
+          row.provider_or_tool !== record.providerOrTool ||
+          executionValueDigest(JSON.parse(String(row.intent))) !==
+            executionValueDigest(record.intent)
+        )
+          throw new Error('dispatch_identity_conflict');
+        const { edit } = JSON.parse(String(row.evidence)) as {
+          edit?: { replacements: number; cancelled?: boolean };
+        };
         const current = {
           sql: `SELECT 1 FROM agent_session_mappings WHERE run_id=? AND writer_fence=?
           AND released_at IS NULL AND julianday(lease_expires_at)>julianday('now')`,
@@ -199,19 +224,33 @@ export class LocalFolderRunLedger extends LocalRunLedger {
         return this.db.withCommitGuard([current], async () => {
           await this.db.query('SELECT 1');
           let settledReceipt = receipt;
+          const result = receipt.result as
+            | {
+                isError?: boolean;
+                value?: { file?: unknown; replacements?: number };
+                error?: { info?: { code?: string } };
+              }
+            | undefined;
           if (receipt.outcome === 'succeeded') {
-            const result = receipt.result as
-              { isError?: boolean; value?: { file?: unknown } } | undefined;
             if (
               !row.file_result ||
+              edit?.cancelled ||
               receipt.toolResultVersion !== 'native-tool-result-v1' ||
               result?.isError !== false ||
               !result.value?.file ||
+              result.value.replacements !== edit?.replacements ||
               executionValueDigest(result.value.file) !==
                 executionValueDigest(JSON.parse(String(row.file_result)))
             )
               throw new Error('project_write_outcome_unconfirmed');
-          } else {
+          } else if (!(
+            edit?.cancelled === true &&
+            !row.file_result &&
+            receipt.outcome === 'failed' &&
+            receipt.toolResultVersion === 'native-tool-result-v1' &&
+            result?.isError === true &&
+            result.error?.info?.code === 'DISPATCH_REFUSED'
+          )) {
             discardLocalWriteStage(String(row.evidence));
             // A write that had begun never settles as a plain failure: without a
             // recorded file result its effect stays unknown.

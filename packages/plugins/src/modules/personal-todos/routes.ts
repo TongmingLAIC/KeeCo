@@ -1,14 +1,15 @@
 import {
   emptyTodoDetails,
   meetingActionSelectionSchema,
+  personalTodoCreateSchema,
   personalTodoRemoveSchema,
   personalTodoUpdateSchema,
+  todoTimeZoneSchema,
   type MeetingActionPosition,
   type MeetingActionSelection,
   type MeetingDigest,
   type TodoMeetingAction,
-  type internalTodoCreateSchema,
-  type personalTodoCreateSchema
+  type internalTodoCreateSchema
 } from '@keeco/contracts';
 import { RouteError, type HostRoute } from '@keeco/contracts/host-route';
 import { isEntityId } from '@keeco/ids';
@@ -58,6 +59,13 @@ const linkParams = z.object({
 
 type Route = HostRoute<PersonalTodoRouteContext>;
 
+const meetingTodoInput = z.strictObject({
+  fromMeeting: meetingActionSelectionSchema,
+  title: personalTodoCreateSchema.shape.title.optional(),
+  acceptance: personalTodoCreateSchema.shape.title.optional(),
+  confirmedDue: z.strictObject({ date: z.iso.date(), timeZone: todoTimeZoneSchema }).optional()
+});
+
 export const listPersonalTodosRoute = {
   method: 'GET',
   path: '/api/v1/personal-todos',
@@ -76,21 +84,23 @@ export const createPersonalTodoRoute = {
     ctx.admitted('create', body, async (todos) => {
       if (!body || typeof body !== 'object' || !('fromMeeting' in body))
         return { todo: await todos.create(ctx.createInput.parse(body)) };
-      const { fromMeeting } = z
-        .strictObject({ fromMeeting: meetingActionSelectionSchema })
-        .parse(body);
+      const { fromMeeting, title, acceptance, confirmedDue } = meetingTodoInput.parse(body);
       if (!ctx.fromMeeting) throw new TodoError(503, '会议服务暂不可用。');
       const { sessionId, meetingId, revision, index } = fromMeeting;
       const todo = await ctx.fromMeeting(fromMeeting, (point, origin) =>
         todos.create(
           {
             commandKey: `meeting-action:${meetingId}:${origin.revision}:${origin.index}`,
-            title: point.text
-              .trim()
-              .slice(0, 500)
-              .replace(/[\uD800-\uDBFF]$/, ''),
+            title:
+              title ??
+              point.text
+                .trim()
+                .slice(0, 500)
+                .replace(/[\uD800-\uDBFF]$/, ''),
             details: {
-              ...emptyTodoDetails(),
+              ...emptyTodoDetails(confirmedDue?.timeZone),
+              due: confirmedDue ? { kind: 'date', value: confirmedDue.date } : null,
+              subtasks: acceptance ? [{ title: acceptance, completed: false }] : [],
               description: [
                 point.text,
                 point.owner && `会议负责人：${point.owner}`,

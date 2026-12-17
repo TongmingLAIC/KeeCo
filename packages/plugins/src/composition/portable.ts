@@ -13,7 +13,12 @@ export {
   hostBundleRestoreFilter,
   isHostBundleInstallation
 } from './host-bundle-owner.js';
-export { readHostBundle, supportsHostPlatform, type HostBundle } from './host-bundle.js';
+export {
+  readHostBundle,
+  shippedDeclaration,
+  supportsHostPlatform,
+  type HostBundle
+} from './host-bundle.js';
 export { hostRosters } from './host-rosters.generated.js';
 
 export { createCordisInventory } from './cordis-inventory.js';

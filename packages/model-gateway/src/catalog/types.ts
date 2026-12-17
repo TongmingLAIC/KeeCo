@@ -1,12 +1,16 @@
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
-import type { AssetLocalization, ProviderModelCapability } from '@keeco/contracts';
+import type {
+  AssetLocalization,
+  ProviderModelCapability,
+  RuntimeModelPreferenceView
+} from '@keeco/contracts';
 import {
   connectionModelServiceSetup,
   type ModelServicePin
 } from '@keeco/contracts/omniroute/model-service-setup';
 import type {
-  ModelProviderModelDirectory,
-  ModelProviderSpendSnapshot,
+  ModelProviderAdministrationRequest,
+  ModelProviderQueryResult,
   ModelServiceQuery
 } from '@keeco/contracts/model-service-interfaces';
 import { sha256Hex } from '@keeco/contracts/sha256';
@@ -48,6 +52,11 @@ export interface ProviderRecord {
   readonly ownerUserId: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+}
+
+export interface ModelProviderTransportOptions {
+  readonly fetchImpl?: typeof fetch;
+  readonly fetchForProvider?: (provider: ProviderRecord) => typeof fetch | undefined;
 }
 
 export interface ModelRecord extends AssetLocalization {
@@ -118,12 +127,9 @@ export interface ProtocolCheckRecord {
   readonly createdAt: Date;
 }
 
-export interface ModelPreferenceRecord {
-  readonly tenantId: string;
-  readonly userId: string;
-  readonly modelScope: 'tenant' | 'personal';
-  readonly defaultModelId: string;
-  readonly defaultModelName: string | null;
+export interface ModelPreferenceRecord extends Readonly<
+  Omit<RuntimeModelPreferenceView, 'updatedAt'>
+> {
   readonly updatedAt: Date;
 }
 
@@ -164,10 +170,15 @@ export function providerConnectionDigest(provider: ProviderRecord) {
  * pulling the Node implementation into a portable closure.
  */
 export interface ProviderProbePort {
+  readonly supportsAdministration?: boolean;
   readProviderQuery?(
     provider: ProviderRecord,
-    query: ModelServiceQuery
-  ): Promise<ModelProviderSpendSnapshot | ModelProviderModelDirectory>;
+    query: ModelServiceQuery,
+    administration?: {
+      request: ModelProviderAdministrationRequest;
+      assertCurrent(): Promise<void>;
+    }
+  ): Promise<ModelProviderQueryResult>;
   discoverModels(
     provider: ProviderRecord,
     protocol?: LanguageProtocol,

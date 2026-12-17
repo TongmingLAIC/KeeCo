@@ -37,8 +37,8 @@ export function createCoreToolContributions(options: {
         ProjectProcessToolHost & { management?: WorkManagement })
     | null;
 }): BuiltinToolContribution[] {
-  const beforePublish = async (run: import('@keeco/agent-runtime').RunRecord) => {
-    await options.runtime.beforeFinish?.(run);
+  const beforePublish: NonNullable<typeof options.runtime.beforeFinish> = async (run, checks) => {
+    await options.runtime.beforeFinish?.(run, checks);
     await options.session()?.revisionTasks?.beforePublish(run);
   };
   return [

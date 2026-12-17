@@ -134,7 +134,16 @@ try {
     before
   );
   await assert.rejects(applyModelProtocolPlan(pool, plan, true)); // stale/repeated plan cannot duplicate routes
-  const key = await post('/api/self/v1/gateway/api-keys', { name: 'isolated-protocol' }, 201);
+  const key = await post(
+    '/api/self/v1/gateway/api-keys',
+    {
+      name: 'isolated-protocol',
+      modelScope: [...new Set(plan.add.map((row) => row.catalogId))],
+      expiresAt: null
+    },
+    201
+  );
+  const { token } = await post('/api/self/v1/gateway/api-keys/copy?id=' + key.id, {});
   for (const row of plan.add) {
     const endpoint =
       row.protocol === 'openai.responses'
@@ -143,30 +152,30 @@ try {
           ? 'messages'
           : 'chat/completions';
     const payload = {
-      model: row.modelId,
+      model: `isolated/${row.modelId}`,
       ...(row.protocol === 'openai.responses'
         ? { input: 'hello', max_output_tokens: 32768 }
         : { messages: [{ role: 'user', content: 'hello' }], max_tokens: 32768 })
     };
     await post(
       row.protocol === 'anthropic.messages'
-        ? '/api/gateway/anthropic/v1/messages'
-        : `/api/gateway/v1/${endpoint}`,
+        ? '/api/llm/anthropic/v1/messages'
+        : `/api/llm/v1/${endpoint}`,
       payload,
       200,
       {
-        authorization: `Bearer ${key.token}`
+        authorization: `Bearer ${token}`
       }
     );
     assert.equal(calls.at(-1).path, `/v1/${endpoint}`);
-    assert.deepEqual(calls.at(-1).body, payload);
+    assert.deepEqual(calls.at(-1).body, { ...payload, model: row.modelId });
   }
   for (const row of plan.disable)
     await post(
-      '/api/gateway/v1/chat/completions',
-      { model: row.modelId, messages: [{ role: 'user', content: 'hello' }] },
-      404,
-      { authorization: `Bearer ${key.token}` }
+      '/api/llm/v1/chat/completions',
+      { model: `isolated/${row.modelId}`, messages: [{ role: 'user', content: 'hello' }] },
+      403,
+      { authorization: `Bearer ${token}` }
     );
   console.log(
     JSON.stringify({

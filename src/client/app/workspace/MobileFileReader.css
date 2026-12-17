@@ -1,0 +1,54 @@
+.mobile-file-reader {
+  display: flex;
+  flex-direction: column;
+  height: var(--keeco-viewport-height);
+  min-width: 0;
+  box-sizing: border-box;
+  padding-bottom: max(var(--keeco-space-3), var(--keeco-safe-bottom));
+  background: var(--keeco-mobile-canvas);
+}
+.mobile-file-reader > .keeco-mobile-top-bar {
+  color: var(--keeco-mobile-ink);
+  background: transparent;
+  border: 0;
+}
+.mobile-file-reader .keeco-mobile-top-bar-title {
+  font-size: calc(var(--keeco-mobile-section) + 1px);
+}
+.mobile-file-reader-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  margin: var(--keeco-space-3) max(var(--keeco-space-4), var(--keeco-safe-right)) 0
+    max(var(--keeco-space-4), var(--keeco-safe-left));
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-mobile-paper);
+  box-shadow: var(--keeco-shadow-mobile);
+  overscroll-behavior: contain;
+}
+.mobile-file-reader-content .file-preview-mode {
+  margin: 0;
+  padding: var(--keeco-space-2) var(--keeco-space-4);
+  color: var(--keeco-mobile-secondary);
+  font-size: var(--keeco-mobile-label);
+}
+.mobile-file-dialog {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  height: 100%;
+}
+.mobile-file-dialog .file-preview-stage {
+  flex: 1;
+  align-self: stretch;
+  height: auto;
+  min-height: 0;
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  @media (orientation: landscape) and (pointer: coarse) {
+    .mobile-file-reader-content {
+      margin-top: 0;
+    }
+  }
+}

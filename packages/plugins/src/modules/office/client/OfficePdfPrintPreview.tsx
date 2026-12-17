@@ -1,3 +1,4 @@
+import { Button, DialogSurface } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Modal } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -29,12 +30,6 @@ export function OfficePdfPrintPreview({
   const [failed, setFailed] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
-
-  useEffect(() => {
-    const before = globalThis.document.activeElement as HTMLElement | null;
-    root.current?.focus();
-    return () => before?.focus();
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -82,16 +77,11 @@ export function OfficePdfPrintPreview({
   }, []);
 
   return (
-    <Modal
-      open
-      title={interfaceCopy('打印预览')}
-      overlaySize="screen"
-      bodyLayout="canvas"
-      headerHidden
-      footer={null}
-      closable={false}
-      mask={{ closable: false }}
-      onCancel={onClose}
+    <DialogSurface
+      ref={root}
+      className="office-pdf-print"
+      aria-modal={true}
+      aria-label={interfaceCopy('打印预览')}
     >
       <div ref={root} className="office-pdf-print" tabIndex={-1}>
         <div className="office-pdf-print-pages">
@@ -128,6 +118,22 @@ export function OfficePdfPrintPreview({
           <Button onClick={onClose}>{interfaceCopy('关闭预览')}</Button>
         </nav>
       </div>
-    </Modal>
+      <nav className="office-pdf-print-nav" aria-label={interfaceCopy('打印操作')}>
+        <span role="status">
+          {loading
+            ? interfaceCopy('正在渲染 {{v0}}/{{v1}} 页…', { v0: rendered, v1: count })
+            : interfaceCopy('共 {{v0}} 页', { v0: count })}
+        </span>
+        <Button type="text" onClick={() => window.print()} disabled={loading}>
+          {interfaceCopy('打印')}
+        </Button>
+        <Button type="text" onClick={() => setRetry((value) => value + 1)} disabled={loading}>
+          {interfaceCopy('重新渲染')}
+        </Button>
+        <Button type="text" onClick={onClose}>
+          {interfaceCopy('关闭预览')}
+        </Button>
+      </nav>
+    </DialogSurface>
   );
 }

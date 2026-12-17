@@ -23,11 +23,12 @@ export async function composeStorage(d: RunLedgerScope) {
   // Built-in executors belong to this API composition. A second app instance
   // may prepare its replacement while the previous one still serves Runs.
   const localTrustedExecutors: PluginOperationExecutor[] = [];
-  const { videoJobs, artifactMeta, blobStore, artifacts } = assembleArtifactStorage({
-    pool,
-    config,
-    externalArtifactRetainer: () => externalArtifactRetainer
-  });
+  const { resourceCoordinator, videoJobs, artifactMeta, blobStore, artifacts } =
+    assembleArtifactStorage({
+      pool,
+      config,
+      externalArtifactRetainer: () => externalArtifactRetainer
+    });
   const skills = pool
     ? new SkillService(
         new SqlSkillStore(postgresEngine(pool, { detached: true })),
@@ -108,6 +109,7 @@ export async function composeStorage(d: RunLedgerScope) {
   const externalArtifactRetainer = runtime.context.get('pluginResources')?.externalStore;
   return {
     localTrustedExecutors,
+    resourceCoordinator,
     videoJobs,
     artifactMeta,
     blobStore,

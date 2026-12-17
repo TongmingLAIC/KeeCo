@@ -145,10 +145,14 @@ describe('plugin scope and static catalog caching', () => {
       const tenantId = newEntityId();
       const userId = newEntityId();
       const ownerId = newEntityId();
+      let prepare!: (tenantId: string) => Promise<void>;
+      let active = new Set(['@keeco/plugins/meeting']);
       let meetingCalls = 0;
       let releaseFirstPrepare!: () => void;
       const localSkills = await openLocalSkills({
-        routes: () => undefined,
+        routes: ({ catalog }) => {
+          prepare = (tenant) => catalog.prepareCatalog!(tenant, active);
+        },
         app,
         composition,
         db,
@@ -165,7 +169,10 @@ describe('plugin scope and static catalog caching', () => {
         actor: async () => ({ tenantId, userId, ownerId })
       });
 
-      const firstPass = localSkills.listInstalled({ tenantId, userId, ownerId });
+      await localSkills.listInstalled({ tenantId, userId, ownerId }, true);
+      expect(meetingCalls).toBe(0);
+      expect(await localSkills.service.listSkills(tenantId)).toHaveLength(0);
+      const firstPass = prepare(tenantId);
       // Wait until codingSkills + automationSkills have already created skill_owner_state
       // (so revision transitioned null -> N) while prepareMeetingSkills is still in flight.
       await vi.waitFor(async () => {
@@ -176,13 +183,13 @@ describe('plugin scope and static catalog caching', () => {
         expect(meetingCalls).toBe(1);
       });
       // Concurrent caller arriving after null -> N must coalesce onto the in-flight pass.
-      const secondPass = localSkills.listInstalled({ tenantId, userId, ownerId });
+      const secondPass = prepare(tenantId);
       releaseFirstPrepare();
       await Promise.all([firstPass, secondPass]);
       // Steady-state verification pass brings meetingCalls to 2, then caches the revision.
       expect(meetingCalls).toBe(2);
 
-      await localSkills.listInstalled({ tenantId, userId, ownerId });
+      await prepare(tenantId);
       expect(meetingCalls).toBe(2);
 
       await localSkills.service.createFromInstruction({
@@ -191,7 +198,11 @@ describe('plugin scope and static catalog caching', () => {
         name: '用户技能',
         instruction: '推进一次存储修订'
       });
-      await localSkills.listInstalled({ tenantId, userId, ownerId });
+      active = new Set();
+      await prepare(tenantId);
+      expect(meetingCalls).toBe(2);
+      active = new Set(['@keeco/plugins/meeting']);
+      await prepare(tenantId);
       expect(meetingCalls).toBe(3);
 
       // Concurrent mutation during ensureCatalog must not mark the new revision as reconciled.
@@ -201,7 +212,9 @@ describe('plugin scope and static catalog caching', () => {
       const concurrentCtx = new Context();
       try {
         const localSkillsConcurrent = await openLocalSkills({
-          routes: () => undefined,
+          routes: ({ catalog }) => {
+            prepare = (tenant) => catalog.prepareCatalog!(tenant, active);
+          },
           app: concurrentApp,
           composition: openComposition(concurrentCtx, [
             { id: 'coding', name: '@keeco/plugins/coding' },
@@ -220,7 +233,7 @@ describe('plugin scope and static catalog caching', () => {
           },
           actor: async () => ({ tenantId, userId, ownerId })
         });
-        const inFlight = localSkillsConcurrent.listInstalled({ tenantId, userId, ownerId });
+        const inFlight = prepare(tenantId);
         await vi.waitFor(() => expect(mutatedPassCalls).toBe(1));
         await localSkillsConcurrent.service.createFromInstruction({
           tenantId,
@@ -242,7 +255,9 @@ describe('plugin scope and static catalog caching', () => {
       const noisyCtx = new Context();
       try {
         const localSkillsNoisy = await openLocalSkills({
-          routes: () => undefined,
+          routes: ({ catalog }) => {
+            prepare = (tenant) => catalog.prepareCatalog!(tenant, active);
+          },
           app: noisyApp,
           composition: openComposition(noisyCtx, [
             { id: 'coding', name: '@keeco/plugins/coding' },
@@ -262,7 +277,7 @@ describe('plugin scope and static catalog caching', () => {
           },
           actor: async () => ({ tenantId, userId, ownerId })
         });
-        await localSkillsNoisy.listInstalled({ tenantId, userId, ownerId });
+        await prepare(tenantId);
         expect(noisyCalls).toBe(2);
       } finally {
         await noisyCtx.fiber.dispose();
@@ -309,9 +324,9 @@ describe('plugin scope and static catalog caching', () => {
         });
 
       const [a, b, c] = await Promise.all([
-        plugins.ensure({ tenantId: 't1', subjectId: 'same', subjectKind: 'user' }),
-        plugins.ensure({ tenantId: 't1', subjectId: 'same', subjectKind: 'user' }),
-        plugins.ensure({ tenantId: 't1', subjectId: 'same', subjectKind: 'service' })
+        plugins.ensure({ tenantId: 't1', subjectId: 'same', subjectKind: 'user' }, 'compact'),
+        plugins.ensure({ tenantId: 't1', subjectId: 'same', subjectKind: 'user' }, 'compact'),
+        plugins.ensure({ tenantId: 't1', subjectId: 'same', subjectKind: 'service' }, 'compact')
       ]);
       expect(a).toBe(userRows);
       expect(b).toBe(userRows);

@@ -1,7 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Component, Suspense, lazy, useState, type ReactNode } from 'react';
-import { Button, Spin } from '@keeco/components/basic';
+import { Button, ContentState } from '@keeco/components/basic';
 import { createBundledOfficeUI } from './bundled';
 import type { OfficeEditorKind, OfficeEditorProps } from './contracts';
 
@@ -53,10 +53,12 @@ function createSurface<K extends OfficeEditorKind>(kind: K) {
     return (
       <Suspense
         fallback={
-          <div className="office-preview-state" role="status">
-            <Spin />
-            <p>{interfaceCopy('正在加载编辑器…')}</p>
-          </div>
+          <ContentState
+            layout="fill"
+            busy
+            loadingSize={40}
+            title={interfaceCopy('正在加载编辑器…')}
+          />
         }
       >
         <Editor {...props} />

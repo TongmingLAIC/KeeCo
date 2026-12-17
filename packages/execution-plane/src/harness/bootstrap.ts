@@ -22,6 +22,7 @@ import { newEntityId } from '@keeco/ids';
 
 import {
   HarnessHost,
+  DecisionService,
   type ExecutionLease,
   type GenerationSnapshot,
   type GenerationSpec,
@@ -31,7 +32,7 @@ import {
 } from '@keeco/harness';
 import type { ModuleResolver } from '@keeco/harness';
 import type { EntryOptions } from '@keeco/cordis-plugin-loader';
-import type { Context, Exporter, Plugin } from '@keeco/cordis';
+import { Context, type Exporter, type Plugin } from '@keeco/cordis';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { DefaultGenerationContributions } from './default-contributions.js';
 import type { AdapterRegistrationHandle } from '@keeco/harness/runtime/models';
@@ -280,9 +281,14 @@ export class HarnessBootstrap {
   private readonly contributions = {
     tools: new DefaultGenerationContributions('tools'),
     systemPrompt: new DefaultGenerationContributions('systemPrompt'),
-    decision: new DefaultGenerationContributions('decision'),
     llm: new DefaultGenerationContributions('llm')
   };
+  private readonly decisionContributions = new DefaultGenerationContributions('decision');
+  private readonly decisionSupervisor: GenerationSpec['decisionSupervisor'];
+  private readonly decisionFibers = new Set<PromiseLike<unknown>>();
+  private dispatchScope?: { context: Context; ready: Promise<void> };
+  private decisionEnabled = true;
+  private decisionGuard?: () => Promise<boolean>;
   private readonly mounting = new Map<
     string,
     { publicationId: string; task: Promise<HarnessGeneration> }
@@ -303,6 +309,7 @@ export class HarnessBootstrap {
     readonly ownerId: string;
     readonly logExporter?: Exporter;
     readonly lifecycleOwner?: Context;
+    readonly decisionSupervisor?: NonNullable<GenerationSpec['decisionSupervisor']>;
     /**
      * F01: the production session-persistence backend threaded into
      * EVERY generation this process mounts — the process default AND every
@@ -317,6 +324,7 @@ export class HarnessBootstrap {
     this.host = new HarnessHost(input.logExporter);
     this.role = input.role;
     this.ownerId = input.ownerId;
+    this.decisionSupervisor = input.decisionSupervisor;
     this.sessionPersistence = input.sessionPersistence;
     this.capabilityCatalog = new SystemCapabilityCatalog(
       () => {
@@ -381,6 +389,54 @@ export class HarnessBootstrap {
         `harness bootstrap (${this.role}) already holds mounted generations; the session-persistence backend must be attached before the first mount`
       );
     this.sessionPersistence = plugin;
+  }
+
+  useSystemOneGuard(guard: () => Promise<boolean>): void {
+    this.decisionGuard = guard;
+  }
+
+  /** Graph-only workers own call receipts directly. They need no Session, tools or AgentLoop. */
+  async decisionContextForDispatch(): Promise<Context | undefined> {
+    if (this.closing || !this.decisionEnabled) return;
+    if (this.activeGeneration) return this.activeGeneration.internalContext();
+    if (this.decisionGuard && !(await this.decisionGuard())) return;
+    if (this.defaultRuntimeRequested || this.closing || !this.decisionEnabled) return;
+    if (!this.dispatchScope) {
+      const context = new Context({ label: 'graph decisions' });
+      const ready = Promise.resolve().then(async () => {
+        new DecisionService(context, {
+          guard: async () =>
+            !this.closing &&
+            this.decisionEnabled &&
+            this.dispatchScope?.context === context &&
+            ((await this.decisionGuard?.()) ?? true),
+          ...(this.decisionSupervisor && { supervisor: this.decisionSupervisor })
+        });
+        await context.plugin(this.decisionContributions.plugin);
+        await Promise.allSettled(this.decisionFibers);
+      });
+      this.dispatchScope = { context, ready };
+    }
+    const scope = this.dispatchScope;
+    await scope.ready;
+    return this.dispatchScope === scope ? scope.context : undefined;
+  }
+
+  private async releaseDispatchScope() {
+    const scope = this.dispatchScope;
+    if (!scope) return;
+    delete this.dispatchScope;
+    await scope.ready.catch(() => undefined);
+    await scope.context.fiber.dispose();
+  }
+
+  async setSystemOneEnabled(enabled: boolean): Promise<void> {
+    this.decisionEnabled = enabled;
+    if (!enabled) await this.releaseDispatchScope();
+    const generations = new Set([...this.generations.values(), ...this.retiring.values()]);
+    await Promise.all(
+      [...generations].map((generation) => generation.setSystemOneEnabled(enabled))
+    );
   }
 
   /** One installation's live generation, when it holds one. */
@@ -539,14 +595,27 @@ export class HarnessBootstrap {
   }
 
   private async prepareSlot(key: string, request: HarnessMountRequest): Promise<HarnessGeneration> {
-    if (key === 'default') this.defaultRuntimeRequested = true;
+    if (key === 'default') {
+      this.defaultRuntimeRequested = true;
+      await this.releaseDispatchScope();
+    }
     const generation = await this.host.prepare({
       publicationId: request.publicationId,
       entries: request.entries,
       moduleResolver: request.moduleResolver,
       ...(request.spec ?? {}),
+      decision: this.decisionEnabled && request.spec?.decision !== false,
+      ...(this.decisionSupervisor && { decisionSupervisor: this.decisionSupervisor }),
+      decisionGuard: async () =>
+        this.decisionEnabled &&
+        ((await this.decisionGuard?.()) ?? true) &&
+        ((await request.spec?.decisionGuard?.()) ?? true),
       ...(key === 'default'
         ? {
+            decisionPlugins: [
+              ...(request.spec?.decisionPlugins ?? []),
+              this.decisionContributions.plugin
+            ],
             hostServices: [
               ...(request.spec?.hostServices ?? []),
               ...Object.values(this.contributions).map((source) => source.plugin)
@@ -560,6 +629,8 @@ export class HarnessBootstrap {
       ...(this.sessionPersistence ? { sessionPersistence: this.sessionPersistence } : {})
     });
     try {
+      if (request.spec?.decision !== false && generation.spec.decision !== this.decisionEnabled)
+        await generation.setSystemOneEnabled(this.decisionEnabled);
       await this.host.activate(generation, {
         publicationId: request.publicationId,
         makeDefault: key === 'default'
@@ -574,6 +645,11 @@ export class HarnessBootstrap {
       );
     }
     this.generations.set(key, generation);
+    if (
+      request.spec?.decision !== false &&
+      this.decisionEnabled !== generation.hasService('decision')
+    )
+      await generation.setSystemOneEnabled(this.decisionEnabled);
     return generation;
   }
 
@@ -682,7 +758,18 @@ export class HarnessBootstrap {
 
   /** Host providers survive default-generation reload; each generation owns its registration. */
   registerDecisionProvider(provider: DecisionProvider): () => void {
-    return this.contributions.decision.add((ctx) => ctx.decision.registerProvider(provider));
+    return this.decisionContributions.add((ctx) => ctx.decision.registerProvider(provider));
+  }
+
+  registerDecisionPlugin(plugin: Plugin): () => void {
+    return this.decisionContributions.add((ctx) => {
+      const fiber = ctx.plugin(plugin);
+      this.decisionFibers.add(fiber);
+      return () => {
+        this.decisionFibers.delete(fiber);
+        return fiber.dispose();
+      };
+    });
   }
 
   registerGovernedRoutes(registration: GovernedRouteRegistration): void {
@@ -829,6 +916,7 @@ export class HarnessBootstrap {
   ): Promise<readonly { generationId: string; released: boolean; errors: readonly string[] }[]> {
     this.closing = true;
     this.closePromise ??= (async () => {
+      await this.releaseDispatchScope();
       await Promise.allSettled([...this.mounting.values()].map((mount) => mount.task));
       const reports: { generationId: string; released: boolean; errors: readonly string[] }[] = [];
       for (const owned of [...this.host.listGenerations()].reverse()) {

@@ -14,7 +14,7 @@ const walk = (d) =>
   fs
     .readdirSync(d, { withFileTypes: true })
     .flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-const files = ['app', 'admin', 'features', 'shared', 'components', ...clientPluginRoots(client)]
+const files = ['app', 'admin', 'shared', 'components', ...clientPluginRoots(client)]
   .flatMap((d) => walk(path.join(client, d)))
   .filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !/\.(test|spec)\./.test(f));
 const pluginExports = JSON.parse(
@@ -45,14 +45,22 @@ const resolve = (from, spec) => {
 const allowed = new Set([
   'app/routes.tsx',
   'admin/routes.tsx',
+  'app/plugins/consoleMounts.ts',
+  'app/session/preloadSessionRoute.tsx',
+  '../../packages/plugins/src/modules/platform-console/client/routes.tsx',
+  '../../packages/plugins/src/modules/tenant-console/client/routes.tsx',
+  '../../packages/plugins/src/modules/starmap/client/index.tsx',
+  '../../packages/plugins/src/modules/starmap/identity.ts',
   'app/settings/profileRoutes.tsx',
   'app/workspace/applications.tsx',
   'shared/applications/catalog.ts',
-  'shared/menu/registry.ts',
-  'shared/menu/restoredCapabilities.ts',
+  'app/workspace/menu/registry.ts',
+  '../../packages/plugins/src/modules/platform-console/client/applications.ts',
+  '../../packages/plugins/src/modules/tenant-console/client/applications.ts',
   'shared/menu/marketRoutes.ts'
 ]);
 const cache = new Map();
+const loaderSources = new WeakMap();
 function stub(file) {
   return new Proxy(
     {},
@@ -88,7 +96,7 @@ function load(file) {
           const specifier = /require\(["']([^"']+)/.exec(factory.toString())?.[1];
           return {
             uiName: specifier?.split('/').at(-1),
-            uiSource: specifier && resolve(file, specifier)
+            uiSource: specifier && resolve(loaderSources.get(factory) ?? file, specifier)
           };
         },
         useEffect() {}
@@ -100,7 +108,8 @@ function load(file) {
         Navigate: { uiName: 'Navigate' }
       };
     const target = resolve(file, spec);
-    if (target && allowed.has(path.relative(client, target))) return load(target);
+    if (target && allowed.has(path.relative(client, target).split(path.sep).join('/')))
+      return load(target);
     return stub(target || spec);
   };
   vm.runInNewContext(
@@ -113,10 +122,22 @@ function load(file) {
     },
     { filename: file, timeout: 5000 }
   );
+  for (const value of Object.values(module.exports))
+    if (typeof value === 'function' && !loaderSources.has(value)) loaderSources.set(value, file);
   return module.exports;
 }
 const app = load(path.join(client, 'app/routes.tsx'));
-const menus = load(path.join(client, 'shared/menu/registry.ts'));
+const menus = load(path.join(client, 'app/workspace/menu/fixtures.test-support.ts')).testRegistry;
+const consoles = ['platform', 'tenant'].map((scope) => {
+  const dir = path.join(root, 'packages/plugins/src/modules', scope + '-console', 'client');
+  const factory = load(path.join(dir, 'routes.tsx'));
+  return {
+    dir,
+    ...(scope === 'platform'
+      ? factory.createPlatformConsoleRoutes()
+      : factory.createTenantConsoleRoutes())
+  };
+});
 const desktop = load(path.join(client, 'app/workspace/applications.tsx'));
 const catalog = load(path.join(client, 'shared/applications/catalog.ts')).applicationCatalog;
 const elementInfo = (element) => {
@@ -161,6 +182,9 @@ function routes(entries, parent = '') {
   }
 }
 routes(app.router);
+for (const { paths, element, pages } of consoles) {
+  routes(paths.map((path) => ({ path, element, children: pages })));
+}
 const native = [],
   overlays = [],
   thirdParty = [],
@@ -262,6 +286,9 @@ function reachable(entry) {
   return seen;
 }
 const reached = reachable(path.join(client, 'app/main.tsx'));
+for (const { dir } of consoles) {
+  for (const file of reachable(path.join(dir, 'entry.tsx'))) reached.add(file);
+}
 const pageCandidates = files.filter((f) => /(?:Page|Layout|Window)\.tsx$/.test(f));
 const unlinked = pageCandidates.filter((f) => !reached.has(f)).map(rel);
 const registry = menus.menuApplications.map((a) => ({

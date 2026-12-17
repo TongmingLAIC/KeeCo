@@ -13,6 +13,7 @@ import {
   createWorkflowRunsPlugin,
   resolveSessionConnectors,
   workflowBindingAuthority,
+  workflowDecisionFor,
   type WorkflowSessionProjection
 } from '@keeco/execution-plane';
 import { creatorSessionOwnedTools, optimizationSessionOwnedTools } from '@keeco/plugins/authoring';
@@ -424,6 +425,7 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
     await composition.mount({
       name: '@keeco/execution-plane/workflow-runs',
       plugin: createWorkflowRunsPlugin({
+        workflowDecision: workflowDecisionFor(runtime.harness),
         sessionComposition: graphSessionCompositions,
         onSessionModelDelta: publishSessionModelDelta,
         canServeRun: (run: import('@keeco/agent-runtime').RunRecord) =>

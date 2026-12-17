@@ -1,7 +1,17 @@
+import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
+import type { ComponentType, ReactNode } from 'react';
 import type { PluginCatalogSection } from '@keeco/contracts';
 
 type Display = {
-  examples?: string[];
+  examples?: (string | { title: string; prompt: string })[];
+  preview?: {
+    title: string;
+    summary: string;
+    feature: string;
+    openLabel: string;
+    createLabel?: string;
+    steps: { caption: string; title: string; body: string; footer: string; fill: string }[];
+  };
   exchange?: { outbound: string; inbound: string };
   featuredName?: string;
   fallbackName?: string;
@@ -25,8 +35,7 @@ const domains: Record<LegacyPurpose, string[]> = {
     'computer-use',
     'connections',
     'connectors',
-    'enterprise-link',
-    'device-link',
+    'starmap',
     'device-execution',
     'device-actions',
     'github',
@@ -134,3 +143,23 @@ for (const [purpose, names] of Object.entries(domains))
 export const legacyCatalogPurpose = (key: string) => byDomain.get(key);
 export const generatedPackageSection = (generator: string | undefined) =>
   generator === 'Klein' || generator === 'AppWeave';
+
+export interface CatalogWorkspace {
+  detail: CatalogDetailProvider;
+  path: string;
+  Page: ComponentType<{
+    Header: ComponentType<{
+      title: string;
+      back?: { label: string; onBack: () => void };
+      actions?: ReactNode;
+      primaryAction?: ReactNode;
+    }>;
+  }>;
+}
+
+export const bundledCatalogWorkspaces = Object.values(
+  import.meta.glob<CatalogWorkspace>('../../*/client/catalog-workspace.tsx', {
+    eager: true,
+    import: 'default'
+  })
+);

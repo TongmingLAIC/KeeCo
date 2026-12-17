@@ -320,9 +320,28 @@
   overflow: auto;
   padding: 8px 0;
 }
-.office-ppt-table-edit label {
+.office-ppt-table-edit > div > label {
   display: grid;
   gap: 3px;
+}
+.office-ppt-table-edit > .office-ppt-table-styles {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.office-ppt-table-style-grid,
+.office-ppt-table-style-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.office-ppt-table-style-options {
+  grid-column: 1 / -1;
+}
+.office-ppt-table-style-swatch-bar {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: var(--keeco-radius-sm);
 }
 .office-ppt-table-rows {
   display: grid;
@@ -511,6 +530,12 @@
   margin: 5px 0 0;
   font-size: 10px;
   color: var(--app-text-secondary, #687181);
+}
+.office-template-preview > span[aria-busy] {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  margin: 0;
 }
 /* The resize handle exists only in the wide side-strip layout below. */
 .office-slide-filmstrip > .keeco-split-handle {
@@ -864,22 +889,14 @@
   display: grid;
   gap: var(--keeco-space-2);
 }
-/* The shared list-item button owns its surface, hover fill, focus ring and
-   cursor. The strip's grid and the current-page marker are layout and product
-   state; scoping them under the list keeps the cascade independent of load
-   order against the library's own (0,3,0) hover rule. */
-.office-pdf-thumbnails ol .office-pdf-thumbnail {
+.office-pdf-thumbnail {
+  width: 100%;
+}
+.office-pdf-thumbnail-content {
   display: grid;
   justify-items: center;
   gap: var(--keeco-space-1);
-  width: 100%;
   padding: var(--keeco-space-1);
-  /* Reserve the marker's border so selecting a page does not shift the grid. */
-  border: 1px solid transparent;
-}
-.office-pdf-thumbnails ol .office-pdf-thumbnail[aria-current='page'] {
-  border-color: var(--keeco-color-primary);
-  background: var(--keeco-color-primary-soft);
 }
 .office-pdf-thumbnail-frame {
   position: relative;
@@ -888,6 +905,14 @@
   overflow: hidden;
   min-height: 48px;
   background: var(--keeco-color-bg-container);
+  border: 1px solid transparent;
+  border-radius: var(--keeco-radius-sm);
+}
+.office-pdf-thumbnail:hover .office-pdf-thumbnail-frame {
+  border-color: var(--keeco-color-primary-border);
+}
+.office-pdf-thumbnail[aria-current='page'] .office-pdf-thumbnail-frame {
+  border-color: var(--keeco-color-primary);
 }
 .office-pdf-thumbnail-frame canvas {
   display: block;
@@ -947,12 +972,14 @@
   text-align: start;
 }
 .office-pdf-outline-title {
+  font-size: var(--keeco-font-label);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .office-pdf-outline-page {
   flex: 0 0 auto;
+  font-size: var(--keeco-font-label);
   color: var(--keeco-color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -1163,6 +1190,12 @@
     scrollbar-width: thin;
     padding-top: 2px;
   }
+}
+
+.office-sheet-command-menu > [role='menu'] {
+  max-height: calc(100dvh - var(--keeco-overlay-gutter, 2rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* One stable sheet command row; less frequent formatting stays in the format menu. */

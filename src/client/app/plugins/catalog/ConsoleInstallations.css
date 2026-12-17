@@ -1,0 +1,66 @@
+.console-installations {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--keeco-space-3);
+  color: var(--keeco-color-text);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+
+.console-installations > h3 {
+  margin: 0;
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+  color: var(--keeco-color-text-heading);
+}
+.console-installations > p {
+  margin: 0;
+  line-height: var(--keeco-leading-body);
+  color: var(--keeco-color-text-secondary);
+}
+.console-installation {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-3);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.console-installation > svg {
+  color: var(--keeco-color-text-secondary);
+}
+.console-scope {
+  flex: 1 1 9rem;
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-1);
+}
+.console-scope strong {
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-heading);
+}
+.console-scope span {
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-text-secondary);
+}
+.console-actions {
+  display: flex;
+  gap: var(--keeco-space-2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.console-actions:empty {
+  display: none;
+}
+@container (max-width: 34rem) {
+  .console-actions {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .console-installations :is(button, a) {
+    min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  }
+}

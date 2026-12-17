@@ -271,6 +271,13 @@ it.each(['cordis', 'connector'] as const)(
     } as ExecutionTarget;
     const binding = {
       bindingId: 'run-composition',
+      principal: {
+        tenantId: 'tenant',
+        workspaceId: 'workspace',
+        subject: { kind: 'user', id: 'user' },
+        source: 'http-session',
+        delegatedBy: null
+      },
       pluginComposition:
         kind === 'cordis'
           ? [

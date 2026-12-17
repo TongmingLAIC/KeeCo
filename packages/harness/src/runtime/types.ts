@@ -555,7 +555,7 @@ export interface MessageSourceMap {
     auditRequestIds: string[];
     recovery?: RunContextRecovery;
   };
-  /** Trusted runtime continuation notice referencing a persisted decision. */
+  /** A persisted continuation from an older runtime must never be dispatched again. */
   decision: { kind: 'decision'; decisionId: string };
   /**
    * User-originated input. `inputId` is the durable run-input identity
@@ -582,15 +582,7 @@ export interface RunContextRecovery {
   attempt: number;
 }
 
-/** Bound for a `notice` summary committed to the durable log. */
-export const CONTEXT_SUMMARY_MAX_CHARS = 120;
-
-/** Bound one `notice` summary to {@link CONTEXT_SUMMARY_MAX_CHARS}. */
-export function boundContextSummary(summary: string): string {
-  return summary.length <= CONTEXT_SUMMARY_MAX_CHARS
-    ? summary
-    : `${summary.slice(0, CONTEXT_SUMMARY_MAX_CHARS - 1)}…`;
-}
+export { CONTEXT_SUMMARY_MAX_CHARS, boundContextSummary } from './summary-bound.js';
 
 /** Shared immutable fields of every conversation message. */
 interface MessageBase {

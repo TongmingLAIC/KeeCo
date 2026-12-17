@@ -17,7 +17,7 @@ import {
   apiUpdate
 } from './api/client';
 import { ApiError } from './api/errors';
-import { hasMobileNativeCarrier } from './api/mobileNativeTransport';
+import { hostCapability } from './host/hostCapabilities';
 import { withRequestDeadline } from './api/requestDeadline';
 import brandLogoUrl from './assets/keeco-logo.png';
 import brandLogoDarkUrl from './assets/keeco-logo-dark.png';
@@ -97,7 +97,7 @@ export const defaultBrandingProfile: BrandingProfile = {
 
 export const brandingApi = {
   publicProfile: () =>
-    hasMobileNativeCarrier()
+    hostCapability('mobileRuntime')
       ? Promise.resolve(defaultBrandingProfile)
       : apiQuery<BrandingProfile>('/api/public/v1/branding', {
           unauthenticated: true,

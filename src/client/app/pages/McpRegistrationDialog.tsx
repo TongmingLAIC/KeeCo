@@ -9,12 +9,15 @@ import {
   type McpRegistrationResult,
   type McpRegistrationCredentialDraft
 } from '@keeco/contracts';
-import { useId, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { ChevronDown, Plug } from 'lucide-react';
+import { CapabilityChoiceMenu } from './capabilities/CapabilityChoiceMenu';
 import {
   Alert,
   Button,
   Drawer,
+  Modal,
   Tag,
   PrimaryActionButton,
   MultilineInput,
@@ -61,6 +64,13 @@ export function McpRegistrationDialog({
         )
       : ''
   );
+  const input = useRef<HTMLTextAreaElement>(null);
+  const document = useMemo(() => parseMcpRegistrationDocument(config), [config]);
+  const [preferred, setPreferred] = useState('');
+  const [choosing, setChoosing] = useState(false);
+  const names = Object.keys(document?.mcpServers ?? {});
+  const name = names.includes(preferred) ? preferred : names[0];
+  const preview = name && document?.mcpServers[name];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [connections, setConnections] = useState<ManagedConnection[]>([]);
@@ -78,7 +88,6 @@ export function McpRegistrationDialog({
 
   async function create() {
     if (pending.current || !config.trim()) return;
-    const document = parseMcpRegistrationDocument(config);
     if (!document) {
       setError('请输入包含 mcpServers 对象的有效 JSON。');
       return;
@@ -95,6 +104,12 @@ export function McpRegistrationDialog({
         ...configOnly,
         idempotencyKey: submission.current.key
       });
+      setSelected(
+        Math.max(
+          0,
+          result.plugins.findIndex((plugin) => plugin.name === name)
+        )
+      );
       setConnections(
         result.plugins.map((plugin) => ({
           ...plugin,
@@ -198,9 +213,11 @@ export function McpRegistrationDialog({
           <label>
             {interfaceCopy('MCP 配置（JSON）')}
             <MultilineInput
+              ref={input}
+              size="large"
               value={config}
               placeholder={example}
-              rows={10}
+              rows={8}
               monospace
               spellCheck={false}
               disabled={busy}
@@ -211,6 +228,58 @@ export function McpRegistrationDialog({
               }}
             />
           </label>
+          {preview && (
+            <dl className="mcp-registration-preview">
+              <div>
+                <dt>{interfaceCopy('授权连接')}</dt>
+                <dd>
+                  <Button
+                    variant="outlined"
+                    aria-haspopup="dialog"
+                    aria-expanded={choosing}
+                    disabled={busy}
+                    onClick={() => setChoosing(true)}
+                  >
+                    <span>{name}</span>
+                    <ChevronDown size={14} aria-hidden />
+                  </Button>
+                </dd>
+              </div>
+              <div>
+                <dt>{interfaceCopy('传输方式')}</dt>
+                <dd>{'command' in preview ? 'stdio' : preview.type === 'sse' ? 'SSE' : 'HTTP'}</dd>
+              </div>
+            </dl>
+          )}
+          {choosing && document && (
+            <Modal
+              open
+              title={interfaceCopy('选择要授权的连接')}
+              overlaySize="picker"
+              onCancel={() => setChoosing(false)}
+              footer={
+                <Button type="primary" onClick={() => setChoosing(false)}>
+                  {interfaceCopy('取消')}
+                </Button>
+              }
+            >
+              <p>{interfaceCopy('从配置中的 mcpServers 选择一个服务。')}</p>
+              <CapabilityChoiceMenu
+                title={interfaceCopy('选择要授权的连接')}
+                choices={Object.entries(document.mcpServers).map(([key, server]) => ({
+                  key,
+                  label: key,
+                  icon: <Plug size={16} aria-hidden />,
+                  note: 'url' in server ? new URL(server.url).hostname : 'stdio',
+                  onClick: () => setPreferred(key)
+                }))}
+                onChoose={(choice) => {
+                  choice.onClick?.();
+                  setChoosing(false);
+                }}
+              />
+            </Modal>
+          )}
           <p>{interfaceCopy('粘贴包含 mcpServers 的 JSON。请求头会填入连接授权。')}</p>
           {!!programs.length && (
             <p>
@@ -226,7 +295,15 @@ export function McpRegistrationDialog({
               }
             />
           )}
-          {error && <Alert type="error" title={interfaceCopy(error)} />}
+          {error && (
+            <Alert
+              type="error"
+              title={interfaceCopy(error)}
+              action={
+                <Button onClick={() => input.current?.focus()}>{interfaceCopy('修改 JSON')}</Button>
+              }
+            />
+          )}
         </form>
       )}
     </Drawer>

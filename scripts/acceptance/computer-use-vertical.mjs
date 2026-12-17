@@ -48,8 +48,6 @@
 //
 // Exit codes: 0 pass (including the honest TCC-refused pass), 1 real
 // failure, 2 BLOCKED (driver missing / digest mismatch).
-import { _createHash } from 'node:crypto';
-import { _createReadStream } from 'node:fs';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { newEntityId } from '@keeco/ids';
 import { InMemoryInteractionStore, InteractionAuthority } from '@keeco/interaction-runtime';

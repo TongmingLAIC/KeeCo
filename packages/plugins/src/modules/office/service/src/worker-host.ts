@@ -47,6 +47,7 @@ export interface ComputeJob {
   wordTarget?: string;
   sheetSearch?: string;
   sheetTarget?: string;
+  sheetDraft?: string;
   pdfTarget?: string;
   commands?: string;
   plan?: string;
@@ -396,6 +397,7 @@ export class ComputeHost {
       wordTarget: job.wordTarget,
       sheetSearch: job.sheetSearch,
       sheetTarget: job.sheetTarget,
+      sheetDraft: job.sheetDraft,
       pdfTarget: job.pdfTarget,
       commands: job.commands,
       plan: job.plan,

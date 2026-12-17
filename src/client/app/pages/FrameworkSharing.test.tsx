@@ -1,3 +1,4 @@
+import { ConfigProvider } from '@keeco/components/basic';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -200,6 +201,7 @@ it('shows the observed source and offers removal after link verification', async
   await screen.findByText('/source/SKILL.md');
   fireEvent.click(await screen.findByRole('button', { name: '链接到 Codex' }));
   fireEvent.click(await screen.findByRole('button', { name: '移除链接' }));
+  fireEvent.click(await screen.findByRole('button', { name: '移除' }));
   expect(await screen.findByRole('button', { name: '链接到 Codex' })).toBeTruthy();
 });
 it('requires tool selection, shows the token once and removes the revoked client', async () => {
@@ -249,6 +251,31 @@ it('requires tool selection, shows the token once and removes the revoked client
   await waitFor(() => expect(active).toBe(false));
 });
 
+it('shows the service and client before revocation and leaves the grant intact on cancel', async () => {
+  vi.mocked(apiGet).mockResolvedValue({
+    tools: [{ name: 'read', title: '读取待办' }],
+    clients: [{ id: 'grant', client: 'Codex', active: true, tools: ['read'] }],
+    listenerError: ''
+  });
+  mount(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <PluginMcpSharing installationId="install" packageKey="todos" serviceName="团队待办" drawer />
+    </ConfigProvider>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '撤销授权' }));
+  const dialog = await screen.findByRole('dialog', { name: '撤销 Codex 的授权？' });
+  expect(within(dialog).getByText('团队待办')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '撤销授权' }));
+  const retry = await screen.findByRole('dialog', { name: '撤销 Codex 的授权？' });
+  fireEvent.click(within(retry).getByRole('button', { name: '撤销授权' }));
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenCalledWith('/api/v1/plugin-mcp/clients/grant/revoke', {})
+  );
+});
+
 it('selects a named client and retries a failed installation without issuing a second grant', async () => {
   vi.mocked(apiGet).mockResolvedValue({
     tools: [{ name: 'read', title: '读取待办' }],
@@ -277,6 +304,9 @@ it('selects a named client and retries a failed installation without issuing a s
   expect((await screen.findByRole('alert')).textContent).toContain('客户端配置刚被修改');
   expect(screen.queryByText('Codex 配置命令')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '添加到 Cursor' }));
+  const confirmation = await screen.findByRole('dialog', { name: '添加到 Cursor？' });
+  expect(attempts).toBe(1);
+  fireEvent.click(within(confirmation).getByRole('button', { name: '确认添加' }));
   expect(await screen.findByText('已添加到 Cursor')).toBeTruthy();
   expect(
     vi.mocked(apiCommand).mock.calls.filter(([path]) => path.endsWith('/installations/service'))

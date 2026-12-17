@@ -25,6 +25,12 @@ class TodoReminders(private val context:Context) {
         when(operation){
             "take"->{ val row=JSONObject(preferences(context).getString("opened","{}")?:"{}");preferences(context).edit().remove("opened").commit();JSONObject().put("route",if(row.optString("ownerId")==input.optString("ownerId"))row.optString("route") else JSONObject.NULL) }
             "status"->JSONObject().put("status",state(context)).put("precision","approximate")
+            "pending" -> {
+                val prefix = input.getString("ownerId") + "."
+                val keys = saved(context).keys().asSequence()
+                    .filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toList()
+                JSONObject().put("keys", JSONArray(keys))
+            }
             "request"->{
                 require(jobs.size<16); val id=++sequence
                 jobs[id]=JSONObject().put("status","pending").put("job",id)
@@ -41,8 +47,12 @@ class TodoReminders(private val context:Context) {
                     require(Regex("^[a-f0-9]{64}$").matches(key)&&row.getString("title").length<=500&&at>System.currentTimeMillis()&&row.getString("route").startsWith("/?homeView=todos&todoId="))
                     next.put(owner+"."+key,row)
                 }
-                replace(context,next)
-                JSONObject().put("status",if(state(context)=="granted")"scheduled" else state(context)).put("scheduled",if(state(context)=="granted")rows.length() else 0)
+                val retained = input.optJSONArray("retain") ?: JSONArray()
+                require(retained.length() + rows.length() <= 60)
+                val keys = (0 until retained.length()).map { owner + "." + retained.getString(it) }
+                replace(context, next, keys)
+                val status = state(context)
+                JSONObject().put("status",if(status=="granted")"scheduled" else status).put("scheduled",if(status=="granted")next.length() else 0)
             }
             else->error("operation")
         }.toString()
@@ -65,9 +75,10 @@ class TodoReminders(private val context:Context) {
             return if(channel?.importance==NotificationManager.IMPORTANCE_NONE)"denied" else "granted"
         }
         private fun intent(context:Context,key:String)=PendingIntent.getBroadcast(context,0,Intent(context,TodoReminderReceiver::class.java).setAction("ac.cn.tlaic.keeco.TODO_REMINDER").setData(Uri.parse("keeco-todo://reminder/"+key)),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        @Synchronized fun replace(context:Context,next:JSONObject){
+        @Synchronized fun replace(context:Context,next:JSONObject,retain:List<String> = emptyList()){
             val alarm=context.getSystemService(AlarmManager::class.java)
             val previous=saved(context)
+            for (key in retain) previous.optJSONObject(key)?.let { next.put(key, it) }
             check(preferences(context).edit().putString("pending",next.toString()).commit())
             for(key in previous.keys())if(!next.has(key))alarm.cancel(intent(context,key))
             if(state(context)=="granted")for(key in next.keys()){
@@ -87,6 +98,8 @@ class TodoReminders(private val context:Context) {
             val pending=PendingIntent.getActivity(context,key.hashCode(),launch,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val notification=NotificationCompat.Builder(context,CHANNEL).setSmallIcon(context.applicationInfo.icon).setContentTitle("待办提醒").setContentText(row.getString("title")).setContentIntent(pending).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
             manager.notify(key,0,notification)
+            rows.remove(key)
+            preferences(context).edit().putString("pending", rows.toString()).apply()
         }
     }
 }

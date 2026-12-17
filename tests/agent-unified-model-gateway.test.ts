@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
+  createModelProviderFetch,
   InMemoryModelCatalogStore,
   ModelCatalogService,
   ProviderCredentialResolver,
@@ -27,6 +28,7 @@ import {
 } from '@keeco/agent-runtime';
 import { QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
 import { InMemoryUsageStore, UsageMeter } from '@keeco/usage';
+import { dispatchWithModelRetry } from '../packages/execution-plane/src/harness/model-retry.js';
 import {
   AGENT_IDS,
   PRINCIPAL,
@@ -521,21 +523,26 @@ describe('Agent uses one routed model gateway', () => {
     await f
       .client(async () => new Response(valid, { headers: { 'content-type': 'text/event-stream' } }))
       .generate({ ...f.request, stream: true });
+    const completed = f.traces.find((record) => record.status === 'succeeded')!;
+    expect(completed.responseSummary.timing).toEqual({
+      firstChunkLatencyMs: completed.firstChunkLatencyMs,
+      firstTextLatencyMs: expect.any(Number),
+      firstReasoningLatencyMs: null,
+      firstToolCallLatencyMs: null
+    });
     expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
       { status: 'succeeded', usage: { totalTokens: 5 } }
     ]);
-    let calls = 0;
-    await expect(
-      f
-        .client(async () => {
-          calls++;
-          return new Response(frame({ choices: [{ delta: { content: 'partial' } }] }), {
-            headers: { 'content-type': 'text/event-stream' }
-          });
+    const send = vi.fn(
+      async () =>
+        new Response(frame({ choices: [{ delta: { content: 'partial' } }] }), {
+          headers: { 'content-type': 'text/event-stream' }
         })
-        .generate({ ...f.request, stream: true })
-    ).rejects.toBeDefined();
-    expect(calls).toBe(1);
+    );
+    await expect(
+      dispatchWithModelRetry(f.client(send), { ...f.request, stream: true }, vi.fn(), vi.fn())
+    ).rejects.toMatchObject({ code: 'provider_stream_interrupted', retryable: false });
+    expect(send).toHaveBeenCalledTimes(1);
     expect((await f.usage.list(f.actor.tenantId)).at(-1)?.status).toBe('failed');
   });
 
@@ -575,6 +582,161 @@ describe('Agent uses one routed model gateway', () => {
     );
     expect((await f.usage.totals(f.actor.tenantId)).requests).toBe(2);
     expect(rows.reduce((sum, row) => sum + row.usage.totalTokens, 0)).toBe(10);
+  });
+
+  it.each(['succeeded', 'limited', 'revoked', 'correction'])(
+    'shares the inference limit across route fallback and governed retries (%s)',
+    async (outcome) => {
+      const f = await setup();
+      const waits = vi.fn();
+      const sent: (string | null)[] = [];
+      const client = f.client(async (_url, init) => {
+        sent.push(new Headers(init?.headers).get('authorization'));
+        if (outcome === 'revoked' && sent.length === 2)
+          await f.store.updateModel(f.actor.tenantId, f.model.id, { status: 'disabled' });
+        if (outcome === 'correction' && sent.length === 11)
+          return Response.json(
+            { error: { code: '1210', message: 'max_tokens参数非法：限制数值范围[1,64]' } },
+            { status: 400 }
+          );
+        return outcome === 'succeeded' && sent.length === 11
+          ? response()
+          : new Response('', { status: 429 });
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const pending = dispatchWithModelRetry(client, f.request, vi.fn(), waits);
+        const check =
+          outcome === 'succeeded'
+            ? expect(pending).resolves.toMatchObject({ content: 'ok' })
+            : expect(pending).rejects.toMatchObject({
+                code:
+                  outcome === 'revoked'
+                    ? 'modelhub_not_found'
+                    : outcome === 'correction'
+                      ? 'provider_output_limit_exceeded'
+                      : 'provider_rate_limited'
+              });
+        await Promise.all([check, vi.runAllTimersAsync()]);
+      } finally {
+        vi.useRealTimers();
+      }
+      const attempts = outcome === 'revoked' ? 2 : 11;
+      expect(waits).toHaveBeenCalledTimes(outcome === 'revoked' ? 1 : 5);
+      expect(sent).toEqual(
+        Array.from({ length: attempts }, (_, i) =>
+          i % 2 ? 'Bearer secondary-fixture' : 'Bearer primary-fixture'
+        )
+      );
+      const rows = await f.usage.list(f.actor.tenantId);
+      expect(rows).toHaveLength(attempts);
+      expect(new Set(rows.map((row) => row.requestId)).size).toBe(attempts);
+      expect(rows.filter((row) => row.status === 'succeeded')).toHaveLength(
+        outcome === 'succeeded' ? 1 : 0
+      );
+    }
+  );
+
+  it('resumes on the first eligible provider without bypassing the other Retry-After', async () => {
+    const f = await setup();
+    const sent: string[] = [];
+    const client = f.client(async (url) => {
+      sent.push(new URL(String(url)).hostname);
+      if (sent.length === 4) return response();
+      return new Response(null, {
+        status: 429,
+        headers: { 'retry-after': sent.length === 1 ? '12' : '2' }
+      });
+    });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      const result = dispatchWithModelRetry(client, f.request, vi.fn(), vi.fn());
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(sent).toEqual(['primary.example.test', 'secondary.example.test']);
+      await vi.advanceTimersByTimeAsync(2001);
+      expect(await result).toMatchObject({ content: 'ok' });
+      expect(sent.slice(2)).toEqual(['secondary.example.test', 'secondary.example.test']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('recovers a DNS failure before dispatch without charging an unknown inference', async () => {
+    const f = await setup();
+    const transport = createModelProviderFetch({
+      allowPrivate: false,
+      resolve: async () => {
+        throw new Error('lookup failed');
+      }
+    });
+    let attempts = 0;
+    const client = f.client(async (url, init) =>
+      ++attempts === 1 ? transport(url, init) : response()
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const pending = dispatchWithModelRetry(client, f.request, vi.fn(), vi.fn());
+      await vi.runAllTimersAsync();
+      expect(await pending).toMatchObject({ content: 'ok' });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(attempts).toBe(2);
+    expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
+      { status: 'failed', errorCode: 'admission_refused' },
+      { status: 'succeeded', usage: { totalTokens: 5 } }
+    ]);
+  });
+
+  it('does not retry an unconfirmed send or switch routes after reported spend', async () => {
+    for (const billed of [false, true]) {
+      const f = await setup();
+      const send = vi.fn(async () => {
+        if (!billed) throw new TypeError('connection lost');
+        return Response.json(
+          { usage: { prompt_tokens: 5, completion_tokens: 1 } },
+          { status: 503 }
+        );
+      });
+      await expect(
+        dispatchWithModelRetry(f.client(send), f.request, vi.fn(), vi.fn())
+      ).rejects.toMatchObject({
+        code: billed ? 'provider_http_error' : 'provider_unreachable',
+        retryable: false
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
+        billed
+          ? { status: 'failed', usage: { totalTokens: 6 } }
+          : { status: 'failed', errorCode: 'usage_unavailable' }
+      ]);
+    }
+  });
+
+  it('keeps a cooling route eligible when the other provider refuses past the deadline', async () => {
+    const f = await setup();
+    const { graph } = await f.deps.graphs.get();
+    Object.assign(graph.routing!, { maxAttempts: 1, cooldownMs: 30_000 });
+    const sent: string[] = [];
+    const client = f.client(async (url) => {
+      sent.push(new URL(String(url)).hostname);
+      if (sent.length === 3) return response();
+      return new Response(null, {
+        status: 429,
+        headers: { 'retry-after': sent.length === 1 ? '1' : '3600' }
+      });
+    });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      const pending = dispatchWithModelRetry(client, f.request, vi.fn(), vi.fn());
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(sent).toEqual(['primary.example.test', 'secondary.example.test']);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await pending).toMatchObject({ content: 'ok' });
+      expect(sent.at(-1)).toBe('primary.example.test');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('blocks DLP output without previews and settles the actual attempt once', async () => {
@@ -624,6 +786,38 @@ describe('Agent uses one routed model gateway', () => {
     ).rejects.toMatchObject({ code: 'provider_invalid_response' });
     expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
       { status: 'failed', errorCode: 'provider_invalid_response', usage: { totalTokens: 5 } }
+    ]);
+  });
+
+  it('sends nothing when the provider spend window is exhausted locally', async () => {
+    const f = await setup();
+    await f.store.updateProvider(f.actor.tenantId, f.primary.id, { spendLimitMicros: 1 });
+    await f.deps.quotaGuard.enforceRequest({
+      tenantId: f.actor.tenantId,
+      subject: `provider:${f.primary.id}:spend`,
+      limit: 1,
+      windowMs: 86_400_000
+    });
+    const send = vi.fn(async () => response());
+    await expect(f.client(send).generate(f.request)).rejects.toMatchObject({
+      code: 'quota_exceeded'
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(await f.usage.list(f.actor.tenantId)).toHaveLength(0);
+  });
+
+  it('records one refused send without switching routes on explicit quota exhaustion', async () => {
+    const f = await setup();
+    const send = vi.fn(async () =>
+      Response.json({ error: { code: 'insufficient_quota' } }, { status: 429 })
+    );
+    await expect(f.client(send).generate(f.request)).rejects.toMatchObject({
+      code: 'provider_quota_exceeded',
+      status: 429
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
+      { status: 'failed', attemptIndex: 1 }
     ]);
   });
 

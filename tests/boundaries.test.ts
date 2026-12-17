@@ -303,6 +303,35 @@ describe('shared browser exports and host configuration', () => {
       name,
       exports: { './client': { browser: entry, import: entry } }
     });
+  it('keeps console routes and pages private to their plugin while allowing shared UI', async () => {
+    const modules = 'packages/plugins/src/modules';
+    const root = await fixture('console-owner', {
+      'src/client/admin/pages/Old.ts': 'export const Old = 1;',
+      'src/client/admin/routes.ts': `
+        import '../../../packages/plugins/src/modules/platform-console/client/routes';
+        import '../../../packages/plugins/src/modules/tenant-console/client/pages/Users';
+      `,
+      [`${modules}/platform-console/client/routes.ts`]: `
+        import '../../console-ui/client/Layout';
+        import '../../tenant-console/client/pages/Users';
+        import './pages/Settings';
+      `,
+      [`${modules}/platform-console/client/pages/Settings.ts`]: 'export const Settings = 1;',
+      [`${modules}/tenant-console/client/pages/Users.ts`]: 'export const Users = 1;',
+      [`${modules}/console-ui/client/Layout.ts`]: "import '../../platform-console/client/routes';"
+    });
+    const { violations } = await runBoundaryCheck(root, { checkKnownViolations: false });
+    const blocked = violations
+      .filter((violation) => violation.rule === 'console-owner')
+      .map(({ file, line }) => `${file}:${line}`);
+    expect(blocked.sort()).toEqual([
+      `${modules}/console-ui/client/Layout.ts:1`,
+      `${modules}/platform-console/client/routes.ts:3`,
+      'src/client/admin/pages/Old.ts:0',
+      'src/client/admin/routes.ts:2',
+      'src/client/admin/routes.ts:3'
+    ]);
+  });
   it('keeps browser plugin implementations independent of application pages', async () => {
     const root = await fixture('plugin-browser-page', {
       'packages/plugin/package.json': browserManifest('@keeco/plugin'),

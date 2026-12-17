@@ -1,5 +1,6 @@
 import type { AppConfig } from '@keeco/config';
 import type { ManagementSessionService } from '@keeco/identity';
+import type { ConsoleReleases } from './console-releases.js';
 import { tagsRegistration } from '@keeco/plugins';
 import type { FastifyInstance } from 'fastify';
 import type { Host } from './host.js';
@@ -19,6 +20,7 @@ export type ManagementTx<S> = S extends ManagementStorage<infer Tx> ? Tx : never
 export interface HostManagement<A, Tx> {
   stores: ManagementStorage<Tx>;
   sessions: ManagementSessionService<A>;
+  releases: ConsoleReleases;
   credentials: Pick<Options<A, Tx>['credentials'], 'resolvePrincipal' | 'applyScope'>;
   usage: Omit<Options<A, Tx>['usage'], 'store'>;
   tenants: Pick<Options<A, Tx>['tenants'], 'authorize' | 'authorizePlatform'>;
@@ -65,6 +67,7 @@ export async function composeManagement<A, Tx>(d: {
     credentials: {
       ...management.credentials,
       service: management.sessions,
+      releases: management.releases,
       cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure }
     },
     ...(management.loginHostSecrets

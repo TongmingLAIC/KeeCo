@@ -353,7 +353,19 @@ it('uses the full cloud upgrade and original device authorization for paired TLS
 
     // Source-side consent removal immediately closes this route; no unrelated cloud fallback.
     await a.command('relay', { pairingId, routes: [] });
-    await expect(read()).rejects.toThrow('peer_relay_unavailable');
+    expect((await a.command<PeerConnectionsStatus>('status')).pairs).toMatchObject([
+      { id: pairingId, connectionMode: 'lan-only', relayRoutes: [] }
+    ]);
+    const relay = vi.spyOn(a.host.runtime.context.peerConnectivity.transport, 'connect');
+    try {
+      await expect(read()).rejects.toMatchObject({
+        code: 'peer_listener_required',
+        statusCode: 409
+      });
+      expect(relay).not.toHaveBeenCalled();
+    } finally {
+      relay.mockRestore();
+    }
     a.network(true);
     b.network(true);
     // The same approved interface is recovered without human reconfiguration.

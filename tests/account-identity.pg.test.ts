@@ -1,3 +1,4 @@
+import { consoleFixture } from './helpers/console-plugins.js';
 import { managementCookie } from './helpers/account-world.js';
 import {
   boundedTestDatabase,
@@ -58,6 +59,7 @@ async function world() {
   await migrateTestSchema(pool, schema);
   const { app } = await buildApp(
     configSchema.parse({
+      consolePlugins: (await consoleFixture(directory)).config,
       database,
       artifacts: { directory },
       identity: { cookieName },

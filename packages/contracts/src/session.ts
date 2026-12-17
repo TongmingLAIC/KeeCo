@@ -28,6 +28,44 @@ export type ProductSessionId = z.infer<typeof productSessionIdSchema>;
 export const sessionRunRefSchema = z.string().min(1).max(128);
 export type SessionRunRef = z.infer<typeof sessionRunRefSchema>;
 
+export const sessionCreateRequestSchema = z.strictObject({
+  commandKey: z.string().min(8).max(200),
+  title: z.string().trim().min(1).max(200),
+  projectId: z.string().uuid().optional()
+});
+
+export const sessionDeleteRequestSchema = z.strictObject({
+  expectedRevision: z.number().int().nonnegative()
+});
+export const sessionRenameRequestSchema = sessionDeleteRequestSchema.extend({
+  title: sessionCreateRequestSchema.shape.title
+});
+export const sessionArchiveRequestSchema = sessionDeleteRequestSchema.extend({
+  archive: z.boolean()
+});
+export const sessionPatchRequestSchema = z.union([
+  sessionRenameRequestSchema,
+  sessionArchiveRequestSchema
+]);
+
+export const sessionListQuerySchema = z.strictObject({
+  cursor: z.string().min(1).max(512).nullish(),
+  limit: z.number().int().min(1).max(200).nullish(),
+  historyOnly: z.boolean().nullish(),
+  runningOnly: z.boolean().nullish()
+});
+
+const queryFlag = (value: unknown) => value === 'true' || value === true;
+export function sessionListQuery(query: Record<string, unknown>) {
+  const limit = Number(query['limit']);
+  return {
+    ...(queryFlag(query['runningOnly']) ? { runningOnly: true } : {}),
+    ...(queryFlag(query['historyOnly']) ? { historyOnly: true } : {}),
+    ...(query['cursor'] ? { cursor: query['cursor'] } : {}),
+    ...(Number.isInteger(limit) && limit > 0 ? { limit: Math.min(limit, 200) } : {})
+  };
+}
+
 // ---- Lifecycle ---------------------------------------------------------------
 
 export const sessionLifecycleSchema = z.enum(['open', 'archived', 'tombstoned']);

@@ -198,7 +198,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'workspace-files',
     entrypoint: '@keeco/plugins/workspace-files',
-    operationCount: 13,
+    operationCount: 14,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/workspace-files',
     capabilities: [
@@ -207,6 +207,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'workspace.files.read',
       'workspace.files.glob',
       'workspace.files.search',
+      'workspace.files.definition',
       'workspace.files.write',
       'workspace.files.edit',
       'workspace.files.remove',

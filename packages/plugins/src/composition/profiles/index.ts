@@ -9,7 +9,8 @@ export type CompositionEntry = Readonly<import('@keeco/cordis-plugin-loader').En
 export const platformProfile = [
   { id: 'keeco-monitor', name: '@keeco/monitor' },
   { id: 'keeco-agent-context', name: '@keeco/agent-context' },
-  { id: 'keeco-foundation', name: '@keeco/foundation' }
+  { id: 'keeco-foundation', name: '@keeco/foundation' },
+  { id: 'keeco-system-one', name: '@keeco/plugins/system-one' }
 ] as const satisfies readonly CompositionEntry[];
 
 const creatorProfile = [
@@ -27,6 +28,7 @@ const optimizerProfile = [
 
 export const apiProfile = [
   { id: 'keeco-permission-control', name: '@keeco/plugins/permission-control' },
+  { id: 'keeco-monitor-panel', name: '@keeco/plugins/monitor' },
   { id: 'keeco-sessions', name: '@keeco/plugins/sessions' },
   { id: 'keeco-projects', name: '@keeco/plugins/projects' },
   { id: 'keeco-plugin-resources', name: '@keeco/plugin-platform/resources' },
@@ -49,7 +51,6 @@ export const apiProfile = [
   { id: 'keeco-budget', name: '@keeco/execution-plane/budget' },
   { id: 'keeco-credentials', name: '@keeco/credentials' },
   { id: 'keeco-connections', name: '@keeco/plugins/connections' },
-  { id: 'keeco-device-link', name: '@keeco/plugins/device-link' },
   { id: 'keeco-starmap', name: '@keeco/plugins/starmap' },
   { id: 'keeco-connector-github', name: '@keeco/plugins/connections/github' },
   { id: 'keeco-connector-gitee', name: '@keeco/plugins/connections/gitee' },
@@ -205,9 +206,11 @@ export const officeScopeBundle = {
  */
 export const personalLocalProfile = [
   { id: 'keeco-permission-control', name: '@keeco/plugins/permission-control', disabled: true },
+  { id: 'keeco-monitor-panel', name: '@keeco/plugins/monitor', disabled: true },
   ...creatorProfile,
   ...optimizerProfile,
   { id: 'keeco-skills', name: '@keeco/skills' },
+  { id: 'keeco-websearch', name: '@keeco/websearch' },
   { id: 'keeco-knowledge', name: '@keeco/plugins/knowledge' },
   { id: 'keeco-tags', name: '@keeco/tags' },
   { id: 'keeco-system-calendar', name: '@keeco/plugins/calendar', disabled: true },
@@ -230,11 +233,9 @@ export const personalLocalProfile = [
   },
   { id: 'keeco-credentials', name: '@keeco/credentials' },
   { id: 'keeco-connections', name: '@keeco/plugins/connections' },
-  { id: 'keeco-device-link', name: '@keeco/plugins/device-link', disabled: true },
   { id: 'keeco-starmap', name: '@keeco/plugins/starmap', disabled: true },
   { id: 'keeco-host-network', name: '@keeco/plugins/connections/host-network' },
   { id: 'keeco-device-discovery', name: '@keeco/plugins/connections/device-discovery' },
-  { id: 'keeco-enterprise-link', name: '@keeco/plugins/enterprise-link', disabled: true },
   { id: 'keeco-connector-github', name: '@keeco/plugins/connections/github' },
   { id: 'keeco-connector-gitee', name: '@keeco/plugins/connections/gitee' },
   { id: 'personal-local-storage', name: '@keeco/storage-sqlite' },
@@ -279,17 +280,34 @@ export const personalLocalBundle = {
 
 /** Native hosts select the same business entries; host facilities remain separate adapters. */
 export const mobileProfile = [
-  ...['photos', 'contacts', 'sms', 'device-actions'].map((name) => ({
+  ...[
+    'photos',
+    'contacts',
+    'sms',
+    'device-actions',
+    'location',
+    'reminders',
+    'alarms',
+    'calls',
+    'notification-access',
+    'phone-settings',
+    'app-usage',
+    'bluetooth',
+    'motion',
+    'music',
+    'folders',
+    'weather',
+    'home'
+  ].map((name) => ({
     id: 'keeco-system-' + name,
     name: '@keeco/plugins/' + name,
     disabled: true
   })),
+  { id: 'keeco-system-one', name: '@keeco/plugins/system-one', disabled: true },
   { id: 'keeco-device-execution', name: '@keeco/plugins/computer', disabled: true },
   ...personalLocalProfile
     .filter((entry) =>
       [
-        'keeco-enterprise-link',
-        'keeco-device-link',
         'keeco-starmap',
         'KeeCoMem',
         'keeco-meeting',

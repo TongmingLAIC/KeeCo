@@ -63,7 +63,7 @@ describe('protocolRouteGraph helpers', () => {
 
   it('matches public Gemini routing and Cohere version defaults', () => {
     expect(protocolRouteIngressEndpoint('gemini.generate_content')).toBe(
-      `${window.location.origin}/api/gateway/v1/models/{model}:generateContent`
+      `${window.location.origin}/api/llm/v1/models/{model}:generateContent`
     );
     expect(ensureProviderBaseApiVersion('https://provider.example', 'cohere.rerank')).toBe(
       'https://provider.example/v2'
@@ -191,12 +191,12 @@ describe('protocolRouteGraph helpers', () => {
   it('maps protocol ids to full gateway and upstream endpoint URLs', () => {
     expect(
       protocolRouteIngressEndpoint('openai.chat', { origin: 'https://platform.example.com' })
-    ).toBe('https://platform.example.com/api/gateway/v1/chat/completions');
+    ).toBe('https://platform.example.com/api/llm/v1/chat/completions');
     expect(
       protocolRouteIngressEndpoint('anthropic.messages', {
         origin: 'https://platform.example.com/'
       })
-    ).toBe('https://platform.example.com/api/gateway/anthropic/v1/messages');
+    ).toBe('https://platform.example.com/api/llm/anthropic/v1/messages');
     expect(
       protocolRouteUpstreamEndpoint('openai.responses', {
         baseUrl: 'https://api.provider.example/v1'

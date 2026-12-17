@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { peerReadFragmentSchema } from './peer-session-fragments.js';
+import { projectAppearanceSchema } from './project-appearance.js';
 import type { StarmapAgentGroup } from './starmap-agent-groups.js';
 
 const id = z.uuidv7().regex(/^[a-f0-9-]+$/);
@@ -129,11 +130,13 @@ export const PeerCertificateRenewSchema = z.strictObject({
 export const PeerRemoteInviteSchema = z.strictObject({
   connectionId: id,
   ttlSeconds: z.number().int().min(60).max(86400),
+  autoRenew: z.boolean().optional(),
   label: label.optional()
 });
 export const PeerRemoteJoinSchema = z.strictObject({
   code: z.string().min(100).max(16000),
   connectionId: id,
+  autoRenew: z.boolean().optional(),
   ttlSeconds: z.number().int().min(60).max(86400)
 });
 export interface PeerNetworkService {
@@ -255,6 +258,7 @@ export const PeerSessionDirectoryInputSchema = z
 export const PeerSessionCreateInputSchema = z.strictObject({
   deviceId: id,
   pairingId: id,
+  projectId: id.optional(),
   commandKey: z.string().min(8).max(200)
 });
 export const PeerSessionCreateResultSchema = z.strictObject({ sessionId: id });
@@ -262,7 +266,63 @@ export const PeerSessionCreateResultSchema = z.strictObject({ sessionId: id });
 export const peerSessionLiveRunSchema = z.strictObject({
   status: z.enum(['running', 'queued', 'waiting'])
 });
-export const peerSessionProjectSchema = z.strictObject({ id: z.uuidv7(), name: z.string() });
+export const peerSessionProjectSchema = z.strictObject({
+  id: z.uuidv7(),
+  name: z.string(),
+  appearance: projectAppearanceSchema.optional()
+});
+export const PEER_SESSION_DIRECTORY_MAX_PROJECTS = 64;
+export const PEER_SESSION_DIRECTORY_MAX_BYTES = 192 * 1024;
+export type PeerSessionProject = z.infer<typeof peerSessionProjectSchema>;
+export const PEER_SESSION_COMPOSER_MAX_MODELS = 64;
+export const peerSessionModelIdSchema = z.string().min(1).max(200).regex(/\S/);
+const modelTags = z.array(z.string().min(1).max(64)).max(32);
+export const peerSessionComposerSchema = z
+  .strictObject({
+    models: z
+      .array(
+        z.strictObject({
+          modelId: peerSessionModelIdSchema,
+          modelCatalogId: peerSessionModelIdSchema.optional(),
+          displayName: z.string().min(1).max(200).optional(),
+          providerName: z.string().min(1).max(200).optional(),
+          providerId: z.string().min(1).max(200).optional(),
+          modelTypes: modelTags.optional(),
+          modelFeatures: modelTags.optional(),
+          contextLength: z.number().int().positive().nullable().optional()
+        })
+      )
+      .max(PEER_SESSION_COMPOSER_MAX_MODELS),
+    defaultModelId: peerSessionModelIdSchema.optional(),
+    attachments: z.boolean().optional(),
+    projectCreation: z.boolean().optional()
+  })
+  .refine(({ models, defaultModelId }) => {
+    const ids = new Set(models.map((model) => model.modelCatalogId ?? model.modelId));
+    return ids.size === models.length && (!defaultModelId || ids.has(defaultModelId));
+  });
+export type PeerSessionComposer = z.infer<typeof peerSessionComposerSchema>;
+export const peerSessionScheduleSchema = z.strictObject({
+  scheduledTask: z.literal(true),
+  scheduledTaskId: id,
+  scheduledTaskName: z.string().min(1).max(200).optional(),
+  scheduledAt: z.iso.datetime({ offset: true })
+});
+export const peerSessionOverviewSchema = z
+  .strictObject({
+    id: z.uuidv7(),
+    title: z.string(),
+    lifecycle: z.string(),
+    updatedAt: z.string(),
+    liveRun: peerSessionLiveRunSchema.optional(),
+    project: peerSessionProjectSchema.optional(),
+    ...peerSessionScheduleSchema.partial().shape
+  })
+  .refine((row) =>
+    row.scheduledTask
+      ? !!row.scheduledTaskId && !!row.scheduledAt
+      : !row.scheduledTaskId && !row.scheduledAt && !row.scheduledTaskName
+  );
 
 export function peerSessionActivity(run: unknown): {
   liveRun?: z.infer<typeof peerSessionLiveRunSchema>;
@@ -283,13 +343,19 @@ export interface PeerSessionDirectoryGroup {
   state: 'checking' | 'available' | 'unavailable' | 'blocked';
   sessionsState?: 'ready' | 'not-shared' | 'empty' | 'partial' | 'unavailable' | undefined;
   nextCursor?: string | undefined;
+  projects?: PeerSessionProject[] | undefined;
+  composer?: PeerSessionComposer | undefined;
   sessions: {
     id: string;
     title: string;
     lifecycle?: string | undefined;
     updatedAt?: string | undefined;
-    project?: z.infer<typeof peerSessionProjectSchema> | undefined;
+    project?: PeerSessionProject | undefined;
     liveRun?: z.infer<typeof peerSessionLiveRunSchema> | undefined;
+    scheduledTask?: true | undefined;
+    scheduledTaskId?: string | undefined;
+    scheduledTaskName?: string | undefined;
+    scheduledAt?: string | undefined;
     pairingId?: string | undefined;
     grantId: string;
     actions: string[];
@@ -306,6 +372,11 @@ export interface PeerConnectionView {
   remote?: boolean;
   networkExpiresAt?: string | null;
   networkServiceId?: string | null;
+  networkAutoRenew?: boolean;
+  networkMutualAutoRenew?: boolean;
+  networkNegotiating?: boolean;
+  networkStopped?: boolean;
+  awaitingReceipt?: boolean;
   connectionMode?: 'lan-only' | 'direct-preferred' | 'relay-only';
   connection?: {
     state: 'connecting' | 'connected' | 'unavailable' | 'blocked';
@@ -451,6 +522,8 @@ export function peerErrorMessage(code: string): string {
     peer_relay_reconnecting: '连接服务正在恢复，请稍后重试',
     peer_tls_identity_failed: '无法确认对方身份，连接已停止。请重新核对设备',
     peer_remote_upgrade_required: '连接服务需要升级后才能连接不同网络的设备',
+    peer_renewal_upgrade_required: '本机已保存设置。请更新另一台设备上的 KeeCo 后再开启自动续期。',
+    peer_renewal_unavailable: '无法续期，请确认双方仍允许跨网络连接并使用同一连接服务',
     peer_remote_service_required: '请先连接一个双方都能使用的服务',
     peer_remote_service_mismatch: '两台设备需要选择同一个连接服务',
     peer_relay_unavailable: '连接服务暂不可用，请稍后重试',

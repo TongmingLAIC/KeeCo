@@ -211,6 +211,7 @@ async function world(outerData = false, projectMemory = false) {
   };
   return {
     db,
+    ledger,
     owner,
     memory,
     projects,
@@ -243,6 +244,168 @@ async function world(outerData = false, projectMemory = false) {
     read: (signal?: AbortSignal) => reader.validateMaintenance(request, signal)
   };
 }
+
+async function writableProject() {
+  const w = await world(false, true);
+  const request = { ...w.resourceRequest, runId: w.origin.id };
+  const principal = { ...w.request.principal, source: 'http-session' as const };
+  const run = (changes: Partial<typeof w.request.principal> = {}) => ({
+    ...w.origin,
+    idempotencyKey: 'memory-policy',
+    status: 'running' as const,
+    input: { ...w.origin.input, principal: { ...principal, ...changes } }
+  });
+  const read = vi.spyOn(w.ledger, 'getRunScope').mockResolvedValue(run());
+  const check = vi.spyOn(w.ledger, 'revalidateSessionRun').mockResolvedValue({ ok: true });
+  return { w, request, run, principal, read, check, provider: w.memory.provider };
+}
+
+it('reads writable memory scopes together under the current Run authority', async () => {
+  const { w, request, run, principal, read, check, provider } = await writableProject();
+  const full = vi.spyOn(w.ledger, 'getRun');
+  const labels: string[] = [];
+  const stop = w.db.observeOperations(({ label }) => labels.push(label));
+  expect((await provider.writePolicy(request)).scopes).toEqual([
+    { kind: 'personal', id: w.owner.ownerId, enabled: true },
+    { ...w.scope, enabled: true }
+  ]);
+  stop();
+  for (const label of [
+    'session.memoryScope',
+    'project.ownership',
+    'project.sessionMemory',
+    'host_owner_migration_receipts.read'
+  ])
+    expect(labels.filter((item) => item === label)).toHaveLength(4);
+  expect(labels).not.toContain('session_events.read');
+  expect(full).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(check).toHaveBeenCalledTimes(4);
+  expect(check).toHaveBeenCalledWith(request.runId, request.sessionId);
+  expect((await provider.writePolicy(w.resourceRequest)).scopes).toEqual([]);
+  read.mockResolvedValue(
+    run({ delegatedBy: { subject: principal.subject, source: principal.source } })
+  );
+  expect((await provider.writePolicy(request)).scopes).toEqual([]);
+  expect((await provider.readMaterials(request)).materials).toEqual([]);
+  read.mockResolvedValue(run());
+  await w.save(false, 'disabled');
+  expect((await provider.writePolicy(request)).scopes[1]?.enabled).toBe(false);
+  await w.memory.core.forget(w.actor, { scope: w.scope, commandId: 'forget' });
+  expect((await provider.writePolicy(request)).scopes[1]?.enabled).toBe(true);
+});
+
+it('keeps the linked project inside the same visible catalog window as the editor', async () => {
+  const w = await world(false, true);
+  const project = w.project!;
+  const later = new Date(Date.parse(project.updatedAt) + 1).toISOString();
+  await w.db.transaction(
+    Array.from({ length: 200 }, (_, i) => ({
+      sql: `INSERT INTO projects(id,tenant_id,owner_id,owner_user_id,name,description,lifecycle,revision,created_at,updated_at)
+            SELECT ?,tenant_id,owner_id,owner_user_id,?,'','archived',2,?,? FROM projects WHERE id=?`,
+      params: [newEntityId(), 'Archived ' + i, later, later, project.id]
+    }))
+  );
+  expect((await w.projects.list(w.owner)).projects.some((p) => p.id === project.id)).toBe(false);
+  expect((await w.memory.provider.readMaterials(w.resourceRequest)).materials).toEqual([]);
+  await expect(
+    w.projects.sessionMemoryProject({ ...w.owner, ownerId: newEntityId() }, w.request.sessionId)
+  ).rejects.toMatchObject({ code: 'project_denied' });
+});
+
+it('uses legacy reads only when the store does not implement the scoped reads', async () => {
+  const w = await world(false, true);
+  const read = () => w.memory.provider.readMaterials(w.resourceRequest);
+  const session = vi.spyOn(w.store, 'getSession');
+  const list = vi.spyOn(w.projects, 'list');
+  vi.spyOn(w.store, 'getSessionAudience').mockResolvedValueOnce(null);
+  await expect(read()).rejects.toMatchObject({ code: 'memory_denied' });
+  vi.spyOn(w.projects, 'sessionMemoryProject').mockResolvedValue(null);
+  expect((await read()).materials).toEqual([]);
+  expect(session).not.toHaveBeenCalled();
+  expect(list).not.toHaveBeenCalled();
+  Object.defineProperty(w.store, 'getSessionAudience', { value: undefined, configurable: true });
+  Object.defineProperty(w.projects, 'sessionMemoryProject', {
+    value: undefined,
+    configurable: true
+  });
+  expect(await read()).toEqual(w.recorded);
+  expect(session).toHaveBeenCalled();
+  expect(list).toHaveBeenCalled();
+});
+
+it('denies revoked access during policy reads, after document reads and before writes', async () => {
+  const { w, request, run, read, check, provider } = await writableProject();
+  const revoked = {
+    ok: false,
+    reason: 'session_authorization_revoked',
+    message: 'revoked'
+  } as const;
+  const currentMany = w.memory.core.currentMany.bind(w.memory.core);
+  vi.spyOn(w.memory.core, 'currentMany').mockImplementationOnce(async (...args) => {
+    check.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce(revoked);
+    return currentMany(...args);
+  });
+  await expect(provider.writePolicy(request)).rejects.toMatchObject({ code: 'memory_denied' });
+
+  const document = w.memory.core.document.bind(w.memory.core);
+  vi.spyOn(w.memory.core, 'document').mockImplementationOnce(async (...args) => {
+    const result = await document(...args);
+    check.mockResolvedValueOnce(revoked);
+    return result;
+  });
+  await expect(provider.readDocument(request, 'project')).rejects.toMatchObject({
+    code: 'memory_denied'
+  });
+  const save = w.memory.core.saveDocument.bind(w.memory.core);
+  vi.spyOn(w.memory.core, 'saveDocument').mockImplementationOnce(async (...args) => {
+    read.mockResolvedValueOnce(
+      run({
+        accountAuthentication: {
+          kind: 'account-session',
+          accountId: newEntityId(),
+          sessionId: newEntityId()
+        }
+      })
+    );
+    return save(...args);
+  });
+  await expect(
+    provider.command(request, { scope: 'project', text: 'invalid', forget: false }, 'revoked')
+  ).rejects.toMatchObject({ code: 'memory_denied' });
+  expect((await provider.readDocument(request, 'project')).text).toBe('Original private memory');
+});
+
+it('rejects a write when the private audience changes during the final project lookup', async () => {
+  const { w, request, provider } = await writableProject();
+  const save = w.memory.core.saveDocument.bind(w.memory.core);
+  const lookup = w.projects.sessionMemoryProject.bind(w.projects);
+  let checks = 0;
+  vi.spyOn(w.memory.core, 'saveDocument').mockImplementationOnce((...args) => {
+    vi.spyOn(w.projects, 'sessionMemoryProject').mockImplementation(async (...input) => {
+      const project = await lookup(...input);
+      if (++checks === 2)
+        await w.store.addMembership({
+          tenantId: w.owner.tenantId,
+          sessionId: request.sessionId,
+          principalType: 'human',
+          principalId: newEntityId(),
+          role: 'viewer',
+          historyGrant: true,
+          now: new Date()
+        });
+      return project;
+    });
+    return save(...args);
+  });
+  await expect(
+    provider.command(request, { scope: 'project', text: 'invalid', forget: false }, 'drift')
+  ).rejects.toMatchObject({ code: 'memory_denied' });
+  expect(checks).toBe(2);
+  expect((await w.memory.core.document(w.actor, w.scope)).memory.text).toBe(
+    'Original private memory'
+  );
+});
 
 it('preserves project memory identity through unlink, archive, restore and owner reopen', async () => {
   const w = await world(false, true),

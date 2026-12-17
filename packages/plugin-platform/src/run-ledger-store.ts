@@ -6,6 +6,7 @@ import {
   type RunRecord
 } from '@keeco/agent-runtime';
 import {
+  isStorageResultLimit,
   ownsExecution,
   StorageEngineError,
   type EngineValue,
@@ -23,6 +24,7 @@ import {
   TOOL_EXECUTION_DECISION,
   toolReviewEventSeq,
   toolReviewModelRequest,
+  sealModelDispatchInput,
   validModelDispatchInput,
   sameModelDispatchInput,
   cancelledStreamedReadReceipt,
@@ -175,16 +177,28 @@ interface RunSnapshot {
   readonly status: string;
   readonly budget: RunRecord['budget'];
   readonly usage: RunRecord['usage'];
-  readonly input: RunRecord['input'];
+  readonly inheritedDeadline: number | null;
   readonly barrier: RunRecord['barrier'];
-  readonly binding: { closureDigest?: unknown; principal?: { subject?: { id?: unknown } } } | null;
+  readonly bindingDigest: string | null;
   readonly created_at: string;
   readonly lease_generation: number;
   readonly composition_publication_id: string | null;
 }
 
-const CORRELATION_COLUMNS = `run_id, call_id, attempt_id, runtime_call_id, provider_or_tool, kind,
-  dispatch_state, writer_fence, intent_recorded_at, receipt_recorded_at, receipt, intent`;
+const INHERITED_DEADLINE = `CAST(input -> 'sessionContext' -> 'budgetDeadlineAt' AS TEXT) AS inherited_deadline`;
+const RUN_EVIDENCE = {
+  dispatch: INHERITED_DEADLINE,
+  verify: `${INHERITED_DEADLINE}, closure_digest`,
+  // A claim preserves the legacy JSON text comparison. Model proof requires a string.
+  claim: `CAST(binding -> 'closureDigest' AS TEXT) AS claim_digest`
+};
+
+const RECEIPT_COLUMNS = `run_id, call_id, attempt_id, runtime_call_id, provider_or_tool, kind,
+  dispatch_state, writer_fence, intent_recorded_at, receipt_recorded_at, receipt`;
+const CORRELATION_COLUMNS = `${RECEIPT_COLUMNS}, intent`;
+const PROGRESS_COLUMNS = `${RECEIPT_COLUMNS},
+  CASE WHEN kind = 'tool' THEN intent END AS intent,
+  CASE WHEN kind = 'model' THEN request_purpose END AS request_purpose`;
 
 const INPUT_COLUMNS = `input_id, input_seq, role, content, delivery_boundary, session_event_seq,
   accepted_at, processed_at, processed_event_seq, legacy_processed_at, delivered_at, created_at`;
@@ -255,7 +269,7 @@ class Refusal<T> {
 
 const deadlineOf = (run: RunSnapshot) => ({
   budget: { ...run.budget, runDeadlineMs: run.budget.runDeadlineMs ?? null },
-  input: run.input,
+  input: { sessionContext: { budgetDeadlineAt: run.inheritedDeadline } },
   createdAt: new Date(run.created_at)
 });
 
@@ -296,6 +310,13 @@ export class SqlRunLedger implements RunLedgerPort {
 
   // ---- shared steps ----
 
+  private prepareRequestColumns() {
+    return (this.prepared ??= this.prepare?.().catch((error: unknown) => {
+      this.prepared = undefined;
+      throw error;
+    }));
+  }
+
   /** The ledger clock: the host's when it supplies one, else the database's. */
   private async now(on: Pick<StorageTransaction, 'now'>): Promise<Date> {
     return this.clock ? this.clock() : new Date(await on.now());
@@ -333,15 +354,17 @@ export class SqlRunLedger implements RunLedgerPort {
 
   private async readRun(
     on: Pick<StorageTransaction, 'query'>,
-    runId: string
+    runId: string,
+    purpose: keyof typeof RUN_EVIDENCE = 'dispatch'
   ): Promise<RunSnapshot | null> {
     const scope = this.owns('execution_scope');
     const row = (
       await on.query(
-        `SELECT status, budget, usage, input, barrier, binding, created_at, lease_generation,
-                composition_publication_id
+        `SELECT status, budget, usage, barrier, created_at, lease_generation,
+                composition_publication_id, ${RUN_EVIDENCE[purpose]}
            FROM agent_runs WHERE id = ? AND ${scope.sql}`,
-        [runId, ...scope.params]
+        [runId, ...scope.params],
+        'ledger.readRun'
       )
     ).rows[0];
     if (!row) return null;
@@ -349,9 +372,10 @@ export class SqlRunLedger implements RunLedgerPort {
       status: String(row['status']),
       budget: parse<RunRecord['budget']>(row['budget']) ?? ({} as RunRecord['budget']),
       usage: parse<RunRecord['usage']>(row['usage']) ?? ({} as RunRecord['usage']),
-      input: parse<RunRecord['input']>(row['input']) ?? ({} as RunRecord['input']),
+      inheritedDeadline: parse<number>(row['inherited_deadline']),
       barrier: parse<RunRecord['barrier']>(row['barrier']) as RunRecord['barrier'],
-      binding: parse(row['binding']),
+      bindingDigest:
+        purpose === 'claim' ? jsonText(parse(row['claim_digest'])) : text(row['closure_digest']),
       created_at: String(row['created_at']),
       lease_generation: Number(row['lease_generation']),
       composition_publication_id: text(row['composition_publication_id'])
@@ -366,7 +390,8 @@ export class SqlRunLedger implements RunLedgerPort {
     const row = (
       await on.query(
         `SELECT ${CORRELATION_COLUMNS} FROM agent_call_correlations WHERE run_id = ? AND call_id = ?`,
-        [runId, callId]
+        [runId, callId],
+        'ledger.readCorrelation'
       )
     ).rows[0];
     return row ? correlation(row) : null;
@@ -551,7 +576,8 @@ export class SqlRunLedger implements RunLedgerPort {
   /** Read-only proof from the native writer/correlation authority; never consults legacy calls. */
   async readModelDispatch(
     ownership: SessionOwnershipRecord,
-    callId: string
+    callId: string,
+    previousRequest?: ModelDispatchInput['request']
   ): Promise<{
     generation: number;
     bindingDigest: string;
@@ -566,10 +592,10 @@ export class SqlRunLedger implements RunLedgerPort {
           if (error instanceof LateWriteError) return null;
           throw error;
         }
-        const run = await this.readRun(tx, ownership.runId);
+        const run = await this.readRun(tx, ownership.runId, 'verify');
         const row = await this.readCorrelation(tx, ownership.runId, callId);
-        const input = row?.intent as ModelDispatchInput | null | undefined;
-        const bindingDigest = run?.binding?.closureDigest;
+        const recorded = row?.intent as ModelDispatchInput | null | undefined;
+        const bindingDigest = run?.bindingDigest;
         if (
           !run ||
           run.status !== 'running' ||
@@ -582,9 +608,20 @@ export class SqlRunLedger implements RunLedgerPort {
           row.dispatch_state !== 'in-flight' ||
           row.receipt_recorded_at ||
           row.writer_fence !== ownership.writerFence ||
-          !validModelDispatchInput(input)
+          !recorded ||
+          recorded.version !== 'native-model-input-v1'
         )
           return null;
+        // Re-read the row and its entry under the live fence. Only the exact
+        // request payload can share a seal with an earlier check in this validation.
+        let input: ModelDispatchInput;
+        try {
+          const sealed = sealModelDispatchInput(recorded.request, previousRequest);
+          if (sealed.requestDigest !== recorded.requestDigest) return null;
+          input = { ...recorded, request: sealed.request };
+        } catch {
+          return null;
+        }
         const review = input.request.purpose === 'tool-review';
         const reviewEvidence = review
           ? await this.toolReviewEvidence(tx, ownership, callId, input)
@@ -600,7 +637,7 @@ export class SqlRunLedger implements RunLedgerPort {
         return {
           generation: run.lease_generation,
           bindingDigest,
-          correlation: this.toRecord(row),
+          correlation: this.toRecord({ ...row, intent: input }),
           ...(reviewEvidence ? { reviewEvidence } : {})
         };
       })
@@ -663,7 +700,8 @@ export class SqlRunLedger implements RunLedgerPort {
       await this.assertLiveHold(tx, ownership);
       await tx.query(
         'UPDATE agent_call_correlations SET intent = ? WHERE run_id = ? AND call_id = ?',
-        [json(revised), ownership.runId, input.callId]
+        [json(revised), ownership.runId, input.callId],
+        'ledger.replacePrepared'
       );
       return true;
     });
@@ -705,7 +743,8 @@ export class SqlRunLedger implements RunLedgerPort {
       const entered = { ...intent, entry: { ...intent.entry, phase: 'entered' as const } };
       await tx.query(
         'UPDATE agent_call_correlations SET intent = ? WHERE run_id = ? AND call_id = ?',
-        [json(entered), ownership.runId, input.callId]
+        [json(entered), ownership.runId, input.callId],
+        'ledger.enterModel'
       );
       return true;
     });
@@ -772,11 +811,7 @@ export class SqlRunLedger implements RunLedgerPort {
           }
         }
       : (input.modelInput ?? input.intent);
-    if (this.prepare)
-      await (this.prepared ??= this.prepare().catch((error: unknown) => {
-        this.prepared = undefined;
-        throw error;
-      }));
+    if (this.prepare) await this.prepareRequestColumns();
     const { ownership } = input;
     return this.exclusive(ownership.runId, async (tx): Promise<BeginDispatchResult> => {
       // The run row before the writer mapping, as a claim takes them. It
@@ -1008,7 +1043,8 @@ export class SqlRunLedger implements RunLedgerPort {
              AND provider_or_tool <> 'bridge-settlement' AND request_purpose IS NULL
              AND (boundary_version IS NULL OR boundary_version <> 'native-session-boundary-v1')
            LIMIT 1`,
-          [ownership.runId]
+          [ownership.runId],
+          'ledger.checkLegacy'
         );
         if (legacy.rows.length) return { state: 'refused', reason: 'native_model_legacy_run' };
       }
@@ -1041,7 +1077,8 @@ export class SqlRunLedger implements RunLedgerPort {
           ownership.writerFence,
           (await this.now(tx)).toISOString(),
           evidence ? json(evidence) : null
-        ]
+        ],
+        input.kind === 'model' ? 'ledger.beginModel' : 'ledger.beginTool'
       );
       if (inserted.changes !== 1) {
         const existing = await this.readCorrelation(tx, ownership.runId, input.callId);
@@ -1149,7 +1186,8 @@ export class SqlRunLedger implements RunLedgerPort {
         record.callId,
         record.writerFence,
         record.attemptId
-      ]
+      ],
+      record.kind === 'model' ? 'ledger.modelReceipt' : 'ledger.toolReceipt'
     );
     if (updated.changes === 1) return;
     const present = await this.readCorrelation(tx, record.runId, record.callId);
@@ -1168,10 +1206,38 @@ export class SqlRunLedger implements RunLedgerPort {
       });
   }
 
-  /** Existing intents/receipts (with payload) for recovery. */
-  async loadCorrelations(
+  async hasCorrelation(runId: string, callId: string): Promise<boolean> {
+    const result = await this.engine.query(
+      'SELECT 1 FROM agent_call_correlations WHERE run_id = ? AND call_id = ?',
+      [runId, callId],
+      'ledger.hasCorrelation'
+    );
+    return result.rows.length > 0;
+  }
+
+  loadCorrelations(
     runId: string,
     callIds?: readonly string[]
+  ): Promise<readonly CallCorrelationRecord[]> {
+    return this.readCorrelations(runId, callIds, callIds ? 'selected' : 'all');
+  }
+
+  loadProgressCorrelations(
+    runId: string,
+    callIds?: readonly string[]
+  ): Promise<readonly CallCorrelationRecord[]> {
+    if (callIds)
+      return this.readCorrelationBatch(
+        callIds.map((callId) => ({ runId, callId })),
+        'progress'
+      );
+    return this.readCorrelations(runId, undefined, 'progress');
+  }
+
+  private async readCorrelations(
+    runId: string,
+    callIds: readonly string[] | undefined,
+    view: 'all' | 'selected' | 'progress'
   ): Promise<readonly CallCorrelationRecord[]> {
     if (callIds && callIds.length === 0) return [];
     const rows = (
@@ -1179,21 +1245,33 @@ export class SqlRunLedger implements RunLedgerPort {
         `SELECT call_id FROM agent_call_correlations WHERE run_id = ?
          ${callIds?.length ? `AND call_id IN (${callIds.map(() => '?').join(', ')})` : ''}
          ORDER BY intent_recorded_at, call_id`,
-        [runId, ...(callIds ?? [])]
+        [runId, ...(callIds ?? [])],
+        `ledger.${view}Ids`
       )
     ).rows;
     const order = new Map(rows.map((row, index) => [String(row['call_id']), index]));
     // The database orders by the full timestamp precision the records lose.
     return [
-      ...(await this.loadCorrelationsBatch(
-        rows.map((row) => ({ runId, callId: String(row['call_id']) }))
+      ...(await this.readCorrelationBatch(
+        rows.map((row) => ({ runId, callId: String(row['call_id']) })),
+        view
       ))
     ].sort((a, b) => order.get(a.callId)! - order.get(b.callId)!);
   }
 
-  async loadCorrelationsBatch(
+  loadCorrelationsBatch(
     calls: readonly { runId: string; callId: string }[]
   ): Promise<readonly CallCorrelationRecord[]> {
+    return this.readCorrelationBatch(calls, 'selected');
+  }
+
+  private async readCorrelationBatch(
+    calls: readonly { runId: string; callId: string }[],
+    view: 'all' | 'selected' | 'progress'
+  ): Promise<readonly CallCorrelationRecord[]> {
+    if (!calls.length) return [];
+    if (view === 'progress' && this.prepare) await this.prepareRequestColumns();
+    const columns = view === 'progress' ? PROGRESS_COLUMNS : CORRELATION_COLUMNS;
     const unique = [
       ...new Map(calls.map((call) => [JSON.stringify([call.runId, call.callId]), call])).values()
     ];
@@ -1205,22 +1283,24 @@ export class SqlRunLedger implements RunLedgerPort {
       try {
         const rows = (
           await this.engine.query(
-            `SELECT ${CORRELATION_COLUMNS} FROM agent_call_correlations
+            `SELECT ${columns} FROM agent_call_correlations
               WHERE (run_id, call_id) IN (VALUES ${batch.map(() => '(?, ?)').join(', ')})`,
-            batch.flatMap((call) => [call.runId, call.callId])
+            batch.flatMap((call) => [call.runId, call.callId]),
+            `ledger.${view}Calls`
           )
         ).rows;
-        records.push(...rows.map((row) => this.toRecord(correlation(row))));
+        for (const row of rows) {
+          const record = this.toRecord(correlation(row));
+          const purpose = row['request_purpose'];
+          records.push(
+            typeof purpose === 'string' ? { ...record, requestPurpose: purpose } : record
+          );
+        }
       } catch (error) {
         // Long writing runs retain several full model inputs. Split the finite
         // requested set without relaxing the host's per-result byte bound; a
         // single oversized record remains an actionable storage failure.
-        if (
-          !(error instanceof Error) ||
-          error.message !== 'sqlite_result_limit' ||
-          batch.length === 1
-        )
-          throw error;
+        if (!isStorageResultLimit(error) || batch.length === 1) throw error;
         const middle = Math.floor(batch.length / 2);
         await readBatch(batch.slice(0, middle));
         await readBatch(batch.slice(middle));
@@ -1368,10 +1448,10 @@ export class SqlRunLedger implements RunLedgerPort {
     return this.exclusive(record.runId, async (tx): Promise<QueuedRunClaim> => {
       await tx.lock('run-dispatch-fair/claim');
       const run = (await this.holdRun(tx, record.runId, true))
-        ? await this.readRun(tx, record.runId)
+        ? await this.readRun(tx, record.runId, 'claim')
         : null;
       if (!run) return { claimed: false, reason: 'not-found' };
-      const bindingDigest = jsonText(run.binding?.closureDigest);
+      const bindingDigest = run.bindingDigest;
       if (
         options.expectedExecution &&
         (run.lease_generation !== options.expectedExecution.generation ||
@@ -1576,14 +1656,22 @@ export class SqlRunLedger implements RunLedgerPort {
   }
 
   async resolveRunForSession(runtimeSessionId: string): Promise<SessionOwnershipRecord | null> {
-    const row = (
-      await this.engine.query(
-        `SELECT tenant_id, conversation_id, run_id, runtime_session_id, parent_session_id,
-                publication_id, generation_id, writer_fence, created_at
-           FROM agent_session_mappings WHERE runtime_session_id = ?`,
-        [runtimeSessionId]
-      )
-    ).rows[0];
+    return this.readMapping('runtime_session_id', runtimeSessionId);
+  }
+
+  async resolveSessionForRun(runId: string): Promise<SessionOwnershipRecord | null> {
+    return this.readMapping('run_id', runId);
+  }
+
+  private async readMapping(column: 'runtime_session_id' | 'run_id', id: string) {
+    const { rows } = await this.engine.query(
+      `SELECT tenant_id, conversation_id, run_id, runtime_session_id, parent_session_id,
+              publication_id, generation_id, writer_fence, created_at
+         FROM agent_session_mappings WHERE ${column} = ? LIMIT 2`,
+      [id]
+    );
+    if (rows.length > 1) throw new Error('ambiguous_run_session_mapping');
+    const row = rows[0];
     if (!row) return null;
     const parent = text(row['parent_session_id']);
     return {
@@ -1853,7 +1941,8 @@ export class SqlRunLedger implements RunLedgerPort {
         const updated = await tx.query(
           `UPDATE agent_run_inputs SET processed_at = ?, processed_event_seq = ?
             WHERE run_id = ? AND input_id = ? AND processed_at IS NULL`,
-          [(await this.now(tx)).toISOString(), completedAt, input.runId, input.inputId]
+          [(await this.now(tx)).toISOString(), completedAt, input.runId, input.inputId],
+          'ledger.ackInput'
         );
         return updated.changes === 1;
       })
@@ -1866,7 +1955,8 @@ export class SqlRunLedger implements RunLedgerPort {
       await this.engine.query(
         `SELECT ${INPUT_COLUMNS} FROM agent_run_inputs WHERE run_id = ?
           ORDER BY input_seq, created_at, input_id`,
-        [runId]
+        [runId],
+        'ledger.readInputs'
       )
     ).rows.map(runInput);
     return rows.map((row) => ({

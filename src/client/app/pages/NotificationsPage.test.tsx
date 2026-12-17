@@ -130,6 +130,12 @@ describe('NotificationsPage', () => {
     expect(screen.getByText('采购分析报告已生成。')).toBeTruthy();
     expect(screen.getByText('未读')).toBeTruthy();
     expect(screen.queryByText('标记已读')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '协作已完成' }));
+    expect(screen.getByRole('dialog', { name: '通知详情' }).textContent).toContain(
+      '采购分析报告已生成。'
+    );
+    fireEvent.click(screen.getByRole('button', { name: '返回通知' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('includes the notification return destination on a task link', () => {

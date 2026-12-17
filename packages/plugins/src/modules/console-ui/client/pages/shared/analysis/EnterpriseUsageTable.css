@@ -1,0 +1,25 @@
+.enterprise-usage-object,
+.enterprise-usage-tokens {
+  display: grid;
+  align-content: center;
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-6));
+  gap: var(--keeco-space-1);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.enterprise-usage-object strong {
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+.enterprise-usage-object small,
+.enterprise-usage-tokens small {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.enterprise-usage-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--keeco-touch-target);
+  white-space: nowrap;
+}

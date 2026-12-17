@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 export {
   SqliteDatabase,
+  type StorageOperationMetric,
   type SqliteStatement,
   type SqliteResult,
   type SqliteValue,
@@ -38,14 +39,11 @@ export {
   StorageEngineError,
   createTableSql,
   defineTable,
-  isoTimestampText,
   ownsExecution,
   schemaMismatches,
   sqliteCommitFence,
   sqliteEngine,
   sqliteLeaseFence,
-  storageSnapshot,
-  timestampText,
   type ColumnDefinition,
   type ColumnType,
   type CommitCheck,
@@ -87,11 +85,36 @@ export {
   resolvePersonalDataRoot,
   ensurePersonalDataLayout,
   measurePersonalDataCapacity,
-  PERSONAL_DATA_CAPACITY_WARN_RATIO,
-  PERSONAL_DATA_CAPACITY_WARN_BYTES,
+  resolvePersonalDiskPolicyLimits,
+  computePersonalDiskMinFreeBytes,
+  classifyPersonalDiskCapacity,
+  computePersonalDiskWriteReservationBytes,
+  applyPersonalDiskWriteReservation,
+  PERSONAL_DISK_POLICY_MIN_FREE_FLOOR_BYTES,
+  PERSONAL_DISK_POLICY_MIN_FREE_CEILING_BYTES,
+  PERSONAL_DISK_POLICY_CRITICAL_FLOOR_BYTES,
+  PERSONAL_DISK_POLICY_WRITE_RESERVATION_MAX_BYTES,
+  PERSONAL_DISK_POLICY_DEFAULT_LIMITS,
   type PersonalDataLayout,
-  type PersonalDataCapacity
+  type PersonalDataCapacity,
+  type PersonalDiskTier,
+  type PersonalDiskPolicyLimits,
+  type PersonalDiskPolicyInput,
+  type PersonalDiskClassification
 } from './dataroot.js';
+// Default project workspace root ladder (feat/project-default-workspace).
+export {
+  selectWorkspaceRoot,
+  resolveWorkspaceMinFreeBytes,
+  nodeStatFs,
+  WORKSPACE_ROOT_DIR_NAME,
+  WORKSPACE_FALLBACK_DIR_NAME,
+  WORKSPACE_MIN_FREE_DEFAULT_BYTES,
+  type StatFsPort,
+  type WorkspaceRootSource,
+  type WorkspaceRootResolution,
+  type WorkspaceVolumeStats
+} from './workspace-root.js';
 import type { DatabaseConfig } from '@keeco/config';
 import { bindExecutionScope } from './engine-postgres.js';
 
@@ -157,6 +180,28 @@ export function createPool(
   return pool;
 }
 
+const requiredSessionColumns = [
+  'sessions.title_source',
+  'session_memory.session_id',
+  'session_memory.tenant_id',
+  'session_memory.text',
+  'session_memory.revision',
+  'session_memory.updated_at',
+  ...[
+    'sessions',
+    'agent_runs',
+    'workflow_executions',
+    'automation_tasks',
+    'automation_runs',
+    'channel_outbound_messages',
+    'channel_run_completion_routes',
+    'session_delivery_manifests',
+    'surface_action_executions',
+    'session_goals',
+    'session_delegations'
+  ].map((table) => table + '.execution_scope')
+];
+
 export async function databaseStatus(
   pool: pg.Pool,
   schema: string = 'keeco'
@@ -181,14 +226,12 @@ export async function databaseStatus(
       return 'migration-required';
     const columns = await pool.query<{ present: number }>(
       `SELECT count(*)::int AS present FROM information_schema.columns
-       WHERE table_schema=$1 AND ((table_name='sessions' AND column_name IN ('title_source','execution_scope'))
-         OR (table_name='session_memory' AND column_name='text')
-         OR (table_name IN ('agent_runs','workflow_executions','automation_tasks','automation_runs',
-             'channel_outbound_messages','channel_run_completion_routes','session_delivery_manifests',
-             'surface_action_executions','session_goals','session_delegations') AND column_name='execution_scope'))`,
-      [schema]
+       WHERE table_schema=$1 AND table_name || '.' || column_name = ANY($2::text[])`,
+      [schema, requiredSessionColumns]
     );
-    return columns.rows[0]?.present === 13 ? 'ready' : 'migration-required';
+    return columns.rows[0]?.present === requiredSessionColumns.length
+      ? 'ready'
+      : 'migration-required';
   } catch {
     return 'unavailable';
   }

@@ -24,6 +24,21 @@ import type { FastifyInstance } from 'fastify';
 import { registerManagementCredentials } from './management-credentials.js';
 import { registerTenantRoutes, type TenantRouteOptions } from './tenants.js';
 
+export function platformManagementAuthorizer(
+  permit: TenantRouteOptions['authorizePlatform']
+): TenantRouteOptions['authorize'] {
+  return async (actor, permission) => {
+    const scope = managementRequestContext.getStore()?.scope;
+    return (
+      !!scope &&
+      scope.tenantId === '' &&
+      scope.userId === actor.userId &&
+      !!permit &&
+      permit(actor, permission)
+    );
+  };
+}
+
 /** Shared management composition. Authentication and persistence are injected;
  * this module never branches on database engine, host type or frontend. */
 export function registerManagementApplication<A, Tx>(
@@ -45,19 +60,7 @@ export function registerManagementApplication<A, Tx>(
     orgSyncProvider?: EnterpriseAuthRouteOptions['orgSyncProvider'];
   }
 ) {
-  const authorizePlatform = async (
-    actor: { tenantId: string; userId: string },
-    permission: string
-  ) => {
-    const scope = managementRequestContext.getStore()?.scope;
-    return (
-      !!scope &&
-      scope.tenantId === '' &&
-      scope.userId === actor.userId &&
-      !!options.tenants.authorizePlatform &&
-      options.tenants.authorizePlatform(actor, permission)
-    );
-  };
+  const authorizePlatform = platformManagementAuthorizer(options.tenants.authorizePlatform);
   registerOpsRoutes(app, {
     store: options.ops,
     resolveActor: options.tenants.resolveActor,
@@ -123,15 +126,6 @@ export function registerManagementApplication<A, Tx>(
   registerServiceMonitorRoutes(app, {
     database: options.databaseMonitor,
     resolveActor: options.tenants.resolveActor,
-    authorize: async (actor, permission) => {
-      const scope = managementRequestContext.getStore()?.scope;
-      return (
-        !!scope &&
-        scope.tenantId === '' &&
-        scope.userId === actor.userId &&
-        !!options.tenants.authorizePlatform &&
-        options.tenants.authorizePlatform(actor, permission)
-      );
-    }
+    authorize: authorizePlatform
   });
 }

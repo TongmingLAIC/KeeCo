@@ -176,6 +176,16 @@ final class KeePublicAssetSchemeHandlerTests: XCTestCase {
     }
   }
 
+  func testPreviouslyServedDirectoryReplacedWithSymlinkIsRefused() throws {
+    let assets = root.appendingPathComponent("assets", isDirectory: true)
+    let script = assets.appendingPathComponent("app.js")
+    XCTAssertEqual(handler.resolve(url: url("/assets/app.js")), .file(script))
+    let moved = outside.appendingPathComponent("assets", isDirectory: true)
+    try FileManager.default.moveItem(at: assets, to: moved)
+    try FileManager.default.createSymbolicLink(at: assets, withDestinationURL: moved)
+    XCTAssertEqual(handler.resolve(url: url("/assets/app.js")), .refused(.symlink))
+  }
+
   func testSymlinkedPublicRootIsRefusedNotServed() throws {
     // The ROOT itself swapped for a symlink: every request, including the
     // SPA fallback, must be refused — the root is anchored, not followed.

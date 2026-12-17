@@ -38,6 +38,54 @@ export interface RunScope {
   workspaceId: string;
 }
 
+export type RunScopeSnapshot = Pick<
+  RunRecord,
+  'id' | 'tenantId' | 'workspaceId' | 'idempotencyKey' | 'status'
+> & {
+  input: Pick<RunRecord['input'], 'principal' | 'context' | 'sessionContext'>;
+};
+
+export type RunHistoryScope = Omit<RunScopeSnapshot, 'idempotencyKey'> &
+  Pick<RunRecord, 'barrier'> & {
+    binding: Pick<NonNullable<RunRecord['binding']>, 'principal'> | null;
+  };
+
+export type RunAuthoritySnapshot = Omit<RunHistoryScope, 'barrier'> &
+  Pick<RunRecord, 'executionKind' | 'leaseGeneration'> & {
+    /** Covers the complete current binding, independently of its declared closure digest. */
+    bindingProof: string | null;
+  };
+
+export type RunInputSnapshot = Pick<
+  RunRecord,
+  | 'id'
+  | 'tenantId'
+  | 'idempotencyKey'
+  | 'status'
+  | 'input'
+  | 'leaseGeneration'
+  | 'barrier'
+  | 'parentRunId'
+> & {
+  binding: Pick<NonNullable<RunRecord['binding']>, 'closureDigest'> | null;
+};
+
+export function readRunScope(
+  runs: Pick<RunStore, 'getRun' | 'getRunScope'>,
+  id: string
+): Promise<RunScopeSnapshot | null> {
+  return runs.getRunScope ? runs.getRunScope(id) : runs.getRun(id);
+}
+
+export interface ListRunsOptions {
+  limit: number;
+  afterCreatedAt?: Date;
+  afterRunId?: string;
+  ownerId?: string;
+  status?: RunStatus;
+  newestFirst?: boolean;
+}
+
 /** The local executor did not prepare the current durable composition head. */
 export class RunCompositionAdmissionError extends Error {
   constructor() {
@@ -320,6 +368,10 @@ export interface RunStore {
   submitRun(input: SubmitRunInput): Promise<SubmitOutcome>;
 
   getRun(runId: string): Promise<RunRecord | null>;
+  getRunScope?(runId: string): Promise<RunScopeSnapshot | null>;
+  getRunHistoryScope?(runId: string): Promise<RunHistoryScope | null>;
+  getRunAuthority?(runId: string): Promise<RunAuthoritySnapshot | null>;
+  getRunInput?(runId: string): Promise<RunInputSnapshot | null>;
   /** Internal read side; callers must authorize before projecting these records. */
   listConnectionRequests(
     runId: string
@@ -327,6 +379,10 @@ export interface RunStore {
   /** Discovery only; every result still requires current owner and Session authorization. */
   listSessionConnectionRequestRunIds(
     scope: RunScope & { sessionId: string; userId: string }
+  ): Promise<string[]>;
+  /** Latest three mainline harness Runs, including failures. Recheck history access before use. */
+  listRecentSessionRunIds?(
+    scope: RunScope & { sessionId: string; userId: string; historyFromInputSeq: number }
   ): Promise<string[]>;
   /** Persists a subordinate connection request only before native dispatch; never grants execution. */
   recordConnectionRequest(
@@ -399,10 +455,7 @@ export interface RunStore {
    */
   getRunByIdempotency(scope: RunScope, idempotencyKey: string): Promise<RunRecord | null>;
 
-  listRuns(
-    scope: RunScope,
-    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string; ownerId?: string }
-  ): Promise<RunRecord[]>;
+  listRuns(scope: RunScope, options: ListRunsOptions): Promise<RunRecord[]>;
 
   /**
    * T8 debug quota metering: live (pending/running/canceling) session-debug
@@ -466,6 +519,11 @@ export interface RunStore {
     runId: string,
     callId: string
   ): Promise<import('../tool-evidence.js').RunToolEvidence | null>;
+  /** Ordered successful native receipts only. A partial batch requires individual verification. */
+  readNativeToolEvidenceBatch?(
+    runId: string,
+    callIds: readonly string[]
+  ): Promise<readonly import('../tool-evidence.js').RunToolEvidence[] | null>;
   /** Exact native failure rendering for input verification and diagnostic paging,
    * never successful source evidence. Callers enforce Run/source authorization. */
   readNativeToolFailure?(
@@ -474,6 +532,8 @@ export interface RunStore {
   ): Promise<import('../tool-evidence.js').RunToolEvidence | null>;
   /** Only names returned by committed native tools.load discovery calls, newest first. */
   listNativeDiscoveredTools?(runId: string): Promise<string[]>;
+  /** Successful native calls by last use. Names confer no visibility or execution rights. */
+  listNativeUsedTools?(runId: string): Promise<string[]>;
   /** Arguments of the successful native calls of these tools in every Run of the Run's Session. */
   listSessionNativeToolCalls?(
     runId: string,

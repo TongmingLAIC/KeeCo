@@ -289,7 +289,6 @@ export interface SelfMaasCatalogView extends CatalogView {
 export type PriceCurrency = 'CNY' | 'USD';
 
 export type ModelSource = 'open' | 'closed' | 'unknown';
-
 import type { ModelProtocol } from '@keeco/contracts/model-protocol';
 
 export type { ModelProtocol };
@@ -764,20 +763,7 @@ export interface SessionPluginCatalogView {
 /** Historical import compatibility; there is only one Session catalog. */
 export type CollaborationPluginCatalogView = SessionPluginCatalogView;
 
-export interface UpdateRuntimeModelPreferenceRequest {
-  modelScope: 'tenant' | 'personal';
-  defaultModelId: string;
-  defaultModelName?: string;
-  providerName?: string;
-}
-
-export interface RuntimeModelPreferenceView {
-  modelScope: 'tenant' | 'personal';
-  defaultModelId: string;
-  defaultModelRef?: string;
-  defaultModelName?: string;
-  defaultModelSource?: string;
-  authorizedModelCount: number;
-  runtimeApplied: boolean;
-  runtimeApplyStatus: 'pending_next_runtime_sync';
-}
+export type {
+  UpdateRuntimeModelPreferenceRequest,
+  RuntimeModelPreferenceView
+} from '@keeco/contracts';

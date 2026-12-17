@@ -1,4 +1,5 @@
 import { verifyLocalCodingFinish } from './local-coding-finish.js';
+import { HarnessError } from '@keeco/harness/runtime/types';
 import { localSessionDeliveryAccess } from './local-session-delivery-access.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
@@ -41,10 +42,10 @@ import {
   SqlOfficeCallEvidenceSource,
   type DocumentDisplayNameSource
 } from '@keeco/execution-plane';
-import { openSqliteSessionMemoryStore, registerSessionMemoryPortRoutes } from './session-memory.js';
+import { SqlSessionMemoryStore, registerSessionMemoryPortRoutes } from './session-memory.js';
 import { createSessionDocumentChangePort } from './session-document-changes.js';
 import type { ProductDomains } from './shared-domains.js';
-import { applyGenuiSchema } from '@keeco/local-schema';
+import { applyGenuiSchema, applySessionMemorySchema } from '@keeco/local-schema';
 
 /** Same Session/GenUI services and HTTP adapters as the PostgreSQL root. */
 export async function openLocalSessionCapabilities(options: {
@@ -78,8 +79,9 @@ export async function openLocalSessionCapabilities(options: {
   kick(): void;
 }) {
   const { app, db, context, store, workspaceId } = options;
+  await applySessionMemorySchema(db);
   registerSessionMemoryPortRoutes(app, {
-    store: await openSqliteSessionMemoryStore(db),
+    store: new SqlSessionMemoryStore(sqliteEngine(db)),
     resolveActor: (request) => request.localActor
   });
   const fiber = context.plugin(createGenuiPlugin());
@@ -353,20 +355,37 @@ export async function openLocalSessionCapabilities(options: {
     }
   });
   return {
-    async beforeCodingFinish(run: import('@keeco/agent-runtime').RunRecord) {
+    async beforeCodingFinish(
+      run: import('@keeco/agent-runtime').RunRecord,
+      checks: import('@keeco/plugins/sessions').SessionFinishChecks
+    ) {
       const sessionId = run.input.sessionContext?.sessionId,
         principal = run.input.principal;
       if (!sessionId || principal?.subject.kind !== 'user') return;
       const actor = { tenantId: run.tenantId, userId: principal.subject.id };
       const rootId = await options.codingRoot(actor, sessionId);
-      if (rootId)
-        await verifyLocalCodingFinish(
-          db,
-          context.get('workspaceExecution'),
-          actor,
-          rootId,
-          sessionId,
-          run.id
+      if (!rootId) {
+        if (checks.editPaths.length)
+          throw new HarnessError(
+            'No authorized local folder for the planned saves. Check the workspace and revise the plan if needed.',
+            'DISPATCH_REFUSED'
+          );
+        return;
+      }
+      await verifyLocalCodingFinish(
+        db,
+        context.get('workspaceExecution'),
+        actor,
+        rootId,
+        sessionId,
+        run.id,
+        checks,
+        context.get('workspaceFiles')
+      );
+      if ((await options.codingRoot(actor, sessionId)) !== rootId)
+        throw new HarnessError(
+          'The active workspace changed during verification. Review the current folder.',
+          'DISPATCH_REFUSED'
         );
     },
     goalCompletionPreflight: createGoalCompletionPreflight({

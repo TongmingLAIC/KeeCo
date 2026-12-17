@@ -57,6 +57,9 @@ export interface BrowserPageFacts {
   readonly recovery?: 'available' | 'opening' | 'failed' | undefined;
 }
 export interface StateFacts {
+  readonly desktop?: true | undefined;
+  readonly desktopMode?:
+    'background' | 'ready' | 'realtime' | 'blocked' | 'interrupted' | undefined;
   readonly agentHasControl?: boolean | undefined;
   readonly status?: string | undefined;
   readonly hostRestarted?: boolean | undefined;

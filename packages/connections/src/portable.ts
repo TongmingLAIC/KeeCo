@@ -1,5 +1,6 @@
 /** Shared peer state machine; native hosts supply transport and OS facilities. */
 export * from './peer-connections-core.js';
+export * from './peer-relay-transport.js';
 export { DeviceDiscoveryService } from './device-discovery.js';
 export type {
   HostNetworkPort,

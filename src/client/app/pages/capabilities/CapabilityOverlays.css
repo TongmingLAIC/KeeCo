@@ -117,3 +117,66 @@
   border-block-start: 1px solid var(--keeco-color-split);
   padding-block-start: var(--keeco-space-4);
 }
+
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .capability-overlay.workflow-creation {
+    --keeco-drawer-width: 580px;
+  }
+  .capability-overlay.workflow-creation .workflow-create-body {
+    padding: 24px 28px;
+  }
+  .capability-overlay.workflow-creation .workflow-create-actions {
+    padding: 19px 28px 20px;
+  }
+  .workflow-creation .workflow-create-scope {
+    margin-bottom: var(--keeco-space-6);
+  }
+  .workflow-creation .workflow-create-footer-actions > [data-button-type='primary'] {
+    min-width: 130px;
+  }
+}
+
+@media (min-width: 768px) {
+  .capability-import-options {
+    border: 0;
+    padding: 0;
+  }
+  .capability-import-options > div {
+    min-height: 64px;
+    box-sizing: border-box;
+  }
+}
+.capability-add-option {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(48%) auto;
+  gap: var(--keeco-space-2);
+  line-height: var(--keeco-leading-body);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: var(--keeco-space-2);
+}
+.capability-add-option small,
+.capability-add-option svg {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.capability-import-facts {
+  margin: 0;
+}
+.capability-import-facts > div {
+  display: grid;
+  align-items: center;
+  min-height: 64px;
+  grid-template-columns: min(30%, 172px) minmax(0, 1fr);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.capability-import-facts dt {
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-regular);
+}
+.capability-import-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

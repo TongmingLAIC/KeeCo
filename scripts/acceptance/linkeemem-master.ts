@@ -576,7 +576,7 @@ try {
   );
   assert.equal((await experience({ action: 'detail', id: key })).statusCode, 404);
   assert.deepEqual((await experience({ action: 'list' })).json().items, [
-    { id, title: entry.title }
+    { id, title: entry.title, excerpt: entry.context, origin: 'manual' }
   ]);
   assert.deepEqual((await experience({ action: 'detail', id })).json(), { id, ...entry });
   const saveSkill = { action: 'saveSkill', id, name: 'check-interview-quote' };

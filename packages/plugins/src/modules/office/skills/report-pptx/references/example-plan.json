@@ -1,9 +1,22 @@
 {
-  "audience": "部门负责人",
+  "title": "晚间还书试行结果",
+  "designMode": "newTheme",
+  "replaceExisting": true,
   "pages": [
-    { "layout": "cover", "title": "本季度交付回顾", "purpose": "说明场合" },
-    { "layout": "agenda", "title": "目录", "purpose": "三条主线" },
-    { "layout": "bullets", "title": "收入按计划完成", "purpose": "一页一个结论" },
-    { "layout": "end", "title": "下季度先补齐两个缺口", "purpose": "下一步" }
+    {
+      "layout": "cover",
+      "title": "晚间还书试行结果",
+      "purpose": "交代服务台晚间增开一个窗口的试行范围。"
+    },
+    {
+      "layout": "comparison",
+      "title": "平均等候时间缩短了 2.4 分钟",
+      "purpose": "同一时段，试行前 6.2 分钟，试行后 3.8 分钟。两列分别标注观察日期和人数。"
+    },
+    {
+      "layout": "data",
+      "title": "试行期间每天到馆人数也较少",
+      "purpose": "用原生表格逐日列出时段、到馆人数和等候时间。说明现有记录无法单独测出增开窗口的效果。"
+    }
   ]
 }

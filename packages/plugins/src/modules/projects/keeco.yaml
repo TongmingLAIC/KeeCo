@@ -211,8 +211,8 @@ spec:
       kind: session
       entry: keeco-projects
       version: 1.0.0
-      title: project.search
-      description: project.search
+      title: 查找项目
+      description: 按名称或描述搜索项目，可筛选活跃或已归档的项目。 Find projects by name, description or archive status.
       availability: host
       permissions:
         projects:
@@ -222,8 +222,8 @@ spec:
       kind: session
       entry: keeco-projects
       version: 1.0.0
-      title: project.read
-      description: project.read
+      title: 查看项目详情
+      description: 查看指定项目的信息和当前修订版本。 Read project details and the current revision.
       availability: host
       permissions:
         projects:
@@ -233,8 +233,8 @@ spec:
       kind: session
       entry: keeco-projects
       version: 1.0.0
-      title: project.create
-      description: project.create
+      title: 创建项目
+      description: 新建项目以组织长期工作。 Create a new project to organize ongoing work.
       availability: host
       permissions:
         projects:
@@ -244,8 +244,8 @@ spec:
       kind: session
       entry: keeco-projects
       version: 1.0.0
-      title: project.update
-      description: project.update
+      title: 修改项目信息
+      description: 更改现有项目的名称或说明。 Rename a project or edit its description.
       availability: host
       permissions:
         projects:
@@ -255,8 +255,8 @@ spec:
       kind: session
       entry: keeco-projects
       version: 1.0.0
-      title: project.archive
-      description: project.archive
+      title: 归档项目
+      description: 把已完成的项目从活跃列表收起，保留历史记录。 Archive a finished project to remove it from the active list and keep its history.
       availability: host
       permissions:
         projects:
@@ -266,8 +266,8 @@ spec:
       kind: session
       entry: keeco-projects
       version: 1.0.0
-      title: project.restore
-      description: project.restore
+      title: 恢复项目
+      description: 将已经归档的项目重新放回活跃列表。 Return an archived project to the active list.
       availability: host
       permissions:
         projects:
@@ -277,8 +277,8 @@ spec:
       kind: session
       entry: keeco-projects
       version: 1.0.0
-      title: project.materials.list
-      description: project.materials.list
+      title: 查看项目资料目录
+      description: 列出项目引用的资料及其固定版本。 List linked project documents and their pinned versions.
       availability: host
       permissions:
         projects:
@@ -288,8 +288,8 @@ spec:
       kind: session
       entry: keeco-projects
       version: 1.0.0
-      title: project.materials.add
-      description: project.materials.add
+      title: 添加项目资料
+      description: 将已有的授权文档关联到项目。 Link an existing authorized document to a project.
       availability: host
       permissions:
         projects:
@@ -299,8 +299,8 @@ spec:
       kind: session
       entry: keeco-projects
       version: 1.0.0
-      title: project.materials.remove
-      description: project.materials.remove
+      title: 移除项目资料关联
+      description: 解除项目与资料的关联，保留原文档。 Unlink a document from a project and keep the original.
       availability: host
       permissions:
         projects:
@@ -311,8 +311,8 @@ spec:
       activity: resourceRead
       entry: keeco-projects
       version: 1.0.0
-      title: project.sessions.search
-      description: project.sessions.search
+      title: 搜索项目会话
+      description: 在同一项目的其他会话中查找相关消息片段。 Search previous conversations in the same project for a phrase.
       availability: host
       permissions:
         projects:

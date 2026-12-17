@@ -101,12 +101,6 @@ export function wordDraftBlock(
     'firstLineChars',
     'spaceBeforePt',
     'spaceAfterPt',
-    'tabs',
-    'kinsoku',
-    'wordWrap',
-    'autoSpaceDE',
-    'autoSpaceDN',
-    'textAlignment',
     'outlineLevel',
     'pageBreakBefore'
   ] as const)
@@ -218,8 +212,8 @@ export function wordDraftBlock(
         delete format.textColor;
     }
   }
-  return {
-    ...blockWithoutCheckbox,
+  const draft: DocxBlock = {
+    ...block,
     text,
     runs,
     format,
@@ -227,9 +221,11 @@ export function wordDraftBlock(
     ...(format.pageBreakBefore !== undefined
       ? { pageBreakBefore: Boolean(format.pageBreakBefore) }
       : {}),
-    ...(segments ? { textSegments: segments } : {}),
-    ...(checkbox ? { checkbox } : {})
+    ...(segments ? { textSegments: segments } : {})
   };
+  if (checkbox) draft.checkbox = checkbox;
+  else delete draft.checkbox;
+  return draft;
 }
 
 /** Fold staged paragraph merges into the render baseline. Later text/style edits

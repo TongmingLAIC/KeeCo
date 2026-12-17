@@ -15,7 +15,7 @@ it.each(['identity_users', 'identity_tenants'] as const)(
     const owners = await openTestLocalOwner(db);
     const boot = await owners.bootstrap({ ip: null, userAgent: null });
     const bootstrapProofs = new LocalBootstrapProofs();
-    const app = createLocalHttpApp({
+    const app = await createLocalHttpApp({
       bootstrapProofs,
       loggingLevel: 'silent',
       host: '127.0.0.1',
@@ -92,7 +92,7 @@ it('preserves declared application unavailability while redacting unknown failur
   const db = await SqliteDatabase.open(join(directory, 'state.sqlite'));
   const owners = await openTestLocalOwner(db);
   const boot = await owners.bootstrap({ ip: null, userAgent: null });
-  const app = createLocalHttpApp({
+  const app = await createLocalHttpApp({
     loggingLevel: 'silent',
     host: '127.0.0.1',
     origin: 'http://127.0.0.1',

@@ -60,7 +60,7 @@ import type {
   FeishuCallbackRequest,
   ForgotPasswordRequest,
   ForgotPasswordResponse,
-  GatewayAPIKeyPurpose,
+  GatewayKeyModel,
   GatewayAPIKeyView,
   GatewayLLMContextPage,
   GatewayLLMContextQuery,
@@ -255,7 +255,7 @@ export const authApi = {
   logout: () => apiCommand<void>('/api/center/v1/auth/logout', undefined),
   /** `tolerate401` keeps an expired token alive long enough for the app to react. */
   meCenter: (options?: { tolerate401?: boolean; clientApp?: ClientApp }) =>
-    apiQuery<MeResponse>('/api/center/v1/me', options),
+    apiQuery<MeResponse>('/api/center/v1/me', { ...options, inheritTenantScope: false }),
   /** Session identity used by login processing and bootstrap. */
   me: (options?: { tolerate401?: boolean; clientApp?: ClientApp }) => authApi.meCenter(options),
   meTenant: () => apiQuery<MeResponse>('/api/v1/me'),
@@ -557,6 +557,11 @@ export const serviceAccountsApi = {
   update: (id: string, body: UpsertServiceAccountRequest) =>
     apiUpdate<ServiceAccountView>('/api/v1/service-accounts/update', body, {
       query: { id: id }
+    }),
+  copyKey: (serviceAccountId: string, id: string) =>
+    apiCommand<{ token: string }>('/api/v1/service-accounts/api-keys/copy', {
+      id,
+      serviceAccountId
     }),
   createKey: (serviceAccountId: string, body: CreateTenantAPIKeyRequest) =>
     apiCommand<TenantAPIKeyCreatedResponse>('/api/v1/service-accounts/api-keys', body, {
@@ -878,10 +883,12 @@ export const selfMaasCatalogApi = {
 // ---- MaaS gateway API keys ----
 
 export const gatewayAPIKeysApi = {
-  list: (purpose?: GatewayAPIKeyPurpose) =>
-    apiQuery<ListResponse<GatewayAPIKeyView>>('/api/self/v1/gateway/api-keys', {
-      query: asQuery({ purpose })
-    }),
+  list: () => apiQuery<ListResponse<GatewayAPIKeyView>>('/api/self/v1/gateway/api-keys'),
+  models: () => apiQuery<ListResponse<GatewayKeyModel>>('/api/self/v1/gateway/api-keys/models'),
+  copy: (id: string) =>
+    apiCommand<{ token: string }>('/api/self/v1/gateway/api-keys/copy', {}, { query: { id } }),
+  rotate: (id: string) =>
+    apiCommand<GatewayAPIKeyView>('/api/self/v1/gateway/api-keys/rotate', {}, { query: { id } }),
   create: (body: CreateGatewayAPIKeyRequest) =>
     apiCommand<CreateGatewayAPIKeyResponse>('/api/self/v1/gateway/api-keys', body),
   delete: (id: string) =>

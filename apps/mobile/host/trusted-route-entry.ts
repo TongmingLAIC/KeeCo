@@ -5,6 +5,16 @@ import {
   type HostRoute
 } from '@keeco/contracts/host-route';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
+import type { TrustedLocalOwnerView } from './trusted-entries.js';
+
+export const sameTrustedOwner = (
+  initial: TrustedLocalOwnerView,
+  current: TrustedLocalOwnerView | null
+) =>
+  current?.ownerId === initial.ownerId &&
+  current.deviceId === initial.deviceId &&
+  current.scope.tenantId === initial.scope.tenantId &&
+  current.scope.userId === initial.scope.userId;
 
 interface Refusal {
   readonly ok: false;
@@ -23,7 +33,7 @@ export interface TrustedRouteMount<Ctx> {
   /** The HTTP query and body of a bridge payload that does not carry them as one object. */
   request?(payload: Record<string, unknown>): { query?: unknown; body?: unknown };
   /** The caller's context, built after the host admits the route's capability. */
-  context(): Promise<Ctx>;
+  context(payload: Record<string, unknown>): Promise<Ctx>;
   readonly invalid: Refusal;
   /** The refusal for a failure the handler did not name. */
   failure(error: unknown): Refusal;
@@ -70,7 +80,7 @@ export function trustedRouteEntry<Ctx>(
     );
     if (!input) return mount.invalid;
     try {
-      const result = await route.handler(await mount.context(), input);
+      const result = await route.handler(await mount.context(parsed.data), input);
       return result instanceof RouteReply
         ? { ok: true, status: result.status, body: wire(result.body) }
         : wire(result);

@@ -88,6 +88,9 @@ const SERIAL_FILES = [
   'tests/published-api.pg.test.ts',
   // Full API composition imports each account's shipped plugin assets before use.
   'tests/api-artifacts.test.ts',
+  'tests/api-channel-binding.test.ts',
+  'tests/api-mcp-admin.test.ts',
+  'tests/web-plugin-first-use.pg.test.ts',
   'tests/document-host-membership.pg.test.ts',
   'tests/connections-legacy-migration-api.pg.test.ts',
   'tests/interaction/node-device-block-linkage.pg.test.ts',
@@ -127,6 +130,7 @@ const SERIAL_FILES = [
   'tests/meeting-research-native.test.ts',
   'tests/native-git-workbench.test.ts',
   'tests/notifications-application-declarations.test.ts',
+  'tests/personal-disk-policy-wiring.test.ts',
   'tests/peer-connectivity-cloud.pg.test.ts',
   'tests/peer-delegation-complete-native.test.ts',
   'tests/peer-delegation-native.test.ts',
@@ -193,18 +197,17 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'unit',
-          include: pluginTestsOnly
-            ? pluginUnitIncludes
-            : [
-                'tests/**/*.test.ts',
-                ...(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES === undefined
-                  ? pluginUnitIncludes
-                  : [])
-              ],
-          exclude: pluginTestsOnly
-            ? ['tests/e2e/**', ...SERIAL_FILES]
-            : ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions, ...dedicatedExclusions],
-          setupFiles,
+          include: [
+            'tests/**/*.test.ts',
+            ...(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES === undefined
+              ? [
+                  'packages/plugins/src/modules/*/tests/**/*.test.ts',
+                  'packages/plugins/src/modules/*/tests/**/*.test.tsx'
+                ]
+              : [])
+          ],
+          exclude: ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions, ...dedicatedExclusions],
+          setupFiles: ['tests/helpers/office-node-platform.ts'],
           // Private PostgreSQL schema setup can outlast an assertion while migrations share disk.
           hookTimeout: 30_000,
           testTimeout: 15000
@@ -216,7 +219,10 @@ export default defineConfig({
           name: 'serial',
           include: SERIAL_FILES,
           exclude: ['tests/e2e/**', ...systemExclusions, ...dedicatedExclusions],
-          setupFiles: [...setupFiles, 'tests/helpers/warm-template-setup.ts'],
+          setupFiles: [
+            'tests/helpers/office-node-platform.ts',
+            'tests/helpers/warm-template-setup.ts'
+          ],
           // A full host can spend over 15s migrating and mounting plugins before its first request.
           testTimeout: 60_000,
           // Teardown waits for every real host and its storage handles before removing its root.

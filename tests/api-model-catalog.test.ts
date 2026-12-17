@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import { ProviderHttpError } from '@keeco/model-adapters';
+import { ModelAuthorityError } from '@keeco/agent-runtime/portable';
 import { SecretsBox } from '@keeco/secrets';
 import {
   InMemoryModelCatalogStore,
@@ -42,6 +43,7 @@ async function server(
     | 'arkConnection'
     | 'sourceAuthor'
     | 'onSpeechModelRemoved'
+    | 'connected'
   >
 ): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
@@ -76,6 +78,7 @@ const userB = { 'x-test-user': 'user-b' };
 
 describe('model provider interfaces', () => {
   const providers = '/api/self/v1/maas/providers';
+  const platform = '/api/v1/model-providers';
 
   it('imports an authorized Ark profile into an owned connection without exposing the Key', async () => {
     const login = Promise.withResolvers<string>();
@@ -186,17 +189,290 @@ describe('model provider interfaces', () => {
   async function connect(
     app: FastifyInstance,
     providerKey: string,
-    baseUrl: string
+    baseUrl: string,
+    shared = false
   ): Promise<string> {
     const response = await app.inject({
       method: 'POST',
-      url: providers,
-      headers: userA,
+      url: shared ? platform : providers,
+      headers: shared ? admin : userA,
       payload: { providerKey, name: providerKey, baseUrl, apiKey: CANARY }
     });
     expect(response.statusCode, response.body).toBe(201);
     return response.json().data.id;
   }
+
+  const usageWindow = {
+    adminKey: 'synthetic-management-key',
+    from: '2026-12-01T00:00:00.000Z',
+    to: '2026-12-03T00:00:00.000Z'
+  };
+
+  it('isolates organization usage from saved credentials and authorizes each cursor', async () => {
+    const impl = vi.fn<typeof fetch>();
+    const app = await server({ impl });
+    try {
+      const id = await connect(app, 'openai', 'https://api.openai.com/v1');
+      const url = `${providers}/usage?id=${id}&query=organization-language`;
+      const read = (payload: object = usageWindow, headers = userA) =>
+        app.inject({ method: 'POST', url, headers, payload });
+      expect((await read(usageWindow, userB)).statusCode).toBe(404);
+      expect((await read(usageWindow, admin)).statusCode).toBe(404);
+      expect((await read({ ...usageWindow, adminKey: '' })).statusCode).toBe(400);
+      expect((await read({ ...usageWindow, baseUrl: 'https://attacker.invalid' })).statusCode).toBe(
+        400
+      );
+      expect((await read({ ...usageWindow, to: '2027-01-02T00:00:00Z' })).statusCode).toBe(400);
+      expect(impl).not.toHaveBeenCalled();
+
+      const start = Date.parse(usageWindow.from) / 1000;
+      const end = Date.parse(usageWindow.to) / 1000;
+      const page = {
+        data: [
+          {
+            start_time: start,
+            end_time: start + 86400,
+            results: [
+              {
+                input_tokens: 8,
+                input_cached_tokens: 2,
+                input_cache_write_tokens: 1,
+                output_tokens: 4,
+                num_model_requests: 1
+              }
+            ]
+          }
+        ],
+        has_more: true,
+        next_page: 'more +/='
+      };
+      impl.mockResolvedValueOnce(Response.json(page)).mockResolvedValueOnce(
+        Response.json({
+          data: [{ start_time: start + 86400, end_time: end, results: [] }],
+          has_more: false
+        })
+      );
+      const result = await read();
+      expect(result.statusCode, result.body).toBe(200);
+      expect(result.headers['cache-control']).toContain('no-store');
+      expect(result.json().data).toMatchObject({
+        scope: 'organization',
+        buckets: [
+          {
+            from: usageWindow.from,
+            inputTokens: 8,
+            outputTokens: 4,
+            cacheReadTokens: 2,
+            cacheWriteTokens: 1,
+            requests: 1
+          },
+          { to: usageWindow.to, inputTokens: 0, requests: 0 }
+        ]
+      });
+      expect(JSON.stringify(impl.mock.calls)).not.toContain(CANARY);
+      expect(result.body).not.toContain(usageWindow.adminKey);
+      expect(impl).toHaveBeenCalledTimes(2);
+      for (const [index, [address, init]] of impl.mock.calls.entries()) {
+        const target = new URL(String(address));
+        expect(target.origin + target.pathname).toBe(
+          'https://api.openai.com/v1/organization/usage/completions'
+        );
+        expect(target.searchParams.get('start_time')).toBe(String(start));
+        expect(target.searchParams.get('end_time')).toBe(String(end));
+        expect(target.searchParams.get('page')).toBe(index ? page.next_page : null);
+        expect(target.href).not.toContain(usageWindow.adminKey);
+        expect(init).toMatchObject({
+          method: 'GET',
+          redirect: 'error',
+          headers: { authorization: 'Bearer ' + usageWindow.adminKey }
+        });
+      }
+      impl.mockResolvedValueOnce(new Response(usageWindow.adminKey, { status: 403 }));
+      const failure = await read();
+      expect(failure.statusCode).toBe(502);
+      expect(failure.body).not.toContain(usageWindow.adminKey);
+      impl.mockResolvedValueOnce(Response.json({ ...page, next_page: usageWindow.adminKey }));
+      expect((await read()).statusCode).toBe(502);
+      impl.mockImplementationOnce(async () => {
+        await app.inject({
+          method: 'POST',
+          url: `${providers}/update?id=${id}`,
+          headers: userA,
+          payload: { status: 'disabled' }
+        });
+        return Response.json(page);
+      });
+      expect((await read()).statusCode).toBe(409);
+      expect(impl).toHaveBeenCalledTimes(5);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('requires management authority for a platform query and normalizes Claude usage', async () => {
+    const impl = vi.fn<typeof fetch>();
+    const app = await server({ impl });
+    try {
+      const id = await connect(app, 'claude', 'https://api.anthropic.com/v1', true);
+      const path = `${platform}/usage?id=${id}&query=organization-language&tenantId=t1`;
+      const read = (headers = admin, suffix = '') =>
+        app.inject({ method: 'POST', url: path + suffix, headers, payload: usageWindow });
+      expect((await read(userA)).statusCode).toBe(403);
+      expect((await read(userA, '&scope=own')).statusCode).toBe(404);
+      expect((await read(admin, '&scope=own')).statusCode).toBe(404);
+      expect(impl).not.toHaveBeenCalled();
+      impl.mockResolvedValueOnce(
+        Response.json({
+          data: [
+            {
+              starting_at: usageWindow.from,
+              ending_at: '2026-12-02T00:00:00Z',
+              results: [
+                {
+                  uncached_input_tokens: 10,
+                  output_tokens: 4,
+                  cache_read_input_tokens: 3,
+                  cache_creation: { ephemeral_5m_input_tokens: 1, ephemeral_1h_input_tokens: 2 }
+                }
+              ]
+            }
+          ],
+          has_more: false,
+          next_page: null
+        })
+      );
+      const result = await read();
+      expect(result.statusCode, result.body).toBe(200);
+      expect(result.json().data.buckets).toMatchObject([
+        {
+          inputTokens: 16,
+          outputTokens: 4,
+          cacheReadTokens: 3,
+          cacheWriteTokens: 3,
+          requests: null
+        }
+      ]);
+      const [address, init] = impl.mock.calls[0]!;
+      const target = new URL(String(address));
+      expect(target.origin + target.pathname).toBe(
+        'https://api.anthropic.com/v1/organizations/usage_report/messages'
+      );
+      expect(target.searchParams.get('starting_at')).toBe(usageWindow.from);
+      expect(target.searchParams.get('ending_at')).toBe(usageWindow.to);
+      expect(init?.headers).toEqual({
+        'x-api-key': usageWindow.adminKey,
+        'anthropic-version': '2026-10-21'
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('signs each Ark directory page and discards undisclosed fields', async () => {
+    const impl = vi.fn<typeof fetch>();
+    const app = await server({ impl });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(usageWindow.from));
+    try {
+      const id = await connect(app, 'ark', 'https://ark.cn-beijing.volces.com/api/v3');
+      const payload = {
+        accessKeyId: 'synthetic-access-id',
+        secretAccessKey: 'test-administration-secret',
+        projectName: 'demo'
+      };
+      const read = (query = 'inference-endpoints') =>
+        app.inject({
+          method: 'POST',
+          url: `${providers}/models?id=${id}&query=${query}`,
+          headers: userA,
+          payload
+        });
+      expect((await read('base-models')).statusCode).toBe(422);
+      expect(impl).not.toHaveBeenCalled();
+      for (const Id of ['ep-a', 'ep-b'])
+        impl.mockResolvedValueOnce(
+          Response.json({
+            ResponseMetadata: { RequestId: 'supplier-id' },
+            Result: {
+              TotalCount: 2,
+              Items: [
+                {
+                  Id,
+                  Status: 'Running',
+                  ProjectName: 'demo',
+                  Extra: payload.secretAccessKey,
+                  ModelReference: { FoundationModel: { Name: 'sample', ModelVersion: '1' } }
+                }
+              ]
+            }
+          })
+        );
+      const result = await read();
+      expect(result.statusCode, result.body).toBe(200);
+      expect(result.json().data).toMatchObject({
+        scope: 'inference-endpoints',
+        endpoints: [
+          { id: 'ep-a', projectName: 'demo', model: 'sample', version: '1', status: 'Running' },
+          { id: 'ep-b' }
+        ]
+      });
+      expect(result.body).not.toContain(payload.secretAccessKey);
+      expect(JSON.stringify(impl.mock.calls)).not.toContain(payload.secretAccessKey);
+      expect(JSON.stringify(impl.mock.calls)).not.toContain(CANARY);
+      expect(impl).toHaveBeenNthCalledWith(
+        1,
+        'https://ark.cn-beijing.volcengineapi.com/?Action=ListEndpoints&Version=2024-01-01',
+        expect.objectContaining({
+          method: 'POST',
+          redirect: 'error',
+          headers: expect.objectContaining({
+            'x-date': '20261201T000000Z',
+            authorization:
+              'HMAC-SHA256 Credential=synthetic-access-id/20261201/cn-beijing/ark/request, SignedHeaders=host;x-content-sha256;x-date, Signature=d9673dde4808ec39c5cae0afbe50be8caccca3f9aa34a6676b453ceb3937895f'
+          })
+        })
+      );
+      expect(JSON.parse(String(impl.mock.calls[1]![1]?.body))).toEqual({
+        PageNumber: 2,
+        PageSize: 100,
+        ProjectName: 'demo'
+      });
+    } finally {
+      clock.mockRestore();
+      await app.close();
+    }
+  });
+
+  it('reports automatic request reconciliation only for eligible SophNet connections', async () => {
+    const impl = vi.fn<typeof fetch>();
+    const app = await server({ impl });
+    try {
+      const openApis = 'https://www.sophnet.com/api/open-apis/v1';
+      for (const [baseUrl, shared, availability] of [
+        [openApis, true, 'automatic'],
+        [openApis, false, 'connection-required'],
+        ['https://api.sophnet.com/v1', true, 'connection-required']
+      ] as const) {
+        const id = await connect(
+          app,
+          shared && baseUrl === openApis ? 'sophnet-shared' : 'sophnet',
+          baseUrl,
+          shared
+        );
+        const result = await app.inject({
+          url: `${shared ? platform : providers}/interfaces?id=${id}`,
+          headers: shared ? admin : userA
+        });
+        expect(result.json().data.requestUsage).toMatchObject({
+          protocol: 'sophnet.request-usage',
+          interface: { execution: 'gateway', path: '/usages/detail' },
+          availability
+        });
+      }
+      expect(impl).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
 
   it('describes the gateway operations, formats and organization-only credentials', async () => {
     const fetchImpl = vi.fn<typeof fetch>();
@@ -252,7 +528,7 @@ describe('model provider interfaces', () => {
         usageQueries: [
           {
             id: 'organization-language',
-            availability: 'declared',
+            availability: 'credential-required',
             credential: { id: 'admin-key', kind: 'api-key', purpose: 'administration' },
             interface: {
               path: '/organization/usage/completions',
@@ -382,7 +658,7 @@ describe('model provider interfaces', () => {
           },
           {
             id: 'inference-endpoints',
-            availability: 'declared',
+            availability: 'credential-required',
             credential: { kind: 'access-key-pair', purpose: 'administration' },
             interface: {
               method: 'POST',
@@ -401,7 +677,7 @@ describe('model provider interfaces', () => {
         routes: [expect.objectContaining({ protocol: 'openai.chat' })],
         modelQueries: [
           expect.objectContaining({ id: 'base-models', availability: 'connection-required' }),
-          expect.objectContaining({ availability: 'declared' })
+          expect.objectContaining({ availability: 'credential-required' })
         ]
       });
       const models = (id: string, query: string) =>
@@ -1867,7 +2143,7 @@ describe('model catalog API', () => {
           modelService: {
             id: 'Model/keeco/volcengine-ark',
             route: 'volcengine-ark',
-            version: '0.1.0',
+            version: '0.2.0',
             operations: { 'model.language.generate': '1.0.0' }
           }
         }
@@ -2049,7 +2325,11 @@ describe('model catalog API', () => {
       method: 'POST',
       url: '/api/self/v1/runtime/model-preference/update',
       headers: userA,
-      payload: { modelScope: 'personal', defaultModelId: 'gpt-pro', defaultModelName: 'GPT Pro' }
+      payload: {
+        modelScope: 'personal',
+        defaultModelId: 'gpt-pro',
+        defaultModelName: 'Untrusted label'
+      }
     });
     expect(saved.statusCode).toBe(200);
     const read = await app.inject({
@@ -2061,6 +2341,22 @@ describe('model catalog API', () => {
       .data;
     expect(pref.defaultModelId).toBe('gpt-pro');
     expect(pref.defaultModelName).toBe('GPT Pro');
+    const legacy = '/api/v1/models/preference';
+    expect((await app.inject({ url: legacy, headers: userB })).json()).toEqual({ data: null });
+    expect((await app.inject({ url: legacy, headers: userA })).json()).toEqual(saved.json());
+    const cleared = await app.inject({
+      method: 'POST',
+      url: legacy + '/update',
+      headers: userA,
+      payload: { modelScope: 'tenant', defaultModelId: 'auto', defaultModelName: 'Untrusted' }
+    });
+    expect(cleared.json().data).toMatchObject({
+      modelScope: 'personal',
+      defaultModelId: 'auto',
+      defaultModelName: null
+    });
+    const current = await app.inject({ url: '/api/self/v1/models/default', headers: userA });
+    expect(current.json().defaultModelId).toBe('auto');
 
     // A preference for a model the user cannot run is rejected.
     const denied = await app.inject({
@@ -2075,6 +2371,38 @@ describe('model catalog API', () => {
 });
 
 describe('account default model API', () => {
+  it('checks the same live connection for default and preference writes', async () => {
+    const saveDefault = vi.fn(async () => {
+      throw new ModelAuthorityError('model_not_authorized', 'device_access_revoked');
+    });
+    const app = await server(undefined, undefined, {
+      connected: { list: vi.fn(), defaultView: vi.fn(), saveDefault }
+    });
+    try {
+      const defaultModelId = 'connected/link/device/tenant/model';
+      for (const url of [
+        '/api/self/v1/models/default',
+        '/api/self/v1/runtime/model-preference/update',
+        '/api/v1/models/preference/update'
+      ]) {
+        const refused = await app.inject({
+          method: 'POST',
+          url,
+          headers: userA,
+          payload: { defaultModelId, modelScope: 'personal' }
+        });
+        expect(refused.statusCode).toBe(403);
+        expect(refused.json().error.code).toBe('model_not_authorized');
+        expect(saveDefault).toHaveBeenLastCalledWith(
+          expect.objectContaining({ tenantId: 't1', userId: 'user-a' }),
+          defaultModelId
+        );
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
   it('uses one effective default for settings and admission, preserves unavailable choices and clears to auto', async () => {
     const app = await server();
     try {

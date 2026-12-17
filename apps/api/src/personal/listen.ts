@@ -3,6 +3,7 @@ import type { AccountRoutesScope } from './account-routes.js';
 /** @internal */
 export async function openListener(d: AccountRoutesScope) {
   const { app, config, layout } = d;
+  await d.database.finishInitialSchema();
   await d.product.mount();
   // Listener port (A05 desktop startup protocol, frozen 2026-10-18): the host
   // allocates a loopback port, writes it into the config as BOTH

@@ -40,7 +40,7 @@ spec:
       kind: session
       entry: keeco-klein
       version: 2.0.0
-      title: klein.inspect
+      title: 查看项目
       description: Inspect the authorized project. With discover=true, extract source-backed interface contracts using MCPWorkflow, including request sites the compiler could not resolve and the data flows between requests. query narrows tools and interfaces; compiler supplies options for sources the analyzer cannot resolve alone. Each tool carries runtime, its entry under the runtime contract; an unresolved call may carry draft, a ready catalog entry.
       availability: host
       input:
@@ -53,7 +53,7 @@ spec:
       kind: session
       entry: keeco-klein
       version: 2.0.0
-      title: klein.draft
+      title: 起草任务图
       description: Start a new workflow here. Internally analyzes the authorized frontend and returns workflow, catalog, evidence and exact gaps. Call first using only business step id and type (form/read); fields, operation and identity are optional and unknown values must be omitted. No prior inspect or source reads required. After delivering the draft, inspect or read source only for its reported gaps.
       availability: host
       input:
@@ -67,7 +67,7 @@ spec:
       activity: webRead
       entry: keeco-klein
       version: 2.0.0
-      title: klein.observe
+      title: 采集页面证据
       description: Collect structural MCPWorkflow page evidence for a graph node from the selected session tab.
       availability: host
       input:
@@ -80,7 +80,7 @@ spec:
       kind: session
       entry: keeco-klein
       version: 2.0.0
-      title: klein.validate
+      title: 校验草稿
       description: Find the current project's draft or use inline documents. Check the catalog, task graph, bindings and evidence without calling a model or building a package.
       availability: host
       input:
@@ -93,7 +93,7 @@ spec:
       kind: session
       entry: keeco-klein
       version: 2.0.0
-      title: klein.compile
+      title: 编译插件
       description: Compile the current project's draft. Call directly with no arguments when using a saved draft. Check evidence, generate bindings with the KeeCo session model and build an installable keeco.yaml plugin, or report exact gaps.
       availability: host
       input:
@@ -106,7 +106,7 @@ spec:
       kind: session
       entry: keeco-klein
       version: 2.0.0
-      title: klein.rehearse
+      title: 演练插件
       description: Rehearse the compiled plugin on the selected session tab before installing it. Runs its reads for real, opens and fills the first write step, and stops before any write request is sent. Returns per-step status, read outputs and the failing step with its error.
       availability: host
       input:
@@ -119,7 +119,7 @@ spec:
       kind: session
       entry: keeco-klein
       version: 2.0.0
-      title: klein.install
+      title: 安装插件
       description: Install the compiled MCPWorkflow plugin. Bind the selected website when requested by the user.
       availability: host
       input:

@@ -43,6 +43,13 @@ const step = (
 const reads = { tools: ['workspace.files.read'] };
 
 describe('progress reminder', () => {
+  it('excludes internal review steps when the ledger omits model requests', () => {
+    const review = { ...step('r', 25, 45, { text: 'private' }), requestPurpose: 'tool-review' };
+    expect(nativeProgressReminder('run', [review], t0 + 120_000)).toBeNull();
+    const calls = [step('1', 0, 20, reads), review];
+    expect(nativeProgressReminder('run', calls, t0 + 61_000)).toContain('61 seconds');
+  });
+
   it('stays quiet while the task is short', () => {
     expect(PROGRESS_REMINDER_SILENCE_MS).toBe(60_000);
     expect(nativeProgressReminder('run', [step('1', 0, 20, reads)], t0 + 30_000)).toBeNull();

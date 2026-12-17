@@ -24,8 +24,8 @@ function declares(models: readonly string[] | undefined, model: string, wire: Mo
 }
 
 /** Compatible servers may use the same field for replay-only data; only a declared model publishes reasoning. */
-export function publishesChatReasoning(wire: ModelRouteWire | undefined, model?: string): boolean {
-  return wire && model ? declares(wire.chatReasoningModels, model, wire) : false;
+export function publishesChatReasoning(wire: ModelRouteWire | undefined, model: string): boolean {
+  return wire ? declares(wire.chatReasoningModels, model, wire) : false;
 }
 
 /** Whether the route retries this model once after a structured pre-stream parameter refusal. */

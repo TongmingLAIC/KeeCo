@@ -219,6 +219,7 @@ export interface PersonalLocalRuntime {
    * `facts()` is the same snapshot the status route reads.
    */
   readonly maintenance: LocalMaintenanceSweep;
+  waitForSessionTitles?(): Promise<void>;
   /** Actual loopback port after listen (dynamic unless configured). */
   readonly port: number;
   close(): Promise<void>;
@@ -338,11 +339,13 @@ export function localCapabilities(
  * class's private fields must not leak into the composition contract.
  */
 export type LocalHostKeyChannel = HostMasterKeyProvider & {
+  nativeComputer?(): Promise<{ binaryPath: string; sha256: string; controllerPid: number } | null>;
   nativeBrowserAvailable?(): Promise<boolean>;
   nativeBrowserRequest?(input: import('@keeco/contracts').NativeBrowserRequest): Promise<unknown>;
   deferHeavyMaintenance?(): Promise<boolean>;
   userTerminalsAvailable?(): Promise<boolean>;
   resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
+  readonly systemProxyGeneration?: number;
   close(): Promise<void>;
   chooseProjectDirectory?(): Promise<string | null>;
   openManagedDocument?: import('@keeco/contracts').OpenDesktopManagedFile;
@@ -446,6 +449,9 @@ export interface PersonalLocalOptions {
   readonly admissionRuns?: boolean;
   /** Host admission control for bounded conversation plans. */
   readonly sessionPlans?: boolean;
+  readonly sessionGuidanceVersion?: 1 | 2;
+  readonly sessionContinuityVersion?: 1;
+  readonly reuseModelTransport?: boolean;
   readonly projectDependencies?: () => import('@keeco/plugins/project-files').ProjectDependencyRuntimePort;
   /**
    * EC-06a target side (interfaces.md §9.6): present ⇒ this host accepts
@@ -652,6 +658,9 @@ export async function startPersonalLocal(
       ...(d.bridge === undefined ? {} : { bridge: d.bridge }),
       materials: d.materials,
       maintenance: d.maintenance,
+      waitForSessionTitles: async () => {
+        await d.sessionTitleGeneration?.waitForPending();
+      },
       ...(d.hostKey === null ? {} : { hostKey: d.hostKey }),
       ...(d.secrets === null ? {} : { secrets: d.secrets }),
       ...(d.hostIdentity === null ? {} : { hostIdentity: d.hostIdentity }),
@@ -662,6 +671,7 @@ export async function startPersonalLocal(
       port: d.port,
       close() {
         d.closing ??= (async () => {
+          d.shutdownUpgrades.abort();
           // Pump first: stop claiming new dispatch passes and wait out the one
           // in flight before anything else closes (a pass already talking to a
           // model settles into the durable ledger either way). The session loop
@@ -778,6 +788,57 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
   process.on('SIGINT', onSigint);
   process.on('SIGTERM', onSigterm);
   if (process.connected) process.once('disconnect', onParentDisconnect);
+  if (hostKey && process.connected) process.send?.({ type: 'local-ready' }, () => {});
+}
+
+function localStartupFailure(
+  error: unknown,
+  seen = new Set<Error>()
+): LocalHostStartupFailure | null {
+  if (!(error instanceof Error) || seen.has(error)) return null;
+  seen.add(error);
+  const code = 'code' in error ? error.code : error.message;
+  switch (code) {
+    case 'sqlite_owner_locked':
+      return 'local_data_in_use';
+    case 'ENOSPC':
+    case 'EDQUOT':
+    case 'sqlite_disk_full':
+    case 'sqlite_write_reservation_exhausted':
+      return 'local_disk_full';
+    case 'EROFS':
+    case 'sqlite_readonly':
+      return 'local_data_readonly';
+    case 'sqlite_schema_newer_than_runtime':
+    case 'sqlite_domain_schema_newer_than_runtime':
+      return 'local_data_newer';
+    case 'sqlite_corrupt':
+      return 'local_data_check_failed';
+    case 'sqlite_migration_checksum_mismatch':
+    case 'sqlite_domain_migration_gap':
+    case 'sqlite_migration_foreign_key_violation':
+      return 'local_data_upgrade_failed';
+    case 'secret_key_locked':
+      return 'local_key_locked';
+    case 'host_key_unavailable':
+    case 'secret_key_missing':
+    case 'secret_key_unsupported':
+    case 'secret_key_unavailable':
+      return 'local_key_unavailable';
+    case 'EADDRINUSE':
+      return 'local_port_in_use';
+    default: {
+      const cause = localStartupFailure(error.cause, seen);
+      if (cause) return cause;
+      if (error instanceof AggregateError) {
+        for (const child of error.errors) {
+          const failure = localStartupFailure(child, seen);
+          if (failure) return failure;
+        }
+      }
+      return null;
+    }
+  }
 }
 
 function localStartupFailure(

@@ -356,7 +356,7 @@ function officeExecutor(
     description:
       OFFICE_CREATE_GUIDANCE +
       ' ' +
-      'Create, read and edit Office documents. Call capabilities for supported formats and commands. Creation makes an initial file; write the requested body with compose or transact, then inspect the saved content before reporting completion. ' +
+      'Create, read and edit Office documents. Call capabilities for supported formats and commands. For Word, create with a complete plan when possible. If the file still needs content, write it using the format-specific tools. Inspect saved content before reporting completion. ' +
       OFFICE_REPLY_GUIDANCE +
       ' ' +
       PPTX_INSERT_SLIDE_GUIDANCE +

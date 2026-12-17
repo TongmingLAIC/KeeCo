@@ -33,6 +33,7 @@ import { KNOWLEDGE_PERM_CONTENT_MANAGE, type KnowledgeService } from '@keeco/plu
 import type { SkillsAdmin, SkillsHost } from '@keeco/plugins/skills';
 import type { SessionStore } from '@keeco/plugins/sessions';
 import { registerAgentActivityRoutes } from './agent-activity.js';
+import { registerAgentMonitor, type AgentMonitorAccess } from './agent-monitor.js';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
 import { registerCommunityModelHubRoutes } from './community-model-hub.js';
 import { registerConnectorRoutes } from './connectors.js';
@@ -42,7 +43,6 @@ import { registerGenuiRoutes } from './genui.js';
 import { registerAutomationRoutes } from './automations.js';
 import { registerHighlightsRoutes, type HighlightsRouteOptions } from './highlights.js';
 import { dataOwnerOf, requestOwner, type Host, type StoredHost } from './host.js';
-import { registerHumanDecisionRoutes } from './human-decisions.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
 import { registerManagementSessionMonitor } from './management-session-monitor.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
@@ -127,9 +127,11 @@ const domains = {
     app: FastifyInstance,
     host: Host,
     events: SessionEventRouteOptions,
-    activity: Pick<ActivityOptions, 'dialect' | 'read'> | null
+    activity: Pick<ActivityOptions, 'dialect' | 'read'> | null,
+    performance: AgentMonitorAccess
   ) {
     registerSessionEventRoutes(app, events);
+    registerAgentMonitor(app, stored(host), events, performance);
     if (activity)
       registerAgentActivityRoutes(app, {
         ...activity,
@@ -169,11 +171,6 @@ const domains = {
     }),
   sessionMeetings: (app: FastifyInstance, _host: Host, meetings: SessionMeetings) =>
     meetings.mount(app),
-  humanDecisions: (
-    app: FastifyInstance,
-    host: Host,
-    options: Omit<Options<typeof registerHumanDecisionRoutes>, 'actorOf'>
-  ) => registerHumanDecisionRoutes(app, { ...options, actorOf: host.principal }),
   highlights(
     app: FastifyInstance,
     host: Host,

@@ -1,5 +1,8 @@
 import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
 import { localPathSearchAccess } from '@keeco/plugins/workspace-files/local-path-search';
+import { localFileDefinition, projectFileDeclaration } from '@keeco/plugins/workspace-files';
+import { supportsPeerProjectFileCall } from '../packages/execution-plane/src/application-permission-port.js';
+import { isWebApplicationTool } from '../packages/execution-plane/src/web-application-call.js';
 import { localizedText, parseConnectorCapability } from '@keeco/contracts';
 import { expect, it, vi } from 'vitest';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
@@ -7,7 +10,7 @@ import { NativeAgentTools, defineNativeToolDefinitions } from '@keeco/execution-
 import type { NativeToolInvoker } from '../packages/execution-plane/src/harness/native-tool-bridge.js';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
-import { agentRuntimeTools } from '@keeco/plugins/sessions';
+import { agentRuntimeTools, extendEvidencePageSchema } from '@keeco/plugins/sessions';
 import {
   CapabilityPermissions,
   createRunToolApprovalPolicy,
@@ -16,8 +19,8 @@ import {
 } from '@keeco/execution-plane';
 import type { SystemCapability } from '../packages/execution-plane/src/system-capability-catalog.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
-import { AGENT_IDS, RELEASE_DIGESTS } from './execution-binding/fixtures.js';
 import { permissionControl } from './helpers/permission-policy.js';
+import { AGENT_IDS, RELEASE_DIGESTS } from './execution-binding/fixtures.js';
 
 async function fixture(
   readCapability = 'workspace.files.read',
@@ -91,10 +94,12 @@ async function fixture(
     getRun: vi.fn()
   };
   const permissions = new CapabilityPermissions(storage, () => definitions);
+  const localSourceRoot = vi.fn(async (): Promise<string | null> => null);
   const native = new NativeAgentTools({
     store: new InMemoryRunStore(),
     permissions,
     sessionFileScope,
+    localSourceRoot,
     canSearchLocalPaths,
     ...(sourceToolDeferral ? { sourceToolDeferral } : {})
   });
@@ -120,6 +125,7 @@ async function fixture(
     permissions,
     native,
     discover,
+    localSourceRoot,
     tool,
     block: (...capabilities: string[]) => {
       for (const id of capabilities.length ? capabilities : definitions.map((item) => item.id))
@@ -127,6 +133,48 @@ async function fixture(
     }
   };
 }
+
+it('requires the exact sealed evidence schema and a live grant at approval', async () => {
+  const f = await fixture('agent.result');
+  try {
+    const revalidate = vi.fn(async () => ({ ok: true as const }));
+    const approve = createRunToolApprovalPolicy(
+      { getRun: async () => f.run, revalidateSessionRun: revalidate },
+      { waiver: async () => null },
+      f.permissions
+    );
+    const decide = (toolSchema: unknown) =>
+      approve({
+        runId: f.run.id,
+        tenantId: f.run.tenantId,
+        capabilityId: 'agent.result',
+        toolName: 'agent.result',
+        arguments: { part: 'index' },
+        toolSchema,
+        sideEffect: 'none',
+        signal: new AbortController().signal
+      });
+    const base = f.definitions[0]!.schema;
+    const extended = extendEvidencePageSchema('agent.result', base);
+    const drift = { kind: 'deny', reason: 'capability_registration_changed' };
+    expect(await decide(extended)).toMatchObject(drift);
+    expect(await decide(base)).toMatchObject({ kind: 'allow' });
+    f.run.binding = { ...f.run.binding!, sessionContinuityVersion: 1 };
+    expect(await decide(base)).toMatchObject(drift);
+    expect(await decide({ ...extended, additionalProperties: true })).toMatchObject(drift);
+    expect(await decide(extended)).toMatchObject({ kind: 'allow' });
+    revalidate.mockResolvedValueOnce({
+      ok: false,
+      reason: 'session_authorization_revoked'
+    } as never);
+    expect(await decide(extended)).toMatchObject({
+      kind: 'deny',
+      reason: 'session_authorization_revoked'
+    });
+  } finally {
+    await f.native.close();
+  }
+});
 
 it('ignores old allow and deny settings in project tool discovery and honors live resource policy', async () => {
   const f = await fixture();
@@ -177,6 +225,63 @@ it('offers workspace operations only while the session has an authorized directo
   }
 });
 
+function desktopOwner(f: Awaited<ReturnType<typeof fixture>>, ownerId: string) {
+  const principal = {
+    ...f.run.input.principal!,
+    source: 'trusted-local' as const,
+    localOwnerAuthentication: {
+      kind: 'local-owner' as const,
+      ownerId,
+      deviceId: 'device',
+      proof: {
+        kind: 'loopback' as const,
+        channel: 'trusted-host' as const,
+        verifiedAt: new Date().toISOString()
+      }
+    }
+  };
+  f.run.input.principal = principal;
+  f.run.binding = { ...f.run.binding!, principal };
+  return principal;
+}
+
+it('discovers definitions on demand only for a live local source folder', async () => {
+  const { id, schema } = localFileDefinition;
+  const args = { path: 'src/page.tsx', expectedVersion: 1, line: 4, column: 3 };
+  expect(schema.safeParse(args).success).toBe(true);
+  for (const extra of [
+    { path: '../page.tsx' },
+    { expectedVersion: 0 },
+    { line: 0 },
+    { column: 0 },
+    { projectId: 'other' }
+  ])
+    expect(schema.safeParse({ ...args, ...extra }).success).toBe(false);
+  expect(isWebApplicationTool(id)).toBe(false);
+  expect(supportsPeerProjectFileCall(id)).toBe(false);
+  expect(projectFileDeclaration('project.files.definition')).toBeUndefined();
+  let reason: string | undefined;
+  const f = await fixture(id, 'files.read', async () => reason);
+  const request = { names: [id] };
+  try {
+    f.run.executionKind = 'harness';
+    desktopOwner(f, 'local-owner');
+    await expect(f.discover(request)).rejects.toThrow('Only tools currently available');
+    f.localSourceRoot.mockResolvedValue('folder');
+    await expect(f.discover(request)).resolves.toMatchObject({ loadedTools: [id] });
+    reason = 'Complete the pending analysis.';
+    await expect(f.discover(request)).resolves.toMatchObject({
+      loadedTools: [],
+      nextAction: reason
+    });
+    reason = undefined;
+    f.run.parentRunId = 'parent';
+    await expect(f.discover(request)).rejects.toThrow('Only tools currently available');
+  } finally {
+    await f.native.close();
+  }
+});
+
 it('loads local name search only for the desktop owner or its resident installation in the private home session', async () => {
   const home = { ...AGENT_IDS, ownerId: 'local-owner', ownerUserId: 'owner' };
   const folders = { canSearchPaths: vi.fn(async () => true) };
@@ -192,22 +297,7 @@ it('loads local name search only for the desktop owner or its resident installat
     localPathSearchAccess(folders, residentFor)
   );
   try {
-    const principal = {
-      ...f.run.input.principal!,
-      source: 'trusted-local' as const,
-      localOwnerAuthentication: {
-        kind: 'local-owner' as const,
-        ownerId: home.ownerId,
-        deviceId: 'device',
-        proof: {
-          kind: 'loopback' as const,
-          channel: 'trusted-host' as const,
-          verifiedAt: new Date().toISOString()
-        }
-      }
-    };
-    f.run.input.principal = principal;
-    f.run.binding = { ...f.run.binding!, principal };
+    const principal = desktopOwner(f, home.ownerId);
     await expect(f.discover(search)).resolves.toMatchObject({ loadedTools: search.names });
     const agent = {
       ...AGENT_IDS,
@@ -218,7 +308,7 @@ it('loads local name search only for the desktop owner or its resident installat
       behaviorDigest: RELEASE_DIGESTS.behavior,
       compilerVersion: '1'
     };
-    f.run.binding = { ...f.run.binding, agent };
+    f.run.binding = { ...f.run.binding!, agent };
     await expect(f.discover(search)).resolves.toMatchObject({ loadedTools: search.names });
     for (const field of ['ownerId', 'ownerUserId', 'agentId', 'installationId'] as const) {
       residentFor.mockResolvedValueOnce({ ...home, [field]: 'other' });

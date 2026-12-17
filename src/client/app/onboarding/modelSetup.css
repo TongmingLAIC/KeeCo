@@ -26,6 +26,11 @@
 .model-setup-actions > button {
   flex-shrink: 0;
 }
+.model-setup-providers-loading {
+  display: grid;
+  place-items: center;
+  min-height: var(--keeco-space-12);
+}
 .model-setup-model-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -133,6 +138,9 @@
 .default-model-picker > p {
   margin: 0;
 }
+.default-model-loading.content-state {
+  min-height: min(40dvh, calc(var(--keeco-space-12) * 5));
+}
 .default-model-back {
   justify-self: start;
 }
@@ -212,7 +220,8 @@
   border-end-end-radius: inherit;
 }
 @media (hover: hover) {
-  .default-model-row:not([data-current], [data-checking], :hover, :focus-within)
+  .default-model-picker:not(.default-model-inline)
+    .default-model-row:not([data-current], [data-checking], :hover, :focus-within)
     .default-model-row-action {
     opacity: 0;
     pointer-events: none;

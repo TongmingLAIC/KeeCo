@@ -95,7 +95,8 @@ export function localPluginComponents(options: {
       else {
         const entry = {
           key: key ?? '',
-          pending: (async () => authority.resolve(await actorOf(principal)))()
+          pending: (async () =>
+            authority.resolve(await actorOf(principal), undefined, 'installed'))()
         };
         if (scope !== undefined && key !== undefined) {
           scope.set(authority, entry);

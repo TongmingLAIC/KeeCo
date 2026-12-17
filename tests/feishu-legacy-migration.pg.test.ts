@@ -54,10 +54,11 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
         userId
       );
       if (!user) throw new Error('Expected registered owner');
+      const engine = postgresIsolatedEngine(pool);
       await assertFeishuLegacyMigrationContract({
-        core: new SqlConnectionCoreStore(postgresIsolatedEngine(pool)),
+        core: new SqlConnectionCoreStore(engine),
         credentials: new SqlCredentialStore(
-          postgresIsolatedEngine(pool),
+          engine,
           new SecretsBox({ masterKey: generateMasterKey() })
         ),
         principal: {

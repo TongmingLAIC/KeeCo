@@ -3,6 +3,7 @@ import {
   SqlCostGovernanceStore,
   webCostGovernanceHost
 } from '../apps/api/src/storage/cost-governance-store.js';
+import { catalogUsageLabels } from '../apps/api/src/storage/usage-statistics-hosts.js';
 import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -12,17 +13,23 @@ import { describe, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
+import { SqlModelCatalogStore } from '@keeco/model-gateway';
 import { MonthlyBudgetService, billingPeriod } from '@keeco/usage';
 import { registerMonthlyQuotaAdmin } from '../apps/api/src/monthly-quota-admin.js';
 
 function pgMonthlyQuotaAdmin(pool: Pool) {
   const budget = new MonthlyBudgetService(pool);
+  const engine = postgresEngine(pool, { detached: true });
+  const catalog = new SqlModelCatalogStore(engine, { preferences: { owner: 'account' } });
   return new SqlMonthlyQuotaAdmin(
     budget.ledger,
     budget,
     new SqlCostGovernanceStore(
-      postgresEngine(pool, { detached: true }),
-      webCostGovernanceHost(pool, async () => new Map())
+      engine,
+      webCostGovernanceHost(
+        pool,
+        catalogUsageLabels(() => catalog)
+      )
     )
   );
 }

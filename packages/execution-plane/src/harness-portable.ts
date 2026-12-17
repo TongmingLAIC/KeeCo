@@ -43,4 +43,8 @@ export type {
   ApplicationInstallationPredicates
 } from './application-permission-declarations-core.js';
 
-export { applicationDomains } from './application-permission-port.js';
+export {
+  applicationDomain,
+  applicationDomains,
+  applicationPolicyCapability
+} from './application-permission-port.js';

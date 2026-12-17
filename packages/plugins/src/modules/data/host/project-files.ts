@@ -7,7 +7,7 @@ import {
   type DataInvocation,
   type VersionRef
 } from '@keeco/plugins/data';
-import { decodeDataText } from './text-encoding.js';
+import { decodeTextSource } from './text-encoding.js';
 
 /** The current owner proved the same file identity at a newer revision. Digest,
  * parser and identity mismatches remain ordinary integrity failures. */
@@ -115,7 +115,7 @@ export function localDataProjectFiles(options: {
       source.extraction = extracted.extraction;
       text = extracted.text;
     } else {
-      text = decodeDataText(file.bytes);
+      text = decodeTextSource(file.bytes);
     }
     await options.authorize(path);
     await assertTarget(root);

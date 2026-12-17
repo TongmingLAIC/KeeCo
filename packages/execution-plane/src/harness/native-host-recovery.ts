@@ -11,7 +11,11 @@ import {
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { Agent } from '@keeco/harness/runtime/agent';
 import { createUserMessage } from '@keeco/harness/runtime/types';
-import { nativeAssistantBoundary, nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
+import {
+  nativeAssistantBoundary,
+  nativeRecoveryCallsSettled,
+  nativeResponseRoute
+} from './native-recovery-evidence.js';
 
 /** A process disposal is not user cancellation. Only a settled model cancellation
  * with no tool requests may continue. Every preceding effect must have a known
@@ -76,6 +80,7 @@ export function resumeHostInterruptedModel(
     call.receipt?.outcome !== 'cancelled' ||
     !validNativeModelEntry(call.modelInput) ||
     call.modelInput.entry.phase !== 'entered' ||
+    !nativeResponseRoute(call, partial?.data.message.source) ||
     !Array.isArray(result?.toolCalls) ||
     result.toolCalls.length !== 0 ||
     typeof result.text !== 'string' ||
@@ -88,8 +93,6 @@ export function resumeHostInterruptedModel(
       message.content.flatMap((block) => (block.type === kind ? [block.text] : [])).join('');
     if (
       call.modelInput.request.sessionId !== ownership.runtimeSessionId ||
-      call.modelInput.request.model !== message.source.model ||
-      call.modelInput.request.provider !== message.source.provider ||
       sealModelDispatchInput({ boundary }).requestDigest !==
         sealModelDispatchInput({ boundary: call.modelInput.request.boundary }).requestDigest ||
       content('text') !== result.text ||

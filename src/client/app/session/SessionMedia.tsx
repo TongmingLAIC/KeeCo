@@ -10,7 +10,6 @@ import type { PluginDeliveryAttachment } from '@keeco/contracts';
 import { formatByteSize, resourceTypeLabel } from '../../shared/domain/artifactPayload';
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
 import { getAgentAttachment, readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { mobileDeviceCapabilities, performMobileDeviceAction } from '../../shared/api/mobileDevice';
 import { useRemoteSession } from './SessionAccess';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
@@ -43,7 +42,7 @@ const nativeAttachments = {
 export function useMediaTransport() {
   const remote = useRemoteSession();
   const paired = useMemo(() => (remote ? createRemoteSessionAttachments(remote) : null), [remote]);
-  return paired ?? (hasMobileNativeCarrier() ? nativeAttachments : null);
+  return paired ?? (hostCapability('mobileRuntime') ? nativeAttachments : null);
 }
 export function useMediaUrl(
   id: string | undefined,
@@ -92,10 +91,12 @@ export function useMediaUrl(
 export function AttachmentDownload({
   id,
   name,
+  onBrowserDownload,
   children
 }: {
   id: string;
   name?: string;
+  onBrowserDownload?: () => void;
   children?: ReactNode;
 }) {
   const transport = useMediaTransport();
@@ -108,6 +109,7 @@ export function AttachmentDownload({
         className={children ? undefined : 'sess-media-action'}
         href={attachmentDownloadUrl(id)}
         download={name ?? true}
+        onClick={onBrowserDownload}
         aria-label={label}
         title={label}
       >

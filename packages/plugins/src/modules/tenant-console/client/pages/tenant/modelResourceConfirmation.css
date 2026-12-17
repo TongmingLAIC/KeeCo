@@ -1,0 +1,32 @@
+@media (min-width: 768px) {
+  .model-resource-confirm.keeco-overlay-modal .enterprise-modal-panel {
+    --resource-inset: calc(var(--keeco-space-6) + var(--keeco-space-1));
+    border-top-width: 0;
+  }
+  .model-resource-confirm.keeco-overlay-modal .enterprise-modal-close {
+    top: calc(var(--keeco-space-6) + var(--keeco-space-1) / 2);
+    inset-inline-end: var(--keeco-space-4);
+  }
+  .model-resource-confirm .enterprise-modal-heading .enterprise-modal-title {
+    padding-block: var(--keeco-space-1) calc(var(--keeco-space-4) + var(--keeco-space-1) / 2);
+    gap: var(--keeco-space-4);
+  }
+  .model-resource-confirm.keeco-overlay-modal .enterprise-modal-body,
+  .model-resource-confirm.keeco-overlay-modal .enterprise-modal-actions {
+    margin-inline: calc(-1 * var(--resource-inset));
+    padding-inline: var(--resource-inset);
+  }
+  .model-resource-confirm .keeco-field dt {
+    font-weight: var(--keeco-weight-regular);
+    font-size: var(--console-label-size, var(--keeco-font-label));
+  }
+  .model-resource-confirm.keeco-overlay-modal .enterprise-modal-actions {
+    gap: calc(var(--keeco-space-2) + var(--keeco-space-1) / 2);
+  }
+  .model-resource-confirm.keeco-overlay-modal .enterprise-modal-actions .keeco-button:last-child {
+    min-width: calc(2 * var(--keeco-space-12));
+  }
+  .model-resource-confirm .integration-confirm-body:has(.model-resource-warning) .keeco-field {
+    min-height: calc(var(--keeco-space-12) - var(--keeco-space-2) + 1px);
+  }
+}

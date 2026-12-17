@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { History } from 'lucide-react';
+import { Bot, ChevronRight, History } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { KeeBadge, KeeDisclosure, KeeLoadFailure } from './KeeCard';
@@ -118,7 +118,9 @@ export function KeeActivity({
                       className="kee-goal-link"
                       to={'/session/' + encodeURIComponent(run.sessionId)}
                     >
-                      {run.title || copy('会话')}
+                      <Bot size={18} aria-hidden />
+                      <span>{run.title || copy('会话')}</span>
+                      <ChevronRight size={16} aria-hidden />
                     </Link>
                     {replies.length > 0 && (
                       <>

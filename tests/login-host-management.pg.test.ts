@@ -213,6 +213,33 @@ describe.skipIf(!existsSync(configFile))('platform login host management', () =>
     }
   });
 
+  it('reports Feishu readiness separately from the login switch and only for the configured host', async () => {
+    const id = (await create('signin.example')).json().id;
+    const save = (redirectUri: string) =>
+      app.inject({
+        method: 'POST',
+        url: hosts + '/oauth/update?hostId=' + id + '&provider=feishu',
+        payload: { enabled: true, clientId: 'test-app', clientSecret: 'test-secret', redirectUri }
+      });
+    const detail = async () => (await app.inject(hosts + '/detail?hostId=' + id)).json();
+    for (const invalid of [
+      'https://other.example/auth/callback/feishu',
+      'https://signin.example/callback',
+      'https://signin.example/auth/callback?provider=wecom',
+      'https://signin.example/auth/callback/feishu#fragment',
+      'https://signin.example/auth/callback/feishu?state=static'
+    ]) {
+      expect((await save(invalid)).statusCode).toBe(200);
+      expect((await detail()).feishuOAuthReady).toBe(false);
+    }
+    expect((await save('https://signin.example/auth/callback/feishu')).statusCode).toBe(200);
+    expect(await detail()).toMatchObject({ feishuEnabled: false, feishuOAuthReady: true });
+    const activated = await update(id, { feishuEnabled: true });
+    expect(activated.json()).toMatchObject({ feishuEnabled: true, feishuOAuthReady: true });
+    const list = (await app.inject(hosts)).json().items;
+    expect(list).toContainEqual(expect.objectContaining({ id, feishuOAuthReady: true }));
+  });
+
   it('returns only saved-state flags and preserves sealed credentials on blank edits', async () => {
     const smtp = 'Qp3J-private-mail-1Xp5';
     const secret = 'Vc4N-private-client-6Kx2';

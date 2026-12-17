@@ -14,6 +14,7 @@ import type {
   VideoGateway
 } from '@keeco/model-gateway';
 import type { NativeToolDispatchReference } from '@keeco/contracts';
+import { MODEL_ADAPTER_MAX_BYTES } from '@keeco/contracts/model-operation-schema';
 import { modelOperationIds } from './tool-contract.js';
 import { z } from 'zod';
 
@@ -50,6 +51,7 @@ export const modelMediaFileFields = [
 export interface ModelMediaRequest {
   model: string;
   protocol:
+    | 'model.extension'
     | 'openai.images.generations'
     | 'openai.images.edits'
     | 'openai.images.variations'
@@ -97,6 +99,59 @@ export interface SpeechSynthesizer {
 const VOLCENGINE_SPEECH_MAX_CHARS: Record<string, number> = { 'volcengine.tts-3.http': 10_000 };
 const SPEECH_VOICE = /^[A-Za-z0-9_.-]{1,64}$/;
 const SPEECH_KEYS = new Set(['text', 'voice']);
+
+const extensionCall = z.strictObject({
+  operation: z.string().startsWith('model.').min(7),
+  version: z.string().min(1),
+  input: z.record(z.string(), z.unknown())
+});
+type MediaAttachment = NonNullable<ModelMediaRequest['files']>[number] & { kind: 'attachment' };
+
+async function extensionWithFiles(
+  parameters: ModelMediaRequest['parameters'],
+  files: MediaAttachment[],
+  resolve: (file: MediaAttachment) => ReturnType<ModelMediaReader>
+) {
+  const parsed = extensionCall.safeParse(parameters);
+  if (!parsed.success || files.length > modelMediaFileFields.length)
+    throw new Error('invalid_model_extension_attachments');
+  const body = parsed.data;
+  const occupied = new Set(Object.keys(body.input));
+  for (const { field, digest } of files) {
+    if (
+      !modelMediaFileFields.includes(field) ||
+      occupied.has(field) ||
+      !/^sha256:[a-f0-9]{64}$/.test(digest)
+    )
+      throw new Error('invalid_model_extension_attachment_field');
+    occupied.add(field);
+  }
+  let remaining = MODEL_ADAPTER_MAX_BYTES - Buffer.byteLength(JSON.stringify(body));
+  for (const file of files) {
+    if (remaining <= 0) throw new Error('model_extension_attachments_too_large');
+    const { field } = file;
+    const mediaType = file.mediaType.split(';')[0]!.trim().toLowerCase();
+    const family = field === 'reference_audio' || field === 'separate_audio' ? 'audio/' : 'image/';
+    if (
+      !/^[a-z][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/.test(mediaType) ||
+      (field !== 'file' && !mediaType.startsWith(family))
+    )
+      throw new Error('invalid_model_extension_attachment_type');
+    const source = await resolve(file);
+    const data = source.data;
+    remaining -=
+      data.length + Buffer.byteLength(JSON.stringify({ [field]: { mediaType, data: '' } }));
+    if (remaining < 0) throw new Error('model_extension_attachments_too_large');
+    if (
+      source.mediaType.split(';')[0]!.trim().toLowerCase() !== mediaType ||
+      !data ||
+      Buffer.from(data, 'base64').toString('base64') !== data
+    )
+      throw new Error('invalid_model_extension_attachment');
+    body.input[field] = { mediaType, data };
+  }
+  return body;
+}
 
 const arkAudioMime: Readonly<Record<string, string>> = {
   wav: 'audio/wav',
@@ -309,13 +364,18 @@ export function createModelMediaOperation(
       'openai.audio.translations'
     ].includes(input.protocol);
     const seedAudio = input.protocol === 'ark.audio.generations';
-    if (!multipart && !seedAudio && input.files?.length)
+    const extension = input.protocol === 'model.extension';
+    if (!multipart && !seedAudio && !extension && input.files?.length)
       throw new Error('model_operation_does_not_accept_multipart');
     let body: Record<string, unknown> | FormData = { ...input.parameters };
     const references = (input.files ?? []).map((file) => ({
       ...file,
       kind: 'attachment' as const
     }));
+    if (extension && references.length)
+      body = await extensionWithFiles(input.parameters, references, (file) =>
+        read(actor, file, signal)
+      );
     if (seedAudio) {
       const { prompt, content, ...parameters } = body;
       if (
@@ -394,6 +454,10 @@ export function createModelMediaOperation(
       }
     });
     const mime = result.headers['content-type'] ?? 'application/octet-stream';
+    if (extension && !mime.includes('json')) {
+      await result.body.cancel();
+      throw new Error('invalid_model_operation_response');
+    }
     const media: ModelContentPart[] = [];
     let output: Record<string, unknown>;
     if (mime.includes('json')) {
@@ -401,6 +465,8 @@ export function createModelMediaOperation(
       if (!value || typeof value !== 'object' || Array.isArray(value))
         throw new Error('invalid_model_operation_response');
       output = value as Record<string, unknown>;
+      // Extension output is provider data. Keep it separate from host-owned attachment fields.
+      if (extension) return input.parameters['describe'] === true ? output : { result: output };
       if (seedAudio) {
         await validateInput?.(run, input);
         output = await captureArkAudio(output, media, readOutput, signal);

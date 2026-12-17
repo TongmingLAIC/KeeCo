@@ -1,6 +1,9 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import './KnowledgeHubPage.css';
+import book from '@keeco/shared/assets/mobile/knowledge/book.svg';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { MobileActionBar } from '@keeco/components/mobile/MobileActionBar';
 import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
 import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -79,11 +82,13 @@ function DocumentsTab({
   scope,
   base,
   canManage,
+  mobileUpload = false,
   documentId
 }: {
   scope: KnowledgeScope;
   base: KnowledgeBase;
   canManage: boolean;
+  mobileUpload?: boolean;
   documentId?: string;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -99,78 +104,33 @@ function DocumentsTab({
   const openedSearchDocument = useRef<string | undefined>(undefined);
 
   const documentsQuery = useKnowledgeDocuments(scope, base.id);
+  const documents = documentsQuery.error ? undefined : documentsQuery.data;
+  const mobile = useMobileForm();
   useEffect(() => {
     if (!documentId || openedSearchDocument.current === documentId) return;
-    const document = documentsQuery.data?.find((item) => item.id === documentId);
+    const document = documents?.find((item) => item.id === documentId);
     if (!document) return;
     openedSearchDocument.current = documentId;
     setChunksDoc(document);
-  }, [documentId, documentsQuery.data]);
+  }, [documentId, documents]);
 
   const hasParsing = useMemo(
-    () =>
-      (documentsQuery.data ?? []).some(
-        (doc) => doc.status === 'parsing' || doc.status === 'uploaded'
-      ),
-    [documentsQuery.data]
+    () => (documents ?? []).some((doc) => doc.status === 'parsing' || doc.status === 'uploaded'),
+    [documents]
   );
 
   // Documents stuck on "parsing" are re-synced from the retrieval engine on an
   // interval. The refresh endpoint persists the engine's real status (indexed /
   // failed) back onto the platform record and the hook patches it into the list
   // cache, so the interval stops once parsing finishes.
-  const documentsRef = useRef(documentsQuery.data ?? []);
-  documentsRef.current = documentsQuery.data ?? [];
-  const refreshAsyncRef = useRef(refresh.mutateAsync);
-  refreshAsyncRef.current = refresh.mutateAsync;
-  const failedDocIdsRef = useRef(new Set<string>());
-  const parsingIdsKey = useMemo(
-    () =>
-      (documentsQuery.data ?? [])
-        .filter((doc) => doc.status === 'parsing' || doc.status === 'uploaded')
-        .map((doc) => doc.id)
-        .join(','),
-    [documentsQuery.data]
-  );
+  const documentsRef = useRef(documents ?? []);
+  documentsRef.current = documents ?? [];
+  const refreshRef = useRef(refresh.mutate);
+  refreshRef.current = refresh.mutate;
 
   useEffect(() => {
     failedDocIdsRef.current.clear();
   }, [base.id]);
-
-  useIdlePoll({
-    enabled: hasParsing && canManage,
-    immediate: false,
-    resetKey: `${base.id}:${parsingIdsKey}`,
-    intervalMs: 3000,
-    idleIntervalsMs: [3000, 6000, 12000],
-    maxErrorIntervalMs: 15000,
-    poll: async ({ signal }) => {
-      const targets = documentsRef.current.filter(
-        (doc) =>
-          (doc.status === 'parsing' || doc.status === 'uploaded') &&
-          !failedDocIdsRef.current.has(doc.id)
-      );
-      if (!targets.length) return 'stop';
-      let changed = false;
-      let transientError: unknown;
-      for (const doc of targets) {
-        if (signal.aborted) return 'stop';
-        try {
-          const updated = await refreshAsyncRef.current({ id: doc.id });
-          if (signal.aborted) return 'stop';
-          if (keepUnchangedJson(doc, updated) !== doc) changed = true;
-        } catch (error) {
-          if (signal.aborted) return 'stop';
-          if (isRetryablePollError(error)) transientError = error;
-          else failedDocIdsRef.current.add(doc.id);
-        }
-      }
-      const remaining = targets.some((doc) => !failedDocIdsRef.current.has(doc.id));
-      if (!remaining && !changed) return 'stop';
-      if (transientError !== undefined && !changed) throw transientError;
-      return changed ? 'active' : 'idle';
-    }
-  });
 
   async function doUpload(file: File) {
     setUploadCount((count) => count + 1);
@@ -215,7 +175,7 @@ function DocumentsTab({
       }
     });
   }
-  const items = (documentsQuery.data ?? []).map((document) => {
+  const items = (documents ?? []).map((document) => {
     const status = documentStatusLabels[document.status];
     const detail =
       document.status === 'parsing'
@@ -244,6 +204,17 @@ function DocumentsTab({
     };
   });
 
+  const uploadButton = canManage && !documentsQuery.error && (
+    <PrimaryActionButton
+      mobileAction={mobile && mobileUpload ? 'primary' : undefined}
+      block={mobile && mobileUpload}
+      icon={<Upload size={16} />}
+      loading={uploadCount > 0}
+      onClick={() => uploadPicker.current?.click()}
+    >
+      {interfaceCopy('上传文件')}
+    </PrimaryActionButton>
+  );
   return (
     <div
       className="knowledge-documents"
@@ -302,17 +273,7 @@ function DocumentsTab({
             }
           />
         }
-        primaryAction={
-          canManage && (
-            <PrimaryActionButton
-              icon={<Upload size={16} />}
-              loading={uploadCount > 0}
-              onClick={() => uploadPicker.current?.click()}
-            >
-              {interfaceCopy('上传文件')}
-            </PrimaryActionButton>
-          )
-        }
+        primaryAction={!mobile && uploadButton}
         onCommand={(command, item) => {
           if (command !== 'delete' || !item || !canManage) return false;
           deleteDocument(item.document);
@@ -338,11 +299,14 @@ function DocumentsTab({
           {interfaceCopy('松开以上传文件')}
         </div>
       )}
-      {chunksDoc ? (
+      {mobile && mobileUpload && uploadButton && (
+        <MobileActionBar className="mobile-knowledge-bar" primary={uploadButton} />
+      )}
+      {chunksDoc && !documentsQuery.error ? (
         <KnowledgeChunksDrawer
           scope={scope}
           knowledgeBaseId={base.id}
-          document={(documentsQuery.data ?? []).find((doc) => doc.id === chunksDoc.id) ?? chunksDoc}
+          document={(documents ?? []).find((doc) => doc.id === chunksDoc.id) ?? chunksDoc}
           canManage={canManage}
           onClose={() => setChunksDoc(null)}
         />
@@ -351,7 +315,15 @@ function DocumentsTab({
   );
 }
 
-function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: KnowledgeBase }) {
+function RetrievalTestTab({
+  scope,
+  base,
+  mobile
+}: {
+  scope: KnowledgeScope;
+  base: KnowledgeBase;
+  mobile: boolean;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message } = AntdApp.useApp();
@@ -359,6 +331,21 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
   const [topK, setTopK] = useState(5);
   const retrieve = useRetrieveKnowledge(scope);
   const canRetrieve = knowledgeBaseCanRetrieve(base);
+  const [source, setSource] = useState('');
+  const documents = useKnowledgeDocuments(scope, base.id, {
+    enabled: mobile && !!retrieve.data?.length && canRetrieve
+  });
+  const sourceDocument = (ref: string) =>
+    mobile && !documents.error && canRetrieve
+      ? documents.data?.find(
+          (document) =>
+            document.knowledgeBaseId === base.id &&
+            document.status === 'indexed' &&
+            !!document.engineDocumentId &&
+            ref === 'knowledge:' + base.id + '/document:' + document.engineDocumentId
+        )
+      : undefined;
+  const selected = sourceDocument(source);
 
   function runRetrieve() {
     const nextQuery = query.trim();
@@ -465,6 +452,11 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
                           </span>
                         </div>
                         <p className="knowledge-retrieval-snippet">{result.text}</p>
+                        {sourceDocument(result.sourceRef) && (
+                          <Button onClick={() => setSource(result.sourceRef)}>
+                            {interfaceCopy('查看片段')}
+                          </Button>
+                        )}
                       </li>
                     );
                   })}
@@ -475,6 +467,15 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
             <ContentState title={interfaceCopy('输入问题，查找知识库中的内容')} />
           )}
         </>
+      )}
+      {selected && (
+        <KnowledgeChunksDrawer
+          scope={scope}
+          knowledgeBaseId={base.id}
+          document={selected}
+          canManage={false}
+          onClose={() => setSource('')}
+        />
       )}
     </div>
   );
@@ -669,6 +670,8 @@ export function KnowledgeBaseDetail({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message, modal } = AntdApp.useApp();
+  const mobile = useMobileForm() && !browseOnly;
+  const [tab, setTab] = useState('documents');
   const [editOpen, setEditOpen] = useState(false);
   const [editSubmitting, setEditSubmitting] = useState(false);
   const update = useUpdateKnowledgeBase(scope);
@@ -717,8 +720,11 @@ export function KnowledgeBaseDetail({
         backLabel={backLabel}
         onBack={onBack}
         icon={<spectrumIcons.knowledge size={48} />}
-        title={base.name}
+        title={
+          mobile ? interfaceCopy(tab === 'retrieval' ? '搜索知识库' : '知识库文档') : base.name
+        }
         meta={
+          !mobile &&
           (base.description || !base.enabled) && (
             <>
               {base.description && (
@@ -730,28 +736,45 @@ export function KnowledgeBaseDetail({
         }
       />
 
+      {mobile && (
+        <div className="mobile-knowledge-book">
+          <img src={book} alt="" />
+          <strong>{base.name}</strong>
+          {!base.enabled && <Tag variant="filled">{interfaceCopy('已停用')}</Tag>}
+        </div>
+      )}
       {browseOnly ? (
         <DocumentsTab scope={scope} base={base} canManage={false} documentId={documentId} />
       ) : (
         <Tabs
-          defaultActiveKey="documents"
+          activeKey={tab}
+          onChange={setTab}
           items={[
             {
               key: 'documents',
-              label: interfaceCopy('文档（{{v0}}）', { v0: base.itemCount }),
+              label: mobile
+                ? interfaceCopy('文档')
+                : interfaceCopy('文档（{{v0}}）', { v0: base.itemCount }),
               children: (
                 <DocumentsTab
                   scope={scope}
                   base={base}
                   canManage={canManage}
                   documentId={documentId}
+                  mobileUpload={tab === 'documents'}
                 />
               )
             },
             {
               key: 'retrieval',
-              label: interfaceCopy('搜索知识库'),
-              children: <RetrievalTestTab scope={scope} base={base} />
+              label: interfaceCopy(mobile ? '搜索' : '搜索知识库'),
+              children: (
+                <RetrievalTestTab
+                  scope={scope}
+                  base={base}
+                  mobile={mobile && tab === 'retrieval'}
+                />
+              )
             },
             {
               key: 'settings',
@@ -767,7 +790,7 @@ export function KnowledgeBaseDetail({
             },
             {
               key: 'workflows',
-              label: interfaceCopy('相关工作流'),
+              label: interfaceCopy(mobile ? '工作流' : '相关工作流'),
               children: <WorkflowUsageTab scope={scope} base={base} />
             }
           ]}
@@ -775,7 +798,7 @@ export function KnowledgeBaseDetail({
       )}
 
       <KnowledgeBaseFormModal
-        open={editOpen}
+        open={editOpen && canManage}
         editing={base}
         submitting={editSubmitting}
         onClose={() => setEditOpen(false)}

@@ -27,10 +27,12 @@ import {
   AgentPlatformError,
   AgentLifecycleService,
   readCandidateSourceChain,
+  readNativeGraphPlan,
   verifyNativeCandidate,
   verifyAdmissionProof,
   decisionLive,
   releaseDigest,
+  isGraphAgentSpec,
   NATIVE_ARTIFACT_DEPENDENCY,
   type AgentPlatformStore,
   type AgentRecord,
@@ -76,8 +78,23 @@ export class AgentPublicationSource {
     private readonly store: AgentPlatformStore,
     private readonly authority: AgentPublicationAuthority,
     private readonly skills?: Pick<SkillPublicationSource, 'verifyDependency'> &
-      Partial<Pick<SkillPublicationSource, 'verifyInstalledDependency'>>
+      Partial<Pick<SkillPublicationSource, 'verifyInstalledDependency'>>,
+    private readonly options: {
+      allowGraphPublication?: boolean;
+      allowLocalModelDependencies?: boolean;
+    } = {}
   ) {}
+
+  /** A local host resolves model pins from its own sealed configuration, so a
+   * model requirement needs no store binding there. Other hosts keep the store
+   * closure requirement for every non-native, non-skill dependency. */
+  private needsStoreBinding(dependency: { id: string; kind: string }): boolean {
+    return (
+      dependency.id !== NATIVE_ARTIFACT_DEPENDENCY &&
+      dependency.kind !== 'skill' &&
+      !(this.options.allowLocalModelDependencies && dependency.kind === 'model')
+    );
+  }
 
   async authorize(principal: Principal, release: AgentReleaseRecord, owner: AppStoreOwner) {
     return this.authorizeResource(principal, release.tenantId, release.agentId, owner);
@@ -155,7 +172,13 @@ export class AgentPublicationSource {
       denied('Derived source requires upstream publication rights verification.');
     const artifact = await this.store.getCandidateArtifactRevision(tenantId, candidate.id);
     if (!artifact) denied('The native artifact is missing.');
-    verifyNativeCandidate(candidate, artifact, true);
+    // Publication mirrors the execution gate in resolveReleaseConfig: a host
+    // that admits graph execution (allowGraph) admits the same graph build for
+    // publication, with the identical integrity and verifyGraphPlan checks.
+    // Hosts without that capability keep the graph-rejection semantics.
+    if (this.options.allowGraphPublication && isGraphAgentSpec(candidate.canonicalSpec))
+      readNativeGraphPlan(candidate, artifact);
+    else verifyNativeCandidate(candidate, artifact, true);
     const configuration = await this.store.getCandidateConfigurationResolution(
       tenantId,
       candidate.id
@@ -163,9 +186,7 @@ export class AgentPublicationSource {
     // Keep original pins in the envelope. Until domain-to-store dependency adapters exist,
     // unsupported closure is rejected, never silently omitted or declared scan-passed.
     if (
-      candidate.canonicalSpec.dependencyRequirements.some(
-        (dep) => dep.id !== NATIVE_ARTIFACT_DEPENDENCY && dep.kind !== 'skill'
-      ) ||
+      candidate.canonicalSpec.dependencyRequirements.some((dep) => this.needsStoreBinding(dep)) ||
       chain.evidence.workflowBindings.length ||
       candidate.canonicalSpec.pluginBindings.length ||
       candidate.canonicalSpec.graph.nodes.some((node) => node.kind === 'ArtifactExecution')
@@ -192,9 +213,11 @@ export class AgentPublicationSource {
     bindings: readonly AgentStoreDependencyBinding[],
     installed = false
   ) {
-    const requirements = facts.candidate.canonicalSpec.dependencyRequirements.filter(
-      (dependency) => dependency.id !== NATIVE_ARTIFACT_DEPENDENCY
-    );
+    const requirements = facts.candidate.canonicalSpec.dependencyRequirements
+      .filter(
+        (dependency) => !this.options.allowLocalModelDependencies || dependency.kind !== 'model'
+      )
+      .filter((dependency) => dependency.id !== NATIVE_ARTIFACT_DEPENDENCY);
     if (requirements.length !== bindings.length)
       denied('Every admitted dependency needs one explicit store version binding.');
     const versions = new Map<string, string>();

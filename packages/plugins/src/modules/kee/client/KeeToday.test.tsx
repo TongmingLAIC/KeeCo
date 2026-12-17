@@ -248,6 +248,115 @@ it('renders a saved memory as Markdown in preview and expanded views', async () 
   expect(screen.getByRole('button', { name: '展开全文', expanded: false })).toBeTruthy();
 });
 
+it('saves a scenario preference only on confirmation and edits or revokes the same entry', async () => {
+  const entry = {
+    id: '01920612-1000-7000-8000-000000000002',
+    kind: 'preference' as const,
+    text: 'KeeBot · 项目周报 · 给出判断\n\n先说明哪个里程碑有风险。',
+    revision: 1,
+    sourceSessionId: null,
+    createdAt: '2026-12-09T01:00:00Z',
+    updatedAt: '2026-12-09T01:00:00Z'
+  };
+  const changed = {
+    ...entry,
+    revision: 2,
+    text: 'KeeBot · 项目周报 · 检查现稿\n\n只标出缺失的数据。'
+  };
+  vi.spyOn(scopedMemoryApi, 'entries')
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([entry])
+    .mockResolvedValueOnce([changed])
+    .mockResolvedValue([]);
+  const write = vi.spyOn(scopedMemoryApi, 'writeEntry').mockImplementation(async ({ change }) => ({
+    id: entry.id,
+    revision: change.operation === 'create' ? 1 : change.expectedRevision + 1,
+    replayed: false
+  }));
+  function Memories() {
+    return <KeeMemories entries={useKeeMemoryEntries(['owner'], true)} />;
+  }
+  show(<Memories />);
+  await screen.findByText('暂无记忆条目');
+  fireEvent.click(screen.getByRole('button', { name: '协作偏好' }));
+  const save = screen.getByRole('button', { name: '保存偏好' });
+  fireEvent.click(screen.getByRole('radio', { name: '自定义' }));
+  expect((screen.getByRole('textbox', { name: '具体做法' }) as HTMLTextAreaElement).value).toBe('');
+  fireEvent.click(screen.getByRole('radio', { name: '给出判断' }));
+  expect(save.hasAttribute('disabled')).toBe(true);
+  fireEvent.change(screen.getByRole('textbox', { name: '适用场景' }), {
+    target: { value: '项目周报' }
+  });
+  const details = () => screen.getByRole('textbox', { name: '具体做法' }) as HTMLTextAreaElement;
+  fireEvent.change(details(), { target: { value: '先说明哪个里程碑有风险。' } });
+  fireEvent.click(screen.getByRole('radio', { name: '持续跟进' }));
+  fireEvent.click(screen.getByRole('radio', { name: '给出判断' }));
+  expect(details().value).toBe('先说明哪个里程碑有风险。');
+  expect(write).not.toHaveBeenCalled();
+  fireEvent.click(save);
+  await screen.findByText('KeeBot · 项目周报 · 给出判断');
+  expect(write.mock.calls[0]![0].change).toEqual({
+    operation: 'create',
+    kind: 'preference',
+    text: entry.text
+  });
+  fireEvent.click(screen.getByRole('button', { name: '更正' }));
+  expect(screen.getByRole('radio', { name: '给出判断', checked: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio', { name: '检查现稿' }));
+  fireEvent.change(details(), { target: { value: '只标出缺失的数据。' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存更正' }));
+  await screen.findByText('KeeBot · 项目周报 · 检查现稿');
+  expect(write.mock.calls[1]![0].change).toEqual({
+    operation: 'correct',
+    id: entry.id,
+    expectedRevision: 1,
+    kind: 'preference',
+    text: changed.text
+  });
+  fireEvent.click(screen.getByRole('button', { name: '撤销' }));
+  fireEvent.click(screen.getByRole('button', { name: '撤销记忆' }));
+  await screen.findByText('暂无记忆条目');
+  expect(write.mock.calls[2]![0].change).toEqual({
+    operation: 'revoke',
+    id: entry.id,
+    expectedRevision: 2
+  });
+  expect(api.command).not.toHaveBeenCalled();
+});
+
+it('edits a custom work method without mapping it to a preset', async () => {
+  const entry = {
+    id: '01920612-1000-7000-8000-000000000003',
+    kind: 'preference' as const,
+    text: 'KeeBot · 项目周报 · 自定义\n\n按已知和未知列出要点。',
+    revision: 1,
+    sourceSessionId: null,
+    createdAt: '2026-12-09T01:00:00Z',
+    updatedAt: '2026-12-09T01:00:00Z'
+  };
+  vi.spyOn(scopedMemoryApi, 'entries').mockResolvedValue([entry]);
+  const write = vi.spyOn(scopedMemoryApi, 'writeEntry').mockResolvedValue({
+    id: entry.id,
+    revision: 2,
+    replayed: false
+  });
+  function Memories() {
+    return <KeeMemories entries={useKeeMemoryEntries(['owner'], true)} />;
+  }
+  show(<Memories />);
+  fireEvent.click(await screen.findByRole('button', { name: '更正' }));
+  expect(screen.getByRole('radio', { name: '自定义', checked: true })).toBeTruthy();
+  const details = screen.getByRole('textbox', { name: '具体做法' }) as HTMLTextAreaElement;
+  expect(details.value).toBe('按已知和未知列出要点。');
+  fireEvent.change(details, { target: { value: '只写未知项。' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存更正' }));
+  await waitFor(() => expect(write).toHaveBeenCalled());
+  expect(write.mock.calls[0]![0].change).toMatchObject({
+    kind: 'preference',
+    text: 'KeeBot · 项目周报 · 自定义\n\n只写未知项。'
+  });
+});
+
 it('adds an item and shows what the ledger returns', async () => {
   api.get.mockResolvedValue({ items: [] });
   api.command.mockResolvedValue({});
@@ -314,4 +423,39 @@ it('moves a bundled daily item to the device time zone before enabling it', asyn
       { id: 'brief', expectedDefinitionDigest: 'localized', enabled: true }
     ]
   ]);
+});
+
+it('edits stored workflows as ordinary memories without a plugin', async () => {
+  const entry = {
+    id: '01920612-1000-7000-8000-000000000003',
+    kind: 'workflow' as const,
+    text: '方法 · 交接快照\n场景 · 月度复盘\n\n用快照作标题。',
+    revision: 3,
+    sourceSessionId: null,
+    createdAt: '2026-12-09T01:00:00Z',
+    updatedAt: '2026-12-09T01:00:00Z'
+  };
+  vi.spyOn(scopedMemoryApi, 'entries').mockResolvedValue([entry]);
+  const write = vi.spyOn(scopedMemoryApi, 'writeEntry').mockResolvedValue({
+    id: '01920612-1000-7000-8000-000000000004',
+    revision: 1,
+    replayed: false
+  });
+  function Memories() {
+    return <KeeMemories entries={useKeeMemoryEntries(['owner'], true)} />;
+  }
+  show(<Memories />);
+  fireEvent.click(await screen.findByRole('button', { name: '更正' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '记忆正文' }), {
+    target: { value: entry.text.replace('用快照作标题。', '仅写日期。') }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '保存更正' }));
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+  expect(write.mock.calls[0]![0].change).toEqual({
+    operation: 'correct',
+    id: entry.id,
+    expectedRevision: 3,
+    kind: 'workflow',
+    text: '方法 · 交接快照\n场景 · 月度复盘\n\n仅写日期。'
+  });
 });

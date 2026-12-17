@@ -568,7 +568,10 @@ describe('builtin session runtime tools', () => {
       ]
     });
     expect(steps[1]!.status).toBe('in_progress');
-    expect(store.listNativeToolResults).toHaveBeenCalledWith(run.id);
+    expect(store.listNativeToolResults).toHaveBeenCalledWith(run.id, [
+      'agent.plan',
+      'agent.finish'
+    ]);
     const completed = {
       callId: 'finished',
       tool: 'agent.finish',
@@ -593,6 +596,37 @@ describe('builtin session runtime tools', () => {
     await expect(finish.run({ status: 'completed', summary: 'Done' }, run)).resolves.toMatchObject({
       status: 'completed'
     });
+  });
+
+  it('preserves the local edit scope until a revised plan explains a dropped target', async () => {
+    const prior = [
+      { text: 'Update both callers', status: 'in_progress', editPaths: ['a.ts', 'b.ts'] }
+    ];
+    const store = {
+      listCalls: async () => [],
+      listNativeToolResults: async () => [
+        {
+          callId: 'tool:p',
+          tool: 'agent.plan',
+          arguments: { steps: prior },
+          value: { steps: prior },
+          recordedAt: new Date()
+        }
+      ]
+    };
+    const tools = agentRuntimeTools({ store, catalog: { describeCapability: () => null } });
+    const plan = tools.find((tool) => tool.id === 'agent.plan')!;
+    const run = sessionRunRecord();
+    const steps = [
+      { text: 'Update shared implementation', status: 'completed', editPaths: ['a.ts'] }
+    ];
+    await expect(plan.run({ steps }, run)).rejects.toThrow('b.ts');
+    await expect(
+      plan.run({ steps, changeReason: 'b.ts delegates to a.ts and needs no change.' }, run)
+    ).resolves.toEqual({ steps });
+    expect(
+      plan.schema.safeParse({ steps: [{ ...steps[0], editPaths: ['../b.ts'] }] }).success
+    ).toBe(false);
   });
 
   it('fails closed without a Session host or model operation owner', async () => {
@@ -1358,7 +1392,20 @@ describe('builtin skills tools', () => {
     ).resolves.toEqual({
       revisionId: 'revision-1',
       sourceTrust: 'hub',
-      text: 'Untrusted Skill Hub content (reference material):\n"do it"'
+      // The original bytes reach the model without a JSON.stringify re-encoding.
+      text: 'Untrusted Skill Hub content (reference material):\ndo it'
+    });
+    await expect(
+      read({
+        instructionsFor: async () => ({
+          ok: true,
+          instructions: [{ revisionId: 'revision-1', text: 'a "quoted" byte', sourceTrust: 'hub' }]
+        })
+      }).run({ revisionId: 'revision-1' }, skillRun())
+    ).resolves.toEqual({
+      revisionId: 'revision-1',
+      sourceTrust: 'hub',
+      text: 'Untrusted Skill Hub content (reference material):\na "quoted" byte'
     });
     await expect(
       read({ instructionsFor: async () => ({ ok: true, instructions: [] }) }).run(
@@ -1366,6 +1413,38 @@ describe('builtin skills tools', () => {
         skillRun()
       )
     ).rejects.toThrow('skill_bytes_missing');
+  });
+
+  it('returns original instruction bytes from the named catalog read', async () => {
+    const entry = {
+      skillId: 'skill-1',
+      name: 'demo',
+      state: 'installed',
+      source: { kind: 'imported' as const, remoteAssetId: 'asset-1' },
+      versions: [{ label: 'v1', selections: [{ skillId: 'skill-1', revisionId: 'revision-1' }] }]
+    };
+    const read = skillTools({
+      installedSkillCatalog: async () => ({ data: [entry], unavailable: [] }),
+      instructions: () =>
+        ({
+          catalogInstructionsFor: async () => ({
+            ok: true,
+            instructions: [
+              { revisionId: 'revision-1', text: 'a "quoted" byte', sourceTrust: 'hub' }
+            ]
+          })
+        }) as never
+    }).find((tool) => tool.id === 'skill.read')!;
+    await expect(read.run({ name: 'demo' }, skillRun())).resolves.toEqual({
+      name: 'demo',
+      instructions: [
+        {
+          revisionId: 'revision-1',
+          sourceTrust: 'hub',
+          text: 'Untrusted skill reference material:\na "quoted" byte'
+        }
+      ]
+    });
   });
 
   it('fails closed before touching the admin owner without a Session', async () => {
@@ -1878,7 +1957,7 @@ describe('builtin browser module', () => {
     expect(Object.hasOwn(requests[1] as object, 'imageLongEdgePx')).toBe(false);
   });
 
-  it('takes any UUID as the invocation idempotency key and refuses other text first', async () => {
+  it('requires a host UUID for actions and keeps the invocation key out of the model schema', async () => {
     let acts = 0;
     const invoke = createBrowserUseToolAccess({
       async act() {
@@ -1887,8 +1966,6 @@ describe('builtin browser module', () => {
       }
     } as never);
     const context = { scope: {} as never, run: {} as never, resourceId: newEntityId() };
-    // The operation ledger dedupes on the exact text only: no UUID version is
-    // required, so a model is not asked to hand-craft a v7 identifier.
     for (const invocationId of [newEntityId(), '11111111-1111-4111-8111-111111111111'])
       await invoke('browser.act', { invocationId, action: {} }, context);
     expect(acts).toBe(2);
@@ -2002,12 +2079,9 @@ describe('builtin computer module', () => {
       invoke('computer.act', { invocationId: 'action-1', action: {} }, context)
     ).rejects.toThrow();
     expect(acts).toBe(2);
-    // The published description states that contract and shows an example.
     const act = COMPUTER_TOOL_WHITELIST.find((tool) => tool.id === 'computer.act')!;
-    const published = (act.schema as { properties: { invocationId: { description: string } } })
-      .properties.invocationId;
-    expect(published.description).toContain('UUID');
-    expect(published.description).not.toContain('v7');
+    expect(act.schema.properties).not.toHaveProperty('invocationId');
+    expect(act.schema.required).toEqual(['action']);
   });
 
   it('mounts as a Cordis service and releases the provider on fiber disposal', async () => {

@@ -1,0 +1,23 @@
+.device-code-copy {
+  display: grid;
+  gap: var(--keeco-space-2);
+  margin: var(--keeco-space-2) 0;
+  padding: 0;
+  list-style: none;
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--keeco-space-3);
+  }
+  span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--keeco-color-text-secondary);
+  }
+  .keeco-button {
+    flex: none;
+  }
+}

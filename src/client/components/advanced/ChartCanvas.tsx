@@ -52,7 +52,7 @@ export function ChartCanvas({
     });
     instance.current = chart;
     ready.current?.(chart);
-    const resize = () => chart.resize();
+    const resize = () => chart.resize({ width: 'auto', height: 'auto' });
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(resize);
     observer?.observe(host.current);
     window.addEventListener('resize', resize);

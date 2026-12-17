@@ -9,3 +9,4 @@ export * from './routes.js';
 
 export { CoreMemoryHost } from './plugin.js';
 export { memoryManagement, memoryProjection } from './management.js';
+export * from './method-materials.js';

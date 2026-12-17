@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { tabCloseMenu, type TabCloseAction } from './workspaceTabActions';
-import { EditorTabAction, EditorTabMenu } from '@keeco/components/advanced';
+import { EditorTabAction, EditorTabMenu } from '@keeco/components/advanced/EditorTabStrip';
 import { Plus, ChevronDown } from 'lucide-react';
 export function WorkspaceNewTabButton({
   onNew,

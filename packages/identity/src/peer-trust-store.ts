@@ -27,6 +27,7 @@ import {
 } from './trust-clock.js';
 import {
   PeerTrustError,
+  canRequestPeerRenewal,
   type LocalPeerDevice,
   type PeerCertificate,
   type PeerInvitation,
@@ -132,6 +133,41 @@ const activeLocalSession = `FROM host_access_sessions s
   JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
   JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
   WHERE s.token_hash=? AND s.revoked_at IS NULL`;
+
+const networkLeaseMs = 60 * 60_000;
+
+function sameNetworkService(previous: PeerNetworkOffer, current: PeerNetworkOffer): boolean {
+  return (
+    previous.connectionId === current.connectionId &&
+    previous.instanceId === current.instanceId &&
+    previous.deviceId === current.deviceId &&
+    previous.baseUrl === current.baseUrl
+  );
+}
+
+function networkServiceGuard(pair: PeerPair, offer: PeerNetworkOffer): EngineStatement {
+  return {
+    sql: `SELECT c.id FROM identity_account_connections c
+      JOIN identity_peer_devices d ON d.owner_id=c.owner_id
+      JOIN identity_peer_pairings p ON p.local_device_id=d.id
+      JOIN host_owners h ON h.owner_id=d.owner_id
+      JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+      JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+      WHERE p.id=? AND p.state='paired' AND p.revocation_pending=0
+        AND COALESCE(p.network_offer,'')=? AND p.relay_routes=?
+        AND c.id=? AND c.instance_id=? AND c.device_id=? AND c.base_url=? AND c.state='connected'`,
+    params: [
+      pair.id,
+      pair.networkOffer ? JSON.stringify(pair.networkOffer) : '',
+      JSON.stringify(pair.relayRoutes ?? []),
+      offer.connectionId,
+      offer.instanceId,
+      offer.deviceId,
+      offer.baseUrl
+    ],
+    expectRows: 1
+  };
+}
 
 export function isCompareAndSwapFailed(error: unknown): boolean {
   return error instanceof StorageEngineError && error.code === 'engine_expectation_failed';
@@ -380,7 +416,8 @@ export class PeerTrustStore {
   async inviteRemote(
     token: string,
     service: { connectionId: string; instanceId: string; deviceId: string; baseUrl: string },
-    ttlSeconds: number
+    ttlSeconds: number,
+    autoRenew = false
   ): Promise<PeerRemoteInvitation> {
     if (!Number.isInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 86400)
       throw new PeerTrustError('peer_relay_policy_invalid', 400);
@@ -394,9 +431,15 @@ export class PeerTrustStore {
     const secret = this.crypto.randomUrlSafeToken();
     const ticket = this.crypto.randomUrlSafeToken();
     const window = {
-      ...service,
+      connectionId: service.connectionId,
+      instanceId: service.instanceId,
+      deviceId: service.deviceId,
+      baseUrl: service.baseUrl,
       ticketHash: this.crypto.sha256Hex(ticket),
-      routeExpiresAt: new Date(Date.parse(now) + ttlSeconds * 1000).toISOString()
+      routeExpiresAt: new Date(
+        Date.parse(now) + (autoRenew ? networkLeaseMs : ttlSeconds * 1000)
+      ).toISOString(),
+      ...(autoRenew ? { autoRenew: true } : {})
     };
     await this.engine.transaction([
       proof.guard,
@@ -515,7 +558,7 @@ export class PeerTrustStore {
       await checkpointObservedExpiries(this.engine, trustTime, [pair.remoteRoute.expiresAt]);
       return;
     }
-    const { baseUrl: _baseUrl, ...route } = pair.remoteRoute;
+    const { baseUrl, autoRenew, ...route } = pair.remoteRoute;
     const link = (
       await this.engine.query(
         "SELECT device_id FROM identity_account_connections WHERE id=? AND state='connected'",
@@ -527,8 +570,9 @@ export class PeerTrustStore {
       connectionId: route.connectionId,
       instanceId: route.instanceId,
       deviceId: String(link.device_id),
-      baseUrl: pair.remoteRoute.baseUrl,
-      expiresAt: route.expiresAt
+      baseUrl,
+      expiresAt: route.expiresAt,
+      ...(autoRenew === true ? { autoRenew: true } : {})
     });
     await this.configureRelay(token, pairingId, [route]);
   }
@@ -555,20 +599,14 @@ export class PeerTrustStore {
 
   async networkOfferIsLive(pair: PeerPair): Promise<boolean> {
     const offer = pair.networkOffer;
-    if (!offer) return false;
+    if (!offer || pair.state !== 'paired') return false;
     const trustTime = await this.trustTime();
-    if (Date.parse(offer.expiresAt) <= Date.parse(trustTime.effective)) {
+    if (!(Date.parse(offer.expiresAt) > Date.parse(trustTime.effective))) {
       await checkpointObservedExpiries(this.engine, trustTime, [offer.expiresAt]);
       return false;
     }
-    return (
-      (
-        await this.engine.query(
-          "SELECT c.id FROM identity_account_connections c JOIN identity_peer_devices d ON d.owner_id=c.owner_id WHERE d.id=? AND c.id=? AND c.instance_id=? AND c.device_id=? AND c.base_url=? AND c.state='connected'",
-          [pair.localDeviceId, offer.connectionId, offer.instanceId, offer.deviceId, offer.baseUrl]
-        )
-      ).rows.length === 1
-    );
+    const guard = networkServiceGuard(pair, offer);
+    return (await this.engine.query(guard.sql, guard.params)).rows.length === 1;
   }
 
   async configureNetworkOffer(
@@ -585,48 +623,54 @@ export class PeerTrustStore {
       (offer &&
         (!Number.isFinite(Date.parse(offer.expiresAt)) ||
           Date.parse(offer.expiresAt) <= Date.parse(now) ||
-          Date.parse(offer.expiresAt) > Date.parse(now) + 86400000))
+          Date.parse(offer.expiresAt) >
+            Date.parse(now) + (offer.autoRenew ? networkLeaseMs : 86400000)))
     )
       throw new PeerTrustError('peer_relay_policy_invalid', 400);
     const connectionPolicy = {
       ...(policy ?? { mode: offer ? ('relay-only' as const) : ('lan-only' as const) }),
+      ...(offer ? { negotiating: true } : {}),
+      ...(offer &&
+      pair.endpoint &&
+      (!pair.connectionPolicy ||
+        pair.connectionPolicy.mode === 'lan-only' ||
+        pair.connectionPolicy.keepLan)
+        ? { keepLan: true }
+        : {}),
       generation: (pair.connectionPolicy?.generation ?? 0) + 1
     };
     if (connectionPolicy.mode === 'direct-preferred' && (!offer || !connectionPolicy.interfaceName))
       throw new PeerTrustError('peer_webrtc_policy_invalid', 400);
     const offerExpiryMs = offer ? Date.parse(offer.expiresAt) : NaN;
     const nowMs = Date.parse(now);
-    const retained = offer
-      ? (pair.relayRoutes ?? [])
-          .filter(
-            (route) =>
-              route.connectionId === offer.connectionId &&
-              route.instanceId === offer.instanceId &&
-              Date.parse(route.expiresAt) > nowMs
-          )
-          .map((route) => ({
-            ...route,
-            expiresAt:
-              Date.parse(route.expiresAt) < offerExpiryMs ? route.expiresAt : offer.expiresAt
-          }))
-      : [];
+    const retained: PeerRelayRoute[] = [];
+    if (offer && (!pair.networkOffer || sameNetworkService(pair.networkOffer, offer))) {
+      for (const { mutualAutoRenew, ...route } of pair.relayRoutes ?? []) {
+        if (route.connectionId !== offer.connectionId || route.instanceId !== offer.instanceId)
+          continue;
+        const renewable = mutualAutoRenew && pair.networkOffer?.autoRenew && offer.autoRenew;
+        const expiry = Date.parse(route.expiresAt);
+        if (!Number.isFinite(expiry) || (expiry <= nowMs && !renewable)) continue;
+        retained.push({
+          ...route,
+          expiresAt: expiry < offerExpiryMs ? route.expiresAt : offer.expiresAt,
+          ...(renewable ? { mutualAutoRenew: true } : {})
+        });
+      }
+    }
     await this.engine.transaction([
       proof.guard,
       ...(offer
-        ? [
+        ? [networkServiceGuard(pair, offer)]
+        : [
             {
-              sql: "SELECT id FROM identity_account_connections WHERE id=? AND owner_id=? AND instance_id=? AND device_id=? AND base_url=? AND state='connected'",
-              params: [
-                offer.connectionId,
-                proof.ownerId,
-                offer.instanceId,
-                offer.deviceId,
-                offer.baseUrl
-              ],
-              expectRows: 1
+              // A prior invitation remains usable by other devices, never to undo this stop.
+              sql: `UPDATE identity_peer_invitations SET remote_window=json_set(remote_window,?,1)
+              WHERE device_id=? AND consumed_pair_id IS NULL AND revoked_at IS NULL
+                AND remote_window IS NOT NULL AND expires_at>?`,
+              params: [`$.stopped."${pair.id}"`, pair.localDeviceId, now]
             }
-          ]
-        : []),
+          ]),
       trustFloorBump(now),
       {
         sql: "UPDATE identity_peer_pairings SET network_offer=?,relay_routes=?,connection_policy=?,webrtc_expires_at=?,updated_at=? WHERE id=? AND state='paired' RETURNING id",
@@ -634,7 +678,7 @@ export class PeerTrustStore {
           offer ? JSON.stringify(offer) : null,
           JSON.stringify(retained),
           JSON.stringify(connectionPolicy),
-          connectionPolicy.mode === 'direct-preferred' ? offer!.expiresAt : null,
+          connectionPolicy.mode === 'direct-preferred' ? (retained[0]?.expiresAt ?? null) : null,
           now,
           pair.id
         ],
@@ -647,52 +691,231 @@ export class PeerTrustStore {
     ]);
   }
 
-  /** Called only for a certificate-authenticated peer; the local saved consent is the authority. */
-  async acceptNetworkOffer(pairingId: string, remote: Omit<PeerNetworkOffer, 'connectionId'>) {
+  async restoreNetwork(
+    pair: PeerPair,
+    local: PeerNetworkOffer,
+    remote: Omit<PeerNetworkOffer, 'connectionId' | 'autoRenew'> & { autoRenew?: true | undefined },
+    consent: { token: string } | { window: PeerRemoteWindow; secret: string }
+  ) {
+    const now = await this.time();
+    const expiry = Math.min(Date.parse(local.expiresAt), Date.parse(remote.expiresAt));
+    if (
+      !pair.acknowledged ||
+      pair.state !== 'paired' ||
+      pair.revocationPending ||
+      local.instanceId !== remote.instanceId ||
+      local.baseUrl !== remote.baseUrl ||
+      !isEntityId(remote.deviceId) ||
+      !(expiry > Date.parse(now)) ||
+      Date.parse(local.expiresAt) > Date.parse(now) + (local.autoRenew ? networkLeaseMs : 86400000)
+    )
+      throw new PeerTrustError('peer_not_authorized');
+    const guards: EngineStatement[] = [];
+    if ('token' in consent) {
+      const proof = await this.session(consent.token);
+      await this.owned(consent.token, pair.id);
+      guards.push(proof.guard);
+    } else {
+      const { window, secret } = consent;
+      if (
+        window.localDeviceId !== pair.localDeviceId ||
+        window.consumedPairId ||
+        window.connectionId !== local.connectionId ||
+        window.deviceId !== local.deviceId ||
+        window.instanceId !== local.instanceId ||
+        window.baseUrl !== local.baseUrl ||
+        window.routeExpiresAt !== local.expiresAt ||
+        window.autoRenew !== local.autoRenew
+      )
+        throw new PeerTrustError('peer_invitation_unavailable', 410);
+      // Consume the single-use invitation in the same transaction as replacing the route.
+      guards.push({
+        sql: `UPDATE identity_peer_invitations SET consumed_pair_id=?
+          WHERE id=? AND device_id=? AND secret_hash=? AND revoked_at IS NULL
+          AND expires_at>? AND consumed_pair_id IS NULL AND remote_window IS NOT NULL
+          AND json_extract(remote_window,?) IS NULL RETURNING id`,
+        params: [
+          pair.id,
+          window.invitationId,
+          pair.localDeviceId,
+          this.crypto.sha256Hex(secret),
+          now,
+          `$.stopped."${pair.id}"`
+        ],
+        expectRows: 1
+      });
+    }
+    const route: PeerRelayRoute = {
+      connectionId: local.connectionId,
+      instanceId: local.instanceId,
+      remoteDeviceId: remote.deviceId,
+      expiresAt: new Date(expiry).toISOString(),
+      ...(local.autoRenew && remote.autoRenew ? { mutualAutoRenew: true } : {})
+    };
+    const policy = { mode: 'relay-only', generation: (pair.connectionPolicy?.generation ?? 0) + 1 };
+    const { mutualAutoRenew: _mutual, ...destination } = route;
+    const remoteRoute = { ...destination, baseUrl: local.baseUrl, autoRenew: local.autoRenew };
+    await this.engine
+      .transaction([
+        ...guards,
+        networkServiceGuard(pair, local),
+        trustFloorBump(now),
+        {
+          sql: `UPDATE identity_peer_pairings SET network_offer=?,relay_routes=?,remote_route=?,
+          connection_policy=?,webrtc_expires_at=NULL,updated_at=?
+          WHERE id=? AND state='paired' AND acknowledged=1 AND peer_fingerprint=?
+          AND COALESCE(connection_policy,'')=? RETURNING id`,
+          params: [
+            JSON.stringify(local),
+            JSON.stringify([route]),
+            JSON.stringify(remoteRoute),
+            JSON.stringify(policy),
+            now,
+            pair.id,
+            pair.peerFingerprint,
+            pair.connectionPolicy ? JSON.stringify(pair.connectionPolicy) : ''
+          ],
+          expectRows: 1
+        },
+        {
+          sql: `INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+          SELECT 'local-owner',owner_id,'peer.network.configure','peer_pairing',?,?,? FROM identity_peer_devices WHERE id=?`,
+          params: [
+            pair.id,
+            JSON.stringify({ offer: local, connectionPolicy: policy }),
+            now,
+            pair.localDeviceId
+          ]
+        }
+      ])
+      .catch((error: unknown) => {
+        if ('window' in consent && isCompareAndSwapFailed(error))
+          throw new PeerTrustError('peer_invitation_unavailable', 410);
+        throw error;
+      });
+  }
+
+  /** An expired route can identify the renewal peer, but cannot carry business traffic. */
+  async renewNetworkOffer(
+    pairingId: string,
+    remoteDeviceId: string
+  ): Promise<PeerNetworkOffer | null> {
     const pair = await this.pair(pairingId);
     const local = pair.networkOffer;
     if (
       pair.state !== 'paired' ||
+      pair.revocationPending ||
+      local?.autoRenew !== true ||
+      !isEntityId(remoteDeviceId) ||
+      !pair.relayRoutes?.some(
+        (route) => canRequestPeerRenewal(pair, route) && route.remoteDeviceId === remoteDeviceId
+      )
+    )
+      return null;
+    const now = await this.time();
+    const nowMs = Date.parse(now);
+    const guard = networkServiceGuard(pair, local);
+    if (Date.parse(local.expiresAt) > nowMs + networkLeaseMs / 2)
+      return (await this.engine.query(guard.sql, guard.params)).rows.length === 1 ? local : null;
+    const renewed = { ...local, expiresAt: new Date(nowMs + networkLeaseMs).toISOString() };
+    try {
+      await this.engine.transaction([
+        guard,
+        trustFloorBump(now),
+        {
+          sql: `UPDATE identity_peer_pairings SET network_offer=?,updated_at=?
+            WHERE id=? AND state='paired' AND revocation_pending=0 AND network_offer=? AND relay_routes=? RETURNING id`,
+          params: [
+            JSON.stringify(renewed),
+            now,
+            pair.id,
+            JSON.stringify(local),
+            JSON.stringify(pair.relayRoutes)
+          ],
+          expectRows: 1
+        }
+      ]);
+      return renewed;
+    } catch (error) {
+      if (isCompareAndSwapFailed(error)) return null;
+      throw error;
+    }
+  }
+
+  /** Only a fresh, certificate-authenticated exchange can advance a route or direct access. */
+  async acceptNetworkOffer(
+    pairingId: string,
+    remote: Omit<PeerNetworkOffer, 'connectionId' | 'autoRenew'> & { autoRenew?: true | undefined },
+    expectedLocal?: PeerNetworkOffer
+  ): Promise<boolean> {
+    const pair = await this.pair(pairingId);
+    const local = pair.networkOffer;
+    if (
+      pair.state !== 'paired' ||
+      pair.revocationPending ||
       !local ||
+      (expectedLocal &&
+        (!sameNetworkService(local, expectedLocal) ||
+          local.autoRenew !== expectedLocal.autoRenew ||
+          local.expiresAt !== expectedLocal.expiresAt)) ||
       local.instanceId !== remote.instanceId ||
       local.baseUrl !== remote.baseUrl ||
       !isEntityId(remote.deviceId)
     )
-      return;
+      return false;
     const expiresAtMs = Math.min(Date.parse(local.expiresAt), Date.parse(remote.expiresAt));
-    if (!Number.isFinite(expiresAtMs)) return;
+    if (!Number.isFinite(expiresAtMs)) return false;
     const trustTime = await this.trustTime();
     const now = trustTime.effective;
     if (expiresAtMs <= Date.parse(now)) {
       await checkpointObservedExpiries(this.engine, trustTime, [local.expiresAt, remote.expiresAt]);
-      return;
+      return false;
     }
     const expiresAt = new Date(expiresAtMs).toISOString();
     const route: PeerRelayRoute = {
       connectionId: local.connectionId,
       instanceId: local.instanceId,
       remoteDeviceId: remote.deviceId,
-      expiresAt
+      expiresAt,
+      ...(local.autoRenew === true && remote.autoRenew === true ? { mutualAutoRenew: true } : {})
     };
-    await this.engine.transaction([
-      {
-        sql: "SELECT c.id FROM identity_account_connections c JOIN identity_peer_devices d ON d.owner_id=c.owner_id WHERE d.id=? AND c.id=? AND c.instance_id=? AND c.device_id=? AND c.base_url=? AND c.state='connected'",
-        params: [
-          pair.localDeviceId,
-          local.connectionId,
-          local.instanceId,
-          local.deviceId,
-          local.baseUrl
-        ],
-        expectRows: 1
-      },
-      trustFloorBump(now),
-      {
-        sql: "UPDATE identity_peer_pairings SET relay_routes=?,updated_at=? WHERE id=? AND state='paired' AND network_offer=? RETURNING id",
-        params: [JSON.stringify([route]), now, pair.id, JSON.stringify(local)],
-        expectRows: 1
-      }
-    ]);
+    // A separately shortened or disabled WebRTC permission must survive relay renewal.
+    const previous = pair.relayRoutes?.find((item) => item.connectionId === local.connectionId);
+    const renewDirect =
+      pair.connectionPolicy?.mode === 'direct-preferred' &&
+      (!previous || pair.webRtcExpiresAt === previous.expiresAt);
+    const policy = pair.connectionPolicy && { ...pair.connectionPolicy };
+    if (policy) {
+      delete policy.negotiating;
+      delete policy.keepLan;
+    }
+    try {
+      await this.engine.transaction([
+        networkServiceGuard(pair, local),
+        trustFloorBump(now),
+        {
+          sql: `UPDATE identity_peer_pairings SET relay_routes=?,connection_policy=?,webrtc_expires_at=?,updated_at=?
+            WHERE id=? AND state='paired' AND revocation_pending=0 AND network_offer=? AND relay_routes=?
+              AND COALESCE(connection_policy,'')=? AND COALESCE(webrtc_expires_at,'')=? RETURNING id`,
+          params: [
+            JSON.stringify([route]),
+            policy ? JSON.stringify(policy) : null,
+            renewDirect ? expiresAt : (pair.webRtcExpiresAt ?? null),
+            now,
+            pair.id,
+            JSON.stringify(local),
+            JSON.stringify(pair.relayRoutes ?? []),
+            pair.connectionPolicy ? JSON.stringify(pair.connectionPolicy) : '',
+            pair.webRtcExpiresAt ?? ''
+          ],
+          expectRows: 1
+        }
+      ]);
+      return true;
+    } catch (error) {
+      if (isCompareAndSwapFailed(error)) return false;
+      throw error;
+    }
   }
 
   async configure(token: string, settings: PeerListenerSettings) {
@@ -785,6 +1008,7 @@ export class PeerTrustStore {
       const pair = await this.pair(String(row.consumed_pair_id));
       if (
         !['pending', 'paired'].includes(pair.state) ||
+        pair.invitationId !== row.id ||
         pair.peerDeviceId !== peer.deviceId ||
         pair.peerFingerprint !== peer.fingerprint
       )
@@ -886,6 +1110,7 @@ export class PeerTrustStore {
       throw new PeerTrustError('peer_relay_policy_invalid', 400);
     for (const route of routes) {
       if (
+        route.mutualAutoRenew !== undefined ||
         ![route.connectionId, route.instanceId, route.remoteDeviceId].every(isEntityId) ||
         !Number.isFinite(Date.parse(route.expiresAt)) ||
         Date.parse(route.expiresAt) <= Date.parse(now) ||
@@ -1036,7 +1261,7 @@ export class PeerTrustStore {
           Boolean(savedRoute) !== Boolean(remoteRoute) ||
           (savedRoute &&
             remoteRoute &&
-            ['connectionId', 'instanceId', 'baseUrl', 'remoteDeviceId'].some(
+            ['connectionId', 'instanceId', 'baseUrl', 'remoteDeviceId', 'autoRenew'].some(
               (key) =>
                 savedRoute[key as keyof PeerRemoteRoute] !==
                 remoteRoute[key as keyof PeerRemoteRoute]
@@ -1048,6 +1273,11 @@ export class PeerTrustStore {
       const trustTime = await this.trustTime();
       const now = trustTime.effective;
       const inviteExpiry = Date.parse(invite.expiresAt);
+      if (
+        remoteRoute?.autoRenew &&
+        !(Date.parse(remoteRoute.expiresAt) <= Date.parse(now) + networkLeaseMs)
+      )
+        throw new PeerTrustError('peer_relay_policy_invalid', 400);
       if (
         inviteExpiry <= Date.parse(now) ||
         (remoteRoute && Date.parse(remoteRoute.expiresAt) <= Date.parse(now))
@@ -1180,6 +1410,7 @@ export class PeerTrustStore {
           window.connectionId !== remoteRoute.connectionId ||
           window.instanceId !== remoteRoute.instanceId ||
           window.baseUrl !== remoteRoute.baseUrl ||
+          window.autoRenew !== remoteRoute.autoRenew ||
           window.routeExpiresAt !== remoteRoute.expiresAt
         )
           throw new PeerTrustError('peer_not_authorized');

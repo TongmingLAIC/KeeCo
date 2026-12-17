@@ -1,7 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
-import { Button as TextButton } from '@keeco/components/basic';
+import { Button as TextButton, LoadingLogo } from '@keeco/components/basic';
 import type { WordImage } from './OfficeWordContent';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
@@ -134,13 +134,17 @@ export function OfficeWordImage({
             }}
           />
         </span>
+      ) : image.previewable && !error ? (
+        <span role="status" aria-busy="true" aria-label={interfaceCopy('正在读取原件图片…')}>
+          <LoadingLogo size={20} />
+        </span>
       ) : (
         <StatusNotice as="span" tone="error" role="status">
           {!image.previewable
             ? image.reason === 'external'
               ? interfaceCopy('外链图片未加载，原件已保留。')
               : interfaceCopy('此对象暂不支持预览，原件已保留。')
-            : error || interfaceCopy('正在读取原件图片…')}
+            : error}
           {error ? (
             <TextButton type="text" onClick={() => setRetry((value) => value + 1)}>
               {interfaceCopy('重试图片')}

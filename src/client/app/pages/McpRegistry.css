@@ -85,17 +85,26 @@
 }
 .mcp-registry
   .capability-list[data-layout='grid']
-  > .capability-list-item:has(.mcp-service-source) {
+  > .capability-list-item:has(.mcp-service-source:not(:empty)) {
   grid-template-columns: var(--item-icon-size) minmax(0, 1fr);
   grid-template-rows: var(--card-title) var(--card-tags) auto auto auto;
   height: auto;
 }
-.mcp-registry .capability-list-item:has(.mcp-service-source) > .capability-item-content {
+.mcp-service-origin {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcp-registry .capability-item-content:has(> .mcp-service-source:empty) {
+  display: none;
+}
+.mcp-registry
+  .capability-list-item:has(.mcp-service-source:not(:empty))
+  > .capability-item-content {
   grid-row: 4;
 }
 .mcp-registry
   .capability-list[data-layout='grid']
-  > .capability-list-item:has(.mcp-service-source)
+  > .capability-list-item:has(.mcp-service-source:not(:empty))
   > .capability-item-actions {
   grid-column: 1 / -1;
   grid-row: 5;
@@ -623,7 +632,6 @@
 .mcp-sharing-intro,
 .mcp-field-heading,
 .mcp-field-heading > div,
-.mcp-revoke-heading,
 .mcp-grant-actions,
 .mcp-scope-line,
 .mcp-local-note,
@@ -815,13 +823,6 @@
 .mcp-qr-code {
   width: fit-content;
 }
-.mcp-revoke-heading svg {
-  flex: none;
-  color: var(--keeco-color-error);
-}
-.mcp-revoke-actions {
-  justify-content: flex-end;
-}
 .mcp-rights tbody tr:has(input:checked),
 .mcp-tool-options label:has(input:checked) {
   background: var(--keeco-color-primary-soft);
@@ -988,4 +989,12 @@
 }
 .mcp-grant-actions {
   flex-wrap: wrap;
+}
+
+.mcp-connected-filter {
+  display: flex;
+  gap: var(--keeco-space-4);
+  align-items: center;
+  font-size: var(--keeco-font-body);
+  cursor: pointer;
 }

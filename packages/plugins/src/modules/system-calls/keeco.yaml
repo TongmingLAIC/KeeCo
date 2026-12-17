@@ -1,0 +1,43 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: calls
+  version: 1.0.0
+  icon: icon.svg
+  title: 通话记录
+  description: 读取手机的通话记录：号码、时间、时长，以及是打出、接听还是未接。每次读取都要你在手机上确认，并且先由你在系统里允许访问通话记录。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Call history
+      description: "Reads the phone's call history: number, time, duration, and whether a call was placed, answered or missed. You confirm each read on the phone, after allowing access to call history in the system."
+  tags:
+    zh-CN:
+      - 通话记录
+    en:
+      - Call history
+spec:
+  patches:
+    insert:
+      - id: keeco-system-calls
+        name: '@keeco/plugins/calls'
+  platforms: [android]
+  operations:
+    calls.read:
+      kind: application
+      entry: keeco-system-calls
+      version: 1.0.0
+      title: 读取通话记录
+
+      description: 列出手机的通话记录，每次读取都由你在手机上确认。
+
+      operation: calls.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/calls.read
+      permissions:
+        device:
+          resourceType: device
+          action: calls.read

@@ -29,3 +29,42 @@
   justify-content: space-between;
   gap: 12px;
 }
+
+@container file-explorer (min-width: 641px) {
+  .project-directory-tree .is-embedded .file-system-entries[data-layout='list'] {
+    --row-columns: 34px minmax(0, 1fr) var(--materials-grid) var(--file-row-actions-width, 32px);
+    --file-system-inline-padding: 0px;
+  }
+  .project-directory-tree .is-embedded .file-system-entries[data-layout='list'] .file-system-entry {
+    min-height: 65px;
+    column-gap: var(--keeco-space-3);
+  }
+  .project-directory-tree .is-embedded [data-layout='list'] .file-system-artwork {
+    height: 34px;
+    border-radius: var(--keeco-radius-lg);
+    background: var(--keeco-color-bg-fill);
+    color: var(--keeco-color-text-heading);
+  }
+  .project-directory-tree .is-embedded [data-layout='list'] .file-system-name {
+    font-weight: var(--keeco-weight-medium);
+  }
+  .project-directory-tree
+    .is-embedded
+    [data-layout='list']
+    .file-system-entry-open
+    > [data-column] {
+    font-size: var(--keeco-font-body);
+  }
+}
+
+.project-rename-field {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 24%) minmax(0, 1fr);
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-2);
+  overflow-wrap: anywhere;
+}
+.project-rename-field > span:first-child {
+  color: var(--keeco-color-text-secondary);
+}

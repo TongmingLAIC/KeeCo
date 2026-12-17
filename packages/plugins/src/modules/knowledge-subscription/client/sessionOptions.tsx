@@ -1,5 +1,6 @@
 import { isKnowledgeSubscription, type SessionPluginSelection } from '@keeco/contracts';
 import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api/types';
+import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { KnowledgePlanPicker, useKnowledgePlans } from './KnowledgeSubscriptionPlans';
 
 export function knowledgeSelectionEditor(
@@ -32,7 +33,9 @@ export function useKnowledgeSessionOptions(
     ? (plans.data?.plans ?? []).map((plan) => ({
         id: 'knowledge-plan:' + plan.id,
         name: knowledge.name + ' · ' + plan.name,
-        description: [plan.sources.join('、'), plan.focus].filter(Boolean).join(' · '),
+        description: [plan.sources.join('、'), copy('{{v0}} 天', { v0: plan.days }), plan.focus]
+          .filter(Boolean)
+          .join(' · '),
         disabled,
         selected: selected.some(
           (pin) =>

@@ -12,7 +12,7 @@ import {
   OutboundService,
   type OutboundOptions
 } from './outbound.js';
-import type { ChannelContent } from './content.js';
+import { MAX_CHANNEL_TEXT_LENGTH, type ChannelContent } from './content.js';
 
 /**
  * Channel run completion, ported from the legacy Go
@@ -105,6 +105,20 @@ export class OutboundRunCompletion implements RunCompletion {
     }
     if (!resolved) return false;
     if (kind === '') return true;
+    let content =
+      outcome.state === 'succeeded' || outcome.state === 'partial' ? outcome.content : undefined;
+    const reply = content?.type === 'text' || content?.type === 'markdown' ? content.text : text;
+    if (
+      content?.type !== 'card' &&
+      content?.type !== 'genui' &&
+      reply.length > MAX_CHANNEL_TEXT_LENGTH
+    ) {
+      // One delivery key per run. Keep the full reply in the Session and send a plain excerpt.
+      const limit = 1024;
+      const end = reply.codePointAt(limit - 1)! > 0xffff ? limit - 1 : limit;
+      text = reply.slice(0, end).trimEnd() + '…\n\n回复较长，请在 KeeCo 工作台查看完整内容。';
+      content = undefined;
+    }
     await this.outbound.enqueue({
       actor: request.actor,
       collaborationId: request.collaborationId,
@@ -115,9 +129,7 @@ export class OutboundRunCompletion implements RunCompletion {
       providerConversation: request.providerConversation,
       kind,
       text,
-      ...((outcome.state === 'succeeded' || outcome.state === 'partial') && outcome.content
-        ? { content: outcome.content }
-        : {})
+      ...(content ? { content } : {})
     });
     return true;
   }

@@ -1,7 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ColorInput, Input, Select, Switch } from '@keeco/components/basic';
-import { Check } from 'lucide-react';
-import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
+import { Check, ChevronDown, Monitor, Moon, Sun } from 'lucide-react';
 import { useEffect, useState, useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -28,6 +27,8 @@ import {
 } from '../../shared/theme';
 import { SettingsRow, SettingsSection } from './PageSkeletons';
 import './AppearanceSettings.css';
+
+const modeIcons = { system: Monitor, light: Sun, dark: Moon };
 
 export type AppearanceSettingsSection =
   | 'language'
@@ -58,7 +59,7 @@ export interface AppearanceSettingsProps {
   onRadiusChange?: (value: AppearanceRadius) => void;
   motionEnabled?: boolean;
   onMotionEnabledChange?: (value: boolean) => void;
-  themeModeDisplay?: 'cards' | 'select';
+  themeModeDisplay?: 'cards' | 'select' | 'preview';
   sections?: AppearanceSettingsSection[];
   className?: string;
   children?: ReactNode;
@@ -89,10 +90,17 @@ export function AppearanceSettings({
   className = '',
   children
 }: AppearanceSettingsProps) {
+  const mobileCards = themeModeDisplay === 'preview';
   function show(section: AppearanceSettingsSection) {
     return !sections || sections.includes(section);
   }
   const { t } = useTranslation();
+  const modes = mobileCards
+    ? [
+        ...themeOptions.filter(({ value }) => value !== 'system'),
+        ...themeOptions.filter(({ value }) => value === 'system')
+      ]
+    : themeOptions;
   const [densityLocal, setDensityLocal] = useState<AppearanceDensity>('default');
   const [radiusLocal, setRadiusLocal] = useState<AppearanceRadius>('medium');
   const [motionLocal, setMotionLocal] = useState(true);
@@ -149,36 +157,43 @@ export function AppearanceSettings({
             />
           ) : (
             <div className="keeco-appearance-choice-grid keeco-appearance-theme-choice-grid">
-              {themeOptions.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={`keeco-appearance-theme-card is-${option.value}${
-                    themeMode === option.value ? ' keeco-appearance-theme-card-selected' : ''
-                  }`}
-                  aria-pressed={themeMode === option.value}
-                  onClick={() => onThemeModeChange(option.value)}
-                >
-                  <span className="keeco-appearance-theme-tone" aria-hidden="true">
-                    <NavigationIcon name={option.value} active={themeMode === option.value} />
-                  </span>
-                  <span>
-                    <strong>{t(option.labelKey)}</strong>
-                  </span>
-                  {themeMode === option.value ? (
-                    <span className="keeco-appearance-selected-check" aria-hidden="true">
-                      <Check size={12} strokeWidth={2.6} />
+              {modes.map((option) => {
+                const Icon = modeIcons[option.value];
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`keeco-appearance-theme-card is-${option.value}${
+                      themeMode === option.value ? ' keeco-appearance-theme-card-selected' : ''
+                    }`}
+                    aria-pressed={themeMode === option.value}
+                    onClick={() => onThemeModeChange(option.value)}
+                  >
+                    <span className="keeco-appearance-theme-tone" aria-hidden="true">
+                      {mobileCards ? (
+                        <span className="mobile-theme-sample" />
+                      ) : (
+                        <Icon size={18} strokeWidth={1.7} />
+                      )}
                     </span>
-                  ) : null}
-                </button>
-              ))}
+                    <span>
+                      <strong>{t(option.labelKey)}</strong>
+                    </span>
+                    {!mobileCards && themeMode === option.value ? (
+                      <span className="keeco-appearance-selected-check" aria-hidden="true">
+                        <Check size={16} />
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
             </div>
           )}
         </AppearanceRow>
       ) : null}
 
       {show('language') ? (
-        <AppearanceRow title={t('settings.appearance.interfaceLanguage')}>
+        <AppearanceRow className="pref-language" title={t('settings.appearance.interfaceLanguage')}>
           <Select
             aria-label={t('settings.appearance.interfaceLanguage')}
             value={currentLanguage}
@@ -190,13 +205,14 @@ export function AppearanceSettings({
       ) : null}
 
       {show('themePackage') ? (
-        <AppearanceRow title={t('settings.appearance.themePackage')}>
+        <AppearanceRow className="pref-palette" title={t('settings.appearance.themePackage')}>
           <div className="keeco-appearance-color-controls">
             <Select
               aria-label={t('settings.appearance.themePackage')}
               value={themePackageId}
               onChange={onThemePackageChange}
-              listHeight={320}
+              listHeight={306}
+              menuItemSelectedIcon={<Check size={16} aria-hidden />}
               options={[
                 ...listThemePackagesForMode(resolvedThemeMode).map((id) => ({
                   value: id,
@@ -228,6 +244,7 @@ export function AppearanceSettings({
                 <Input
                   aria-label={t('settings.appearance.customThemeHex')}
                   value={customColorDraft}
+                  className="keeco-appearance-hex"
                   maxLength={7}
                   spellCheck={false}
                   onChange={(event) => {
@@ -262,7 +279,7 @@ export function AppearanceSettings({
         </AppearanceRow>
       ) : null}
       {show('fontFamily') ? (
-        <AppearanceRow title={t('settings.appearance.fontFamily')}>
+        <AppearanceRow className="pref-font" title={t('settings.appearance.fontFamily')}>
           <Select
             aria-label={t('settings.appearance.fontFamily')}
             value={fontId}
@@ -280,7 +297,7 @@ export function AppearanceSettings({
         </AppearanceRow>
       ) : null}
       {show('fontSize') ? (
-        <AppearanceRow title={t('settings.appearance.fontSize')}>
+        <AppearanceRow className="pref-size" title={t('settings.appearance.fontSize')}>
           <Select
             aria-label={t('settings.appearance.fontSize')}
             value={fontSize}
@@ -324,6 +341,7 @@ export function AppearanceSettings({
 export const appearanceSelectProps = {
   virtual: false,
   variant: 'filled' as const,
+  suffixIcon: <ChevronDown size={16} strokeWidth={1.6} aria-hidden />,
   className: 'keeco-appearance-select',
   getPopupContainer: () => document.body,
   styles: { popup: { root: { zIndex: 1800 } } }

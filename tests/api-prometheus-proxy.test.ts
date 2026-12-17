@@ -22,7 +22,11 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('prometheus query proxy (PostgreSQL + identity)', () => {
   it('answers the honest 503 Prometheus envelope behind the session guard', async () => {
-    const { app, accounts, config, pool } = await accountWorld(cleanup, 'api_contract');
+    const { app, accounts, config, pool, installConsole } = await accountWorld(
+      cleanup,
+      'api_contract'
+    );
+    await installConsole('');
     const built = { app };
     const { IdentityService, SqlIdentityStore } = await import('@keeco/identity');
     const operator = new IdentityService({

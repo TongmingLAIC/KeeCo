@@ -3,6 +3,23 @@ import type { AppendEventInput, SessionStore } from './ports.js';
 import { sessionModelRouteSchema } from '@keeco/contracts';
 import { inputEventIdentity } from './input-event-identity.js';
 
+type Settlement = {
+  sessionId: string;
+  runId: string;
+  inputSeq: number | undefined;
+  startedAt: number;
+  endedAt: number;
+};
+
+const settlements = new Set<(event: Settlement) => void>();
+
+export function observeRunSettlements(listener: (event: Settlement) => void) {
+  settlements.add(listener);
+  return () => {
+    settlements.delete(listener);
+  };
+}
+
 /**
  * US04 run projection: converges ledger run facts into session facts. It owns
  * NO state — every write goes through the existing session/admission stores,
@@ -179,6 +196,7 @@ export class SessionRunProjection {
     now: Date
   ): Promise<{ projected: boolean }> {
     const inputs = await this.inputs(scope, sessionId);
+    const startedAt = settlements.size ? performance.now() : undefined;
     const before = await this.store.eventHead(scope, sessionId);
     await this.projectInputDeliveries(scope, sessionId, facts.runId, inputs, now);
     for (const input of inputs) {
@@ -309,6 +327,22 @@ export class SessionRunProjection {
         occurredAt: now
       }
     ]);
+    if (startedAt !== undefined && facts.runRole !== 'child') {
+      const event = Object.freeze({
+        sessionId,
+        runId: facts.runId,
+        inputSeq: facts.answeringInputSeq ?? facts.sourceInputSeq,
+        startedAt,
+        endedAt: performance.now()
+      });
+      for (const listener of settlements) {
+        try {
+          listener(event);
+        } catch {
+          // A failed observer cannot turn a committed settlement into a retry.
+        }
+      }
+    }
     const after = await this.store.eventHead(scope, sessionId);
     return { projected: after > before };
   }

@@ -1,3 +1,5 @@
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { Link } from 'react-router-dom';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState } from 'react';
 import type { PluginModelOwner } from '@keeco/client-ui';
@@ -26,6 +28,7 @@ export function SpeechModelSlot({
   onRefresh
 }: PluginModelOwner) {
   const storageKey = useSpeechModelPreferenceKey();
+  const native = hostCapability('mobileRuntime');
   const { i18n } = useTranslation();
   const [selected, setSelected] = useState('');
   const [models, setModels] = useState<SpeechModelChoice[]>([]);
@@ -125,17 +128,25 @@ export function SpeechModelSlot({
       ) : null}
       {!loading && !error && !suppliedError && !choices.length ? (
         <p className="speech-model-help" role="status">
-          {interfaceCopy('暂无可用的实时转写模型，请先在模型服务中添加或启用。')}
+          {interfaceCopy(
+            native
+              ? '请连接提供实时转写模型的设备，然后刷新。'
+              : '暂无可用的实时转写模型，请先在模型服务中添加或启用。'
+          )}
         </p>
       ) : null}
       <div className="speech-model-actions">
-        <Button
-          href="/settings/models?tab=services"
-          variant="outlined"
-          icon={<Settings2 size={16} />}
-        >
-          {interfaceCopy('管理模型服务')}
-        </Button>
+        {native ? (
+          <Link to="/profile/devices">{interfaceCopy('我的设备')}</Link>
+        ) : (
+          <Button
+            href="/settings/models?tab=services"
+            variant="outlined"
+            icon={<Settings2 size={16} />}
+          >
+            {interfaceCopy('管理模型服务')}
+          </Button>
+        )}
         <IconButton
           label={interfaceCopy('刷新转写模型')}
           icon={<RefreshCw size={16} />}

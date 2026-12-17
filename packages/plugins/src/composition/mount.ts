@@ -47,8 +47,8 @@ export interface Composition {
   mountAll(registrations: readonly PluginRegistration[]): Promise<ReadonlyMap<string, Fiber>>;
   /** Reconcile a registered host entry through the same Loader. Durable intent belongs to the plugin installation. */
   setEnabled(id: string, enabled: boolean): Promise<void>;
-  /** The live official Fiber state for each configured row; market is a projection. */
-  snapshot(): readonly {
+  /** A publication pins the controlling Fiber. The catalog follows its switchable child. */
+  snapshot(view?: 'publication'): readonly {
     id: string;
     name: string;
     active: boolean;
@@ -235,13 +235,13 @@ export function openComposition(
       throw cause;
     }
   };
-  const liveEntry = (entry: CompositionEntry) => {
+  const liveEntry = (entry: CompositionEntry, view?: 'publication') => {
     const projection = projections.get(entry.id);
-    let active =
-      !closed &&
-      !entry.disabled &&
-      fibers.get(entry.id)?.state === FiberState.ACTIVE &&
-      controlledPluginIsActive(modules.get(entry.name)) !== false;
+    const mounted = !closed && !entry.disabled && fibers.get(entry.id)?.state === FiberState.ACTIVE;
+    const controlled = controlledPluginIsActive(modules.get(entry.name));
+    if (view === 'publication' && projection?.management && controlled !== undefined)
+      return { active: mounted, owner: undefined };
+    let active = mounted && controlled !== false;
     const service =
       active && projection?.uiService
         ? (fibers.get(entry.id)?.ctx.get(projection.uiService as never) as
@@ -293,11 +293,11 @@ export function openComposition(
           }
         : undefined;
     },
-    snapshot() {
+    snapshot(view) {
       return profile.map((entry) => {
         const session = modules.get(entry.name)?.session;
         const projection = projections.get(entry.id);
-        const { active, owner } = liveEntry(entry);
+        const { active, owner } = liveEntry(entry, view);
         if (owner && !generations.has(owner)) generations.set(owner, ++generation);
         return {
           id: entry.id,

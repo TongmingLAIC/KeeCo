@@ -20,6 +20,17 @@ import { wordFontFamily } from './OfficeWordText';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
 
+vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/interfaceCopy')>();
+  return {
+    ...actual,
+    interfaceCopy: (
+      message: string,
+      values: Record<string, string | number | null | undefined> = {}
+    ) => message.replace(/{{(\w+)}}/g, (match, key: string) => String(values[key] ?? match))
+  };
+});
+
 vi.mock('@keeco/plugins/documents/client/api/office', async (importOriginal) => {
   const actual =
     await importOriginal<typeof import('@keeco/plugins/documents/client/api/office')>();
@@ -1206,6 +1217,60 @@ it('renders the updated column width after applying the column-width command', a
   });
   fireEvent.click(screen.getByRole('button', { name: '确定' }));
   await waitFor(() => expect(column().style.width).toBe('355px'));
+});
+
+it('sizes a sheet column by sheetFormatPr@defaultColWidth when it has no stored width', async () => {
+  const sheet = {
+    sheetId: 's1',
+    name: '明细',
+    rowCount: 10,
+    columnCount: 6,
+    cells: [],
+    defaultColumnWidth: 12,
+    window: { rowStart: 1, columnStart: 1, rowCount: 10, columnCount: 6 }
+  };
+  view = {
+    documentId: 'word',
+    version: 1,
+    digest: 'sheet-default-width',
+    format: 'xlsx',
+    result: { inspect: { kind: 'xlsx', partial: true, sheets: [sheet] } }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="默认列宽.xlsx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '跳转到单元格' });
+  // 12 * 7 + 5 = 89px; the first data column sits after the 44px row-number gutter.
+  const column = () => document.querySelectorAll<HTMLTableColElement>('.office-grid-table col')[1]!;
+  await waitFor(() => expect(column().style.width).toBe('89px'));
+});
+
+it('sticks the columns pane@xSplit froze to the left edge of the grid', async () => {
+  const sheet = {
+    sheetId: 's1',
+    name: '明细',
+    rowCount: 10,
+    columnCount: 6,
+    cells: [],
+    frozenColumns: 1,
+    window: { rowStart: 1, columnStart: 1, rowCount: 10, columnCount: 6 }
+  };
+  view = {
+    documentId: 'word',
+    version: 1,
+    digest: 'sheet-freeze',
+    format: 'xlsx',
+    result: { inspect: { kind: 'xlsx', partial: true, sheets: [sheet] } }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="冻结.xlsx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '跳转到单元格' });
+  // The header row's 44px gutter sits to the left, so the frozen column A
+  // sticks at 44px; column B and beyond stay in normal flow.
+  const heads = () =>
+    Array.from(document.querySelectorAll<HTMLTableCellElement>('.office-grid-table thead th'));
+  const firstCell = document.querySelector<HTMLTableCellElement>('.office-grid-table tbody td')!;
+  await waitFor(() => expect(heads()[1]!.style.left).toBe('44px'));
+  expect(heads()[2]!.style.left).toBe('');
+  expect(firstCell.style.position).toBe('sticky');
+  expect(firstCell.style.left).toBe('44px');
 });
 
 it('toggles the dark sheet palette from the view menu without writing the workbook', async () => {
@@ -5510,6 +5575,23 @@ it('strikes through a cell whose font carries the strike style', async () => {
   expect(cell.querySelector('[data-cell]')?.getAttribute('style')).toContain('line-through');
 });
 
+it('shrinks a shrinkToFit cell onto one line at a smaller size', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [
+    { cell: 'A1', value: '一段很长的文字', format: { shrinkToFit: true, fontSizePt: 20 } }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="收缩.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  const input = cell.querySelector('[data-cell]') as HTMLInputElement;
+  // The stored 20pt font scales a step down and stays single-line.
+  expect(input.style.fontSize).toBe('17pt');
+  expect(input.style.whiteSpace).toBe('nowrap');
+  expect(input.tagName).toBe('INPUT');
+});
+
 it('indents a cell whose alignment carries an indent level', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
@@ -6750,7 +6832,7 @@ it('inserts a table of contents at the document start when it opens with a headi
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   fireEvent.click(screen.getByRole('button', { name: '菜单' }));
   fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
-  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  const toc = (await screen.findByRole('button', { name: '文档目录' })) as HTMLButtonElement;
   expect(toc.disabled).toBe(false);
   fireEvent.click(toc);
   // A document that opens with a heading gets its TOC at the very top, not
@@ -6783,7 +6865,7 @@ it('inserts a table of contents after a leading title paragraph', async () => {
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   fireEvent.click(screen.getByRole('button', { name: '菜单' }));
   fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
-  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  const toc = (await screen.findByRole('button', { name: '文档目录' })) as HTMLButtonElement;
   fireEvent.click(toc);
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -6936,6 +7018,8 @@ it('opens the read-only slideshow from the ribbon View menu and pages through it
   const dialog = await screen.findByRole('dialog', { name: '文档演示' });
   expect(within(dialog).getByText('第一页')).toBeTruthy();
   expect(within(dialog).getByText('1 / 2')).toBeTruthy();
+  const exit = within(dialog).getByRole('button', { name: '退出演示' });
+  expect(fireEvent.keyDown(exit, { key: ' ' })).toBe(true);
   fireEvent.keyDown(document, { key: 'ArrowRight' });
   await waitFor(() => expect(within(dialog).getByText('第二页')).toBeTruthy());
   expect(within(dialog).getByText('2 / 2')).toBeTruthy();
@@ -6974,7 +7058,7 @@ it('keeps the Insert menu 目录 entry inactive when the document has no heading
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   fireEvent.click(screen.getByRole('button', { name: '菜单' }));
   fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
-  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  const toc = (await screen.findByRole('button', { name: '文档目录' })) as HTMLButtonElement;
   expect(toc.disabled).toBe(true);
   fireEvent.click(toc);
   expect(invokeOffice).not.toHaveBeenCalledWith('transact', expect.anything(), expect.anything());
@@ -7329,7 +7413,7 @@ it('blocks a second table of contents and points at the update entry', async () 
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
   await chooseWordToolbar('专业工具栏');
   fireEvent.click(screen.getByRole('tab', { name: '引用' }));
-  const insert = screen.getByRole('button', { name: '目录' }) as HTMLButtonElement;
+  const insert = screen.getByRole('button', { name: '文档目录' }) as HTMLButtonElement;
   expect(insert.disabled).toBe(true);
   expect(insert.getAttribute('title')).toContain('更新目录');
 });
@@ -7809,11 +7893,11 @@ it('toggles an inline Word checkbox repeatedly before saving', async () => {
   fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
   fireEvent.focus(editor);
   const box = await screen.findByRole('checkbox', { name: '待办事项' });
-  expect((box as HTMLInputElement).checked).toBe(false);
-  fireEvent.click(box);
-  expect(screen.getByRole('checkbox', { name: '待办事项', checked: true })).toBe(box);
-  fireEvent.click(box);
-  expect(screen.getByRole('checkbox', { name: '待办事项', checked: false })).toBe(box);
+  expect(box.getAttribute('aria-checked')).toBe('false');
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(box.getAttribute('aria-checked')).toBe('true');
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(box.getAttribute('aria-checked')).toBe('false');
   fireEvent.click(box);
   fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>

@@ -1,4 +1,5 @@
 import { permissionSource } from '@keeco/plugin-permissions';
+import { localDefinitionSession, localFileDefinition } from '@keeco/plugins/workspace-files';
 import {
   registerDiscoveryFilter,
   registerSessionInitialTools,
@@ -7,6 +8,7 @@ import {
 } from './harness/tool-visibility.js';
 import {
   isBoundResourceRead,
+  supportsFolderWriteRecovery,
   supportsPeerProjectFileCall,
   workspaceProjectPermission
 } from './application-permission-port.js';
@@ -28,13 +30,16 @@ import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import type { ExecutionCommand, ExecutionReceipt, McpRegistryEntry } from '@keeco/contracts';
 import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/plugins/sessions';
-import { assertSessionToolNamespace } from '@keeco/plugins/sessions';
+import { assertSessionToolNamespace, evidenceInputSchema } from '@keeco/plugins/sessions';
 
 import type { GenuiService } from '@keeco/plugins/interactions';
 
 export interface NativeSessionCapabilities {
   planRuntime?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['planRuntime']>;
-  beforeCodingFinish?(run: RunRecord): Promise<void>;
+  beforeCodingFinish?(
+    run: RunRecord,
+    checks: import('@keeco/plugins/sessions').SessionFinishChecks
+  ): Promise<void>;
   goalCompletionPreflight?: ReturnType<
     typeof import('./goal-completion-preflight.js').createGoalCompletionPreflight
   >;
@@ -86,14 +91,19 @@ import type { SkillsAdmin } from '@keeco/plugins/skills';
 import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/memory';
 import type { MemoryCommands } from '@keeco/plugins/memory';
 
-const projectSourceTools = [
+const initialProjectSourceTools = [
   'workspace.files.list',
   'workspace.files.glob',
   'workspace.files.search',
   'workspace.files.read'
 ];
+const projectSourceTools = [...initialProjectSourceTools, localFileDefinition.id];
 
 export interface NativeAgentToolOptions {
+  localSourceRoot?(
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ): Promise<string | null>;
   canSearchLocalPaths?: ((run: RunRecord) => Promise<boolean>) | undefined;
   sourceToolDeferral?(run: RunRecord): Promise<string | undefined>;
   sessionFileScope?(
@@ -146,6 +156,12 @@ export interface NativeAgentToolOptions {
 export type NativeAgentToolContribution = BuiltinToolContribution;
 
 type Tool = NativeAgentToolContribution;
+
+function parallelRead(tool: Tool) {
+  return tool.parallelRead === true && tool.sideEffect === 'none'
+    ? { parallelRead: true as const }
+    : {};
+}
 
 function officeFailureCode(error: OfficeServiceError): string {
   return 'office.' + ((error instanceof OfficeArgumentError && error.reason) || error.code);
@@ -237,8 +253,8 @@ export class NativeAgentTools implements ExecutionTarget {
         runtime: {
           store,
           catalog: this,
-          beforeFinish: async (run) => {
-            await this.sessionOwners?.()?.beforeCodingFinish?.(run);
+          beforeFinish: async (run, checks) => {
+            await this.sessionOwners?.()?.beforeCodingFinish?.(run, checks);
           },
           goalCompletionPreflight: async (run, report, signal) => {
             const validate = this.sessionOwners?.()?.goalCompletionPreflight;
@@ -502,8 +518,22 @@ export class NativeAgentTools implements ExecutionTarget {
       !(await this.options.canSearchLocalPaths?.(run).catch(() => false))
     )
       visible.delete('local.paths.search');
-    if (!this.permissions || principal?.subject.kind !== 'user') return visible;
     const session = run.input.sessionContext;
+    if (
+      visible.has(localFileDefinition.id) &&
+      (!this.permissions ||
+        principal?.subject.kind !== 'user' ||
+        !session ||
+        !localDefinitionSession(run) ||
+        !(await this.options
+          .localSourceRoot?.(
+            { tenantId: principal.tenantId, userId: principal.subject.id },
+            session.sessionId
+          )
+          .catch(() => null)))
+    )
+      visible.delete(localFileDefinition.id);
+    if (!this.permissions || principal?.subject.kind !== 'user') return visible;
     const peer = Boolean(principal.peerAccess);
     const workspaceScopes = new Map<
       NonNullable<ReturnType<typeof workspaceProjectPermission>>,
@@ -590,6 +620,7 @@ export class NativeAgentTools implements ExecutionTarget {
         ...(tool.operationActivities ? { operationActivities: tool.operationActivities } : {}),
         version: '1.0.0',
         sideEffect: tool.sideEffect ?? 'none',
+        ...parallelRead(tool),
         description: tool.description,
         inputSchema: this.schemaFor(tool),
         ...(tool.executionTimeoutMs !== undefined
@@ -714,7 +745,9 @@ export class NativeAgentTools implements ExecutionTarget {
                 Boolean(principal.peerAccess)
               ).catch(() => null);
               if (scope === 'workspace')
-                return (await this.options.sourceToolDeferral?.(run)) ? [] : projectSourceTools;
+                return (await this.options.sourceToolDeferral?.(run))
+                  ? []
+                  : initialProjectSourceTools;
               return scope === 'desktop' &&
                 principal.localOwnerAuthentication &&
                 !principal.peerAccess
@@ -790,6 +823,7 @@ export class NativeAgentTools implements ExecutionTarget {
     description: string;
     schema: Record<string, unknown>;
     sideEffect: 'none' | 'idempotent' | 'external-unknown';
+    parallelRead?: true;
     effects?: NonNullable<Tool['effects']>;
   }[] {
     return (this.closed ? [] : this.tools).map((tool) => this.toolSpec(tool));
@@ -804,6 +838,7 @@ export class NativeAgentTools implements ExecutionTarget {
       description: tool.description,
       schema: this.schemaFor(tool),
       sideEffect: tool.sideEffect ?? 'none',
+      ...parallelRead(tool),
       ...(tool.effects ? { effects: tool.effects } : {})
     };
   }
@@ -853,7 +888,11 @@ export class NativeAgentTools implements ExecutionTarget {
     // Policy preparation records the exact invocation before schema defaults
     // are materialized. Keep that evidence separate from the business arguments.
     const declared = structuredClone(input);
-    const parsed = tool.schema.safeParse(declared);
+    const schema =
+      current.binding.sessionContinuityVersion === 1
+        ? evidenceInputSchema(id, tool.schema)
+        : tool.schema;
+    const parsed = schema.safeParse(declared);
     // Validation happens before the tool body: this call cannot have an external effect.
     if (!parsed.success)
       throw new HarnessError(nativeToolFailure(parsed.error).message, 'DISPATCH_REFUSED', {
@@ -864,9 +903,9 @@ export class NativeAgentTools implements ExecutionTarget {
     // writer can read these resources or receive their asynchronous results.
     const guardedDispatch =
       current.executionKind === 'harness' &&
-      (isBoundResourceRead(id) ||
-        id === 'workspace.files.write' ||
-        id === 'project.files.write' ||
+      (id.startsWith('computer.') ||
+        isBoundResourceRead(id) ||
+        supportsFolderWriteRecovery(id) ||
         id === 'memory.write');
     const checkResourceDispatch = async () => {
       const invalid = isBoundResourceRead(id)
@@ -882,7 +921,7 @@ export class NativeAgentTools implements ExecutionTarget {
       )
         throw new Error(invalid);
       const observed = await this.options.store.readNativeToolDispatch(ref);
-      const original = observed && tool.schema.safeParse(observed.arguments);
+      const original = observed && schema.safeParse(observed.arguments);
       if (
         observed?.capabilityId !== id ||
         observed.capabilityVersion !== '1.0.0' ||
@@ -909,7 +948,7 @@ export class NativeAgentTools implements ExecutionTarget {
           );
           const result = await withModelInvocationOrigin(origin, () =>
             callBuiltinMcp(
-              tool,
+              schema === tool.schema ? tool : { ...tool, schema },
               arguments_,
               async (_id, args, signal) => {
                 const value = await tool.run(

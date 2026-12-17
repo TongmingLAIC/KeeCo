@@ -20,7 +20,7 @@ import type {
   McpFramework,
   McpOutboundCall
 } from '@keeco/contracts';
-import { Button, Disclosure, ListItemButton, Tag } from '@keeco/components/basic';
+import { App, Button, Disclosure, ListItemButton, Tag } from '@keeco/components/basic';
 import { mcpFrameworkNames, mcpFrameworks } from '@keeco/contracts';
 import { McpFrameworkIcon } from './McpFrameworkPicker';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
@@ -111,7 +111,11 @@ function FrameworkCard({
   select(client: McpFramework | null): void;
 }) {
   const name = mcpFrameworkNames[framework];
+  const { message } = App.useApp();
   const scan = useMutation({
+    onSuccess: () => {
+      void message.success(copy('客户端检测完成'));
+    },
     gcTime: 0,
     retry: false,
     mutationFn: () =>

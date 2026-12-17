@@ -58,11 +58,18 @@ export function isLinkeeMemRegistration(packageKey: string, componentId: string)
 }
 
 export type LibrarySection = 'graph' | 'memories' | 'passages' | 'experiences' | 'skills';
+export interface MemoryConsoleGraphAccess {
+  target: { endpoint: string; profile: string; revision: string } | null;
+  grant: { id: string; endpoint: string; profile: string; active: boolean } | null;
+}
 export interface LibraryAccess {
   sections: LibrarySection[];
+  listMemories?: true;
   createExperience: boolean;
   saveSkill: boolean;
   readDocuments?: true;
+  documentIndex?: true;
+  evolutionStatus?: true;
   searchDocuments?: false;
 }
 
@@ -137,3 +144,6 @@ export class MemoryStartError extends Error {
     this.name = 'MemoryStartError';
   }
 }
+
+export { parseCollaborationPreference } from './collaboration.js';
+export * from './work-methods.js';

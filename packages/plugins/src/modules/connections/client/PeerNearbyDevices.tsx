@@ -1,6 +1,6 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type {
   DeviceDiscoveryCandidate,
@@ -25,16 +25,19 @@ export function PeerNearbyDevices({
   busy,
   onInvite,
   onJoin,
+  mobile = false,
   onPairUpdated
 }: {
   status?: PeerConnectionsStatus | undefined;
   busy: boolean;
+  mobile?: boolean;
   onInvite?: (() => void) | undefined;
   onJoin(): void;
   onPairUpdated(): Promise<PeerConnectionsStatus | undefined>;
 }) {
   const interfaces = useQuery({
     queryKey: ['peer-discovery-interfaces'],
+    networkMode: 'always',
     queryFn: () => discoveryRequest<{ addresses: HostNetworkAddress[] }>('interfaces'),
     retry: false
   });
@@ -56,17 +59,20 @@ export function PeerNearbyDevices({
   const [identifying, setIdentifying] = useState(false);
   const [identified, setIdentified] = useState<PeerNearbyIdentification[]>([]);
   const [error, setError] = useState('');
+  const [scanFailed, setScanFailed] = useState(false);
   const [notice, setNotice] = useState('');
   useEffect(() => {
     setResult(undefined);
     setIdentified([]);
     setError('');
+    setScanFailed(false);
     setNotice('');
   }, [interfaceAddress]);
   const scan = async () => {
     if (!selected || scanning || busy) return;
     setChoice(selected.address);
     setScanning(true);
+    setScanFailed(false);
     setResult(undefined);
     setIdentified([]);
     setError('');
@@ -102,6 +108,7 @@ export function PeerNearbyDevices({
         }
       } else setIdentified([]);
     } catch (cause) {
+      setScanFailed(true);
       setError(
         cause instanceof Error ? cause.message : interfaceCopy('附近设备发现不可用，请检查网络')
       );
@@ -109,6 +116,20 @@ export function PeerNearbyDevices({
       setScanning(false);
     }
   };
+  const started = useRef(false);
+  useEffect(() => {
+    if (
+      mobile &&
+      selected &&
+      !busy &&
+      !started.current &&
+      !interfaces.isFetching &&
+      !interfaces.isError
+    ) {
+      started.current = true;
+      void scan();
+    }
+  }, [mobile, selected, busy, interfaces.isFetching, interfaces.isError]);
   const pairs = status?.pairs ?? [];
   const rowFor = (candidate: DeviceDiscoveryCandidate) => {
     const claim = identified.find(
@@ -151,6 +172,50 @@ export function PeerNearbyDevices({
     </div>
   );
   if (interfaces.isPending) return <ContentState busy title={interfaceCopy('正在读取网络…')} />;
+  if (mobile && (interfaces.isError || !available.length || scanFailed)) {
+    return (
+      <>
+        <div className="peer-mobile-choices">
+          <h3>{interfaceCopy('暂时无法查找附近设备')}</h3>
+          <p>
+            {interfaceCopy(
+              '请确认两台设备已连接同一局域网，并在系统设置中允许 KeeCo 访问本地网络。'
+            )}
+          </p>
+          {error && (
+            <StatusNotice tone="warning" role="status">
+              {error}
+            </StatusNotice>
+          )}
+        </div>
+        <div className="peer-mobile-actions">
+          <Button
+            mobileAction="secondary"
+            loading={interfaces.isFetching || scanning}
+            onClick={async () => {
+              const current = await interfaces.refetch();
+              if (
+                selected &&
+                current.isSuccess &&
+                current.data.addresses.some(
+                  (entry) =>
+                    entry.discoveryAvailable &&
+                    entry.address === selected.address &&
+                    entry.interfaceName === selected.interfaceName
+                )
+              )
+                await scan();
+            }}
+          >
+            {interfaceCopy('重试')}
+          </Button>
+          <Button type="primary" mobileAction="primary" onClick={onJoin}>
+            {interfaceCopy('使用连接码')}
+          </Button>
+        </div>
+      </>
+    );
+  }
   if (interfaces.isError)
     return (
       <>
@@ -238,7 +303,10 @@ export function PeerNearbyDevices({
                     {candidate.address}:{candidate.port}
                   </span>
                   {!candidate.supportedDiscoveryVersion && (
-                    <p className="plugin-action-requirement">{interfaceCopy('版本不兼容')}</p>
+                    <p className="plugin-action-requirement">
+                      <strong>{interfaceCopy('版本不兼容')}</strong> ·{' '}
+                      {interfaceCopy('请更新对方设备上的 KeeCo，再查找附近设备。')}
+                    </p>
                   )}
                   {claim ? (
                     <p>
@@ -274,7 +342,7 @@ export function PeerNearbyDevices({
         <p className="peer-connect-hint">{interfaceCopy('请用连接码核对设备。')}</p>
       )}
       <div className="peer-connect-actions">
-        {result && alternatives}
+        {(result || mobile) && alternatives}
         <Button
           type="primary"
           icon={<ScanSearch size={16} aria-hidden />}

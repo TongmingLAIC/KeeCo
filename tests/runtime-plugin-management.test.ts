@@ -1,8 +1,15 @@
 import { Context, Service, type Plugin } from '@keeco/cordis';
+import { HarnessBootstrap } from '@keeco/execution-plane';
 import { openSqliteLocalOwnerStore } from '@keeco/identity';
 import { isEntityId } from '@keeco/ids';
 import { memoryProjection } from '@keeco/plugins/memory';
-import { openComposition, runtimeManagementEntries } from '@keeco/plugins/composition';
+import {
+  openComposition,
+  platformProfile,
+  platformCatalogBundles,
+  pluginKeyEnabled,
+  runtimeManagementEntries
+} from '@keeco/plugins/composition';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { SqliteDatabase } from '@keeco/storage';
 import Fastify from 'fastify';
@@ -11,9 +18,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  mountSystemOne,
   openRuntimePluginControls,
   registerRuntimePluginManagement
 } from '../apps/api/src/runtime-plugin-management.js';
+
+import { fixtureResolver } from './fixtures/dsh-run-path/helpers.js';
 
 declare module '@keeco/cordis' {
   interface Context {
@@ -80,6 +90,81 @@ async function fixture() {
   cleanups.push(() => composition.dispose());
   return { db, controls, context, composition, facts, plugin, ownerId: localOwner.ownerId };
 }
+
+it('switches System One on a live harness and restores the workspace choice before the next mount', async () => {
+  const { db, ownerId } = await fixture();
+  const key = 'keeco.system-one';
+  const workspace = 'isolated-host';
+  const open = async () => {
+    const controls = await openRuntimePluginControls({ sqlite: db }, workspace);
+    const composition = openComposition(new Context(), platformProfile);
+    const harness = new HarnessBootstrap({ role: 'api', ownerId });
+    cleanups.push(
+      () => composition.dispose(),
+      () => harness.close()
+    );
+    await mountSystemOne({ harness, composition }, controls);
+    const generation = await harness.mount({
+      role: 'api',
+      ownerId,
+      publicationId: 'system-one-test',
+      entries: [],
+      moduleResolver: fixtureResolver(new Map())
+    });
+    return { controls, composition, harness, generation };
+  };
+  const remoteEnabled = (scope: string) =>
+    pluginKeyEnabled(
+      async (sql, values) => (await db.query(sql.replace(/\$\d+/g, '?'), [...values])).rows,
+      scope,
+      key,
+      { requireActive: true }
+    );
+  const live = await open();
+  const sibling = await open();
+  expect(
+    platformCatalogBundles.some(({ supply }) => supply.packageKey === '@keeco/plugins/system-one')
+  ).toBe(true);
+  expect(runtimeManagementEntries(live.composition.snapshot())).toContainEqual(
+    expect.objectContaining({ key })
+  );
+  expect(live.generation.hasService('decision')).toBe(true);
+  expect(await remoteEnabled(workspace)).toBe(true);
+  expect(await remoteEnabled('other-workspace')).toBe(false);
+  const tools = live.generation.internalContext().tools;
+  await live.controls.change(key, 0, false, 'stop', ownerId);
+  expect(live.generation.hasService('decision')).toBe(false);
+  expect(live.composition.snapshot().find((row) => row.runtime?.key === key)?.active).toBe(false);
+  expect(
+    live.composition.snapshot('publication').find((row) => row.runtime?.key === key)?.active
+  ).toBe(true);
+  expect(live.generation.internalContext().tools).toBe(tools);
+  expect(await remoteEnabled(workspace)).toBe(false);
+  expect(await sibling.generation.spec.decisionGuard?.()).toBe(false);
+  expect((await sibling.controls.view(key)).active).toBe(false);
+  expect(sibling.generation.hasService('decision')).toBe(false);
+  await live.harness.close();
+  await live.composition.dispose();
+  expect(
+    live.composition.snapshot('publication').find((row) => row.runtime?.key === key)?.active
+  ).toBe(false);
+
+  const restarted = await open();
+  expect(restarted.generation.hasService('decision')).toBe(false);
+  expect(await restarted.controls.view(key)).toMatchObject({ revision: 1, status: 'disabled' });
+  await restarted.controls.change(key, 1, true, 'restart', ownerId);
+  expect(restarted.generation.hasService('decision')).toBe(true);
+  expect(await restarted.generation.spec.decisionGuard?.()).toBe(true);
+  expect((await sibling.controls.view(key)).active).toBe(true);
+  expect(sibling.generation.hasService('decision')).toBe(true);
+  await sibling.composition.dispose();
+  expect(sibling.generation.hasService('decision')).toBe(false);
+  expect(await remoteEnabled(workspace)).toBe(true);
+  expect((await db.query('SELECT revision FROM runtime_plugin_control_events')).rows).toHaveLength(
+    2
+  );
+});
+
 it('controls actual Cordis effects, projects disabled state, audits UUID v7 and rejects stale or altered replays', async () => {
   const f = await fixture();
   expect(f.facts.starts).toBe(1);

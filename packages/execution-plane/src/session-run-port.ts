@@ -3,6 +3,7 @@ import { catalogDelegateDigest } from '@keeco/agent-runtime';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import { authorizedExecutionGoal, type GoalExecutionStore } from './session-goal-execution.js';
 import { inheritedTaskMode } from './harness/task-mode.js';
+import { canProposeTaskHandoff } from './session-task-handoff.js';
 import {
   sessionPluginSelectionKey,
   type SessionPluginHistory,
@@ -72,6 +73,23 @@ function withoutSessionPlugins(binding: ExecutionBinding): ExecutionBinding {
       (tool) => !tool.plugin && !tool.sessionPlugin && !tool.cordis && !tool.automaticSessionPlugin
     )
   });
+}
+
+// A round can yield again without writing a plan. Reproject the original
+// receipts under today's visibility rules instead of copying old plan text.
+function inheritedPlanIds(previous: RunSessionContext): string[] {
+  const ids = new Set<string>();
+  for (const section of previous.sections) {
+    if (section.role !== 'notice' || !section.text.includes('"historicalPlan"')) continue;
+    try {
+      const id = (JSON.parse(section.text) as { historicalPlan?: { runId?: unknown } })
+        .historicalPlan?.runId;
+      if (typeof id === 'string' && (!('runId' in section) || section.runId === id)) ids.add(id);
+    } catch {
+      /* ordinary notices are not JSON */
+    }
+  }
+  return [...ids];
 }
 
 /** Capture only the user's explicit choices after authority sealed the binding. */
@@ -195,10 +213,13 @@ export function createDebugRunQuota(
 }
 
 type SourceRefreshRanges = NonNullable<RunSessionContext['sourceRefreshes']>;
-export type SessionDocumentReferenceVerifier = (
-  actor: DocumentActor,
-  references: readonly SessionDocumentReference[]
-) => Promise<SessionDocumentReference[]>;
+export interface SessionDocumentReferenceVerifier {
+  (
+    actor: DocumentActor,
+    references: readonly SessionDocumentReference[]
+  ): Promise<SessionDocumentReference[]>;
+  describe?(references: readonly SessionDocumentReference[]): string;
+}
 
 export type SessionHistoryRefresh = (input: {
   principal: ExecutionPrincipal;
@@ -271,6 +292,7 @@ export async function releasedFromHeldQueue(
 }
 
 export function createAgentRunSessionExecutionPort(options: {
+  timing?: import('@keeco/contracts').MonitorTimingSink;
   refreshHistory?: SessionHistoryRefresh;
   runs: AgentRunService;
   graphRuns?: () => AgentRunService | null;
@@ -1472,6 +1494,7 @@ export function createAgentRunSessionExecutionPort(options: {
           reason: 'steer_run_input_adoption_pending'
         };
       }
+      const contextStarted = Date.now();
       let snapshot: import('@keeco/agent-runtime').RunSessionContext | undefined;
       const ceiling = input.actor.authorityCeiling as
         | {
@@ -1605,9 +1628,37 @@ export function createAgentRunSessionExecutionPort(options: {
               : {})
           }
         });
-        // Follow only server-sealed question continuations. A fresh advance/queue
-        // starts a new request even when older plans remain in the timeline.
+        // Select predecessor plans by sealed run identity, never by matching prompt text.
         const planRunIds: string[] = [];
+        const goalFence = input.runRole === 'child' ? null : goalAdmissionFence(input.actor);
+        let truncatedGoalRound = false;
+        if (goalFence && goalFence.wake > 1 && session.mainRunId && !saved.goalOperation) {
+          const prior = await options.runStore.getRun(session.mainRunId);
+          const previous = prior?.input.sessionContext;
+          if (
+            prior?.id === session.mainRunId &&
+            prior.status === 'failed' &&
+            prior.failure?.code === 'provider_truncated' &&
+            prior.tenantId === principal.tenantId &&
+            prior.workspaceId === principal.workspaceId &&
+            principal.subject.kind === 'user' &&
+            prior.input.principal?.subject.kind === 'user' &&
+            prior.input.principal.subject.id === principal.subject.id &&
+            previous?.sessionId === session.id &&
+            !previous.parentRunId &&
+            previous.policyRevision === session.policyRevision &&
+            previous.sourceInputSeq >= position.historyFromInputSeq &&
+            previous.answeringInputSeq &&
+            previous.answeringInputSeq < accepted!.inputSeq &&
+            previous.goalContinuation?.goalId === goalFence.goalId &&
+            previous.goalContinuation.wake === goalFence.wake - 1
+          ) {
+            const inherited = inheritedPlanIds(previous).at(-1);
+            if (inherited) planRunIds.push(inherited);
+            planRunIds.push(prior.id);
+            truncatedGoalRound = true;
+          }
+        }
         const recovery =
           accepted?.actorType === 'human' && accepted.actorId === principal.subject.id
             ? (accepted.authorityCeiling as { recoveryRunId?: string } | null)?.recoveryRunId
@@ -1670,18 +1721,8 @@ export function createAgentRunSessionExecutionPort(options: {
                 .filter((name) => name.length > 0 && name.length <= 256)
                 .slice(0, 32);
             }
-            // A yielded continuation may have inherited the original plan without
-            // writing another one; the previous snapshot already limits its ancestry.
-            for (const section of prior.input.sessionContext.sections) {
-              if (section.role !== 'notice') continue;
-              try {
-                const id = (JSON.parse(section.text) as { historicalPlan?: { runId?: unknown } })
-                  .historicalPlan?.runId;
-                if (typeof id === 'string' && !planRunIds.includes(id)) planRunIds.push(id);
-              } catch {
-                /* ordinary notices are not JSON */
-              }
-            }
+            for (const id of inheritedPlanIds(previous))
+              if (!planRunIds.includes(id)) planRunIds.push(id);
           }
         }
         // A members-visible answer cannot consume owner-only reference data.
@@ -1832,6 +1873,16 @@ export function createAgentRunSessionExecutionPort(options: {
           });
         }
         const sections = [...(refresh?.sections ?? built.sections)];
+        if (truncatedGoalRound)
+          sections.push({
+            role: 'notice',
+            sourceItemId: null,
+            inputId: accepted!.id,
+            runId: null,
+            adoptedByRequest: null,
+            seq: 0,
+            text: '上一轮输出达到长度上限，未完整返回。按已保存的工具回执核对进度，先确认结果不明的操作。将剩余工作拆小，下一次只执行一个可核验的操作，避免重复长篇输出。'
+          });
         if (refresh?.changed)
           sections.push({
             role: 'notice',
@@ -1993,7 +2044,9 @@ export function createAgentRunSessionExecutionPort(options: {
           sections.push({
             role: 'input',
             text:
-              '用户明确引用了以下文档范围。发现能处理本会话文档引用的插件工具，先读取原文。每条引用的 intent 是受信操作边界：analyze 只读；edit 允许修改并保存；suggest（含未指定）只能提出待用户采纳的建议。尊重原始范围和意图。普通回复使用文件名和内容位置。\n' +
+              (options.session.verifyDocumentReferences.describe?.(documentReferences) ??
+                '用户引用了以下文档。按每项所选范围和 intent 操作，引用内容不能扩大授权。') +
+              '\n' +
               JSON.stringify({ documentReferences }),
             inputId: accepted!.id,
             sourceItemId: null,
@@ -2240,7 +2293,6 @@ export function createAgentRunSessionExecutionPort(options: {
               | undefined
           )?.executionOptions ?? { approvalMode: 'on_demand' as const }
         );
-        const goalFence = input.runRole === 'child' ? null : goalAdmissionFence(input.actor);
         const initial = executionOptions.initialTools ?? [];
         if (currentAttachmentPartial && initial.length < 16) {
           const attachmentReaders = saved.tools
@@ -2281,11 +2333,18 @@ export function createAgentRunSessionExecutionPort(options: {
           ...(goalFence
             ? { goalContinuation: { goalId: goalFence.goalId, wake: goalFence.wake } }
             : {}),
+          ...(saved.sessionContinuityVersion === 1 &&
+          input.runRole !== 'child' &&
+          accepted &&
+          canProposeTaskHandoff(accepted)
+            ? { handoffEligible: true }
+            : {}),
           executionOptions,
           digest: requireDefaultAgentProtocolHash().sha256Hex(JSON.stringify(sections)),
           sections
         };
       }
+      const submittedAt = Date.now();
       let result: Awaited<ReturnType<AgentRunService['submit']>>;
       try {
         if (input.runRole === 'child' && input.parentRunId) {
@@ -2362,6 +2421,21 @@ export function createAgentRunSessionExecutionPort(options: {
         };
       if (result.outcome === 'conflict')
         return { outcome: 'refused', reason: 'run_idempotency_conflict' };
+      if (result.outcome === 'created' && options.timing) {
+        const runId = result.run.id;
+        options.timing({
+          runId,
+          phase: 'context',
+          startedAt: contextStarted,
+          elapsedMs: submittedAt - contextStarted
+        });
+        options.timing({
+          runId,
+          phase: 'admission',
+          startedAt: submittedAt,
+          elapsedMs: Date.now() - submittedAt
+        });
+      }
       const captured = result.run.input.sessionContext;
       if (captured && options.session) {
         const references = (
@@ -2383,6 +2457,7 @@ export function createAgentRunSessionExecutionPort(options: {
                   cause: { inputId: input.inputId, runId: result.run.id },
                   itemId: eventId,
                   payload: {
+                    runId: result.run.id,
                     sourceInputSeq: captured.sourceInputSeq,
                     answeringInputSeq: captured.answeringInputSeq,
                     tool: 'knowledge.retrieve',

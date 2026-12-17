@@ -1,25 +1,23 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
-import { LoadFailure } from '@keeco/components/basic/LoadFailure';
-import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
-import { SidebarProjects } from '../session/ProjectNavigation';
-import { SessionActivityIndicator } from '../session/SessionActivityIndicator';
-import {
-  CircleAlert,
-  MessagesSquare,
-  MonitorX,
-  RefreshCw,
-  ShieldAlert,
-  WifiOff
-} from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { useState } from 'react';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { homeDeviceParams, peerDirectoryView, peerHomePath } from './isDesktopHome';
+import { Monitor, MonitorX, RefreshCw } from 'lucide-react';
 import { Button, ContentState } from '@keeco/components/basic';
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
+import next from '@keeco/shared/assets/mobile/chevronRight.svg';
+import './MobileDeviceSessions.css';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { useRemoteSessionGroups } from '../session/useRemoteSessionGroups';
+import { useRemoteSessionGroups, type RemoteSessionGroup } from '../session/useRemoteSessionGroups';
 import { RemoteHomeComposer } from './RemoteHomeComposer';
 import { RemoteSessionList } from '../session/RemoteSessionList';
-import { useSharedSessionLayout } from '../session/SessionLayout';
-import { peerSessionStatus } from '@keeco/plugins/connections/client/peerSessionPresentation';
+import { ProjectMark } from '../session/ProjectAppearance';
+import { useSharedSessionLayout } from '../session/SessionLayoutContext';
+import {
+  peerDeviceStatus,
+  peerSessionStatus
+} from '@keeco/plugins/connections/client/peerSessionPresentation';
 
 export function MobileDeviceSessions({
   deviceId,
@@ -28,37 +26,89 @@ export function MobileDeviceSessions({
   deviceId: string;
   identity?: string | undefined;
 }) {
-  const query = useRemoteSessionGroups(0, deviceId);
+  const query = useRemoteSessionGroups(0, deviceId, true);
   const layout = useSharedSessionLayout();
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const view = peerDirectoryView(params);
+  const projectId = params.get('homeProject');
+  const local = (
+    <Link
+      to={{ pathname: '/', search: homeDeviceParams(location.search, '').toString() }}
+      replace
+      onClick={(event) => {
+        if (layout?.beforeNavigate?.() === false) event.preventDefault();
+      }}
+    >
+      {interfaceCopy('切换到本机')}
+    </Link>
+  );
   const group = query.data?.groups.find((item) => item.deviceId === deviceId);
+  const details = group
+    ? '/profile/devices?peer=' + encodeURIComponent(group.pairingId)
+    : '/profile/devices';
   const message = group && peerSessionStatus(group);
+  const checking = query.isLoading || group?.state === 'checking';
+  const readable = group?.state === 'available' && group.sessionsState !== 'unavailable';
+  const showSessions = readable && (group.sessions.length > 0 || !!group.projects?.length);
   const refreshing = query.refreshingDevices.has(deviceId);
+  const unverified = query.isError || group?.refreshFailed;
   const createPairing =
-    group?.state === 'available' && group.canCreateSession
+    !unverified && readable && group.canCreateSession
       ? (group.createPairingId ?? group.pairingId)
       : undefined;
+  const project =
+    projectId && createPairing && group?.composer?.projectCreation
+      ? (group.projects?.find((item) => item.id === projectId) ??
+        group.sessions.find((row) => row.grantId === createPairing && row.project?.id === projectId)
+          ?.project)
+      : undefined;
+  const allProjects = (
+    <Link className="mobile-peer-projects" to={peerHomePath(deviceId, 'projects')} replace>
+      {interfaceCopy('全部项目')}
+    </Link>
+  );
   return (
     <>
-      <div className="mobile-home-list">
+      <div className="mobile-home-list mobile-remote-list">
         <section
           className="mobile-device-sessions"
           aria-label={group?.label ?? interfaceCopy('设备会话')}
         >
-          {query.isLoading || group?.state === 'checking' ? (
+          {group &&
+            (group.state === 'checking' || group.state === 'available') &&
+            (!showSessions || unverified) && (
+              <Link
+                className="mobile-peer-summary"
+                to={details}
+                aria-label={interfaceCopy('设备详情')}
+              >
+                <Monitor size={18} aria-hidden />
+                <strong>{group.label}</strong>
+                <em data-pending={checking || unverified || undefined}>
+                  {interfaceCopy(unverified ? '状态未更新' : peerDeviceStatus(group))}
+                </em>
+                <img src={next} alt="" />
+              </Link>
+            )}
+          {checking ? (
             <ContentState busy title={interfaceCopy('正在读取会话…')} />
-          ) : query.isError && !(group?.state === 'available' && group.sessions.length) ? (
+          ) : query.isError && !showSessions ? (
             <ContentState
               tone="error"
               title={interfaceCopy('设备会话读取失败')}
               actions={
-                <Button
-                  variant="outlined"
-                  icon={<RefreshCw size={16} />}
-                  loading={query.isFetching}
-                  onClick={() => void query.refetch()}
-                >
-                  {interfaceCopy('重试')}
-                </Button>
+                <>
+                  <Button
+                    mobileAction="primary"
+                    icon={<RefreshCw size={16} />}
+                    loading={query.isFetching}
+                    onClick={() => void query.refetch()}
+                  >
+                    {interfaceCopy('重试')}
+                  </Button>
+                  {local}
+                </>
               }
             />
           ) : !group ? (
@@ -66,38 +116,77 @@ export function MobileDeviceSessions({
               tone="warning"
               icon={<MonitorX size={32} />}
               title={interfaceCopy('此设备已不在连接列表中')}
-              actions={<Link to="/profile/devices">{interfaceCopy('检查设备')}</Link>}
+              actions={
+                <>
+                  {local}
+                  <Link to="/profile/devices">{interfaceCopy('检查设备')}</Link>
+                </>
+              }
             />
-          ) : group.state !== 'available' || group.sessionsState === 'unavailable' ? (
+          ) : !readable ? (
             <ContentState
               tone={group.sessionsState === 'unavailable' ? 'error' : 'warning'}
               icon={
-                group.state === 'blocked' ? (
-                  <ShieldAlert size={32} />
-                ) : group.state === 'unavailable' ? (
-                  <WifiOff size={32} />
-                ) : (
-                  <CircleAlert size={32} />
+                group.state === 'available' ? undefined : (
+                  <SpectrumIcon
+                    name={group.state === 'blocked' ? 'shield' : 'desktop'}
+                    size={134}
+                    fitArtwork
+                  />
                 )
               }
               title={interfaceCopy(message!)}
+              description={
+                group.state === 'blocked'
+                  ? interfaceCopy('请在「{{name}}」检查授权，再重新打开会话。', {
+                      name: group.label
+                    })
+                  : group.state === 'unavailable'
+                    ? interfaceCopy('请确认「{{name}}」已联网，且 KeeCo 正在运行。', {
+                        name: group.label
+                      })
+                    : undefined
+              }
               actions={
                 <>
                   <Button
-                    variant="outlined"
+                    mobileAction="primary"
                     icon={<RefreshCw size={16} />}
                     loading={refreshing}
                     onClick={() => void query.refreshDevice(deviceId)}
                   >
                     {interfaceCopy('重试')}
                   </Button>
-                  <Link to="/profile/devices">{interfaceCopy('检查设备')}</Link>
+                  {local}
+                  <Link to={details}>{interfaceCopy('检查设备')}</Link>
                 </>
               }
             />
-          ) : !group.sessions.length ? (
+          ) : projectId !== null && !project ? (
             <ContentState
-              icon={<MessagesSquare size={32} />}
+              title={interfaceCopy('无法在此项目中新建会话')}
+              description={interfaceCopy(
+                '请检查项目是否可用，以及对方设备是否允许在项目中新建会话。'
+              )}
+              actions={allProjects}
+            />
+          ) : project ? (
+            <div className="agent-conversation-welcome mobile-peer-project" data-mobile-start>
+              {allProjects}
+              <div className="sess-project-context">
+                <div className="sess-project-trigger">
+                  <ProjectMark appearance={project.appearance} size={32} />
+                  <span>{project.name}</span>
+                </div>
+                <span className="sess-project-local-context">
+                  <Monitor size={14} aria-hidden />
+                  {group.label}
+                </span>
+              </div>
+            </div>
+          ) : !showSessions ? (
+            <ContentState
+              icon={<SpectrumIcon name="desktop" size={134} fitArtwork />}
               title={interfaceCopy(
                 createPairing
                   ? '还没有会话'
@@ -113,14 +202,15 @@ export function MobileDeviceSessions({
               actions={
                 <>
                   <Button
-                    variant="outlined"
+                    mobileAction="primary"
                     icon={<RefreshCw size={16} />}
                     loading={refreshing}
                     onClick={() => void query.refreshDevice(deviceId)}
                   >
                     {interfaceCopy('刷新会话')}
                   </Button>
-                  <Link to="/profile/devices">{interfaceCopy('管理设备')}</Link>
+                  <Link to={details}>{interfaceCopy('管理设备')}</Link>
+                  {local}
                 </>
               }
             />
@@ -144,107 +234,120 @@ export function MobileDeviceSessions({
                     </Button>
                   }
                 >
-                  {interfaceCopy(query.isError ? '设备列表读取失败' : message!)}
+                  {interfaceCopy(
+                    query.isError
+                      ? '设备列表读取失败'
+                      : group.refreshFailed
+                        ? '设备会话读取失败'
+                        : message!
+                  )}
                 </StatusNotice>
               )}
-              <RemoteSessionList group={group} home beforeNavigate={layout?.beforeNavigate} />
+              {view ? (
+                <PeerDirectory key={view} group={group} view={view} hasOlder={query.hasOlder} />
+              ) : (
+                <RemoteSessionList
+                  group={group}
+                  home
+                  beforeNavigate={layout?.beforeNavigate}
+                  actions={
+                    !unverified && (
+                      <Link
+                        className="mobile-directory-open"
+                        to={details}
+                        aria-label={interfaceCopy('设备详情')}
+                        title={group.label}
+                        onClick={(event) => {
+                          if (layout?.beforeNavigate?.() === false) event.preventDefault();
+                        }}
+                      >
+                        <Monitor size={17} aria-hidden />
+                      </Link>
+                    )
+                  }
+                />
+              )}
+              {!unverified && !group.canCreateSession && (
+                <p className="mobile-peer-hint">
+                  {interfaceCopy('仅显示对方设备已共享的会话。新建会话需要单独授权。')}
+                </p>
+              )}
             </>
           )}
-          {query.hasOlder && (
-            <Button variant="outlined" loading={query.loadingOlder} onClick={query.loadOlder}>
+          {projectId === null && readable && query.hasOlder && (
+            <Button type="text" block loading={query.loadingOlder} onClick={query.loadOlder}>
               {interfaceCopy(query.olderFailed ? '重新读取较早的会话' : '更多会话')}
             </Button>
           )}
         </section>
       </div>
-      {identity && group && createPairing && (
+      {checking && (
+        <div className="mobile-peer-navigation">
+          {local}
+          <Link to={details}>{interfaceCopy('管理设备')}</Link>
+        </div>
+      )}
+      {!view && identity && group && createPairing && (projectId === null || project) && (
         <RemoteHomeComposer
-          key={JSON.stringify([identity, deviceId, createPairing])}
           identity={identity}
           deviceId={deviceId}
           pairingId={createPairing}
           label={group.label}
+          composer={group.composer}
+          projectId={project?.id}
+          projectName={project?.name}
         />
       )}
     </>
   );
 }
 
-export function MobileLocalSessions({ empty }: { empty: ReactNode }) {
+function PeerDirectory({
+  group,
+  view,
+  hasOlder
+}: {
+  group: RemoteSessionGroup;
+  view: 'projects' | 'search';
+  hasOlder: boolean;
+}) {
   const layout = useSharedSessionLayout();
-  const history = layout?.recentHistory;
-  if (!layout || !history?.home) return empty;
-  const { sessions, home } = history;
-  const { catalog } = home;
-  const groups = catalog.projects.filter((project) => project.lifecycle === 'active');
-  const groupedIds = new Set(groups.map((project) => project.id));
-  const other = sessions.filter(
-    (session) => !session.projectId || !groupedIds.has(session.projectId)
+  const [search, setSearch] = useState('');
+  const term = search.trim().toLowerCase();
+  const projects = group.projects?.filter(
+    (project) => !term || project.name.toLowerCase().includes(term)
   );
-  if (!sessions.length && !groups.length && !history.error && !catalog.error) {
-    if (history.loading || catalog.loading)
-      return <ContentState busy title={interfaceCopy('正在读取会话…')} />;
-    return empty;
-  }
+  const sessions = group.sessions.filter((row) => {
+    if (view === 'projects' && !row.project) return false;
+    return (
+      !term ||
+      row.project?.name.toLowerCase().includes(term) ||
+      row.scheduledTaskName?.toLowerCase().includes(term) ||
+      (row.title || interfaceCopy('新会话')).toLowerCase().includes(term)
+    );
+  });
   return (
-    <section
-      className="mobile-device-sessions mobile-local-sessions"
-      aria-label={interfaceCopy('本机会话')}
-    >
-      {groups.length > 0 && (
-        <SidebarProjects
+    <>
+      <UnifiedSearchInput
+        presentation="mobile"
+        value={search}
+        onChange={setSearch}
+        placeholder={interfaceCopy(view === 'projects' ? '搜索项目会话' : '搜索会话')}
+      />
+      {sessions.length || projects?.length ? (
+        <RemoteSessionList
+          key={String(Boolean(term))}
+          group={{ ...group, sessions, projects: projects ?? [] }}
           home
-          catalog={catalog}
-          knownSessions={sessions}
-          reload={home.reload}
-          onOpen={() => {}}
-          {...(layout.beforeNavigate ? { beforeNavigate: layout.beforeNavigate } : {})}
+          beforeNavigate={layout?.beforeNavigate}
         />
-      )}
-      {!groups.length && catalog.error && (
-        <LoadFailure
-          title={interfaceCopy('项目读取失败')}
-          description={catalog.error}
-          onRetry={catalog.retry}
-        />
-      )}
-      {!!other.length && (
-        <div className="sess-history-group">
-          {groups.length > 0 && (
-            <h3 className="sess-project-subheading">
-              {interfaceCopy(
-                other.some((session) => session.projectId) ? '其他会话' : '未归入项目'
-              )}
-            </h3>
-          )}
-          <ul>
-            {other.map((session) => (
-              <li key={session.id}>
-                <SidebarLink
-                  className="sess-history-entry"
-                  to={'/session/' + encodeURIComponent(session.id)}
-                  state={{ sessionReturnTo: '/' }}
-                  onClick={(event) => {
-                    if (layout.beforeNavigate?.() === false) event.preventDefault();
-                  }}
-                >
-                  <span>{session.title || interfaceCopy('新会话')}</span>
-                  <SessionActivityIndicator sessionId={session.id} />
-                </SidebarLink>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {history.error ? (
-        <LoadFailure title={history.error} onRetry={home.retry} isFetching={history.loading} />
       ) : (
-        home.hasMore && (
-          <Button type="text" loading={history.loading} onClick={home.loadMore}>
-            {interfaceCopy('显示更多会话')}
-          </Button>
+        !hasOlder && (
+          <p role="status" className="mobile-peer-hint">
+            {interfaceCopy(term ? '没有匹配的会话' : '还没有项目会话')}
+          </p>
         )
       )}
-    </section>
+    </>
   );
 }

@@ -6,6 +6,10 @@ function applyPatch(record: GatewayApiKeyRecord, patch: GatewayApiKeyPatch): Gat
     ...record,
     status: patch.status ?? record.status,
     tokenHash: patch.tokenHash ?? record.tokenHash,
+    tokenCiphertext:
+      patch.tokenCiphertext === undefined
+        ? (record.tokenCiphertext ?? null)
+        : patch.tokenCiphertext,
     tokenPreview: patch.tokenPreview ?? record.tokenPreview,
     lastUsedAt: patch.lastUsedAt ?? record.lastUsedAt,
     revokedAt: patch.revokedAt === undefined ? record.revokedAt : patch.revokedAt,
@@ -64,9 +68,15 @@ export class InMemoryGatewayApiKeyStore implements GatewayApiKeyStore {
     this.records.set(id, { ...applyPatch(record, patch), deleted: record.deleted });
   }
 
-  async list(tenantId: string): Promise<GatewayApiKeyRecord[]> {
+  async list(tenantId: string, ownerAccountId?: string): Promise<GatewayApiKeyRecord[]> {
     return [...this.records.values()]
-      .filter((record) => !record.deleted && record.tenantId === tenantId)
+      .filter(
+        (record) =>
+          !record.deleted &&
+          record.tenantId === tenantId &&
+          (ownerAccountId === undefined ||
+            (!record.serviceAccountId && record.ownerAccountId === ownerAccountId))
+      )
       .map((record) => this.toRecord(record))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   }
@@ -129,8 +139,8 @@ export class InMemoryGatewayApiKeyStore implements GatewayApiKeyStore {
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       serviceAccountId: record.serviceAccountId ?? null,
-      purpose: record.purpose ?? 'general',
-      appKind: record.appKind ?? 'api_key',
+      tokenCiphertext: record.tokenCiphertext ?? null,
+      ownerAccountId: record.ownerAccountId ?? null,
       rotationDueAt: record.rotationDueAt ?? null,
       replacementKeyId: record.replacementKeyId ?? null,
       hashScheme: record.hashScheme ?? CURRENT_HASH_SCHEME

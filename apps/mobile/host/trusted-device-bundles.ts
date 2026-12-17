@@ -1,7 +1,14 @@
 import type { PluginComponentBinding } from '@keeco/contracts';
-import type { MobileDeviceAction } from '@keeco/contracts/mobile-device';
+import { mobileDeviceHosted, type MobileDeviceAction } from '@keeco/contracts/mobile-device';
 import type { TrustedDeviceFacility } from '../src/trusted-device.js';
 import type { TrustedPluginRegistry } from './trusted-plugin-registry.js';
+import type { DeviceDomain, DeviceOperations } from './device-operations.js';
+
+/** The actions the trusted host answers itself. Signals exist only with the native collector. */
+export const hostedDeviceActions = (native: readonly string[]): MobileDeviceAction[] =>
+  mobileDeviceHosted.filter(
+    (action) => action !== 'signals.read' || native.includes('signals.pull')
+  );
 
 export type DeviceBundleAdmission = (
   action: MobileDeviceAction,
@@ -13,35 +20,29 @@ export type DeviceBundleAdmission = (
 export async function registerDeviceBundles(
   plugins: TrustedPluginRegistry,
   facility: TrustedDeviceFacility,
-  active: () => boolean
+  active: () => boolean,
+  declared: DeviceOperations
 ): Promise<DeviceBundleAdmission> {
   const describe = () => {
     if (!active()) throw new Error('device_plugin_unavailable');
     const reply = JSON.parse(facility.call('describe', '{}'));
     if (reply.error || !Array.isArray(reply.value?.actions))
       throw new Error('device_plugin_unavailable');
-    return reply.value.actions as string[];
+    const actions = reply.value.actions as string[];
+    return [...actions, ...hostedDeviceActions(actions)];
   };
-  const domainOf = (action: string) =>
-    action.startsWith('media.') || action.startsWith('photo.')
-      ? 'photos'
-      : action.startsWith('contact.')
-        ? 'contacts'
-        : action.startsWith('calendar.')
-          ? 'calendar'
-          : action.startsWith('sms.')
-            ? 'sms'
-            : 'device-actions';
-  const hosts = new Map<string, Awaited<ReturnType<TrustedPluginRegistry['register']>>>();
-  for (const domain of ['photos', 'contacts', 'calendar', 'sms', 'device-actions'] as const) {
-    if (!describe().some((action) => domainOf(action) === domain)) continue;
+  const domainOf = (action: string) => declared.get(action as MobileDeviceAction)?.domain;
+  const hosts = new Map<DeviceDomain, Awaited<ReturnType<TrustedPluginRegistry['register']>>>();
+  const actions = describe();
+  for (const domain of new Set([...declared.values()].map((operation) => operation.domain))) {
+    const operations = actions.filter((action) => domainOf(action) === domain);
+    if (!operations.length) continue;
     hosts.set(
       domain,
       await plugins.register(domain, {
         active,
-        capabilities: describe()
-          .filter((action) => domainOf(action) === domain)
-          .map((action) => 'device.' + action),
+        capabilities: operations.map((action) => 'device.' + action),
+        deviceOperations: operations,
         destination: '本机系统界面',
         async probe() {
           if (!describe().some((action) => domainOf(action) === domain))
@@ -51,7 +52,8 @@ export async function registerDeviceBundles(
     );
   }
   return async (action, expected) => {
-    const host = hosts.get(domainOf(action));
+    const domain = domainOf(action);
+    const host = domain && hosts.get(domain);
     if (!host || !describe().includes(action)) throw new Error('device_plugin_unavailable');
     const use = await host.current();
     if (expected && JSON.stringify(expected) !== JSON.stringify(use.binding))

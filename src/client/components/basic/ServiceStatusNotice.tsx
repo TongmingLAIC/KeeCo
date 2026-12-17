@@ -59,7 +59,7 @@ export function ServiceStatusNotice() {
     ? copy('本机服务未在运行，请重新打开应用。')
     : phase === 'starting' || phase === 'restarting'
       ? copy('本机服务正在重启，恢复后会自动继续。')
-      : hostCapability('deviceActions')
+      : hostCapability('mobileRuntime')
         ? copy('手机运行服务暂不可用，恢复后会自动继续。')
         : offline
           ? copy('网络已断开，恢复后会自动重新连接。')

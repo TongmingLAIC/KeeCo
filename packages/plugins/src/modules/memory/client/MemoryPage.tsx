@@ -1,4 +1,6 @@
 import './MemoryPage.css';
+import { Building2, Globe, Layers } from 'lucide-react';
+import { MaterialsState } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
 import { useCallback, useId, useRef } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { type UseQueryResult, useQueryClient } from '@tanstack/react-query';
@@ -16,15 +18,20 @@ import {
   pluginMemoryScopeHref,
   scopedMemorySections
 } from '@keeco/plugins/memory/client/sections';
-import { MemoryDocument } from '@keeco/plugins/memory/client/MemoryDocument';
+import {
+  MemoryDocument,
+  type MemoryDocumentBlocks
+} from '@keeco/plugins/memory/client/MemoryDocument';
 import { MemoryRecallPreview } from '@keeco/plugins/memory/client/MemoryRecallPreview';
 
-function ScopedDocument({
+function ScopedDocument<Draft extends { remove?: boolean }>({
+  blocks,
   scope,
   label,
   readOnly,
   onBack
 }: {
+  blocks?: MemoryDocumentBlocks<Draft> | undefined;
   scope: MemoryScopeView;
   label: string;
   readOnly: boolean;
@@ -54,6 +61,7 @@ function ScopedDocument({
   );
   return (
     <MemoryDocument
+      blocks={blocks}
       label={label}
       ownerLabel={scope.kind === 'personal' || scope.kind === 'global' ? undefined : scope.label}
       onBack={onBack}
@@ -66,10 +74,14 @@ function ScopedDocument({
   );
 }
 
-export default function MemoryPage({
+export default function MemoryPage<Draft extends { remove?: boolean }>({
+  blocks,
+  href,
   inPlugin,
   scopes
 }: {
+  blocks?: MemoryDocumentBlocks<Draft>;
+  href?: typeof memoryScopeHref;
   inPlugin: boolean;
   scopes: UseQueryResult<MemoryScopeView[]>;
 }) {
@@ -93,27 +105,19 @@ export default function MemoryPage({
       available.filter((owner) => owner.kind === item.value).map((owner) => ({ owner, item }))
     );
   const scope = available.find((item) => item.kind === section?.value && item.id === scopeId);
-  const scopeHref = inPlugin ? pluginMemoryScopeHref : memoryScopeHref;
+  const scopeHref = href ?? (inPlugin ? pluginMemoryScopeHref : memoryScopeHref);
   function returnToList() {
     if (location.state?.fromMemoryCatalog) navigate(-1);
     else navigate(scopeHref(section?.value), { replace: true });
   }
-  const empty = section
-    ? {
-        team: '尚未加入团队',
-        agent: '暂无智能体',
-        project: '暂无项目',
-        personal: '暂无记忆',
-        global: '暂无记忆'
-      }[section.value]
-    : '暂无记忆';
+  const empty =
+    section?.value === 'agent'
+      ? '暂无智能体'
+      : section?.value === 'project'
+        ? '暂无项目'
+        : '暂无记忆';
   return (
-    <div
-      className="materials-library memory-workspace"
-      data-empty-catalog={
-        (signedIn && scopes.isSuccess && !scopeId && !cards.length && !section) || undefined
-      }
-    >
+    <div className="materials-library memory-workspace">
       {!signedIn ? (
         <GuestAccessEmpty description={interfaceCopy('登录后查看记忆')} />
       ) : scopes.isError ? (
@@ -132,6 +136,7 @@ export default function MemoryPage({
       ) : scopeId !== null ? (
         scope && section ? (
           <ScopedDocument
+            blocks={blocks}
             key={scope.kind + '/' + scope.id}
             scope={scope}
             label={section.label}
@@ -148,53 +153,61 @@ export default function MemoryPage({
       ) : (
         <div className="memory-catalog">
           {cards.length === 0 ? (
-            <ContentState
-              layout="fill"
-              title={interfaceCopy(section?.label ?? '记忆')}
-              description={interfaceCopy(empty)}
-            />
+            section?.value === 'team' ? (
+              <MaterialsState
+                icon={Building2}
+                title={interfaceCopy('尚未加入团队')}
+                description={interfaceCopy('加入团队后，可在此查看获准使用的团队记忆。')}
+              />
+            ) : section?.value === 'global' ? (
+              <MaterialsState
+                icon={Globe}
+                title={interfaceCopy('暂无全局记忆')}
+                description={interfaceCopy('这里仅列出标记为全局范围的记忆。')}
+              />
+            ) : (
+              <MaterialsState icon={Layers} title={interfaceCopy(empty)} />
+            )
           ) : (
-            <section className="memory-catalog-section">
-              <div className="memory-library-heading">
-                <h2>{interfaceCopy('记忆空间')}</h2>
-              </div>
-              <div className="memory-catalog-grid">
-                {cards.map(({ owner, item }) => {
-                  const key = owner.kind + '/' + owner.id;
-                  const name =
-                    owner.kind === 'personal' || owner.kind === 'global' ? item.label : owner.label;
-                  const labelId = id + key;
-                  return (
-                    <Link
-                      key={key}
-                      className="memory-catalog-card"
-                      to={scopeHref(owner.kind, owner.id)}
-                      state={{ ...location.state, fromMemoryCatalog: true }}
-                      aria-labelledby={labelId}
-                      aria-describedby={labelId + '-meta'}
-                      ref={(node) => {
-                        if (node && lastOpened.current === key) {
-                          node.focus();
-                          lastOpened.current = '';
-                        }
-                      }}
-                      onClick={(event) => {
-                        if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
-                          lastOpened.current = key;
-                      }}
-                    >
-                      <item.icon size={48} aria-hidden />
-                      <span className="memory-card-copy">
-                        <strong id={labelId}>{name}</strong>
-                        <span id={labelId + '-meta'}>
-                          {memoryKindLabel(owner.kind)} ·{' '}
-                          {interfaceCopy(owner.writable && !readOnly ? '可编辑' : '只读')}
-                        </span>
-                      </span>
-                    </Link>
-                  );
-                })}
-              </div>
+            <section className="memory-scope-list" aria-label={interfaceCopy('记忆空间')}>
+              {cards.map(({ owner, item }) => {
+                const key = owner.kind + '/' + owner.id;
+                const name =
+                  owner.kind === 'personal' || owner.kind === 'global' ? item.label : owner.label;
+                const labelId = id + key;
+                return (
+                  <Link
+                    key={key}
+                    className="memory-scope-link"
+                    to={scopeHref(owner.kind, owner.id)}
+                    state={{ ...location.state, fromMemoryCatalog: true }}
+                    aria-labelledby={labelId}
+                    aria-describedby={labelId + '-meta'}
+                    ref={(node) => {
+                      if (node && lastOpened.current === key) {
+                        node.focus();
+                        lastOpened.current = '';
+                      }
+                    }}
+                    onClick={(event) => {
+                      if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+                        lastOpened.current = key;
+                    }}
+                  >
+                    <span className="memory-scope-icon">
+                      <Layers size={22} strokeWidth={1.6} aria-hidden />
+                    </span>
+                    <span className="memory-card-copy">
+                      <strong id={labelId}>{name}</strong>
+                      {owner.label !== name ? owner.label : item.label !== name ? item.label : null}
+                    </span>
+                    <span id={labelId + '-meta'} className="memory-scope-meta">
+                      <span>{memoryKindLabel(owner.kind)}</span>
+                      <span>{interfaceCopy(owner.writable && !readOnly ? '可编辑' : '只读')}</span>
+                    </span>
+                  </Link>
+                );
+              })}
             </section>
           )}
         </div>

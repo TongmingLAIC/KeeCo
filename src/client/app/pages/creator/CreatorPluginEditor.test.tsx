@@ -1,15 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { ConfigProvider } from 'antd';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
-import { installPersonalPlugin } from '../pluginInstallationActions';
 import { inspectLocalEntries } from '../localPluginPreview';
 import { CreatorPluginEditor } from './CreatorPluginEditor';
 import { downloadPackage, pluginManifestFile, pluginStarterFiles } from './workPackages';
 
 vi.mock('@keeco/shared/api/client', () => ({ apiCommand: vi.fn(), apiGet: vi.fn() }));
-vi.mock('../pluginInstallationActions', () => ({ installPersonalPlugin: vi.fn() }));
 // The package writers stay real; only the save to the user's disk is replaced.
 vi.mock('./workPackages', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./workPackages')>()),
@@ -108,10 +107,33 @@ it('saves a directory as a plugin the user developed, installing what it importe
     ])
   });
   expect(sent().files.map((file) => file.path)).not.toContain('expectedHeadDigest');
-  expect(vi.mocked(installPersonalPlugin)).toHaveBeenCalledWith(
-    'package-one',
-    expect.stringMatching(/:install$/)
+  expect(apiCommand).toHaveBeenNthCalledWith(2, '/api/v1/standard-plugins/installations', {
+    packageId: 'package-one',
+    scopeKind: 'user',
+    idempotencyKey: expect.stringMatching(/:install$/)
+  });
+});
+
+it('saves a Model with its script for the organization without enabling it', async () => {
+  const onSaved = mount();
+  const example = (file: string) =>
+    readFileSync(import.meta.dirname + '/../../../../../examples/model-provider/' + file, 'utf8');
+  vi.mocked(apiCommand).mockResolvedValueOnce({
+    revision: { packageId: 'atlas', components: [{ kind: 'model-service' }] }
+  });
+  await pick(
+    directory({ 'keeco.yaml': example('keeco.yaml'), 'adapter.js': example('adapter.js') })
   );
+  await dialog().findByText(/模型服务将安装到当前组织/);
+  fireEvent.click(save());
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith());
+  expect(sent().authored).toBe(true);
+  expect(apiCommand).toHaveBeenCalledTimes(2);
+  expect(apiCommand).toHaveBeenNthCalledWith(2, '/api/v1/standard-plugins/installations', {
+    packageId: 'atlas',
+    scopeKind: 'tenant',
+    idempotencyKey: expect.stringMatching(/:install$/)
+  });
 });
 
 it('checks every change of the manifest with the parser KeeCo installs from', async () => {
@@ -183,7 +205,7 @@ it('says upgrading is what is left when the plugin is installed at another relea
   vi.mocked(apiCommand).mockResolvedValueOnce({
     revision: { packageId: 'package-two', packageKey: 'my-plugin-7f3a' }
   } as never);
-  vi.mocked(installPersonalPlugin).mockRejectedValueOnce(new ApiError(409, 'conflict'));
+  vi.mocked(apiCommand).mockRejectedValueOnce(new ApiError(409, 'conflict'));
   await pick(directory(starter));
   await dialog().findByText('我的插件');
   await waitFor(() => expect((save() as HTMLButtonElement).disabled).toBe(false));
@@ -212,6 +234,8 @@ it('adds a release to the package when a plugin of this name already exists', as
   fireEvent.click(save());
   await dialog().findByText('已有这个插件。再保存一次会把它导入为新版本。');
   fireEvent.click(dialog().getByRole('button', { name: '导入新版本' }));
+  expect(apiCommand).toHaveBeenCalledTimes(1);
+  fireEvent.click(await screen.findByRole('button', { name: '确认导入' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(sent(1)).toMatchObject({ expectedHeadDigest: 'sha256:' + 'a'.repeat(64), authored: true });
 });

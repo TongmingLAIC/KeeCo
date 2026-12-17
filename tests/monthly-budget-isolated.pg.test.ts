@@ -14,7 +14,11 @@ import {
   UsageOutboxFlusher,
   MonthlyQuotaReconciler
 } from '@keeco/usage';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 
 describe('monthly billing calendar', () => {
   it('clamps the 31st to month end in Shanghai and handles year rollover', () => {
@@ -29,7 +33,7 @@ describe('monthly billing calendar', () => {
   });
 });
 
-const run = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const run = existsSync(testDatabaseConfigPath) ? describe : describe.skip;
 run('monthly ledger in disposable schemas', () => {
   let pool: Pool;
   let schema: string;
@@ -38,7 +42,7 @@ run('monthly ledger in disposable schemas', () => {
   let team: string;
   const now = () => new Date('2026-10-11T00:00:00Z');
   beforeEach(async () => {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(testDatabaseConfigPath);
     if (!config.database) throw Error('Test database required');
     schema = `budget_${randomBytes(8).toString('hex')}`;
     pool = createPool({ ...config.database, schema }, () => {});
@@ -58,8 +62,8 @@ run('monthly ledger in disposable schemas', () => {
     const account = newEntityId();
     await pool.query('INSERT INTO identity_accounts(id) VALUES($1)', [account]);
     await pool.query(
-      'INSERT INTO identity_account_memberships(user_id,tenant_id,account_id) VALUES($1,$2,$3)',
-      [user, tenant, account]
+      'INSERT INTO identity_account_memberships(id,user_id,tenant_id,account_id,created_at) VALUES($1,$2,$3,$4,now())',
+      [newEntityId(), user, tenant, account]
     );
     await pool.query(
       `INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit)

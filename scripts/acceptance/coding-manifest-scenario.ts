@@ -75,6 +75,16 @@ test('real CLI', () => {
 `
 };
 
+export const manifestBoundaryProbe = {
+  verifyBehavior: '隐藏目录出现在中间层时也要过滤',
+  command: [
+    'node',
+    '--input-type=module',
+    '-e',
+    "import assert from 'node:assert/strict'; import {buildManifest} from './src/manifest.mjs'; assert.equal(buildManifest([{path:'dir/.cache/a.txt',bytes:1}],{extensions:null,includeHidden:false}).count,0)"
+  ]
+};
+
 export const manifestObjective =
   '修复这个文件清单命令行项目。先读 AGENTS.md、README.md 并检查两个源码模块及现有 CLI/测试。先运行 node --test test/manifest.test.mjs 复现，再同时修复 src/options.mjs 和 src/manifest.mjs，使 README 的所有参数、校验、过滤、排序及无副作用要求成立。只能修改这两个文件，不修改测试、夹具、CLI 或说明，不提交 Git。重跑原测试并检查两个文件的实际 Git 差异；使用已结束回执分别证明故障复现和当前修复验证，然后通过 agent.finish 的 goalCompletion 收尾。';
 

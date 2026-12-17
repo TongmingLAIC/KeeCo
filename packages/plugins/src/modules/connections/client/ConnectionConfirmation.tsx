@@ -1,9 +1,11 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useHref, useInRouterContext, useLinkClickHandler } from 'react-router-dom';
 import {
   enterpriseInvitationUrl,
   type ConnectionCode,
+  type PeerNetworkService,
   type PeerConnectionsStatus
 } from '@keeco/contracts';
 import { Alert, Button, Checkbox, Modal } from '@keeco/components/basic';
@@ -24,6 +26,17 @@ import { ConnectionIdentity } from './ConnectionInvitation';
 import './ConnectionScanDialog.css';
 import './LocalPeerConnections.css';
 import { ConnectionVerification } from './ConnectionVerification';
+import { PeerNetworkDurationField, type PeerNetworkDuration } from './PeerNetworkDuration';
+import { joinRemotePeer, remoteRepairId } from './peerRemoteJoin';
+import connectionIcon from '@keeco/shared/assets/mobile/devices/connection.png';
+import verifiedIcon from '@keeco/shared/assets/mobile/devices/shield.png';
+import { MobileTopBar } from '@keeco/components/mobile/MobileTopBar';
+import completeIcon from '@keeco/shared/assets/mobile/welcome/circle-check.svg';
+import deviceIcon from '@keeco/shared/assets/mobile/welcome/paired-device.svg';
+import linkIcon from '@keeco/shared/assets/mobile/welcome/paired-link.svg';
+import shieldIcon from '@keeco/shared/assets/mobile/welcome/shield.svg';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import './MobilePeer.css';
 
 type AccountPreview = {
   accountId: string;
@@ -35,16 +48,45 @@ type AccountPreview = {
 type DevicePreview = {
   deviceId?: string;
   label: string;
-  endpoint: string;
+  endpoint: string | null;
   fingerprint: string;
   expiresAt: string;
+  remote?: boolean;
+  service?: Pick<PeerNetworkService, 'baseUrl' | 'instanceId'>;
 };
+function DeviceSessionsLink({
+  device,
+  mobile,
+  onClose
+}: {
+  device: string;
+  mobile: boolean;
+  onClose(): void;
+}) {
+  const to = '/?homeDevice=' + encodeURIComponent(device);
+  const href = useHref(to);
+  const navigate = useLinkClickHandler<HTMLElement>(to);
+  return (
+    <Button
+      href={href}
+      mobileAction={mobile ? 'primary' : undefined}
+      onClick={(event) => {
+        onClose();
+        navigate(event);
+      }}
+    >
+      {interfaceCopy('查看设备会话')}
+    </Button>
+  );
+}
+
 export function ConnectionConfirmation({
   open,
   onClose,
   onRescan,
   rescanLabel = '重新扫描',
   onAccountConnected,
+  remoteService,
   confirmService = false,
   connection: parsed
 }: {
@@ -53,19 +95,27 @@ export function ConnectionConfirmation({
   onRescan?(): void;
   rescanLabel?: '重新扫描' | '更换连接码';
   onAccountConnected?(): void;
+  remoteService?: PeerNetworkService;
   confirmService?: boolean;
   connection: ConnectionCode;
 }) {
   const locale = useInterfaceLanguage();
+  const inRouter = useInRouterContext();
+  const mobile = useMobileForm() && parsed.kind === 'device';
+  const serviceOrigin =
+    parsed.kind === 'device' && !parsed.remote ? parsed.serviceOrigin : undefined;
   const client = useQueryClient();
   const [preview, setPreview] = useState<AccountPreview | DevicePreview | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState('');
   const [waiting, setWaiting] = useState<string>();
+  const [confirmedDevice, setConfirmedDevice] = useState<string>();
   const [repairAddress, setRepairAddress] = useState(false);
+  const [repairId, setRepairId] = useState<string>();
   const [needsService, setNeedsService] = useState(false);
   const [withService, setWithService] = useState(true);
+  const [duration, setDuration] = useState<PeerNetworkDuration>(3600);
   const [authorize, setAuthorize] = useState<{ origin: string; enterpriseCode?: string } | null>(
     null
   );
@@ -94,12 +144,14 @@ export function ConnectionConfirmation({
       ? status.pairs?.find(
           (pair) =>
             pair.peerDeviceId === (parsed.deviceId ?? verifiedDevice.current?.deviceId) &&
+            !pair.revocationPending &&
             ['pending', 'paired'].includes(pair.state)
         )
       : undefined;
   const inspect = async () => {
     setPreview(null);
     setRepairAddress(false);
+    setRepairId(undefined);
     setResult('');
     if (parsed.kind === 'service' || parsed.kind === 'enterprise') {
       const linked = connectedService(await accounts(), parsed.origin);
@@ -124,30 +176,49 @@ export function ConnectionConfirmation({
     }
     const status = await peer<PeerConnectionsStatus>('status');
     if (!status.available) throw new Error('此设备暂不支持安全配对。');
+    if (parsed.remote && (!status.remoteAvailable || !remoteService))
+      throw new Error(interfaceCopy('此设备暂不支持跨网络连接'));
     if (parsed.deviceId && status.device?.deviceId === parsed.deviceId) {
       setResult('这是本机名片');
       return;
     }
     const existing = existingPair(status);
-    if (
-      existing &&
-      parsed.serviceOrigin &&
-      !connectedService(await accounts(), parsed.serviceOrigin)
-    ) {
-      setAuthorize({ origin: parsed.serviceOrigin });
+    if (existing && serviceOrigin && !connectedService(await accounts(), serviceOrigin)) {
+      setAuthorize({ origin: serviceOrigin });
       return;
     }
     if (existing && !pairingComplete(existing)) {
       setWaiting(existing.id);
       return;
     }
-    const value = await peer<DevicePreview>('preview', { code: parsed.code });
+    const value = await peer<DevicePreview>('preview', {
+      code: parsed.code,
+      ...(parsed.remote && remoteService ? { connectionId: remoteService.id } : {})
+    });
+    if (
+      Boolean(value.remote) !== Boolean(parsed.remote) ||
+      (parsed.remote &&
+        (!value.service ||
+          value.service.baseUrl !== remoteService?.baseUrl ||
+          value.service.instanceId !== remoteService.instanceId))
+    )
+      throw new Error(interfaceCopy('两台设备需要选择同一个连接服务'));
+    if (parsed.remote && parsed.deviceId && parsed.deviceId !== value.deviceId)
+      throw new Error(interfaceCopy('设备证书已更改，请检查原配对记录。'));
     verifiedDevice.current = value;
     if (value.deviceId && value.deviceId === status.device?.deviceId) {
       setResult('这是本机名片');
       return;
     }
     const resolvedPair = existingPair(status);
+    if (parsed.remote) {
+      const id = remoteRepairId(status, value);
+      if (!resolvedPair || id) {
+        setRepairId(id);
+        setPreview(value);
+      } else setWaiting(resolvedPair.id);
+      return;
+    }
     if (resolvedPair && pairingComplete(resolvedPair)) {
       if (value.fingerprint && resolvedPair.fingerprint !== value.fingerprint)
         throw new Error(interfaceCopy('设备证书已更改，请检查原配对记录。'));
@@ -155,22 +226,23 @@ export function ConnectionConfirmation({
         setRepairAddress(true);
         setPreview(value);
         setNeedsService(
-          Boolean(parsed.serviceOrigin && !connectedService(await accounts(), parsed.serviceOrigin))
+          Boolean(serviceOrigin && !connectedService(await accounts(), serviceOrigin))
         );
         return;
       }
-      if (parsed.serviceOrigin && !connectedService(await accounts(), parsed.serviceOrigin))
-        setAuthorize({ origin: parsed.serviceOrigin });
-      else setResult('设备已配对');
+      if (serviceOrigin && !connectedService(await accounts(), serviceOrigin))
+        setAuthorize({ origin: serviceOrigin });
+      else {
+        setConfirmedDevice(resolvedPair.peerDeviceId);
+        setResult('设备已配对');
+      }
       return;
     }
     if (resolvedPair) {
       setWaiting(resolvedPair.id);
       return;
     }
-    const missing = parsed.serviceOrigin
-      ? !connectedService(await accounts(), parsed.serviceOrigin)
-      : false;
+    const missing = serviceOrigin ? !connectedService(await accounts(), serviceOrigin) : false;
     setNeedsService(missing);
     setPreview(value);
   };
@@ -192,53 +264,113 @@ export function ConnectionConfirmation({
     if (parsed.kind !== 'device') return;
     const status = await peer<PeerConnectionsStatus>('status');
     const existing = existingPair(status);
+    if (
+      existing &&
+      verifiedDevice.current?.fingerprint &&
+      existing.fingerprint !== verifiedDevice.current.fingerprint
+    )
+      throw new Error(interfaceCopy('设备证书已更改，请检查原配对记录。'));
     if (repairAddress && existing && pairingComplete(existing)) {
       await preparePeerConnection(parsed.code);
       const repaired = await peer<{ pairingId: string }>('join', { code: parsed.code });
       if (repaired.pairingId !== existing.id) throw new Error(interfaceCopy('连接状态读取失败'));
+      setConfirmedDevice(existing.peerDeviceId);
       setResult('设备连接已恢复');
       setPreview(null);
-      await refresh();
+      void refresh();
       return;
     }
-    if (pairingComplete(existing)) {
+    if (parsed.remote) {
+      if (!repairId && existing && !pairingComplete(existing)) {
+        setWaiting(existing.id);
+        setPreview(null);
+        return;
+      }
+      if (!remoteService || !verifiedDevice.current?.remote)
+        throw new Error(interfaceCopy('此设备暂不支持跨网络连接'));
+      const pair = await joinRemotePeer({
+        code: parsed.code,
+        connectionId: remoteService.id,
+        duration,
+        preview: verifiedDevice.current,
+        repairId,
+        status
+      });
+      if (repairId) {
+        setConfirmedDevice(verifiedDevice.current.deviceId);
+        setResult('跨网络连接已恢复');
+      } else setWaiting(pair.pairingId);
+      setPreview(null);
+      void refresh();
+      return;
+    }
+    if (existing && pairingComplete(existing)) {
+      setConfirmedDevice(existing.peerDeviceId);
       setResult('设备已配对');
       return;
     }
-    if (!existing) await preparePeerConnection(parsed.code);
-    const pair = existing || (await peer<{ pairingId: string }>('join', { code: parsed.code }));
-    setWaiting('id' in pair ? pair.id : pair.pairingId);
+    if (existing) setWaiting(existing.id);
+    else {
+      await preparePeerConnection(parsed.code);
+      const pair = await peer<{ pairingId: string }>('join', { code: parsed.code });
+      setWaiting(pair.pairingId);
+    }
     setPreview(null);
-    await refresh();
+    void refresh();
   };
   const progress = useQuery({
     queryKey: ['scan-pair-progress', waiting],
     enabled: open && !!waiting,
+    networkMode: 'always',
+    gcTime: 0,
     queryFn: async () => {
       let status = await peer<PeerConnectionsStatus>('status');
       let pair = status.pairs.find((item) => item.id === waiting);
       if (pair && needsPairSync(pair)) {
-        await syncPeerPair(client, pair.id);
+        try {
+          await syncPeerPair(client, pair.id);
+        } catch {
+          // The locally verified pending record can still be compared or cancelled offline.
+          return { pair, interrupted: true };
+        }
         status = await peer<PeerConnectionsStatus>('status');
         pair = status.pairs.find((item) => item.id === waiting);
       }
       if (!pair) throw new Error('配对记录暂不可用，请重试。');
-      return pair;
+      return { pair, interrupted: false };
     },
     retry: false,
     refetchInterval: (query) =>
       query.state.error ||
-      pairingComplete(query.state.data) ||
-      ['rejected', 'revoked', 'expired'].includes(query.state.data?.state ?? '')
+      query.state.data?.interrupted ||
+      pairingComplete(query.state.data?.pair) ||
+      ['rejected', 'revoked', 'expired'].includes(query.state.data?.pair.state ?? '')
         ? false
         : 2000
   });
   useEffect(() => {
     if (open) void run(inspect);
   }, [open]);
+  const currentPair = progress.data?.pair;
+  const interrupted = progress.isError || progress.data?.interrupted;
   useEffect(() => {
-    if (pairingComplete(progress.data)) void refresh();
-  }, [progress.data?.state, progress.data?.acknowledged]);
+    if (pairingComplete(currentPair)) void refresh();
+  }, [currentPair?.state, currentPair?.acknowledged]);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!preview || parsed.kind !== 'device') return;
+    const expires = Date.parse(preview.expiresAt);
+    const remaining = expires - Date.now();
+    setExpired(!(remaining > 0));
+    if (!(remaining > 0) || remaining > 2_147_483_647) return;
+    const update = () => setExpired(Date.now() >= expires);
+    const timer = window.setTimeout(update, remaining);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [preview, parsed.kind]);
   if (authorize)
     return (
       <LocalDeviceAuthorization
@@ -262,10 +394,15 @@ export function ConnectionConfirmation({
         }}
       />
     );
-  const pairState = progress.data?.state;
-  const done = !!result || pairingComplete(progress.data);
+  const pairState = currentPair?.revocationPending ? 'revoked' : currentPair?.state;
+  const done = !!result || (pairingComplete(currentPair) && !currentPair?.revocationPending);
+  const completedDevice =
+    confirmedDevice ??
+    (pairingComplete(currentPair) && !currentPair?.revocationPending
+      ? currentPair?.peerDeviceId
+      : undefined);
   const failed = pairState && ['rejected', 'revoked', 'expired'].includes(pairState);
-  const deviceName = progress.data?.label || verifiedDevice.current?.label;
+  const deviceName = currentPair?.label || verifiedDevice.current?.label;
   const account = preview && 'accountId' in preview ? preview : null;
   const title = done
     ? '连接结果'
@@ -276,8 +413,62 @@ export function ConnectionConfirmation({
       : parsed.kind === 'enterprise'
         ? '加入企业'
         : '连接账号';
+  if (mobile && parsed.kind === 'device' && done && completedDevice) {
+    const mode = currentPair?.connection?.path;
+    const network = mode ? mode !== 'lan' : (currentPair?.remote ?? parsed.remote);
+    const rows = [
+      [deviceIcon, interfaceCopy('设备名称'), deviceName || interfaceCopy('设备')],
+      [linkIcon, interfaceCopy('连接方式'), interfaceCopy(network ? '跨网络连接' : '局域网')],
+      [shieldIcon, interfaceCopy('访问范围'), interfaceCopy('仅限已授权内容')]
+    ] as const;
+    return (
+      <Modal
+        open={open}
+        headerHidden
+        closable={false}
+        aria-label={interfaceCopy('连接设备')}
+        mobileFullscreen
+        bodyLayout="canvas"
+        footer={null}
+        onCancel={onClose}
+      >
+        <div className="peer-mobile-result">
+          <MobileTopBar title={interfaceCopy('连接设备')} back={{ onBack: onClose }} />
+          <h2 role="status">
+            <img src={completeIcon} alt="" />
+            {interfaceCopy(result && result !== '设备已配对' ? result : '配对完成')}
+          </h2>
+          {deviceName && <p>{interfaceCopy('已经连接到{{device}}', { device: deviceName })}</p>}
+          <h3>{interfaceCopy('设备信息')}</h3>
+          <dl>
+            {rows.map(([icon, label, value]) => (
+              <div key={label}>
+                <dt>
+                  <img src={icon} alt="" />
+                  {label}
+                </dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>{interfaceCopy('电脑需要单独授权会话和模型。你只能查看已共享的内容。')}</p>
+          <div className="peer-mobile-result-actions">
+            <Button mobileAction={inRouter ? 'secondary' : 'primary'} onClick={onClose}>
+              {interfaceCopy('返回本机')}
+            </Button>
+            {inRouter && <DeviceSessionsLink device={completedDevice} mobile onClose={onClose} />}
+          </div>
+        </div>
+      </Modal>
+    );
+  }
   const rescan = onRescan && (
-    <Button variant="outlined" disabled={busy} onClick={onRescan}>
+    <Button
+      variant="outlined"
+      mobileAction={mobile ? 'secondary' : undefined}
+      disabled={busy}
+      onClick={onRescan}
+    >
       {interfaceCopy(rescanLabel)}
     </Button>
   );
@@ -285,13 +476,19 @@ export function ConnectionConfirmation({
     <Modal
       open={open}
       title={<span className="connection-flow-title">{interfaceCopy(title)}</span>}
-      overlaySize="compact"
+      overlaySize={mobile ? 'full' : 'compact'}
       footer={null}
       onCancel={() => {
         if (!busy) onClose();
       }}
     >
-      <div className="connection-scan-form connection-scan-dialog">
+      <div
+        className="connection-scan-form connection-scan-dialog"
+        data-peer-mobile={mobile || undefined}
+      >
+        {mobile && (
+          <img className="peer-mobile-art" alt="" src={waiting ? verifiedIcon : connectionIcon} />
+        )}
         {error && <Alert type="error" title={error} />}
         {parsed.kind === 'device' && deviceName && (
           <ConnectionIdentity kind="device" label={interfaceCopy('设备')} name={deviceName} />
@@ -321,9 +518,18 @@ export function ConnectionConfirmation({
               {interfaceCopy(result || '设备已配对')}
             </StatusNotice>
             <div className="connection-scan-actions">
-              <Button type="primary" onClick={onClose}>
+              <Button
+                type={completedDevice && inRouter ? 'default' : 'primary'}
+                mobileAction={
+                  mobile ? (completedDevice && inRouter ? 'secondary' : 'primary') : undefined
+                }
+                onClick={onClose}
+              >
                 {interfaceCopy('完成')}
               </Button>
+              {completedDevice && inRouter && (
+                <DeviceSessionsLink device={completedDevice} mobile={mobile} onClose={onClose} />
+              )}
             </div>
           </>
         ) : waiting ? (
@@ -337,7 +543,7 @@ export function ConnectionConfirmation({
                     ? 'warning'
                     : pairState === 'expired'
                       ? 'warning'
-                      : pairState === 'paired'
+                      : pairState === 'paired' || currentPair?.awaitingReceipt
                         ? 'loading'
                         : 'info'
               }
@@ -350,24 +556,55 @@ export function ConnectionConfirmation({
                     ? '配对已撤销'
                     : pairState === 'expired'
                       ? '配对已过期'
-                      : pairState === 'paired'
-                        ? '等待另一台设备确认完成…'
-                        : '配对申请已发送，请在对方设备确认。'
+                      : currentPair?.awaitingReceipt
+                        ? '连接码已过期，正在向电脑确认配对结果…'
+                        : pairState === 'paired'
+                          ? '等待另一台设备确认完成…'
+                          : '配对申请已发送，请在对方设备确认。'
               )}
             </StatusNotice>
-            {pairState === 'pending' && (
-              <ConnectionVerification code={progress.data?.verificationCode} comparison />
+            {pairState === 'pending' && !currentPair?.awaitingReceipt && (
+              <ConnectionVerification code={currentPair?.verificationCode} comparison />
             )}
-            {progress.isError && (
-              <Alert type="warning" title={interfaceCopy('暂时无法确认配对状态')} />
-            )}
+            {interrupted && <Alert type="warning" title={interfaceCopy('暂时无法确认配对状态')} />}
             <div className="connection-scan-actions">
-              <Button variant="outlined" onClick={onClose}>
+              <Button
+                variant="outlined"
+                mobileAction={mobile ? 'secondary' : undefined}
+                onClick={onClose}
+              >
                 {interfaceCopy('关闭')}
               </Button>
               {failed && rescan}
-              {progress.isError && (
+              {pairState === 'pending' && currentPair?.direction === 'outgoing' && (
                 <Button
+                  mobileAction={mobile ? 'secondary' : undefined}
+                  variant="outlined"
+                  loading={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const current = await peer<PeerConnectionsStatus>('status');
+                      if (
+                        current.pairs.some(
+                          (entry) =>
+                            entry.id === waiting &&
+                            entry.state === 'pending' &&
+                            entry.direction === 'outgoing'
+                        )
+                      ) {
+                        await peer('revoke', { pairingId: waiting });
+                        void refresh();
+                        onClose();
+                      } else await progress.refetch();
+                    })
+                  }
+                >
+                  {interfaceCopy('取消请求')}
+                </Button>
+              )}
+              {interrupted && (
+                <Button
+                  mobileAction={mobile ? 'primary' : undefined}
                   type="primary"
                   loading={progress.isFetching}
                   onClick={() => void progress.refetch()}
@@ -394,6 +631,12 @@ export function ConnectionConfirmation({
             {preview && (
               <>
                 <dl className="connection-scan-facts">
+                  {remoteService && (
+                    <>
+                      <dt>{interfaceCopy('连接服务')}</dt>
+                      <dd>{new URL(remoteService.baseUrl).host}</dd>
+                    </>
+                  )}
                   {'accountId' in preview && (
                     <>
                       <dt>{interfaceCopy('站点')}</dt>
@@ -417,21 +660,35 @@ export function ConnectionConfirmation({
                     </time>
                   </dd>
                 </dl>
-                {needsService && parsed.kind === 'device' && parsed.serviceOrigin && (
+                {remoteService && (
+                  <div className="local-peer-form">
+                    <PeerNetworkDurationField
+                      value={duration}
+                      onChange={setDuration}
+                      disabled={busy}
+                    />
+                    <p>
+                      {interfaceCopy('双方同意后通过连接服务。服务可见连接时间，内容保持加密。')}
+                    </p>
+                  </div>
+                )}
+                {needsService && parsed.kind === 'device' && serviceOrigin && (
                   <Checkbox
                     checked={withService}
                     onChange={(event) => setWithService(event.target.checked)}
                   >
-                    {interfaceCopy('同时连接账号')} · {new URL(parsed.serviceOrigin).host}
+                    {interfaceCopy('同时连接账号')} · {new URL(serviceOrigin).host}
                   </Checkbox>
                 )}
                 <p className="connection-scan-notes">
                   {interfaceCopy(
                     parsed.kind === 'account'
                       ? '此设备将用该账号访问有权限的会话。'
-                      : repairAddress
-                        ? '设备地址已变更，确认后将核对原连接。'
-                        : '请在对方设备上核对数字并确认。可访问的内容由对方授权。'
+                      : repairId
+                        ? '此设备已配对。确认后可通过所选服务跨网络连接，已有授权不变。'
+                        : repairAddress
+                          ? '设备地址已变更，确认后将核对原连接。'
+                          : '请在对方设备上核对数字并确认。可访问的内容由对方授权。'
                   )}
                 </p>
               </>
@@ -441,12 +698,24 @@ export function ConnectionConfirmation({
                 {interfaceCopy('正在核验…')}
               </StatusNotice>
             )}
+            {preview && busy && repairId && (
+              <StatusNotice as="p" tone="loading" role="status">
+                {interfaceCopy('正在恢复连接…')}
+              </StatusNotice>
+            )}
+            {preview && expired && (
+              <StatusNotice as="p" tone="warning" role="status">
+                {interfaceCopy('连接码已过期，请获取新的连接码')}
+              </StatusNotice>
+            )}
             {(preview || !busy || rescan) && (
               <div className="connection-scan-actions">
                 {rescan}
                 {preview ? (
                   <Button
+                    mobileAction={mobile ? 'primary' : undefined}
                     type="primary"
+                    disabled={expired}
                     loading={busy}
                     onClick={() =>
                       void run(async () => {
@@ -462,17 +731,27 @@ export function ConnectionConfirmation({
                           await refresh();
                           onAccountConnected?.();
                         } else if (parsed.kind === 'device') {
-                          if (needsService && withService && parsed.serviceOrigin)
-                            setAuthorize({ origin: parsed.serviceOrigin });
+                          if (!(Date.parse(preview.expiresAt) > Date.now())) {
+                            setExpired(true);
+                            return;
+                          }
+                          if (needsService && withService && serviceOrigin)
+                            setAuthorize({ origin: serviceOrigin });
                           else await pairDevice();
                         }
                       })
                     }
                   >
-                    {interfaceCopy(repairAddress ? '更新连接地址' : '确认连接')}
+                    {interfaceCopy(
+                      repairId ? '恢复跨网络连接' : repairAddress ? '更新连接地址' : '确认连接'
+                    )}
                   </Button>
                 ) : !busy ? (
-                  <Button type="primary" onClick={() => void run(inspect)}>
+                  <Button
+                    type="primary"
+                    mobileAction={mobile ? 'primary' : undefined}
+                    onClick={() => void run(inspect)}
+                  >
                     {interfaceCopy('重试')}
                   </Button>
                 ) : null}

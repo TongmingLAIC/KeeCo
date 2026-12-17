@@ -169,7 +169,10 @@ export function readToolDraft(raw: string, office = false): ToolDraftFacts {
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024) {
+    const text = (bytes / 1024).toFixed(1);
+    if (Number(text) < 1024) return `${text} KB`;
+  }
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 

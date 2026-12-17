@@ -1,10 +1,11 @@
 import { StateIcon } from '@keeco/components/basic/StatusNotice';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
-import { Alert, Button, ContentState } from '@keeco/components/basic';
+import { Alert, Button, ContentState, ListItemButton, Modal } from '@keeco/components/basic';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { ArrowRight, Clock3 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -101,14 +102,7 @@ function NotificationList({
   canMarkRead: boolean;
   onMarkRead: (id: string) => Promise<AppNotificationReadReceipt>;
 }) {
-  if (!signedIn)
-    return (
-      <ContentState
-        layout="fill"
-        title={interfaceCopy('登录后查看通知')}
-        actions={<Link to="/login">{interfaceCopy('前往登录')}</Link>}
-      />
-    );
+  if (!signedIn) return <GuestAccessEmpty description={interfaceCopy('登录后查看通知')} />;
   if (loading && items.length === 0)
     return <ContentState layout="fill" busy title={interfaceCopy('正在加载通知')} />;
   if (error && items.length === 0)
@@ -173,6 +167,7 @@ function NotificationCard({
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const requested = useRef(false);
+  const [open, setOpen] = useState(false);
   const [readSaved, setReadSaved] = useState(false);
   const read = Boolean(item.readAt) || readSaved;
   const id = item.id;
@@ -232,7 +227,9 @@ function NotificationCard({
         <div className="app-notification-card-message">
           <div className="app-notification-card-heading">
             <h2 ref={titleRef} className="app-notification-card-title">
-              {item.title}
+              <ListItemButton variant="row" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+                <strong>{item.title}</strong>
+              </ListItemButton>
             </h2>
             {!read && <span className="app-notification-card-unread">{interfaceCopy('未读')}</span>}
           </div>
@@ -243,7 +240,12 @@ function NotificationCard({
         <div className="app-notification-card-time">
           <Clock3 size={14} aria-hidden="true" />
           {createdAt && Number.isFinite(createdAt.getTime()) ? (
-            <time dateTime={createdAt.toISOString()}>{formatShortDateTime(createdAt)}</time>
+            <time
+              title={createdAt.toLocaleString(interfaceLocale())}
+              dateTime={createdAt.toISOString()}
+            >
+              {formatShortDateTime(createdAt)}
+            </time>
           ) : (
             <span>{interfaceCopy('暂无记录')}</span>
           )}
@@ -255,6 +257,38 @@ function NotificationCard({
           </Link>
         )}
       </div>
+      {open && (
+        <Modal
+          open
+          title={interfaceCopy('通知详情')}
+          onCancel={() => setOpen(false)}
+          footer={
+            <Button type="primary" onClick={() => setOpen(false)}>
+              {interfaceCopy('返回通知')}
+            </Button>
+          }
+        >
+          <article className="app-notification-detail">
+            <strong>{item.title}</strong>
+            <span>
+              <StateIcon tone={item.level} size={16} />
+              {interfaceCopy(levelLabels[item.level] ?? '信息')}
+              {createdAt && Number.isFinite(createdAt.getTime()) && (
+                <time dateTime={createdAt.toISOString()}>
+                  {createdAt.toLocaleString(interfaceLocale())}
+                </time>
+              )}
+            </span>
+            {item.body && <p className="app-notification-card-body">{item.body}</p>}
+            {route && (
+              <Link className="app-notification-card-link" to={route}>
+                {item.actionLabel}
+                <ArrowRight size={16} aria-hidden />
+              </Link>
+            )}
+          </article>
+        </Modal>
+      )}
     </li>
   );
 }
@@ -280,12 +314,16 @@ function notificationRoute(route: string, connectionId?: string): string | undef
 }
 
 function formatShortDateTime(date: Date): string {
-  return new Intl.DateTimeFormat(interfaceLocale(), {
+  const today = new Date();
+  if (date.toDateString() === today.toDateString())
+    return date.toLocaleTimeString(interfaceLocale(), { hour: '2-digit', minute: '2-digit' });
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) return interfaceCopy('昨天');
+  return date.toLocaleDateString(interfaceLocale(), {
+    ...(date.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}),
     month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  }).format(date);
+    day: '2-digit'
+  });
 }
 
 export default withHostFeature(NotificationsPage, 'notifications');

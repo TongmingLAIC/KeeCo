@@ -178,6 +178,10 @@ it('routes authorized enterprise models by scoped identity, saved order and adve
     });
   expect((await save(0, 'auto', ['shared-remote-id'])).statusCode).toBe(409);
   expect((await save(0, 'observe')).statusCode).toBe(200);
+  const choice = (await app.inject({ url: url + '?view=choice' })).json();
+  expect(Object.keys(choice).sort()).toEqual(['defaultKey', 'models', 'settings']);
+  expect(choice.settings).toEqual({ mode: 'observe', candidates });
+  expect(choice.models).toContainEqual({ value: partial.modelId, missingFeatures: [] });
   const decide = (
     idempotencyKey: string,
     explicitKey = 'auto',

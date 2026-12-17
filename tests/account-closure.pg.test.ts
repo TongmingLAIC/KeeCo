@@ -1,3 +1,4 @@
+import { consoleFixture } from './helpers/console-plugins.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -55,6 +56,7 @@ async function fixture() {
       );
     const { app } = await buildApp(
       configSchema.parse({
+        consolePlugins: (await consoleFixture(directory)).config,
         database: { ...database, connectionString: connection.toString() },
         artifacts: attachmentsAvailable ? { directory } : null,
         identity: { cookieName },

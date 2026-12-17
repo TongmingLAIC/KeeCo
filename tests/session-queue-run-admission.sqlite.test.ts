@@ -22,11 +22,7 @@ import {
   type QueuedMessage
 } from './helpers/session-queue-run-admission.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
-import {
-  localAdmissionRunPort,
-  localSessionAdmission,
-  localSessionDelegations
-} from './helpers/local-stores.js';
+import { localSessionAdmission, localSessionDelegations } from './helpers/local-stores.js';
 import { applySessionDelegationSchema } from '@keeco/local-schema';
 import type { LocalSessionAdmission, SqlSessionDelegationStore } from '@keeco/session';
 

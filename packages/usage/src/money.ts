@@ -20,3 +20,11 @@ export function picosToMicros(value: bigint): bigint {
   const rounded = (magnitude + 500_000n) / 1_000_000n;
   return value < 0n ? -rounded : rounded;
 }
+
+export function reportedCosts(rows: readonly { currency: string; costDecimal: string }[]) {
+  const sums = new Map<string, bigint>();
+  for (const { currency, costDecimal } of rows) {
+    sums.set(currency, (sums.get(currency) ?? 0n) + decimalToPicos(costDecimal));
+  }
+  return [...sums].map(([currency, total]) => ({ currency, costDecimal: formatPicos(total) }));
+}

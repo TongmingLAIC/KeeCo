@@ -5,6 +5,19 @@ import type { SessionStore, SessionTenantScope } from './ports.js';
 const TITLE_MAX_RUNES = 60;
 const MANUAL_TITLE_MAX_RUNES = 200;
 export const DEFAULT_SESSION_TITLE = '新的会话';
+export const EXPLICIT_SESSION_TITLE_SOURCES = ['manual', 'requested'] as const;
+
+// A channel or legacy title can be the first private input, even without a source marker.
+export function visibleSessionTitle(
+  title: string,
+  source: unknown,
+  historyFromInputSeq: number | undefined
+): string {
+  return historyFromInputSeq === 0 ||
+    EXPLICIT_SESSION_TITLE_SOURCES.some((entry) => entry === source)
+    ? title
+    : DEFAULT_SESSION_TITLE;
+}
 /** Titles written by earlier entry adapters before the derived title existed. */
 const AUTOMATIC_DEFAULTS = new Set([
   '',
@@ -17,7 +30,9 @@ const AUTOMATIC_DEFAULTS = new Set([
 
 function oneLineTitle(text: string, maxRunes: number): string {
   const title = text
-    .split(/[\s\p{Cc}\p{Cf}]/u)
+    // Format characters become spaces, except ZWJ and ZWNJ, which are part of
+    // an emoji sequence or a word and must not be turned into a break.
+    .split(/(?:(?![\u200C\u200D])[\s\p{Cc}\p{Cf}])/u)
     .filter((field) => field !== '')
     .join(' ')
     .trim();

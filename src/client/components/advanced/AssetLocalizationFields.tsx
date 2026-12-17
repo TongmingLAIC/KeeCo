@@ -1,20 +1,30 @@
 import { Form, InlineTabs, Input } from '@keeco/components/basic';
 import { useTranslation } from 'react-i18next';
-import { AssetFallbackLocaleField, AssetTranslationField } from './LocalizedTextInput';
+import {
+  AssetFallbackLocaleField,
+  AssetTranslationField,
+  TranslationFields
+} from './LocalizedTextInput';
 
 /** Standard fields remain usable without translations; one i18n object owns all localized text. */
 export function AssetLocalizationFields({
   placeholderName,
+  translationLabel,
   layout = 'stack'
 }: {
   placeholderName?: string;
+  translationLabel?: string;
   layout?: 'stack' | 'model';
 }) {
   const { i18n } = useTranslation();
   const en = i18n.language.startsWith('en');
   const nameLabel = layout === 'model' ? (en ? 'Display name' : '显示名称') : en ? 'Name' : '名称';
   const description = (
-    <Form.Item name="description" label={en ? 'Description' : '描述'}>
+    <Form.Item
+      className="asset-localization-description"
+      name="description"
+      label={en ? 'Description' : '描述'}
+    >
       <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={8000} />
     </Form.Item>
   );
@@ -47,8 +57,10 @@ export function AssetLocalizationFields({
           <Input maxLength={200} placeholder={placeholderName} />
         </Form.Item>
         {description}
-        <AssetFallbackLocaleField label={en ? 'Fallback language' : '回退语言'} />
-        {translations}
+        <TranslationFields label={translationLabel}>
+          <AssetFallbackLocaleField label={en ? 'Fallback language' : '回退语言'} />
+          {translations}
+        </TranslationFields>
       </>
     );
   }

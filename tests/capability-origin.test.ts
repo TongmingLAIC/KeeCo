@@ -188,14 +188,14 @@ describe('connection sources', () => {
     expect(capabilityConnections([])).toEqual({ enterprise: false, community: false });
     expect(
       capabilityConnections([
-        installation('@keeco/plugins/enterprise-link', 'installed_disabled'),
+        installation('@keeco/plugins/starmap', 'installed_disabled'),
         installation('@keeco/plugins/linkee-community', 'active'),
         installation('@keeco/plugins/feishu', 'active')
       ])
     ).toEqual({ enterprise: false, community: true });
     expect(
       capabilityConnections([
-        installation('@keeco/plugins/enterprise-link', 'partially_active'),
+        installation('@keeco/plugins/starmap', 'partially_active'),
         installation('linkeemem', 'active')
       ])
     ).toEqual({ enterprise: true, community: false });

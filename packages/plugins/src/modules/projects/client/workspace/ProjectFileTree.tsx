@@ -102,6 +102,7 @@ function ProjectFiles({
   >();
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const [copiedPath, setCopiedPath] = useState('');
   const [busy, setBusy] = useState(false);
   const auth = useContext(AuthContext);
   const ownerScope = auth ? fileNavigationOwner(auth.user) : store.scope;
@@ -547,7 +548,7 @@ function ProjectFiles({
     }));
   }, [directory]);
   return (
-    <div ref={treeRoot} style={{ display: 'contents' }}>
+    <div ref={treeRoot} className="project-directory-tree" style={{ display: 'contents' }}>
       <ProjectFileQuickOpen
         projectId={projectId}
         open={quickOpen}
@@ -598,6 +599,16 @@ function ProjectFiles({
                   {(transfer?.action ?? transferLoading) === 'cut'
                     ? interfaceCopy('取消剪切')
                     : interfaceCopy('取消复制')}
+                </Button>
+              </StatusNotice>
+            )}
+            {copiedPath && (
+              <StatusNotice as="div" tone="success" role="status">
+                <span>
+                  {interfaceCopy('相对路径已复制')} · {copiedPath}
+                </span>
+                <Button type="text" size="small" onClick={() => setCopiedPath('')}>
+                  {interfaceCopy('完成')}
                 </Button>
               </StatusNotice>
             )}
@@ -807,7 +818,9 @@ function ProjectFiles({
                           icon: <Copy size={15} />,
                           onClick: () => {
                             void copyTextToClipboard(entry.key).then((copied) => {
-                              if (!copied) setError(interfaceCopy('无法复制路径，请重试'));
+                              if (!mounted.current) return;
+                              setCopiedPath(copied ? entry.key : '');
+                              setError(copied ? '' : interfaceCopy('无法复制路径，请重试'));
                             });
                           }
                         },
@@ -853,7 +866,8 @@ function ProjectFiles({
       />
       <Modal
         open={Boolean(dialog)}
-        overlaySize="compact"
+        overlaySize={dialog?.action === 'delete' ? 'compact' : 'prompt'}
+        cancelButtonProps={{ variant: 'outlined' }}
         title={
           dialog?.action === 'delete'
             ? dialog.folder
@@ -906,32 +920,49 @@ function ProjectFiles({
           </p>
         ) : (
           <>
-            <p>
-              {interfaceCopy('保存位置：')}
-              {dialog?.parent || interfaceCopy('项目根目录')}
-            </p>
+            {dialog?.action === 'rename' || dialog?.action === 'copy' ? (
+              <div className="project-rename-field">
+                <span>{interfaceCopy('当前名称')}</span>
+                <span>{dialog.path}</span>
+              </div>
+            ) : (
+              <p>
+                {interfaceCopy('保存位置：')}
+                {dialog?.parent || interfaceCopy('项目根目录')}
+              </p>
+            )}
             {dialog?.action === 'copy' && (
               <p>{interfaceCopy('复制已保存的文件内容；原文件的未保存编辑仍留在原标签中。')}</p>
             )}
-            <Input
-              autoFocus
-              disabled={busy}
-              aria-label={
-                dialog?.action === 'copy'
-                  ? interfaceCopy('副本名称')
-                  : dialog?.action === 'rename'
-                    ? interfaceCopy('新名称')
-                    : dialog?.action === 'folder'
-                      ? interfaceCopy('文件夹名称')
-                      : interfaceCopy('新文件名称')
+            <label
+              className={
+                dialog?.action === 'rename' || dialog?.action === 'copy'
+                  ? 'project-rename-field'
+                  : undefined
               }
-              placeholder={interfaceCopy('例如 index.ts 或 src/index.ts')}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              onPressEnter={() => {
-                void submit();
-              }}
-            />
+            >
+              {dialog?.action === 'rename' && <span>{interfaceCopy('新名称')}</span>}
+              {dialog?.action === 'copy' && <span>{interfaceCopy('副本名称')}</span>}
+              <Input
+                autoFocus
+                disabled={busy}
+                aria-label={
+                  dialog?.action === 'copy'
+                    ? interfaceCopy('副本名称')
+                    : dialog?.action === 'rename'
+                      ? interfaceCopy('新名称')
+                      : dialog?.action === 'folder'
+                        ? interfaceCopy('文件夹名称')
+                        : interfaceCopy('新文件名称')
+                }
+                placeholder={interfaceCopy('例如 index.ts 或 src/index.ts')}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                onPressEnter={() => {
+                  void submit();
+                }}
+              />
+            </label>
           </>
         )}
         {error && (

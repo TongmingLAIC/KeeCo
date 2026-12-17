@@ -39,7 +39,7 @@ spec:
       entry: keeco-workbuddy-connection
       version: 1.0.0
       title: 委托任务
-      description: 将本次会话中已授权的任务交给 WorkBuddy 执行。
+      description: 将本次会话中已授权的任务交给 WorkBuddy 执行。 Delegate an authorized task in this conversation to WorkBuddy.
       effect: external-unknown
       availability: host
       permissions:
@@ -51,7 +51,7 @@ spec:
       entry: keeco-workbuddy-connection
       version: 1.0.0
       title: 检查连接
-      description: 检查 WorkBuddy 的本地安装和连接状态。
+      description: 检查 WorkBuddy 的本地安装和连接状态。 Check the local installation and connection status of WorkBuddy.
       effect: none
       availability: host
       permissions:
@@ -63,7 +63,7 @@ spec:
       entry: keeco-workbuddy-connection
       version: 1.0.0
       title: 核对任务
-      description: 核对此会话中状态未知的 WorkBuddy 任务。
+      description: 统计此会话中状态未明的 WorkBuddy 任务数，不重试。 Count unresolved WorkBuddy tasks in this conversation without retrying them.
       effect: idempotent
       availability: host
       permissions:

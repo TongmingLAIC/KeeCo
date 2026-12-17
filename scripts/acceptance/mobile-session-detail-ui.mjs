@@ -6,6 +6,7 @@ import { resolve, join } from 'node:path';
 import { URLSearchParams } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { newEntityId } from '@keeco/ids';
+import { projectSessionProcess } from '@keeco/session/process-projection';
 const useWebkit = process.argv.includes('--webkit');
 const uiOrigin = process.env.MOBILE_UI_ORIGIN ?? 'http://127.0.0.1:5173';
 const evidence = resolve(`.local/mobile-session-detail-ui${useWebkit ? '-webkit' : ''}`);
@@ -128,10 +129,14 @@ try {
             audience: 'members',
             payload: {
               text: '已整理日程，保留了原有会议记录。\n\n**当前尚未接通真实会议来源。** 授权成功后可继续同步。\n\n- 查看已有日程\n- 核对会议时间\n- 保留未完成事项\n\n长链接与代码会保留原文：https://example.com/meetings/calendar/synchronization/details?source=mobile-session-preview\n\n后续处理结果将继续显示在当前会话中。',
+              phase: 'final_answer',
+              runId: newEntityId(),
+              timelineAt: now,
+              lastEventType: 'agent.message.committed',
               answeringInputSeq: 1
             }
           }
-        ],
+        ].map((item) => ({ ...item, process: projectSessionProcess(item) })),
         through: 0,
         hasMore: false,
         policyRevision: 1
@@ -196,6 +201,9 @@ try {
   await page.getByText('已整理日程，保留了原有会议记录。', { exact: false }).waitFor();
   const composer = page.locator('.sess-composer textarea').filter({ visible: true });
   const header = page.locator('.sess-conversation-header:has([data-mobile-heading]):visible');
+  const more = page.getByRole('article').getByRole('button', { name: '更多操作', exact: true });
+  const actions = page.getByRole('dialog', { name: '会话操作', exact: true });
+  const historyMore = { name: sessions[0].title + ' 的更多操作', exact: true };
   const inputSurface = page
     .locator('.sess-composer .agent-input-composer')
     .filter({ visible: true });
@@ -266,11 +274,11 @@ try {
     );
     assert.equal(await page.locator('.mobile-page-header').filter({ visible: true }).count(), 0);
     await page.screenshot({ path: join(evidence, `conversation-${size.width}.png`) });
-    await header.getByRole('button', { name: '更多操作', exact: true }).click();
-    const menu = page.getByRole('menu').filter({ visible: true });
-    await menu.waitFor();
+    await header.getByRole('button', { name: '打开工作区', exact: true }).waitFor();
+    await more.click();
+    await actions.waitFor();
     await page.waitForTimeout(300);
-    const menuBox = await menu.boundingBox();
+    const menuBox = await actions.boundingBox();
     assert.ok(
       menuBox &&
         menuBox.x >= 0 &&
@@ -279,7 +287,7 @@ try {
       JSON.stringify({ size, menuBox })
     );
     await page.screenshot({ path: join(evidence, `menu-${size.width}.png`) });
-    await menu.getByRole('menuitem', { name: '打开工作区', exact: true }).click();
+    await actions.getByRole('button', { name: '打开工作区', exact: true }).click();
     await page.getByRole('navigation', { name: '工具快捷入口' }).waitFor();
     await page.getByRole('button', { name: '返回会话', exact: true }).click();
     assert.equal(await composer.inputValue(), '保留这段未发送的草稿');
@@ -288,7 +296,10 @@ try {
     );
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: '会话操作', exact: true }).click();
+  await page.getByRole('button', { name: '返回首页', exact: true }).click();
+  await page.getByRole('button', { name: '展开导航', exact: true }).click();
+  const drawer = page.getByRole('complementary', { name: '主导航' });
+  await drawer.getByRole('button', historyMore).click();
   await page.getByRole('menuitem', { name: '重命名会话', exact: true }).click();
   await page.getByRole('dialog').waitFor();
   const renameInput = page.getByRole('textbox', { name: '会话名称' });
@@ -303,6 +314,8 @@ try {
     document.documentElement.style.removeProperty('--keeco-font-size-scale')
   );
   await page.getByRole('button', { name: '取消', exact: true }).click();
+  await drawer.getByRole('link', { name: sessions[0].title, exact: true }).click();
+  await header.waitFor();
   assert.equal(await composer.inputValue(), '保留这段未发送的草稿');
   report.checks.push('existing rename dialog opens and cancelling retains draft');
   // A fresh session has no ID yet; it still owns the single mobile toolbar.
@@ -323,17 +336,15 @@ try {
   await page.getByRole('button', { name: '返回首页', exact: true }).click();
   await page.locator('.mobile-session-home .mobile-device-trigger:visible').waitFor();
   await page.getByRole('button', { name: '展开导航', exact: true }).click();
-  await page.getByRole('link', { name: '设置', exact: true }).click();
-  await page.getByText('主题模式', { exact: true }).waitFor();
+  await drawer.getByRole('button', { name: '应用菜单', exact: true }).click();
+  await page.getByRole('menuitem', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('navigation', { name: '设置分类' });
+  await settings.getByRole('link', { name: '设置', exact: true }).click();
   assert.equal(await page.locator('.mobile-page-header').filter({ visible: true }).count(), 1);
   await page.getByRole('button', { name: '暗色', exact: true }).click();
-  for (const section of ['版本与帮助', '设备']) {
-    await page.getByRole('combobox', { name: '设置分类', exact: true }).click();
-    await page.getByRole('combobox', { name: '设置分类', exact: true }).fill(section);
-    await page
-      .locator('.ant-select-dropdown .ant-select-item-option-content')
-      .getByText(section, { exact: true })
-      .click();
+  for (const section of ['版本与帮助', '我的设备']) {
+    await page.getByRole('button', { name: '返回设置', exact: true }).click();
+    await settings.getByRole('link', { name: section, exact: true }).click();
     await page.getByRole('heading', { name: section, level: 1, exact: true }).waitFor();
     const geometry = await page.locator('.settings-layout-panel').evaluate((el) => ({
       width: el.clientWidth,
@@ -357,23 +368,30 @@ try {
   await header.waitFor();
   await composer.waitFor();
   await page.screenshot({ path: join(evidence, 'conversation-dark.png') });
-  await page.getByRole('button', { name: '会话操作', exact: true }).click();
+  await more.click();
+  await actions.waitFor();
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(evidence, 'menu-dark.png') });
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '会话操作', exact: true }).focus();
+  await actions.waitFor({ state: 'hidden' });
+  await more.focus();
   await page.keyboard.press('Enter');
-  await page.getByRole('menuitem', { name: '重命名会话', exact: true }).waitFor();
-  assert.equal(await page.getByRole('menuitem', { name: '浏览器交互', exact: true }).count(), 0);
+  await actions.getByRole('button', { name: '所属项目', exact: true }).waitFor();
+  assert.equal(await actions.getByRole('button', { name: '浏览器交互', exact: true }).count(), 0);
   await page.keyboard.press('Escape');
   report.checks.push(
     'settings header restored after leaving session; dark theme and keyboard menu'
   );
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.locator('.sess-header[data-mobile-detail]').waitFor({ state: 'detached' });
+  await page.locator('.sess-conversation[data-mobile-detail]').waitFor({ state: 'detached' });
   assert.equal(await page.getByRole('button', { name: '打开浏览器交互', exact: true }).count(), 0);
-  await page.getByRole('button', { name: '会话操作', exact: true }).waitFor();
-  assert.equal(await page.locator('.sess-header[data-mobile-detail]').count(), 0);
+  const history = page.getByRole('navigation', { name: '会话历史' });
+  await history
+    .getByRole('link', { name: new RegExp(sessions[0].title) })
+    .first()
+    .hover();
+  await history.getByRole('button', historyMore).first().waitFor();
+  assert.equal(await page.locator('.sess-conversation[data-mobile-detail]').count(), 0);
   await page.screenshot({ path: join(evidence, 'conversation-desktop.png') });
   report.checks.push(
     'desktop toolbar keeps session actions without the retired interaction overview'

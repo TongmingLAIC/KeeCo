@@ -1,7 +1,9 @@
+import { auditKeyCopy, keyCatalog } from '../gateway-key-models.js';
 import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
 import { permissionControlProjection } from '@keeco/plugins/permission-control';
 import { starmapPackage, starmapProjection } from '@keeco/plugins/starmap';
 import { modelRoutingProjection } from '@keeco/plugins/model-routing';
+import { monitorPackage, monitorProjection } from '@keeco/plugins/monitor';
 import { apiOrigin } from '@keeco/config';
 import { createDocumentContentStore } from '@keeco/document';
 import {
@@ -49,7 +51,6 @@ import {
   SqlA2AProtocolStore,
   createA2AHttpHandler
 } from '@keeco/protocol-a2a';
-import type { FastifyRequest } from 'fastify';
 import { registerPublicAgentCards } from '../a2a-cards.js';
 import { registerA2APeersRoutes } from '../a2a-peers.js';
 import { SessionA2AProjection } from '../a2a-session.js';
@@ -98,7 +99,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     gatewayKeys,
     hasTenantPermission,
     host,
-    humanDecisions,
     identity,
     installationLifecycle,
     installedCatalogOptions,
@@ -106,7 +106,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     managementSessionService,
     matter,
     monitor,
-    nativeBundleOwner,
     nativeBundles,
     nativeManagement,
     nonModelUsage,
@@ -117,7 +116,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     pluginPlatform,
     pluginPlatformStore,
     pool,
-    residentOwnerForRequest,
     roleDirectory,
     runStore,
     runtime,
@@ -207,6 +205,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
           if (token === '' || !gatewayKeys) return null;
           try {
             const key = await gatewayKeys.verify(token);
+            if (key.recoverable) return null;
             const subject = key.serviceAccountId
               ? { kind: 'service' as const, id: key.serviceAccountId }
               : key.userId
@@ -256,6 +255,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
   if (pool && serviceAccounts && d.resourceAuthorization) {
     await composition.mount(
       governedGatewayKeysRegistration({
+        secrets: secretsBox,
         store: new SqlGovernedKeyStore(postgresEngine(pool, { detached: true })),
         accounts: serviceAccounts.authority,
         permissions: createIdentityPermissionPort(d.resourceAuthorization),
@@ -269,6 +269,8 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     registerServiceAccountRoutes(app, {
       accounts: serviceAccounts,
       governed: governedKeys,
+      catalog: keyCatalog(d.catalogStore, d.modelPolicy),
+      auditCopy: (actor, id, serviceId) => auditKeyCopy(pool!, actor, id, serviceId),
       keys: gatewayKeys,
       authorization: d.resourceAuthorization,
       resolveActor: host.actor
@@ -298,14 +300,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
   if (identity && agentLifecycle && pool) {
     const a2aEngine = postgresEngine(pool, { detached: true });
     const a2aPeerApprovals = new SqlA2APeerApprovalStore(a2aEngine);
-    // P25b closeout — the outbound credential domain: sealed through the
-    // existing SecretsBox into the dedicated vault table, managed through
-    // the narrow per-subject authority gated by the 0055 a2a.manage
-    // directory code. Deliberately independent of the inbound
-    // gateway_api_keys table (irreversible token hashes can never yield an
-    // outbound remote-peer secret). Without secrets or the authorization
-    // plane the management surface stays unregistered and outbound
-    // credential resolution fails closed.
+    // Outbound peer credentials use a separate vault and management authority.
     const a2aPeerCredentials =
       secretsBox && d.resourceAuthorization
         ? defineSecretsBoxPeerCredentials({
@@ -514,14 +509,16 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
           plugin: createAutomationSkillsPlugin(skills)
         })
       : null;
-    if (coding)
-      d.prepareInstalledSkillCatalog = async (tenantId) => {
-        await coding.ctx.codingSkills.ensure(tenantId);
-        await automationSkills?.ctx.automationSkills.ensure(tenantId);
-        await runtime.context.meetingSkills.ensure(tenantId);
-        if (officePluginOptions && skills && artifacts)
-          await runtime.context.officeSkills.ensure(tenantId);
-      };
+    const prepareCatalog = coding
+      ? async (tenantId: string, active: ReadonlySet<string>) => {
+          await coding.ctx.codingSkills.ensure(tenantId);
+          await automationSkills?.ctx.automationSkills.ensure(tenantId);
+          if (active.has('@keeco/plugins/meeting'))
+            await runtime.context.get('meetingSkills')?.ensure(tenantId);
+          if (active.has('@keeco/plugins/documents') && officePluginOptions && skills && artifacts)
+            await runtime.context.get('officeSkills')?.ensure(tenantId);
+        }
+      : undefined;
     // Unconfigured hub planes answer 404 through the route module; credentials
     // are sealed and plaintext is never echoed.
     d.product.skills({
@@ -538,9 +535,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
       catalog: {
         ...installedCatalogOptions,
         artifacts,
-        ...(d.prepareInstalledSkillCatalog
-          ? { prepareCatalog: d.prepareInstalledSkillCatalog }
-          : {}),
+        ...(prepareCatalog ? { prepareCatalog } : {}),
         enterpriseSource,
         publications: skillPublications
       },
@@ -563,6 +558,15 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     });
     // Workspace cross-entity search over the pool (honest 503 without one).
     d.product.workspaceSearch({
+      ...(pool && d.applicationPolicy
+        ? {
+            workspace: {
+              projects: pgProjects(pool),
+              workspaceId: config.runtime.workspaceId,
+              policy: d.applicationPolicy
+            }
+          }
+        : {}),
       searchPlugins: (actor, language, query, take) =>
         searchStandardPlugins(
           standardPlugins,
@@ -579,29 +583,12 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     });
   }
   // Legacy agent-center reads expose only executable installed pins.
-  if (humanDecisions && apiRouteRun) {
-    d.product.humanDecisions({
-      decisions: humanDecisions,
-      wake: async (runId) => {
-        const run = await runStore.getRun(runId);
-        return run ? apiRouteRun(run) : undefined;
-      }
-    });
-  }
   if (agentPlatform && agentLifecycle) {
     d.product.agentCenter({
       ...(pool ? { selfGrants: (actor) => readAgentGrants(pool, actor, true) } : {}),
       enterpriseSource,
       service: agentPlatform,
       lifecycle: agentLifecycle,
-      ...(d.residentAgents
-        ? {
-            initialize: async (request: FastifyRequest) => {
-              const owner = residentOwnerForRequest(request);
-              if (owner) await d.residentAgents?.initialize(owner);
-            }
-          }
-        : {}),
       ...(d.workflowRunsHost
         ? {
             checkGraph: (spec: import('@keeco/plugins/agents').AgentSpec) => {
@@ -675,13 +662,11 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
             projection: permissionControlProjection
           },
           { packageKey: starmapPackage, projection: starmapProjection },
+          { packageKey: monitorPackage, projection: monitorProjection },
           { packageKey: '@keeco/plugins/model-routing', projection: modelRoutingProjection }
         ].flatMap(({ packageKey, projection }) => {
           const active = rows.find(
-            ({ installation, revision }) =>
-              revision.packageKey === packageKey &&
-              installation.observedState === 'active' &&
-              nativeBundleOwner.lifetime(revision.packageKey, installation.id).active
+            (row) => row.revision.packageKey === packageKey && d.activeSharedBundle(row)
           );
           return active
             ? [
@@ -737,7 +722,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
   }
   if (gatewayKeys && usageLedger) {
     registerGatewayAdminRoutes(app, {
-      keys: gatewayKeys,
       usage: usageLedger,
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;

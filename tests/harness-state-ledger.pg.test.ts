@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
@@ -9,19 +8,22 @@ import { createPool } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { scanBridgeRecoverableRuns } from '../packages/execution-plane/src/harness/recovery-scan.js';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 
-const configPath = resolve('.local/test-database.yaml');
 const schema = `harness_state_${newEntityId().replaceAll('-', '')}`;
 
-describe.skipIf(!existsSync(configPath))(
+describe.skipIf(!existsSync(testDatabaseConfigPath))(
   'Harness state barriers on an isolated PostgreSQL schema',
   () => {
     let pool: Pool;
     let store: PgRunStore;
     let ledger: PgRunLedgerPort;
     beforeAll(async () => {
-      const config = await loadConfig(configPath);
+      const config = await loadConfig(testDatabaseConfigPath);
       if (!config.database) throw Error('Test database is not configured');
       pool = createPool({ ...config.database, schema, maxConnections: 3 }, () => undefined);
       await migrateTestSchema(pool, schema);

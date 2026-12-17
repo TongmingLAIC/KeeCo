@@ -7,12 +7,13 @@ export function mobileInstallerUrl(
   if (!publisher.mobilePlatforms.includes(platform)) return null;
   if (platform === 'android' && publisher.androidApkPath)
     return publisher.origin + publisher.androidApkPath;
-  if (platform === 'ios' && publisher.iosTestFlightUrl) return publisher.iosTestFlightUrl;
+  if (platform === 'ios') return publisher.iosAppStoreUrl ?? publisher.iosTestFlightUrl ?? null;
   return null;
 }
 
 export interface DesktopDownload {
-  platform: 'darwin' | 'win32';
+  platform: 'darwin' | 'win32' | 'linux';
+  format?: 'AppImage' | 'deb' | 'PKG' | 'DMG';
   arch: 'arm64' | 'x64';
   version: string;
   url: string;
@@ -21,11 +22,16 @@ export interface DesktopDownload {
   acceptance: string;
 }
 
+export function installerKey(item: DesktopDownload) {
+  return [item.platform, item.arch, item.format].filter(Boolean).join('-');
+}
+
 export function parseDesktopDownloads(
   value: unknown,
   publisher: DownloadPublisher
 ): DesktopDownload[] {
-  const catalog = value as { schemaVersion?: number; downloads?: DesktopDownload[] } | null;
+  type Entry = DesktopDownload & { pkg?: Pick<DesktopDownload, 'url' | 'bytes' | 'sha256'> };
+  const catalog = value as { schemaVersion?: number; downloads?: Entry[] } | null;
   if (
     !catalog ||
     catalog.schemaVersion !== 1 ||
@@ -34,12 +40,13 @@ export function parseDesktopDownloads(
   )
     throw new Error('invalid_download_catalog');
   const targets = new Set<string>();
-  return catalog.downloads.map((entry) => {
+  return catalog.downloads.flatMap<DesktopDownload>((entry) => {
     const suffix = entry.platform === 'darwin' ? `mac-${entry.arch}.dmg` : `win-${entry.arch}.exe`;
     const root = desktopDownloadRoot(publisher);
     const key = `${entry.platform}-${entry.arch}`;
     if (
       !['darwin', 'win32'].includes(entry.platform) ||
+      entry.format !== undefined ||
       !['arm64', 'x64'].includes(entry.arch) ||
       targets.has(key) ||
       typeof entry.version !== 'string' ||
@@ -55,6 +62,20 @@ export function parseDesktopDownloads(
     )
       throw new Error('invalid_download_catalog');
     targets.add(key);
-    return entry;
+    if (entry.pkg === undefined) return [entry];
+    const { pkg, ...primary } = entry;
+    if (
+      !pkg ||
+      entry.platform !== 'darwin' ||
+      pkg.url !== entry.url.replace(/\.dmg$/, '.pkg') ||
+      !Number.isSafeInteger(pkg.bytes) ||
+      pkg.bytes <= 0 ||
+      !/^[a-f0-9]{64}$/.test(pkg.sha256)
+    )
+      throw new Error('invalid_download_catalog');
+    return [
+      { ...primary, format: 'DMG' },
+      { ...primary, format: 'PKG', url: pkg.url, bytes: pkg.bytes, sha256: pkg.sha256 }
+    ];
   });
 }

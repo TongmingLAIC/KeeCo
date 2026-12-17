@@ -274,6 +274,40 @@ it('dispatches the line grid choice through setPageLayout', async () => {
   });
 });
 
+it('dispatches the header distance choice through setPageLayout', async () => {
+  const run = vi.fn().mockResolvedValue(true);
+  render(
+    <OfficeWordTools
+      session={{ ...session, run } as unknown as OfficeSession}
+      onFocusBlock={() => {}}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /距边界/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '页眉距边界 36 磅' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { headerDistancePt: 36 } }]
+  });
+});
+
+it('dispatches the column spacing choice through setPageLayout', async () => {
+  const run = vi.fn().mockResolvedValue(true);
+  render(
+    <OfficeWordTools
+      session={{ ...session, run } as unknown as OfficeSession}
+      onFocusBlock={() => {}}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /栏间距/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '36 磅' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { columnSpacePt: 36 } }]
+  });
+});
+
 it('enables the caption entry only when a handler is wired and dispatches on click', async () => {
   const insert = vi.fn();
   const { unmount } = render(
@@ -894,6 +928,7 @@ it('toggles a different first-page header from the Page menu', async () => {
     commands: [{ type: 'setPageLayout', pageLayout: { differentFirstPage: true } }]
   });
 });
+
 it('exposes the bound page-number, bookmark and toc tools on the ribbon tabs', async () => {
   const footer = vi.fn();
   const bookmark = vi.fn();
@@ -912,7 +947,7 @@ it('exposes the bound page-number, bookmark and toc tools on the ribbon tabs', a
   );
   // Page tab: page number becomes a dropdown whose entries are the bound tools.
   fireEvent.click(screen.getByRole('tab', { name: '页面' }));
-  const pageNumber = await screen.findByRole('button', { name: '页码' });
+  const pageNumber = await screen.findByRole('button', { name: /^页码$/ });
   expect((pageNumber as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(pageNumber);
   const footerEntry = await screen.findByRole('menuitem', { name: '设置页脚' });
@@ -974,14 +1009,14 @@ it('enables the page-number 当前位置 entry only when its tool is bound', asy
   // Without the tool the entry stays a disabled placeholder.
   const first = renderTools(false);
   fireEvent.click(screen.getByRole('tab', { name: '页面' }));
-  fireEvent.click(await screen.findByRole('button', { name: '页码' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^页码$/ }));
   const placeholder = await screen.findByRole('menuitem', { name: '当前位置' });
   expect((placeholder as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
   first.unmount();
   // With the tool bound the entry renders the tool node and fires it.
   renderTools(true);
   fireEvent.click(screen.getByRole('tab', { name: '页面' }));
-  fireEvent.click(await screen.findByRole('button', { name: '页码' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^页码$/ }));
   const entry = await screen.findByRole('menuitem', { name: '当前位置' });
   fireEvent.click(within(entry).getByRole('button', { name: '当前位置' }));
   expect(current).toHaveBeenCalledTimes(1);

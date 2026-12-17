@@ -22,10 +22,14 @@ export const MOBILE_RESULT_SOURCE_ENTRIES = new Set([
   'session.events.poll',
   'session.items',
   'session.detail',
+  'session.planReview',
+  'session.contextStatistics',
+  'session.goals.list',
   'run.approvals',
   'memory.document.get',
   'memory.document.history',
   'memory.call',
+  'plugin.packages.list',
   'plugin.installations.list'
 ]);
 export const mobileResultTransferSchema = z.strictObject({

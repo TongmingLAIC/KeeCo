@@ -51,7 +51,7 @@ const create = async (ownerId = actor.userId, tenantId = actor.tenantId, now = n
 };
 const event = async (
   sessionId: string,
-  kind: 'question' | 'call' | 'notice' = 'question',
+  kind: 'question' | 'call' = 'question',
   payload: unknown = { question: '请确认', status: 'open' },
   tenantId = actor.tenantId,
   audience: 'members' | 'owner' = 'members',
@@ -62,12 +62,7 @@ const event = async (
     {
       eventId: id,
       itemId,
-      type:
-        kind === 'question'
-          ? 'question.asked'
-          : kind === 'call'
-            ? 'call.updated'
-            : 'decision.updated',
+      type: kind === 'question' ? 'question.asked' : 'call.updated',
       audience,
       actor: { type: 'human', id: actor.userId },
       source: { kind: 'session', id: sessionId, eventId: id },
@@ -209,24 +204,13 @@ describe('filtered session attention', () => {
     expect((await read('?sessionIds=')).sessions).toEqual([]);
   });
 
-  it('keeps approvals and human failure decisions and pages candidates', async () => {
+  it('pages pending approvals and questions', async () => {
     const ids = [];
     for (let i = 0; i < 23; i++) {
       const id = await create();
       ids.push(id);
-      await event(
-        id,
-        i % 2 ? 'call' : 'notice',
-        i % 2
-          ? { approval: { status: 'pending' } }
-          : {
-              decision: {
-                providerKind: 'human',
-                point: 'agent.failure.recover',
-                status: 'answered'
-              }
-            }
-      );
+      if (i % 2) await event(id, 'call', { approval: { status: 'pending' } });
+      else await event(id);
     }
     const first = await read();
     expect(first.sessions).toHaveLength(20);

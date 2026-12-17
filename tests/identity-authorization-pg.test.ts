@@ -8,8 +8,8 @@ import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 import {
-  applyCurrentIdentityColumns,
   migrateBaselineBefore,
+  migrateIdentityStoreDependencies,
   migrationFile
 } from './helpers/migration-baseline.js';
 import {
@@ -160,6 +160,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
       }
 
       // --- post-migration users take the strict binding path --------------
+      await migrateIdentityStoreDependencies(pool, '0040');
       const users = new HistoricalIdentityStore(pool);
       const mkUser = (id: string, tenantId: string, roles: readonly string[]) =>
         users.createUser({

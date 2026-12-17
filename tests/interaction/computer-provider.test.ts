@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { InteractionError, ProviderCapabilities } from '@keeco/interaction-contracts';
 import { OBSERVATION_IMAGE_MAX_BYTES } from '@keeco/interaction-contracts';
-import type { OwnedAttachmentPort } from '@keeco/interaction-runtime';
+import type { OwnedAttachmentPort, TrustedExecutionEnvelope } from '@keeco/interaction-runtime';
 import {
   CUA_EXIT_PERMISSIONS_PENDING,
   CUA_EXIT_TOOL_ERROR,
@@ -231,6 +231,224 @@ describe('WP08 cua provider — capability probe', () => {
   });
 });
 
+describe('Native desktop control', () => {
+  const window = 'view-window-42-99';
+  const handoff = 'handoff-desktop';
+  const signal = new AbortController().signal;
+
+  function desktop(os: 'windows' | 'macos' = 'windows') {
+    const client = new ScriptedClient();
+    client.responses.set('check_permissions', GRANTED);
+    client.responses.set('attach_desktop', {});
+    client.responses.set('await_desktop_task', { state: 'ready' });
+    client.responses.set('cancel_desktop_control', {});
+    client.responses.set('detach_desktop', {});
+    client.responses.set('click', { effect: 'confirmed' });
+    const provider = new CuaProvider({
+      client,
+      attachments: memoryAttachments(),
+      version: '1.0.0',
+      native: { os, runAction: (_envelope, _signal, dispatch) => dispatch() }
+    });
+    const spec = {
+      resourceId: newEntityId(),
+      kind: 'computer' as const,
+      providerId: 'keeco-' + os,
+      providerVersion: '1.0.0',
+      nodeId: 'node-1',
+      launchMode: 'attach' as const
+    };
+    return { client, provider, spec };
+  }
+
+  it('offers background and foreground control of an unlocked desktop, without dedicated launches', async () => {
+    const { client, provider, spec } = desktop();
+    expect(await provider.describe()).toMatchObject({
+      providerId: 'keeco-windows',
+      platform: { os: 'windows' },
+      executionModes: ['background', 'foreground'],
+      available: true
+    });
+    expect(await provider.applications()).toEqual([]);
+    await expect(
+      provider.open({ ...spec, launchMode: 'isolated', appRef: 'Calculator' }, signal)
+    ).rejects.toMatchObject({ code: 'capability_unavailable' });
+    client.responses.set('check_permissions', { ...GRANTED, session_available: false });
+    expect((await provider.describe()).available).toBe(false);
+    expect(client.calls.map(({ tool }) => tool)).toEqual([
+      'check_permissions',
+      'check_permissions'
+    ]);
+  });
+
+  it.each(['macos', 'windows'] as const)(
+    'keeps realtime across apps on %s and never resumes after user input',
+    async (os) => {
+      const { client, provider, spec } = desktop(os);
+      const { resourceId } = spec;
+      const { binding } = await provider.open(spec, signal);
+      const agent = { ...envelopeOf(resourceId), binding, fence: 2 };
+      const human = { ...agent, initiator: 'human' as const, fence: 1 };
+      async function activate(envelope: TrustedExecutionEnvelope, ref: string) {
+        client.responses.set('get_desktop_state', {
+          elements: [{ element_token: ref, role: ref === handoff ? 'AXButton' : 'AXWindow' }]
+        });
+        const { observationId, revision } = await provider.observe(
+          binding,
+          { modes: ['ax'] },
+          envelope,
+          signal
+        );
+        if (envelope === agent) expect(client.calls.at(-1)?.args.desktop_mode).toBe('realtime');
+        return provider.act(
+          { action: { kind: 'activate', target: { targetRef: ref, observationId, revision } } },
+          envelope,
+          signal
+        );
+      }
+      await activate(human, handoff);
+      const commit = provider.prepareRealtime(resourceId, 1)!;
+      await provider.clearDesktopControl(resourceId, 2);
+      await expect(
+        provider.observe(binding, { modes: ['ax'] }, agent, signal)
+      ).rejects.toMatchObject({ recovery: 'takeover' });
+      await commit(2, agent.runId);
+      client.responses.set('get_control_state', { state: 'realtime' });
+      expect(await provider.desktopMode(resourceId, 2, agent.runId)).toBe('realtime');
+      for (const ref of [window, 'view-window-87-53']) {
+        await activate(agent, ref);
+        expect(client.calls.at(-1)?.args).toMatchObject({
+          element_token: ref,
+          desktop_mode: 'realtime',
+          fence: 2
+        });
+      }
+      client.responses.set('get_control_state', { state: 'interrupted' });
+      expect(await provider.desktopMode(resourceId, 2, agent.runId)).toBe('interrupted');
+      const count = client.calls.length;
+      await expect(activate(agent, window)).rejects.toMatchObject({
+        code: 'permission_required',
+        recovery: 'takeover',
+        retryable: false
+      });
+      await expect(activate({ ...agent, fence: 3 }, window)).rejects.toMatchObject({
+        recovery: 'takeover'
+      });
+      expect(client.calls).toHaveLength(count);
+      await provider.clearDesktopControl(resourceId, 3);
+      expect(client.calls.at(-1)).toEqual({
+        tool: 'cancel_desktop_control',
+        args: { desktop_id: resourceId, fence: 2 }
+      });
+      await activate({ ...human, fence: 3 }, window);
+      await activate({ ...agent, fence: 4 }, window);
+      expect(client.calls.at(-1)?.args.desktop_mode).toBeUndefined();
+      client.responses.set('click', { exit: CUA_EXIT_TOOL_ERROR, text: '{"code":"user_active"}' });
+      await expect(activate({ ...agent, fence: 4 }, window)).rejects.toMatchObject({
+        recovery: 'takeover'
+      });
+      expect(await provider.desktopMode(resourceId, 4, agent.runId)).toBe('blocked');
+      expect(provider.agentDesktopMode(resourceId, agent.runId)).toBe('blocked');
+    }
+  );
+  it.each([
+    { scenario: 'prepared only', commitFence: null, fence: 2, sameRun: true, approved: false },
+    { scenario: 'skipped fence', commitFence: 3, fence: 3, sameRun: true, approved: false },
+    { scenario: 'next fence', commitFence: 2, fence: 2, sameRun: true, approved: true },
+    {
+      scenario: 'another run after observation',
+      commitFence: 2,
+      fence: 2,
+      sameRun: false,
+      approved: false
+    }
+  ])(
+    'limits realtime access to the human handoff and run ($scenario)',
+    async ({ commitFence, fence, sameRun, approved }) => {
+      const { client, provider, spec } = desktop();
+      const { resourceId } = spec;
+      const { binding } = await provider.open(spec, signal);
+      expect(client.calls.at(-1)).toEqual({
+        tool: 'attach_desktop',
+        args: { desktop_id: resourceId }
+      });
+      const agent = { ...envelopeOf(resourceId), binding, fence: 2 };
+      const human: TrustedExecutionEnvelope = {
+        ...envelopeOf(resourceId),
+        binding,
+        initiator: 'human',
+        runId: newEntityId(),
+        fence: 1
+      };
+      async function observeTarget(envelope: TrustedExecutionEnvelope, targetRef: string) {
+        client.responses.set('get_desktop_state', {
+          elements: [
+            { element_token: targetRef, role: targetRef === window ? 'AXWindow' : 'AXButton' }
+          ]
+        });
+        const { observationId, revision } = await provider.observe(
+          binding,
+          { modes: ['ax'] },
+          envelope,
+          signal
+        );
+        expect(client.calls.at(-1)?.args).toMatchObject({
+          desktop_id: resourceId,
+          catalog_only: envelope.initiator === 'human'
+        });
+        return {
+          action: { kind: 'activate' as const, target: { targetRef, observationId, revision } }
+        };
+      }
+      await provider.act(await observeTarget(human, window), human, signal);
+      expect(provider.prepareRealtime(resourceId, 1)).toBeNull();
+      const approve = await observeTarget(human, handoff);
+      await expect(provider.act(approve, agent, signal)).rejects.toMatchObject({
+        code: 'permission_required'
+      });
+      expect(client.calls.at(-1)?.tool).toBe('get_desktop_state');
+      await provider.act(approve, human, signal);
+      expect(client.calls.at(-1)?.args).toMatchObject({
+        human: true,
+        fence: 1,
+        element_token: handoff
+      });
+      expect(provider.prepareRealtime(resourceId, 2)).toBeNull();
+      const commit = provider.prepareRealtime(resourceId, 1);
+      expect(commit).toBeTypeOf('function');
+      if (commitFence !== null) await commit!(commitFence);
+      if (commitFence === 2) {
+        expect(provider.prepareRealtime(resourceId, 1)).toBeNull();
+        client.responses.set('get_control_state', { state: 'ready' });
+        expect(await provider.desktopMode(resourceId, 2)).toBe('ready');
+        expect(await provider.desktopMode(resourceId, 3)).toBe('interrupted');
+      }
+      await observeTarget(agent, 'front-' + window);
+      const next = { ...agent, fence, runId: sameRun ? agent.runId : newEntityId() };
+      client.responses.set(
+        'click',
+        approved
+          ? { effect: 'possible' }
+          : { exit: CUA_EXIT_TOOL_ERROR, text: '{"code":"foreground_required"}' }
+      );
+      const action = provider.act(await observeTarget(next, 'front-' + window), next, signal);
+      if (approved) await expect(action).resolves.toMatchObject({ effect: 'possible' });
+      else await expect(action).rejects.toMatchObject({ code: 'permission_required' });
+      const click = client.calls.at(-1);
+      expect(click).toMatchObject({
+        tool: 'click',
+        args: { desktop_id: resourceId, human: false, fence, element_token: 'front-' + window }
+      });
+      expect(click?.args.desktop_mode).toBe(approved ? 'realtime' : undefined);
+      expect((await provider.close(binding, 'user_stop')).cleanedUp).toBe(true);
+      expect(client.calls.at(-1)).toEqual({
+        tool: 'detach_desktop',
+        args: { desktop_id: resourceId }
+      });
+    }
+  );
+});
+
 describe('WP08 cua provider — open', () => {
   it('launches an isolated app instance (bundle id) and resolves its window', async () => {
     const client = new ScriptedClient();
@@ -385,6 +603,27 @@ describe('WP08 cua provider — observe', () => {
     expect(image.transform.capturedWidthPx).toBe(1600);
     expect(image.frameRef).toBe('f1');
     expect(image.mimeType).toBe('image/png');
+  });
+
+  it('bounds the AX result and rebases secondary-display coordinates before publication', async () => {
+    const client = new ScriptedClient();
+    client.responses.set('launch_app', { pid: 4242, windows: [{ window_id: 77 }] });
+    const snapshot = structuredClone(WINDOW_STATE);
+    snapshot.structuredContent.window_bounds.x -= 1000;
+    for (const row of snapshot.structuredContent.elements) row.frame.x -= 1000;
+    client.responses.set('get_window_state', snapshot);
+    const provider = providerOf(client);
+    const { binding } = await openAppSession(client, provider);
+    const result = await provider.observe(
+      binding,
+      { modes: ['ax'], textBudgetBytes: 256 },
+      envelopeOf(binding.resourceId),
+      new AbortController().signal
+    );
+    expect(result).toMatchObject({
+      truncated: true,
+      parts: [{ mode: 'ax', nodes: [{ box: { x: 20, y: 40 } }] }]
+    });
   });
 
   it('dom mode is refused (native surfaces have no dom)', async () => {

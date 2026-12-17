@@ -1,3 +1,4 @@
+import { consoleFixture } from './helpers/console-plugins.js';
 import { newEntityId } from '@keeco/ids';
 import { managementCookie } from './helpers/account-world.js';
 import { randomBytes } from 'node:crypto';
@@ -56,6 +57,7 @@ const describePg = existsSync(databaseConfigPath) ? describe : describe.skip;
 
 let pgDatabase: DatabaseConfig | null = null;
 const sharedBlobDir = mkdtempSync(join(tmpdir(), 'keeco-mcp-admin-isolated-'));
+let sharedConsoles: ReturnType<typeof consoleFixture> | undefined;
 let isolatedDatabase: DatabaseConfig | null = null;
 afterAll(async () => {
   rmSync(sharedBlobDir, { recursive: true, force: true });
@@ -120,6 +122,7 @@ async function appWithPgIdentity(roles: string[] = ['tenant_admin'], tenantId = 
   const blobDir = sharedBlobDir;
   const built = await buildApp(
     configSchema.parse({
+      consolePlugins: (await (sharedConsoles ??= consoleFixture(blobDir))).config,
       logging: { level: 'silent' },
       runtime: { tenantId },
       database,

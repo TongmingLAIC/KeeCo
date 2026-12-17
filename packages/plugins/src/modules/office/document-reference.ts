@@ -1,6 +1,19 @@
-import { sessionDocumentReferenceSchema, type SessionDocumentReference } from '@keeco/contracts';
+import {
+  sessionDocumentReferenceSchema,
+  validDocumentComparison,
+  type SessionDocumentReference
+} from '@keeco/contracts';
 import { DocumentError, type DocumentActor, type DocumentStore } from '@keeco/document/portable';
 import { reviewScopeValid, type ReviewScope } from '@keeco/office/portable';
+import { documentReferenceGuidance } from './document-guidance.js';
+
+export function createSessionDocumentVerifier(store: () => Pick<DocumentStore, 'readDocument'>) {
+  return Object.assign(
+    (actor: DocumentActor, references: readonly SessionDocumentReference[]) =>
+      verifySessionDocumentReferences(store(), actor, references),
+    { describe: documentReferenceGuidance }
+  );
+}
 
 export function documentReviewScope(
   selection: SessionDocumentReference['selection'],
@@ -88,5 +101,6 @@ export async function verifySessionDocumentReferences(
       selection: { ...selection, name: document.sourceName || selection.name }
     });
   }
+  if (!validDocumentComparison(verified)) throw new Error('document_selection_invalid');
   return verified;
 }

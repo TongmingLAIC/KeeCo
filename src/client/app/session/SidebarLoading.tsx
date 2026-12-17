@@ -1,4 +1,4 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { LoadingLogo } from '@keeco/components/basic/LoadingLogo';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   createContext,
@@ -31,8 +31,8 @@ export function SidebarLoadingScope({
 
   return (
     <SidebarLoadingContext.Provider value={register}>
-      {busy && <LoadingNotice label={interfaceCopy('读取中…')} overlay={overlay} />}
       {children}
+      {busy && <LoadingNotice label={interfaceCopy('读取中…')} overlay={overlay} />}
     </SidebarLoadingContext.Provider>
   );
 }
@@ -46,14 +46,9 @@ export function SidebarLoading({ label }: { label: string }) {
 
 function LoadingNotice({ label, overlay = false }: { label: string; overlay?: boolean }) {
   return (
-    <StatusNotice
-      as="p"
-      tone="loading"
-      className="sess-muted"
-      role="status"
-      placement={overlay ? 'overlay' : 'inline'}
-    >
-      {label}
-    </StatusNotice>
+    <div className="sess-sidebar-loading" role="status" data-overlay={overlay || undefined}>
+      <LoadingLogo size={overlay ? 32 : 20} />
+      <span className="sess-sr-only">{label}</span>
+    </div>
   );
 }

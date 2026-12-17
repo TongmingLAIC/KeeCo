@@ -1,5 +1,8 @@
 import Fastify from 'fastify';
 import { openComposition, personalLocalProfile } from '@keeco/plugins';
+import { readHostBundle } from '@keeco/plugins/composition';
+import { releasePluginDeclaration } from '@keeco/contracts';
+import { createStarmapPlugin } from '@keeco/plugins/starmap';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { InMemoryCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
@@ -123,18 +126,20 @@ describe('unified connections Cordis plugin', () => {
     };
     await composition.mountAll([
       {
-        name: '@keeco/plugins/device-link',
-        plugin: createConnectorPlugin(provider)
+        name: '@keeco/plugins/starmap',
+        plugin: createStarmapPlugin({ device: createConnectorPlugin(provider) })
       }
     ]);
-    await composition.setEnabled('keeco-device-link', true);
+    await composition.setEnabled('keeco-starmap', true);
     const port = ctx.connections.managementPort<typeof provider.port>('devices');
     try {
+      const { supply } = await readHostBundle('starmap');
+      composition.verifyCapabilities(['keeco-starmap'], releasePluginDeclaration(supply)!);
       expect(ctx.connections.catalog()).toEqual([
         expect.objectContaining({ connectorId: 'devices', kind: 'device', operations: [] })
       ]);
       expect(await port.lease()).toBe(true);
-      await composition.setEnabled('keeco-device-link', false);
+      await composition.setEnabled('keeco-starmap', false);
       expect(ctx.connections.catalog()).toEqual([]);
       expect(() => port.lease()).toThrow(/removed/);
       expect(lease).toHaveBeenCalledTimes(1);

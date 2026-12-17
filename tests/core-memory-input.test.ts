@@ -9,10 +9,13 @@ import {
   nativeToolReceiptLocator,
   buildExecutionBinding,
   sessionContextTranscript,
+  type RunAuthoritySnapshot,
+  type RunStore,
   type RunToolEvidence
 } from '@keeco/agent-runtime';
 import {
   coreMemoryInputGuard,
+  budgetedRunResultView,
   authorizeSessionEvidenceCopy,
   NativeAgentTools,
   SessionEvidenceReader,
@@ -54,12 +57,27 @@ async function fixture() {
     result: { content: JSON.stringify(material), encoding: 'text' }
   };
   const memory = { readMaterials: vi.fn(async () => structuredClone(material)) };
+  const authority = () =>
+    structuredClone<RunAuthoritySnapshot>({
+      id: f.run.id,
+      tenantId: f.run.tenantId,
+      workspaceId: f.run.workspaceId,
+      status: f.run.status,
+      input: f.run.input,
+      binding: { principal: f.run.binding!.principal },
+      bindingProof: JSON.stringify(f.run.binding),
+      executionKind: 'harness',
+      leaseGeneration: 1
+    });
   const runs = {
     getRun: vi.fn(async () => structuredClone(f.run)),
+    getRunAuthority: vi.fn(async (): Promise<RunAuthoritySnapshot | null> => authority()),
     readToolEvidence: vi.fn(async (_runId: string, id: string): Promise<RunToolEvidence | null> =>
       ['alias', 'canonical'].includes(id) ? structuredClone(evidence) : null
     ),
-    revalidateSessionRun: vi.fn(async () => ({ ok: true as const })),
+    revalidateSessionRun: vi.fn<NonNullable<RunStore['revalidateSessionRun']>>(async () => ({
+      ok: true as const
+    })),
     listCalls: vi.fn(async () => [])
   };
   const history = { readMany: vi.fn(async () => []) };
@@ -87,10 +105,106 @@ async function fixture() {
       }
     ]
   };
-  return { ...f, material, evidence, memory, runs, history, guard, request };
+  return { ...f, material, evidence, memory, runs, history, guard, request, authority };
 }
 
 describe('memory input source guard', () => {
+  it('checks ordered index receipts in batches and rejects a changed second read', async () => {
+    const f = await fixture();
+    f.run.input.sessionContext!.sections = [];
+    const entries = ['a', 'b'].map((id, offset) => ({
+      callId: 'tool:' + id,
+      tool: 'agent.result',
+      arguments: {
+        content: JSON.stringify({ part: 'index', offset }),
+        encoding: 'stored-json' as const
+      },
+      result: {
+        content: JSON.stringify({
+          part: 'index',
+          rangeUnit: 'entries',
+          calls: [],
+          offset,
+          nextOffset: null
+        }),
+        encoding: 'stored-json' as const
+      }
+    }));
+    const read = vi.fn(
+      async (_run: string, _ids: readonly string[]): Promise<RunToolEvidence[] | null> =>
+        structuredClone(entries)
+    );
+    const guard = coreMemoryInputGuard(
+      { ...f.runs, readNativeToolEvidenceBatch: read },
+      () => f.memory,
+      () => f.history
+    );
+    const request = {
+      ...f.request,
+      transcript: entries.flatMap((entry) => {
+        const id = entry.callId.slice(5);
+        return [
+          {
+            role: 'assistant' as const,
+            content: '',
+            toolCalls: [{ id, name: entry.tool, arguments: entry.arguments.content }]
+          },
+          {
+            role: 'tool' as const,
+            toolName: entry.tool,
+            toolCallId: id,
+            content: entry.result.content
+          }
+        ];
+      })
+    };
+    await guard.validate(request);
+    expect(f.runs.getRunAuthority).toHaveBeenCalledTimes(2);
+    expect(f.runs.revalidateSessionRun).toHaveBeenCalledTimes(2);
+    expect(f.runs.getRun).not.toHaveBeenCalled();
+    expect(read.mock.calls).toEqual([
+      [request.runId, ['a', 'b']],
+      [request.runId, ['tool:a', 'tool:b']]
+    ]);
+    expect(f.runs.readToolEvidence).not.toHaveBeenCalled();
+    read.mockResolvedValueOnce(entries).mockResolvedValueOnce(entries.slice(1));
+    await expect(guard.validate(request)).rejects.toThrow('core_memory_input_evidence_changed');
+    read.mockResolvedValueOnce(null);
+    await expect(guard.validate(request)).rejects.toThrow('core_memory_input_evidence_unavailable');
+    expect(f.runs.readToolEvidence).toHaveBeenCalledWith(request.runId, 'a');
+    request.transcript[1]!.content = '{}';
+    await expect(guard.validate(request)).rejects.toThrow('core_memory_input_evidence_mismatch');
+  });
+
+  it('rejects stale or missing authority and revoked membership without a full-read fallback', async () => {
+    const f = await fixture();
+    f.run.input.sessionContext!.sections = [];
+    const request = { ...f.request, transcript: [] };
+    const snapshot = f.authority();
+    for (const changed of [
+      { ...snapshot, bindingProof: 'different binding' },
+      { ...snapshot, leaseGeneration: 2 },
+      {
+        ...snapshot,
+        input: {
+          ...snapshot.input,
+          sessionContext: { ...snapshot.input.sessionContext!, sections: [f.section] }
+        }
+      },
+      null
+    ]) {
+      f.runs.getRunAuthority.mockResolvedValueOnce(snapshot).mockResolvedValueOnce(changed);
+      await expect(f.guard.validate(request)).rejects.toThrow('core_memory_input_context_changed');
+    }
+    f.runs.getRunAuthority.mockResolvedValueOnce(null);
+    await expect(f.guard.validate(request)).rejects.toThrow('core_memory_input_context_mismatch');
+    f.runs.revalidateSessionRun
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false, reason: 'revoked', message: 'revoked' });
+    await expect(f.guard.validate(request)).rejects.toThrow('session_authorization_revoked');
+    expect(f.runs.getRun).not.toHaveBeenCalled();
+  });
+
   it('accepts renewed local proofs for historical copies while retaining live source authorization', async () => {
     const f = await fixture();
     await f.store.foldItemEvent(f.scope, 'session', {
@@ -486,6 +600,41 @@ describe('memory input source guard', () => {
     f.memory.readMaterials.mockRejectedValue(new Error('memory_revoked'));
     await expect(f.guard.validate(f.request)).rejects.toThrow('memory_revoked');
   });
+  it('rebuilds a budgeted memory view from its exact receipt and rechecks its owner', async () => {
+    const f = await fixture();
+    const text = '授权记忆'.repeat(1800);
+    const material = f.material.materials[0]!;
+    const current = {
+      ...f.material,
+      materials: [
+        { ...material, text, source: { ...material.source, digest: memoryMaterialDigest(text) } }
+      ]
+    };
+    f.memory.readMaterials.mockResolvedValue(current);
+    const content = JSON.stringify({ text: JSON.stringify(current) });
+    const evidence: RunToolEvidence = {
+      ...f.evidence,
+      callId: 'tool:alias',
+      arguments: { content: '{}', encoding: 'stored-json' },
+      result: { content, encoding: 'stored-json' }
+    };
+    f.runs.readToolEvidence.mockResolvedValue(evidence);
+    const result = f.request.transcript[1]!;
+    const view = budgetedRunResultView(evidence)!;
+    result.content = view;
+    await expect(f.guard.validate(f.request)).rejects.toThrow(
+      'core_memory_input_evidence_mismatch'
+    );
+    f.run.binding = { ...f.run.binding!, sessionContinuityVersion: 1 };
+    await f.guard.validate(f.request);
+    result.content = view + ' ';
+    await expect(f.guard.validate(f.request)).rejects.toThrow(
+      'core_memory_input_evidence_mismatch'
+    );
+    result.content = view;
+    f.memory.readMaterials.mockRejectedValue(new Error('memory_revoked'));
+    await expect(f.guard.validate(f.request)).rejects.toThrow('memory_revoked');
+  });
   it('checks the canonical memory result with its exact native receipt locator', async () => {
     const f = await fixture();
     const content = JSON.stringify({ text: JSON.stringify(f.material) });
@@ -742,10 +891,13 @@ describe('memory input source guard', () => {
     );
     const request = { ...f.request, transcript: sessionContextTranscript([section]) };
     await guard.validate(request);
+    expect(f.runs.getRunAuthority).not.toHaveBeenCalled();
     await guard.validate({
       ...request,
       transcript: [{ role: 'user', content: JSON.stringify(f.run.input.sessionContext!.sections) }]
     });
+    expect(f.runs.getRunAuthority).toHaveBeenCalledOnce();
+    expect(f.runs.getRun).toHaveBeenCalledTimes(4);
     f.memory.readMaterials.mockResolvedValue({ ...f.material, materials: [] });
     await expect(guard.validate(request)).rejects.toThrow();
     await expect(

@@ -3,6 +3,7 @@ import type { Plugin } from '@keeco/cordis';
 import type { MemoryUIHost } from './host';
 import type { SurfaceProps, UIContribution } from '@keeco/shared/pluginUI/index';
 export { useMemoryLibraries } from './useMemoryLibraries';
+export { personalEntryError, usePersonalEntries, usePersonalEntryChange } from './personalEntries';
 export { scopedMemorySections } from './sections';
 export type { MemoryUIHost } from './host';
 

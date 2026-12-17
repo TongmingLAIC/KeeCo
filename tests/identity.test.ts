@@ -11,7 +11,6 @@ import {
   DuplicateEmailError,
   IdentityService,
   InMemoryIdentityStore,
-  LoginThrottle,
   SqlIdentityStore,
   hashPassword,
   verifyPassword,

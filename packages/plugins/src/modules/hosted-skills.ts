@@ -1,3 +1,4 @@
+import { hostedSkillKey } from '@keeco/contracts';
 import { readFileSync } from 'node:fs';
 import { manifestMemberKey, parseManifest } from '@keeco/imports/manifest';
 import { manifestResourceDisplay } from '@keeco/imports/manifest-assembly';
@@ -18,6 +19,7 @@ export function hostedSkills(manifestUrl: URL, entry: string) {
     return [
       {
         ...manifestResourceDisplay(metadata),
+        key: hostedSkillKey(entry, skill.name),
         slug: skill.name,
         version: skill.version,
         instruction: skill.instruction

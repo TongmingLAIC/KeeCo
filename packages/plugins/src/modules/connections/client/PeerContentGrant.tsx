@@ -55,6 +55,8 @@ export function PeerContentGrant({
           {interfaceCopy('项目')}
           <Select
             aria-label={interfaceCopy('项目')}
+            placeholder={interfaceCopy('搜索项目')}
+            showSearch={{ optionFilterProp: 'label' }}
             value={projectId || undefined}
             loading={projects.isFetching}
             disabled={busy || projects.isFetching}

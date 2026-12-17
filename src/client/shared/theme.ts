@@ -144,6 +144,21 @@ export const fixedDangerBase: Record<ResolvedThemeMode, string> = {
   dark: '#f87171'
 };
 
+/**
+ * Lifecycle state palette bases (product-wide functional colors, never
+ * page-private): blue-gray for 未启动/未授权, neutral for 未安装. Running
+ * reuses the shared success floor and degraded the shared warning floor, so
+ * every mode derives soft/border/on values through the same AA-checked scale.
+ */
+export const stateIdleBase: Record<ResolvedThemeMode, string> = {
+  light: '#64748b',
+  dark: '#8fa3bd'
+};
+export const stateAbsentBase: Record<ResolvedThemeMode, string> = {
+  light: '#71717a',
+  dark: '#a1a1aa'
+};
+
 /** @deprecated Use fixedErrorBase / fixedDangerBase; kept for older imports. */
 export const fixedDangerRed = fixedDangerBase;
 
@@ -677,7 +692,7 @@ export function deriveSemanticScale(
 export function createThemeCssVars(
   packageOrPalette: ThemePackageId | ThemePalette | string,
   resolvedMode: ResolvedThemeMode
-): ThemeCssVars {
+) {
   if (typeof packageOrPalette === 'string') {
     return createThemePackageCssVars(packageOrPalette, resolvedMode);
   }
@@ -696,7 +711,7 @@ export function createThemePackageCssVars(
   packageId: string | null | undefined,
   resolvedMode: ResolvedThemeMode,
   brandColor?: string
-): ThemeCssVars {
+) {
   const halfTokens = getThemeHalf(packageId, resolvedMode);
   const primary = resolveBrandAccent(brandColor, halfTokens.semanticBases.primary);
   const bases =
@@ -706,10 +721,49 @@ export function createThemePackageCssVars(
   return buildCssVars(halfTokens.surfaces, bases, resolvedMode);
 }
 
-function createThemePaletteCssVars(
-  paletteValue: ThemePalette,
-  resolvedMode: ResolvedThemeMode
-): ThemeCssVars {
+type BrandAccent = { profileKey: string; revision: number; themeColor: string };
+
+export function platformBrandAccent(profile: BrandAccent, defaults: BrandAccent) {
+  if (
+    profile.profileKey === defaults.profileKey &&
+    profile.revision === defaults.revision &&
+    [defaults.themeColor.toUpperCase(), '#7C3AED'].includes(profile.themeColor?.toUpperCase())
+  )
+    return undefined;
+  return profile.themeColor;
+}
+
+export function enterpriseConsoleTheme(mode: ResolvedThemeMode, accent?: string) {
+  const { surfaces, semanticBases } = getThemeHalf(defaultThemePackageId, mode);
+  const primary = resolveBrandAccent(accent, mode === 'light' ? '#1549ed' : '#8eafff');
+  const palette = { ...semanticBases, primary, info: primary, model: primary, runtime: primary };
+  const chrome =
+    mode === 'light'
+      ? {
+          ...surfaces,
+          bgLayout: '#f6f9fe',
+          bgFill: '#f6f9fe',
+          textHeading: '#07132f',
+          textBody: '#253650',
+          textSecondary: '#566989',
+          textTertiary: '#657795',
+          border: '#dfe8f6',
+          split: '#edf1f8'
+        }
+      : surfaces;
+  const cssVars = buildCssVars(chrome, palette, mode);
+  if (mode === 'light') {
+    cssVars['--keeco-color-success-soft'] = '#def8f0';
+    cssVars['--keeco-color-success-on-soft'] = '#00836b';
+  }
+  if (mode === 'light' && primary === '#1549ed') {
+    cssVars['--keeco-color-primary-soft'] = '#eaf1ff';
+    cssVars['--keeco-color-primary-on-soft'] = primary;
+  }
+  return { palette, surfaces: chrome, cssVars };
+}
+
+function createThemePaletteCssVars(paletteValue: ThemePalette, resolvedMode: ResolvedThemeMode) {
   const palette = normalizeThemePalette(paletteValue);
   const surfaces = adminThemeTokens[resolvedMode];
   const bases: ThemeSemanticBases = {
@@ -728,7 +782,7 @@ function buildCssVars(
   surfaces: ThemeSurfaceTokens,
   bases: ThemeSemanticBases,
   resolvedMode: ResolvedThemeMode
-): ThemeCssVars {
+) {
   // Status error + action danger are platform-fixed; theme packages cannot override them.
   const lockedBases: ThemeSemanticBases = {
     ...bases,
@@ -739,6 +793,13 @@ function buildCssVars(
     roles.map((role) => [role, deriveSemanticScale(lockedBases[role], resolvedMode, surfaces)])
   ) as Record<ThemeSemanticRole, ThemeSemanticScale>;
   const dangerScale = deriveSemanticScale(fixedDangerBase[resolvedMode], resolvedMode, surfaces);
+  const idleScale = deriveSemanticScale(stateIdleBase[resolvedMode], resolvedMode, surfaces);
+  const absentScale = deriveSemanticScale(stateAbsentBase[resolvedMode], resolvedMode, surfaces);
+  // Light-mode scale.onSoft (an 88% base mix) misses WCAG AA on the pale soft
+  // background for mid-luminance bases; state badge text uses a deeper mix.
+  // Dark onSoft already passes through the shared AA-tested derivation.
+  const stateOn = (scale: ThemeSemanticScale) =>
+    resolvedMode === 'dark' ? scale.onSoft : `color-mix(in srgb, ${scale.base} 52%, #000000)`;
   const tagScale = grayscaleHex.test(normalizeCustomThemeColor(scales.primary.base))
     ? deriveSemanticScale(monochromeTagBase[resolvedMode], resolvedMode, surfaces)
     : scales.primary;
@@ -750,7 +811,7 @@ function buildCssVars(
   const softAlpha = resolvedMode === 'dark' ? 0.16 : 0.11;
   const accentAlpha = resolvedMode === 'dark' ? 0.2 : 0.13;
 
-  const keeco: ThemeCssVars = {
+  const keeco = {
     '--keeco-color-primary': scales.primary.base,
     '--keeco-color-on-primary': themeForeground(scales.primary.base),
     '--keeco-color-primary-hover': scales.primary.hover,
@@ -802,6 +863,24 @@ function buildCssVars(
     '--keeco-color-danger-border': dangerScale.border,
     '--keeco-color-danger-on-soft': dangerScale.onSoft,
     '--keeco-color-danger-muted': dangerScale.muted,
+    // Lifecycle state badges: one vocabulary for every surface
+    // (running=green, idle=blue-gray, absent=neutral, degraded=amber).
+    '--keeco-state-running': scales.success.base,
+    '--keeco-state-running-soft': scales.success.soft,
+    '--keeco-state-running-border': scales.success.border,
+    '--keeco-state-running-on': stateOn(scales.success),
+    '--keeco-state-idle': idleScale.base,
+    '--keeco-state-idle-soft': idleScale.soft,
+    '--keeco-state-idle-border': idleScale.border,
+    '--keeco-state-idle-on': stateOn(idleScale),
+    '--keeco-state-absent': absentScale.base,
+    '--keeco-state-absent-soft': absentScale.soft,
+    '--keeco-state-absent-border': absentScale.border,
+    '--keeco-state-absent-on': stateOn(absentScale),
+    '--keeco-state-degraded': scales.warning.base,
+    '--keeco-state-degraded-soft': scales.warning.soft,
+    '--keeco-state-degraded-border': scales.warning.border,
+    '--keeco-state-degraded-on': stateOn(scales.warning),
     '--keeco-color-model': scales.model.base,
     '--keeco-color-model-hover': scales.model.hover,
     '--keeco-color-model-active': scales.model.active,
@@ -831,9 +910,9 @@ function buildCssVars(
     '--keeco-shadow-modal': surfaces.shadowModal,
     '--keeco-radius-card': '8px',
     '--keeco-radius-control': '8px'
-  };
+  } satisfies ThemeCssVars;
 
-  const adminMirror: ThemeCssVars = {
+  const adminMirror = {
     '--admin-color-primary': keeco['--keeco-color-primary'],
     '--admin-color-primary-hover': keeco['--keeco-color-primary-hover'],
     '--admin-color-primary-muted': keeco['--keeco-color-primary-muted'],
@@ -877,7 +956,7 @@ function buildCssVars(
     '--admin-color-info-soft': keeco['--keeco-color-info-soft'],
     '--admin-color-model-soft': keeco['--keeco-color-model-soft'],
     '--admin-color-runtime-soft': keeco['--keeco-color-runtime-soft']
-  };
+  } satisfies ThemeCssVars;
 
   return {
     ...keeco,
@@ -893,7 +972,7 @@ function buildCssVars(
     '--aurora-accent-mint': scales.success.base,
     '--aurora-soft': hexToRgba(scales.info.base, softAlpha),
     '--aurora-accent-soft': hexToRgba(scales.primary.base, accentAlpha)
-  };
+  } satisfies ThemeCssVars;
 }
 
 function parseThemePalette(value: unknown): Partial<ThemePalette> | null {
@@ -939,10 +1018,10 @@ function hexToRgba(hex: string, alpha: number): string {
 /** Choose readable ink for solid accents, including light accents in dark mode. */
 export function themeForeground(background: string): string {
   const hex = normalizeCustomThemeColor(background).slice(1);
-  const channels = [0, 2, 4].map((offset) => {
+  const channel = (offset: number) => {
     const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  };
+  const luminance = channel(0) * 0.2126 + channel(2) * 0.7152 + channel(4) * 0.0722;
   return luminance > 0.179 ? '#000000' : '#ffffff';
 }

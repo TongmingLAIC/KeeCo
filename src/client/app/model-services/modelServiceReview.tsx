@@ -1,4 +1,9 @@
+import { modelAdapterPaths } from '@keeco/shared/modelConfiguration';
 import { Modal } from '@keeco/components/basic';
+import type {
+  ModelAdapterDeclaration,
+  ModelOperationDescription
+} from '@keeco/contracts/model-operation-schema';
 import { apiGet } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
@@ -7,6 +12,21 @@ type Declaration = {
   metadata?: { title?: string; name?: string };
   spec?: {
     credentials?: Record<string, { label?: string; purpose?: string }>;
+    services?: Record<
+      string,
+      {
+        routes: Record<
+          string,
+          {
+            endpoint: string;
+            protocol: string;
+            operations: Record<string, string>;
+            operationSchemas?: Record<string, ModelOperationDescription>;
+            adapter?: ModelAdapterDeclaration;
+          }
+        >;
+      }
+    >;
     endpoints?: Record<
       string,
       {
@@ -23,14 +43,30 @@ export type ModelServiceComponent = { kind: string; descriptor?: Record<string, 
 function endpointsOf(component: ModelServiceComponent) {
   const declaration = component.descriptor?.['declaration'] as Declaration | undefined;
   const spec = declaration?.spec;
-  return Object.values(spec?.endpoints ?? {}).map((endpoint) => {
-    const host = URL.parse(endpoint.baseUrl ?? '')?.host ?? endpoint.baseUrl ?? '';
+  const routes = Object.values(spec?.services ?? {}).flatMap(({ routes }) => Object.values(routes));
+  return Object.entries(spec?.endpoints ?? {}).map(([id, endpoint]) => {
+    const url = URL.parse(endpoint.baseUrl ?? '');
+    const host = url?.host ?? endpoint.baseUrl ?? '';
     const credentials = (endpoint.credentialOptions ?? []).map((id) => {
       const credential = spec?.credentials?.[id];
       const purpose = credential?.purpose === 'administration' ? copy('管理') : copy('推理');
       return `${credential?.label ?? id}（${purpose}）`;
     });
-    return { host, credentials };
+    const adapters = routes.flatMap((route) =>
+      route.endpoint === id && route.adapter
+        ? [
+            {
+              ...route.adapter,
+              paths: modelAdapterPaths(route.protocol, route.adapter),
+              operations: Object.entries(route.operations).map(([key, version]) => ({
+                name: `${key} @ ${version}`,
+                path: route.operationSchemas?.[key]?.path
+              }))
+            }
+          ]
+        : []
+    );
+    return { id, host, basePath: url?.pathname.replace(/\/+$/, ''), credentials, adapters };
   });
 }
 
@@ -92,6 +128,7 @@ export async function confirmModelServiceRemoval(components: readonly ModelServi
 export function reviewModelServiceEndpoints(components: readonly ModelServiceComponent[]) {
   const services = components.filter(({ kind }) => kind === 'model-service');
   const pages = pagesOf(services);
+  const endpoints = services.flatMap(endpointsOf);
   return new Promise<boolean>((resolve) => {
     Modal.confirm({
       title: copy('启用模型服务'),
@@ -100,16 +137,63 @@ export function reviewModelServiceEndpoints(components: readonly ModelServiceCom
       content: (
         <div>
           <p>{copy('启用后，组织成员为此服务保存的凭据会发送到以下地址：')}</p>
-          {services.map((component, index) => (
-            <ul key={index}>
-              {endpointsOf(component).map(({ host, credentials }) => (
-                <li key={host}>
-                  <strong>{host}</strong>
-                  {credentials.length ? ` · ${credentials.join('、')}` : ''}
-                </li>
-              ))}
-            </ul>
-          ))}
+          {endpoints.some(({ adapters }) => adapters.length) && (
+            <p>
+              {copy(
+                '宿主将在隔离环境中运行供应商提供的适配器代码，处理模型请求和响应。请核对以下操作和请求路径。'
+              )}
+            </p>
+          )}
+          <ul>
+            {endpoints.map(({ id, host, basePath, credentials, adapters }, index) => (
+              <li key={`${id}-${index}`}>
+                <strong>{host}</strong>
+                {adapters.length > 0 && basePath && <code>{basePath}</code>}
+                {credentials.length ? ` · ${credentials.join('、')}` : ''}
+                {adapters.map(({ protocol, module, paths, directoryPath, poll, operations }, i) => (
+                  <div key={i}>
+                    <div>
+                      {copy('适配器')} <code>{module}</code> · <code>{protocol}</code>
+                    </div>
+                    {paths.map((path) => (
+                      <div key={path}>
+                        {copy('请求路径')} <code>{path}</code>
+                      </div>
+                    ))}
+                    {directoryPath && (
+                      <div>
+                        {copy('模型目录路径')} <code>{directoryPath}</code>
+                      </div>
+                    )}
+                    {poll && (
+                      <div>
+                        {copy('轮询路径')}{' '}
+                        <code>
+                          {poll.method ?? 'POST'} {poll.path}
+                          {poll.method
+                            ? poll.query
+                              ? '?' + poll.query + '={taskId}'
+                              : '/{taskId}'
+                            : ''}
+                        </code>
+                      </div>
+                    )}
+                    {operations.map(({ name, path }) => (
+                      <div key={name}>
+                        {copy('操作')} <code>{name}</code>
+                        {path && (
+                          <>
+                            {' '}
+                            · <code>{path}</code>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </li>
+            ))}
+          </ul>
           {pages.length > 0 && (
             <>
               <p>{copy('连接向导会引导成员打开以下网站：')}</p>

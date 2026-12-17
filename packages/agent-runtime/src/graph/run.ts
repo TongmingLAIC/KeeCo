@@ -2,9 +2,11 @@ import type { CallRecord, RunRecord } from '../domain/state.js';
 import {
   assertSteerParts,
   sameSteerParts,
+  type DriverState,
   type ModelContentPart,
   type SteerSupplementPart
 } from '../domain/driver.js';
+import { proposedPlan } from '../domain/plan-progress.js';
 import type { CreateCallInput, RunStore } from '../store/port.js';
 import type { CallVerdict } from '../domain/approval.js';
 import {
@@ -53,6 +55,13 @@ export type GraphDriverPort = {
 };
 
 export interface GraphExecutionPort {
+  decideIntent?(
+    request: GraphNodeRequest,
+    run: RunRecord,
+    callId: string,
+    signal: AbortSignal,
+    validate: (signal: AbortSignal) => Promise<void>
+  ): Promise<import('../execution/target.js').WorkflowIntentDecision | undefined>;
   driver?(plan: GraphPlan, run: RunRecord): GraphDriverPort;
   /** Derive the next call from durable receipts. The driver alone commits
    * intents, under the same generation/version CAS as the node checkpoint.
@@ -93,6 +102,66 @@ export function hasGraphDriverState(state: unknown): boolean {
   );
 }
 
+/** Bounded stop-context for budget failures, read from the same durable
+ * receipts plan-progress works on: the latest assistant text and the plan
+ * steps the receipts still show unfinished. Model declarations only — never
+ * proof of completion. */
+const BUDGET_SUMMARY_CHARS = 1000;
+const BUDGET_UNFINISHED_STEPS = 20;
+const BUDGET_STEP_TEXT_CHARS = 300;
+
+export function graphBudgetProgress(
+  calls: readonly CallRecord[],
+  generation: number
+): { assistantSummary?: string; unfinishedSteps?: DriverState['plan'] } {
+  const current = calls
+    .filter((call) => call.generation === generation)
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+  let assistantSummary: string | undefined;
+  for (const call of current) {
+    const content =
+      call.kind === 'model' && call.status === 'succeeded'
+        ? (call.result as { content?: unknown } | null)?.content
+        : undefined;
+    if (typeof content === 'string' && content.trim())
+      assistantSummary =
+        content.length > BUDGET_SUMMARY_CHARS ? content.slice(-BUDGET_SUMMARY_CHARS) : content;
+  }
+  let plan: DriverState['plan'];
+  for (const call of current) {
+    if (
+      call.kind !== 'tool' ||
+      call.status !== 'succeeded' ||
+      !['agent.plan', 'agent.finish'].includes(call.capabilityId)
+    )
+      continue;
+    plan =
+      proposedPlan({
+        pendingTools: [
+          {
+            toolCallId: typeof call.input.toolCallId === 'string' ? call.input.toolCallId : call.id,
+            name: 'agent.plan',
+            arguments: JSON.stringify({ steps: (call.result as { steps?: unknown } | null)?.steps })
+          }
+        ]
+      }) ?? plan;
+  }
+  const unfinishedSteps = plan
+    ?.filter((step) => step.status !== 'completed')
+    .slice(0, BUDGET_UNFINISHED_STEPS)
+    .map((step) => ({
+      text:
+        step.text.length > BUDGET_STEP_TEXT_CHARS
+          ? `${step.text.slice(0, BUDGET_STEP_TEXT_CHARS)}…`
+          : step.text,
+      status: step.status
+    }));
+  return {
+    ...(assistantSummary !== undefined ? { assistantSummary } : {}),
+    ...(unfinishedSteps?.length ? { unfinishedSteps } : {})
+  };
+}
+
 /** Persistence adapter for the same Run/Call ledger; it owns no dispatcher,
  * in-memory execution state, credentials, Cordis lifecycle or separate queues. */
 export class GraphRunDriver {
@@ -116,6 +185,52 @@ export class GraphRunDriver {
       ) => Promise<CallVerdict>;
     }
   ) {}
+
+  // Only the first durable attempt owns this optional inference. Recovery uses the pinned model.
+  intentForDispatch(
+    run: RunRecord,
+    call: CallRecord,
+    signal: AbortSignal
+  ): import('../execution/target.js').ExecutionRuntimeContext['decideIntent'] {
+    const { execution } = this.options;
+    if (
+      !execution.decideIntent ||
+      (call.input.graphRequest as { intentDetector?: unknown } | undefined)?.intentDetector !==
+        true ||
+      !run.binding?.graph ||
+      run.binding.targetRequirements.deploymentTarget !== 'platform' ||
+      call.kind !== 'model' ||
+      call.attemptCount !== 1 ||
+      !graphModelInputCurrent(run, call)
+    )
+      return;
+    return async (validate) => {
+      try {
+        signal.throwIfAborted();
+        const loaded = await execution.load(run);
+        if (!loaded) return;
+        this.checkBinding(run, loaded.plan);
+        const driver = execution.driver?.(loaded.plan, run) ?? new GraphDriver(loaded.plan);
+        const request = (await driver.pendingRequests(run.driverState)).find(
+          (entry) => entry.key === call.idempotencyKey
+        );
+        if (request?.node.kind !== 'IntentDetector' || request.attempt !== 1) return;
+        signal.throwIfAborted();
+        const decision = await execution.decideIntent?.(request, run, call.id, signal, validate);
+        if (
+          decision &&
+          ('fallback' in decision ||
+            request.node.config.intentDetector.intents.some(
+              (intent) => intent.name === decision.selected
+            ))
+        )
+          return decision;
+      } catch {
+        signal.throwIfAborted();
+      }
+      return;
+    };
+  }
 
   /** Rebuild a still-pending model command from the sealed plan and prior receipts.
    * This prepares data only; it never advances the driver or executes a tool. */
@@ -369,12 +484,13 @@ export class GraphRunDriver {
     const nodeTransitions: GraphNodeTransition[] = [];
     const calls = await store.listCalls(runId);
     const graphWallTime = plan.definition.graph.limits.maxWallTimeSeconds;
-    const deadlineAtMs = Math.min(
-      runDeadlineAt(run) ?? Infinity,
+    const wallAt =
       graphWallTime > 0
         ? run.createdAt.getTime() + graphWallTime * 1000 + graphApprovalWaitMs(run, calls, now())
-        : Infinity
-    );
+        : Infinity;
+    if (graphWallTime > 0 && !(wallAt <= 8.64e15))
+      throw new GraphDriverError('graph_state_invalid', 'Graph time limit is not a valid date');
+    const deadlineAtMs = Math.min(runDeadlineAt(run) ?? Infinity, wallAt);
     if (now().getTime() >= deadlineAtMs) {
       // An in-flight effect still needs its receipt/lease recovery. Do not
       // label it failed or retry it merely because the graph deadline elapsed.
@@ -399,8 +515,18 @@ export class GraphRunDriver {
         patch: {
           driverState: state,
           status: 'failed',
-          failure: { code: 'budget_exhausted', message: 'Graph execution deadline exceeded' },
-          event: { type: 'run.failed', payload: { code: 'budget_exhausted' } }
+          failure: {
+            code: 'budget_exhausted',
+            message:
+              'Graph execution deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
+          },
+          event: {
+            type: 'run.failed',
+            payload: {
+              code: 'budget_exhausted',
+              ...graphBudgetProgress(calls, run.leaseGeneration)
+            }
+          }
         },
         calls: [],
         now: now()
@@ -567,14 +693,12 @@ export class GraphRunDriver {
           'Graph continuation proposed an existing call'
         );
       const nodeTimeout = request.node.failurePolicy.timeoutSeconds;
-      const timeoutAt =
-        nodeTimeout && nodeTimeout > 0 ? new Date(now().getTime() + nodeTimeout * 1000) : null;
+      const timeoutAtMs =
+        nodeTimeout && nodeTimeout > 0 ? now().getTime() + nodeTimeout * 1000 : undefined;
+      if (timeoutAtMs !== undefined && !(timeoutAtMs <= 8.64e15))
+        throw new GraphDriverError('graph_state_invalid', 'Graph time limit is not a valid date');
       const deadlineAt = new Date(
-        Math.min(
-          deadlineAtMs,
-          prepared.deadlineAt?.getTime() ?? Infinity,
-          timeoutAt?.getTime() ?? Infinity
-        )
+        Math.min(deadlineAtMs, prepared.deadlineAt?.getTime() ?? Infinity, timeoutAtMs ?? Infinity)
       );
       const sideEffect =
         this.options.classifyEffect?.(prepared.capabilityId, prepared.input, run) ??
@@ -604,6 +728,7 @@ export class GraphRunDriver {
           graphRequest: {
             version: GRAPH_DRIVER_VERSION,
             key: request.key,
+            ...(request.node.kind === 'IntentDetector' ? { intentDetector: true } : {}),
             ...(poll?.kind === 'call' ? { sequence: poll.sequence } : {}),
             attempt: request.attempt,
             planDigest: request.planDigest,
@@ -694,9 +819,16 @@ export class GraphRunDriver {
             status: 'failed',
             failure: {
               code: 'budget_exhausted',
-              message: 'Graph call batch exceeds the run budget'
+              message:
+                'Graph call batch exceeds the run budget; declare a larger submission.budget.maxCalls for this lane to continue longer'
             },
-            event: { type: 'run.failed', payload: { code: 'budget_exhausted' } }
+            event: {
+              type: 'run.failed',
+              payload: {
+                code: 'budget_exhausted',
+                ...graphBudgetProgress(calls, run.leaseGeneration)
+              }
+            }
           },
           calls: [],
           now: now()

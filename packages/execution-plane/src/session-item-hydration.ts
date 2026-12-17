@@ -29,7 +29,7 @@ type LegacyMessageCall = Pick<CallRecord, 'id' | 'kind' | 'status' | 'result' | 
   Partial<Pick<CallRecord, 'idempotencyKey'>>;
 type NativeMessageCall = Pick<
   CallCorrelationRecord,
-  'callId' | 'kind' | 'dispatchState' | 'receipt' | 'intent'
+  'callId' | 'kind' | 'dispatchState' | 'receipt' | 'intent' | 'requestPurpose'
 >;
 
 export interface HydrationSources {
@@ -39,7 +39,13 @@ export interface HydrationSources {
     /** Creation order, including the run's last call when hydrating an old settlement. */
     listCalls(id: string): Promise<readonly LegacyMessageCall[]>;
   };
-  ledger: { loadCorrelations(id: string): Promise<readonly NativeMessageCall[]> };
+  ledger: {
+    loadCorrelations(id: string): Promise<readonly NativeMessageCall[]>;
+    loadProgressCorrelations?(
+      id: string,
+      callIds: readonly string[]
+    ): Promise<readonly NativeMessageCall[]>;
+  };
   questions?: Pick<SessionDelegationStore, 'getQuestion'> &
     Partial<Pick<SessionDelegationStore, 'getDelegation'>>;
   admission: Pick<SessionAdmissionStore, 'getInput'>;
@@ -77,13 +83,60 @@ function oldDeclarationDetail(value: unknown) {
   }
 }
 
+function ownDelivery(event: unknown) {
+  return (
+    event === 'external.message.updated' ||
+    event === 'plugin.delivery' ||
+    event === 'application.delivery'
+  );
+}
+
+function pageCallIds(items: SessionItemView[], run: MessageRun, sessionId: string) {
+  const ids = new Set<string>();
+  for (const item of items) {
+    const payload = item.payload as Record<string, unknown> | null;
+    if (item.sessionId !== sessionId || payload?.runId !== run.id) continue;
+    const id = payload.callId;
+    if (typeof id !== 'string') continue;
+    if (item.kind === 'agent_message') {
+      if (
+        !ownDelivery(payload.lastEventType) &&
+        item.itemId === sessionModelMessageItemId(run.id, id)
+      )
+        ids.add(id);
+    } else if (item.kind === 'call' && item.itemId === `native-call:${run.id}:${id}`) {
+      if (
+        (run.runRole === 'child' &&
+          item.parentItemId &&
+          (payload.kind === 'model' || payload.tool === 'agent.finish')) ||
+        (payload.kind === 'tool' &&
+          !payload.externalActivity &&
+          oldDeclarationDetail(payload.detail))
+      )
+        ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
 export async function hydrateSessionItems(
   scope: SessionTenantScope,
   items: SessionItemView[],
   sources: HydrationSources
 ): Promise<SessionItemView[]> {
   const getRun = memoizeRead((id) => sources.runs.getRun(id));
-  const getCalls = memoizeRead((id) => sources.ledger.loadCorrelations(id));
+  const getFullCalls = memoizeRead((id) => sources.ledger.loadCorrelations(id));
+  const pages = new Map<string, Promise<readonly NativeMessageCall[]>>();
+  const getCalls = (run: MessageRun, sessionId: string) => {
+    if (!sources.ledger.loadProgressCorrelations) return getFullCalls(run.id);
+    const key = JSON.stringify([run.id, sessionId]);
+    let calls = pages.get(key);
+    if (!calls) {
+      calls = sources.ledger.loadProgressCorrelations(run.id, pageCallIds(items, run, sessionId));
+      pages.set(key, calls);
+    }
+    return calls;
+  };
   const getLegacyCalls = memoizeRead((id) => sources.runs.listCalls(id));
   const getSurface = memoizeRead((id) => sources.resources.getSurface(scope, id));
   const bindings = new Map<string, Promise<boolean>>();
@@ -180,7 +233,7 @@ export async function hydrateSessionItems(
         ) {
           const old = oldDeclarationDetail(payload.detail);
           if (old) {
-            const call = (await getCalls(run.id)).find(
+            const call = (await getCalls(run, item.sessionId)).find(
               (candidate) => candidate.callId === payload.callId
             );
             const declaration = reviewedApplicationDeclaration(call);
@@ -202,7 +255,7 @@ export async function hydrateSessionItems(
           const native =
             item.itemId === `native-call:${run.id}:${id}` &&
             (payload.kind === 'model' || payload.tool === 'agent.finish')
-              ? (await getCalls(run.id)).find((call) => call.callId === id)
+              ? (await getCalls(run, item.sessionId)).find((call) => call.callId === id)
               : undefined;
           const legacy =
             item.itemId === 'call:' + id && payload.kind === 'model'
@@ -231,12 +284,7 @@ export async function hydrateSessionItems(
     if (item.kind === 'agent_message' && typeof payload['runId'] === 'string') {
       if (!run) return item;
       // These presentations have their own durable owner, not a model-call receipt.
-      if (
-        payload['lastEventType'] === 'external.message.updated' ||
-        payload['lastEventType'] === 'plugin.delivery' ||
-        payload['lastEventType'] === 'application.delivery'
-      )
-        return item;
+      if (ownDelivery(payload['lastEventType'])) return item;
       const profile = run.agentProfile;
       const contribution =
         !payload['externalActivity'] &&
@@ -256,7 +304,7 @@ export async function hydrateSessionItems(
         const callId = payload['callId'];
         const exactItem = item.itemId === sessionModelMessageItemId(run.id, callId);
         const call = exactItem
-          ? (await getCalls(run.id)).find((candidate) => candidate.callId === callId)
+          ? (await getCalls(run, item.sessionId)).find((candidate) => candidate.callId === callId)
           : undefined;
         // Modern receipts are authoritative; legacy rows are a fallback, not
         // another query for every message of the same run.

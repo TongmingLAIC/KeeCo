@@ -3,12 +3,17 @@ import {
   Activity as RetainedView,
   useCallback,
   useId,
+  useLayoutEffect,
+  useRef,
   useState,
   type CSSProperties,
   type ReactNode
 } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { SessionAttentionPage } from '@keeco/contracts';
+import { Button } from '@keeco/components/basic';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import keeBotIcon from '@keeco/shared/assets/logos/keebot.svg';
 import { PageHeader } from '@keeco/components/advanced';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { ContentState } from '@keeco/components/basic/ContentState';
@@ -19,6 +24,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useUserDefaultModel } from '@keeco/shared/hooks/useUserDefaultModel';
+import { useRecordHomeWorkspace } from '@keeco/shared/systemAppearance/homeRecentUsage';
 import { KeeActivity } from './KeeActivity';
 import { KeeBadge, KeeLoadFailure } from './KeeCard';
 import { DEFAULT_CONVERSATION_SHARE, KeeConversation } from './KeeConversation';
@@ -43,6 +49,7 @@ export { keeView } from './workspace';
 export type KeeSessionRenderer = (
   id: string,
   conversation: {
+    profile: { name: string; avatarUrl: string };
     greeting: string;
     onAdmissionBlocked: (blocked: boolean) => void;
     heading: ReactNode;
@@ -62,6 +69,7 @@ export default function KeePage({
   runningTasks: ReactNode;
 }) {
   useInterfaceLanguage();
+  const mobile = useMobileForm();
   const model = useUserDefaultModel();
   const { user, status } = useAuth();
   const viewId = useId();
@@ -69,6 +77,15 @@ export default function KeePage({
   const [blockedHomeId, setBlockedHomeId] = useState<string | null>(null);
   const [conversationShare, setConversationShare] = useState(DEFAULT_CONVERSATION_SHARE);
   const view = keeView(search.get('view'));
+  const previousView = useRef(view);
+  useLayoutEffect(() => {
+    if (view === previousView.current) return;
+    previousView.current = view;
+    if (!mobile) {
+      const target = view === 'session' ? 'session-tab' : view;
+      document.getElementById(viewId + '-' + target)?.focus({ preventScroll: true });
+    }
+  }, [view, viewId, mobile]);
   const scope = [user?.tenantId, authSubjectId(user)];
   const client = useQueryClient();
   const bindingKey = ['kee', ...scope];
@@ -96,6 +113,7 @@ export default function KeePage({
     [homeSessionId]
   );
   const id = authenticated && !binding.isError ? binding.data?.installationId : undefined;
+  useRecordHomeWorkspace(user, 'kee', Boolean(id));
   const activity = useInfiniteQuery({
     queryKey: ['kee-activity', ...scope, id],
     queryFn: ({ signal, pageParam }) =>
@@ -181,6 +199,7 @@ export default function KeePage({
           onResize={setConversationShare}
           renderSession={(heading, scrollIntro) =>
             session(resident.homeSessionId, {
+              profile: { name: 'KeeBot', avatarUrl: keeBotIcon },
               greeting: resident.greeting,
               onAdmissionBlocked,
               heading,
@@ -271,8 +290,15 @@ export default function KeePage({
     }
   ] as const;
 
+  const detail = !mobile && view !== 'session';
+  const title =
+    view === 'settings'
+      ? copy('KeeBot 设置')
+      : 'KeeBot · ' + views.find(({ key }) => key === view)?.label;
+  const returnToChat = () => open('session');
+
   return (
-    <div className="kee-page">
+    <div className="kee-page keeco-toolbar-options">
       <div
         className="kee-page-layout"
         data-view={view}
@@ -281,19 +307,23 @@ export default function KeePage({
         <div className="kee-page-heading">
           <PageHeader
             className="kee-header"
-            title="KeeBot"
+            title={detail ? title : 'KeeBot'}
+            back={detail ? { label: copy('返回主会话'), onBack: returnToChat } : undefined}
             navigation={
-              <ViewTabs
-                id={viewId}
-                appearance="pills"
-                label={copy('KeeBot 视图')}
-                value={view}
-                onChange={open}
-                items={views}
-              />
+              !detail && (
+                <ViewTabs
+                  id={viewId}
+                  appearance="pills"
+                  activation={mobile ? 'automatic' : 'manual'}
+                  label={copy('KeeBot 视图')}
+                  value={view}
+                  onChange={open}
+                  items={views}
+                />
+              )
             }
             actions={
-              (view !== 'session' || displayStatus.tone !== 'success') && (
+              displayStatus.tone !== 'success' && (
                 <KeeBadge tone={displayStatus.tone} live>
                   {copy(displayStatus.label)}
                 </KeeBadge>
@@ -312,11 +342,19 @@ export default function KeePage({
               className="kee-view-panel"
               data-view={key}
               id={viewId + '-' + key}
-              role="tabpanel"
-              aria-labelledby={viewId + '-' + key + '-tab'}
+              role={detail ? 'region' : 'tabpanel'}
+              aria-label={detail ? title : undefined}
+              aria-labelledby={detail ? undefined : viewId + '-' + key + '-tab'}
               tabIndex={0}
             >
               {children}
+              {detail && key !== 'session' && (
+                <div className="kee-return">
+                  <Button type="primary" onClick={returnToChat}>
+                    {copy('返回主会话')}
+                  </Button>
+                </div>
+              )}
             </div>
           </RetainedView>
         ))}

@@ -13,7 +13,7 @@ import {
 } from '@keeco/plugins/agents';
 import { SqlSkillStore, SkillService } from '@keeco/skills';
 import { pgSessionStore } from '@keeco/session';
-import { pgResidentAgentStore } from '../apps/api/src/resident-agent-store.js';
+import { residentAgentStore } from '../apps/api/src/resident-agent-store.js';
 import { ResidentAgents } from '../apps/api/src/resident-agents.js';
 import { bundledResidentAgents } from '../apps/api/src/bundled-resident-agents.js';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
@@ -37,7 +37,7 @@ it.skipIf(!existsSync(configuration))(
       const authorize = async () => true;
       const resident = new ResidentAgents({
         sessions,
-        store: pgResidentAgentStore(pool),
+        store: residentAgentStore(postgresEngine(pool, { detached: true })),
         workspaceId,
         lookupOwner: async (tenantId, userId) =>
           tenantId === owner.tenantId && userId === owner.userId ? owner : null,

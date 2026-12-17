@@ -28,8 +28,8 @@ spec:
       kind: session
       entry: keeco-model-routing
       version: 1.0.0
-      title: 生成和处理多媒体
-      description: 使用已获准的模型处理图片、语音和视频等内容。
+      title: 调用模型扩展与媒体工具
+      description: 查询并调用已授权模型的扩展操作，或生成图片、处理语音和视频。 Use authorized model extensions, generate images or process audio and video.
       availability: host
       permissions:
         models:
@@ -40,7 +40,7 @@ spec:
       entry: keeco-model-routing
       version: 1.0.0
       title: 使用向量模型
-      description: 使用已获准的模型将内容转换为向量。
+      description: 使用已获准的模型将内容转换为向量。 Create vector embeddings with an authorized model.
       availability: host
       permissions:
         models:

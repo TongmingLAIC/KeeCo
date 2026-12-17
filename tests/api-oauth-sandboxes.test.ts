@@ -30,8 +30,8 @@ async function harness(_email: string) {
   const app = Fastify({ logger: false });
   registerOAuthAuthRoutes(app, { pool, identity: null });
   registerSandboxRoutes(app, {
-    authorize: async () => true,
-    resolveActor: () => ({ tenantId: 'local', userId: newEntityId() })
+    authorize: async (_, permission) => permission === 'tenant.manage',
+    resolveActor: () => ({ tenantId: '', userId: newEntityId() })
   });
   cleanup.push(() => app.close());
   await app.ready();

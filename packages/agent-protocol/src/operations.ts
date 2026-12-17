@@ -6,6 +6,13 @@ export interface NativeModelRequest {
   signal?: AbortSignal;
   /** Trusted input ownership/version guard; never serialized to the provider. */
   validateInput?: (signal?: AbortSignal) => Promise<void>;
+  /** Host-only route restriction, never serialized as provider input. */
+  readonly expectedModel?: {
+    readonly catalogId: string;
+    readonly upstreamModelId: string;
+    readonly serviceId: string;
+    readonly endpoint: string;
+  };
   /** Only protocol version/beta headers; credentials are supplied by the host. */
   headers?: Readonly<Record<string, string>>;
 }
@@ -22,10 +29,13 @@ export interface NativeModelResult {
 }
 
 export type NativeModelCall = (input: {
+  serviceAccountId?: string;
   accountAuthentication?: import('./invocation.js').AccountSessionProof;
   tenantId: string;
   userId: string;
   modelIdentifier: string;
+  /** Public model name to echo when translating a response for a catalog-bound request. */
+  responseModelId?: string;
   request: NativeModelRequest;
 }) => Promise<NativeModelResult>;
 

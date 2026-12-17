@@ -9,6 +9,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { apiCommand } from '@keeco/shared/api/client';
 import { useNativeOverlayBackClaim } from '@keeco/shared/hooks/useNativeBackIntent';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { keePath } from './workspace';
 import type { AttentionTask, KeeActivityPage, KeeBinding, QuietHours } from './workspace';
 
 function SettingsLinkRow({ to, label, value }: { to: string; label: string; value?: string }) {
@@ -399,6 +400,7 @@ export function KeeSettings({
           )}
         </div>
         <SettingsLinkRow to="/settings/models" label={copy('模型')} value={modelLabel} />
+        <SettingsLinkRow to={keePath('memory')} label={copy('记住的事')} value={copy('查看记忆')} />
       </SettingsSection>
       <SettingsSection className="kee-settings-group" title={copy('通知与权限')}>
         <div>

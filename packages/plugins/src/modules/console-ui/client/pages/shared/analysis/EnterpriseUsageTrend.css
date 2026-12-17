@@ -1,0 +1,17 @@
+.keeco-panel-body:has(> .enterprise-usage-chart) {
+  padding-block: var(--keeco-space-1) var(--keeco-space-4);
+}
+.enterprise-usage-chart {
+  min-width: 0;
+  width: 100%;
+  position: relative;
+  --keeco-chart-height: calc(var(--keeco-space-12) * 4 - var(--keeco-space-3));
+}
+.enterprise-usage-chart:focus-within {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+  border-radius: var(--keeco-radius-sm);
+}
+.enterprise-usage-chart[data-interactive] {
+  cursor: pointer;
+}

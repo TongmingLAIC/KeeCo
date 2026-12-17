@@ -5,8 +5,8 @@ import { buildApiSnippet, mediaRequestExample } from './maasApiExamples';
 describe('native media API examples', () => {
   it('builds every media interface with the selected model', () => {
     for (const { protocol, path } of MEDIA_INFERENCE_INTERFACES) {
-      const example = mediaRequestExample(protocol, 'tenant/model', 'https://test/api/gateway/v1')!;
-      expect(example.url).toBe(`https://test/api/gateway/v1${path}`);
+      const example = mediaRequestExample(protocol, 'tenant/model', 'https://test/api/llm/v1')!;
+      expect(example.url).toBe(`https://test/api/llm/v1${path}`);
       expect(example.body.model).toBe('tenant/model');
       for (const language of ['curl', 'python', 'node', 'go'] as const) {
         const snippet = buildApiSnippet(example, 'GATEWAY_TOKEN', language);

@@ -173,6 +173,8 @@ export async function openLocalAutomation(options: {
       runs,
       graphRuns: runs,
       resolver,
+      resolveLocalOwnerProof: async (actor) =>
+        (await options.principal(actor)).localOwnerAuthentication,
       resolveResources,
       lifecycle: options.agents.lifecycle,
       workspaceId: options.workspaceId,

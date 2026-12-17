@@ -1,24 +1,44 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Activity } from 'react';
 import { Link, MemoryRouter, useLocation } from 'react-router-dom';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectView } from '@keeco/contracts';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { ApiError } from '@keeco/shared/api/errors';
+import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
+import {
+  MobileShellActionBar,
+  MobileShellProvider,
+  MobileShellTopBar
+} from '@keeco/components/mobile/MobileShell';
+import * as nativeTransport from '@keeco/shared/api/mobileNativeTransport';
+import * as officeApi from '@keeco/plugins/documents/client/api/office';
 import { renderWithApplicationUI } from '../test/applicationUI';
 import ProjectsPage from './ProjectsPage';
 
 const render = renderWithApplicationUI(['keeco.memory']);
-const api = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), sessions: vi.fn(), memory: vi.fn() }));
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  get: vi.fn(),
+  sessions: vi.fn(),
+  memory: vi.fn(),
+  materials: vi.fn(),
+  todos: vi.fn()
+}));
 vi.mock('@keeco/shared/auth/useSignedIn', () => ({ useSignedIn: () => true }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: 'authenticated', user: { id: 'owner', tenantId: 'local' } })
+  useAuth: () => ({
+    status: 'authenticated',
+    user: { id: 'owner', tenantId: 'local', accountId: 'account' }
+  })
 }));
+vi.mock('@keeco/plugins/todos/client/HomeTodos', () => ({ useHomeTodos: api.todos }));
 vi.mock('@keeco/plugins/agenda/client', () => ({ useMeetingAgendaProject: () => undefined }));
 vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/projects/client/projectApi')>()),
   listProjects: api.list,
   getProject: api.get,
+  listProjectMaterials: api.materials,
   listProjectSessions: api.sessions
 }));
 vi.mock('@keeco/plugins/projects/client/api/projectMemory', () => ({
@@ -61,7 +81,15 @@ beforeEach(() => {
 });
 function Location() {
   const location = useLocation();
-  return <output aria-label="地址">{location.pathname + location.search}</output>;
+  return (
+    <output
+      aria-label="地址"
+      data-origin={location.state?.sessionReturnTo}
+      data-memory-back={location.state?.fromMemoryCatalog}
+    >
+      {location.pathname + location.search}
+    </output>
+  );
 }
 function ProjectsSurface() {
   const { key, pathname } = useLocation();
@@ -202,4 +230,210 @@ it('offers retry after a catalog failure without showing a false empty state', a
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await screen.findByRole('link', { name: '项目 0 的会话' });
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const mobileProject = {
+  ...projects[0]!,
+  id: '01a12573-73a9-759e-8dfd-1510ea567fd4',
+  sessionCount: 1
+};
+function mountMobile(entry = '/projects') {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === MOBILE_FORM_QUERY,
+    media: query,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn()
+  }));
+  vi.spyOn(nativeTransport, 'hasMobileNativeCarrier').mockReturnValue(true);
+  api.list.mockResolvedValue({ available: true, projects: [mobileProject, projects[11]] });
+  api.get.mockResolvedValue({ project: mobileProject });
+  api.todos.mockReturnValue({
+    isSuccess: true,
+    data: {
+      pages: [
+        {
+          todos: [
+            {
+              id: 'todo-a',
+              details: { projectId: mobileProject.id },
+              completed: true,
+              title: '本项目待办'
+            },
+            {
+              id: 'todo-b',
+              details: { projectId: 'other' },
+              completed: false,
+              title: '其他项目待办'
+            },
+            {
+              id: 'todo-c',
+              details: { projectId: mobileProject.id, status: 'cancelled' },
+              completed: false,
+              title: '已取消待办'
+            }
+          ]
+        }
+      ]
+    }
+  });
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <MobileShellProvider>
+        <MobileShellTopBar title="KeeCo" />
+        <ProjectsSurface />
+        <MobileShellActionBar />
+      </MobileShellProvider>
+      <Location />
+    </MemoryRouter>
+  );
+}
+
+it('keeps project actions in the mobile shell and returns to the filtered list', async () => {
+  mountMobile();
+  const header = within(screen.getByRole('banner'));
+  expect(header.getByRole('button', { name: '新建项目' })).toBeTruthy();
+  const rows = within(await screen.findByRole('list', { name: '全部项目' }));
+  expect(rows.queryByText('项目 11')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '查看归档' }));
+  expect(rows.getByText('项目 11')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '进行中' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '搜索项目' }), {
+    target: { value: '项目 0' }
+  });
+  fireEvent.click(rows.getByRole('link', { name: /项目 0/ }));
+  await header.findByRole('heading', { name: '项目空间' });
+  expect(api.sessions).toHaveBeenCalledWith(mobileProject.id);
+  expect(screen.getByRole('button', { name: '新会话' })).toBeTruthy();
+  fireEvent.click(header.getByRole('button', { name: '全部项目' }));
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: '搜索项目' }).value).toBe('项目 0');
+});
+
+it('scopes mobile progress and todo links to the project, with the project as the conversation origin', async () => {
+  const href = '/projects?project=' + mobileProject.id;
+  mountMobile(href);
+  await screen.findByRole('link', { name: /项目讨论/ });
+  expect(screen.getByRole('progressbar').getAttribute('max')).toBe('1');
+  fireEvent.click(screen.getByRole('button', { name: '待办' }));
+  const todo = await screen.findByRole('link', { name: /本项目待办/ });
+  expect(todo.getAttribute('href')).toBe('/?homeView=todos&todoId=todo-a');
+  expect(screen.queryByText('其他项目待办')).toBeNull();
+  expect(screen.queryByText('已取消待办')).toBeNull();
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', keyCode: 27 });
+  await waitFor(() => expect(screen.queryByText('本项目待办')).toBeNull());
+  fireEvent.click(screen.getByRole('link', { name: /项目讨论/ }));
+  expect(screen.getByRole('status', { name: '地址' }).dataset.origin).toBe(href);
+});
+
+it('opens the native memory panel from project actions and keeps the scoped document return path', async () => {
+  const project = '/projects?q=report&status=active&project=' + mobileProject.id;
+  mountMobile(project);
+  fireEvent.click(await screen.findByRole('button', { name: '项目操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '记忆' }));
+  await screen.findByRole('heading', { name: '项目约定' });
+  const location = screen.getByRole('status', { name: '地址' });
+  expect(location.textContent).toBe(project + '&tab=memory');
+  expect(api.memory).toHaveBeenCalledWith(mobileProject.id, { signal: expect.any(AbortSignal) });
+  expect(screen.queryByRole('button', { name: '编辑记忆' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '查看记忆' }));
+  expect(location.textContent).toBe('/memory/personal?section=project&scope=' + mobileProject.id);
+  expect(location.dataset.memoryBack).toBe('true');
+});
+
+it('opens a native sidebar memory deep link and returns to the same project after a denied read', async () => {
+  api.memory.mockRejectedValueOnce(new ApiError(403, '记忆访问权限已失效'));
+  const project = '/projects?project=' + mobileProject.id;
+  mountMobile(project + '&tab=memory');
+  expect(await screen.findByText('记忆访问权限已失效')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: /项目讨论/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '项目空间' }));
+  expect(await screen.findByRole('link', { name: /项目讨论/ })).toBeTruthy();
+  expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(project + '&tab=sessions');
+});
+
+it('previews only active pinned references without offering workspace or mutation actions on the native host', async () => {
+  const inspect = vi.spyOn(officeApi, 'invokeOffice').mockResolvedValue({
+    documentId: 'doc-a',
+    version: 4,
+    digest: 'a'.repeat(64),
+    result: { inspect: { text: '第四版正文' } }
+  });
+  api.materials.mockResolvedValue({
+    materials: [
+      {
+        id: 'ref-a',
+        documentId: 'doc-a',
+        pinnedDigest: 'sha256:' + 'a'.repeat(64),
+        title: '验收要求.md',
+        source: 'revised',
+        format: 'markdown',
+        pinnedVersion: 4,
+        lifecycle: 'active'
+      },
+      { id: 'ref-b', title: '已移除文档', lifecycle: 'removed' },
+      {
+        id: 'ref-c',
+        title: '已删除文档',
+        lifecycle: 'active',
+        source: 'missing',
+        format: 'markdown',
+        pinnedVersion: 1
+      }
+    ]
+  });
+  mountMobile('/projects?project=' + mobileProject.id);
+  fireEvent.click(await screen.findByRole('button', { name: '项目文件' }));
+  expect(await screen.findByText('验收要求.md')).toBeTruthy();
+  expect(api.materials).toHaveBeenCalledWith(mobileProject.id);
+  expect(screen.getByText(/固定 v4 · 已有新版本/)).toBeTruthy();
+  expect(screen.queryByText('已移除文档')).toBeNull();
+  expect(screen.queryByText('移除引用')).toBeNull();
+  expect(screen.queryByText('变更')).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: /已删除文档/ }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: /验收要求.md/ }));
+  expect(await screen.findByText('第四版正文')).toBeTruthy();
+  expect(inspect).toHaveBeenCalledWith(
+    'inspect',
+    { documentId: 'doc-a', targetVersion: 4 },
+    undefined,
+    expect.any(AbortSignal)
+  );
+  fireEvent.click(screen.getByRole('button', { name: '返回文件列表' }));
+  await waitFor(() => expect(screen.queryByText('第四版正文')).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: '项目空间' }));
+  fireEvent.click(screen.getByRole('button', { name: '新会话' }));
+  const location = screen.getByRole('status', { name: '地址' });
+  expect(location.textContent).toBe('/session?project=' + mobileProject.id + '&compose=1');
+  expect(location.dataset.origin).toBe('/projects?project=' + mobileProject.id);
+});
+
+it('rechecks access when opening a reference from the mobile sheet and keeps the list on return', async () => {
+  const inspect = vi.spyOn(officeApi, 'invokeOffice');
+  api.materials.mockResolvedValue({
+    materials: [
+      {
+        id: 'ref-a',
+        title: '需求.md',
+        lifecycle: 'active',
+        source: 'current',
+        format: 'markdown',
+        pinnedVersion: 1
+      }
+    ]
+  });
+  mountMobile('/projects?project=' + mobileProject.id);
+  fireEvent.click(await screen.findByRole('button', { name: '参考' }));
+  const reference = await screen.findByRole('button', { name: /需求.md/ });
+  api.materials.mockResolvedValue({ materials: [] });
+  fireEvent.click(reference);
+  expect(await screen.findByText('此项目参考已移除或不可访问。')).toBeTruthy();
+  expect(inspect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '返回文件列表' }));
+  expect(await screen.findByRole('dialog', { name: '项目参考' })).toBeTruthy();
+  expect(await screen.findByText('尚未添加项目参考')).toBeTruthy();
+  expect(screen.queryByText('需求.md')).toBeNull();
 });

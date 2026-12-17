@@ -1,3 +1,4 @@
+import { consoleFixture } from './helpers/console-plugins.js';
 import { managementCookie } from './helpers/account-world.js';
 import {
   boundedTestDatabase,
@@ -174,6 +175,7 @@ describePg('worker MCP tool sync through registerCapabilityTools (PostgreSQL)', 
     try {
       await migrateTestSchema(pool, schema);
       const config = configSchema.parse({
+        consolePlugins: (await consoleFixture(artifactDir)).config,
         database,
         artifacts: { directory: artifactDir },
         identity: { cookieName: `test_${schema}` },
@@ -244,6 +246,7 @@ describePg('worker MCP tool sync through registerCapabilityTools (PostgreSQL)', 
     try {
       await migrateTestSchema(pool, schema);
       const config = configSchema.parse({
+        consolePlugins: (await consoleFixture(artifactDir)).config,
         database,
         artifacts: { directory: artifactDir },
         identity: { cookieName: `test_${schema}` },

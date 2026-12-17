@@ -132,4 +132,8 @@ it('names the contact being deleted, preserves its draft on cancel, and does not
   expect((screen.getByRole('textbox', { name: '备注' }) as HTMLTextAreaElement).value).toBe(
     '下周联系'
   );
+  fireEvent.click(screen.getByRole('button', { name: '删除' }));
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  expect(screen.getByDisplayValue('下周联系')).toBeTruthy();
+  expect(api.remove).not.toHaveBeenCalled();
 });

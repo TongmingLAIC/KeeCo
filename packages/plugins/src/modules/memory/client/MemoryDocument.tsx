@@ -20,7 +20,7 @@ import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { projectMessage } from './errors';
 
 /** Filter rendered Markdown blocks and keep their heading context and link definitions. */
-function matchingBlocks(keyword: string) {
+function matchingBlocks(keyword: string, matchedBlock = false) {
   return (tree: Root) => {
     const headings: Heading[] = [];
     const visible = new Set<Root['children'][number]>();
@@ -38,22 +38,47 @@ function matchingBlocks(keyword: string) {
         visible.add(node);
       }
     }
-    tree.children = visible.size
-      ? tree.children.filter(
-          (node) =>
-            visible.has(node) || node.type === 'definition' || node.type === 'footnoteDefinition'
-        )
-      : [
-          {
-            type: 'paragraph',
-            children: [{ type: 'text', value: interfaceCopy('没有匹配的记忆') }]
-          }
-        ];
+    tree.children =
+      visible.size || matchedBlock
+        ? tree.children.filter(
+            (node) =>
+              visible.has(node) || node.type === 'definition' || node.type === 'footnoteDefinition'
+          )
+        : [
+            {
+              type: 'paragraph',
+              children: [{ type: 'text', value: interfaceCopy('没有匹配的记忆') }]
+            }
+          ];
   };
 }
 
+export interface MemoryDocumentBlocks<Draft extends { remove?: boolean }> {
+  render(
+    text: string,
+    keyword: string,
+    active: boolean,
+    edit: (draft: Draft) => void
+  ): {
+    body: string;
+    matched: boolean;
+    content: ReactNode;
+  };
+  patch(text: string, draft: Draft): string | undefined;
+  rebase(draft: Draft, text: string, latest: string): Draft | undefined;
+  title(draft: Draft): string;
+  fields(
+    value: Draft,
+    disabled: boolean,
+    invalid: boolean,
+    change: (draft: Draft) => void
+  ): ReactNode;
+  conflict(rebased: boolean): string;
+}
+
 /** Shared editor for the existing five Markdown memory scopes. */
-export function MemoryDocument({
+export function MemoryDocument<Draft extends { remove?: boolean }>({
+  blocks,
   label,
   active,
   onBrowse,
@@ -64,6 +89,7 @@ export function MemoryDocument({
   read,
   write
 }: {
+  blocks?: MemoryDocumentBlocks<Draft> | undefined;
   label: string;
   active: boolean;
   onBrowse?: () => void;
@@ -83,12 +109,20 @@ export function MemoryDocument({
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [editor, setEditor] = useState<MemoryDocumentView>();
+  const [draft, setDraft] = useState<Draft>();
   const [saveError, setSaveError] = useState('');
   const [latest, setLatest] = useState<MemoryDocumentView>();
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const command = useRef('');
   const hasContent = Boolean(document?.memory.text.trim());
+  const sections = document && blocks?.render(document.memory.text, keyword, active, edit);
+  const draftText =
+    draft && editor ? blocks?.patch(editor.memory.text, draft) : editor?.memory.text;
+  const rebased =
+    draft && editor && latest
+      ? blocks?.rebase(draft, editor.memory.text, latest.memory.text)
+      : undefined;
   const ScopeGlyph =
     scopedMemorySections.find((item) => item.value === scope?.kind)?.icon ?? NotebookText;
   const Title = onBack ? 'h1' : 'h2';
@@ -124,9 +158,10 @@ export function MemoryDocument({
       current = false;
     };
   }, [read, retry]);
-  function edit() {
+  function edit(draft?: Draft) {
     if (!document) return;
     command.current = createClientIdempotencyKey('memory');
+    setDraft(draft);
     setSaveError('');
     setLatest(undefined);
     setEditor(document);
@@ -136,7 +171,7 @@ export function MemoryDocument({
     setEditor((value) => (value ? { ...value, ...changes } : value));
   }
   async function save() {
-    if (!editor || !active || working.current) return;
+    if (!editor || !active || working.current || draftText === undefined) return;
     working.current = true;
     setBusy(true);
     setSaveError('');
@@ -144,7 +179,7 @@ export function MemoryDocument({
       await write({
         commandId: command.current,
         expectedRevision: editor.revision,
-        memory: { text: editor.memory.text },
+        memory: { text: draftText },
         enabled: editor.enabled,
         private: editor.private
       });
@@ -210,7 +245,7 @@ export function MemoryDocument({
           <ControlButton
             type="primary"
             icon={hasContent ? <Pencil size={16} /> : <Plus size={16} />}
-            onClick={edit}
+            onClick={() => edit()}
           >
             {interfaceCopy(hasContent ? '编辑记忆' : '添加记忆')}
           </ControlButton>
@@ -270,13 +305,16 @@ export function MemoryDocument({
                 </div>
               )}
               <ReactMarkdown
-                remarkPlugins={keyword ? [remarkGfm, [matchingBlocks, keyword]] : [remarkGfm]}
+                remarkPlugins={
+                  keyword ? [remarkGfm, [matchingBlocks, keyword, sections?.matched]] : [remarkGfm]
+                }
                 skipHtml
               >
-                {document.memory.text}
+                {sections?.body ?? document.memory.text}
               </ReactMarkdown>
             </div>
           )}
+          {sections?.content}
           {!onBrowse && (hasContent || document.revision > 0) && (
             <div className="memory-actions">
               {hasContent && actions}
@@ -288,6 +326,7 @@ export function MemoryDocument({
                   active={active}
                   review={(base, text) => {
                     command.current = createClientIdempotencyKey('memory');
+                    setDraft(undefined);
                     setSaveError('');
                     setLatest(undefined);
                     setEditor({ ...base, memory: { text } });
@@ -305,8 +344,12 @@ export function MemoryDocument({
       )}
       <Modal
         open={Boolean(editor)}
-        title={interfaceCopy(hasContent ? '编辑{{v0}}' : '添加{{v0}}', { v0: label })}
-        okText={interfaceCopy('保存')}
+        title={
+          draft && blocks
+            ? blocks.title(draft)
+            : interfaceCopy(hasContent ? '编辑{{v0}}' : '添加{{v0}}', { v0: label })
+        }
+        okText={interfaceCopy(draft?.remove ? '移除' : '保存')}
         cancelText={interfaceCopy('取消')}
         confirmLoading={busy}
         onCancel={() => {
@@ -316,37 +359,56 @@ export function MemoryDocument({
         closable={!busy}
         mask={{ closable: !busy }}
         keyboard={!busy}
-        okButtonProps={{ disabled: !active || (!hasContent && !editor?.memory.text.trim()) }}
-        overlaySize="standard"
+        okButtonProps={{
+          danger: Boolean(draft?.remove),
+          disabled: !active || draftText === undefined || (!hasContent && !draftText.trim())
+        }}
+        overlaySize={standalone ? 'wide' : 'standard'}
+        cancelButtonProps={{ variant: 'outlined' }}
       >
         {editor ? (
           <div className="memory-form">
             {ownerLabel && <p className="memory-muted">{ownerLabel}</p>}
-            <label>
-              {interfaceCopy('记忆正文')}
-              <MultilineInput
-                autoFocus
-                rows={10}
-                maxLength={1_000_000}
-                value={editor.memory.text}
-                disabled={busy || !active}
-                onChange={(e) => change({ memory: { text: e.target.value } })}
-                placeholder={
-                  scope
-                    ? memoryWritingHint(scope.kind)
-                    : interfaceCopy('写下需要记住的偏好、事实或约定')
-                }
-              />
-            </label>
-            <div className="memory-document-enabled">
-              <Switch
-                aria-label={interfaceCopy('启用{{v0}}', { v0: label })}
-                checked={editor.enabled}
-                disabled={busy || !active}
-                onChange={(enabled) => change({ enabled })}
-              />
-              <span>{interfaceCopy('用于会话')}</span>
-            </div>
+            {draft && blocks ? (
+              blocks.fields(draft, busy || !active, draftText === undefined, (value) => {
+                command.current = createClientIdempotencyKey('memory');
+                setDraft(value);
+              })
+            ) : (
+              <label>
+                {interfaceCopy('记忆正文')}
+                <MultilineInput
+                  autoFocus
+                  rows={10}
+                  maxLength={1_000_000}
+                  value={editor.memory.text}
+                  disabled={busy || !active}
+                  onChange={(e) => change({ memory: { text: e.target.value } })}
+                  placeholder={
+                    scope
+                      ? memoryWritingHint(scope.kind)
+                      : interfaceCopy('写下需要记住的偏好、事实或约定')
+                  }
+                />
+              </label>
+            )}
+            {standalone && editor.revision > 0 && (
+              <div className="memory-document-version">
+                {interfaceCopy('当前版本')}
+                <span>#{editor.revision}</span>
+              </div>
+            )}
+            {!draft && (
+              <div className="memory-document-enabled">
+                <Switch
+                  aria-label={interfaceCopy('启用{{v0}}', { v0: label })}
+                  checked={editor.enabled}
+                  disabled={busy || !active}
+                  onChange={(enabled) => change({ enabled })}
+                />
+                <span>{interfaceCopy('用于会话')}</span>
+              </div>
+            )}
             {saveError ? (
               <StatusNotice as="p" tone="error" role="alert">
                 {saveError}
@@ -365,13 +427,18 @@ export function MemoryDocument({
                 <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                   {latest.memory.text}
                 </pre>
-                <p>{interfaceCopy('草稿正文保留。请合并最新内容后保存。')}</p>
+                <p>
+                  {draft && blocks
+                    ? blocks.conflict(!!rebased)
+                    : interfaceCopy('草稿正文保留。请合并最新内容后保存。')}
+                </p>
                 <ControlButton
                   type="text"
-                  disabled={busy}
+                  disabled={busy || !active || Boolean(draft && !rebased)}
                   onClick={() => {
                     command.current = createClientIdempotencyKey('memory');
-                    setEditor({ ...latest, memory: editor.memory });
+                    setDraft(rebased);
+                    setEditor(draft ? latest : { ...latest, memory: editor.memory });
                     setLatest(undefined);
                     setSaveError('');
                   }}

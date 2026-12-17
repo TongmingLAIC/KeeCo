@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { DeviceTrustStore, newSessionToken } from '@keeco/identity';
 import { createDocumentContentStore, documentDigest, SqlDocumentStore } from '@keeco/document';
@@ -12,13 +12,9 @@ import {
 import { pgProjectFiles, pgProjects } from '@keeco/plugins/sessions';
 import { postgresEngine } from '@keeco/storage';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
-import { logPgFailures } from './helpers/log-pg-failures.js';
-
-// The host reports a database failure by code only; name the statement behind it.
-logPgFailures();
 
 it('reads cloud session deliveries and project file receipts and fences stale or unlinked versions', async () => {
-  const world = await cloudCredentialWorld({ maxConnections: 8 });
+  const world = await cloudCredentialWorld({ maxConnections: 3 });
   try {
     const registration = await world.app.inject({
       method: 'POST',
@@ -90,22 +86,28 @@ it('reads cloud session deliveries and project file receipts and fences stale or
     });
     const targetDeviceId = (await world.app.inject('/api/v1/connection-instance')).json()
       .instanceId;
-    const read = async (op: string, query: Record<string, string>) => {
-      const response = await world.app.inject({
+    const request = (
+      op: string,
+      query: Record<string, string>,
+      device = { key, pairingId: invitation.invitationId }
+    ) =>
+      world.app.inject({
         method: 'POST',
         url: '/api/v1/device-resources/session-request',
-        headers: { authorization: 'Bearer ' + key },
+        headers: { authorization: 'Bearer ' + device.key },
         payload: {
           version: 1,
           targetDeviceId,
-          pairingId: invitation.invitationId,
-          grantId: invitation.invitationId,
+          pairingId: device.pairingId,
+          grantId: device.pairingId,
           sessionId,
           path: '/api/v1/sessions/' + sessionId + '/' + op,
           method: 'GET',
           query
         }
       });
+    const read = async (op: string, query: Record<string, string>) => {
+      const response = await request(op, query);
       expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
       return response.json();
     };
@@ -113,6 +115,66 @@ it('reads cloud session deliveries and project file receipts and fences stale or
       (await read('resource-links', { relation: 'artifact_delivery', activeOnly: 'true' })).body
         .links
     ).toMatchObject([{ linkId, ...reference }]);
+    const invitation2 = await devices.createPairingInvitation({ token, purpose: 'device-connect' });
+    const peer = { key: newSessionToken(), pairingId: invitation2.invitationId };
+    const secondDevice = await devices.consumePairingInvitation({
+      code: invitation2.code,
+      deviceKey: peer.key,
+      metadata: { ip: null, userAgent: 'second-reader' }
+    });
+    let resume!: () => void;
+    const wait = new Promise<void>((resolve) => (resume = resolve));
+    const listLinks = SqlSessionResourceStore.prototype.listLinks;
+    const paused = vi
+      .spyOn(SqlSessionResourceStore.prototype, 'listLinks')
+      .mockImplementationOnce(async function (this: SqlSessionResourceStore, ...args) {
+        await wait;
+        return listLinks.apply(this, args);
+      });
+    const filter = { relation: 'artifact_delivery', activeOnly: 'true' };
+    const first = read('resource-links', filter);
+    try {
+      await vi.waitFor(() => expect(paused).toHaveBeenCalledOnce());
+      expect(await world.runtime.context.conversion.conversion.sweepOnce()).toBe(0);
+      const headers = {
+        cookie: world.cookieOf(registration),
+        host: 'localhost',
+        origin: 'http://localhost'
+      };
+      const authorized = await world.app.inject({
+        method: 'POST',
+        url: '/api/v1/account/device-access/session-grant',
+        headers,
+        payload: {
+          deviceId: secondDevice.deviceId,
+          session: { sessionIds: [sessionId], actions: ['read'] },
+          purpose: 'second reader',
+          ttlSeconds: 3600
+        }
+      });
+      expect(authorized.statusCode, authorized.body).toBe(200);
+      const revoked = await world.app.inject({
+        method: 'POST',
+        url: '/api/v1/account/device-access/revoke-session-grant',
+        headers,
+        payload: { grantId: authorized.json().id }
+      });
+      expect(revoked.statusCode, revoked.body).toBe(200);
+      const started = Date.now();
+      const busy = await request('resource-links', filter, peer);
+      expect(Date.now() - started).toBeLessThan(5000);
+      expect(busy.statusCode, busy.body).toBe(503);
+      expect(busy.json().error.code).toBe('peer_service_unavailable');
+      expect(paused).toHaveBeenCalledOnce();
+    } finally {
+      resume();
+      paused.mockRestore();
+      await first;
+    }
+    expect((await first).body.links).toMatchObject([{ linkId, ...reference }]);
+    const recovered = await request('resource-links', filter, peer);
+    expect(recovered.statusCode, recovered.body).toBe(200);
+    expect(recovered.json().body.links).toMatchObject([{ linkId, ...reference }]);
     expect((await read('resource-description', reference)).body).toMatchObject({
       documentId,
       documentVersion: 1,
@@ -182,6 +244,7 @@ it('reads cloud session deliveries and project file receipts and fences stale or
       relation: 'artifact_delivery',
       activeOnly: 'true'
     });
+    expect(list.status, JSON.stringify(list.body)).toBe(200);
     expect(list.body.links).toEqual([
       expect.objectContaining({ ...projectRef, projectFilePath: write.path })
     ]);

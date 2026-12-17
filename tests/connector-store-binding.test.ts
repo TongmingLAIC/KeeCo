@@ -516,7 +516,6 @@ it.each([true, false])(
       { port: {} as never, policy: async () => ({ kind: 'allow' }) },
       undefined,
       undefined,
-      undefined,
       preparation
     );
     cleanup.push(() => bridge.dispose());

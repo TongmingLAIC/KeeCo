@@ -62,6 +62,7 @@ export interface OpsService {
   type: string;
   status: ServiceCollectionStatus;
   statusReason?: string;
+  lastSampleAt?: string | null;
   meta: ServiceMeta | null;
   metrics: MetricDefinition[];
 }

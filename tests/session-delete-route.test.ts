@@ -1,5 +1,5 @@
 import Fastify from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
   createMemorySessionCore,
@@ -55,10 +55,60 @@ async function fixture() {
     });
     return (await store.getSession({ tenantId }, sessionId))!;
   };
-  return { app, store, create };
+  return { app, store, create, admission };
 }
 
-describe('DELETE /api/v1/sessions/:sessionId', () => {
+describe('session management', () => {
+  it('requires exactly one edit and never treats a missing action as a deletion', async () => {
+    const { app, create, store } = await fixture();
+    const { revision: expectedRevision } = await create('invalid-edit');
+    for (const fields of [
+      {},
+      { title: 'ignored', archive: true },
+      { title: '   ' },
+      { archive: false, ownerId: 'other' }
+    ]) {
+      const result = await app.inject({
+        method: 'PATCH',
+        url: '/api/v1/sessions/invalid-edit',
+        payload: { expectedRevision, ...fields }
+      });
+      expect(result.statusCode).toBe(400);
+      expect(result.json().error.code).toBe('invalid_request');
+    }
+    expect(await store.getSession({ tenantId }, 'invalid-edit')).toMatchObject({
+      revision: expectedRevision,
+      title: 'invalid-edit',
+      lifecycle: 'open'
+    });
+  });
+
+  it('withholds a detail snapshot when membership is removed during the read', async () => {
+    const { app, store, create, admission } = await fixture();
+    const sessionId = 'membership-revoked';
+    await create(sessionId);
+    await store.addMembership({
+      tenantId,
+      sessionId,
+      principalType: 'human',
+      principalId: 'viewer',
+      role: 'viewer',
+      historyGrant: false,
+      now: new Date()
+    });
+    const read = () =>
+      app.inject({ url: '/api/v1/sessions/' + sessionId, headers: { 'x-user': 'viewer' } });
+    expect((await read()).json().role).toBe('viewer');
+    vi.spyOn(admission, 'liveRootRun').mockImplementationOnce(async () => {
+      await store.removeMembership({ tenantId }, sessionId, 'human', 'viewer', new Date());
+      return null;
+    });
+    const response = await read();
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe('permission_denied');
+    expect(response.json()).not.toHaveProperty('session');
+  });
+
   it('tombstones the session and hides it from detail and list reads', async () => {
     const { app, store, create } = await fixture();
     const session = await create('to-delete');

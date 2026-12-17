@@ -84,19 +84,14 @@ it('keeps legacy creation incomplete even after a proven retry and rejects anoth
   expect(await store.getCreationEvidence(scope.tenantId, legacy.agent.id)).toBeNull();
   expect((await service.createAgent(command, principal)).replayed).toBe(true);
   expect(await store.getCreationEvidence(scope.tenantId, legacy.agent.id)).toBeNull();
-  const native = await service.createAgent(
-    { ...command, idempotencyKey: 'native-create' },
-    principal
-  );
+  // Display-name uniqueness: the native-path agent is a second creation in
+  // the tenant, so it carries its own name.
+  const nativeCommand = { ...command, name: 'Native', idempotencyKey: 'native-create' };
+  const native = await service.createAgent(nativeCommand, principal);
   const before = await store.getCreationEvidence(scope.tenantId, native.agent.id);
-  expect(
-    (await service.createAgent({ ...command, idempotencyKey: 'native-create' }, principal)).replayed
-  ).toBe(true);
+  expect((await service.createAgent(nativeCommand, principal)).replayed).toBe(true);
   await expect(
-    service.createAgent(
-      { ...command, idempotencyKey: 'native-create' },
-      { ...principal, accountId: newEntityId() }
-    )
+    service.createAgent(nativeCommand, { ...principal, accountId: newEntityId() })
   ).rejects.toMatchObject({ code: 'agent_creation_identity_invalid' });
   expect(await store.getCreationEvidence(scope.tenantId, native.agent.id)).toEqual(before);
 });

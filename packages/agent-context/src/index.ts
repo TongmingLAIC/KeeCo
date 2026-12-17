@@ -247,6 +247,7 @@ export class AgentContextService
       controller.signal.throwIfAborted();
       const inputValidators = await this.validateInput({
         ...facts,
+        ...(request.sessionContinuityVersion === 1 ? { sessionContinuityVersion: 1 } : {}),
         transcript: result.transcript,
         signal: controller.signal
       });
@@ -487,7 +488,9 @@ export class AgentContextService
     try {
       const result = compactAgentContext(request, this.config);
       const budget: ToolResultBudget | undefined =
-        this.config.strategy === 'auto' && this.strategies.has('automatic-history-v1')
+        request.sessionContinuityVersion !== 1 &&
+        this.config.strategy === 'auto' &&
+        this.strategies.has('automatic-history-v1')
           ? {
               maxInlineBytes: this.config.maxInlineToolResultBytes ?? DEFAULT_INLINE_RESULT_BYTES,
               clearOlderResults: automaticContextPressure(request, this.config)
@@ -717,6 +720,7 @@ export class AgentContextService
         await this.withAbort(signal, () =>
           guard.validate({
             ...referenceRequestFacts(request),
+            ...(request.sessionContinuityVersion === 1 ? { sessionContinuityVersion: 1 } : {}),
             transcript: structuredClone(request.transcript),
             signal
           })

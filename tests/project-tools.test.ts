@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Pool } from 'pg';
 import { DocumentError, documentDigest, type DocumentStore } from '@keeco/document';
 import { createProjectToolsAccess } from '@keeco/execution-plane';
 
 type Row = Record<string, unknown>;
-type Storage = Exclude<Parameters<typeof createProjectToolsAccess>[0], Pool>;
+type Storage = Parameters<typeof createProjectToolsAccess>[0];
 type Search = Awaited<ReturnType<Storage['searchSessions']>>;
 
 const text = '# 说明\n' + '正文内容。'.repeat(40);
@@ -28,7 +27,7 @@ function materialRow(over: Row = {}): Row {
 /** The material a run may read as the projects owner resolves it; null when not linked. */
 function readPool(material?: Row | null, unavailable?: 'projects_unavailable'): Storage {
   return {
-    materialForRead: vi.fn(async () => {
+    forRead: vi.fn(async () => {
       if (unavailable) return { unavailable };
       const row = material === undefined ? materialRow() : material;
       if (!row) return null;
@@ -52,7 +51,7 @@ function readPool(material?: Row | null, unavailable?: 'projects_unavailable'): 
   };
 }
 function searchOf(result: Search): Storage {
-  return { materialForRead: vi.fn(async () => null), searchSessions: vi.fn(async () => result) };
+  return { forRead: vi.fn(async () => null), searchSessions: vi.fn(async () => result) };
 }
 function documentStub(revisions: Map<number, { digest: string; format: string; content: Buffer }>) {
   return {

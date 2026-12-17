@@ -7,7 +7,7 @@ function bridge(result: unknown = { outcome: 'decided' }) {
   const request = vi.fn().mockResolvedValue(result);
   return { request, owner: { request } as unknown as MobileNativeBridge };
 }
-describe('native permission and decision transport', () => {
+describe('native permission transport', () => {
   it('uses the exact pending call and digest without inventing a lease generation', async () => {
     const { owner, request } = bridge();
     const response = await mobileNativeControlResponse(
@@ -54,31 +54,6 @@ describe('native permission and decision transport', () => {
       { runId: id, mode: 'always_ask', expectedRevision: 3 },
       {}
     );
-  });
-  it('answers the event-owned decision using its unchanged candidates and digest', async () => {
-    const { owner, request } = bridge({ accepted: true, duplicate: false });
-    const response = await mobileNativeControlResponse(
-      owner,
-      'POST',
-      `/api/v1/sessions/${id}/human-decisions/${id}/answer`,
-      { digest, choice: 'accept' }
-    );
-    expect(await response!.json()).toEqual({ accepted: true, duplicate: false });
-    expect(request).toHaveBeenCalledWith(
-      'decision.answer',
-      { sessionId: id, decisionId: id, digest, choice: 'accept' },
-      {}
-    );
-  });
-  it('answers no retired decision preference path', async () => {
-    const { owner, request } = bridge({});
-    for (const path of [
-      '/api/v1/account/decision-preferences',
-      `/api/v1/sessions/${id}/human-decisions/preferences`
-    ])
-      for (const method of ['GET', 'POST'])
-        expect(await mobileNativeControlResponse(owner, method, path, {})).toBeNull();
-    expect(request).not.toHaveBeenCalled();
   });
   it('answers an invalid command with the code every host uses', async () => {
     const { owner, request } = bridge({});

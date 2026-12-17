@@ -1,3 +1,7 @@
+import type {
+  ModelAdapterDeclaration,
+  ModelOperationDescription
+} from '../model-operation-schema.js';
 import { isSetupLanguageProtocol, type LanguageProtocol } from '../language-protocol.js';
 import {
   modelDirectoryProtocols,
@@ -36,6 +40,8 @@ export interface ModelEndpointConnection extends Partial<Record<ModelConnectionT
 }
 
 export interface RegisteredModelEndpoint {
+  readonly title?: string;
+  readonly titles?: LocalizedText;
   readonly id: string;
   readonly baseUrl: string;
   readonly aliases: readonly string[];
@@ -45,6 +51,7 @@ export interface RegisteredModelEndpoint {
 
 /** Wire behaviour a route declares for an endpoint whose server departs from its protocol. */
 export interface ModelRouteWire {
+  readonly authentication?: 'bearer';
   readonly outputTokens?: 'max_tokens' | 'max_completion_tokens';
   /** Models whose chat `reasoning_content` is published reasoning, not replay-only data. */
   readonly chatReasoningModels?: readonly string[];
@@ -100,6 +107,8 @@ export interface RegisteredModelServiceRoute {
   readonly baseUrl: string;
   readonly protocol: string;
   readonly operations: Readonly<Record<string, string>>;
+  readonly adapter?: ModelAdapterDeclaration & { readonly digest: string };
+  readonly operationSchemas?: Readonly<Record<string, ModelOperationDescription>>;
   readonly wire?: ModelRouteWire;
   readonly modelService: {
     readonly id: string;
@@ -230,10 +239,26 @@ export class ModelServiceCatalog {
     return this.endpointsByAddress.get(runtimeProviderBase(protocol, base));
   }
 
+  private adapterEndpoint(base: string) {
+    const exact = this.endpointsByAddress.get(base);
+    if (
+      exact &&
+      this.routesForEndpoint(exact.service.id, exact.endpoint.id).some((route) => route.adapter)
+    )
+      return exact;
+  }
+
   matchEndpoint(baseUrl?: string) {
     const base = normalizedProviderEndpoint(baseUrl);
     if (!base) return undefined;
-    for (const { protocol, modelService } of this.routes) {
+    const exact = this.adapterEndpoint(base);
+    if (exact)
+      return {
+        ...exact,
+        match: exact.endpoint.baseUrl === base ? ('exact' as const) : ('alias' as const)
+      };
+    for (const { protocol, modelService, adapter } of this.routes) {
+      if (adapter) continue;
       const registration = this.runtimeAddress(base, protocol);
       if (
         registration?.service.id === modelService.id &&
@@ -254,10 +279,18 @@ export class ModelServiceCatalog {
 
   matchRoute(baseUrl: string | undefined, protocol: string) {
     const base = normalizedProviderEndpoint(baseUrl);
-    const registered = base ? this.runtimeAddress(base, protocol) : undefined;
+    if (!base) return;
+    const exact = this.adapterEndpoint(base);
+    if (exact) {
+      const adapter = this.routesForEndpoint(exact.service.id, exact.endpoint.id).find(
+        (route) => route.protocol === protocol && route.adapter
+      );
+      if (adapter) return adapter;
+    }
+    const registered = this.runtimeAddress(base, protocol);
     if (registered)
       return this.routesForEndpoint(registered.service.id, registered.endpoint.id).find(
-        (route) => route.protocol === protocol
+        (route) => route.protocol === protocol && !route.adapter
       );
   }
 

@@ -70,11 +70,14 @@ export function sessionSkillCatalog(catalog: InstalledSkillCatalog, language?: s
       latestRevisionStatus: 'ready',
       latestRevisionRevoked: false,
       enterpriseProvided: entry.source.kind === 'published' && entry.source.enterprise,
-      // A plugin's member skills serve that plugin. A SKILL.md imported on its own
-      // also arrives as a generated single-skill package and stays invocable.
+      // Only verified user-only members of a shipped package may also stand alone.
       userInvocable:
         entry.invocation?.user !== false &&
-        !(entry.source.kind === 'standard' && !isLocalSkillPackage(entry.source.packageKey)),
+        (entry.source.kind !== 'standard' ||
+          isLocalSkillPackage(entry.source.packageKey) ||
+          (entry.origin === 'builtin' &&
+            entry.invocation?.user === true &&
+            entry.invocation.model === false)),
       ...(pin.storeInstallationId ? { storeInstallationId: pin.storeInstallationId } : {}),
       ...(preferred.selections.length > 1 ||
       preferred.selections.some((s) => s.storeInstallationRevisionId)

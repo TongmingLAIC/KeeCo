@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FileOpenProvider, fileEntryKey } from '../../shared/pluginUI/fileNavigation';
 import { filePreviewPresentation } from './FilePreviewContent';
 import { PersonalFilesBrowser } from './PersonalFilesBrowser';
+import { useFileCatalogSync } from './useFileCatalogSync';
 import type { FileEntry } from './FileEntries';
 const { read, request } = vi.hoisted(() => ({ read: vi.fn(), request: vi.fn() }));
 vi.mock('@keeco/shared/api', () => ({ apiQuery: read, apiRequest: request }));
@@ -78,6 +79,26 @@ it('opens and reveals a catalog attachment through the desktop host', async () =
   expect(request).toHaveBeenLastCalledWith('/api/v1/files/open-native', {
     body: { kind: 'attachment', id: attachment.id, reveal: false }
   });
+});
+
+it('rechecks the mobile directory on resume without polling and refreshes a revoked listing', async () => {
+  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+  vi.useFakeTimers();
+  const refresh = vi.fn();
+  read.mockRejectedValueOnce({ status: 403 });
+  const { unmount } = renderHook(() => useFileCatalogSync('before', refresh));
+  try {
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(read).not.toHaveBeenCalled();
+    fireEvent(document, new Event('visibilitychange'));
+    fireEvent.focus(window);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
 });
 
 it('refreshes the open artifact directory after the local index changes', async () => {

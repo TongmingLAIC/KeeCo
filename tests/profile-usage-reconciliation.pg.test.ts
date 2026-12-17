@@ -3,12 +3,11 @@ import { webUsageStatisticsHost } from '../apps/api/src/storage/usage-statistics
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import Fastify, { type FastifyRequest } from 'fastify';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService, billingPeriod } from '@keeco/usage';
-import type { Pool } from 'pg';
 import { registerUsageStatisticsRoutes } from '../apps/api/src/usage-statistics.js';
 import { allocateUsageCents } from '../apps/api/src/usage-breakdown.js';
 import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
@@ -42,11 +41,15 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       account = newEntityId();
     const period = billingPeriod(new Date(), 6);
     let pool: ReturnType<typeof createPool>;
+    let writerPool: ReturnType<typeof createPool>;
     let app: ReturnType<typeof Fastify>;
+    let host: ReturnType<typeof webUsageStatisticsHost>;
     let allowed = true;
     beforeAll(async () => {
       const config = await loadConfig('.local/test-database.yaml');
-      pool = createPool({ ...config.database!, schema }, () => {});
+      const scoped = { ...config.database!, schema, maxConnections: 1 };
+      pool = createPool(scoped, () => {});
+      writerPool = createPool(scoped, () => {});
       await migrateTestSchema(pool, schema);
       await pool.query(
         "INSERT INTO identity_tenants(id,name,kind) VALUES($1,'Profile test','organization')",
@@ -70,8 +73,15 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       app.addHook('onRequest', async (req: FastifyRequest) => {
         Object.assign(req, { sessionPrincipal: { user: { id: user, tenantId: tenant } } });
       });
+      const engine = postgresEngine(pool, { detached: true });
+      host = webUsageStatisticsHost(
+        pool,
+        engine,
+        new MonthlyBudgetService(pool),
+        async () => new Map()
+      );
       registerUsageStatisticsRoutes(app, {
-        store: usageStatisticsStore(pool),
+        store: new SqlUsageStatisticsStore(engine, host),
         resolveActor: (request) => request.sessionPrincipal?.user ?? null,
         authorize: async () => allowed,
         authorizePlatform: async () => false
@@ -79,6 +89,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
     });
     afterAll(async () => {
       await app?.close();
+      await writerPool?.end();
       if (pool) {
         await dropTestSchema(pool, schema);
         await pool.end();
@@ -167,9 +178,9 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
         modelLabel: 'historical-model'
       });
       expect(page.models).toEqual([{ value: 'historical-model', label: 'historical-model' }]);
-      expect(page.next.before).toBe('2026-01-01T00:00:00.123456Z');
       const rest = await readHistory({ provider, model: 'historical-model', ...page.next });
       expect(rest.rows).toHaveLength(2);
+      expect(page.next.before).toBe('2026-01-01T00:00:00.123456Z');
       expect(rest.next).toBeNull();
       expect(new Set([...page.rows, ...rest.rows].map((row) => row.id)).size).toBe(27);
       const unknown = await readHistory({ provider: '' });
@@ -343,48 +354,29 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
     });
     it('reads one snapshot even if a refund commits between aggregate queries', async () => {
       await event('a', '0.014000000001', 60);
-      const connect = pool.connect.bind(pool);
-      let changed = false;
-      pool.connect = (async (callback?: unknown) => {
-        if (typeof callback === 'function')
-          return (connect as (...args: unknown[]) => unknown)(callback);
-        const client = await connect();
-        const query = client.query.bind(client);
-        client.query = (async (...args: unknown[]) => {
-          const result = await (query as (...args: unknown[]) => Promise<unknown>)(...args);
-          if (!changed && typeof args[0] === 'string' && args[0].includes('FROM usage_rollups')) {
-            changed = true;
-            const writer = await connect();
-            try {
-              await writer.query('BEGIN');
-              await writer.query('UPDATE usage_events SET legacy_quota_exempt=true');
-              await writer.query('UPDATE monthly_quotas SET used_cost=0,used_tokens=0');
-              await writer.query('COMMIT');
-            } finally {
-              writer.release();
-            }
-          }
-          return result;
-        }) as typeof client.query;
-        const release = client.release.bind(client);
-        client.release = (...args) => {
-          client.query = query as typeof client.query;
-          release(...args);
-        };
-        return client;
-      }) as typeof pool.connect;
+      const quota = host.memberQuota;
+      const refund = vi.spyOn(host, 'memberQuota').mockImplementationOnce(async (...args) => {
+        const writer = postgresEngine(writerPool, { detached: true });
+        await writer.transaction([
+          { sql: 'UPDATE usage_events SET legacy_quota_exempt=true' },
+          { sql: 'UPDATE monthly_quotas SET used_cost=0,used_tokens=0' }
+        ]);
+        return quota(...args);
+      });
       try {
         const response = await read();
         expect(response.statusCode, response.body).toBe(200);
         const data = response.json();
-        expect(changed).toBe(true);
+        expect(refund).toHaveBeenCalledOnce();
         expect(data.totals.totalTokens).toBe(60);
         expect(data.byModel[0].totalTokens).toBe(60);
         expect(data.memberQuota.usedTokens).toBe(60);
       } finally {
-        pool.connect = connect;
+        refund.mockRestore();
       }
-      expect((await read()).json().totals.totalTokens).toBe(0);
+      const refunded = (await read()).json();
+      expect(refunded.totals.totalTokens).toBe(0);
+      expect(refunded.memberQuota.usedTokens).toBe(0);
     });
     it('denies unauthorized statistics', async () => {
       allowed = false;

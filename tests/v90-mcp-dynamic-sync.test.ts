@@ -19,7 +19,7 @@ import { approveFixtureTools } from './helpers/fixture-tool-approval.js';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { standardMcpPluginKey } from '@keeco/protocol-mcp';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToolDefinition, ToolRuntime } from '@keeco/harness/runtime/tools';
 import { HarnessHost, ModuleResolver } from '@keeco/harness';
 import { mcpToolIdentity, startMcpDshToolSync } from '@keeco/execution-plane';
@@ -235,10 +235,23 @@ describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）
       expect(sync.registeredCount).toBe(advertisedTools.length);
       const outcome = await execute('whoami');
       expect(outcome.isError).toBe(false);
+      const admitted = vi.spyOn(h.intents, 'admit');
       const observedError = await execute('error');
-      expect(observedError.isError).toBe(false); // transport completed; tool failure is in the observed receipt
-      expect(JSON.stringify(observedError)).toContain('remote tool error');
-      expect(JSON.stringify(observedError)).toContain('tool-error');
+      expect(observedError).toMatchObject({
+        isError: true,
+        error: { info: { code: 'MCP_TOOL_ERROR' } }
+      });
+      expect(JSON.stringify(observedError.content)).toContain('remote tool error');
+      expect(JSON.stringify(observedError.content)).not.toMatch(
+        /wireRequestIds|intentId|second-connection-fixture/
+      );
+      expect(admitted).toHaveBeenCalledTimes(1);
+      expect(await h.intents.get(admitted.mock.calls[0]![0].identity)).toMatchObject({
+        state: 'tool-error',
+        sendAttempts: 1,
+        result: { isError: true, content: [{ type: 'text', text: 'remote tool error' }] }
+      });
+      admitted.mockRestore();
       expect(peer.authorizations.at(-1)).toBe('Bearer second-connection-fixture');
       expect(JSON.stringify(outcome)).not.toContain('second-connection-fixture'); // credential redaction remains active
       const before = peer.calls.length;

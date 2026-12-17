@@ -1,3 +1,7 @@
+import { registerInteractionComputerUseStatusRoute } from './interaction-computer-use.js';
+import { startComputerFrames } from './interaction-computer-frames.js';
+import { routeInteractionHumanPort } from './interaction-human-port.js';
+import { computerGrantMessage } from './interaction-availability.js';
 import { registerLocalWebsocket } from './local-websocket.js';
 import type { FastifyInstance } from 'fastify';
 import type { LocalOwnerSession } from '@keeco/identity';
@@ -5,11 +9,16 @@ import type { RunStore } from '@keeco/agent-runtime';
 import { canResumeInteractionRun } from './interaction-compose.js';
 import { BrowserHumanPort, BrowserFrameSource } from '@keeco/plugins/browser';
 import { LeaseManager, ResourceManager, activationBinding } from '@keeco/interaction-runtime';
-import { ClientPortService, ViewGateway, FrameHub, ControlChannel } from '@keeco/interaction-view';
+import {
+  ClientPortError,
+  ClientPortService,
+  ViewGateway,
+  FrameHub,
+  ControlChannel
+} from '@keeco/interaction-view';
 import type { mountLocalBuiltinTools } from './local-builtin-tools.js';
 import { type InteractionRouteOptions } from './interaction-routes.js';
 import { INTERACTION_VIEW_PATH, INTERACTION_VIEW_PROTOCOL } from './interaction-ws.js';
-import { ClientPortError } from '@keeco/interaction-view';
 import {
   createHumanInteractionLauncher,
   type HumanInteractionPrincipal
@@ -33,14 +42,77 @@ export function mountLocalInteraction(
   prepareWorkflowReturn?: InteractionRouteOptions['prepareWorkflowReturn'],
   isWorkflowReturnPrepared?: InteractionRouteOptions['isWorkflowReturnPrepared']
 ) {
-  const { interactionStore: store, browser, attachments } = local,
+  const { interactionStore: store, browser, computer, attachments } = local,
     provider = browser.provider;
   const gateway = new ViewGateway(),
     hub = new FrameHub(),
     leases = new LeaseManager({ store });
-  const guard = (input: { subjectId: string; resourceId: string }) =>
-    browser.service.resourceUseGuard(input);
-  const human = new BrowserHumanPort({ store, provider, useGuard: guard });
+  const isComputer = async (id: string) => (await store.getResource(id))?.kind === 'computer';
+  const guard = async (input: { subjectId: string; resourceId: string }) => {
+    if (!(await isComputer(input.resourceId))) return browser.service.resourceUseGuard(input);
+    if (computer) return computer.guard(input);
+    return {
+      refused: { code: 'authorization_revoked', message: '电脑操作不可用。', recovery: 'stop' }
+    };
+  };
+  const human = routeInteractionHumanPort(
+    store,
+    new BrowserHumanPort({ store, provider, useGuard: guard }),
+    computer
+      ? new BrowserHumanPort({
+          store,
+          provider: computer.provider,
+          native: true,
+          useGuard: guard,
+          prepareAction: (action, envelope) =>
+            computer.provider.prepareHumanAction(action, envelope)
+        })
+      : null
+  )!;
+  const stopComputerFrames =
+    computer &&
+    startComputerFrames({
+      store,
+      provider: computer.provider,
+      attachments,
+      hub,
+      authorize: async (subjectId, resourceId) =>
+        !('refused' in (await guard({ subjectId, resourceId }))),
+      onError: () => app.log.warn('电脑操作窗口预览失败')
+    });
+  registerInteractionComputerUseStatusRoute(app, {
+    localDirectory: local.directory,
+    computerUse: computer
+      ? {
+          driverBinary: computer.binary.binaryPath,
+          driverVersion: '1.0.0',
+          driverSha256: computer.binary.sha256
+        }
+      : null,
+    driverFailure: null,
+    plugin: computer?.provider ?? null,
+    composeBlockers: [],
+    ...(computer
+      ? {
+          setting: {
+            read: computer.setting.read,
+            async set(subjectId: string, enabled: boolean, revision: number) {
+              const ids = computer.provider.activeResourceIds();
+              const next = await computer.setting.set(subjectId, enabled, revision);
+              if (!enabled)
+                for (const id of ids) {
+                  const resource = await store.getResource(id);
+                  if (resource) {
+                    gateway.fenceMoved(id, Number(resource.fence));
+                    hub.fenceMoved(id, true);
+                  }
+                }
+              return next;
+            }
+          }
+        }
+      : {})
+  });
   const control = new ControlChannel(store, human, human);
   const frames = new BrowserFrameSource(
     {
@@ -61,6 +133,7 @@ export function mountLocalInteraction(
   };
   frames.start();
   app.addHook('preClose', async () => {
+    await stopComputerFrames?.();
     await frames.stop();
   });
   const launch = createHumanInteractionLauncher({
@@ -70,10 +143,26 @@ export function mountLocalInteraction(
     directory: local.directory,
     workspaceId,
     browser: { provider, nodeId: local.nodeId, maxLive: local.maxLive },
-    computer: null
+    ...(computer ? { keecoGrant: computer.grant } : {}),
+    computer: computer
+      ? { provider: computer.provider, nodeId: computer.nodeId, maxLive: 1, desktop: true }
+      : null
   });
   product.interaction({
     protocolVersion: { major: 1, minor: 0 },
+    ...(computer
+      ? {
+          apps: async (subjectId: string) => {
+            const access = await computer.grant(subjectId);
+            if (access !== 'granted')
+              throw new ClientPortError('resource_use_forbidden', computerGrantMessage(access));
+            const apps = await computer.provider.applications();
+            if ((await computer.grant(subjectId)) !== 'granted')
+              throw new ClientPortError('resource_use_forbidden', computerGrantMessage('revoked'));
+            return apps;
+          }
+        }
+      : {}),
     ...(afterHandback ? { afterHandback } : {}),
     ...(prepareWorkflowReturn ? { prepareWorkflowReturn } : {}),
     ...(isWorkflowReturnPrepared ? { isWorkflowReturnPrepared } : {}),
@@ -96,16 +185,26 @@ export function mountLocalInteraction(
       const admission = await guard({ subjectId: principal.ownerId, resourceId });
       if ('refused' in admission)
         throw new ClientPortError('resource_use_forbidden', '资源访问已失效。');
+      if (resource.kind === 'computer' && resource.launchSpec.launchMode === 'attach') {
+        const sessions = await store.listResourceSessions(principal.ownerId, resourceId);
+        if (sessions.some((id) => id !== sessionId))
+          throw new ClientPortError('resource_use_forbidden', '桌面连接仅限原会话使用。');
+      }
       await store.associateSessionResource({
         sessionId,
         resourceId,
         ownerSubjectId: principal.ownerId,
         now: new Date()
       });
+      if (resource.kind === 'computer') computer?.activeResources.set(sessionId, resourceId);
     },
     launch: async (principal, request) => {
-      if (request.kind !== 'browser' || !request.replacesResourceId)
-        return launch(principal, request);
+      if (request.kind === 'computer') {
+        const opened = await launch(principal, request);
+        if (request.sessionId) computer?.activeResources.set(request.sessionId, opened.resourceId);
+        return opened;
+      }
+      if (!request.replacesResourceId) return launch(principal, request);
       if (!('ownerId' in principal) || !request.sessionId || !assertSession)
         throw new ClientPortError('resource_use_forbidden', '无法访问此会话。');
       await assertSession(principal, request.sessionId);
@@ -133,13 +232,24 @@ export function mountLocalInteraction(
         subjectId,
         context: {
           canResumeRun: (runId) =>
-            canResumeInteractionRun(runs, local.directory, runId, subjectId, local.activeBrowsers),
+            canResumeInteractionRun(
+              runs,
+              local.directory,
+              runId,
+              subjectId,
+              local.activeBrowsers,
+              computer?.activeResources
+            ),
           authorizeResourceUse: guard,
           nativePresentation: async (id, interactive, expiresAt) =>
-            provider.nativePresentation(await binding(id), interactive, expiresAt),
+            (await isComputer(id))
+              ? null
+              : provider.nativePresentation(await binding(id), interactive, expiresAt),
           browserPage: local.browserPages.presentation,
           closeResource: async (resourceId) => {
-            const closed = await new ResourceManager({ store, provider }).close({
+            const selected = (await isComputer(resourceId)) ? computer?.provider : provider;
+            if (!selected) return { confirmed: false, leftovers: [resourceId] };
+            const closed = await new ResourceManager({ store, provider: selected }).close({
               resourceId,
               reason: 'user_stop'
             });
@@ -175,13 +285,18 @@ export function mountLocalInteraction(
           },
           viewFacts: (id) => human.viewFacts(id, subjectId),
           observeFresh: (id) => human.observeFresh(id),
+          prepareRealtime: (id, fence) => computer?.provider.prepareRealtime(id, fence) ?? null,
+          desktopRunActive: async (runId) => (await runs.getRun(runId))?.status === 'running',
+          desktopMode: async (id, fence, runId) => computer?.provider.desktopMode(id, fence, runId),
           observeLive: (id, modes) => human.observeLive(id, modes),
           liveFramePixels: (id, dataRef) => hub.ring(id)?.livePixels(dataRef),
           frameAvailable: (id, attachmentId) => hub.ring(id)?.hasDataRef(attachmentId) ?? false,
           openAttachment: (input) => attachments.open(input),
-          currentSurfaceRevision: (id) => human.currentTransformRevision(id),
+          currentSurfaceRevision: (id) =>
+            computer?.provider.observationRevision(id) ?? human.currentTransformRevision(id),
           onFenceMoved: async (id, fence, discard) => {
-            await provider.inhibitNative(id);
+            if (await isComputer(id)) await computer?.provider.clearDesktopControl(id, fence);
+            else await provider.inhibitNative(id);
             gateway.fenceMoved(id, fence);
             hub.fenceMoved(id, discard);
           }

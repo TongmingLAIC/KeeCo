@@ -1,6 +1,17 @@
 import { expect, it } from 'vitest';
 import { knownFailureText, modelFailureText, toolFailureText } from './executionFailure';
 
+it('distinguishes Zhipu 1113 from exhausted quota without displaying upstream text', () => {
+  const code = 'provider_quota_exceeded';
+  for (const step of ['查询模型参数', '调用模型']) {
+    const failure = { code, message: `智谱${step}失败（1113）。private-value` };
+    expect(knownFailureText({ failure })).toContain('Coding Plan');
+    expect(modelFailureText({ failure })).toContain('1113');
+    expect(knownFailureText({ failure })).not.toContain('private-value');
+  }
+  expect(knownFailureText({ failure: { code, message: 'other 1113' } })).toBe('模型服务额度不足');
+});
+
 it('shows a model connection failure recorded under the legacy bridge settlement code', () => {
   expect(
     modelFailureText({
@@ -70,10 +81,23 @@ it.each(['application_dependency_declaration_required', 'application_call_declar
     );
   }
 );
-it('explains exhausted recovery without offering a blind replay', () => {
+it.each(['tool_recovery_exhausted', 'decision_blocked:tool_recovery_exhausted'])(
+  'explains exhausted retries for %s',
+  (message) => {
+    expect(knownFailureText({ failure: { message } })).toBe(
+      '同一操作连续失败，已停止重试。已保存的内容仍可使用。'
+    );
+  }
+);
+it('reports an operation whose result could not be confirmed', () => {
   expect(
-    knownFailureText({ failure: { message: 'decision_blocked:tool_recovery_exhausted' } })
-  ).toBe('同一操作连续失败，已停止重试。已保存的内容仍可使用。');
+    knownFailureText({
+      failure: {
+        code: 'unknown_side_effect',
+        message: 'run r1 ended with an unconfirmed external effect: test.effect call tool:1'
+      }
+    })
+  ).toBe('有一项操作的结果未确认。请先核对操作结果，再决定是否重试。');
 });
 it('reports an operation whose result could not be confirmed', () => {
   expect(

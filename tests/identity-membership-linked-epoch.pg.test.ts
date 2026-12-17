@@ -16,20 +16,22 @@ import {
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
 
-async function member(pool: Pool, tenantId: string): Promise<string> {
+async function member(pool: Pool, tenantId: string) {
   const userId = newEntityId();
+  const accountId = newEntityId();
+  await pool.query("INSERT INTO identity_accounts(id,authentication_mode) VALUES($1,'account')", [
+    accountId
+  ]);
   await pool.query(
     `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at)
      VALUES ($1,$2,$3,'Member','active','[]','unusable:account',now(),now())`,
     [userId, tenantId, `${userId}@example.test`]
   );
-  // 0252 moved account provisioning from the identity_users trigger into the store.
-  await pool.query('INSERT INTO identity_accounts(id) VALUES ($1)', [userId]);
   await pool.query(
-    'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES ($1,$1,$2)',
-    [userId, tenantId]
+    'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)',
+    [userId, accountId, tenantId]
   );
-  return userId;
+  return { userId, accountId };
 }
 
 async function fence(pool: Pool, userId: string) {
@@ -58,35 +60,41 @@ describePg('identity membership link fence', () => {
       const existing = await member(pool, tenantId);
       await pool.query(
         "UPDATE identity_account_memberships SET linked_at=linked_at + interval '1.234567 seconds' WHERE user_id=$1",
-        [existing]
+        [existing.userId]
       );
       await migrateTestSchema(pool, schema);
 
-      const backfilled = await fence(pool, existing);
+      const backfilled = await fence(pool, existing.userId);
       expect(backfilled.stored).toBe(backfilled.expected);
 
       const added = await member(pool, tenantId);
-      const inserted = await fence(pool, added);
+      const inserted = await fence(pool, added.userId);
       expect(inserted.stored).toBe(inserted.expected);
 
       await pool.query(
         "UPDATE identity_account_memberships SET linked_at=linked_at + interval '0.000001 seconds', linked_at_epoch='forged' WHERE user_id=$1",
-        [added]
+        [added.userId]
       );
-      const relinked = await fence(pool, added);
+      const relinked = await fence(pool, added.userId);
       expect(relinked.stored).toBe(relinked.expected);
       expect(relinked.stored).not.toBe(inserted.stored);
 
-      const principal = {
-        subject: { kind: 'user', id: added },
+      const principal = (accountId: string): Parameters<typeof sessionEnterpriseMember>[2] => ({
+        subject: { kind: 'user', id: added.userId },
+        source: 'http-session',
+        delegatedBy: null,
+        accountAuthentication: { kind: 'account-session', accountId, sessionId: newEntityId() },
         tenantId,
         workspaceId: tenantId
-      } as unknown as Parameters<typeof sessionEnterpriseMember>[2];
-      expect(
-        await sessionEnterpriseMember(postgresEngine(pool), tenantId, principal)
-      ).toMatchObject({
+      });
+      const engine = postgresEngine(pool);
+      expect(await sessionEnterpriseMember(engine, tenantId, principal(added.accountId))).toEqual({
+        accountId: added.accountId,
         linkedAt: relinked.expected
       });
+      expect(
+        await sessionEnterpriseMember(engine, tenantId, principal(existing.accountId))
+      ).toBeUndefined();
     } finally {
       await dropTestSchema(pool, schema);
       await pool.end();

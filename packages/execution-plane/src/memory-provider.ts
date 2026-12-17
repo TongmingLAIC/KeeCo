@@ -2,6 +2,8 @@ import type { MemoryScopeRef } from '@keeco/contracts';
 import {
   CoreMemoryError,
   memoryDocumentDisabled,
+  documentMaterials,
+  isDocumentPart,
   memoryMaterialDigest,
   type CoreMemoryPort,
   type MemoryCommandReceipt,
@@ -100,15 +102,15 @@ export class CoreMemoryProvider
       write: true,
       inspection: false
     });
-    const result: MemoryWritePolicy['scopes'][number][] = [];
-    for (const scope of scopes)
-      if (scope.writable)
-        result.push({
-          kind: scope.kind,
-          id: scope.id,
-          enabled: (await core.document(actor, scope)).enabled
-        });
-    return { scopes: result };
+    const writable = scopes.filter((scope) => scope.writable);
+    if (!writable.length) return { scopes: [] };
+    const records = await core.currentMany(actor, writable);
+    return {
+      scopes: writable.map(({ kind, id }, index) => {
+        const current = records[index];
+        return { kind, id, enabled: current?.deleted ? true : (current?.enabled ?? true) };
+      })
+    };
   }
 
   async command(
@@ -211,21 +213,23 @@ export class CoreMemoryProvider
         (record.private && !privateTask)
       )
         continue;
-      materials.push({
-        source: {
-          provider: 'keeco.memory',
-          resourceType: scope.kind,
-          id: record.id,
-          part: 'body',
-          revision: String(record.revision),
-          digest: memoryMaterialDigest(record.body)
-        },
-        label: labels[scope.kind],
-        visibility: record.private ? 'private' : 'resource',
-        form: 'original',
-        mediaType: 'text/plain',
-        text: record.body
-      });
+      materials.push(
+        ...documentMaterials({
+          source: {
+            provider: 'keeco.memory',
+            resourceType: scope.kind,
+            id: record.id,
+            part: 'body',
+            revision: String(record.revision),
+            digest: memoryMaterialDigest(record.body)
+          },
+          label: labels[scope.kind],
+          visibility: record.private ? 'private' : 'resource',
+          form: 'original',
+          mediaType: 'text/plain',
+          text: record.body
+        })
+      );
     }
     if (privateTask) materials.push(...(await personalMemoryMaterials(core, actor, scopes)));
     request.signal?.throwIfAborted();
@@ -290,7 +294,7 @@ export class CoreMemoryProvider
       const record = records.find((row) => row.id === item.source.id);
       return (
         item.source.provider === 'keeco.memory' &&
-        item.source.part === 'body' &&
+        isDocumentPart(item.source) &&
         !!record &&
         record.scope.kind === item.source.resourceType &&
         scopes.some((scope) => scope.kind === record.scope.kind && scope.id === record.scope.id) &&

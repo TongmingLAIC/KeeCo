@@ -1,3 +1,5 @@
+import { systemOneProjection, systemOneRegistration } from '@keeco/plugins/system-one';
+import type { PlatformRuntime } from './runtime.js';
 import { personalDataOwnerId, type PersonalDataOwner } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -45,16 +47,21 @@ export async function openRuntimePluginControls(
       ? (await db.sqlite.query(sql.replace(/\$\d+/g, '?'), values)).rows
       : ((await db.pool.query(sql, values)).rows as Record<string, unknown>[]);
   const read = async (key: string): Promise<RuntimePluginState> => {
-    await query(
-      "INSERT INTO runtime_plugin_controls VALUES($1,$2,0,1,'idle',NULL) ON CONFLICT(scope_key,plugin_key) DO NOTHING",
-      [scope, key]
-    );
-    const row = (
-      await query('SELECT * FROM runtime_plugin_controls WHERE scope_key=$1 AND plugin_key=$2', [
-        scope,
-        key
-      ])
-    )[0]!;
+    const lookup = async () =>
+      (
+        await query('SELECT * FROM runtime_plugin_controls WHERE scope_key=$1 AND plugin_key=$2', [
+          scope,
+          key
+        ])
+      )[0];
+    let row = await lookup();
+    if (!row) {
+      await query(
+        "INSERT INTO runtime_plugin_controls VALUES($1,$2,0,1,'idle',NULL) ON CONFLICT(scope_key,plugin_key) DO NOTHING",
+        [scope, key]
+      );
+      row = (await lookup())!;
+    }
     return {
       key,
       revision: Number(row['revision']),
@@ -115,7 +122,18 @@ export async function openRuntimePluginControls(
       );
     }
   };
-  return new RuntimePluginControls(store);
+  return new RuntimePluginControls(store, [systemOneProjection.key]);
+}
+
+export async function mountSystemOne(
+  { harness, composition }: Pick<PlatformRuntime, 'harness' | 'composition'>,
+  controls: RuntimePluginControls | null
+) {
+  if (controls)
+    harness.useSystemOneGuard(async () =>
+      Boolean(await controls.authorizationSnapshot(systemOneProjection.key))
+    );
+  await composition.mount(systemOneRegistration(harness, controls));
 }
 
 export function registerRuntimePluginManagement(

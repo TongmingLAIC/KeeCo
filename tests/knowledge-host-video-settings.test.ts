@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqliteDatabase } from '@keeco/storage';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KnowledgeSubscriptionError } from '../packages/plugins/src/modules/knowledge-subscription/host/plans.js';
 import {
   KnowledgeSubscriptionHost,
@@ -229,6 +229,73 @@ it('shares the user-facing guidance with the adapter', async () => {
     ).href
   );
   expect(videoFailureGuidance('knowledge_video_host_unavailable')).toContain(unavailableGuidance);
+});
+
+// The canvas a plan's video is drawn on. A plan that follows the host takes
+// the host setting; one that chose for itself keeps its choice. A save that
+// says nothing about it, as one that only moves the FFmpeg paths, keeps what
+// was saved.
+describe('video orientation', () => {
+  const database = () => SqliteDatabase.open(join(directory, 'orientation.db'));
+
+  it('is landscape until someone chooses portrait, and persists that choice', async () => {
+    const db = await database();
+    try {
+      const host = hostWith(db);
+      await host['loadOperatorEditableSettings']();
+      expect(host.videoOrientation()).toBe('landscape');
+      expect(host.hostSettingsView().videoOrientation).toBe('landscape');
+      await host.applyHostSettings({ ffmpeg, ffprobe, videoOrientation: 'portrait' });
+      expect(host.videoOrientation()).toBe('portrait');
+      const reloaded = hostWith(db);
+      await reloaded['loadOperatorEditableSettings']();
+      expect(reloaded.videoOrientation()).toBe('portrait');
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('keeps the saved canvas when a save does not mention it', async () => {
+    const db = await database();
+    try {
+      const host = hostWith(db);
+      await host['loadOperatorEditableSettings']();
+      await host.applyHostSettings({ ffmpeg, ffprobe, videoOrientation: 'portrait' });
+      // A chat that only moves the paths sends no canvas.
+      await host.applyHostSettings({ ffmpeg, ffprobe, networkHosts: [] });
+      expect(host.videoOrientation()).toBe('portrait');
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('refuses a canvas that is not one of the two', async () => {
+    const db = await database();
+    try {
+      const host = hostWith(db);
+      await host['loadOperatorEditableSettings']();
+      await expect(
+        host.applyHostSettings({ ffmpeg, ffprobe, videoOrientation: 'square' })
+      ).rejects.toThrow(KnowledgeSubscriptionError);
+      expect(host.videoOrientation()).toBe('landscape');
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('resolves a plan: its own choice, else the host setting', async () => {
+    const host = hostWith();
+    expect(host.videoOrientationFor({ orientation: 'landscape' })).toBe('landscape');
+    expect(host.videoOrientationFor({ orientation: 'portrait' })).toBe('portrait');
+    expect(host.videoOrientationFor({ orientation: 'follow' })).toBe('landscape');
+    // A plan saved before the field existed has none at all.
+    expect(host.videoOrientationFor({})).toBe('landscape');
+    Object.assign(host, {
+      preparedSettings: { configuration: { videoOrientation: 'portrait' } }
+    });
+    expect(host.videoOrientationFor({ orientation: 'follow' })).toBe('portrait');
+    expect(host.videoOrientationFor({ orientation: 'landscape' })).toBe('landscape');
+  });
 });
 
 // When the assistant admits a CDN on the person's behalf, it names the custom

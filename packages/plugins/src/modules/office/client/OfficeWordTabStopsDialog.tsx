@@ -46,11 +46,7 @@ export function OfficeWordTabStopsDialog({
   onClose: () => void;
 }) {
   useInterfaceLanguage();
-  const [positions, setPositions] = useState(
-    current
-      .map((stop) => String(stop.posPt))
-      .join(', ')
-  );
+  const [positions, setPositions] = useState(current.map((stop) => String(stop.posPt)).join(', '));
   const [align, setAlign] = useState<TabStop['align']>(current[0]?.align ?? 'left');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -119,11 +115,7 @@ export function OfficeWordTabStopsDialog({
           </StatusNotice>
         ) : null}
         <div className="office-word-bookmark-actions">
-          <Button
-            type="text"
-            disabled={locked || saving}
-            onClick={() => void apply([])}
-          >
+          <Button type="text" disabled={locked || saving} onClick={() => void apply([])}>
             {interfaceCopy('清除全部')}
           </Button>
         </div>

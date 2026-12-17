@@ -69,6 +69,7 @@ export * from './device-discovery.js';
 export * from './device-discovery-mdns.js';
 export * from './peer-tls.js';
 export * from './peer-connections.js';
+export * from './peer-relay-transport.js';
 export * from './peer-advertisement.js';
 export * from './peer-relay.js';
 export * from './peer-relay-hub.js';

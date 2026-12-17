@@ -4,7 +4,11 @@ import type {
   pluginPublicActions
 } from '@keeco/contracts';
 import type { LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode } from 'react';
+
+export const AccountConnectionControls = createContext<ReactNode>(null);
+export const CatalogRuntimeSidebar = createContext<HTMLElement | null>(null);
+
 export interface PluginDetailSection {
   key: string;
   label?: ReactNode;
@@ -22,7 +26,8 @@ export interface PluginDetailMenuLink {
 }
 
 type Declaration = Extract<PluginDeclaration, { specVersion: '1.1' }>;
-export type CatalogPlatformState = 'active' | 'failed' | 'unavailable' | 'installed_disabled';
+export type CatalogPlatformState =
+  'not-installed' | 'active' | 'failed' | 'unavailable' | 'installed_disabled';
 
 /** Read-only catalog and installation facts for a shipped plugin's detail view. */
 export interface CatalogDetailContext {
@@ -55,6 +60,7 @@ export interface CatalogDetailContext {
 }
 
 export interface CatalogDetailContribution {
+  runtimeView?: ReactNode;
   hideActiveBadges?: boolean;
   hideSkills?: boolean;
   accountLayout?: boolean;

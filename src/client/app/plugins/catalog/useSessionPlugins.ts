@@ -1,4 +1,11 @@
-import { createElement, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import {
+  createElement,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   sessionPluginSelectionKey,
@@ -20,7 +27,7 @@ import {
 import { interfaceCopy as copy } from '../../../shared/interfaceCopy';
 import { useKnowledgeSessionOptions } from '@keeco/plugins/knowledge-subscription/client';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
-import { isLegacyCreatorSelection } from './authoringIdentity';
+import { isLegacyAuthoringSelection } from './authoringIdentity';
 import { executionItemToDisplay } from './display';
 import { SessionPluginComposer } from './SessionPluginComposer';
 
@@ -66,7 +73,7 @@ export function sessionPluginIdentity(item: ExecutionPluginCatalogItemView) {
 }
 
 function pluginUsage(item: ExecutionPluginCatalogItemView): HomeRecentEntry | undefined {
-  if (isLegacyCreatorSelection(item.selection)) return;
+  if (isLegacyAuthoringSelection(item.selection)) return;
   const identity = sessionPluginIdentity(item);
   return identity && { kind: 'plugin', ...identity };
 }
@@ -102,10 +109,32 @@ export function useSessionPlugins(
   latest.current = selected;
   const authenticated = status === 'authenticated' && Boolean(subject);
   const catalog = useSessionPluginCatalog(loadMentions || editing || browsing || !!selected.length);
-  const items = (catalog.data?.items ?? []).map((item) => display(item));
-  const current = selected.map((pin) => availableSelection(items, pin) ?? pin);
-  const choices = items.filter(
-    (item) => item.selection && item.selectable && !item.defaultForSession
+  const items = useMemo(
+    () => (catalog.data?.items ?? []).map((item) => display(item)),
+    [catalog.data?.items, display]
+  );
+  const current = useMemo(
+    () => selected.map((pin) => availableSelection(items, pin) ?? pin),
+    [selected, items]
+  );
+  const choices = useMemo(
+    () => items.filter((item) => item.selection && item.selectable && !item.defaultForSession),
+    [items]
+  );
+  const { isPending, isError, refetch } = catalog;
+  const panel = useMemo(
+    () =>
+      createElement(SessionPluginComposer, {
+        open: editing,
+        onClose: () => setEditing(false),
+        items,
+        selected: current,
+        onChange: setSelected,
+        loading: isPending,
+        error: isError ? copy('插件目录读取失败，请重试。') : undefined,
+        onReload: () => void refetch()
+      }),
+    [editing, items, current, setSelected, isPending, isError, refetch]
   );
   const reportWebsiteError = (error: unknown) => {
     if (activeOwner.current === owner)
@@ -154,7 +183,7 @@ export function useSessionPlugins(
     });
   };
   const planOptions = useKnowledgeSessionOptions(choices, current, browsing, !!disabledReason, add);
-  const mentionChoices = choices.filter((item) => !isLegacyCreatorSelection(item.selection));
+  const mentionChoices = choices.filter((item) => !isLegacyAuthoringSelection(item.selection));
   const mentions: SessionPluginMention[] = mentionChoices.map((item) => {
     const value = item.selection!;
     const id = sessionPluginSelectionKey(value);
@@ -284,16 +313,7 @@ export function useSessionPlugins(
           })
         ]
       },
-      panel: createElement(SessionPluginComposer, {
-        open: editing,
-        onClose: () => setEditing(false),
-        items,
-        selected: current,
-        onChange: setSelected,
-        loading: catalog.isPending,
-        error: catalog.isError ? copy('插件目录读取失败，请重试。') : undefined,
-        onReload: () => void catalog.refetch()
-      })
+      panel
     }
   };
 }

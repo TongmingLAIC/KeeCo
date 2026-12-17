@@ -6,6 +6,7 @@ import {
   composeDeck,
   createPresentation,
   deckFromTheme,
+  usesBriefingTheme,
   isOfficeThemeId,
   legacyThemeTarget,
   OFFICE_THEME_IDS,
@@ -265,7 +266,9 @@ class PptxEngine implements FormatEngine {
       }
     }
     const commands = composeDeck(
-      deck,
+      deck.designMode === 'newTheme' && deck.theme === undefined && usesBriefingTheme(opened.parts)
+        ? { ...deck, theme: 'briefing' }
+        : deck,
       undefined,
       sourceSlides,
       opened.model,

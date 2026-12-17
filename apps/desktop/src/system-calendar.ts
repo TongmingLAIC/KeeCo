@@ -8,7 +8,7 @@ import {
   type SystemCalendarReply,
   type SystemCalendarRequest,
   type SystemCalendarEvent
-} from '@keeco/contracts';
+} from '@keeco/contracts/desktop-host';
 
 /** The executable is a host-selected bundled helper; never supplied by a caller. */
 export function createSystemCalendar(

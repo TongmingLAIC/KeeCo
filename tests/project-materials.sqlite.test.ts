@@ -8,10 +8,11 @@ import { createProjectToolsAccess } from '@keeco/execution-plane';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { documentDigest } from '@keeco/document';
 import { newEntityId } from '@keeco/ids';
+import { applyProjectMaterialsSchema } from '@keeco/local-schema';
 import {
-  openSqliteProjectMaterials,
+  migrateIsoTimestamps,
   sessionRuntimeTools,
-  sqliteProjectMaterials,
+  SqlProjectMaterials,
   sqliteProjects
 } from '@keeco/plugins/sessions';
 import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
@@ -71,12 +72,13 @@ const commit = async (documentId: string, content: string, key: string) => {
 
 it('pins, repins and removes owned materials and refuses other principals', async () => {
   const db = runtime.runtime.context.sqliteDatabase;
-  const project = await sqliteProjects(db).create(actor, {
+  const projects = sqliteProjects(db);
+  const project = await projects.create(actor, {
     name: '资料项目',
     description: '',
     commandKey: 'materials-project'
   });
-  const materials = sqliteProjectMaterials(db);
+  const materials = new SqlProjectMaterials(projects);
   const documentId = newEntityId();
   await commit(documentId, 'Original', 'v1');
   const resolve = (id: string) => runtime.runtime.context.document.store.readDocument(actor, id, 0);
@@ -119,7 +121,8 @@ it('pins, repins and removes owned materials and refuses other principals', asyn
 
 it('searches only the owner’s other project sessions and resolves materials through the session', async () => {
   const db = runtime.runtime.context.sqliteDatabase;
-  const project = await sqliteProjects(db).create(actor, {
+  const projects = sqliteProjects(db);
+  const project = await projects.create(actor, {
     name: '检索项目',
     description: '',
     commandKey: 'search-project'
@@ -149,7 +152,7 @@ it('searches only the owner’s other project sessions and resolves materials th
   };
   const user = await item('user_message', { text: '预算 50% 完成' }, 1);
   await item('agent_message', { detail: '无关内容' }, 2);
-  const materials = sqliteProjectMaterials(db);
+  const materials = new SqlProjectMaterials(projects);
   const result = await materials.searchSessions(actor, current.id, '50% 完成', 10);
   expect(result).toMatchObject({
     project: { id: project.id, name: '检索项目' },
@@ -172,13 +175,7 @@ it('searches only the owner’s other project sessions and resolves materials th
     { documentId, commandKey: 'search-material' },
     (id) => runtime.runtime.context.document.store.readDocument(actor, id, 0)
   );
-  const access = createProjectToolsAccess(
-    {
-      materialForRead: materials.forRead.bind(materials),
-      searchSessions: materials.searchSessions.bind(materials)
-    },
-    runtime.runtime.context.document.store
-  );
+  const access = createProjectToolsAccess(materials, runtime.runtime.context.document.store);
   const tool = sessionRuntimeTools({
     resolve: () => ({ readProjectMaterial: access.readMaterial }) as never,
     interactions: []
@@ -225,7 +222,8 @@ it('searches only the owner’s other project sessions and resolves materials th
 
 it('converts legacy epoch timestamps and reopens', async () => {
   const db = runtime.runtime.context.sqliteDatabase;
-  const project = await sqliteProjects(db).create(actor, {
+  const projects = sqliteProjects(db);
+  const project = await projects.create(actor, {
     name: '旧资料',
     description: '',
     commandKey: 'legacy-materials'
@@ -274,10 +272,13 @@ it('converts legacy epoch timestamps and reopens', async () => {
     [legacy.id, actor.tenantId, project.id, newEntityId(), actor.userId, legacy.at]
   );
   for (const table of ['keeco_schema_versions', 'keeco_domain_migrations'])
-    await db.query(`DELETE FROM ${table} WHERE domain='project-material-timestamps'`);
+    await db.query(
+      `DELETE FROM ${table} WHERE domain IN ('project-material-timestamps','project-material-catalog')`
+    );
 
-  await openSqliteProjectMaterials(db);
-  const materials = await openSqliteProjectMaterials(db);
+  await applyProjectMaterialsSchema(db, migrateIsoTimestamps);
+  await applyProjectMaterialsSchema(db, migrateIsoTimestamps);
+  const materials = new SqlProjectMaterials(projects);
   expect(await materials.list(actor, project.id)).toEqual([
     expect.objectContaining({
       id: legacy.id,
@@ -285,8 +286,10 @@ it('converts legacy epoch timestamps and reopens', async () => {
       source: 'missing'
     })
   ]);
-  expect((await db.query('SELECT * FROM project_materials ORDER BY id')).rows).toHaveLength(
-    kept.length + 1
+  const restored = (await db.query('SELECT * FROM project_materials ORDER BY id')).rows;
+  expect(restored).toHaveLength(kept.length + 1);
+  expect(restored).toEqual(
+    expect.arrayContaining([...kept, expect.objectContaining({ id: legacy.id, kind: 'document' })])
   );
   expect((await db.query('SELECT * FROM project_material_commands')).rows).toEqual(receipts);
   expect(

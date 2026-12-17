@@ -94,6 +94,58 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     await until(async () => (await peer.connections()) === 0);
   });
 
+  it('reuses only the scoped handshake and rechecks the live catalog and grant for every read', async () => {
+    const { revision, row } = await activate(h, peer);
+    const scope = h.owner.createCallScope();
+    const read = (id: string) =>
+      scope.call(
+        invocationFor(row, revision, { callId: id, attemptId: id }),
+        COMPONENT_ID,
+        'echo',
+        { value: id }
+      );
+    const start = peer.requests.length;
+    try {
+      const first = await read('first');
+      expect(first.record.state).toBe('succeeded');
+      const opened = peer.requests.slice(start);
+      const afterOpen = peer.requests.length;
+      const connected = peer.tcpConnections;
+      const second = await read('second');
+      expect(second.record.state).toBe('succeeded');
+      expect(second.record.id).not.toBe(first.record.id);
+      expect(opened.length).toBeGreaterThan(2);
+      expect(peer.requests.slice(afterOpen)).toEqual(['tools/list', 'tools/call']);
+      expect(peer.tcpConnections).toBe(connected);
+      expect((await read('second')).replay).toBe(true);
+      const crossRun = await scope.call(
+        { ...invocationFor(row, revision), runId: 'another-run' },
+        COMPONENT_ID,
+        'echo',
+        { value: 'no' }
+      );
+      expect(crossRun.record).toMatchObject({ state: 'refused', failure: 'connection_changed' });
+      peer.catalog = [];
+      expect((await read('withdrawn')).record.state).toBe('refused');
+      expect(peer.calls.map((c) => c.name)).toEqual(['echo', 'echo']);
+      const {
+        approvals: [approval]
+      } = snapshotOf(h);
+      await h.owner.revokeApproval({
+        principal,
+        installationId: row.id,
+        componentId: COMPONENT_ID,
+        packageDigest: revision.digest,
+        expectedRevision: approval!.revision
+      });
+      await expect(read('revoked')).rejects.toThrow();
+    } finally {
+      await scope.close();
+    }
+    await expect(read('closed')).rejects.toMatchObject({ code: 'closed' });
+    await until(async () => (await peer.connections()) === 0);
+  });
+
   it('routes peer elicitation through the injected decision port; without a port input stays unknown', async () => {
     // Owner WITHOUT the port: the elicitation capability is never advertised,
     // so the peer's input-required response cannot be fulfilled (default-deny).

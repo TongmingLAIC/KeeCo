@@ -5,12 +5,14 @@ import {
   type SessionAgentDebugConversationProps
 } from '@keeco/shared/pluginUI/agentDebug';
 import type { ComponentType } from 'react';
+import { createPortal } from 'react-dom';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { assetLocalization, localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { isDebugExecutionLocationUpdate } from './model/workbenchNavigation';
+import { useResolvedAvatarUrl } from './useResolvedAvatarUrl';
 
 import { DEFAULT_AGENT_AVATARS, PageHeader, ProPageContainer } from '@keeco/components/advanced';
 import { AssetLocalizationEditor } from '@keeco/components/advanced/AssetLocalizationEditor';
@@ -19,6 +21,7 @@ import {
   Alert,
   App,
   Button,
+  DialogSurface,
   IconButton,
   Drawer,
   Form,
@@ -48,8 +51,8 @@ import {
 import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import {
   ApiError,
+  apiProblemCode,
   maasGatewayApi,
-  readAgentAttachmentBlob,
   selfModelsApi,
   uploadAgentAttachment,
   type AuthorizedModelAuthoringView,
@@ -152,6 +155,7 @@ import {
 } from './components/AgentConsoleReleasePanel';
 import { findAgentGrant } from './model/agentCatalogPresentation';
 import { AgentDebugSession } from './components/AgentDebugSession';
+import { AiAssistDialog } from './components/AiAssistDialog';
 import { ConversationalConfigPanel } from './components/ConversationalConfigPanel';
 import { ConversationalStudioLayout } from './components/ConversationalStudioLayout';
 import { NodeCatalog, type WorkflowCatalogMaterialKey } from './components/NodeCatalog';
@@ -186,6 +190,11 @@ import {
   STUDIO_PENDING_MODEL_CATALOG_ID,
   STUDIO_PENDING_MODEL_ID
 } from './model/conversationalTemplate';
+import {
+  applyAssistSuggestions,
+  type AiAssistFieldId,
+  type AiAssistFillResult
+} from './model/aiAssistFill';
 import { collectPublishBlockers } from './model/publishReadiness';
 import {
   appendAuthorizationGroup,
@@ -209,6 +218,7 @@ import {
   planNodeGroupDeletion,
   planSerialGraphConnection,
   planSerialNodeInsertion,
+  workflowControlFlowPresentation,
   planStructuredNodeInsertion
 } from './model/workflowGraphEditing';
 import { presentWorkflowIssue } from './model/workflowIssuePresentation';
@@ -256,7 +266,6 @@ const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
 
 const AVATAR_STORAGE_PREFIX = 'tlaic.agent-studio.avatar:';
-const AVATAR_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 
 function useActivatedSurface(open: boolean) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -346,53 +355,6 @@ function readStoredAvatar(agentId?: string) {
   } catch {
     return DEFAULT_AGENT_AVATARS[0].src;
   }
-}
-
-/**
- * Resolves a server-side avatar reference to a display URL. Static
- * library paths render directly; `attachment:<id>` refs must go through the
- * authenticated blob transport — pointing <img src> at the download URL
- * drops the auth headers, so it never loads.
- */
-function useResolvedAvatarUrl(avatarRef: string | null | undefined) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const [url, setUrl] = useState<string | undefined>(undefined);
-  useEffect(() => {
-    if (!avatarRef) {
-      setUrl(undefined);
-      return;
-    }
-    if (avatarRef.startsWith('/')) {
-      setUrl(avatarRef);
-      return;
-    }
-    const attachmentId = avatarRef.startsWith('attachment:')
-      ? avatarRef.slice('attachment:'.length)
-      : '';
-    if (!attachmentId) {
-      setUrl(undefined);
-      return;
-    }
-    const controller = new AbortController();
-    let objectUrl: string | undefined;
-    let active = true;
-    readAgentAttachmentBlob(attachmentId, controller.signal, AVATAR_PREVIEW_MAX_BYTES)
-      .then((blob) => {
-        if (!active) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      })
-      .catch(() => {
-        if (active) setUrl(undefined);
-      });
-    return () => {
-      active = false;
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [avatarRef]);
-  return url;
 }
 
 /**
@@ -502,7 +464,9 @@ function WorkbenchCanvasShortcuts({
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.isComposing) return;
       const key = event.key.toLowerCase();
       const target = event.target instanceof Element ? event.target : null;
-      const insideTransientSurface = Boolean(target?.closest('.ant-modal, .ant-drawer'));
+      const insideTransientSurface = Boolean(
+        target?.closest('[role="dialog"], .ant-modal, .ant-drawer')
+      );
 
       if (key === 's' && !event.shiftKey) {
         // The workbench owns save; never let the browser open its “save webpage” dialog.
@@ -709,6 +673,67 @@ function AgentCreateStudio({
   const [debugPageOpen, setDebugPageOpen] = useState(false);
   const [pendingWorkflowId, setPendingWorkflowId] = useState<string>();
   const consoleAuthoring = surface === 'admin';
+  // ✦ AI 自动创建 (create mode only): suggestions backfill the form; provenance
+  // badges mark AI-filled fields and drop on the first manual edit of a field.
+  const [aiAssistOpen, setAiAssistOpen] = useState(false);
+  const [aiApplyNonce, setAiApplyNonce] = useState(0);
+  const [aiProvenance, setAiProvenance] = useState<Partial<Record<AiAssistFieldId, boolean>>>({});
+  const [aiToolSuggestions, setAiToolSuggestions] = useState<
+    import('@keeco/contracts').AgentAuthoringAssistToolSuggestion[]
+  >([]);
+  async function generateAssist(
+    description: string,
+    options?: { signal?: AbortSignal; restrictToFields?: readonly AiAssistFieldId[] }
+  ): Promise<AiAssistFillResult> {
+    const response = await agentLifecycleApi.authoringAssist(
+      { description },
+      {
+        signal: options?.signal ?? null
+      }
+    );
+    const result = applyAssistSuggestions(response.suggestions, {
+      spec,
+      models: modelsQuery.data ?? [],
+      ...(options?.restrictToFields ? { restrictToFields: options.restrictToFields } : {})
+    });
+    if (result.spec !== spec) {
+      setSpec(result.spec);
+      // Bump the form sync key so the panel re-reads valuesFromSpec.
+      setAiApplyNonce((nonce) => nonce + 1);
+    }
+    if (result.modelCatalogId) await selectCreateModel(result.modelCatalogId);
+    if (result.applied.length) {
+      setAiProvenance((current) => {
+        const next = { ...current };
+        for (const field of result.applied) next[field] = true;
+        return next;
+      });
+    }
+    if (options?.restrictToFields) {
+      // Retry round: fields that passed before keep their provenance and any
+      // field now fixed gains its badge.
+      setAiProvenance((current) => {
+        const next = { ...current };
+        for (const field of options.restrictToFields!) delete next[field];
+        for (const field of result.applied) next[field] = true;
+        return next;
+      });
+    }
+    if (result.toolSuggestions.length) setAiToolSuggestions(result.toolSuggestions);
+    return result;
+  }
+  function clearAiProvenance(fields: readonly AiAssistFieldId[]) {
+    setAiProvenance((current) => {
+      const next = { ...current };
+      let changed = false;
+      for (const field of fields)
+        if (next[field]) {
+          delete next[field];
+          changed = true;
+        }
+      return changed ? next : current;
+    });
+  }
   async function selectCreateModel(modelCatalogId?: string) {
     if (!modelCatalogId?.trim()) {
       setSpec((current) =>
@@ -788,6 +813,10 @@ function AgentCreateStudio({
           typeof error.body === 'object' && error.body && 'code' in error.body
             ? String((error.body as { code?: string }).code ?? '')
             : '';
+        if (code === 'agent_name_conflict') {
+          void message.error('创建失败：智能体名称已被占用，请换一个名称');
+          return;
+        }
         if (code === 'agent_spec_invalid' || code === 'agent_draft_encode_failed') {
           void message.error(error.message || '保存失败：草稿无法编码，请检查配置后重试');
           return;
@@ -813,6 +842,16 @@ function AgentCreateStudio({
       className="agent-workbench-page agent-studio-page"
     >
       <ConversationalStudioLayout
+        toolbar={
+          <Button
+            type="text"
+            variant="outlined"
+            icon={<Sparkles size={15} />}
+            onClick={() => setAiAssistOpen(true)}
+          >
+            ✦ {interfaceCopy('AI 自动创建')}
+          </Button>
+        }
         previewPlacement={consoleAuthoring ? 'page' : 'split'}
         previewOpen={debugPageOpen}
         previewDrawerOpen={previewDrawerOpen}
@@ -835,7 +874,7 @@ function AgentCreateStudio({
             releasePanel={<AgentConsoleReleasePanel releases={[]} dirty />}
             spec={spec}
             agentName={displayName}
-            syncKey="create-draft"
+            syncKey={`create-draft${aiApplyNonce ? `:ai${aiApplyNonce}` : ''}`}
             tenantId={tenantId}
             studioStorageKey={`create:${tenantId}`}
             draftWorkflowId={pendingWorkflowId}
@@ -869,6 +908,9 @@ function AgentCreateStudio({
             onAvatarChange={avatarChoice.apply}
             onAvatarUpload={uploadAvatarToAttachmentPlane}
             workflowEditorHref={navigation.workflowEditorHref}
+            aiFieldProvenance={aiProvenance}
+            onAiFieldEdit={clearAiProvenance}
+            aiToolSuggestions={aiToolSuggestions}
             onChange={setSpec}
             onModelChange={selectCreateModel}
             onSave={() => void persistCreate()}
@@ -877,10 +919,12 @@ function AgentCreateStudio({
         }
         preview={
           <AgentDebugSession
-            showEvidence={consoleAuthoring}
+            showEvidence={consoleAuthoring && debugPageOpen}
             onClose={
               consoleAuthoring
-                ? () => setDebugPageOpen(false)
+                ? debugPageOpen
+                  ? () => setDebugPageOpen(false)
+                  : undefined
                 : screens.xl
                   ? undefined
                   : () => setPreviewDrawerOpen(false)
@@ -893,6 +937,19 @@ function AgentCreateStudio({
             onModelChange={selectCreateModel}
           />
         }
+      />
+      <AiAssistDialog
+        open={aiAssistOpen}
+        onClose={() => setAiAssistOpen(false)}
+        onGenerate={generateAssist}
+        onDeepCreate={(description) => {
+          setAiAssistOpen(false);
+          navigate('/session', {
+            state: {
+              launchPrompt: `/agent-creator ${description || ''}`.trim()
+            }
+          });
+        }}
       />
     </ProPageContainer>
   );
@@ -922,8 +979,12 @@ function AuthoringWorkbench({
   const mobile = useMobileForm();
   const inspectorId = useId();
   const inspectorRef = useRef<HTMLDivElement>(null);
+  const canvasColumn = useRef<HTMLElement>(null);
+  const [nodeInspector, setNodeInspector] = useState<HTMLDivElement | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState<boolean>();
   const showInspector = inspectorOpen ?? !mobile;
+  const desktopConsole = surface === 'admin' && !mobile;
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     if (inspectorOpen) inspectorRef.current?.focus({ preventScroll: true });
   }, [inspectorOpen]);
@@ -1128,6 +1189,40 @@ function AuthoringWorkbench({
   const [debugRuntimeSnapshot, setDebugRuntimeSnapshot] = useState<WorkflowRuntimeSnapshot>();
   const [releaseOpen, setReleaseOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const catalogId = useId();
+  const catalogTriggerRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const catalogPanelRef = useRef<HTMLDivElement>(null);
+  const closeCatalog = useCallback(() => {
+    setCatalogOpen(false);
+    catalogTriggerRef.current?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!catalogOpen || mobile) return;
+    function dismissOutside(event: Event) {
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        !catalogPanelRef.current?.contains(target) &&
+        !catalogTriggerRef.current?.contains(target)
+      ) {
+        setCatalogOpen(false);
+      }
+    }
+    function dismissOnEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeCatalog();
+    }
+    document.addEventListener('pointerdown', dismissOutside, true);
+    document.addEventListener('focusin', dismissOutside, true);
+    document.addEventListener('keydown', dismissOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside, true);
+      document.removeEventListener('focusin', dismissOutside, true);
+      document.removeEventListener('keydown', dismissOnEscape);
+    };
+  }, [catalogOpen, closeCatalog, mobile]);
   const [nodeFinderOpen, setNodeFinderOpen] = useState(false);
   const [validationModalOpen, setValidationModalOpen] = useState(false);
   const debugSurfaceActivated = useActivatedSurface(debugOpen);
@@ -1983,6 +2078,37 @@ function AuthoringWorkbench({
     applyLayouts([command]);
   }
 
+  function arrangeWorkflow() {
+    const workflow = requireWorkflowSpec(activeSpec);
+    const command = { type: 'auto-layout' as const, graph: workflow.graph };
+    const canvas = canvasColumn.current;
+    const { serialStepByNodeId, serialNodeCount } = workflowControlFlowPresentation(workflow);
+    if (surface !== 'admin' || !canvas?.clientWidth || !serialNodeCount || subcanvasRootId) {
+      applyLayout(command);
+      return;
+    }
+    const gap = 150;
+    const nodeHeight = 104;
+    const graphHeight = (serialNodeCount - 1) * gap + nodeHeight;
+    const toolbarSpace = mobile ? 140 : 132;
+    const zoom = Math.max(
+      0.6,
+      Math.min(1, canvas.clientWidth / 410, (canvas.clientHeight - toolbarSpace) / graphHeight)
+    );
+    applyLayouts([
+      {
+        ...command,
+        stack: {
+          stepById: serialStepByNodeId,
+          center: Math.round(canvas.clientWidth / (2 * zoom)),
+          top: mobile || zoom < 1 ? Math.round(76 / zoom) : 102,
+          gap
+        }
+      },
+      { type: 'set-viewport', viewport: { x: 0, y: 0, zoom } }
+    ]);
+  }
+
   function connectCanvasInSerialOrder() {
     if (!serialGraphConnectionPlan) {
       message.info('当前画布已连接，或包含需要手动编排的分支结构');
@@ -2086,6 +2212,7 @@ function AuthoringWorkbench({
           nodeId: recipe.entryNodeId,
           requestKey: `page:${revealNodeSequence.current}`
         });
+        setCatalogOpen(false);
         message.success('已插入完整 UCP/DAP 授权子流程，可使用一次撤销整体删除');
       } catch (error) {
         message.error((error as Error).message || 'UCP/DAP 授权子流程创建失败');
@@ -2663,6 +2790,9 @@ function AuthoringWorkbench({
       } else if (isConflict(error)) {
         failedDraftSaveSequence.current = savingSequence;
         setConflict('draft');
+      } else if (error instanceof ApiError && apiProblemCode(error) === 'agent_name_conflict') {
+        failedDraftSaveSequence.current = savingSequence;
+        message.error('保存失败：智能体名称已被占用，请换一个名称');
       } else {
         failedDraftSaveSequence.current = savingSequence;
         message.error((error as Error).message || '草稿保存失败');
@@ -3222,13 +3352,22 @@ function AuthoringWorkbench({
     selectedNodeId,
     visibleNodeIds: visibleSubcanvasNodeIds
   });
-  const canOpenSelectedSubcanvas = Boolean(
-    selectedNode && supportsSubcanvas(selectedNode) && selectedNode.id !== subcanvasRootId
-  );
   const displayName =
     (target.kind === 'workflow' ? localizedAsset(activeResource, i18n.language).name : '') ||
     localizedAsset(activeSpec.metadata, i18n.language || 'zh-CN').name ||
     localizedAsset(activeResource, i18n.language).name;
+  const nodeCatalog = (
+    <NodeCatalog
+      enterpriseWorkflowName={desktopConsole ? displayName : undefined}
+      insertionContext={catalogInsertionContext}
+      securityMaterial={securityMaterial}
+      onAdd={(kind) => addNode(kind, catalogInsertionContext.intent)}
+      onClose={mobile ? undefined : closeCatalog}
+    />
+  );
+  const canOpenSelectedSubcanvas = Boolean(
+    selectedNode && supportsSubcanvas(selectedNode) && selectedNode.id !== subcanvasRootId
+  );
 
   async function commitWorkflowName(rawName: string) {
     const nextName = rawName.trim();
@@ -3362,8 +3501,7 @@ function AuthoringWorkbench({
       key: 'layout',
       label: interfaceCopy('自动整理节点'),
       icon: <LayoutGrid size={15} />,
-      onClick: () =>
-        applyLayout({ type: 'auto-layout', graph: requireWorkflowSpec(activeSpec).graph })
+      onClick: arrangeWorkflow
     },
     ...(subcanvasRootId
       ? [
@@ -3399,6 +3537,65 @@ function AuthoringWorkbench({
       : [])
   ];
 
+  const catalogPanel = (
+    <DialogSurface
+      ref={catalogPanelRef}
+      id={catalogId}
+      className={desktopConsole ? 'workflow-enterprise-catalog' : 'workflow-canvas-catalog-panel'}
+      aria-modal={false}
+      aria-label={interfaceCopy('节点组件')}
+    >
+      {nodeCatalog}
+    </DialogSurface>
+  );
+  const settingsPanel = target.kind === 'workflow' && (
+    <WorkflowSettingsPanel
+      spec={requireWorkflowSpec(activeSpec)}
+      name={
+        workflowNameDraft?.resourceId === activeResource.id &&
+        workflowNameDraft.version === activeResource.version
+          ? workflowNameDraft.name
+          : displayName
+      }
+      nameDisabled={renameWorkflow.isPending}
+      onNameChange={(value) =>
+        setWorkflowNameDraft({
+          resourceId: activeResource.id,
+          version: activeResource.version,
+          name: value
+        })
+      }
+      onNameCommit={(value) => void commitWorkflowName(value)}
+      onNameCancel={() => setWorkflowNameDraft(undefined)}
+      onDescriptionChange={commitWorkflowDescription}
+      onEditInterface={() => {
+        setSettingsOpen(false);
+        const current = requireWorkflowSpec(activeSpec);
+        const entry =
+          current.graph.entryNodeId ??
+          current.graph.nodes.find((node) => node.kind === 'Start')?.id;
+        if (entry) revealCanvasNode(entry, 'finder');
+      }}
+      localization={
+        <AssetLocalizationEditor
+          triggerLabel={interfaceCopy('标签与多语言')}
+          value={activeSpec.metadata}
+          onApply={(fields) => {
+            const current = requireWorkflowSpec(activeSpec);
+            recordUndoSnapshot(current);
+            const next = {
+              ...current,
+              metadata: { ...current.metadata, ...fields }
+            };
+            specRef.current = next;
+            setSpec(next);
+            draftChangeSequence.current += 1;
+            setDraftDirty(true);
+          }}
+        />
+      }
+    />
+  );
   return (
     <ProPageContainer
       surface={surface === 'admin' ? 'admin' : 'app'}
@@ -3596,7 +3793,7 @@ function AuthoringWorkbench({
           }
           preview={
             <AgentDebugSession
-              showEvidence={consoleAuthoring}
+              showEvidence={consoleAuthoring && debugPageOpen}
               modelRequestsHref={navigation.modelRequestsHref?.(target.agentId)}
               allowDraftConversation={surface === 'admin'}
               dirty={draftDirty || identityDirty}
@@ -3608,7 +3805,9 @@ function AuthoringWorkbench({
               onReloadModels={() => void modelsQuery.refetch()}
               onClose={
                 consoleAuthoring
-                  ? () => setDebugPageOpen(false)
+                  ? debugPageOpen
+                    ? () => setDebugPageOpen(false)
+                    : undefined
                   : compact
                     ? () => setPreviewDrawerOpen(false)
                     : undefined
@@ -3771,11 +3970,14 @@ function AuthoringWorkbench({
                 <div className="workflow-console-editor-body">
                   <section
                     className="agent-workbench-canvas-column"
+                    ref={canvasColumn}
                     inert={mobile && showInspector}
                     aria-label={interfaceCopy('工作流画布')}
                   >
                     <WorkflowCanvas
                       key={subcanvasRootId ?? 'main'}
+                      inspectorTarget={!mobile && showInspector ? nodeInspector : null}
+                      inspectorNodeId={selectedNodeId}
                       spec={requireWorkflowSpec(activeSpec)}
                       editor={currentEditor}
                       issues={issues}
@@ -3869,15 +4071,19 @@ function AuthoringWorkbench({
                       }
                       showCatalog={false}
                       showCatalogLauncher={false}
-                      onOpenCatalog={() => setCatalogOpen(true)}
                       commandBar={
                         <>
                           <div className="workflow-canvas-command-group">
                             <Button
+                              ref={catalogTriggerRef}
+                              size="small"
                               color="primary"
-                              variant="filled"
+                              variant={surface === 'admin' ? 'solid' : 'filled'}
                               icon={<Plus size={16} aria-hidden />}
-                              onClick={() => setCatalogOpen(true)}
+                              aria-expanded={catalogOpen}
+                              aria-haspopup="dialog"
+                              aria-controls={catalogOpen ? catalogId : undefined}
+                              onClick={() => setCatalogOpen((open) => !open)}
                             >
                               {interfaceCopy('添加节点')}
                             </Button>
@@ -3908,6 +4114,7 @@ function AuthoringWorkbench({
                               <Button
                                 key={action.key}
                                 type="text"
+                                size="small"
                                 title={action.label}
                                 aria-label={action.label}
                                 icon={action.icon}
@@ -3921,6 +4128,13 @@ function AuthoringWorkbench({
                             ))}
                           </div>
                         </>
+                      }
+                      commandPanel={
+                        catalogOpen && !mobile
+                          ? desktopConsole
+                            ? createPortal(catalogPanel, document.body)
+                            : catalogPanel
+                          : null
                       }
                       onAddNode={(kind) => addNode(kind)}
                       onInsertFromPort={(
@@ -3999,51 +4213,10 @@ function AuthoringWorkbench({
                     className="workflow-editor-inspector-slot"
                     hidden={!showInspector}
                   >
-                    <WorkflowSettingsPanel
-                      spec={requireWorkflowSpec(activeSpec)}
-                      name={
-                        workflowNameDraft?.resourceId === activeResource.id &&
-                        workflowNameDraft.version === activeResource.version
-                          ? workflowNameDraft.name
-                          : displayName
-                      }
-                      nameDisabled={renameWorkflow.isPending}
-                      onNameChange={(value) =>
-                        setWorkflowNameDraft({
-                          resourceId: activeResource.id,
-                          version: activeResource.version,
-                          name: value
-                        })
-                      }
-                      onNameCommit={(value) => void commitWorkflowName(value)}
-                      onNameCancel={() => setWorkflowNameDraft(undefined)}
-                      onDescriptionChange={commitWorkflowDescription}
-                      onEditInterface={() => {
-                        const current = requireWorkflowSpec(activeSpec);
-                        const entry =
-                          current.graph.entryNodeId ??
-                          current.graph.nodes.find((node) => node.kind === 'Start')?.id;
-                        if (entry) revealCanvasNode(entry, 'finder');
-                      }}
-                      localization={
-                        <AssetLocalizationEditor
-                          triggerLabel={interfaceCopy('标签与多语言')}
-                          value={activeSpec.metadata}
-                          onApply={(fields) => {
-                            const current = requireWorkflowSpec(activeSpec);
-                            recordUndoSnapshot(current);
-                            const next = {
-                              ...current,
-                              metadata: { ...current.metadata, ...fields }
-                            };
-                            specRef.current = next;
-                            setSpec(next);
-                            draftChangeSequence.current += 1;
-                            setDraftDirty(true);
-                          }}
-                        />
-                      }
-                    />
+                    {surface === 'admin' && (
+                      <div className="workflow-node-inspector" ref={setNodeInspector} />
+                    )}
+                    {(!desktopConsole || !settingsOpen) && settingsPanel}
                   </div>
                 </div>
                 <footer className="workflow-editor-statusbar">
@@ -4062,13 +4235,31 @@ function AuthoringWorkbench({
                   <span className="workflow-editor-hint">
                     {interfaceCopy('选中节点查看配置 · 连线表示执行顺序，节点输入单独绑定数据来源')}
                   </span>
+                  {desktopConsole && (
+                    <IconButton
+                      size="small"
+                      label={showInspector ? '收起属性栏' : '展开属性栏'}
+                      aria-expanded={showInspector}
+                      aria-controls={inspectorId}
+                      icon={<PanelRight size={15} aria-hidden />}
+                      onClick={() => setInspectorOpen(!showInspector)}
+                    />
+                  )}
                   <Button
                     type="text"
                     size="small"
-                    icon={<PanelRight size={15} aria-hidden />}
-                    aria-expanded={showInspector}
-                    aria-controls={inspectorId}
-                    onClick={() => setInspectorOpen(!showInspector)}
+                    icon={desktopConsole ? undefined : <PanelRight size={15} aria-hidden />}
+                    aria-expanded={desktopConsole ? settingsOpen : showInspector}
+                    aria-controls={desktopConsole ? undefined : inspectorId}
+                    onClick={() => {
+                      if (desktopConsole) {
+                        setSettingsOpen(true);
+                      } else if (nodeInspector?.childElementCount && showInspector) {
+                        setSelectedNodeId(undefined);
+                      } else {
+                        setInspectorOpen(!showInspector);
+                      }
+                    }}
                   >
                     {mobile && showInspector
                       ? interfaceCopy('返回画布')
@@ -4093,20 +4284,52 @@ function AuthoringWorkbench({
         />
       ) : null}
 
-      {target.kind === 'workflow' ? (
+      {target.kind === 'workflow' && desktopConsole && settingsOpen && (
         <Drawer
-          open={catalogOpen}
-          placement="left"
-          overlaySize="compact"
-          title={interfaceCopy('节点组件')}
-          onClose={() => setCatalogOpen(false)}
-          className="agent-workbench-responsive-drawer"
+          open
+          overlaySize="standard"
+          title={
+            <span className="workflow-enterprise-settings-title">
+              <WorkflowIcon size={20} aria-hidden />
+              {interfaceCopy('工作流设置')}
+            </span>
+          }
+          classNames={{ body: 'workflow-enterprise-settings-body' }}
+          onClose={() => setSettingsOpen(false)}
+          footer={
+            <div className="workflow-enterprise-settings-actions">
+              <Button onClick={() => setSettingsOpen(false)}>{interfaceCopy('关闭')}</Button>
+              <Button
+                type="primary"
+                disabled={!draftDirty && !editorDirty}
+                loading={updateDraftPending || updateEditorPending}
+                onClick={() =>
+                  void saveWorkbench()
+                    .then(() => setSettingsOpen(false))
+                    .catch(() => undefined)
+                }
+              >
+                {interfaceCopy('保存草稿')}
+              </Button>
+            </div>
+          }
         >
-          <NodeCatalog
-            insertionContext={catalogInsertionContext}
-            securityMaterial={securityMaterial}
-            onAdd={(kind) => addNode(kind, catalogInsertionContext.intent)}
-          />
+          {settingsPanel}
+        </Drawer>
+      )}
+      {target.kind === 'workflow' && mobile ? (
+        <Drawer
+          id={catalogId}
+          open={catalogOpen}
+          placement="bottom"
+          overlaySize="compact"
+          bodyLayout="canvas"
+          classNames={{ body: 'workflow-catalog-drawer-body' }}
+          destroyOnHidden
+          title={interfaceCopy('节点组件')}
+          onClose={closeCatalog}
+        >
+          {nodeCatalog}
         </Drawer>
       ) : null}
       {target.kind === 'workflow' && validationModalOpen ? (
@@ -4157,9 +4380,11 @@ function AuthoringWorkbench({
           }
         >
           <LazyWorkflowReleaseDrawer
+            enterprise={desktopConsole}
             key={target.workflowId}
             open={releaseOpen}
             workflowId={target.workflowId}
+            workflowName={displayName}
             prepareCandidate={prepareWorkflowProductionCandidate}
             onReleaseChanged={async () => {
               await Promise.all([

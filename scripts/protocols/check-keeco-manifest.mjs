@@ -47,11 +47,33 @@ async function assembleDirectory(root) {
   const { assembleManifestPackage } = await import('@keeco/imports/manifest-assembly');
   const { files, directories } = await readReleaseDirectory(root);
   const { root: key, parts, entries, resource } = assembleManifestPackage(files, { directories });
-  const operations = [...parts.values()].reduce(
-    (sum, { asset }) =>
-      sum + ('contract' in asset && asset.contract ? asset.contract.capabilities.length : 0),
-    0
-  );
+  let operations = 0;
+  const modelRoutes = [];
+  for (const [id, { resource, asset }] of parts) {
+    if (asset.contract) operations += asset.contract.capabilities.length;
+    if (asset.kind !== 'Model') continue;
+    const { compileModelService, inlinePackageIcon } =
+      await import('@keeco/model-adapters/model-services/compile');
+    const declaration = inlinePackageIcon(
+      {
+        id,
+        metadata: resource.metadata,
+        spec: resource.spec,
+        adapterModules: asset.adapterModules
+      },
+      files
+    );
+    for (const route of compileModelService(declaration, 'installed').routes) {
+      operations += Object.keys(route.operations).length;
+      modelRoutes.push({
+        service: id,
+        route: route.id,
+        protocol: route.protocol,
+        adapterProtocol: route.adapter?.protocol,
+        operations: route.operations
+      });
+    }
+  }
   console.log(
     JSON.stringify(
       {
@@ -59,6 +81,7 @@ async function assembleDirectory(root) {
         resources: [...parts.keys()],
         entries: entries.map((e) => e.id),
         operations,
+        ...(modelRoutes.length && { modelRoutes }),
         dependencies: resource.spec.dependencies ?? {}
       },
       null,

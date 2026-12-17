@@ -107,6 +107,26 @@ class TrustedEngineInstrumentedTest {
             assertEquals(false, (refused.result as Map<*, *>)["ok"])
             val calendar = fixture.host.invoke("device.start", TrustedWire.write(mapOf("action" to "calendar.list", "input" to mapOf("startAt" to "2026-10-28T00:00:00Z", "endAt" to "2026-12-28T00:00:00Z")))).get(30, TimeUnit.SECONDS)
             assertEquals(false, (calendar.result as Map<*, *>)["ok"])
+            for (action in listOf("calendar.read", "contacts.read", "status.read", "location.read", "alarm.set", "notification.schedule", "sms.read", "calls.read", "systemNotifications.read", "settings.read", "settings.set", "settings.open")) assertTrue(action, actions.contains(action))
+            // A read crosses the packaged trusted bundle to the native facility and is validated on the way back.
+            androidx.test.core.app.ActivityScenario.launch(ac.cn.tlaic.keeco.MainActivity::class.java).use { scenario ->
+                val deadline = android.os.SystemClock.elapsedRealtime() + 30000
+                while (scenario.state != androidx.lifecycle.Lifecycle.State.RESUMED && android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(100)
+                fun read(action: String, input: Map<String, Any>): Map<*, *> {
+                    val started = fixture.host.invoke("device.start", TrustedWire.write(mapOf("action" to action, "input" to input))).get(30, TimeUnit.SECONDS)
+                    val id = (started.result as Map<*, *>)["id"] as? String ?: error(started.result.toString())
+                    var status: Map<*, *>
+                    do {
+                        android.os.SystemClock.sleep(200)
+                        status = fixture.host.invoke("device.poll", TrustedWire.write(mapOf("id" to id))).get(30, TimeUnit.SECONDS).result as Map<*, *>
+                    } while (status["status"] == "pending" && android.os.SystemClock.elapsedRealtime() < deadline)
+                    assertEquals(status.toString(), "completed", status["status"])
+                    return status["data"] as Map<*, *>
+                }
+                assertTrue((read("status.read", emptyMap())["system"] as String).startsWith("Android "))
+                val settings = read("settings.read", mapOf("keys" to listOf("display.brightness", "sound.ringer-mode", "network.wifi")))["settings"] as List<*>
+                assertEquals(listOf("display.brightness", "sound.ringer-mode", "network.wifi"), settings.map { (it as Map<*, *>)["key"] })
+            }
         } finally {
             fixture.host.close().get(60, TimeUnit.SECONDS)
             cleanup(file)
@@ -220,6 +240,9 @@ class TrustedEngineInstrumentedTest {
                 val suspended = fixture.host.invoke("owner.current", "null").get(60, TimeUnit.SECONDS)
                 assertTrue(!suspended.ok)
                 assertEquals("trusted_admission_suspended", suspended.failureCode)
+                fixture.host.resumeHost { false }.get(60, TimeUnit.SECONDS)
+                assertTrue(fixture.host.isSuspended)
+                assertEquals("suspended", fixture.host.engineState().get(60, TimeUnit.SECONDS))
                 fixture.host.resumeHost().get(60, TimeUnit.SECONDS)
                 val resumed = fixture.host.invoke("owner.current", "null").get(60, TimeUnit.SECONDS)
                 assertTrue(resumed.ok)

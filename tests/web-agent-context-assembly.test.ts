@@ -24,6 +24,7 @@ const testConfig: AppConfig = configSchema.parse({ logging: { level: 'silent' } 
 
 function harness(overrides: { pool: Pool | null; memoryMounted?: boolean }) {
   const effects: string[] = [];
+  const plugins: string[] = [];
   const contributors: unknown[] = [];
   const guards: unknown[] = [];
   const entries: Array<{ name?: string; kind?: string }> = [];
@@ -33,6 +34,9 @@ function harness(overrides: { pool: Pool | null; memoryMounted?: boolean }) {
   let closeCalls = 0;
   let drainCalls = 0;
   const context: Record<string, unknown> = {
+    plugin: async ({ name }: { name: string }) => {
+      plugins.push(name);
+    },
     effect: (fn: () => unknown, name: string) => {
       effects.push(name);
       fn();
@@ -92,6 +96,7 @@ function harness(overrides: { pool: Pool | null; memoryMounted?: boolean }) {
   return {
     assemble,
     effects,
+    plugins,
     contributors,
     guards,
     entries,
@@ -109,6 +114,7 @@ describe('assembleAgentContextPlane', () => {
     const assembly = await h.assemble();
     expect(h.mountCalls()).toBe(0);
     expect(h.effects).toEqual([]);
+    expect(h.plugins).toEqual([]);
     expect(h.contributors).toEqual([]);
     expect(h.guards).toEqual([]);
     expect(h.entries).toEqual([]);
@@ -128,6 +134,7 @@ describe('assembleAgentContextPlane', () => {
       'memory-lineage'
     ]);
     expect(h.contributors).toHaveLength(5);
+    expect(h.plugins).toEqual(['memory-context']);
     expect(h.guards).toHaveLength(1);
     expect(h.mountCalls()).toBe(1);
     expect(h.registrations[0]?.name).toBe('keeco.memory');

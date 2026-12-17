@@ -104,6 +104,8 @@ it('keeps the first verified point across retries and refuses a damaged publishe
   const db = await SqliteDatabase.open(join(root, 'db.sqlite'));
   try {
     await db.query('CREATE TABLE legacy (id INTEGER PRIMARY KEY)');
+    // Reopening the copy can create the statistics table. Keep the tamper equal in size.
+    await db.query('ANALYZE');
     await pinLegacyOwnerDatabase(db, root);
     const snapshot = join(root, 'device-owner-prebatch', 'prebatch.sqlite');
     const initial = await readFile(snapshot);

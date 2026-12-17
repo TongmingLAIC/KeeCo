@@ -23,6 +23,8 @@ export const trustedResourceSpecSchema = z.strictObject({
   executionNodeId: entityIdSchema.optional(),
   /** Launch a fresh isolated instance or attach to a host-registered one. */
   launchMode: z.enum(['isolated', 'attach']),
+  /** One isolated browser observation. Never publish it as an interactive resource. */
+  temporary: z.literal(true).optional(),
   /** Host-registered attach endpoint reference; never a raw client URL. */
   attachEndpointRef: z.string().max(256).optional(),
   /**

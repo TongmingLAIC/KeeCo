@@ -47,6 +47,15 @@ it('does not let an older management window clear a newer selection', async () =
   expect(credentialAudienceFor('/api/v1/users')).toBe('use');
 });
 
+it('keeps the session-facing computer-use reads on use credentials while management is open', () => {
+  setManagementCredentialActive(true);
+  expect(credentialAudienceFor('/api/v1/interactions/computer-use/apps')).toBe('use');
+  expect(credentialAudienceFor('/api/v1/interactions/computer-use/status')).toBe('use');
+  expect(credentialAudienceFor('/api/v1/interactions/computer-use/enabled')).toBe('management');
+  expect(credentialAudienceFor('/api/v1/interactions/computer-use')).toBe('management');
+  expect(credentialAudienceFor('/api/v1/interactions/ops/status')).toBe('management');
+});
+
 it('selects management credentials for authoring settings and plugin administration', () => {
   const paths = [
     '/api/v1/workflows/authorization-mode',
@@ -121,6 +130,15 @@ it('issues a fresh management tab selector for a tab without stored state', asyn
     undefined
   );
   const previous = first['X-KeeCo-Management-Tab']!;
+  for (const plugin of ['tenant-console', 'platform-console']) {
+    expect(
+      (await import('./credentialAudience')).managementRequestHeaders(
+        '/api/v1/auth/management-session/' + plugin,
+        'use',
+        undefined
+      )
+    ).toEqual(first);
+  }
   sessionStorage.clear();
   vi.resetModules();
   const fresh = (await import('./credentialAudience')).managementRequestHeaders(

@@ -242,3 +242,29 @@
   font-size: var(--keeco-font-body);
   line-height: var(--keeco-leading-body);
 }
+
+.content-state.materials-state {
+  align-content: start;
+  padding-block-start: max(
+    var(--keeco-space-8),
+    calc(34.375dvh - var(--materials-heading-height, 92px))
+  );
+  gap: var(--keeco-space-4);
+}
+.materials-state .content-state-symbol {
+  inline-size: calc(var(--keeco-space-12) + var(--keeco-space-2));
+  aspect-ratio: 1;
+  margin-block-end: var(--keeco-space-3);
+  background: color-mix(in srgb, var(--keeco-color-primary) 2%, var(--keeco-color-bg-container));
+  border-radius: var(--keeco-radius-lg);
+}
+.materials-state.content-state--warning .content-state-symbol {
+  color: var(--keeco-color-warning-on-soft);
+  background: var(--keeco-color-warning-soft);
+}
+.materials-state .content-state-actions {
+  margin-block-start: var(--keeco-space-4);
+}
+.materials-state .content-state-actions > button {
+  min-width: 152px;
+}

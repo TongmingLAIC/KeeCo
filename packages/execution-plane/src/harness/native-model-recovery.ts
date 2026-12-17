@@ -11,7 +11,7 @@ import {
 } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { UserMessage } from '@keeco/harness/runtime/types';
-import { nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
+import { nativeRecoveryCallsSettled, nativeResponseRoute } from './native-recovery-evidence.js';
 import { reducedContextRecoveryInput } from './context-overflow.js';
 
 /** A read-side proof for restoring consumed inbox entries, not dispatch authority.
@@ -26,6 +26,7 @@ export interface NativeInputRecoveryPlan {
 
 /** A terminal receipt is reusable data, never a new external attempt. */
 function replayableModelReceipt(call: CallCorrelationRecord): boolean {
+  if (!nativeResponseRoute(call)) return false;
   const receipt = call.receipt;
   const result = receipt?.result as
     | { text?: unknown; reasoning?: unknown; toolCalls?: unknown; finish?: { kind?: unknown } }

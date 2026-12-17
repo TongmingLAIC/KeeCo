@@ -213,6 +213,11 @@ describePg('seven defects: durable business behavior', () => {
     const tenantId = registered.tenantId;
     const id = await accounts.ensureOwnerContext(registered.login.principal.authentication);
     await pool.query(
+      `INSERT INTO websearch_audit (id,tenant_id,subject_kind,subject_id,action,resource_id,payload,created_at)
+       VALUES ('search-purge',$1,'user',$2,'search','search-purge','{}',now())`,
+      [tenantId, id]
+    );
+    await pool.query(
       "INSERT INTO artifacts (id,tenant_id,name,media_type,status,blob_key,created_by) VALUES ('artifact-purge',$1,'test','text/plain','available','objects/orphan',$2)",
       [tenantId, id]
     );
@@ -256,7 +261,7 @@ describePg('seven defects: durable business behavior', () => {
     expect(result.ok).toBe(true);
     if (!result.ok || !result.deletion) throw new Error('Expected durable byte cleanup');
     expect(result.deletion.status).toBe('pending_bytes');
-    for (const table of ['artifacts', 'document_revisions', 'identity_users'])
+    for (const table of ['websearch_audit', 'artifacts', 'document_revisions', 'identity_users'])
       expect(
         (await pool.query(`SELECT 1 FROM ${table} WHERE tenant_id=$1`, [tenantId])).rowCount
       ).toBe(0);

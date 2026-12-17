@@ -5,6 +5,9 @@ import {
   type DriverState
 } from '@keeco/agent-runtime';
 import type { CallCorrelationRecord } from '@keeco/harness';
+import { currentCapabilityId } from '@keeco/contracts';
+import type { Message } from '@keeco/harness/runtime/types';
+import { nativeResultText } from './tool-content.js';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
 const isDeepStrictEqual = (left: unknown, right: unknown) =>
   requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
@@ -45,23 +48,97 @@ export function nativeFinalizationRefusal(
 }
 
 /** Rebuild the current plan from receipts on every inference, independently of summaries. */
-export function nativePlanProgressReminder(
+export function nativePlanProgress(
   runId: string,
   calls: readonly CallCorrelationRecord[],
-  humanInputTools?: ReadonlySet<string>
-): string | null {
+  humanInputTools: ReadonlySet<string>,
+  visible?: readonly Message[]
+) {
   const state = nativePlanState(runId, calls, false, humanInputTools);
   if (!state.plan?.length) return null;
-  const current = `Current run plan (data): ${JSON.stringify(state.plan)}`;
-  return state.planReviewRequired ? `${PLAN_PROGRESS_REMINDER}\n${current}` : current;
+  const name = `keeco-plan-progress:${runId}${visible ? `:${state.planUpdateId ?? state.planCallId}` : ''}`;
+  const receipt = visible?.findLast(
+    (message) => message.role === 'tool' && message.toolCallId === state.planCallId
+  );
+  let presented = false;
+  if (receipt?.role === 'tool' && !receipt.isError) {
+    try {
+      const value = JSON.parse(nativeResultText(receipt) ?? '') as { steps?: unknown };
+      presented = isDeepStrictEqual(value?.steps, state.plan);
+    } catch {
+      // A shortened result or an opaque renderer is not evidence of the full plan.
+    }
+  }
+  return {
+    name,
+    reminder: state.planReviewRequired
+      ? (saveReminder(runId, state.plan, calls) ?? PLAN_PROGRESS_REMINDER)
+      : '',
+    current: presented ? '' : `Current run plan (data): ${JSON.stringify(state.plan)}`
+  };
 }
+
+function saveReminder(
+  runId: string,
+  plan: NonNullable<DriverState['plan']>,
+  calls: readonly CallCorrelationRecord[]
+) {
+  const paths = new Set(plan.flatMap((step) => step.editPaths ?? []));
+  if (!paths.size) return;
+  const missing = new Set(paths);
+  for (const call of calls) {
+    if (
+      call.runId !== runId ||
+      call.kind !== 'tool' ||
+      call.dispatchState !== 'completed' ||
+      call.receipt?.outcome !== 'succeeded'
+    )
+      continue;
+    const capability = currentCapabilityId(call.providerOrTool ?? '');
+    if (capability !== 'workspace.files.write' && capability !== 'workspace.files.edit') continue;
+    const path = call.intent?.arguments?.['path'];
+    if (typeof path !== 'string' || !missing.has(path)) continue;
+    const value = (
+      call.receipt.result as
+        | { value?: { file?: { path?: string; version?: number }; replacements?: number } }
+        | undefined
+    )?.value;
+    if (
+      value?.file?.path === path &&
+      Number.isSafeInteger(value.file.version) &&
+      value.file.version! > 0 &&
+      (capability === 'workspace.files.write' || (value.replacements ?? 0) > 0)
+    )
+      missing.delete(path);
+  }
+  const count = `Planned saves with receipts in this run: ${paths.size - missing.size}/${paths.size}. `;
+  if (!missing.size)
+    return (
+      count +
+      'Check affected callers and verify each requested behavior on current source before completing the plan.'
+    );
+  const next = ['in_progress', 'pending', 'completed']
+    .flatMap((status) =>
+      plan.filter((step) => step.status === status).flatMap((step) => step.editPaths ?? [])
+    )
+    .filter((path) => missing.has(path));
+  return (
+    count +
+    `Unconfirmed paths (data): ${JSON.stringify([...new Set(next)].slice(0, 3))}. Inspect their current versions before editing. Preserve successful changes. Update agent.plan if the approach changes.`
+  );
+}
+
+type PlanState = Pick<DriverState, 'plan' | 'planReviewRequired' | 'pendingTools'> & {
+  planCallId?: string;
+  planUpdateId?: string;
+};
 
 function nativePlanState(
   runId: string,
   calls: readonly CallCorrelationRecord[],
   beforeLatest: boolean,
   humanInputTools?: ReadonlySet<string>
-): Pick<DriverState, 'plan' | 'planReviewRequired' | 'pendingTools'> {
+): PlanState {
   const owned = calls.filter((call) => call.runId === runId);
   const tools = new Map(
     owned.filter((call) => call.kind === 'tool').map((call) => [call.callId, call])
@@ -73,7 +150,7 @@ function nativePlanState(
         (a.intentRecordedAt ?? '').localeCompare(b.intentRecordedAt ?? '') ||
         a.callId.localeCompare(b.callId)
     );
-  const state: Pick<DriverState, 'plan' | 'planReviewRequired' | 'pendingTools'> = {
+  const state: PlanState = {
     pendingTools: []
   };
   for (const model of models) {
@@ -108,8 +185,11 @@ function nativePlanState(
       });
       if (plan) {
         state.plan = plan;
-        if (pending.name === 'agent.finish' || proposedPlan(state))
+        state.planCallId = pending.toolCallId;
+        if (pending.name === 'agent.finish' || proposedPlan(state)) {
+          state.planUpdateId = pending.toolCallId;
           state.planReviewRequired = false;
+        }
       }
     }
     if (state.plan?.length && work) state.planReviewRequired = true;

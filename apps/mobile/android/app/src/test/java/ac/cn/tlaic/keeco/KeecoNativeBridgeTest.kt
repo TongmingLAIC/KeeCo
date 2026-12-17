@@ -48,17 +48,57 @@ class KeecoNativeBridgeTest {
     }
 
     @Test
+    fun updatesAcceptOnlyNativeActionsAndNeverPageProvidedUrls() {
+        fun request(payload: Any?) = envelope("nb-0123abcd", "app.update", payload)
+        for (input in listOf(null, mapOf("action" to "open"), mapOf("action" to "download", "url" to "https://example.com"))) {
+            assertEquals("mobile_bridge_malformed_envelope", failureCode(exchange(request(input))))
+        }
+        for (action in listOf("status", "check", "download", "install")) {
+            var answer = ""
+            val status = mapOf("platform" to "android", "phase" to "idle")
+            KeecoNativeBridge.handleMessage(request(mapOf("action" to action)), update = { received, respond ->
+                assertEquals(action, received)
+                respond(status)
+            }) { answer = it }
+            assertEquals(mapOf("data" to status), (TrustedWire.parse(answer) as Map<*, *>)["result"])
+        }
+    }
+
+    @Test
     fun sharedDomainOperationsReachTheTrustedDispatch() {
         for ((operation, payload) in listOf(
             "runtime.ui.snapshot" to null,
             "speech.models" to emptyMap<String, Any?>(),
             "memory.scopes" to emptyMap<String, Any?>(),
-            "decision.account.preferences.get" to emptyMap<String, Any?>(),
+            "run.approvals" to mapOf("runId" to "019a0245-3b42-7000-8000-000000000001"),
             "attachment.metadata" to mapOf("id" to "019a0245-3b42-7000-8000-000000000001"),
             "result.release" to mapOf("transferId" to "019a0245-3b42-7000-8000-000000000001", "sourceCallId" to "host-1")
         )) {
             assertEquals("mobile_bridge_operation_unavailable", failureCode(exchange(envelope("nb-0123abcd", operation, payload))), operation)
         }
+    }
+
+    @Test
+    fun sessionCommandsReachTheTrustedOwnerOnlyWithValidParameters() {
+        val id = "019a0245-3b42-7000-8000-000000000001"
+        val create = mapOf("title" to "会议", "commandKey" to "meeting-retry-command", "projectId" to id)
+        val edit = mapOf("sessionId" to id, "expectedRevision" to 4L)
+        fun code(operation: String, payload: Map<String, Any>) =
+            failureCode(exchange(envelope("nb-0123abcd", operation, payload)))
+
+        val admitted = "mobile_bridge_operation_unavailable"
+        assertEquals(admitted, code("session.list", mapOf("historyOnly" to true)))
+        assertEquals(admitted, code("session.create", create))
+        assertEquals(admitted, code("session.create", create - "projectId"))
+        assertEquals(admitted, code("session.edit", edit + mapOf("action" to "rename", "title" to "周报")))
+        assertEquals(admitted, code("session.edit", edit + mapOf("action" to "archive", "archive" to false)))
+        assertEquals(admitted, code("session.edit", edit + ("action" to "delete")))
+
+        val invalid = "mobile_bridge_malformed_envelope"
+        assertEquals(invalid, code("session.create", create - "commandKey"))
+        assertEquals(invalid, code("session.create", create + ("ownerId" to id)))
+        assertEquals(invalid, code("session.edit", mapOf("sessionId" to id, "action" to "delete")))
+        assertEquals(invalid, code("session.edit", edit + mapOf("action" to "delete", "ownerId" to id)))
     }
 
     @Test
@@ -68,12 +108,17 @@ class KeecoNativeBridgeTest {
             "discovery-scan" to emptyMap<String, String>(),
             "nearby-verify" to emptyMap<String, String>(),
             "renew-certificate" to emptyMap<String, String>(),
+            "remote-services" to emptyMap<String, String>(),
+            "remote-join" to emptyMap<String, String>(),
+            "remote-configure" to emptyMap<String, String>(),
             "check-connection" to mapOf("pairingId" to "019a0245-3b42-7000-8000-000000000001"),
             "resource-grants" to mapOf("pairingId" to "019a0245-3b42-7000-8000-000000000001")
         )) {
             val request = envelope("nb-0123abcd", "peer.command", mapOf("action" to action, "input" to input))
             assertEquals("mobile_bridge_operation_unavailable", failureCode(exchange(request)), action)
         }
+        val invite = envelope("nb-0123abcd", "peer.command", mapOf("action" to "remote-invite", "input" to emptyMap<String, String>()))
+        assertEquals("mobile_bridge_malformed_envelope", failureCode(exchange(invite)))
     }
 
     @Test
@@ -96,6 +141,62 @@ class KeecoNativeBridgeTest {
             command + mapOf("id" to "foreign"),
             command + mapOf("reason" to null)
         )) assertEquals("mobile_bridge_malformed_envelope", failureCode(exchange(envelope("nb-0123abcd", "plugin.installations.control", payload))))
+    }
+
+    @Test
+    fun fileVersionRequiresAnEmptyPayload() {
+        assertEquals("mobile_bridge_operation_unavailable",
+            failureCode(exchange(envelope("nb-0123abcd", "files.version", emptyMap<String, Any>()))))
+        assertEquals("mobile_bridge_malformed_envelope",
+            failureCode(exchange(envelope("nb-0123abcd", "files.version", mapOf("userId" to "other")))))
+    }
+
+    @Test
+    fun meetingsAndCalendarAdmitOnlyScopedQueries() {
+        fun code(operation: String, payload: Map<String, Any>) =
+            failureCode(exchange(envelope("nb-0123abcd", operation, payload)))
+        val admitted = "mobile_bridge_operation_unavailable"
+        val invalid = "mobile_bridge_malformed_envelope"
+        val day = mapOf("from" to "2026-12-14", "until" to "2026-12-21")
+        val id = "019a0245-3b42-7000-8000-000000000001"
+        val cursor = mapOf("sessionId" to id, "meetingId" to id, "afterSource" to 0)
+        assertEquals(admitted, code("agenda.snapshot", day))
+        assertEquals(invalid, code("agenda.snapshot", day + ("ownerId" to id)))
+        assertEquals(invalid, code("agenda.snapshot", day + ("from" to "today")))
+        assertEquals(admitted, code("meeting.list", mapOf("after" to id, "projectId" to "none", "from" to "2026-12-14T00:00:00.000Z")))
+        assertEquals(invalid, code("meeting.list", mapOf("projectId" to "other")))
+        assertEquals(invalid, code("meeting.list", mapOf("ownerId" to id)))
+        assertEquals(admitted, code("meeting.get", cursor + ("history" to true)))
+        assertEquals(admitted, code("meeting.command", cursor + ("command" to mapOf("type" to "start"))))
+        assertEquals(invalid, code("meeting.get", cursor + ("afterSource" to -1)))
+        assertEquals(invalid, code("meeting.command", cursor))
+    }
+
+    @Test
+    fun searchAdmitsOnlyKnownCategoriesAndNoCallerIdentity() {
+        fun code(payload: Map<String, String>) =
+            failureCode(exchange(envelope("nb-0123abcd", "session.search", payload)))
+        val query = mapOf("query" to "周报")
+        val admitted = "mobile_bridge_operation_unavailable"
+        assertEquals(admitted, code(query))
+        for (category in listOf("all", "sessions", "projects", "files"))
+            assertEquals(admitted, code(query + ("category" to category)))
+        assertEquals("mobile_bridge_malformed_envelope", code(query + ("category" to "unknown")))
+        assertEquals("mobile_bridge_malformed_envelope", code(query + ("ownerId" to "other")))
+    }
+
+    @Test
+    fun projectDetailsUseBoundIdsAndRevisionChecks() {
+        val id = "019a0245-3b42-7000-8000-000000000001"
+        val ref = mapOf("projectId" to id)
+        val update = ref + mapOf("expectedRevision" to 2, "name" to "项目", "description" to "", "lifecycle" to "active",
+            "appearance" to mapOf("kind" to "icon", "value" to "book", "color" to "blue"))
+        val assign = mapOf("sessionId" to id, "projectId" to null, "expectedRevision" to 1)
+        for ((operation, input) in listOf("project.update" to update, "project.assign" to assign, "project.materials" to ref)) {
+            assertEquals("mobile_bridge_operation_unavailable", failureCode(exchange(envelope("nb-0123abcd", operation, input))))
+            assertEquals("mobile_bridge_malformed_envelope", failureCode(exchange(envelope("nb-0123abcd", operation, input + ("ownerId" to id)))))
+        }
+        assertEquals("mobile_bridge_malformed_envelope", failureCode(exchange(envelope("nb-0123abcd", "project.update", update + ("expectedRevision" to 0)))))
     }
 
     @Test
@@ -529,6 +630,43 @@ class KeecoNativeBridgeTest {
     }
 
     @Test
+    fun sessionGoalsAndRecoveryRejectForgedAuthorityOrMissingRevision() {
+        val sessionId = "019a0245-3b42-7000-8000-000000000001"
+        val goalId = "019a0245-3b42-7000-8000-000000000002"
+        val path = mapOf("sessionId" to sessionId)
+        val create = path + mapOf("objective" to "Review", "creationToken" to "trusted-creation-token")
+        val control = path + mapOf("goalId" to goalId, "status" to "paused", "expectedRevision" to 0L)
+        val recovery = path + mapOf(
+            "inputSeq" to 1L, "expectedRevision" to 0L, "expectedControlRevision" to 0L,
+            "expectedPolicyRevision" to 0L, "expectedEventHead" to 1L
+        )
+        fun code(operation: String, payload: Map<String, Any>?) =
+            failureCode(exchange(envelope("nb-0123abcd", operation, payload)))
+        val admitted = "mobile_bridge_operation_unavailable"
+        assertEquals(admitted, code("session.commands", null))
+        assertEquals(admitted, code("session.goals.list", path))
+        assertEquals(admitted, code("session.goals.create", create))
+        assertEquals(admitted, code("session.goals.control", control))
+        assertEquals(admitted, code("session.recover", recovery))
+        val invalid = "mobile_bridge_malformed_envelope"
+        assertEquals(invalid, code("session.goals.list", path + ("ownerId" to goalId)))
+        assertEquals(invalid, code("session.goals.create", create + ("actor" to goalId)))
+        assertEquals(invalid, code("session.goals.control", control - "expectedRevision"))
+        assertEquals(invalid, code("session.recover", recovery + ("inputSeq" to 0L)))
+        assertEquals(invalid, code("session.recover", recovery - "expectedEventHead"))
+    }
+
+    @Test
+    fun planReviewRequiresOnlyTheSessionId() {
+        if (TrustedHostHolder.currentReadiness() == TrustedHostHolder.Readiness.READY) return
+        val payload = mapOf("sessionId" to "0199f0b6-0000-7000-8000-0000000000aa")
+        fun checkPlan(body: Map<String, String>) =
+            failureCode(exchange(envelope("nb-0123abcd", "session.planReview", body)))
+        assertEquals("mobile_bridge_operation_unavailable", checkPlan(payload))
+        assertEquals("mobile_bridge_malformed_envelope", checkPlan(payload + ("userId" to "foreign")))
+    }
+
+    @Test
     fun sessionReadCursorsCarryTheSharedSafeIntegerSentinel() {
         // The shared UI's initial timeline hydration pages items with
         // before: Number.MAX_SAFE_INTEGER (2^53 - 1); the transport guard must
@@ -537,6 +675,14 @@ class KeecoNativeBridgeTest {
         // delivers such integrals as Double — is malformed, never admitted.
         if (TrustedHostHolder.currentReadiness() == TrustedHostHolder.Readiness.READY) return
         val sentinel = 9_007_199_254_740_991L
+        val timeline = mapOf("sessionId" to "0123456789abcdef", "before" to 40L,
+            "conversation" to true, "roundBoundary" to true, "history" to true)
+        assertEquals("mobile_bridge_operation_unavailable",
+            failureCode(exchange(envelope("nb-0123abcd", "session.items", timeline))))
+        for (key in listOf("conversation", "roundBoundary", "history", "userId")) {
+            assertEquals("mobile_bridge_malformed_envelope",
+                failureCode(exchange(envelope("nb-0123abcd", "session.items", timeline + (key to "1")))))
+        }
         assertEquals(
             "mobile_bridge_operation_unavailable",
             failureCode(

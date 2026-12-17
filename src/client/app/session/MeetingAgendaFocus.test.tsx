@@ -13,7 +13,7 @@ vi.mock('@keeco/shared/api/client', () => ({
     path.endsWith('/due')
       ? { events: [] }
       : path.endsWith('/capability')
-        ? { available: true, meetingSession: true, nativeLaunch: true }
+        ? { available: true, meetingSession: true, nativeLaunch: true, manualCreate: true }
         : state.snapshot,
   apiCommand: (...args: unknown[]) => state.command(...args)
 }));
@@ -232,3 +232,145 @@ it('retains cards after disconnect while blocking new meeting handoff', async ()
 function render(element: ReactElement) {
   return renderView(element, { wrapper: MemoryRouter });
 }
+
+it('reads only the selected phone calendar day after confirmation and forgets results on close', async () => {
+  const form = await import('@keeco/shared/hooks/useMobileForm');
+  const device = await import('@keeco/shared/api/mobileDevice');
+  const mobile = vi.spyOn(form, 'useMobileForm').mockReturnValue(true);
+  const capabilities = vi
+    .spyOn(device, 'mobileDeviceCapabilities')
+    .mockResolvedValue(['calendar.list']);
+  const read = vi.spyOn(device, 'performMobileDeviceAction').mockResolvedValue({
+    status: 'completed',
+    events: [
+      {
+        title: '本机评审',
+        startMs: Date.now(),
+        endMs: Date.now() + 3600000,
+        allDay: false,
+        location: '会议室'
+      }
+    ]
+  });
+  try {
+    render(<Page assertActive={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: /手机日历/ }));
+    const confirm = await screen.findByRole('button', { name: '读取当天日程' });
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    await screen.findByText('本机评审');
+    expect(read).toHaveBeenCalledExactlyOnceWith(
+      'calendar.list',
+      {
+        startAt: new Date(2026, 9, 21).toISOString(),
+        endAt: new Date(2026, 9, 22).toISOString()
+      },
+      expect.any(AbortSignal)
+    );
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByText('本机评审')).toBeNull());
+  } finally {
+    read.mockRestore();
+    capabilities.mockRestore();
+    mobile.mockRestore();
+  }
+});
+
+it('opens a newly saved event outside the current mobile range with local clock times', async () => {
+  const form = await import('@keeco/shared/hooks/useMobileForm');
+  const mobile = vi.spyOn(form, 'useMobileForm').mockReturnValue(true);
+  try {
+    state.snapshot.events = [];
+    state.command.mockImplementationOnce((_url, body) => {
+      const saved = { id: 'saved', sourceId: 'source', status: 'scheduled', ...body.event };
+      state.snapshot.events = [saved];
+      return { event: saved };
+    });
+    render(<Page assertActive={() => {}} />);
+    await screen.findByText('暂无日程');
+    fireEvent.click(screen.getByRole('button', { name: '新增日程' }));
+    fireEvent.change(await screen.findByLabelText('标题'), { target: { value: '发布会彩排' } });
+    fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2026-12-18T14:00' } });
+    fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: '2026-12-18T15:00' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await screen.findByRole('heading', { name: '发布会彩排' });
+    expect(state.command).toHaveBeenCalledWith(
+      '/api/v1/meeting-agenda',
+      expect.objectContaining({
+        action: 'create-personal-event',
+        event: expect.objectContaining({
+          title: '发布会彩排',
+          startsAt: new Date(2026, 11, 18, 14).toISOString()
+        })
+      })
+    );
+    expect(screen.getByRole('button', { name: /14:00.*发布会彩排/, hidden: true })).toBeTruthy();
+  } finally {
+    mobile.mockRestore();
+  }
+});
+
+it('retains the mobile agenda draft on a lost response and changes its key only after explicit new creation', async () => {
+  const { ApiError } = await import('@keeco/shared/api');
+  const form = await import('@keeco/shared/hooks/useMobileForm');
+  const mobile = vi.spyOn(form, 'useMobileForm').mockReturnValue(true);
+  const { mobilePersonalPayloads } = await import('@keeco/contracts/mobile-native-bridge');
+  const { personalAgenda } =
+    await import('../../../../packages/plugins/src/modules/meeting-agenda/personal');
+  const rows: import('../../../../packages/plugins/src/modules/meeting-agenda/recurrence').AgendaRow[] =
+    [];
+  const source = {
+    id: 'source',
+    provider: 'keeco',
+    enabled: true,
+    connection: 'manual',
+    label: '本机',
+    createdAt: new Date().toISOString()
+  } as const;
+  const agenda = personalAgenda({
+    sources: async () => [source],
+    events: async () => rows,
+    saveEvent: async (_owner, row) => {
+      rows.push(row);
+    },
+    coordinate: async (_owner, action) => action(),
+    projectId: async () => null,
+    saveSource: vi.fn(),
+    saveProjectId: vi.fn()
+  });
+  let first = true;
+  try {
+    state.snapshot = { sources: [source], events: rows };
+    state.command.mockImplementation(async (_url, { action, ...body }) => {
+      expect(action).toBe('create-personal-event');
+      const parsed = mobilePersonalPayloads['agenda.create'].parse(body);
+      const saved = await agenda.create('owner', parsed.commandKey, parsed.event).catch((cause) => {
+        throw new ApiError(cause.statusCode, cause.message, { error: { code: cause.code } });
+      });
+      if (first) {
+        first = false;
+        return {};
+      }
+      return { event: saved };
+    });
+    render(<Page assertActive={() => {}} />);
+    await screen.findByText('暂无日程');
+    fireEvent.click(screen.getByRole('button', { name: '新增日程' }));
+    const title = await screen.findByLabelText('标题');
+    fireEvent.change(title, { target: { value: '首次日程' } });
+    const save = screen.getByRole('button', { name: '保存' });
+    fireEvent.click(save);
+    await screen.findByText(/未确认日程是否保存/);
+    expect(rows).toHaveLength(1);
+    fireEvent.change(title, { target: { value: '修改版本' } });
+    fireEvent.click(save);
+    fireEvent.click(await screen.findByRole('button', { name: '保留当前内容，另建日程' }));
+    expect(rows).toHaveLength(1);
+    expect(screen.getByDisplayValue('修改版本')).toBeTruthy();
+    fireEvent.click(save);
+    await screen.findByRole('heading', { name: '修改版本' });
+    expect(rows.map((row) => row.title)).toEqual(['首次日程', '修改版本']);
+  } finally {
+    mobile.mockRestore();
+  }
+});

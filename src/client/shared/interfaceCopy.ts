@@ -16,11 +16,19 @@ export function useInterfaceLanguage() {
  * Do not pass user content, raw errors, tool output or persisted execution instructions here. */
 export function interfaceCopy(
   source: string,
-  values: Record<string, string | number | null | undefined> = {},
+  values?: Record<string, string | number | null | undefined>,
   language = i18n.language
 ): string {
   const key = source.trim();
   if (!key) return source;
+  if (!values && i18n.isInitialized && (language === 'zh-CN' || language === 'en-US')) {
+    const label: unknown = i18n.getResource(language, 'interface', key, { keySeparator: false });
+    if (typeof label === 'string' && !label.includes('{{') && !label.includes('$t(')) {
+      return key === source ? label : source.replace(key, () => label);
+    }
+    if (label === undefined && language === 'zh-CN' && !key.includes('{{') && !key.includes('$t('))
+      return source;
+  }
   const translated =
     i18n.t(key, {
       ns: 'interface',

@@ -21,3 +21,48 @@
   flex-wrap: wrap;
   gap: var(--keeco-space-2);
 }
+@media (min-width: 768px) {
+  .mcp-registration-drawer:has(.mcp-registration-form) {
+    --keeco-drawer-width: min(872px, 100%);
+  }
+  .mcp-registration-form > label {
+    font-size: var(--keeco-font-title);
+    font-weight: var(--keeco-weight-strong);
+    gap: var(--keeco-space-4);
+  }
+  .mcp-registration-form > label textarea {
+    min-height: 206px;
+  }
+  .mcp-registration-form > p {
+    padding: var(--keeco-space-3) var(--keeco-space-4);
+    border-radius: var(--keeco-radius-md);
+    background: var(--keeco-color-bg-fill);
+  }
+}
+.mcp-registration-preview {
+  display: grid;
+  gap: var(--keeco-space-4);
+  margin: 0;
+}
+.mcp-registration-preview > div {
+  display: grid;
+  align-items: center;
+  min-height: var(--keeco-touch-target);
+  grid-template-columns: min(30%, 172px) minmax(0, 1fr);
+}
+.mcp-registration-preview dt {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.mcp-registration-preview dd {
+  margin: 0;
+}
+.mcp-registration-preview .keeco-button {
+  justify-content: space-between;
+  width: 100%;
+  min-height: var(--keeco-touch-target);
+}
+.mcp-registration-preview .keeco-button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

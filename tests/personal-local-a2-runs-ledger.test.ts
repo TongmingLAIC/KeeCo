@@ -250,13 +250,31 @@ describe('A2 runs-ledger boot (real entry)', () => {
       ip: '127.0.0.1',
       userAgent: 'a2-runs-test'
     });
+    expect(runtime.runtime.context.get('peerConnections')).toBeUndefined();
+    const configured = await runtime.app.inject({
+      method: 'POST',
+      url: '/api/v1/connectors/devices/lan/configure',
+      headers: {
+        host: '127.0.0.1',
+        origin: 'http://127.0.0.1',
+        cookie: `keeco_connection_host_isolated=${bootstrap.token}`
+      },
+      payload: {
+        label: 'Isolated delegation device',
+        interfaceName: 'isolated-loopback',
+        address: '127.0.0.1',
+        port: 0,
+        enabled: false
+      }
+    });
+    expect(configured.statusCode, configured.body).toBe(200);
+    expect(configured.json()).toMatchObject({
+      device: { label: 'Isolated delegation device' },
+      listener: 'off'
+    });
     // The admitted order resolves its binding at accept: the host's own
     // catalog must name an executable model (provider + route + sealed
     // credential through the same vault), exactly like the desktop host.
-    await runtime.runtime.context.peerConnections.service.ensureIdentity(
-      bootstrap.token,
-      'Isolated delegation device'
-    );
     await seedCatalog(runtime, bootstrap.owner.tenantId);
     // A distinct funded reservation under the bootstrap tenant: reservation
     // ids are globally unique, so tenant one's row can never fund this order.

@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: groq
-  version: 0.1.0
+  version: 0.2.0
   title: 'Groq'
 spec:
   credentials:
@@ -25,5 +25,28 @@ spec:
             order: 18
             suggestedModel: 'openai/gpt-oss-20b'
             models:
+              - { id: qwen/qwen3.8-27b, vision: true, reasoning: true }
               - { id: groq/compound, reasoning: false }
               - { id: allam-2-7b, reasoning: false }
+        groq-responses:
+          endpoint: groq
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+    audio:
+      routes:
+        transcribe:
+          endpoint: groq
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+        translate:
+          endpoint: groq
+          protocol: openai.audio.translations
+          operations: { model.audio.translate: 1.0.0 }
+          discovery: { mode: manual }
+        synthesize:
+          endpoint: groq
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }

@@ -22,6 +22,7 @@ const communityTeam = z.object({ id: z.uuid(), name: z.string().min(1) });
 const session = z.object({
   connectionId: z.uuid(),
   expiresAt: z.iso.datetime({ offset: true }),
+  permanent: z.boolean().optional(),
   accessToken: z.string().regex(/^lkaccess_[0-9a-f]{64}$/),
   refreshToken: z.string().regex(/^lkrefresh_[0-9a-f]{64}$/),
   accessExpiresAt: z.iso.datetime({ offset: true }),
@@ -50,8 +51,26 @@ const record = z.object({
 export const directoryQuery = z.object({
   locale: z.enum(['zh-CN', 'en']).default('zh-CN'),
   category: z.enum(['plugins', 'agents', 'skills', 'mcp']).default('plugins'),
-  q: z.string().trim().max(256).default('')
+  q: z.string().trim().max(256).default(''),
+  // The market loads incrementally: pure hubs page at the source, mixed hubs
+  // slice the read page here.
+  limit: z.preprocess(
+    (value) => (value === undefined || value === '' ? undefined : Number(value)),
+    z.number().int().min(1).max(200).default(200)
+  ),
+  offset: z.preprocess(
+    (value) => (value === undefined || value === '' ? undefined : Number(value)),
+    z.number().int().min(0).max(100_000).default(0)
+  )
 });
+export type CommunityDirectoryRow = {
+  id: string;
+  name: string;
+  summary: string;
+  tags: string[];
+  version: string | null;
+  detailUrl: string;
+};
 const catalog = z
   .array(
     z.object({
@@ -221,18 +240,29 @@ export class LinkeeCommunity {
       throw new CommunityError(502, '无法核对来源技能的社区归属，请重试。');
     }
   }
-  async search(actor: CommunityActor, { category, locale, q }: z.infer<typeof directoryQuery>) {
+  async search(
+    actor: CommunityActor,
+    { category, locale = 'zh-CN', q, limit, offset }: z.input<typeof directoryQuery>
+  ): Promise<{ items: CommunityDirectoryRow[]; total: number }> {
     await this.requireMarketAuthorization(actor);
+    const hub = category === 'agents' || category === 'skills' ? category : 'capabilities';
+    // Pure hubs page, filter and count at the source. The capabilities hub
+    // mixes kinds, so its page is read whole and sliced locally to keep the
+    // reported total exact.
+    const pagedRemotely = hub !== 'capabilities' && limit !== undefined;
     const query = new URLSearchParams({
-      hub: category === 'agents' || category === 'skills' ? category : 'capabilities',
+      hub,
       ...(category === 'mcp' ? { kind: 'plugin', protocol: 'mcp' } : {}),
       ...(q ? { q } : {}),
       locale,
-      sort: 'name'
+      sort: 'name',
+      ...(pagedRemotely
+        ? { limit: String(limit), ...(offset ? { offset: String(offset) } : {}) }
+        : {})
     });
     try {
       const { data, site } = await this.catalogRequest(actor, '/api/capabilities', query);
-      return catalogResponse
+      const rows = catalogResponse
         .parse(data)
         .filter((item) =>
           category === 'agents'
@@ -243,7 +273,7 @@ export class LinkeeCommunity {
                 ? item.kind === 'plugin' && item.protocol === 'mcp'
                 : ['plugin', 'platform'].includes(item.kind)
         )
-        .map((item) => {
+        .map((item): CommunityDirectoryRow => {
           const url = new URL(
             `/hub/${category === 'mcp' ? 'mcps' : category}/detail`,
             site.publicOrigin
@@ -258,6 +288,16 @@ export class LinkeeCommunity {
             detailUrl: url.href
           };
         });
+      if (!pagedRemotely) {
+        const start = typeof offset === 'number' ? offset : 0;
+        const page = typeof limit === 'number' ? rows.slice(start, start + limit) : rows;
+        return { items: page, total: rows.length };
+      }
+      const declared =
+        data && typeof data === 'object' && !Array.isArray(data)
+          ? (data as { total?: unknown }).total
+          : undefined;
+      return { items: rows, total: typeof declared === 'number' ? declared : rows.length };
     } catch {
       throw new CommunityError(502, '灵玑社区目录暂时无法读取，请重试。');
     }
@@ -468,6 +508,7 @@ export class LinkeeCommunity {
       account: bound && !saved?.invalid ? (verifiedAccount ?? saved?.session?.user ?? null) : null,
       ...(bound && saved?.session?.team ? { team: saved.session.team } : {}),
       expiresAt: bound && !saved?.invalid ? (saved?.session?.expiresAt ?? null) : null,
+      ...(bound && !saved?.invalid && saved?.session?.permanent ? { permanent: true } : {}),
       credentialStorage: !!this.vault,
       attribution: saved?.session?.team?.name ?? `KeeCo用户<${actor.subjectId}>`
     };
@@ -478,7 +519,12 @@ export class LinkeeCommunity {
     return url.href;
   }
 
-  async beginAuthorization(actor: CommunityActor, enterprise = false) {
+  async beginAuthorization(
+    actor: CommunityActor,
+    enterprise = false,
+    allowAttach = true,
+    { returnTo }: { returnTo?: string | undefined } = {}
+  ): Promise<{ attached: true } | { url: string; expiresAt: string }> {
     const { vault, key } = this.storage(actor);
     // Persist the signing seed before the first network call, even if opening the site fails.
     await vault.modifyRecord(actor.tenantId, key, (raw) =>
@@ -490,6 +536,7 @@ export class LinkeeCommunity {
           }
         : undefined
     );
+    let attach: { token: string; origin: string } | undefined;
     const raw = await vault.modifyRecord(actor.tenantId, key, async (current) => {
       const saved = record.parse(current);
       if (
@@ -512,6 +559,7 @@ export class LinkeeCommunity {
           token,
           keecoUserId: actor.subjectId,
           ...(saved.session ? { expectedUserId: saved.session.user.id } : {}),
+          ...(returnTo ? { returnTo } : {}),
           nonce: createHmac('sha256', saved.seed).update(token).digest('hex')
         };
         const proof = await this.sign(saved.seed, origin, exchange);
@@ -523,6 +571,15 @@ export class LinkeeCommunity {
         } catch (error) {
           if (error instanceof CommunityError && error.status === 403)
             throw new CommunityIdentityUntrusted(this.authorizationUrl(origin));
+          if (error instanceof CommunityError && error.status === 409) {
+            // The server keeps an approved unconsumed grant for this device instead of
+            // resetting it, so the client exchanges it directly rather than reopening.
+            if (!enterprise && allowAttach) {
+              attach = { token, origin };
+              return saved;
+            }
+            throw new CommunityError(409, '该设备已有待使用的授权，可直接换取凭据。');
+          }
           if (
             site === sites.at(-1) ||
             !(error instanceof CommunityError) ||
@@ -533,6 +590,12 @@ export class LinkeeCommunity {
       }
       throw new CommunityError(502, '无法连接灵玑运营站。');
     });
+    if (attach) {
+      const access = await this.exchangeToken(actor, { authorize: true, attach });
+      if (access) return { attached: true as const };
+      // The approved grant was consumed concurrently; open a fresh request instead.
+      return this.beginAuthorization(actor, enterprise, false, { returnTo });
+    }
     const attempt = record.parse(raw).attempt!;
     return {
       url: this.authorizationUrl(attempt.origin, attempt.requestId),
@@ -553,9 +616,10 @@ export class LinkeeCommunity {
       force?: boolean;
       expectedUserId?: string | undefined;
       rejectedAccess?: string;
+      attach?: { token: string; origin: string };
     } = {}
   ) {
-    const { authorize, force, expectedUserId, rejectedAccess } = options;
+    const { authorize, force, expectedUserId, rejectedAccess, attach } = options;
     const { vault, key } = this.storage(actor);
     let rejection: CommunityError | undefined;
     let access: { token: string; origin: string; userId: string; teamId?: string } | undefined;
@@ -563,22 +627,26 @@ export class LinkeeCommunity {
       if (!raw) throw new CommunityError(409, '请先关联灵玑社区账号。');
       const saved = record.parse(raw);
       const bound = this.sites.find((site) => site.publishOrigin === saved.origin);
-      const attempt = authorize ? saved.attempt : null;
+      const attempt = authorize && !attach ? saved.attempt : null;
       if (
         authorize &&
+        !attach &&
         (!attempt ||
           Date.parse(attempt.expiresAt) <= Date.now() ||
           !this.sites.some((s) => s.publishOrigin === attempt.origin))
       ) {
         return attempt ? { ...saved, attempt: null, notice: 'expired' } : undefined;
       }
-      if (!bound && !attempt) throw new CommunityError(409, '发布平台已变更，请重新授权。');
-      const origin = attempt?.origin ?? bound!.publishOrigin;
+      if (!bound && !attempt && !attach)
+        throw new CommunityError(409, '发布平台已变更，请重新授权。');
+      const origin = attach?.origin ?? attempt?.origin ?? bound!.publishOrigin;
       const current = saved.session;
-      if (!attempt && saved.invalid) throw new CommunityError(409, '社区授权已失效，请重新授权。');
+      if (!attach && !attempt && saved.invalid)
+        throw new CommunityError(409, '社区授权已失效，请重新授权。');
       if (expectedUserId && current?.user.id !== expectedUserId)
         throw new CommunityError(409, '关联的社区账号已变更，请重新预览后投稿。');
       if (
+        !attach &&
         !attempt &&
         (!force || (rejectedAccess && current?.accessToken !== rejectedAccess)) &&
         current &&
@@ -593,11 +661,11 @@ export class LinkeeCommunity {
         };
         return undefined;
       }
-      const token = attempt?.secret ?? current?.refreshToken;
+      const token = attach?.token ?? attempt?.secret ?? current?.refreshToken;
       if (!token) throw new CommunityError(409, '请先关联灵玑社区账号。');
       const exchange = {
         token,
-        grantType: attempt ? 'device_authorization' : 'refresh_token',
+        grantType: attempt || attach ? 'device_authorization' : 'refresh_token',
         keecoUserId: actor.subjectId,
         ...(current ? { expectedUserId: current.user.id } : {}),
         nonce: createHmac('sha256', saved.seed).update(token).digest('hex')
@@ -606,19 +674,28 @@ export class LinkeeCommunity {
       let next: z.infer<typeof session>;
       try {
         const response = await this.request(origin, '/api/keeco/token', { ...exchange, ...proof });
-        if (attempt && z.object({ pending: z.literal(true) }).safeParse(response).success)
+        if (
+          (attempt || attach) &&
+          z.object({ pending: z.literal(true) }).safeParse(response).success
+        )
           return undefined;
         next = session.parse(response);
       } catch (error) {
         if (
-          attempt &&
+          (attempt || attach) &&
           (error instanceof InvalidCommunityToken ||
             (error instanceof CommunityError && [403, 410].includes(error.status)))
         ) {
+          const denied = error instanceof CommunityError && error.status === 403;
+          if (attach)
+            rejection = new CommunityError(
+              denied ? 403 : 410,
+              denied ? '你已拒绝本次授权。' : '社区授权请求已过期，请重新发起。'
+            );
           return {
             ...saved,
             attempt: null,
-            notice: error instanceof CommunityError && error.status === 403 ? 'denied' : 'expired'
+            notice: denied ? 'denied' : 'expired'
           };
         }
         if (
@@ -636,10 +713,10 @@ export class LinkeeCommunity {
       }
       if (current && next.user.id !== current.user.id)
         throw new CommunityError(502, '社区账号与当前授权不一致。');
-      if (!attempt && current && next.team?.id !== current.team?.id)
+      if (!attach && !attempt && current && next.team?.id !== current.team?.id)
         throw new CommunityError(502, '社区团队与当前授权不一致。');
       const pending = saved.pending.filter((item) => item.connectionId !== next.connectionId);
-      if (attempt && current && next.connectionId !== current.connectionId)
+      if ((attempt || attach) && current && next.connectionId !== current.connectionId)
         pending.push({
           origin: saved.origin,
           connectionId: current.connectionId,
@@ -658,7 +735,7 @@ export class LinkeeCommunity {
         session: next,
         invalid: false,
         pending,
-        ...(attempt ? { attempt: null, notice: null } : {})
+        ...(attempt || attach ? { attempt: null, notice: null } : {})
       };
     });
     if (rejection) throw rejection;

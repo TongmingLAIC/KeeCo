@@ -1,0 +1,4 @@
+.platform-detail-heading.login-host-confirm-title > svg {
+  background: var(--keeco-color-error-soft);
+  color: var(--keeco-color-error-on-soft);
+}

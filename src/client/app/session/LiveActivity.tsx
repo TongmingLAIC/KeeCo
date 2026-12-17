@@ -2,10 +2,11 @@ import { isModelOrigin, type ModelOrigin } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useEffect, useState, type JSX } from 'react';
+import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
 import { decodeCallValue, officeCallReceipt, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
-import { modelFailureText } from './executionFailure';
+import { modelFailureSummary } from '@keeco/shared/modelFailure';
 import { describeToolDraft } from './toolDraft';
 import type { SessionItemView } from './types';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
@@ -71,10 +72,7 @@ function useNow(intervalMs: number): number {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(timer);
-  }, [intervalMs]);
+  useEffect(() => pollWhileVisible(() => setNow(Date.now()), intervalMs), [intervalMs]);
   return now;
 }
 
@@ -83,10 +81,6 @@ function useNow(intervalMs: number): number {
 export function liveTaskStatus(live: LiveActivity): 'running' | 'waiting' {
   if (live.kind === 'approval' || live.kind === 'question' || live.kind === 'connection')
     return 'waiting';
-  if (live.kind === 'decision')
-    return record(record(live.item.payload)?.decision)?.status === 'answered'
-      ? 'running'
-      : 'waiting';
   return 'running';
 }
 
@@ -194,10 +188,7 @@ export function TurnLiveStatus({
   void interfaceLanguage;
   if (live.kind === 'model-retry') {
     const { attempt, maxRetries, reason } = live.progress;
-    const detail =
-      reason === 'connected_model_unavailable'
-        ? interfaceCopy('模型服务暂时不可用')
-        : modelFailureText({ failure: { code: reason } });
+    const detail = modelFailureSummary(reason);
     return (
       <div
         className="sess-live sess-model-retry sess-model-status"
@@ -227,9 +218,7 @@ export function TurnLiveStatus({
           ? interfaceCopy('等待你确认操作')
           : live.kind === 'question'
             ? interfaceCopy('等待你回答')
-            : live.kind === 'decision' && status === 'waiting'
-              ? interfaceCopy('等待你决定下一步')
-              : undefined;
+            : undefined;
   if (compact && !showProgress && !label) return null;
   const { modelName, inputTokens, outputTokens } =
     runtime ??

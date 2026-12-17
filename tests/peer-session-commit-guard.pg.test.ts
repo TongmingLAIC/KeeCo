@@ -9,15 +9,12 @@ import {
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { logPgFailures } from './helpers/log-pg-failures.js';
 
-// The host reports a database failure by code only; name the statement behind it.
-logPgFailures();
-
 it('holds the authorizing rows across a remote commit so revocation and a device block wait, then refuses the next operation', async () => {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Independent test database required');
   const schema = 'peercommit_' + newEntityId().replaceAll('-', '');
   const pool = createPool(
-    boundedTestDatabase({ ...loaded.database, maxConnections: 8 }, schema),
+    { ...boundedTestDatabase(loaded.database, schema), maxConnections: 3 },
     () => {}
   );
   const binding = {
@@ -151,7 +148,18 @@ it('holds the authorizing rows across a remote commit so revocation and a device
     blocking = postgresEngine(pool)
       .query('UPDATE identity_login_devices SET blocked_at=now() WHERE id=?', [binding.deviceId])
       .then(() => settled.push('block'));
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await expect
+      .poll(
+        async () =>
+          (
+            await pool.query(
+              `SELECT 1 FROM pg_locks WHERE relation='identity_login_devices'::regclass
+         AND mode='RowExclusiveLock' AND cardinality(pg_blocking_pids(pid))>0`
+            )
+          ).rowCount
+      )
+      .toBe(1);
+    expect(pool.waitingCount).toBe(0);
     expect(settled).toEqual([]);
     expect(
       (

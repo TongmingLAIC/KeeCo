@@ -48,15 +48,6 @@ it.each([{ local: true }, { native: true }, { native: true, local: true }])(
   }
 );
 
-it.each([false, true])('routes to an available management scope with local=%s', (local) => {
-  const adminLink = (tenantId: string) =>
-    translatedSettingsGroups({ local, managementScopes: [{ tenantId }] })
-      .flatMap((group) => group.items)
-      .find((item) => item.id === 'management')?.href;
-  expect(adminLink('')).toBe('/platform');
-  expect(adminLink('tenant')).toBe('/console');
-});
-
 it('keeps the account and account resource destinations for Web', () => {
   const destinations = translatedSettingsGroups().flatMap((group) =>
     group.items.map((item) => item.href)
@@ -99,7 +90,7 @@ it.each(['agents', 'plugins', 'skills', 'mcp'])(
 it('keeps permissions within each capability and exposes no authorization overview', () => {
   for (const options of [{}, { local: true }, { native: true }]) {
     const items = translatedSettingsGroups(options).flatMap((group) => group.items);
-    expect(items.some((item) => item.id === 'authorizations')).toBe(false);
-    expect(items.some((item) => item.href === '/settings/capabilities/applications')).toBe(false);
+    expect(items.map((item) => item.id)).not.toContain('authorizations');
+    expect(items.map((item) => item.href)).not.toContain('/settings/capabilities/applications');
   }
 });

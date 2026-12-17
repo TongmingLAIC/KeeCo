@@ -16,22 +16,22 @@
 
 ## 准备平台参数
 
-在 [**个人中心 → API Keys**](/profile/api-keys)创建专用 Key。
+在 [**个人中心 → API Keys**](/profile/api-keys)创建 API Key 并选择模型。
 
-通用参数：
+将 `<authorized-model-id>` 替换为该密钥「接入信息」中的模型调用标识，格式为 `provider/model`。
 
 ```text
 Provider: OpenAI Compatible
-Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-API Key: <your-coding-agent-api-key>
+Base URL: {{PLATFORM_ORIGIN}}/api/llm/v1
+API Key: <your-api-key>
 Model ID: <authorized-model-id>
 ```
 
 如果工具要求完整 URL：
 
 ```text
-Models URL: {{PLATFORM_ORIGIN}}/api/gateway/v1/models
-Chat URL: {{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions
+Models URL: {{PLATFORM_ORIGIN}}/api/llm/v1/models
+Chat URL: {{PLATFORM_ORIGIN}}/api/llm/v1/chat/completions
 ```
 
 ## 环境变量方式
@@ -39,16 +39,16 @@ Chat URL: {{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions
 CLI 或服务端工具推荐用环境变量：
 
 ```bash
-export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
-export KEECO_MAAS_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/v1"
+export KEECO_MAAS_API_KEY="<your-api-key>"
+export KEECO_MAAS_BASE_URL="{{PLATFORM_ORIGIN}}/api/llm/v1"
 export KEECO_MAAS_MODEL="<authorized-model-id>"
 ```
 
 PowerShell：
 
 ```powershell
-$env:KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
-$env:KEECO_MAAS_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/v1"
+$env:KEECO_MAAS_API_KEY="<your-api-key>"
+$env:KEECO_MAAS_BASE_URL="{{PLATFORM_ORIGIN}}/api/llm/v1"
 $env:KEECO_MAAS_MODEL="<authorized-model-id>"
 ```
 
@@ -86,8 +86,8 @@ Organization 可以留空。平台通过 Bearer Key 和租户上下文识别调�
 分别填写：
 
 ```text
-Models URL: {{PLATFORM_ORIGIN}}/api/gateway/v1/models
-Chat URL: {{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions
+Models URL: {{PLATFORM_ORIGIN}}/api/llm/v1/models
+Chat URL: {{PLATFORM_ORIGIN}}/api/llm/v1/chat/completions
 ```
 
 如果工具有 Embeddings、Responses、Assistants 等私有入口，先确认平台是否支持对应端点。不能确认时，不要直接使用生产 Key。
@@ -100,11 +100,11 @@ Chat URL: {{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions
 
 ### 看不到模型
 
-你的账号必须有模型授权。先回到 MaaS 模型目录确认模型可见，再把模型 ID 复制到工具里。
+在「接入信息」确认该密钥已授权目标模型，再将完整的模型调用标识复制到工具里。
 
 ### 请求能通但用量没有记录
 
-确认使用的是 Coding Agent 专用 Key，并且请求走的是平台网关域名，不是外部厂商域名。
+确认 API Key 已授权目标模型，并且请求走的是平台网关域名，不是外部厂商域名。
 
 ## 使用建议
 

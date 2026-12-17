@@ -3,6 +3,7 @@ import {
   App,
   Button,
   Drawer,
+  Modal,
   Form,
   Input,
   Select,
@@ -21,6 +22,8 @@ import { useCreateWorkflow } from '@keeco/plugins/authoring/client/hooks/agentLi
 import { buildWorkflowKey } from '../authoringIdentity';
 import { createInitialWorkflowSpec } from '../model/agentDraftFactory';
 import { useContext, useState } from 'react';
+import { ChevronDown, Workflow as WorkflowIcon } from 'lucide-react';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 
 const WORKFLOW_TAG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,127}$/;
 
@@ -31,6 +34,7 @@ interface WorkflowCreateFormValues extends Omit<AssetLocalization, 'name' | 'des
 }
 
 export interface WorkflowCreateModalProps {
+  presentation?: 'modal' | 'drawer';
   open: boolean;
   onCancel: () => void;
   onCreated: (workflow: Workflow) => void;
@@ -42,8 +46,15 @@ function normalizeWorkflowTags(tags: readonly string[] | undefined): string[] {
   ];
 }
 
-/** Shared draft-creation drawer used by both management and marketplace workflow lists. */
-export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreateModalProps) {
+export function WorkflowCreateModal({
+  presentation = 'drawer',
+  open,
+  onCancel,
+  onCreated
+}: WorkflowCreateModalProps) {
+  const modal = presentation === 'modal';
+  const mobile = useMobileForm();
+  const horizontal = modal && !mobile;
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [form] = Form.useForm<WorkflowCreateFormValues>();
@@ -55,6 +66,7 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
   function close() {
     if (createWorkflow.isPending) return;
     form.resetFields();
+    if (modal) setShowTranslations(false);
     onCancel();
   }
 
@@ -93,8 +105,6 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
     }
   }
 
-  // Flat translation rows keep the form grid owning the 16px rhythm, matching
-  // the base fields; the collapsed drawer only exposes them on demand.
   const translationFields = (['zh-CN', 'en'] as const).flatMap((locale) =>
     (['name', 'description'] as const).map((field) => (
       <AssetTranslationField
@@ -126,7 +136,11 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
         </span>
       </Tooltip>
       <div className="workflow-create-footer-actions">
-        <Button type="link" disabled={createWorkflow.isPending} onClick={close}>
+        <Button
+          type={modal ? 'default' : 'link'}
+          disabled={createWorkflow.isPending}
+          onClick={close}
+        >
           {interfaceCopy('取消')}
         </Button>
         <Button type="primary" loading={createWorkflow.isPending} onClick={() => form.submit()}>
@@ -136,11 +150,120 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
     </div>
   );
 
+  const translationToggle = (
+    <Button
+      type={modal ? 'default' : 'text'}
+      inline={!modal}
+      className="workflow-create-localization-toggle"
+      onClick={() => setShowTranslations(true)}
+    >
+      {interfaceCopy('名称与目标的多语言')}
+      {modal && <ChevronDown size={16} aria-hidden />}
+    </Button>
+  );
+  const fields = (
+    <>
+      <p className="workflow-create-scope">
+        {[tenantName, interfaceCopy('企业资源')].filter(Boolean).join(' · ')}
+      </p>
+      <Form<WorkflowCreateFormValues>
+        form={form}
+        layout={horizontal ? 'horizontal' : 'vertical'}
+        labelCol={
+          horizontal ? { flex: '31%', className: 'workflow-create-label-column' } : undefined
+        }
+        labelAlign={horizontal ? 'left' : undefined}
+        labelWrap={horizontal}
+        classNames={modal ? { label: 'workflow-create-label' } : undefined}
+        colon={modal ? false : undefined}
+        preserve={false}
+        onFinish={(values) => void submit(values)}
+      >
+        <FormSection columns={1}>
+          <Form.Item
+            name="name"
+            label={interfaceCopy('名称')}
+            rules={[{ required: true, whitespace: true }, { max: 200 }]}
+          >
+            <Input maxLength={200} />
+          </Form.Item>
+          <Form.Item name="description" label={interfaceCopy('目标')}>
+            <Input.TextArea autoSize={{ minRows: 3, maxRows: 6 }} maxLength={8000} />
+          </Form.Item>
+          <Form.Item
+            name="tags"
+            label={interfaceCopy('标签')}
+            rules={[
+              {
+                validator: async (_, value?: string[]) => {
+                  const tags = normalizeWorkflowTags(value);
+                  if (tags.length > 12) throw new Error('最多添加 12 个标签');
+                  if (tags.some((tag) => !WORKFLOW_TAG_PATTERN.test(tag))) {
+                    throw new Error('标签只能使用小写字母、数字、短横线或下划线');
+                  }
+                }
+              }
+            ]}
+          >
+            <Select
+              aria-label={interfaceCopy('标签')}
+              mode="tags"
+              maxCount={12}
+              open={false}
+              placeholder={interfaceCopy('例如：finance、approval')}
+              tokenSeparators={[',', '，']}
+            />
+          </Form.Item>
+          {showTranslations ? (
+            <>
+              <AssetFallbackLocaleField />
+              {translationFields}
+            </>
+          ) : modal ? (
+            <Form.Item label={interfaceCopy('编辑语言')}>{translationToggle}</Form.Item>
+          ) : (
+            translationToggle
+          )}
+        </FormSection>
+      </Form>
+    </>
+  );
+  if (modal) {
+    return (
+      <Modal
+        open={open}
+        className="workflow-create-modal"
+        classNames={{
+          container: 'workflow-create-container',
+          header: 'workflow-create-header',
+          close: 'workflow-create-close',
+          body: 'workflow-create-body',
+          footer: 'workflow-create-actions'
+        }}
+        title={
+          <div className="workflow-create-title">
+            <WorkflowIcon size={20} aria-hidden />
+            {interfaceCopy('新建工作流')}
+          </div>
+        }
+        overlaySize="standard"
+        onCancel={close}
+        closable={!createWorkflow.isPending}
+        destroyOnHidden
+        footer={footer}
+      >
+        {fields}
+      </Modal>
+    );
+  }
+
   return (
     <Drawer
       open={open}
       headerHidden
       aria-label={interfaceCopy('新建工作流')}
+      rootClassName="workflow-creation"
+      classNames={{ body: 'workflow-create-body', footer: 'workflow-create-actions' }}
       overlaySize="standard"
       destroyOnHidden
       onClose={close}
@@ -155,68 +278,7 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
             {interfaceCopy('关闭')}
           </Button>
         </div>
-        <p className="workflow-create-scope">
-          {[tenantName, interfaceCopy('企业资源')].filter(Boolean).join(' · ')}
-        </p>
-        <Form<WorkflowCreateFormValues>
-          form={form}
-          layout="vertical"
-          preserve={false}
-          onFinish={(values) => void submit(values)}
-        >
-          {/* Shared single-column form grid: spacing between items is the
-             token space-4 rhythm (16px), matching the provider drawer. */}
-          <FormSection columns={1}>
-            <Form.Item
-              name="name"
-              label={interfaceCopy('名称')}
-              rules={[{ required: true, whitespace: true }, { max: 200 }]}
-            >
-              <Input maxLength={200} />
-            </Form.Item>
-            <Form.Item name="description" label={interfaceCopy('目标')}>
-              <Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} maxLength={8000} />
-            </Form.Item>
-            <Form.Item
-              name="tags"
-              label={interfaceCopy('标签')}
-              rules={[
-                {
-                  validator: async (_, value?: string[]) => {
-                    const tags = normalizeWorkflowTags(value);
-                    if (tags.length > 12) throw new Error('最多添加 12 个标签');
-                    if (tags.some((tag) => !WORKFLOW_TAG_PATTERN.test(tag))) {
-                      throw new Error('标签只能使用小写字母、数字、短横线或下划线');
-                    }
-                  }
-                }
-              ]}
-            >
-              <Select
-                aria-label={interfaceCopy('标签')}
-                mode="tags"
-                maxCount={12}
-                open={false}
-                placeholder={interfaceCopy('例如：finance、approval')}
-                tokenSeparators={[',', '，']}
-              />
-            </Form.Item>
-            {showTranslations ? (
-              <>
-                <AssetFallbackLocaleField />
-                {translationFields}
-              </>
-            ) : (
-              <Button
-                type="link"
-                className="workflow-create-localization-toggle"
-                onClick={() => setShowTranslations(true)}
-              >
-                {interfaceCopy('名称与目标的多语言')}
-              </Button>
-            )}
-          </FormSection>
-        </Form>
+        {fields}
       </div>
     </Drawer>
   );

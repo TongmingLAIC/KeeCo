@@ -340,6 +340,11 @@ export interface Inbox {
  */
 export type AgentStatus = 'idle' | 'running';
 
+export interface TurnStartBlock {
+  readonly reason: string;
+  readonly cause?: unknown;
+}
+
 /** Whether and with which messages the loop enters a proposed step. */
 export type PreStepDecision =
   | { kind: 'reject' }
@@ -554,6 +559,14 @@ declare module '@keeco/cordis' {
       this: Scoped<Agent>,
       payload: { agent: Agent; frame: AssistantStreamFrame }
     ): void;
+    /**
+     * Plugins pin durable turn state before the first inbox claim.
+     * @mode serial
+     */
+    'agent/turn-starting'(
+      this: Scoped<Agent>,
+      payload: { agent: Agent; turn: number; signal: AbortSignal }
+    ): Promise<TurnStartBlock | void> | TurnStartBlock | void;
     /**
      * The turn is about to close: the model owes no response (no live tool
      * calls, no fresh steering). Awaited before the boundary commits — a

@@ -1,0 +1,6 @@
+.keeco-mobile-wordmark {
+  display: block;
+  width: calc(2 * var(--keeco-space-12));
+  max-width: 100%;
+  height: auto;
+}

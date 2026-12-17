@@ -609,6 +609,8 @@ describePg('PgSessionAdmission (US03 admission, evidence, control)', () => {
     const pool = await freshSchema('0202');
     const sql = await readFile(resolve('migrations/0164_unified_sessions.sql'), 'utf8');
     await pool.query(sql);
+    const { rows } = await pool.query('SELECT current_schema() AS name');
+    await migrate(pool, resolve('migrations'), rows[0].name);
     const admission = new PgSessionAdmission(pool);
     const draft = await admission.createDraft(TENANT, 'u1', 60 * 1000, new Date());
     const accepted = await admission.accept(acceptInput(draft.submissionToken));
@@ -723,8 +725,7 @@ describePg('atomic debug admission capacity (PostgreSQL)', () => {
 
 describePg('reviewed plan admission', () => {
   it('fences source state under the PostgreSQL Session lock and replays a successful approval', async () => {
-    const pool = await freshSchema('0202');
-    const c = { pool, store: pgSessionStore(pool), admission: new PgSessionAdmission(pool) };
+    const c = await ctx();
     const first = await c.admission.accept(
       acceptInput(await newToken(c), {
         kind: 'context',

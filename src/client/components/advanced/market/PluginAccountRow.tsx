@@ -1,9 +1,35 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import type { ReactNode, Ref } from 'react';
+import {
+  createContext,
+  forwardRef,
+  useContext,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+  type Ref
+} from 'react';
 import { Ellipsis, Plus, RefreshCw } from 'lucide-react';
 import { Button, IconButton, NameAvatar } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import './PluginConnectionSection.css';
+
+export const ConnectionActionPlacement = createContext<
+  'toolbar' | 'standalone' | 'sheet' | undefined
+>(undefined);
+
+export const ConnectionActionButton = forwardRef<
+  HTMLButtonElement | HTMLAnchorElement,
+  ComponentPropsWithoutRef<typeof Button>
+>(function ConnectionActionButton({ mobileAction, ...props }, ref) {
+  const placement = useContext(ConnectionActionPlacement);
+  return (
+    <Button
+      {...props}
+      ref={ref}
+      data-connection-action={placement}
+      mobileAction={placement === 'sheet' ? 'primary' : mobileAction}
+    />
+  );
+});
 
 export function PluginConnectionSection({
   title,
@@ -127,7 +153,7 @@ export function ConnectAccountRow({
     return (
       <div className="plugin-account-empty">
         {hint && <span className="plugin-connection-hint">{hint}</span>}
-        <Button
+        <ConnectionActionButton
           ref={buttonRef}
           type="primary"
           href={href}
@@ -136,7 +162,7 @@ export function ConnectAccountRow({
           onClick={onConnect}
         >
           {label}
-        </Button>
+        </ConnectionActionButton>
       </div>
     );
   const icon = <Plus size={20} aria-hidden />;

@@ -3,6 +3,7 @@ import { configurationDeprecations } from '@keeco/config';
 import { NativeAutomationExecution, SqlAutomationExecutionRecords } from '@keeco/execution-plane';
 import { createAccountManagementSessions, type AccountAuthentication } from '@keeco/identity';
 import type { HostManagement, ManagementTx } from '../management.js';
+import { managementPlugins } from '../management-plugins.js';
 import { managementRequestContext } from '../management-credentials.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { readSessionToken } from '../session-auth.js';
@@ -484,9 +485,10 @@ export async function composeDispatch(d: ExecutionScope) {
         { usageLabels: catalogUsageLabels(() => catalogStore) }
       )
     : null;
+  const plugins = identityEngine && managementPlugins(identityEngine, config.consolePlugins);
   const managementSessionService =
-    identityEngine && roleDirectory
-      ? createAccountManagementSessions(identityEngine, roleDirectory)
+    identityEngine && roleDirectory && plugins
+      ? createAccountManagementSessions(identityEngine, roleDirectory, plugins.consoles)
       : null;
   const { accountIdentity, hasTenantPermission, identity, secretsBox } = d;
   const platformPermits = async (userId: string, permission: string) =>
@@ -504,10 +506,11 @@ export async function composeDispatch(d: ExecutionScope) {
     AccountAuthentication,
     ManagementTx<NonNullable<typeof managementStores>>
   > | null =
-    pool && identity && accountIdentity && managementSessionService && managementStores
+    pool && identity && accountIdentity && managementSessionService && managementStores && plugins
       ? {
           stores: managementStores,
           sessions: managementSessionService,
+          releases: plugins.releases,
           tagPermits: ({ tenantId, userId, permission }) =>
             hasTenantPermission({ id: userId, tenantId }, permission),
           usage: {

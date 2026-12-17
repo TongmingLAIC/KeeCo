@@ -5,10 +5,19 @@ import { starmapProjection as projection } from './identity.js';
 export { starmapPackage, starmapPath } from './identity.js';
 export const starmapProjection = projection satisfies RuntimePluginProjection;
 
-export function createStarmapPlugin(): Plugin.Object {
+export function createStarmapPlugin({
+  device,
+  enterprise
+}: {
+  device?: Plugin.Object;
+  enterprise?: Plugin.Object;
+} = {}): Plugin.Object {
   return {
     name: 'keeco-starmap',
-    apply(ctx) {
+    ...(device?.inject ? { inject: device.inject } : {}),
+    async apply(ctx, config) {
+      await enterprise?.apply(ctx, config);
+      await device?.apply(ctx, config);
       ctx.provide(starmapProjection.uiService, { available: true });
     }
   };

@@ -7,6 +7,7 @@
  * not exist yet — nothing here pretends they do.
  */
 
+import { sameOrigin } from './management-credentials.js';
 import { requestOwner } from './host.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -40,6 +41,7 @@ const viewBodySchema = z.strictObject({
 
 const stopBodySchema = z.strictObject({ reason: z.string().min(1).max(128) });
 const resumeBodySchema = z.strictObject({
+  desktopMode: z.enum(['background', 'realtime']).optional(),
   expectedFence: z.number().int().nonnegative().optional()
 });
 
@@ -156,7 +158,7 @@ export interface InteractionRouteOptions {
     principal: NonNullable<FastifyRequest['localActor']>,
     input: { sessionId: string; resourceId: string; nodeId: string; handoffId: string }
   ): Promise<boolean>;
-  apps?(): Promise<Array<{ appRef: string; name: string }>>;
+  apps?(subjectId: string): Promise<Array<{ appRef: string; name: string }>>;
   portFor(accountId: string): ClientPortService | null;
   /** Local protocol version the hello gate compares against. */
   protocolVersion: { major: number; minor: number };
@@ -244,7 +246,12 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
     routes.post('/api/v1/interactions/resources', async (request, reply) => {
       port(request);
       const body = z
-        .discriminatedUnion('kind', [
+        .union([
+          z.strictObject({
+            kind: z.literal('computer'),
+            desktop: z.literal(true),
+            sessionId: z.string().uuid().optional()
+          }),
           z.strictObject({
             kind: z.literal('browser'),
             replacesResourceId: z.string().uuid().optional(),
@@ -265,6 +272,8 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
           })
         ])
         .parse(request.body);
+      if ('desktop' in body && (!request.localActor || !sameOrigin(request)))
+        throw new ClientPortError('resource_use_forbidden', '请在本机 KeeCo 会话中连接桌面。');
       if (!options.launch) throw new ClientPortError('not_implemented', '此主机尚未配置直接启动。');
       return reply.code(201).send(
         await options.launch(
@@ -296,7 +305,7 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       port(request);
       if (!options.apps)
         throw new ClientPortError('not_implemented', '此主机尚未配置 Computer Use。');
-      return { apps: await options.apps() };
+      return { apps: await options.apps(requestOwner(request)!.id) };
     });
 
     routes.post('/api/v1/interactions/:resourceId/native-view', async (request) => {
@@ -444,7 +453,7 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
 
     routes.post('/api/v1/interactions/:resourceId/resume', async (request) => {
       const id = resourceIdOf(request);
-      const { expectedFence } = resumeBodySchema.parse(request.body ?? {});
+      const { expectedFence, desktopMode } = resumeBodySchema.parse(request.body ?? {});
       const actor = request.localActor;
       const execute = (request.query as { workflow?: string }).workflow === 'true';
       const { prepareWorkflowReturn, isWorkflowReturnPrepared } = options;
@@ -457,7 +466,9 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
                 isWorkflowReturnPrepared(actor.tenantId, actor.userId, id, fence)
             }
           : undefined;
-      const result = await port(request).resume(id, expectedFence, workflow);
+      if (desktopMode && (!actor || !sameOrigin(request) || expectedFence === undefined || execute))
+        throw new ClientPortError('resource_use_forbidden', '请在本机电脑操作标签页选择交接模式。');
+      const result = await port(request).resume(id, expectedFence, workflow, desktopMode);
       const continuation = actor
         ? await options.afterHandback?.(actor.tenantId, actor.userId, id, result.fence, execute)
         : undefined;

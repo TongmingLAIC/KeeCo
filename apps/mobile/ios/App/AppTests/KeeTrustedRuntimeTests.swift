@@ -1738,6 +1738,61 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     XCTAssertEqual(runtime.facts().admission, "suspended")
   }
 
+  func testFailedSuspendAfterClosingEngineGateResumesBeforeAdmission() throws {
+    try checkInterruptedLifecycle(method: "suspend", transition: true)
+  }
+
+  func testFailedSuspendBeforeClosingEngineGateStillRevalidates() throws {
+    try checkInterruptedLifecycle(method: "suspend", transition: false)
+  }
+
+  func testFailedResumeAfterReopeningEngineGateRevalidatesOnNextForeground() throws {
+    try checkInterruptedLifecycle(method: "resume", transition: true)
+  }
+
+  private func checkInterruptedLifecycle(method: String, transition: Bool) throws {
+    let label = "runtime-interrupted-\(method)-\(transition)"
+    let (container, directory) = try makeRealContainer(label)
+    let patch = Self.heldCurrentPatch + """
+    (function () {
+      var install = globalThis.keecoTrusted.install;
+      globalThis.keecoTrusted.install = function (host) {
+        var engine = install(host);
+        var original = engine.\(method);
+        engine.\(method) = function () {
+          engine.\(method) = original;
+          return \(transition ? "original()" : "Promise.resolve()").then(function () {
+            throw new Error('fixture lifecycle interruption');
+          });
+        };
+        return engine;
+      };
+    })();
+    """
+    let runtime = makeRuntime(label, container: container, carrierPatchSource: patch)
+    addTeardownBlock { self.shutdownAndCleanup(runtime, directory: directory) }
+    XCTAssertTrue(startAndWait(runtime, expecting: .running).identityReady)
+
+    let outcome = suspendAndWait(runtime, deadline: 10)
+    if method == "resume" {
+      XCTAssertEqual(outcome, .drained)
+      runtime.resumeFromBackground()
+      let interrupted = NSPredicate { _, _ in runtime.facts().lifecycleFailureCode != nil }
+      wait(for: [XCTNSPredicateExpectation(predicate: interrupted, object: nil)], timeout: 10)
+    } else {
+      XCTAssertEqual(outcome, .failed("trusted_entry_failed"))
+    }
+    XCTAssertEqual(runtime.facts().admission, "suspended")
+    runtime.resumeFromBackground()
+    waitForFixtureControl(runtime)
+    XCTAssertEqual(runtime.facts().admission, "suspended")
+    releaseFixtureControl(runtime)
+    waitForAdmission(runtime, active: true)
+    XCTAssertNil(runtime.facts().lifecycleFailureCode)
+    let current = try invokeAndWait(runtime, entry: "owner.current", payloadJSON: "null").get()
+    XCTAssertNotNil(parseAccountView(current)?["ownerId"])
+  }
+
   func testHeldDrainFailureIsHonestAndNotLaunderedByALaterBackground() throws {
     // Phase 4C1R2 finding 1 (failure half): a REAL drain failure leaves the
     // engine actually suspended with the failure recorded — a later public

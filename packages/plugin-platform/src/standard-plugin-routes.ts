@@ -1,7 +1,11 @@
 import { RouteError, type HostRoute } from '@keeco/contracts/host-route';
 import { z } from 'zod';
 import type { StandardPluginService } from './standard-service.js';
-import { StandardPluginError, type StandardActor } from './standard-types.js';
+import {
+  StandardPluginError,
+  type StandardActor,
+  type StandardRevision
+} from './standard-types.js';
 
 export interface StandardPluginRouteContext {
   /** The caller the host authenticated; every service call decides for this actor. */
@@ -106,11 +110,33 @@ export const listPluginInstallationsRoute = {
     ctx.installations((query as { inventory?: string } | null)?.inventory)
 } satisfies Route;
 
+/** Adapter source belongs to the approved execution component, never to the catalog view. */
+export function publicPluginRevision(revision: StandardRevision): StandardRevision {
+  if (!revision.components.some((component) => component.kind === 'model-service')) return revision;
+  return {
+    ...revision,
+    components: revision.components.map((component) => {
+      if (component.kind !== 'model-service') return component;
+      const declaration = component.descriptor.declaration;
+      if (!declaration || typeof declaration !== 'object' || !('adapterModules' in declaration))
+        return component;
+      const { adapterModules: _source, ...publicDeclaration } = declaration;
+      return {
+        ...component,
+        descriptor: { ...component.descriptor, declaration: publicDeclaration }
+      };
+    })
+  };
+}
+
 export const inspectPluginInstallationRoute = {
   method: 'GET',
   path: '/api/v1/standard-plugins/installations/:id',
   operation: 'plugin.installations.inspect' as const,
-  handler: (ctx, { params }) => ctx.service.inspect(ctx.actor, idParams.parse(params).id)
+  async handler(ctx, { params }) {
+    const snapshot = await ctx.service.inspect(ctx.actor, idParams.parse(params).id);
+    return { ...snapshot, revision: publicPluginRevision(snapshot.revision) };
+  }
 } satisfies Route;
 
 export const controlPluginInstallationRoute = {

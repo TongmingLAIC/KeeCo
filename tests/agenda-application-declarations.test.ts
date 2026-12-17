@@ -19,19 +19,10 @@ import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 import { permissionControl } from './helpers/permission-policy.js';
 
 it('persists a builtin application declaration only for the original live preparation and actual installed scope', async () => {
-  // This dispatch protocol fixture controls reads explicitly. Keep periodic calendar
-  // synchronization outside its window; concurrent observation rejection has its own tests.
-  const schedule = globalThis.setInterval;
-  const interval = vi
-    .spyOn(globalThis, 'setInterval')
-    .mockImplementation((callback, delay, ...args) =>
-      schedule(callback, delay === 60_000 ? 3_600_000 : delay, ...args)
-    );
   // A cold data root spends ~49s installing shipped plugins; reuse a warmed copy
   // so the budget covers the declaration logic instead of one-time assembly.
   const warm = await openWarmPersonalLocal('agenda-declarations');
   const host = warm.host;
-  interval.mockRestore();
   try {
     const owner = (await host.owners.current())!;
     const db = host.runtime.context.sqliteDatabase;
@@ -63,7 +54,15 @@ it('persists a builtin application declaration only for the original live prepar
     };
     const capability = 'agenda.events.read';
     const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 180_000 };
-    const component = await hostPluginBinding(host, 'agenda');
+    // This dispatch protocol fixture controls reads explicitly. Keep periodic calendar
+    // synchronization outside its window; concurrent observation rejection has its own tests.
+    const schedule = globalThis.setInterval;
+    const interval = vi
+      .spyOn(globalThis, 'setInterval')
+      .mockImplementation((callback, delay, ...args) =>
+        schedule(callback, delay === 60_000 ? 3_600_000 : delay, ...args)
+      );
+    const component = await hostPluginBinding(host, 'agenda').finally(() => interval.mockRestore());
     const binding = buildExecutionBinding({
       principal,
       agent: null,
@@ -307,6 +306,7 @@ it('persists a builtin application declaration only for the original live prepar
           .snapshot(access.ownerId)
       ).events
     ).toEqual([]);
+    expect(feishu.send.mock.calls.some(([request]) => request.url.includes('/events'))).toBe(false);
     const remote = await host.runtime.context.meetingAgenda
       .forInvocation(access.invocation)
       .snapshot(access.ownerId, args);

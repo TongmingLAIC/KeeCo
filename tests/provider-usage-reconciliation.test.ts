@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
   createProviderUsageLookup,
@@ -7,7 +7,6 @@ import {
 } from '@keeco/model-gateway';
 import type { UsageLookupRequest } from '@keeco/usage';
 
-afterEach(() => vi.restoreAllMocks());
 const request: UsageLookupRequest = {
   upstreamRequestId: 'exact-supplier-request',
   context: {
@@ -38,13 +37,22 @@ const record = {
 };
 function setup(rows: unknown[], baseUrl = 'https://www.sophnet.com/api/open-apis/v1') {
   const fetchMock = vi
-    .spyOn(globalThis, 'fetch')
+    .fn<typeof fetch>()
     .mockResolvedValue(new Response(JSON.stringify({ status: 0, result: { content: rows } })));
-  const getProvider = vi.fn().mockResolvedValue({ baseUrl, ownerUserId: null });
+  const getProvider = vi.fn().mockResolvedValue({
+    baseUrl,
+    ownerUserId: null,
+    status: 'active',
+    tenantId: request.context.providerTenantId
+  });
   const credentials = { resolve: vi.fn().mockReturnValue('synthetic-test-secret') };
   const lookup = createProviderUsageLookup(
-    { getProvider } as unknown as ModelCatalogStore,
-    credentials as unknown as ProviderCredentialResolver
+    {
+      getProvider,
+      getSecurityPolicy: async () => ({ disabledModelServices: [] })
+    } as unknown as ModelCatalogStore,
+    credentials as unknown as ProviderCredentialResolver,
+    fetchMock
   );
   return { fetchMock, getProvider, credentials, lookup };
 }
@@ -95,6 +103,15 @@ describe('supplier reconciliation is exact, bounded and fail-closed', () => {
   it('does not send credentials to unsupported hosts', async () => {
     const fixture = setup([record], 'https://www.sophnet.com.attacker.invalid/api/open-apis/v1');
     expect(await fixture.lookup(request)).toEqual({
+      status: 'manual',
+      code: 'usage_lookup_unsupported'
+    });
+    expect(fixture.fetchMock).not.toHaveBeenCalled();
+    expect(fixture.credentials.resolve).not.toHaveBeenCalled();
+  });
+  it('does not forward an inference key across origins', async () => {
+    const fixture = setup([record], 'https://api.sophnet.com/v1');
+    expect(await fixture.lookup(request)).toMatchObject({
       status: 'manual',
       code: 'usage_lookup_unsupported'
     });

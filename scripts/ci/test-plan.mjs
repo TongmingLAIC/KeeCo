@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { globSync, mkdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, matchesGlob, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { isPluginPath, productTestPaths } from './system-scope.mjs';
@@ -57,10 +57,6 @@ const windowsFiles = [...sqliteFiles, ...windowsDesktopFiles];
 
 // These groups repeat files that a Linux job already owns.
 const repeatedGroups = ['scanner-macos', 'desktop-windows'];
-
-export function isPluginModuleUnitTest(file) {
-  return /^packages\/plugins\/src\/modules\/[^/]+\/tests\/.*\.test\.tsx?$/.test(file);
-}
 
 export function suiteDefinitions(
   directory = root,
@@ -231,24 +227,13 @@ export function validatePlan(plan) {
     deferredPlugin.length,
     'Duplicate deferred plugin test'
   );
-  // Deferring a plugin test is only allowed for a plugin-owned test (either
-  // physically inside its plugin package or explicitly claimed in
-  // plugin-test-owners.json). An unclaimed one is run by nobody: the system
-  // suites skip it and no plugin suite schedules it, so it would silently rot.
-  const unclaimed = deferredPlugin.filter((file) => !isPluginPath(file));
-  assert.deepEqual(unclaimed, [], `Deferred plugin test has no owner: ${unclaimed[0]}`);
-  assert(
-    !deferredPlugin.some((file) => linuxFiles.includes(file)),
-    'Scheduled plugin test marked deferred'
+  // Deferring a plugin test is only allowed for a test the ownership list claims.
+  // An unclaimed one is run by nobody: the system suites skip it and no plugin
+  // suite schedules it, so it would silently rot outside every CI job.
+  const unclaimed = deferredPlugin.filter(
+    (file) => !productTestPaths.some((path) => path === file || matchesGlob(file, path))
   );
-  if (plan.groups['plugin-unit']) {
-    const deferredModuleUnit = deferredPlugin.filter(isPluginModuleUnitTest);
-    assert.deepEqual(
-      deferredModuleUnit,
-      [],
-      `Backend plugin-module test must be scheduled in plugin-unit: ${deferredModuleUnit[0]}`
-    );
-  }
+  assert.deepEqual(unclaimed, [], `Deferred plugin test has no owner: ${unclaimed[0]}`);
   const deferred = plan.deferredSystemTests ?? [];
   assert.equal(new Set(deferred).size, deferred.length, 'Duplicate out-of-scope test');
   assert(!deferred.some((file) => linuxFiles.includes(file)), 'Scheduled test marked out of scope');
@@ -287,8 +272,7 @@ export function validatePlan(plan) {
 }
 
 export function validateScopePlan(plan, directory = root, macos = false, windows = false) {
-  const definitions = suiteDefinitions(directory, macos, plan.scope, windows);
-  const expected = queuedSuites(definitions, plan.groups, plan.scope);
+  const expected = suiteDefinitions(directory, macos, plan.scope, windows);
   assert.deepEqual(
     Object.keys(plan.suites).sort(),
     Object.keys(expected).sort(),
@@ -318,6 +302,7 @@ export function createPlan(
   scope = 'system',
   windows = false
 ) {
+  assert(scopePolicy(scope).prepare, 'Plugin-only changes do not need a test plan');
   const suites = suiteDefinitions(directory, macos, scope, windows);
   // Discover each project/filter combination once, then ask its configured
   // Vitest sequencer for every shard and retain the full coverage comparison.

@@ -9,6 +9,7 @@ import {
   resolveSessionConnectors
 } from '@keeco/execution-plane';
 import { pluginKeyEnabled } from '@keeco/plugins/composition';
+import { monitorPackage } from '@keeco/plugins/monitor';
 import { KnowledgeSubscriptionPlans } from '@keeco/plugins/knowledge-subscription/host/plans';
 import { CommunityError } from '@keeco/plugins/linkee-community';
 import { BundleSession } from '../bundle-session.js';
@@ -55,8 +56,6 @@ import { externalAgentPlugins } from '@keeco/plugins/external-agents';
 import { SecretsAccess } from '@keeco/secrets';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import {
-  PERSONAL_DATA_CAPACITY_WARN_BYTES,
-  PERSONAL_DATA_CAPACITY_WARN_RATIO,
   ensurePersonalDataLayout,
   measurePersonalDataCapacity,
   resolvePersonalDataRoot
@@ -225,16 +224,33 @@ export async function composeBoot(d: Entry) {
   options.onStartupStage?.('local-data');
   const layout = resolvePersonalDataRoot(config.personal!.dataRoot!);
   await ensurePersonalDataLayout(layout);
-  const capacity = await measurePersonalDataCapacity(layout.root);
-  if (
-    capacity.freeBytes < PERSONAL_DATA_CAPACITY_WARN_BYTES ||
-    (capacity.totalBytes > 0 &&
-      capacity.freeBytes / capacity.totalBytes < PERSONAL_DATA_CAPACITY_WARN_RATIO)
-  ) {
-    // §1 preflight: warn thresholds are advisory; local data use is never
-    // blocked on them, and the warning names the fact, not a guess.
+  // Disk headroom preflight (feat/disk-policy, replaces the §1 10%-ratio
+  // line): the minimum free requirement is derived from the dataRoot's own
+  // occupancy — clamp(2 × dataRootBytes, 1 GiB, 32 GiB) — never from a share
+  // of the volume, so a large disk is not harassed over KeeCo's ~130 MB
+  // footprint. Tier facts ride the existing diagnostics: this `[personal-local]`
+  // stderr channel is what the desktop supervisor pipes into its rotating
+  // backend log, and the same measurement is re-served verbatim through the
+  // existing `/api/v1/system/local-performance` endpoint (`disk` field). The
+  // IPC stage enum (LocalHostStartupStage) is a frozen contracts value set
+  // consumed by apps/desktop — extending it is outside this change's scope.
+  // Advisory, as before: no tier here ever blocks startup.
+  const capacity = await measurePersonalDataCapacity(layout.root, config.personal?.diskPolicy);
+  if (capacity.tier === 'warn') {
     console.warn(
-      `[personal-local] low disk at ${layout.root}: ${capacity.freeBytes} bytes free of ${capacity.totalBytes}`
+      `[personal-local] disk headroom below project requirement at ${layout.root}: ` +
+        `${capacity.freeBytes} bytes free, dataRoot uses ${capacity.dataDirBytes} bytes ` +
+        `(scan complete: ${capacity.dataDirBytesComplete}), minimum required ${capacity.minFreeBytes} bytes`
+    );
+  } else if (capacity.tier === 'critical') {
+    // Escalated log line — same channel, error level. Startup still proceeds;
+    // the EC-08 write reservation below bounds further growth instead.
+    console.error(
+      `[personal-local] CRITICAL disk headroom at ${layout.root}: ` +
+        `${capacity.freeBytes} bytes free, minimum required ${capacity.minFreeBytes} bytes ` +
+        `(critical below ${capacity.criticalBelowBytes} bytes), dataRoot uses ${capacity.dataDirBytes} bytes ` +
+        `(scan complete: ${capacity.dataDirBytesComplete}); EC-08 write reservation ` +
+        `${capacity.writeReservationBytes} bytes will be set — startup continues (advisory)`
     );
   }
 
@@ -451,6 +467,7 @@ export async function composeBoot(d: Entry) {
   const localHostPlugin = (packageKey: string) =>
     new LocalPluginAuthority({
       packageKey,
+      prepare: async (actor, key) => pluginPlatform?.prepareLocalBundle?.(actor, key),
       service: () => {
         if (!pluginPlatform) throw new Error('plugin_service_unavailable');
         return pluginPlatform.service;
@@ -483,7 +500,8 @@ export async function composeBoot(d: Entry) {
   const starmapPlugin = localHostPlugin('@keeco/plugins/starmap');
   const linkeePlugin = localHostPlugin('@keeco/plugins/linkee-community');
   const resolveCommunity: import('../community-plugin-catalog.js').ResolveCommunity = async (
-    request
+    request,
+    mode
   ) => {
     if (!request.localActor) throw new CommunityError(401, '请先登录 KeeCo。');
     const actor = {
@@ -491,9 +509,9 @@ export async function composeBoot(d: Entry) {
       subjectId: request.localActor.userId,
       subjectKind: 'user' as const
     };
-    if (!later.runtime.context.get('linkeeCommunity') || !(await linkeePlugin.resolve(actor)))
-      return null;
-    return { actor, service: later.runtime.context.linkeeCommunity };
+    if (!(await linkeePlugin.resolve(actor, undefined, mode))) return null;
+    const service = later.runtime.context.get('linkeeCommunity');
+    return service ? { actor, service } : null;
   };
   const knowledgePlugin = localHostPlugin('@keeco/plugins/knowledge-subscription');
   const kleinPlugin = localHostPlugin('@keeco/plugins/klein');
@@ -507,6 +525,12 @@ export async function composeBoot(d: Entry) {
   const agendaPlugin = localHostPlugin('@keeco/plugins/agenda');
   const calendarPlugin = localHostPlugin('@keeco/plugins/calendar');
   const feishuPlugin = localHostPlugin('@keeco/plugins/feishu');
+  const connectionPlugins = new Map([
+    ['feishu', feishuPlugin],
+    ['github', localHostPlugin('@keeco/plugins/github')],
+    ['gitee', localHostPlugin('@keeco/plugins/gitee')],
+    ['tencent-meeting', localHostPlugin('@keeco/plugins/tencent-meeting')]
+  ]);
   const sessionsPlugin = localHostPlugin('@keeco/plugins/sessions');
   const projectsPlugin = localHostPlugin('@keeco/plugins/projects');
   const domainPlugins: Partial<Record<string, LocalPluginAuthority>> = {
@@ -573,6 +597,8 @@ export async function composeBoot(d: Entry) {
           // database is bound long before the first submission can occur).
           identityDirectory ??= await openSqliteIdentityStore(later.database);
           localBindingAuthority = createPersonalLocalSubmissionResolver({
+            sessionGuidanceVersion: options.sessionGuidanceVersion,
+            sessionContinuityVersion: options.sessionContinuityVersion,
             components: localPluginComponents({
               owner: memoizedOwner,
               authority: builtinComponentAuthority,
@@ -723,6 +749,7 @@ export async function composeBoot(d: Entry) {
     repositoryDns,
     runInHostContext,
     layout,
+    capacity,
     hostKey,
     secrets,
     outboundSealer,
@@ -834,6 +861,8 @@ export async function composeBoot(d: Entry) {
     },
     linkeePlugin,
     starmapPlugin,
+    permissionPlugin: localHostPlugin('@keeco/plugins/permission-control'),
+    monitorPanel: localHostPlugin(monitorPackage),
     resolveCommunity,
     knowledgePlugin,
     kleinPlugin,
@@ -847,6 +876,19 @@ export async function composeBoot(d: Entry) {
     agendaPlugin,
     calendarPlugin,
     feishuPlugin,
+    async prepareConnectionProvider(
+      scope: { tenantId: string; userId: string },
+      providerId: string
+    ) {
+      const plugin = connectionPlugins.get(providerId);
+      if (!plugin || options.hostProfile === 'mobile' || !pluginPlatform) return;
+      const binding = await plugin.resolve({
+        tenantId: scope.tenantId,
+        subjectKind: 'user',
+        subjectId: scope.userId
+      });
+      if (!binding) throw new PluginUnavailableError();
+    },
     sessionsPlugin,
     projectsPlugin,
     get localPluginModelClient() {

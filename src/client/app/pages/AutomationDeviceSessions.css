@@ -1,0 +1,76 @@
+.automation-devices {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  background: var(--keeco-mobile-canvas);
+  color: var(--keeco-mobile-ink);
+}
+.automation-devices-scroll {
+  flex: 1;
+  overflow: auto;
+  padding: var(--keeco-space-5) max(var(--keeco-space-5), var(--keeco-safe-right))
+    calc(var(--keeco-space-6) + var(--keeco-safe-bottom))
+    max(var(--keeco-space-5), var(--keeco-safe-left));
+  > section,
+  > header {
+    margin-inline: auto;
+    max-width: 680px;
+  }
+  > section {
+    border-radius: var(--keeco-radius-xl);
+    background: var(--keeco-mobile-paper);
+    box-shadow: var(--keeco-shadow-mobile);
+    padding: var(--keeco-space-4);
+  }
+  > header {
+    display: flex;
+    align-items: center;
+    min-height: 60px;
+    justify-content: space-between;
+    gap: var(--keeco-space-3);
+  }
+  h2,
+  strong {
+    margin: 0;
+    font-size: var(--keeco-mobile-section);
+    font-weight: var(--keeco-weight-medium);
+  }
+  small,
+  p {
+    color: var(--keeco-mobile-secondary);
+    font-size: var(--keeco-mobile-label);
+  }
+  a {
+    color: var(--keeco-mobile-accent);
+    text-decoration: none;
+    display: flex;
+    align-items: center;
+    min-height: var(--keeco-touch-target);
+  }
+  > .automation-device {
+    margin-bottom: var(--keeco-space-3);
+    padding-block: var(--keeco-space-1);
+    a {
+      gap: var(--keeco-space-2);
+      color: inherit;
+      min-height: 70px;
+      > span:has(strong) {
+        display: grid;
+        gap: var(--keeco-space-1);
+        min-width: 0;
+        flex: 1;
+      }
+      strong,
+      small {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      > small {
+        max-width: 40%;
+        color: var(--keeco-mobile-accent);
+      }
+    }
+  }
+}

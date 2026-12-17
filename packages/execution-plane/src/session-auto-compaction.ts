@@ -281,6 +281,7 @@ export function createSessionAutoCompaction(
           const ingressProtocol = input.model.routing?.protocol ?? input.model.routeProtocol;
           summary = await summarizeParts({
             call,
+            sessionId: input.sessionId,
             voice: SESSION_SUMMARY,
             parts,
             summaryLimit: budget.summaryLimit,

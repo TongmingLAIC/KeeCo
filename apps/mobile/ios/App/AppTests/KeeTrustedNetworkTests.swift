@@ -188,16 +188,25 @@ final class KeeTrustedChatTests: XCTestCase {
     _ = try await invoke(engine, "owner.bootstrap", ["userAgent": "isolated-ios-chat"])
     return engine
   }
+  private func created(_ engine: KeeTrustedAbiEngine, _ entry: String, _ input: [String: Any]? = nil) async throws -> [String: Any] {
+    let reply = try await invoke(engine, entry, input)
+    XCTAssertEqual(reply["status"] as? Int, 201, entry)
+    return try XCTUnwrap(reply["body"] as? [String: Any], entry)
+  }
+  private func submissionToken(_ engine: KeeTrustedAbiEngine) async throws -> String {
+    let draft = try await created(engine, "session.draft.create")
+    return try XCTUnwrap(draft["submissionToken"] as? String)
+  }
   private func configure(_ engine: KeeTrustedAbiEngine, lane: String = "success") async throws {
     let key = "native-chat-\(lane)"
-    let saved = try await invoke(engine, "model.provider.save", ["providerKey": key, "name": "Native chat fixture", "baseUrl": "https://chat.isolated.invalid/\(lane)/v1", "apiKey": "isolated-test-credential"])
-    let provider = try XCTUnwrap(saved["provider"] as? [String: Any])
-    _ = try await invoke(engine, "model.model.save", ["providerId": provider["id"]!, "modelId": key, "displayName": "Native chat fixture"])
+    let saved = try await created(engine, "model.provider.save", ["providerKey": key, "name": "Native chat fixture", "baseUrl": "https://chat.isolated.invalid/\(lane)/v1", "apiKey": "isolated-test-credential"])
+    let providerId = try XCTUnwrap((saved["data"] as? [String: Any])?["id"] as? String)
+    _ = try await created(engine, "model.model.save", ["providerId": providerId, "modelId": key, "displayName": "Native chat fixture"])
     _ = try await invoke(engine, "model.settings.save", ["defaultModelId": key])
   }
   private func submitted(_ engine: KeeTrustedAbiEngine) async throws -> ([String: Any], [String: Any]) {
-    let draft = try await invoke(engine, "session.draft.create")
-    let input: [String: Any] = ["submissionToken": draft["submissionToken"]!, "kind": "advance", "text": "请在原生模拟器中回复。"]
+    let token = try await submissionToken(engine)
+    let input: [String: Any] = ["submissionToken": token, "kind": "advance", "text": "请在原生模拟器中回复。"]
     let result = try await invoke(engine, "session.input.submit", input)
     XCTAssertEqual(result["ok"] as? Bool, true)
     return (result, input)
@@ -557,68 +566,37 @@ final class KeeTrustedChatTests: XCTestCase {
     let vault = KeeCredentialVault(keychainStore: KeeKeychainStore(backend: FakeKeychainBackend(), service: "test.keeco.real-chat.\(ProcessInfo.processInfo.globallyUniqueString)"))
     let file = root.appendingPathComponent("chat.sqlite")
     let engine = try await open(file, vault)
-    let provider = try await invoke(engine, "model.provider.save", ["providerKey": "authorized-real-model", "name": "Authorized model", "baseUrl": "https://chat.isolated.invalid/real/v1", "apiKey": config["apiKey"]!])
-    _ = try await invoke(engine, "model.model.save", ["providerId": (provider["provider"] as! [String: Any])["id"]!, "modelId": config["modelId"]!, "displayName": config["modelName"]!])
+    let provider = try await created(engine, "model.provider.save", ["providerKey": "authorized-real-model", "name": "Authorized model", "baseUrl": "https://chat.isolated.invalid/real/v1", "apiKey": config["apiKey"]!])
+    let providerId = try XCTUnwrap((provider["data"] as? [String: Any])?["id"] as? String)
+    _ = try await created(engine, "model.model.save", ["providerId": providerId, "modelId": config["modelId"]!, "displayName": config["modelName"]!])
     _ = try await invoke(engine, "model.settings.save", ["defaultModelId": config["modelId"]!])
     let scopes = try await invoke(engine, "memory.scopes", [:])["scopes"] as? [[String: Any]] ?? []
     let personal = try XCTUnwrap(scopes.first { $0["kind"] as? String == "personal" })
     let memoryScope: [String: Any] = ["kind": "personal", "id": personal["id"]!]
     _ = try await invoke(engine, "memory.document.save", ["scope": memoryScope, "commandId": "native-real-plan-memory", "memory": ["text": "团队验证计划偏好：每天先写发布阻断条件，再写负责人和可核验的证据；未确认的负责人必须写待确认。"]])
-    let humanCompletion = ProcessInfo.processInfo.environment["KEECO_REAL_DECISION"] == "true"
-    if humanCompletion {
-      let prefs = try await invoke(engine, "decision.account.preferences.set", ["completion": "human", "recovery": "automatic", "revision": 0])
-      XCTAssertEqual(prefs["completion"] as? String, "human")
-    }
-    let draft = try await invoke(engine, "session.draft.create")
-    let first = try await invoke(engine, "session.input.submit", ["submissionToken": draft["submissionToken"]!, "kind": "advance", "text": "我们准备在下周给小团队试用一款桌面和手机都能用的会议助手。团队只有两名工程师，当前录音中断后的恢复和会议纪要的依据可追溯还没有充分验证。请帮我安排一个现实的三天验证计划，说明哪些问题必须阻止发布，以及如何让非技术同事参与测试。用三百字左右说明，不要泛泛罗列功能。"])
+    let token = try await submissionToken(engine)
+    let first = try await invoke(engine, "session.input.submit", ["submissionToken": token, "kind": "advance", "text": "我们准备在下周给小团队试用一款桌面和手机都能用的会议助手。团队只有两名工程师，当前录音中断后的恢复和会议纪要的依据可追溯还没有充分验证。请帮我安排一个现实的三天验证计划，说明哪些问题必须阻止发布，以及如何让非技术同事参与测试。用三百字左右说明，不要泛泛罗列功能。"])
     let id = try XCTUnwrap(first["sessionId"] as? String)
-    var active = engine
-    if humanCompletion {
-      var pending: [String: Any] = [:]
-      for _ in 0..<1800 {
-        let state = try await invoke(active, "decision.list", ["sessionId": id])
-        pending = (state["items"] as? [[String: Any]] ?? []).first { $0["status"] as? String == "pending" } ?? [:]
-        if pending["id"] != nil { break }
-        try await Task.sleep(nanoseconds: 100_000_000)
-      }
-      let decisionId = try XCTUnwrap(pending["id"] as? String)
-      let digest = try XCTUnwrap(pending["digest"] as? String)
-      let events = try await pollRealEvents(active, sessionId: id)["events"] as? [[String: Any]] ?? []
-      XCTAssertTrue(events.contains { $0["type"] as? String == "decision.requested" })
-      XCTAssertFalse(events.contains { $0["type"] as? String == "run.settled" })
-      let refused = try await invoke(active, "decision.answer", ["sessionId": id, "decisionId": decisionId, "digest": String(repeating: "f", count: 64), "choice": "complete"])
-      XCTAssertEqual(refused["status"] as? Int, 409)
-      await withCheckedContinuation { done in active.close { _ in done.resume() } }
-      active = try await open(file, vault)
-      let preferences = try await invoke(active, "decision.account.preferences.get", [:])
-      XCTAssertEqual(preferences["completion"] as? String, "human")
-      let restored = try await invoke(active, "decision.list", ["sessionId": id])["items"] as? [[String: Any]] ?? []
-      XCTAssertTrue(restored.contains { $0["id"] as? String == decisionId && $0["status"] as? String == "pending" })
-      let accepted = try await invoke(active, "decision.answer", ["sessionId": id, "decisionId": decisionId, "digest": digest, "choice": "complete"])
-      XCTAssertEqual(accepted["accepted"] as? Bool, true)
-      _ = try await invoke(active, "decision.account.preferences.set", ["completion": "automatic", "recovery": "automatic", "revision": preferences["revision"]!])
-      print("NATIVE_REAL_DECISION: restored pending event; stale answer rejected; exact answer accepted")
-    }
-    let result = try await wait(active, sessionId: id)
+    let result = try await wait(engine, sessionId: id)
     XCTAssertEqual(result["status"] as? String, "succeeded")
-    let history = try await invoke(active, "session.history", ["sessionId": id])
+    let history = try await invoke(engine, "session.history", ["sessionId": id])
     let answers = (history["items"] as? [[String: Any]] ?? []).filter { $0["kind"] as? String == "agent_message" }.compactMap { ($0["payload"] as? [String: Any])?["text"] as? String }.filter { !$0.isEmpty }
     XCTAssertTrue(answers.contains { $0.count > 80 })
     print("NATIVE_REAL_ASSISTANT_FIRST: \(answers.first ?? "")")
-    let memoryEvents = try await pollRealEvents(active, sessionId: id)["events"] as? [[String: Any]] ?? []
+    let memoryEvents = try await pollRealEvents(engine, sessionId: id)["events"] as? [[String: Any]] ?? []
     let memoryEvent = try XCTUnwrap(memoryEvents.first { $0["type"] as? String == "memory.used" })
     let memoryPayload = try XCTUnwrap((memoryEvent["payload"] as? [String: Any])?["memory"] as? [String: Any])
-    let memoryTrace = try await invoke(active, "memory.call", ["sessionId": id, "itemId": memoryPayload["callItemId"]!])
+    let memoryTrace = try await invoke(engine, "memory.call", ["sessionId": id, "itemId": memoryPayload["callItemId"]!])
     XCTAssertEqual(memoryTrace["state"] as? String, "entered"); XCTAssertEqual(memoryTrace["restricted"] as? Bool, false)
     XCTAssertTrue((memoryTrace["materials"] as? [[String: Any]] ?? []).contains { $0["reason"] as? String == "selected" && ($0["text"] as? String ?? "").contains("发布阻断条件") })
     print("NATIVE_REAL_MEMORY: authoritative selected material entered, event and trace verified")
 
-    await withCheckedContinuation { done in active.close { _ in done.resume() } }
+    await withCheckedContinuation { done in engine.close { _ in done.resume() } }
     let reopened = try await open(file, vault)
     let restoredMemory = try await invoke(reopened, "memory.document.get", memoryScope)
     XCTAssertTrue(((restoredMemory["memory"] as? [String: Any])?["text"] as? String ?? "").contains("发布阻断条件"))
-    let nextDraft = try await invoke(reopened, "session.draft.create")
-    let next = try await invoke(reopened, "session.input.submit", ["sessionId": id, "submissionToken": nextDraft["submissionToken"]!, "kind": "advance", "text": "刚收到新情况：其中一名工程师第二天上午无法参与，非技术同事只能提供两个二十分钟的测试时段。请根据刚才的计划重新安排，把必须保留的验证和可以推后的内容分开，用三段简短说明取舍。"])
+    let nextToken = try await submissionToken(reopened)
+    let next = try await invoke(reopened, "session.input.submit", ["sessionId": id, "submissionToken": nextToken, "kind": "advance", "text": "刚收到新情况：其中一名工程师第二天上午无法参与，非技术同事只能提供两个二十分钟的测试时段。请根据刚才的计划重新安排，把必须保留的验证和可以推后的内容分开，用三段简短说明取舍。"])
     let inputId = try XCTUnwrap(next["inputId"] as? String)
     var finalHistory: [String: Any] = [:]
     for _ in 0..<1200 {

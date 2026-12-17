@@ -32,6 +32,51 @@ export interface SessionEventAccess {
   readonly historyFromInputSeq: number;
 }
 
+export function sessionEventVisible(row: SessionEventRow, access: SessionEventAccess): boolean {
+  return contentVisible(access, row.audience ?? 'members', contentSourceInputSeq(row.payload));
+}
+
+export function sessionTaskEvent(row: SessionEventRow, access: SessionEventAccess) {
+  return sessionEventVisible(row, access) ? conversationEvent(row) : null;
+}
+
+/** Validate every frame's item, sharing only the scoped run lookup within one batch. */
+export function sessionRunPreviewVisibility(
+  read: (
+    scope: SessionTenantScope,
+    sessionId: string,
+    runId: string,
+    access: SessionEventAccess
+  ) => Promise<boolean>
+): (
+  scope: SessionTenantScope,
+  sessionId: string,
+  frame: SessionPreviewFrame,
+  access: SessionEventAccess,
+  runVisibility: Map<string, boolean>
+) => Promise<boolean> {
+  return async (scope, sessionId, frame, access, runVisibility) => {
+    if (frame.modelRetry !== undefined) {
+      if (
+        frame.itemId !== `model-retry:${frame.runId}:${frame.attemptId}` ||
+        !frame.anchorItemId?.startsWith(`native-call:${frame.runId}:`) ||
+        frame.delta !== ''
+      )
+        return false;
+    } else if (
+      !frame.itemId.startsWith(`message:${frame.runId}:`) &&
+      !frame.itemId.startsWith(`native-call:${frame.runId}:tool:`) &&
+      !frame.itemId.startsWith(`tool-draft:${frame.runId}:`)
+    )
+      return false;
+    const cached = runVisibility.get(frame.runId);
+    if (cached !== undefined) return cached;
+    const visible = await read(scope, sessionId, frame.runId, access);
+    runVisibility.set(frame.runId, visible);
+    return visible;
+  };
+}
+
 const CURSOR_VERSION = 1;
 
 interface CursorPayload {
@@ -153,12 +198,11 @@ export class SessionEventReader {
       throughSeq
     );
     const heads = new Map(items.map((item) => [item.itemId, Number(item.throughCursor)]));
-    return rows
-      .filter((row) => row.seq <= (heads.get(row.itemId!) ?? -1) && this.eventVisible(row, access))
-      .flatMap((row) => {
-        const event = conversationEvent(row);
-        return event ? [event] : [];
-      });
+    return rows.flatMap((row) => {
+      if (row.seq > (heads.get(row.itemId!) ?? -1)) return [];
+      const event = sessionTaskEvent(row, access);
+      return event ? [event] : [];
+    });
   }
 
   /** Legacy adapters retain row metadata while sharing the canonical visibility gate. */
@@ -175,7 +219,7 @@ export class SessionEventReader {
       const batch = await this.store.listEvents(scope, sessionId, { afterSeq, limit: 200 });
       for (const row of batch.events) {
         afterSeq = row.seq;
-        if (this.eventVisible(row, access)) visible.push(row);
+        if (sessionEventVisible(row, access)) visible.push(row);
         if (visible.length === limit) return visible;
       }
       if (batch.events.length < 200) break;
@@ -412,7 +456,7 @@ export class SessionEventReader {
       for (const row of batch.events) {
         if (events.length >= limit) break;
         scanned = row.seq;
-        if (this.eventVisible(row, access)) {
+        if (sessionEventVisible(row, access)) {
           events.push(toWireEvent(row));
           lastReturnedSeq = row.seq;
         }
@@ -463,18 +507,6 @@ export class SessionEventReader {
       },
       resync: reason
     };
-  }
-
-  /**
-   * Audience rank plus the history grant: input-derived facts (itemId
-   * `input:{id}`) are visible only from the granted input seq onward. The
-   * input seq is read from the event payload the admission transaction wrote
-   * (`input.accepted` always carries it); an input-derived event without one
-   * predates this reader contract and stays visible under the audience check
-   * alone rather than being silently dropped.
-   */
-  private eventVisible(row: SessionEventRow, access: SessionEventAccess): boolean {
-    return contentVisible(access, row.audience ?? 'members', contentSourceInputSeq(row.payload));
   }
 }
 

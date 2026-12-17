@@ -3,36 +3,34 @@ import { useQuery } from '@tanstack/react-query';
 import type { SessionOptimizationView, SessionOptimizationCatalog } from '@keeco/contracts';
 import { apiGet, apiCommand } from '@keeco/shared/api';
 import { useSessionEventRefresh } from './useSessionEventRefresh';
-export function useSessionOptimizations(input: {
-  identity: string | null;
-  sessionId: string | undefined;
-  enabled: boolean;
-  eventHead: number;
-  hasOtherInteraction: boolean;
-}) {
+import { useAuthoringActivity, type AuthoringSession } from './activity';
+
+export function useSessionOptimizations(input: AuthoringSession) {
+  const activity = useAuthoringActivity(input, 'optimize');
+  const enabled = Boolean(activity);
   const [busyId, setBusy] = useState<string>(),
     [error, setError] = useState<string>();
   const base = `/api/v1/sessions/${encodeURIComponent(input.sessionId ?? '')}/optimizations`;
   const scope = `${input.identity}:${input.sessionId}`,
     scopeRef = useRef(scope);
   scopeRef.current = scope;
-  const enabled = Boolean(input.identity && input.sessionId && input.enabled);
   const jobs = useQuery({
     queryKey: ['session-optimizations', input.identity, input.sessionId],
-    queryFn: () => apiGet<{ optimizations: SessionOptimizationView[] }>(base),
+    queryFn: ({ signal }) => apiGet<{ optimizations: SessionOptimizationView[] }>(base, { signal }),
     enabled,
     retry: false,
-    refetchOnWindowFocus: true,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
     refetchInterval: (q) =>
       q.state.error
         ? false
         : q.state.data?.optimizations.some((job) => ['running', 'adopting'].includes(job.state))
           ? 3000
-          : 30_000
+          : false
   });
   const catalog = useQuery({
     queryKey: ['session-optimization-catalog', input.identity, input.sessionId],
-    queryFn: () => apiGet<SessionOptimizationCatalog>(`${base}/catalog`),
+    queryFn: ({ signal }) => apiGet<SessionOptimizationCatalog>(`${base}/catalog`, { signal }),
     enabled:
       enabled &&
       Boolean(jobs.data?.optimizations.some((j) => ['collecting', 'ready'].includes(j.state))),
@@ -43,7 +41,13 @@ export function useSessionOptimizations(input: {
     setBusy(undefined);
     setError(undefined);
   }, [scope]);
-  useSessionEventRefresh(enabled, scope, input.eventHead, () => refetch({ cancelRefetch: false }));
+  useSessionEventRefresh(
+    enabled,
+    scope,
+    activity,
+    () => refetch({ cancelRefetch: false }),
+    jobs.isFetching
+  );
   const action = useCallback(
     async (job: SessionOptimizationView, operation: string, body: unknown = {}) => {
       setBusy(job.id);
@@ -75,6 +79,7 @@ export function useSessionOptimizations(input: {
   );
   const onHumanInput = useCallback(
     async (text: string) => {
+      if (!enabled) return false;
       const value = text.trim().replace(/[。！!]+$/, '');
       const adopt = ['确认采用优化', '采用优化结果'].includes(value),
         keep = ['保留原版本', '不采用优化'].includes(value);
@@ -86,12 +91,12 @@ export function useSessionOptimizations(input: {
       await decide(pending[0]!, adopt ? 'adopt' : 'keep', text);
       return true;
     },
-    [jobs.data, input.hasOtherInteraction, decide]
+    [enabled, jobs.data, input.hasOtherInteraction, decide]
   );
   return {
-    loaded: jobs.isSuccess && jobs.isFetchedAfterMount,
-    jobs: jobs.data?.optimizations ?? [],
-    catalog: catalog.data,
+    loaded: enabled && jobs.isSuccess && jobs.isFetchedAfterMount,
+    jobs: enabled ? (jobs.data?.optimizations ?? []) : [],
+    catalog: enabled ? catalog.data : undefined,
     busyId,
     error,
     onHumanInput,

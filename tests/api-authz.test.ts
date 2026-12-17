@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import WebSocket from 'ws';
 import { configSchema } from '@keeco/config';
+import { generateMasterKey } from '@keeco/secrets';
 import { buildApp } from '../apps/api/src/app.js';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 
@@ -17,7 +18,7 @@ const describePg = existsSync('.local/test-database.yaml') ? describe : describe
 const PRESENCE = '/api/v1/account/devices/presence';
 
 async function world() {
-  const w = await accountWorld(cleanup, 'authz');
+  const w = await accountWorld(cleanup, 'authz', { secrets: { masterKey: generateMasterKey() } });
   const registered = await w.app.inject({
     method: 'POST',
     url: '/api/v1/auth/register',

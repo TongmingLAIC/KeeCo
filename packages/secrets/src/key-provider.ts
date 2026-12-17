@@ -96,7 +96,10 @@ function requireMaterial(material: MasterKeyMaterial): MasterKeyMaterial {
  * the local assembly can block the capability instead of degrading it.
  */
 export class SecretsAccess {
-  private cache: { keyId: string; retiredKeyIdsKey: string; box: SecretsBox } | undefined;
+  private cache: { keyId: string; box: SecretsBox } | undefined;
+  private generation = 0;
+  private queued: Promise<SecretsBox> | undefined;
+  private tail: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly provider: HostMasterKeyProvider,
@@ -119,10 +122,33 @@ export class SecretsAccess {
   /** Drops the cached keyring; the next box() re-reads the provider. */
   refresh(): void {
     this.cache = undefined;
+    this.generation++;
   }
 
   /** Current SecretsBox, or a typed fail-closed SecretsError when unusable. */
-  async box(): Promise<SecretsBox> {
+  box(): Promise<SecretsBox> {
+    if (!this.queued) {
+      this.queued = this.tail.then(async () => {
+        // Anyone arriving after the vault read starts needs a new lock and key check.
+        this.queued = undefined;
+        let generation: number;
+        let ring: { keyId: string; box: SecretsBox };
+        do {
+          generation = this.generation;
+          ring = await this.readRing();
+        } while (generation !== this.generation);
+        this.cache = ring;
+        return ring.box;
+      });
+      this.tail = this.queued.then(
+        () => undefined,
+        () => undefined
+      );
+    }
+    return this.queued;
+  }
+
+  private async readRing() {
     const state = await this.provider.state();
     if (state !== 'available') {
       const code =
@@ -134,7 +160,12 @@ export class SecretsAccess {
       throw new SecretsError(code, `Host master key provider '${this.label}' is ${state}`);
     }
     const active = requireMaterial(await this.provider.current());
-    const uniqueRetiredIds: string[] = [];
+    if (
+      this.cache?.keyId === active.keyId &&
+      this.cache.box.activeKeyId === keyIdOf(this.crypto, active.key)
+    )
+      return this.cache;
+    const retired: string[] = [];
     if (this.provider.retiredKeyIds) {
       const seenIds = new Set<string>([active.keyId]);
       for (const keyId of await this.provider.retiredKeyIds()) {
@@ -173,8 +204,7 @@ export class SecretsAccess {
       if (error instanceof SecretsError) throw error;
       throw new SecretsError('secret_key_unavailable', String(error));
     }
-    this.cache = { keyId: active.keyId, retiredKeyIdsKey, box };
-    return box;
+    return { keyId: active.keyId, box };
   }
 
   async seal(plaintext: string, aad?: Uint8Array): Promise<string> {

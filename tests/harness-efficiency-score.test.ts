@@ -1,9 +1,90 @@
+import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 // @ts-expect-error The standalone acceptance scorer is plain Node ESM.
 import { scoreHarnessTask } from '../scripts/acceptance/harness-efficiency-score.mjs';
 // @ts-expect-error The standalone acceptance meter is plain Node ESM.
 import * as meter from '../scripts/acceptance/harness-efficiency-meter.mjs';
 const { observeLocalInference, summarizeInference } = meter;
+
+it('matches wire previews to successful readback coverage by Run and original call without logging source data', () => {
+  expect(meter.budgetedReadbacks(undefined)).toBeUndefined();
+  const readbacks = meter.budgetedReadbacks(1);
+  const value = { text: 'private receipt🙂'.repeat(600) };
+  const text = JSON.stringify(value);
+  const contentDigest = 'sha256:' + createHash('sha256').update(text).digest('hex');
+  const callId = 'tool:source';
+  const tool = 'office.use';
+  const view = JSON.stringify({
+    historicalEvidence: {
+      version: 'tool-result-preview-v1',
+      totalCharacters: text.length,
+      read: { tool: 'agent.result', part: 'result', callId, expectedDigest: contentDigest }
+    }
+  });
+  const calls = ['one', 'two', 'three'].map((runId, index) => ({
+    runId,
+    purpose: 'model',
+    toolMessages: [
+      {
+        callId: 'source',
+        budgeted: readbacks.preview(runId, 'source', index ? [{ type: 'text', text: view }] : view)
+      }
+    ]
+  }));
+  expect(readbacks.preview('one', 'other', view)).toBe(false);
+  expect(readbacks.preview('one', 'small', text)).toBe(false);
+  const sample = readbacks.sample([...calls, ...calls]);
+  for (const { runId } of calls)
+    sample.record(runId, callId, tool, runId === 'three' ? 'inspect' : 'listthemes', {
+      outcome: 'succeeded',
+      result: { value }
+    });
+  const page = (runId: string, offset: number, end: number, extra = {}, failed = false) =>
+    sample.record(runId, 'tool:page-' + offset, 'agent.result', undefined, {
+      outcome: 'succeeded',
+      result: {
+        isError: failed,
+        value: {
+          callId,
+          tool,
+          part: 'result',
+          contentDigest,
+          offset,
+          content: text.slice(offset, end),
+          nextOffset: end === text.length ? null : end,
+          totalCharacters: text.length,
+          ...extra
+        }
+      }
+    });
+  const split = Math.floor(text.length / 2);
+  page('one', split, text.length);
+  page('one', 0, split - 1);
+  page('one', 0, split - 1);
+  page('two', 0, split);
+  page('two', split, text.length, {}, true);
+  page('two', split, text.length, { contentDigest: 'changed' });
+  page('other', split, text.length);
+  page('three', 0, text.length, { part: 'arguments' });
+  page('three', 0, text.length, { callId: 'tool:other' });
+  expect(sample.summarize()).toMatchObject({ budgeted: 3, partial: 2, full: 0, pages: 4 });
+  page('one', split - 1, split + 1);
+  page('two', 0, text.length, { fieldPath: '/text' });
+  const summary = sample.summarize();
+  expect(summary).toEqual({
+    budgeted: 3,
+    partial: 1,
+    full: 1,
+    pages: 6,
+    fullRate: 1 / 3,
+    byOperation: [
+      { tool, operation: 'listthemes', budgeted: 2, partial: 1, full: 1, pages: 6, fullRate: 0.5 },
+      { tool, operation: 'inspect', budgeted: 1, partial: 0, full: 0, pages: 0, fullRate: 0 }
+    ]
+  });
+  expect(JSON.stringify(summary)).not.toContain(contentDigest);
+  expect(JSON.stringify(summary)).not.toContain('private receipt');
+});
 
 it('requires an exported PPT matching the inspected revision and all three requested pages', () => {
   const turn = { status: 'succeeded', final: '三季度销售复盘.pptx，3 页' };
@@ -139,16 +220,20 @@ it('preserves Anthropic cache usage across streamed usage deltas without changin
   ]
     .map((frame) => `data: ${JSON.stringify(frame)}\n\n`)
     .join('');
-  const meter = await observeLocalInference({
-    protocol: 'anthropic.messages',
-    request: async () => new Response(frames, { headers: { 'content-type': 'text/event-stream' } })
-  });
+  const meter = await observeLocalInference(
+    {
+      protocol: 'anthropic.messages',
+      request: async () =>
+        new Response(frames, { headers: { 'content-type': 'text/event-stream' } })
+    },
+    { identify: () => ({ purpose: 'session-summary' }) }
+  );
   try {
     const response = await fetch(meter.baseUrl + '/messages', {
       method: 'POST',
       headers: { 'x-api-key': meter.apiKey, 'content-type': 'application/json' },
       body: JSON.stringify({
-        system: [{ type: 'text', text: '你是会话历史压缩器' }],
+        system: [{ type: 'text', text: 'Summarize' }],
         tools: [{ name: 'tools.load', input_schema: { type: 'object' } }],
         messages: []
       })

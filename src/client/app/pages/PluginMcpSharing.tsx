@@ -1,8 +1,10 @@
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { ConfirmationDetails } from './ConfirmationDetails';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './McpRegistry.css';
 import { memorySharingPolicy } from '@keeco/plugins/memory/client/sharingPolicy';
-import { Cable, ListChecks, Plus, QrCode, ShieldOff, UserRound } from 'lucide-react';
+import { Cable, ListChecks, Plus, QrCode, UserRound } from 'lucide-react';
 import { McpConnectionField, McpGrantReceipt } from './McpGrantReceipt';
 import { mcpFrameworkNames, mcpFrameworkForClient } from '@keeco/contracts';
 import { McpFrameworkPicker } from './McpFrameworkPicker';
@@ -30,6 +32,7 @@ type Created = { id: string; url: string; token: string };
 export function PluginMcpSharing({
   installationId,
   packageKey,
+  serviceName = packageKey,
   ownerKey,
   drawer = false,
   onIssuing,
@@ -38,6 +41,7 @@ export function PluginMcpSharing({
 }: {
   installationId: string;
   packageKey: string;
+  serviceName?: string;
   readOnly?: boolean;
   drawer?: boolean;
   onIssuing?(busy: boolean): void;
@@ -58,7 +62,6 @@ export function PluginMcpSharing({
     | null
   >(null);
   const [adding, setAdding] = useState(false);
-  const [revokeTarget, setRevokeTarget] = useState<Access | null>(null);
   const [rights, setRights] = useState<ScopeGrant[]>([]);
   const client = useQueryClient();
   const key = ['plugin-mcp-sharing', installationId, packageKey, ownerKey];
@@ -143,7 +146,6 @@ export function PluginMcpSharing({
     onMutate: () => onIssuing?.(true),
     onSettled: () => onIssuing?.(false),
     onSuccess: async (_, id) => {
-      setRevokeTarget(null);
       if (created?.id === id) setCreated(null);
       await client.invalidateQueries({
         queryKey: ['plugin-mcp-sharing', installationId, packageKey]
@@ -199,44 +201,6 @@ export function PluginMcpSharing({
       </section>
     );
   }
-  if (drawer && revokeTarget)
-    return (
-      <section className="mcp-sharing mcp-drawer-sharing">
-        <div className="mcp-sharing-content">
-          <div className="mcp-revoke-heading">
-            <ShieldOff size={22} aria-hidden />
-            <h2>{copy('撤销 {{name}} 的授权？', { name: revokeTarget.client })}</h2>
-          </div>
-          <StatusNotice as="p" tone="warning" className="mcp-help">
-            {copy('此客户端将无法继续调用已授权的 MCP 工具。')}
-          </StatusNotice>
-          {revoke.isError && (
-            <StatusNotice as="p" tone="error" role="alert">
-              {revoke.error.message}
-            </StatusNotice>
-          )}
-        </div>
-        <footer className="mcp-grant-footer mcp-revoke-actions">
-          <Button
-            disabled={revoke.isPending}
-            onClick={() => {
-              setRevokeTarget(null);
-              revoke.reset();
-            }}
-          >
-            {copy('保留授权')}
-          </Button>
-          <Button
-            type="primary"
-            danger
-            loading={revoke.isPending}
-            onClick={() => revoke.mutate(revokeTarget.id)}
-          >
-            {copy('撤销授权')}
-          </Button>
-        </footer>
-      </section>
-    );
   const clientList = drawer && !adding && Boolean(access.data?.clients.length);
   const showForm = !created && !clientList && Boolean(access.data?.tools.length);
   function hideReceipt() {
@@ -248,6 +212,7 @@ export function PluginMcpSharing({
       <McpGrantReceipt
         key={created.id}
         grant={created}
+        serviceName={serviceName}
         drawer={drawer}
         onIssuing={onIssuing}
         onDismiss={hideReceipt}
@@ -273,7 +238,7 @@ export function PluginMcpSharing({
       </Button>
     </>
   );
-  const error = access.error ?? create.error ?? revoke.error;
+  const error = access.error ?? create.error ?? (drawer ? null : revoke.error);
   return (
     <section
       className={drawer ? 'mcp-sharing mcp-drawer-sharing' : 'plugin-setting-section mcp-sharing'}
@@ -409,9 +374,29 @@ export function PluginMcpSharing({
                       {copy(c.active ? '已授权' : '插件授权已失效')}
                     </Tag>
                     {drawer ? (
-                      <Button type="text" danger onClick={() => setRevokeTarget(c)}>
+                      <ConfirmActionButton
+                        type="text"
+                        danger
+                        confirmationTone="danger"
+                        confirmTitle={copy('撤销 {{name}} 的授权？', { name: c.client })}
+                        confirmLabel={copy('撤销授权')}
+                        confirmContent={
+                          <>
+                            <p>{copy('此客户端将无法继续调用已授权的 MCP 工具。')}</p>
+                            <ConfirmationDetails
+                              rows={[
+                                [copy('客户端'), c.client],
+                                [copy('MCP 服务'), serviceName]
+                              ]}
+                            />
+                          </>
+                        }
+                        disabled={revoke.isPending}
+                        describeError={(error) => (error instanceof Error ? error.message : '')}
+                        onConfirm={() => revoke.mutateAsync(c.id)}
+                      >
                         {copy('撤销授权')}
-                      </Button>
+                      </ConfirmActionButton>
                     ) : (
                       disconnect(c)
                     )}
@@ -443,6 +428,7 @@ export function PluginMcpSharing({
                   </div>
                   {c.active && (
                     <McpClientInstall
+                      serviceName={serviceName}
                       id={c.id}
                       name={c.client}
                       installed={!!c.installedAt}

@@ -6,26 +6,34 @@
 .plugin-authorization-list > li {
   display: flex;
   align-items: center;
-  gap: var(--keeco-space-3);
-  padding: var(--keeco-space-3) 0;
+  gap: var(--keeco-space-4);
+  padding: var(--keeco-space-4) 0;
+  min-height: 94px;
   border-bottom: 1px solid var(--keeco-color-split);
 }
 .plugin-authorization-identity {
   display: flex;
   align-items: center;
-  gap: var(--keeco-space-3);
+  gap: var(--keeco-space-4);
   min-width: 0;
   flex: 1;
 }
+.plugin-authorization-identity .capability-mark {
+  width: var(--keeco-touch-target);
+  height: var(--keeco-touch-target);
+  flex: none;
+  object-fit: contain;
+}
 .plugin-authorization-copy {
+  overflow-wrap: anywhere;
   display: grid;
   min-width: 0;
   gap: var(--keeco-space-1);
 }
 .plugin-authorization-copy strong {
   font-weight: var(--keeco-weight-medium);
-  font-size: var(--keeco-font-body);
-  line-height: var(--keeco-leading-body);
+  font-size: calc(var(--keeco-font-body) + 2px);
+  line-height: var(--keeco-leading-content);
 }
 .plugin-authorization-copy span {
   color: var(--keeco-color-text-secondary);
@@ -36,7 +44,7 @@
   display: flex;
   align-items: center;
   flex: none;
-  gap: var(--keeco-space-3);
+  gap: var(--keeco-space-4);
 }
 .plugin-authorization-open {
   display: grid;
@@ -49,4 +57,112 @@
 .plugin-authorization-open:focus-visible {
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: 2px;
+}
+.settings-layout[data-mobile-level]:has(.plugin-authorization) {
+  background: var(--keeco-mobile-canvas);
+  .settings-layout-panel-inner {
+    padding: 10px max(var(--keeco-space-5), var(--keeco-safe-right))
+      calc(var(--keeco-space-4) + var(--keeco-safe-bottom))
+      max(var(--keeco-space-5), var(--keeco-safe-left));
+  }
+}
+.plugin-authorization-search,
+.plugin-authorization-results {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.plugin-authorization-filter {
+  margin-top: var(--keeco-space-3);
+  flex-wrap: wrap;
+  > button.keeco-button {
+    flex: 1;
+    min-width: min(30%, 100px);
+    white-space: normal;
+    height: auto;
+  }
+}
+.plugin-authorization-results {
+  justify-content: space-between;
+  min-height: 56px;
+  color: var(--keeco-mobile-ink);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-content);
+  strong {
+    font-weight: var(--keeco-weight-medium);
+  }
+  a {
+    flex: none;
+    display: flex;
+    align-items: center;
+    min-height: var(--keeco-touch-target);
+    font-size: var(--keeco-mobile-label);
+    gap: var(--keeco-space-1);
+    color: var(--keeco-mobile-accent);
+    text-decoration: none;
+  }
+}
+.theme-dark .plugin-authorization-search button img,
+.theme-dark .plugin-authorization-results a img,
+.theme-dark
+  .plugin-authorization-list[data-mobile]
+  .plugin-authorization-identity
+  > img:last-child {
+  filter: brightness(0) invert(1);
+}
+.plugin-authorization-list[data-mobile] {
+  background: var(--keeco-mobile-paper);
+  color: var(--keeco-mobile-ink);
+  border-radius: var(--keeco-radius-xl);
+  box-shadow: var(--keeco-shadow-mobile);
+  padding-inline: var(--keeco-space-4);
+  > li {
+    min-height: 82px;
+    padding-block: var(--keeco-space-3);
+    gap: var(--keeco-space-3);
+    flex-wrap: wrap;
+    border-color: var(--keeco-mobile-split);
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
+  .plugin-authorization-identity {
+    gap: var(--keeco-space-3);
+    min-height: var(--keeco-touch-target);
+    color: inherit;
+    text-decoration: none;
+    &:focus-visible {
+      outline: 2px solid var(--keeco-mobile-accent);
+    }
+    > img:last-child {
+      flex: none;
+    }
+  }
+  .plugin-authorization-copy {
+    flex: 1;
+    strong {
+      font-size: var(--keeco-mobile-section);
+    }
+    span {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+      font-size: var(--keeco-mobile-label);
+      color: var(--keeco-mobile-secondary);
+    }
+  }
+  .plugin-authorization-controls {
+    display: contents;
+    .keeco-button {
+      min-height: var(--keeco-touch-target);
+    }
+    > strong {
+      font-weight: var(--keeco-weight-medium);
+      color: var(--keeco-mobile-secondary);
+    }
+    > [role='alert'] {
+      flex-basis: 100%;
+    }
+  }
 }

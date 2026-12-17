@@ -118,20 +118,15 @@ try {
   page.on('pageerror', (error) => report.errors.push(String(error)));
   await page.goto(process.env.MOBILE_UI_ORIGIN ?? 'http://127.0.0.1:5173');
   await page.locator('.home-mobile-header button[aria-haspopup="dialog"]').waitFor();
-  const projectRow = page
+  const featuredProject = page
     .getByRole('region', { name: '本机会话' })
-    .getByRole('button', { name: 'KeeCo', exact: true });
-  await projectRow.waitFor();
+    .getByRole('link', { name: /最近项目.*KeeCo/ });
+  assert.equal(await featuredProject.getAttribute('href'), '/projects?project=' + project);
   const composer = page.locator('.mobile-home-composer textarea');
   await composer.fill('保留这段未发送的草稿');
   await composer.blur();
-  assert.equal(await projectRow.getAttribute('aria-expanded'), 'true');
-  await projectRow.click();
-  assert.equal(await projectRow.getAttribute('aria-expanded'), 'false');
-  await projectRow.click();
-  assert.equal(await projectRow.getAttribute('aria-expanded'), 'true');
   await page.screenshot({ path: join(evidence, 'home.png') });
-  report.checks.push('project expands in place');
+  report.checks.push('featured project uses its project management route');
   await page.getByRole('button', { name: '搜索全部内容', exact: true }).click();
   await page.getByRole('dialog').waitFor();
   await page.getByRole('combobox', { name: '搜索工作空间内容' }).fill('梳理');
@@ -153,6 +148,16 @@ try {
   );
   assert.equal(await page.getByRole('dialog').count(), 0);
   await page.screenshot({ path: join(evidence, 'sidebar.png') });
+  const menu = page.getByRole('complementary', { name: '主导航' });
+  await menu.getByRole('button', { name: '最近使用', exact: true }).click();
+  const projectRow = menu.getByRole('button', { name: 'KeeCo', exact: true });
+  assert.equal(await projectRow.getAttribute('aria-expanded'), 'false');
+  await projectRow.click();
+  assert.equal(await projectRow.getAttribute('aria-expanded'), 'true');
+  await projectRow.click();
+  assert.equal(await projectRow.getAttribute('aria-expanded'), 'false');
+  assert.equal(await composer.inputValue(), '保留这段未发送的草稿');
+  report.checks.push('sidebar project expands and collapses without discarding the home draft');
   await page.getByRole('button', { name: '应用菜单', exact: true }).click();
   await page.getByRole('menuitem', { name: '设置', exact: true }).click();
   await page.locator('.settings-layout-index').waitFor();

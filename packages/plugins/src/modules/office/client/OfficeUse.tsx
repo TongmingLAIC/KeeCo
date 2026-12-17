@@ -17,6 +17,7 @@ import type { PluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
 import { invokeOffice } from './api/office';
 import { useOfficePreview } from './OfficePreview';
 import { OfficeSnapshotContent } from './OfficeSnapshotContent';
+import { officeWriteActivity } from './writeActivity';
 import './OfficeSnapshotPreview.css';
 import './OfficeUse.css';
 
@@ -32,32 +33,8 @@ interface OfficeWrite {
 const pluginKey = 'keeco.office';
 const viewOf = (write: OfficeWrite) => `write:${write.runId}:${write.documentId}`;
 
-/**
- * Poll cadence while a write is streaming: the pane has to follow revisions as
- * they land.
- */
 const WRITING_INTERVAL_MS = 200;
-/**
- * Cadence for a session that has produced documents. Finished writes still
- * matter (a new run may start), so this stays reasonably fast.
- */
-const ACTIVE_INTERVAL_MS = 850;
-/**
- * Idle back-off. Most sessions never touch Office at all, and the idle
- * response is an empty list, so polling it every 850ms only burns requests for
- * a contribution that has nothing to show. There is no push channel for a new
- * write, so the cap stays short: it bounds how late a freshly started write can
- * appear while still cutting the idle request rate by most of it.
- */
-const IDLE_INTERVAL_MS = [2_000, 5_000] as const;
-
-/** Delay before the next poll, from the writes the last response carried. */
-export function officePollDelay(writes: readonly OfficeWrite[], idlePolls: number): number {
-  if (writes.some((write) => write.status === 'writing')) return WRITING_INTERVAL_MS;
-  if (writes.length) return ACTIVE_INTERVAL_MS;
-  if (idlePolls <= 1) return ACTIVE_INTERVAL_MS;
-  return IDLE_INTERVAL_MS[Math.min(idlePolls - 2, IDLE_INTERVAL_MS.length - 1)]!;
-}
+const RETRY_DELAYS = [850, 2000, 5000] as const;
 
 function createWriteFeed() {
   let current = new Map<string, OfficeWrite>();
@@ -78,6 +55,7 @@ function createWriteFeed() {
       listeners.forEach((notify) => notify());
     },
     read: (view: string) => current.get(view),
+    writing: () => [...current.values()].some((write) => write.status === 'writing'),
     subscribe(notify: () => void) {
       listeners.add(notify);
       return () => {
@@ -87,7 +65,7 @@ function createWriteFeed() {
   };
 }
 
-function useWrites(sessionId: string | undefined, lifetime: AbortSignal | undefined) {
+function useWrites(sessionId: string, activity: string, lifetime: AbortSignal | undefined) {
   const [views, setViews] = useState<string[]>([]);
   const [feed] = useState(createWriteFeed);
   useEffect(() => {
@@ -97,21 +75,19 @@ function useWrites(sessionId: string | undefined, lifetime: AbortSignal | undefi
     let current: AbortController | undefined;
     let fingerprint = '';
     let knownViews = '';
-    // Consecutive polls that came back without any write; drives the back-off.
-    let idlePolls = 0;
-    let last: readonly OfficeWrite[] = [];
+    let failures = 0;
     const poll = async () => {
       if (stopped || document.hidden || current) return;
       const pending = new AbortController();
       current = pending;
+      let delay: number | undefined;
       try {
         const { writes: next } = await apiRequest<{ writes: OfficeWrite[] }>(
           `/api/v1/office/writes/${encodeURIComponent(sessionId)}`,
           { method: 'GET', signal: pending.signal }
         );
         if (pending.signal.aborted) return;
-        last = next;
-        idlePolls = next.length ? 0 : idlePolls + 1;
+        failures = 0;
         const received = JSON.stringify(next);
         if (received !== fingerprint) {
           fingerprint = received;
@@ -123,6 +99,7 @@ function useWrites(sessionId: string | undefined, lifetime: AbortSignal | undefi
             setViews(ids);
           }
         }
+        if (feed.writing()) delay = WRITING_INTERVAL_MS;
       } catch (error) {
         if (
           !pending.signal.aborted &&
@@ -133,16 +110,15 @@ function useWrites(sessionId: string | undefined, lifetime: AbortSignal | undefi
           setViews([]);
           stopped = true;
         } else if (!pending.signal.aborted) {
-          // A transient failure leaves nothing to show, so back off rather than
-          // retrying a broken provider almost every second.
-          last = [];
-          idlePolls += 1;
+          delay = RETRY_DELAYS[failures++] ?? (feed.writing() ? 30_000 : undefined);
         }
       } finally {
         if (current === pending) {
           current = undefined;
-          if (!stopped && !document.hidden)
-            timer = setTimeout(poll, officePollDelay(last, idlePolls));
+          if (!stopped && !document.hidden) {
+            if (delay !== undefined) timer = setTimeout(poll, delay);
+            else if (!failures) stopped = true;
+          }
         }
       }
     };
@@ -152,9 +128,7 @@ function useWrites(sessionId: string | undefined, lifetime: AbortSignal | undefi
         current?.abort();
         current = undefined;
       } else {
-        // Coming back to the tab is a fresh look: drop any back-off so a write
-        // that started while hidden shows up without waiting out the cap.
-        idlePolls = 0;
+        failures = 0;
         void poll();
       }
     };
@@ -163,27 +137,37 @@ function useWrites(sessionId: string | undefined, lifetime: AbortSignal | undefi
       clearTimeout(timer);
       current?.abort();
       document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('online', visibility);
     };
     lifetime?.addEventListener('abort', stop, { once: true });
     document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('online', visibility);
     void poll();
     return () => {
       stop();
       lifetime?.removeEventListener('abort', stop);
     };
-  }, [sessionId, lifetime, feed]);
+  }, [sessionId, activity, lifetime, feed]);
   return { views, feed };
 }
 
 export function OfficeUse(owner: SessionExtensionOwner) {
-  return owner.sessionId ? <SessionOfficeUse key={owner.scopeKey} {...owner} /> : null;
+  const activity = officeWriteActivity(owner);
+  return owner.sessionId && activity ? (
+    <SessionOfficeUse
+      key={owner.scopeKey}
+      {...owner}
+      sessionId={owner.sessionId}
+      activity={activity}
+    />
+  ) : null;
 }
 
-function SessionOfficeUse(owner: SessionExtensionOwner) {
+function SessionOfficeUse(owner: SessionExtensionOwner & { sessionId: string; activity: string }) {
   const lifetime = useSlotSignal();
-  const { views, feed } = useWrites(owner.sessionId, lifetime);
+  const { views, feed } = useWrites(owner.sessionId, owner.activity, lifetime);
   const opened = useRef(new Set<string>());
-  const [visitedAt] = useState(Date.now);
+  const [visitedAt] = useState(() => owner.openedAt ?? Date.now());
   const contribution = useMemo(
     () => ({
       key: 'keeco.office-use',

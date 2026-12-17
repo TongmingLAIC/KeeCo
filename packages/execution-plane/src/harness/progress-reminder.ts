@@ -41,6 +41,7 @@ function inferences(
         call.kind === 'model' &&
         call.dispatchState === 'completed' &&
         call.receipt &&
+        call.requestPurpose !== 'tool-review' &&
         call.modelInput?.request.purpose !== 'tool-review'
     )
     .sort(

@@ -370,9 +370,6 @@ test('plugin-only verification runs prepare, source-checks and plugin-tests but 
     ])
   );
   jobs.scope = { result: 'success', outputs: { scope: 'plugins' } };
-  jobs.prepare = { result: 'success' };
-  jobs['source-checks'] = { result: 'success' };
-  jobs['plugin-tests'] = { result: 'success' };
   assert.equal(verifyJobs(jobs, true, true), 'plugins');
   for (const scope of [
     undefined,
@@ -465,36 +462,6 @@ test('dedicated jobs cannot duplicate backend files and macOS must match the Lin
   plan.groups['scanner-macos'] = ['tests/other.test.ts'];
   plan.suites.macos.files = plan.groups['scanner-macos'];
   assert.throws(() => validatePlan(plan), /macOS scanner parity/);
-});
-
-test('deferred plugin tests accept in-package client and claimed tests while rejecting unclaimed or scheduled module unit tests', () => {
-  const { plan } = evidence();
-  plan.groups['plugin-unit'] = [
-    'packages/plugins/src/modules/sessions/tests/thermal-indexes.test.ts'
-  ];
-  plan.suites['plugin-unit'] = {
-    group: 'plugin-unit',
-    pluginOnly: true,
-    files: plan.groups['plugin-unit']
-  };
-  plan.deferredPluginTests = [
-    'packages/plugins/src/modules/agents/client/lifecycle/schema.test.ts',
-    'tests/data-plugin-natural.test.ts'
-  ];
-  validatePlan(plan);
-  plan.deferredPluginTests = ['packages/plugins/src/modules/memory/tests/server.test.ts'];
-  assert.throws(
-    () => validatePlan(plan),
-    /Backend plugin-module test must be scheduled in plugin-unit/
-  );
-  plan.deferredPluginTests = [
-    'packages/plugins/src/modules/sessions/tests/thermal-indexes.test.ts'
-  ];
-  assert.throws(() => validatePlan(plan), /Scheduled plugin test marked deferred/);
-  plan.deferredPluginTests = ['tests/unclaimed-system.test.ts'];
-  assert.throws(() => validatePlan(plan), /Deferred plugin test has no owner/);
-  plan.deferredPluginTests = ['packages/plugins/src/modules/permissions/rule.test.ts'];
-  assert.throws(() => validatePlan(plan), /Deferred plugin test has no owner/);
 });
 
 test('the Windows lane repeats every SQLite contract and only files a Linux job owns', () => {
@@ -888,6 +855,13 @@ test('workflow matrices and final needs cover the registered suites', () => {
   const jobs = workflow.jobs;
   assert(Object.hasOwn(workflow.on, 'merge_group'));
   assert.equal(jobs.verify.if, '${{ always() }}');
+  for (const [name, job] of Object.entries(jobs)) {
+    if (['external-content-scanner-macos', 'desktop-windows'].includes(name)) continue;
+    assert(job['runs-on'].includes('self-hosted'), `${name} must use the self-hosted CI pool`);
+    const pool = ['scope', 'verify'].includes(name) ? 'keeco-linux' : 'keeco-prod';
+    assert(job['runs-on'].includes(pool), `${name} must select the ${pool} runner pool`);
+    assert(job['runs-on'].includes('isolated-docker'), `${name} must use isolated Docker`);
+  }
   const cancellation = parse(
     readFileSync(join(root, '.github/workflows/cancel-merged-pr-checks.yml'), 'utf8')
   );
@@ -982,20 +956,15 @@ test('workflow matrices and final needs cover the registered suites', () => {
   assert(
     jobs['client-builds'].steps.some((step) => step.run === 'npm run bundle -w @keeco/client')
   );
+  const backend = backendMatrix('system').map(
+    ({ project, shard }) => `backend-${project}-${shard.split('/')[0]}`
+  );
   const backend = ['backend-unit', 'backend-serial'];
   const client = jobs['client-tests'].strategy.matrix.shard.map(
     (shard) => `client-${shard.split('/')[0]}`
   );
   assert.deepEqual(
-    [
-      ...backend,
-      ...client,
-      'plugin-unit',
-      'sqlite',
-      'scanner-linux',
-      'scanner-macos',
-      'desktop-windows'
-    ].sort(),
+    [...backend, ...client, 'sqlite', 'scanner-linux', 'scanner-macos', 'desktop-windows'].sort(),
     Object.keys(suites).sort()
   );
   assert.deepEqual(

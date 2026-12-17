@@ -288,23 +288,23 @@
       "radius": 2,
       "legacy-alias": 13
     },
-    "src/client/admin/pages/ops/services/ServiceCharts.tsx": {
+    "packages/plugins/src/modules/platform-console/client/pages/ops/services/ServiceCharts.tsx": {
       "color": 11
     },
-    "src/client/admin/pages/ops/services/ServicesRuntimePage.css": {
+    "packages/plugins/src/modules/platform-console/client/pages/ops/services/ServicesRuntimePage.css": {
       "color": 2,
       "font-size": 1
     },
-    "src/client/admin/pages/tenant/GatewayRequestTracesPage.css": {
+    "packages/plugins/src/modules/tenant-console/client/pages/tenant/GatewayRequestTracesPage.css": {
       "color": 22,
       "font-size": 1,
       "radius": 4,
       "legacy-alias": 10
     },
-    "src/client/admin/pages/tenant/GatewayRequestTracesPage.tsx": {
+    "packages/plugins/src/modules/tenant-console/client/pages/tenant/GatewayRequestTracesPage.tsx": {
       "color": 7
     },
-    "src/client/admin/pages/tenant/InstancesRuntimeDetails.css": {
+    "packages/plugins/src/modules/tenant-console/client/pages/tenant/InstancesRuntimeDetails.css": {
       "color": 20,
       "font-size": 2,
       "font-weight": 4,
@@ -312,24 +312,24 @@
       "important": 2,
       "legacy-alias": 28
     },
-    "src/client/admin/pages/tenant/ModelProviderCells.css": {
+    "packages/plugins/src/modules/tenant-console/client/pages/tenant/ModelProviderCells.css": {
       "legacy-alias": 1
     },
-    "src/client/admin/pages/tenant/TenantAgentRuntimeShared.css": {
+    "packages/plugins/src/modules/tenant-console/client/pages/tenant/TenantAgentRuntimeShared.css": {
       "color": 3,
       "font-size": 2,
       "font-weight": 7,
       "shadow": 2,
       "legacy-alias": 33
     },
-    "src/client/admin/shells/AdminConsole.css": {
+    "packages/plugins/src/modules/console-ui/client/shells/AdminConsole.css": {
       "color": 20,
       "font-weight": 1,
       "shadow": 2,
       "important": 9,
       "legacy-alias": 49
     },
-    "src/client/admin/shells/AdminShellFoundation.css": {
+    "packages/plugins/src/modules/console-ui/client/shells/AdminShellFoundation.css": {
       "color": 47,
       "font-size": 4,
       "font-weight": 3,
@@ -338,24 +338,24 @@
       "important": 3,
       "legacy-alias": 61
     },
-    "src/client/admin/styles/dark-mode-safety.css": {
+    "packages/plugins/src/modules/console-ui/client/styles/dark-mode-safety.css": {
       "shadow": 1,
       "important": 40,
       "legacy-alias": 66
     },
-    "src/client/admin/styles/data-governance.css": {
+    "packages/plugins/src/modules/console-ui/client/styles/data-governance.css": {
       "legacy-alias": 8
     },
     "src/client/admin/styles/data-tables.css": {
       "font-size": 1,
       "legacy-alias": 2
     },
-    "src/client/admin/styles/responsive-overrides.css": {
+    "packages/plugins/src/modules/console-ui/client/styles/responsive-overrides.css": {
       "color": 1,
       "font-size": 1,
       "important": 1
     },
-    "src/client/admin/styles/ui-primitives.css": {
+    "packages/plugins/src/modules/console-ui/client/styles/ui-primitives.css": {
       "color": 4,
       "font-size": 3,
       "font-weight": 1,
@@ -681,10 +681,6 @@
       "shadow": 3,
       "important": 17,
       "legacy-alias": 107
-    },
-    "src/client/app/shells/DecisionSettings.css": {
-      "color": 2,
-      "legacy-alias": 2
     },
     "src/client/app/shells/ProfileLayout.css": {
       "color": 7,

@@ -191,7 +191,6 @@ export class LocalOwnerStore {
             now
           ]
         });
-        writes.push(trustFloorBump(now));
         await this.engine.transaction(writes);
         return {
           kind: 'local-owner',
@@ -307,11 +306,9 @@ export class LocalOwnerStore {
     await this.verifyDevice(owner);
 
     const nextToken = this.crypto.randomUrlSafeToken();
-    const expiresAt = new Date(Date.parse(timestamp) + this.options.sessionTtlMs).toISOString();
-    const results = await this.engine.transaction([
-      trustFloorBump(timestamp),
-      {
-        sql: `UPDATE host_access_sessions SET token_hash=?, expires_at=?
+    const expiresAt = new Date(now.getTime() + this.options.sessionTtlMs).toISOString();
+    const result = await this.engine.query(
+      `UPDATE host_access_sessions SET token_hash=?, expires_at=?
       WHERE id=? AND token_hash=? AND owner_id=? AND revoked_at IS NULL AND expires_at<=?
         AND EXISTS (
           SELECT 1 FROM host_owners h
@@ -319,21 +316,19 @@ export class LocalOwnerStore {
           JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
           WHERE h.singleton=1 AND h.owner_id=? AND h.device_id=? AND h.owner_user_id=? AND h.tenant_id=?
         )`,
-        params: [
-          localSessionHash(this.crypto, nextToken),
-          expiresAt,
-          prior['id']!,
-          tokenHash,
-          owner.ownerId,
-          timestamp,
-          owner.ownerId,
-          owner.deviceId,
-          owner.userId,
-          owner.tenantId
-        ]
-      }
-    ]);
-    const result = results[1]!;
+      [
+        localSessionHash(this.crypto, nextToken),
+        expiresAt,
+        prior['id']!,
+        tokenHash,
+        owner.ownerId,
+        timestamp,
+        owner.ownerId,
+        owner.deviceId,
+        owner.userId,
+        owner.tenantId
+      ]
+    );
     return result.changes === 1
       ? { owner, session: { id: String(prior['id']), expiresAt }, token: nextToken }
       : null;
@@ -351,21 +346,18 @@ export class LocalOwnerStore {
       id: newEntityId(),
       expiresAt: new Date(Date.parse(createdAt) + this.options.sessionTtlMs).toISOString()
     };
-    await this.engine.transaction([
-      trustFloorBump(createdAt),
-      {
-        sql: "INSERT INTO host_access_sessions(id,owner_id,token_hash,authenticated_by,created_at,expires_at,ip,user_agent) VALUES(?,?,?,'local-host',?,?,?,?)",
-        params: [
-          session.id,
-          owner.ownerId,
-          localSessionHash(this.crypto, token),
-          createdAt,
-          session.expiresAt,
-          metadata.ip,
-          metadata.userAgent
-        ]
-      }
-    ]);
+    await this.engine.query(
+      "INSERT INTO host_access_sessions(id,owner_id,token_hash,authenticated_by,created_at,expires_at,ip,user_agent) VALUES(?,?,?,'local-host',?,?,?,?)",
+      [
+        session.id,
+        owner.ownerId,
+        localSessionHash(this.crypto, token),
+        now.toISOString(),
+        session.expiresAt,
+        metadata.ip,
+        metadata.userAgent
+      ]
+    );
     return { owner, token, session };
   }
 

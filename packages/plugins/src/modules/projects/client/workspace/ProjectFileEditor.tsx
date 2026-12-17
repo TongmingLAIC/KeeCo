@@ -699,6 +699,11 @@ function EditableProjectFile({
                 onMount={(instance) => {
                   editor.current = instance;
                 }}
+                onDispose={() => {
+                  // The editor is destroyed with this tab; a stale instance would
+                  // route undo/redo into a disposed InstantiationService.
+                  editor.current = null;
+                }}
               />
             </Suspense>
           </div>

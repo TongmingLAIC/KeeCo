@@ -66,6 +66,71 @@ class FakeProvider implements HostMasterKeyProvider {
 }
 
 describe('data: personal local secrets fail-closed states', () => {
+  it('batches waiting callers before checking the host and observes subsequent locks', async () => {
+    const active = material();
+    let checks = 0;
+    let state: MasterKeyState = 'available';
+    const reading = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const access = new SecretsAccess({
+      state: async () => {
+        checks++;
+        return state;
+      },
+      current: async () => {
+        reading.resolve();
+        await release.promise;
+        return active;
+      },
+      historical: async () => null
+    });
+    const first = Promise.all([access.box(), access.box(), access.box()]);
+    await reading.promise;
+    state = 'locked';
+    const late = Promise.allSettled([access.box(), access.box(), access.box()]);
+    release.resolve();
+    const boxes = await first;
+    expect(new Set(boxes).size).toBe(1);
+    expect(await late).toEqual(
+      Array(3).fill(
+        expect.objectContaining({
+          status: 'rejected',
+          reason: expect.objectContaining({ code: 'secret_key_locked' })
+        })
+      )
+    );
+    expect(checks).toBe(2);
+    state = 'available';
+    await access.box();
+    expect(checks).toBe(3);
+  });
+
+  it('drops an invalidated in-flight ring and observes replacement of a named key slot', async () => {
+    let active = material();
+    const reading = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const access = new SecretsAccess({
+      state: async () => 'available',
+      current: async () => ({ keyId: 'master', key: active.key }),
+      historical: async () => null,
+      retiredKeyIds: async () => {
+        reading.resolve();
+        await release.promise;
+        return [];
+      }
+    });
+    const first = access.box();
+    await reading.promise;
+    active = material();
+    access.refresh();
+    const next = access.box();
+    release.resolve();
+    expect((await first).activeKeyId).toBe(active.keyId);
+    expect((await next).activeKeyId).toBe(active.keyId);
+    active = material();
+    expect((await access.box()).activeKeyId).toBe(active.keyId);
+  });
+
   for (const [state, code] of [
     ['locked', 'secret_key_locked'],
     ['missing', 'secret_key_missing'],

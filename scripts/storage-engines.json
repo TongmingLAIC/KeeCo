@@ -7,13 +7,6 @@
     "apps/api/src/feedback-store.ts": ["openSqliteReplyFeedbackStore"],
     "apps/api/src/model-store-authority.ts": ["pgModelStoreAuthority"],
     "apps/api/src/plugin-resource-external-containers.ts": ["SqliteExternalAppContainers"],
-    "apps/api/src/resident-agent-store.ts": [
-      "pgResidentAgentStore",
-      "sqliteResidentAgentStore",
-      "sqliteResidentBackgroundFence",
-      "sqliteStatement"
-    ],
-    "apps/api/src/session-memory.ts": ["openSqliteSessionMemoryStore"],
     "apps/api/src/skill-store-authority.ts": ["pgSkillStoreAuthority"],
     "apps/api/src/standard-skill-owner-store.ts": ["openSqliteStandardSkillOwnerStore"],
     "apps/api/src/storage/admin-directory-store.ts": ["openSqliteAdminDirectory"],
@@ -27,7 +20,6 @@
     "apps/api/src/storage/tenant-store.ts": ["openSqliteTenantStore"],
     "apps/api/src/storage/usage-store-sqlite.ts": ["openSqliteUsageStore"],
     "apps/api/src/workflow-host-pg.ts": ["pgWorkflowHost"],
-    "apps/api/src/workspace-search-sqlite.ts": ["SqliteWorkspaceSearch"],
     "packages/agent-runtime/src/store/pg.ts": ["PgRunStore", "pgSessionHost"],
     "packages/agent-runtime/src/store/session-ledger.ts": ["PgMirroringSessionLedgerQueries"],
     "packages/agent-runtime/src/store/sqlite.ts": ["SqliteRunStore"],
@@ -162,13 +154,6 @@
       "sqliteProjectFiles"
     ],
     "packages/plugins/src/modules/sessions/service/src/project-files.ts": ["pgProjectFiles"],
-    "packages/plugins/src/modules/sessions/service/src/project-materials-sqlite.ts": [
-      "openSqliteProjectMaterials",
-      "sqliteProjectMaterials"
-    ],
-    "packages/plugins/src/modules/sessions/service/src/project-materials.ts": [
-      "pgProjectMaterials"
-    ],
     "packages/plugins/src/modules/sessions/service/src/projects-pg.ts": [
       "pgProjects",
       "pgSessionProjects"
@@ -243,7 +228,6 @@
       "plugin_mcp_listener"
     ],
     "apps/api/src/protocol-agent-registry.ts": ["protocol_agent_registrations"],
-    "apps/api/src/resident-agent-store.ts": ["resident_agents"],
     "apps/api/src/runtime-plugin-management.ts": [
       "runtime_plugin_control_events",
       "runtime_plugin_control_legacy_events",
@@ -351,12 +335,6 @@
       "model_i18n_backup",
       "model_protocol_graphs"
     ],
-    "packages/plugin-platform/src/human-decisions.ts": [
-      "account_decision_preferences",
-      "automatic_decision_history",
-      "human_decision_preferences",
-      "human_decision_requests"
-    ],
     "packages/plugin-platform/src/resources/plugin-resource-migrations.ts": [
       "app_store_calendar_sources",
       "app_store_external_containers",
@@ -423,10 +401,6 @@
       "project_files"
     ],
     "packages/plugins/src/modules/sessions/service/src/project-files-sqlite.ts": ["project_files"],
-    "packages/plugins/src/modules/sessions/service/src/project-materials-sqlite.ts": [
-      "project_material_commands",
-      "project_materials"
-    ],
     "packages/plugins/src/modules/sessions/service/src/sync/handoff-store.ts": [
       "sync_handoff_owner_backup"
     ],
@@ -464,9 +438,7 @@
     "apps/api/src/plugin-browser-host.ts",
     "apps/api/src/plugin-mcp-sharing.ts",
     "apps/api/src/protocol-agent-registry.ts",
-    "apps/api/src/resident-agent-store.ts",
     "apps/api/src/runtime-plugin-management.ts",
-    "apps/api/src/session-memory.ts",
     "apps/api/src/standard-skill-owner-store.ts",
     "apps/api/src/storage/admin-directory-store.ts",
     "apps/api/src/storage/branding-store.ts",
@@ -510,7 +482,6 @@
     "packages/interaction-runtime/src/store-sqlite.ts",
     "packages/model-gateway/src/catalog/sqlite.ts",
     "packages/model-gateway/src/video/store.ts",
-    "packages/plugin-platform/src/human-decisions.ts",
     "packages/plugin-platform/src/resources/plugin-resource-migrations.ts",
     "packages/plugin-platform/src/resources/retired-catalog-migrations.ts",
     "packages/plugin-platform/src/runtime-session-schema.ts",
@@ -543,7 +514,6 @@
     "packages/plugins/src/modules/sessions/service/src/peer-access-sqlite.ts",
     "packages/plugins/src/modules/sessions/service/src/project-file-tree-migration.ts",
     "packages/plugins/src/modules/sessions/service/src/project-files-sqlite.ts",
-    "packages/plugins/src/modules/sessions/service/src/project-materials-sqlite.ts",
     "packages/plugins/src/modules/sessions/service/src/projects-sqlite.ts",
     "packages/plugins/src/modules/sessions/service/src/resources-store.ts",
     "packages/plugins/src/modules/sessions/service/src/sqlite.ts",

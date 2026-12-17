@@ -3,22 +3,150 @@ kind: Model
 metadata:
   namespace: keeco
   name: together
-  version: 0.1.0
+  version: 0.2.0
   title: 'Together AI'
 spec:
   credentials:
     api-key: { label: API Key, secret: true }
   endpoints:
     together:
-      title: 'Together AI'
+      title: Together AI (.xyz)
       baseUrl: https://api.together.xyz/v1
+      credentialOptions: [api-key]
+    inference:
+      title: 'Together AI'
+      baseUrl: https://api.together.ai/v1
       credentialOptions: [api-key]
   services:
     language:
       routes:
         together:
-          endpoint: together
+          endpoint: inference
           protocol: openai.chat
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
           setup: { order: 23, suggestedModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' }
+
+        together-legacy:
+          endpoint: together
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+        together-responses:
+          endpoint: inference
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+        together-messages:
+          endpoint: inference
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+    embeddings:
+      routes:
+        embeddings:
+          endpoint: inference
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+    rerank:
+      routes:
+        rerank:
+          endpoint: inference
+          protocol: cohere.rerank
+          operations: { model.rerank: 1.0.0 }
+          discovery: { mode: manual }
+    image:
+      routes:
+        generate:
+          endpoint: inference
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: media.js, protocol: together.images, path: /images/generations }
+        edit:
+          endpoint: inference
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: media.js, protocol: together.images, path: /images/generations }
+    video:
+      routes:
+        video:
+          endpoint: inference
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: media.js
+            protocol: together.videos
+            path: /videos
+            video: { statusPath: /videos }
+    audio:
+      routes:
+        transcribe:
+          endpoint: inference
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+        translate:
+          endpoint: inference
+          protocol: openai.audio.translations
+          operations: { model.audio.translate: 1.0.0 }
+          discovery: { mode: manual }
+        synthesize:
+          endpoint: inference
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+        asr:
+          endpoint: inference
+          protocol: dashscope.asr.realtime
+          operations: { model.audio.transcribe.realtime: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: together.asr
+            module: speech.js
+            path: /realtime
+            modelQuery: model
+            query: { input_audio_format: pcm_s16le_16000 }
+            headers: { OpenAI-Beta: realtime=v1 }
+    realtime:
+      routes:
+        live-speech:
+          endpoint: inference
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: together.tts
+            module: speech.js
+            path: /audio/speech/websocket
+            modelQuery: model
+            query: { voice: af_alloy }
+    extension:
+      routes:
+        complete:
+          endpoint: inference
+          protocol: model.extension
+          operations: { model.text.complete: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: complete.js, protocol: together.completions, path: /completions }
+          operationSchemas:
+            model.text.complete:
+              description: 续写一段纯文本。
+              input:
+                type: object
+                required: [prompt]
+                additionalProperties: false
+                properties:
+                  prompt: { type: string, minLength: 1, maxLength: 524288 }
+                  max_tokens: { type: integer, minimum: 1, maximum: 65536 }
+                  temperature: { type: number, minimum: 0, maximum: 1.5 }
+                  stop: { type: string, minLength: 1, maxLength: 2048 }
+              output:
+                type: object
+                required: [text]
+                additionalProperties: false
+                properties:
+                  text: { type: string, maxLength: 1048576 }

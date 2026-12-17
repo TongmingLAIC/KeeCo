@@ -164,12 +164,6 @@ try {
     }
   });
   await api('/api/self/v1/models/default', { defaultModelId: model.id });
-  const preferences = await api('/api/v1/account/decision-preferences');
-  await api('/api/v1/account/decision-preferences', {
-    completion: 'automatic',
-    recovery: 'automatic',
-    revision: preferences.revision
-  });
   page = await context.newPage();
   page.on('pageerror', (error) => report.pageErrors.push(error.message));
   process.once('SIGTERM', () => {

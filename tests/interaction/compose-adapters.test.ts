@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
-import { searchToolCatalog } from '@keeco/plugins/sessions';
+import { publicWebLookup, searchToolCatalog } from '@keeco/plugins/sessions';
+import { websearchTools } from '@keeco/plugins/websearch';
 import type { RunRecord, RunStore, ExecutionBinding } from '@keeco/agent-runtime';
 import {
   BROWSER_TOOL_WHITELIST,
@@ -386,8 +387,37 @@ describe('browserNativeToolSpecs', () => {
         inputSchema: tool.schema
       }))
     ];
-    for (const query of ['帮我拿一下今天的新闻', '新闻 网络搜索 实时资讯 web search news'])
+    const withWeb = [
+      ...catalog,
+      ...websearchTools({ web: () => null }).map(({ id, description }) => ({ id, description }))
+    ];
+    for (const query of [
+      '帮我拿一下今天的新闻',
+      '新闻 网络搜索 实时资讯 web search news',
+      'Deepseek上市有消息吗？',
+      '上网查实时行情',
+      'web search'
+    ]) {
+      expect(publicWebLookup(query)).toBe('search');
       expect(searchToolCatalog(catalog, { query, limit: 1 }).loadedTools).toEqual(['browser.open']);
+      expect(searchToolCatalog(withWeb, { query, limit: 1 }).loadedTools).toEqual(['web.search']);
+    }
+    for (const query of ['搜索会话中的新闻', 'session search news', 'session.search']) {
+      expect(publicWebLookup(query)).toBeUndefined();
+      expect(searchToolCatalog(withWeb, { query, limit: 1 }).loadedTools).toEqual([
+        'session.search'
+      ]);
+    }
+    expect(publicWebLookup('核对 https://news.example.org/')).toBe('fetch');
+    for (const query of [
+      '不用联网，帮我总结这段新闻',
+      '离线整理 https://news.example.org/',
+      'Do not browse for news',
+      '更新文档',
+      '整理最新文件',
+      '起草新闻稿'
+    ])
+      expect(publicWebLookup(query)).toBeUndefined();
   });
   it('keeps trusted invocation identity out of the model-facing arguments', () => {
     const action = browserNativeToolSpecs().find((spec) => spec.id === 'browser.act')!;

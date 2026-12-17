@@ -1,3 +1,4 @@
+import { extendEvidencePageSchema } from '@keeco/plugins/sessions';
 import { nativeToolParameters } from './tool-parameters.js';
 import { parseInvocation } from '@keeco/office/portable';
 import { isOfficeMetadataDiscovery } from '../session-internal-tools.js';
@@ -177,7 +178,13 @@ export function createRunToolApprovalPolicyCore(
       input.toolSchema !== undefined &&
       (('schema' in definition &&
         permissionDigest(
-          bundleTool ? nativeToolParameters(definition.schema, bundleTool) : definition.schema
+          bundleTool
+            ? nativeToolParameters(definition.schema, bundleTool)
+            : run.binding?.sessionContinuityVersion === 1 &&
+                run.input.sessionContext &&
+                input.capabilityId === toolName
+              ? extendEvidencePageSchema(toolName, definition.schema)
+              : definition.schema
         ) !== permissionDigest(input.toolSchema)) ||
         ('operation' in definition ? definition.operation : undefined) !== input.toolOperation ||
         ('sideEffect' in definition && definition.sideEffect !== input.sideEffect))
@@ -377,13 +384,14 @@ export function createRunToolApprovalPolicyCore(
         isOfficeMetadataDiscovery(input.capabilityId ?? '', input.toolArguments ?? input.arguments),
       taskCoversOperation: taskCovered,
       review: async () => {
+        if (!input.review) return undefined;
         const authorityDigest = permissionDigest(
           reviewOffer ?? {
             capability: input.capabilityId,
             schema: input.toolSchema
           }
         );
-        const review = await input.review?.({
+        const review = await input.review({
           approvalRevision,
           authorityDigest,
           facts: {
@@ -402,34 +410,31 @@ export function createRunToolApprovalPolicyCore(
           }
         });
         input.signal.throwIfAborted();
-        if (input.review) {
-          const current = await store.getRun(run.id);
-          const args = input.toolArguments ?? input.arguments;
-          if (
-            !current ||
-            current.status !== 'running' ||
-            current.barrier.active ||
-            effectiveApprovalMode(current) !== mode ||
-            (current.approvalPolicy?.revision ?? 0) !== approvalRevision ||
-            (current.input.sessionContext &&
-              !(await store.revalidateSessionRun?.(current.id))?.ok) ||
-            (reviewOffer &&
-              permissions &&
-              (permissionDigest(await permissions.offer(current, definition!.id, args)) !==
-                authorityDigest ||
-                !current.input.principal ||
-                !(await permissions.allows(
-                  permissionSource(current.input.principal),
-                  reviewOffer,
-                  current,
-                  args,
-                  undefined,
-                  input.callId
-                ))))
-          ) {
-            reviewInvalidated = true;
-            return undefined;
-          }
+        const current = await store.getRun(run.id);
+        const args = input.toolArguments ?? input.arguments;
+        if (
+          !current ||
+          current.status !== 'running' ||
+          current.barrier.active ||
+          effectiveApprovalMode(current) !== mode ||
+          (current.approvalPolicy?.revision ?? 0) !== approvalRevision ||
+          (current.input.sessionContext && !(await store.revalidateSessionRun?.(current.id))?.ok) ||
+          (reviewOffer &&
+            permissions &&
+            (permissionDigest(await permissions.offer(current, definition!.id, args)) !==
+              authorityDigest ||
+              !current.input.principal ||
+              !(await permissions.allows(
+                permissionSource(current.input.principal),
+                reviewOffer,
+                current,
+                args,
+                undefined,
+                input.callId
+              ))))
+        ) {
+          reviewInvalidated = true;
+          return undefined;
         }
         return review;
       }

@@ -8,6 +8,7 @@ import {
   type SessionTitles
 } from '@keeco/plugins/sessions';
 import type { SessionPluginSelection } from '@keeco/contracts';
+import { titlePromptExcerpt } from './session-title-excerpt.js';
 
 /**
  * Provenance of one piece of prompt content, in the US08 policy shapes: the
@@ -98,38 +99,9 @@ const titlePrompt = (lines: readonly string[], plugins: readonly string[]) =>
   `<conversation>\n${lines.join('\n\n')}\n</conversation>` +
   (plugins.length ? `\n<plugins>\n${plugins.join('\n')}\n</plugins>` : '');
 
-/** What a delivered document calls itself: its structured title, else the first heading of its copy. */
-export function deliveredDocumentHeadline(
-  document:
-    | {
-        readonly title: string;
-        readonly deck?: string | undefined;
-        readonly date?: string | undefined;
-      }
-    | undefined,
-  text: string
-): string {
-  if (document)
-    return [document.date, document.title + (document.deck ? `：${document.deck}` : '')]
-      .filter(Boolean)
-      .join(' ');
-  return (
-    /^#\s+(.+?)\s*$/m
-      .exec(text)?.[1]
-      ?.replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/\\([\\#*_[\]~|])/g, '$1')
-      .trim() ?? ''
-  );
-}
+export { deliveredDocumentHeadline } from './document-headline.js';
 
-const excerpt = (text: string): string => {
-  const runes = [...text.trim()];
-  return runes.length > EXCERPT_RUNES
-    ? `${runes.slice(0, EXCERPT_RUNES).join('')}…`
-    : runes.join('');
-};
+const excerpt = (text: string): string => titlePromptExcerpt(text, EXCERPT_RUNES);
 
 /** First line of the model's reply without labels, wrapping quotes or closing punctuation. */
 export function cleanGeneratedTitle(raw: string): string {
@@ -435,10 +407,14 @@ export class SessionTitleGeneration {
       : commit();
   }
 
+  async waitForPending(): Promise<void> {
+    await Promise.allSettled([...this.jobs]);
+  }
+
   async close(): Promise<void> {
     this.closed = true;
     for (const controller of this.controllers) controller.abort();
-    await Promise.allSettled([...this.jobs]);
+    await this.waitForPending();
   }
 
   private eligible(run: TitleTurnFacts): boolean {

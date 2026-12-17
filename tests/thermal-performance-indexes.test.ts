@@ -14,7 +14,7 @@ import {
 } from '@keeco/artifacts';
 import { openSqliteAutomationStore } from '@keeco/automation';
 import { newEntityId } from '@keeco/ids';
-import { HumanDecisions, TrustedServiceOwner } from '@keeco/plugin-platform';
+import { TrustedServiceOwner } from '@keeco/plugin-platform';
 import { migratePluginResources } from '@keeco/plugin-platform/resources';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { openSqliteBudgetReservations } from '@keeco/quota';
@@ -53,7 +53,7 @@ async function explainDetails(db: SqliteDatabase, sql: string, params?: QueryCal
 async function explainCaptured(db: SqliteDatabase, calls: QueryCall[], fragment: string) {
   const query = calls.find(([sql]) => sql.includes(fragment));
   if (!query) throw new Error(`Expected a production query containing: ${fragment}`);
-  return explainDetails(db, ...query);
+  return explainDetails(db, query[0], query[1]);
 }
 
 function deepJson() {
@@ -63,25 +63,12 @@ function deepJson() {
 }
 
 describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () => {
-  it('refuses to initialize a local-owner decision store without migrations', async () => {
-    const { db } = await tempDb();
-    const decisions = new HumanDecisions(
-      sqliteEngine(db),
-      { getRun: vi.fn(), revalidateSessionRun: vi.fn() },
-      undefined,
-      'local-owner'
-    );
-    await expect(decisions.initialize()).rejects.toThrow('decision_owner_migration_unavailable');
-  });
-
   it('installs forward-only SQLite indexes and EXPLAIN QUERY PLAN matches production SQL queries', async () => {
     const { dir, db } = await tempDb();
     await ensureTestLocalOwner(db);
 
     await openSqliteBudgetReservations(db);
     const runs = await SqliteRunStore.open(db);
-    const decisions = new HumanDecisions(sqliteEngine(db), runs, undefined, 'local-owner', db);
-    await decisions.initialize();
     await TrustedServiceOwner.open(db, {
       publisher: () => null,
       read: async () => new Uint8Array(),
@@ -147,22 +134,6 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     expect(pendingPlan).toContain('resource_budget_reservations_unsettled_idx');
     expect(pendingPlan).not.toContain('TEMP B-TREE');
     expect(
-      (
-        await db.query(
-          "SELECT version, checksum FROM keeco_domain_migrations WHERE domain='human-decisions'"
-        )
-      ).rows
-    ).toEqual([{ version: 1, checksum: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
-    const decisionQueries = vi.spyOn(db, 'query');
-    await decisions.expire();
-    const expiryPlan = await explainCaptured(
-      db,
-      decisionQueries.mock.calls,
-      'UPDATE human_decision_requests'
-    );
-    decisionQueries.mockRestore();
-    expect(expiryPlan).toContain('human_decision_status_expiry');
-    expect(
       await explainDetails(
         db,
         `SELECT s.run_id, s.pin FROM trusted_service_runs s
@@ -204,7 +175,6 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     );
     for (const indexName of [
       'resource_budget_reservations_unsettled_idx',
-      'human_decision_status_expiry_idx',
       'plugin_resource_external_uploads_job_path_idx',
       'agent_runs_active_status_idx'
     ]) {

@@ -62,7 +62,7 @@ it('keeps a streaming tool in its original group after the committed result arri
   const after = groups.replace([entry('tool')], false);
   expect(after[0]?.key).toBe(before[0]?.key);
 });
-it('keeps the plan and explicit recovery decision outside tool disclosures at stable seats', () => {
+it('keeps the plan and file result outside tool disclosures at stable seats', () => {
   const groups = new ConversationProcessGroups();
   const plan: TimelineEntry = {
     ...entry('plan'),
@@ -80,23 +80,23 @@ it('keeps the plan and explicit recovery decision outside tool disclosures at st
       }
     }
   };
-  const recovery: TimelineEntry = {
-    ...entry('recovery'),
+  const artifact: TimelineEntry = {
+    ...entry('artifact'),
     kind: 'item',
     item: {
-      ...(entry('recovery') as Extract<TimelineEntry, { kind: 'item' }>).item,
-      kind: 'notice',
+      ...(entry('artifact') as Extract<TimelineEntry, { kind: 'item' }>).item,
+      kind: 'artifact_version',
       process: {
         version: 1,
-        kind: 'decision',
-        title: '失败恢复',
-        role: 'control',
+        kind: 'artifact_version',
+        title: '生成文件',
+        role: 'result',
         status: 'succeeded',
         inputSeq: 1
       }
     }
   };
-  const before = groups.replace([plan, entry('a'), recovery, entry('b')], false);
+  const before = groups.replace([plan, entry('a'), artifact, entry('b')], false);
   expect(before.map((seat) => seat.kind)).toEqual(['node', 'group', 'node', 'group']);
   const after = groups.replace(
     [
@@ -105,7 +105,7 @@ it('keeps the plan and explicit recovery decision outside tool disclosures at st
         item: { ...plan.item, revision: 2, process: { ...plan.item.process!, status: 'succeeded' } }
       },
       entry('a'),
-      recovery,
+      artifact,
       entry('b')
     ],
     true

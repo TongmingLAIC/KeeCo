@@ -8,7 +8,8 @@ export class RunExecutionSlot {
   constructor(
     private readonly capacity: ExecutionCapacity,
     private release?: () => void,
-    private readonly onPark?: () => void
+    private readonly onPark?: () => void,
+    private readonly onResume?: (startedAt: number) => void
   ) {}
 
   async wait<T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> {
@@ -30,12 +31,14 @@ export class RunExecutionSlot {
       // Both success and error must re-enter the lane before the loop advances.
       // Aborted holders only drain; they must never acquire a replacement slot.
       try {
+        const startedAt = Date.now();
         const release = await this.capacity.acquire(live);
         if (live.aborted) {
           release();
           live.throwIfAborted();
         }
         this.release = release;
+        this.onResume?.(startedAt);
       } finally {
         this.waiting = false;
       }

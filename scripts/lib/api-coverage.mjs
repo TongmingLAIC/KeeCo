@@ -81,7 +81,7 @@ const EXCLUDED_LITERALS = new Set([
   '/api/center/v1',
   '/api/self/v1',
   '/api/runtime/v1',
-  '/api/gateway/v1'
+  '/api/llm/v1'
 ]);
 
 // Template marker sentinel, built at runtime so the source stays plain ASCII.
@@ -189,7 +189,7 @@ function surfaceOf(path) {
   if (path.startsWith('/api/center/v1/')) return 'center';
   if (path.startsWith('/api/self/v1/')) return 'self';
   if (path.startsWith('/api/runtime/v1/')) return 'runtime';
-  if (path.startsWith('/api/gateway/')) return 'gateway';
+  if (path.startsWith('/api/llm/')) return 'gateway';
   if (path.startsWith('/api/v1/')) return 'tenant';
   if (path.startsWith('/prometheus/')) return 'prometheus';
   if (path.startsWith('/api/')) return 'api-root';
@@ -202,7 +202,7 @@ function domainOf(path, surface) {
     center: '/api/center/v1/',
     self: '/api/self/v1/',
     runtime: '/api/runtime/v1/',
-    gateway: '/api/gateway/',
+    gateway: '/api/llm/',
     tenant: '/api/v1/',
     prometheus: '/prometheus/'
   }[surface];
@@ -502,6 +502,23 @@ function isModuleSpecifier(node) {
   )
     return true;
   if (ts.isExternalModuleReference(parent) && parent.expression === node) return true;
+  // Lazy SDK maps repeat the import specifier as their lookup key.
+  if (
+    ts.isPropertyAssignment(parent) &&
+    parent.name === node &&
+    ts.isStringLiteral(node) &&
+    ts.isArrowFunction(parent.initializer)
+  ) {
+    const call = parent.initializer.body;
+    if (
+      ts.isCallExpression(call) &&
+      call.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      call.arguments[0] &&
+      ts.isStringLiteral(call.arguments[0]) &&
+      call.arguments[0].text === node.text
+    )
+      return true;
+  }
   // type-position `import('../api/types').T` parses as ImportTypeNode, not a call
   if (
     ts.isLiteralTypeNode(parent) &&
@@ -709,12 +726,23 @@ function classifyCall(sf, node, ctx) {
   });
 }
 
+function isAbsoluteUrlPrefix(node, text) {
+  const call = node.parent;
+  return (
+    /^https?:\/\//i.test(text) &&
+    ts.isCallExpression(call) &&
+    call.arguments[0] === node &&
+    ts.isPropertyAccessExpression(call.expression) &&
+    call.expression.name.text === 'startsWith'
+  );
+}
+
 /** Remaining '/api/…' literals not attributed to a classified call site. */
 function collectLiterals(sf, literals, rel, covered) {
   const visit = (node) => {
     if (!isModuleSpecifier(node)) {
       const cooked = literalText(node);
-      if (cooked) {
+      if (cooked && !isAbsoluteUrlPrefix(node, cooked.text)) {
         const normalized = normalizePath(cooked.text, cooked.expressions);
         if (
           normalized &&
@@ -840,31 +868,36 @@ export async function discoverNodeRoutes(root) {
       if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
         const methodName = node.expression.name.text;
         let pathNode = node.arguments[0];
-        let method =
+        let methods =
           ['get', 'post', 'put', 'delete', 'patch', 'head', 'options'].includes(methodName) ||
           methodName === 'all'
-            ? methodName.toUpperCase()
-            : null;
+            ? [methodName.toUpperCase()]
+            : [];
         if (methodName === 'route' && pathNode && ts.isObjectLiteralExpression(pathNode)) {
           for (const property of pathNode.properties) {
             if (!ts.isPropertyAssignment(property) || !ts.isIdentifier(property.name)) continue;
             if (property.name.text === 'url') pathNode = property.initializer;
-            if (property.name.text === 'method' && ts.isStringLiteral(property.initializer))
-              method = property.initializer.text.toUpperCase();
+            if (property.name.text === 'method') {
+              const value = property.initializer;
+              methods = (ts.isArrayLiteralExpression(value) ? value.elements : [value])
+                .filter(ts.isStringLiteral)
+                .map((method) => method.text.toUpperCase());
+            }
           }
         }
-        if (pathNode && method) {
+        if (pathNode && methods.length) {
           for (const variant of registeredPathVariants(node, pathNode, ctx)) {
             const normalized = normalizePath(variant.text, variant.expressions);
             if (normalized) {
-              routes.push({
-                file: rel,
-                line: lineOf(sf, node),
-                method,
-                match: normalizeNodePath(normalized.match),
-                display: normalized.display,
-                websocket: routeIsWebsocket(node.arguments[1])
-              });
+              for (const method of methods)
+                routes.push({
+                  file: rel,
+                  line: lineOf(sf, node),
+                  method,
+                  match: normalizeNodePath(normalized.match),
+                  display: normalized.display,
+                  websocket: routeIsWebsocket(node.arguments[1])
+                });
               routeCallOffsets.add(pathNode.getStart(sf));
             }
           }

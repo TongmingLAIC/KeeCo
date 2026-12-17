@@ -1,10 +1,6 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Model
-metadata:
-  namespace: keeco
-  name: moonshot
-  version: 0.1.0
-  title: 'Moonshot AI · Kimi'
+metadata: { namespace: keeco, name: moonshot, version: 0.2.0, title: 'Moonshot AI · Kimi' }
 spec:
   credentials:
     api-key: { label: API Key, secret: true }
@@ -16,14 +12,28 @@ spec:
       }
   endpoints:
     moonshot:
-      title: 'Moonshot AI · Kimi'
-      baseUrl: https://api.moonshot.ai/v1
-      credentialOptions: [api-key]
+      {
+        title: 'Moonshot AI · Kimi',
+        baseUrl: https://api.moonshot.ai/v1,
+        credentialOptions: [api-key]
+      }
     mainland:
       title: 'Moonshot AI · Kimi（中国大陆）'
       i18n: { en-US: { title: Moonshot AI · Kimi (Mainland China) } }
       baseUrl: https://api.moonshot.cn/v1
       credentialOptions: [cn-api-key]
+    anthropic:
+      {
+        title: Kimi · Anthropic,
+        baseUrl: https://api.moonshot.ai/anthropic/v1,
+        credentialOptions: [api-key]
+      }
+    mainland-messages:
+      {
+        title: Kimi · Anthropic（中国大陆）,
+        baseUrl: https://api.moonshot.cn/anthropic/v1,
+        credentialOptions: [cn-api-key]
+      }
   services:
     language:
       routes:
@@ -34,7 +44,7 @@ spec:
           discovery: { mode: list, protocol: openai.models }
           setup:
             order: 9
-            suggestedModel: 'kimi-k2.6'
+            suggestedModel: 'kimi-k3.1-pro'
             models:
               - {
                   id: kimi-k3.1-pro,
@@ -52,7 +62,14 @@ spec:
                   reasoning: true,
                   contextLength: 1048576
                 }
-              - { id: kimi-k3, vision: true, tools: true, reasoning: true, contextLength: 1048576 }
+              - {
+                  id: kimi-k3,
+                  vision: true,
+                  video: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
               - {
                   id: kimi-k2.7-code,
                   vision: true,
@@ -73,4 +90,331 @@ spec:
           protocol: openai.chat
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
-          setup: { order: 27 }
+          setup:
+            order: 27
+            suggestedModel: kimi-k3.1-pro
+            models:
+              - {
+                  id: kimi-k3.1-pro,
+                  vision: true,
+                  video: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - {
+                  id: kimi-k3.1-pro-highspeed,
+                  vision: true,
+                  video: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - {
+                  id: kimi-k3,
+                  vision: true,
+                  video: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+        responses:
+          endpoint: moonshot
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+        responses-cn:
+          endpoint: mainland
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+        messages:
+          endpoint: anthropic
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+          wire: { authentication: bearer }
+        messages-cn:
+          endpoint: mainland-messages
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+          wire: { authentication: bearer }
+    extension:
+      routes:
+        tools:
+          endpoint: moonshot
+          protocol: model.extension
+          operations:
+            {
+              model.kimi.estimate: 1.0.0,
+              model.kimi.search: 1.0.0,
+              model.kimi.search-pro: 1.0.0,
+              model.kimi.fetch: 1.0.0,
+              model.kimi.upload: 1.0.0
+            }
+          discovery: { mode: manual }
+          adapter: { module: kimi.js, protocol: kimi.tools, path: /tools/search }
+          operationSchemas:
+            model.kimi.estimate:
+              description: 估算消息输入的 Token 数量。
+              path: /tokenizers/estimate-token-count
+              input:
+                type: object
+                additionalProperties: false
+                required: [messages]
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [role, content]
+                      properties:
+                        role: { type: string, enum: [user, assistant, system] }
+                        content: { type: string, minLength: 1, maxLength: 1000000 }
+                    minItems: 1
+                    maxItems: 256
+              output:
+                type: object
+                additionalProperties: false
+                required: [tokens]
+                properties:
+                  tokens: { type: integer, minimum: 0, maximum: 2147483647 }
+            model.kimi.search:
+              description: 使用 Kimi Basic 搜索公开网页。
+              path: /tools/search
+              input:
+                type: object
+                additionalProperties: false
+                required: [text_query]
+                properties:
+                  text_query: { type: string, minLength: 1, maxLength: 2000 }
+                  limit: { type: integer, minimum: 1, maximum: 10 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [url, title]
+                      properties:
+                        title: { type: string, maxLength: 4096 }
+                        url: { type: string, minLength: 1, maxLength: 8192 }
+                        snippet: { type: string, maxLength: 20000 }
+                        text: { type: string, maxLength: 300000 }
+                        date: { type: string, maxLength: 128 }
+                    minItems: 0
+                    maxItems: 50
+            model.kimi.search-pro:
+              description: 使用 Kimi Pro 搜索公开网页。
+              path: /tools/search_pro
+              input:
+                type: object
+                additionalProperties: false
+                required: [text_query]
+                properties:
+                  text_query: { type: string, minLength: 1, maxLength: 2000 }
+                  limit: { type: integer, minimum: 1, maximum: 10 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [url, title]
+                      properties:
+                        title: { type: string, maxLength: 4096 }
+                        url: { type: string, minLength: 1, maxLength: 8192 }
+                        snippet: { type: string, maxLength: 20000 }
+                        text: { type: string, maxLength: 300000 }
+                        date: { type: string, maxLength: 128 }
+                    minItems: 0
+                    maxItems: 50
+            model.kimi.fetch:
+              description: 由 Kimi 获取公开网页的 Markdown 正文。
+              path: /tools/fetch
+              input:
+                type: object
+                additionalProperties: false
+                required: [url]
+                properties:
+                  url: { type: string, minLength: 1, maxLength: 8192 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [url, title, markdown]
+                properties:
+                  url: { type: string, minLength: 1, maxLength: 8192 }
+                  title: { type: string, maxLength: 4096 }
+                  markdown: { type: string, maxLength: 12000000 }
+            model.kimi.upload:
+              description: 将图片或视频附件上传并保存到 Kimi，返回可在该账户对话中引用的 ms:// 地址。
+              path: /files
+              requestEncoding: multipart
+              input:
+                type: object
+                additionalProperties: false
+                required: [file]
+                properties:
+                  file:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [id, url]
+                properties:
+                  id: { type: string, minLength: 1, maxLength: 256 }
+                  url: { type: string, minLength: 1, maxLength: 268 }
+        tools-cn:
+          endpoint: mainland
+          protocol: model.extension
+          operations:
+            {
+              model.kimi.estimate: 1.0.0,
+              model.kimi.search: 1.0.0,
+              model.kimi.search-pro: 1.0.0,
+              model.kimi.fetch: 1.0.0,
+              model.kimi.upload: 1.0.0
+            }
+          discovery: { mode: manual }
+          adapter: { module: kimi.js, protocol: kimi.tools, path: /tools/search }
+          operationSchemas:
+            model.kimi.estimate:
+              description: 估算消息输入的 Token 数量。
+              path: /tokenizers/estimate-token-count
+              input:
+                type: object
+                additionalProperties: false
+                required: [messages]
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [role, content]
+                      properties:
+                        role: { type: string, enum: [user, assistant, system] }
+                        content: { type: string, minLength: 1, maxLength: 1000000 }
+                    minItems: 1
+                    maxItems: 256
+              output:
+                type: object
+                additionalProperties: false
+                required: [tokens]
+                properties:
+                  tokens: { type: integer, minimum: 0, maximum: 2147483647 }
+            model.kimi.search:
+              description: 使用 Kimi Basic 搜索公开网页。
+              path: /tools/search
+              input:
+                type: object
+                additionalProperties: false
+                required: [text_query]
+                properties:
+                  text_query: { type: string, minLength: 1, maxLength: 2000 }
+                  limit: { type: integer, minimum: 1, maximum: 10 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [url, title]
+                      properties:
+                        title: { type: string, maxLength: 4096 }
+                        url: { type: string, minLength: 1, maxLength: 8192 }
+                        snippet: { type: string, maxLength: 20000 }
+                        text: { type: string, maxLength: 300000 }
+                        date: { type: string, maxLength: 128 }
+                    minItems: 0
+                    maxItems: 50
+            model.kimi.search-pro:
+              description: 使用 Kimi Pro 搜索公开网页。
+              path: /tools/search_pro
+              input:
+                type: object
+                additionalProperties: false
+                required: [text_query]
+                properties:
+                  text_query: { type: string, minLength: 1, maxLength: 2000 }
+                  limit: { type: integer, minimum: 1, maximum: 10 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [url, title]
+                      properties:
+                        title: { type: string, maxLength: 4096 }
+                        url: { type: string, minLength: 1, maxLength: 8192 }
+                        snippet: { type: string, maxLength: 20000 }
+                        text: { type: string, maxLength: 300000 }
+                        date: { type: string, maxLength: 128 }
+                    minItems: 0
+                    maxItems: 50
+            model.kimi.fetch:
+              description: 由 Kimi 获取公开网页的 Markdown 正文。
+              path: /tools/fetch
+              input:
+                type: object
+                additionalProperties: false
+                required: [url]
+                properties:
+                  url: { type: string, minLength: 1, maxLength: 8192 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [url, title, markdown]
+                properties:
+                  url: { type: string, minLength: 1, maxLength: 8192 }
+                  title: { type: string, maxLength: 4096 }
+                  markdown: { type: string, maxLength: 12000000 }
+            model.kimi.upload:
+              description: 将图片或视频附件上传并保存到 Kimi，返回可在该账户对话中引用的 ms:// 地址。
+              path: /files
+              requestEncoding: multipart
+              input:
+                type: object
+                additionalProperties: false
+                required: [file]
+                properties:
+                  file:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [id, url]
+                properties:
+                  id: { type: string, minLength: 1, maxLength: 256 }
+                  url: { type: string, minLength: 1, maxLength: 268 }

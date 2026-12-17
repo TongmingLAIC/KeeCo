@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sessionPluginSelectionKey, type SessionPluginSelection } from '@keeco/contracts';
 import type { ProducerToolContext } from '../../../composition/producer-contracts.js';
 
 const operations = {
@@ -48,17 +49,36 @@ export function kleinTools(options: ProducerToolContext) {
   );
 }
 
-/** The static analysis goes first: with Klein selected, a session browses project files only
- * after klein.draft or a discovering klein.inspect has succeeded in it. */
+/** The static analysis goes first: with Klein selected for a session, it browses project files
+ * only after klein.draft or a discovering klein.inspect has succeeded in it. Klein that is only
+ * available on demand does not hold back the workspace of every other task. */
 export const kleinAnalysisTools = ['klein.draft', 'klein.inspect'] as const;
 export const kleinAnalysisInstruction =
   '先用 klein.draft 或 klein.inspect（discover=true）成功分析当前项目，再读取分析指出的源码位置。';
 export function kleinAnalysisPending(
-  capabilities: readonly string[],
+  binding:
+    | {
+        readonly tools: readonly {
+          readonly capability: string;
+          readonly sessionPlugin?: SessionPluginSelection;
+        }[];
+        readonly pluginComposition?: readonly {
+          readonly onDemand?: true;
+          readonly selection: SessionPluginSelection;
+        }[];
+      }
+    | null
+    | undefined,
   calls: readonly { tool: string; arguments: Record<string, unknown> }[]
 ) {
+  const draft = binding?.tools.find((tool) => tool.capability === 'klein.draft');
+  if (!draft) return false;
+  const key = draft.sessionPlugin && sessionPluginSelectionKey(draft.sessionPlugin);
+  const onDemand = binding!.pluginComposition?.some(
+    (entry) => entry.onDemand && sessionPluginSelectionKey(entry.selection) === key
+  );
   return (
-    capabilities.includes('klein.draft') &&
+    !onDemand &&
     !calls.some((call) => call.tool === 'klein.draft' || call.arguments.discover === true)
   );
 }

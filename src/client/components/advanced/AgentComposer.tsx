@@ -91,6 +91,7 @@ function resizeTextarea(
   textarea: HTMLTextAreaElement,
   minRows: number,
   maxRows: number,
+  fieldSizing: boolean,
   reflow = false
 ) {
   const styles = getComputedStyle(textarea);
@@ -104,10 +105,20 @@ function resizeTextarea(
   const minHeight = lineHeight * minRows + verticalChrome;
   const maxHeight = lineHeight * Math.max(minRows, maxRows) + verticalChrome;
 
-  textarea.style.height = 'auto';
-  const contentHeight = Math.max(textarea.scrollHeight, minHeight);
-  textarea.style.height = `${Math.min(contentHeight, maxHeight)}px`;
-  textarea.style.overflowY = contentHeight > maxHeight ? 'auto' : 'hidden';
+  if (fieldSizing) {
+    textarea.style.setProperty('field-sizing', 'content');
+    textarea.style.minHeight = `${minHeight}px`;
+    textarea.style.maxHeight = `${maxHeight}px`;
+    textarea.style.overflowY = 'auto';
+  } else if (maxRows <= minRows) {
+    textarea.style.height = `${minHeight}px`;
+    textarea.style.overflowY = 'auto';
+  } else {
+    textarea.style.height = 'auto';
+    const contentHeight = Math.max(textarea.scrollHeight, minHeight);
+    textarea.style.height = `${Math.min(contentHeight, maxHeight)}px`;
+    textarea.style.overflowY = contentHeight > maxHeight ? 'auto' : 'hidden';
+  }
   // A reflow (font scale, rotation) re-wraps lines under a scrollTop kept
   // from the OLD metrics, which shows half lines. Snap to the nearest whole
   // row of the NEW metrics: the visible region stays, never a blanket jump
@@ -154,13 +165,15 @@ export const AgentComposerInput = forwardRef<HTMLTextAreaElement, AgentComposerI
 
     const themeRevision = useThemeRevision();
     const lastThemeRevision = useRef(themeRevision);
+    const fieldSizing = globalThis.CSS?.supports?.('field-sizing', 'content') ?? false;
+    const measuredValue = fieldSizing || maxRows <= minRows ? undefined : value;
     useLayoutEffect(() => {
       // Only an appearance change (not typing) re-anchors the scroll to a
       // whole row; value-driven resizes keep the caret and user scroll as-is.
       const reflow = lastThemeRevision.current !== themeRevision;
       lastThemeRevision.current = themeRevision;
-      if (inputRef.current) resizeTextarea(inputRef.current, minRows, maxRows, reflow);
-    }, [maxRows, minRows, value, themeRevision]);
+      if (inputRef.current) resizeTextarea(inputRef.current, minRows, maxRows, fieldSizing, reflow);
+    }, [maxRows, minRows, measuredValue, fieldSizing, themeRevision]);
     // Appearance font scale and viewport rotation re-wrap the SAME draft
     // without touching value/minRows/maxRows, so the measured inline height
     // would go stale and clip the current text. The theme revision covers
@@ -172,11 +185,12 @@ export const AgentComposerInput = forwardRef<HTMLTextAreaElement, AgentComposerI
       let frame = 0;
       let lastWidth = textarea.clientWidth;
       const observer = new ResizeObserver(() => {
+        const width = textarea.clientWidth;
+        if (width === lastWidth) return;
+        lastWidth = width;
         cancelAnimationFrame(frame);
-        const widthChanged = textarea.clientWidth !== lastWidth;
-        lastWidth = textarea.clientWidth;
         frame = requestAnimationFrame(() =>
-          resizeTextarea(textarea, minRows, maxRows, widthChanged)
+          resizeTextarea(textarea, minRows, maxRows, fieldSizing, true)
         );
       });
       observer.observe(textarea);
@@ -184,7 +198,7 @@ export const AgentComposerInput = forwardRef<HTMLTextAreaElement, AgentComposerI
         cancelAnimationFrame(frame);
         observer.disconnect();
       };
-    }, [minRows, maxRows]);
+    }, [minRows, maxRows, fieldSizing]);
 
     return (
       <div className={joinClassNames('agent-composer__input-stack', wrapperClassName)}>
@@ -213,10 +227,7 @@ export const AgentComposerInput = forwardRef<HTMLTextAreaElement, AgentComposerI
             }}
             rows={minRows}
             value={value}
-            onChange={(event) => {
-              resizeTextarea(event.currentTarget, minRows, maxRows);
-              onValueChange(event.currentTarget.value);
-            }}
+            onChange={(event) => onValueChange(event.currentTarget.value)}
             onKeyDown={(event) => {
               onKeyDown?.(event);
               if (event.defaultPrevented || !submitOnEnter || !onSubmit) return;
@@ -362,10 +373,10 @@ function highlightInlineTags(value: string, tags: readonly string[]): ReactNode[
   const tokens = [...tags].sort((a, b) => b.length - a.length);
   let start = 0;
   for (let at = 0; at < value.length; at++) {
+    if (at !== 0 && !/\s/u.test(value[at - 1])) continue;
     const token = tokens.find(
       (tag) =>
         value.startsWith(tag, at) &&
-        (at === 0 || /\s/u.test(value[at - 1])) &&
         (at + tag.length === value.length || /\s/u.test(value[at + tag.length]))
     );
     if (!token) continue;

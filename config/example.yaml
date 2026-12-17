@@ -42,6 +42,17 @@ monitor:
 #         capacity: 300
 #   worker: []
 #   office: []
+# Enable both bundled Web consoles for users with existing management permissions.
+# The image includes them. For a source deployment run npm run console:plugins -- builtin after building.
+# consolePlugins: { builtin: true }
+# Alternatively, use an external signed catalog with administrator-managed installations.
+# Copy the paths printed by verify. For containers, use absolute paths inside read-only mounts.
+# Only the signing machine needs the private key. Restart the Web service after config changes.
+# consolePlugins:
+#   directory: /srv/keeco/packages/plugins/releases/consoles
+#   publicKey: /etc/keeco/console-public.pem
+#   operators: []  # Platform installation requires a listed accountId and the system_admin role.
+# Workspace administrators install the tenant console separately in the Web plugin market.
 runtime:
   # Invocation authority identity for the ledger; also the dispatch worker id.
   authority: keeco-local
@@ -240,3 +251,14 @@ modelHub: null
 #   origin: https://linkee.tlaic.ac.cn
 #   publishOrigin: https://ops.linkee.tlaic.ac.cn
 # A self-hosted deployment can set origin, publicOrigin and publishOrigin explicitly.
+
+# Desktop (personal-local) disk headroom policy. The startup preflight derives
+# the minimum free-space requirement from the data root's own occupancy —
+# clamp(2 x dataRootBytes, minFreeFloorBytes, minFreeCeilingBytes) — never from
+# a percentage of the volume. Both bounds are optional; defaults are 1 GiB
+# floor and 32 GiB ceiling. warn/critical only log and set a bounded SQLite
+# write reservation; startup is never blocked.
+# personal:
+#   diskPolicy:
+#     minFreeFloorBytes: 1073741824      # 1 GiB
+#     minFreeCeilingBytes: 34359738368   # 32 GiB

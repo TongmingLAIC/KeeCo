@@ -141,14 +141,13 @@ try {
   });
   assert.equal(p.statusCode, 201, p.body);
   const provider = p.json().data;
-  const k = await app.inject({
+  const keyRequest = await app.inject({
     method: 'POST',
     url: '/api/self/v1/gateway/api-keys',
     headers: owner,
-    payload: { name: 'isolated' }
+    payload: { name: 'unregistered', modelScope: ['zai/glm-5.3'], expiresAt: null }
   });
-  assert.equal(k.statusCode, 201, k.body);
-  const key = k.json();
+  assert.equal(keyRequest.statusCode, 400);
   // Reproduce production: tenant billing is configured, but this provider is personal.
   await pool.query(
     `INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit) SELECT tenant_id,1,0.000001,1,0.000001 FROM model_providers WHERE id=$1 ON CONFLICT (tenant_id) DO NOTHING`,
@@ -157,8 +156,8 @@ try {
   const call = (model = 'zai/glm-5.3', stream = false, count = false) =>
     app.inject({
       method: 'POST',
-      url: `/api/gateway/anthropic/v1/messages${count ? '/count_tokens' : ''}`,
-      headers: { 'x-api-key': key.token },
+      url: `/api/self/v1/gateway/anthropic/messages${count ? '/count_tokens' : ''}`,
+      headers: owner,
       payload: {
         model,
         stream,
@@ -213,14 +212,6 @@ try {
     payload: { model: 'zai/glm-5.3', max_tokens: 16, messages: [] }
   });
   assert.equal(foreign.statusCode, 404);
-  for (const scopes of [{ models: ['other/model'] }, { endpoints: ['responses'] }]) {
-    await pool.query('UPDATE gateway_api_keys SET scopes=$1 WHERE id=$2', [
-      JSON.stringify(scopes),
-      key.id
-    ]);
-    assert.equal((await call()).statusCode, 403);
-  }
-  await pool.query("UPDATE gateway_api_keys SET scopes='{}' WHERE id=$1", [key.id]);
   await update({ status: 'disabled' });
   assert.equal((await call()).statusCode, 503);
   await update({ status: 'active', rpmLimit: 1 });
@@ -233,17 +224,9 @@ try {
   await update({ tpmLimit: null, spendLimitMicros: 100 });
   assert.equal((await call()).statusCode, 503);
   await update({ spendLimitMicros: null });
-  const revoked = await app.inject({
-    method: 'POST',
-    url: '/api/self/v1/gateway/api-keys/delete',
-    headers: owner,
-    payload: { id: key.id }
-  });
-  assert.equal(revoked.statusCode, 200);
-  assert.equal((await call()).statusCode, 401);
   assert.equal(received.length, 4);
   check(
-    'ownership, Key scopes/revocation, disabled provider, shared RPM and strict budget refusal'
+    'ownership, uncatalogued model rejection, disabled provider, shared RPM and strict budget refusal'
   );
   const draft = await app.inject({
     method: 'POST',

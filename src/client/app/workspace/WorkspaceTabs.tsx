@@ -1,3 +1,4 @@
+import { MobileFileReader } from './MobileFileReader';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useRetainedPortal } from '../../shared/hooks/useRetainedPortal';
 import { Button } from '@keeco/components/basic/Controls';
@@ -15,14 +16,14 @@ import {
   tabCloseTargets,
   type TabCloseAction
 } from './workspaceTabActions';
+import { EditorActionBar } from '@keeco/components/advanced/EditorActionBar';
 import {
-  EditorActionBar,
   EditorTab,
   EditorTabAction,
   EditorTabHeader,
   EditorTabList,
   EditorTabMenu
-} from '@keeco/components/advanced';
+} from '@keeco/components/advanced/EditorTabStrip';
 import { Drawer, NameAvatar, SplitHandle } from '@keeco/components/basic';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -624,6 +625,8 @@ export function WorkspaceTabs({
                 )}
                 <PageErrorBoundary
                   pageLabel={workspaceTabLabel(tab, tabs).label}
+                  loadingSize={tab.kind === 'file' ? 40 : undefined}
+                  loadingLabel={tab.kind === 'file' ? interfaceCopy('正在读取文件…') : undefined}
                   resetKey={tab.key}
                   collectLoadFailures={
                     compact || tab.kind !== 'interaction-resource' || tab.resourceKind !== 'browser'
@@ -660,33 +663,48 @@ export function WorkspaceTabs({
       </div>
     </aside>
   );
+  const fileReader =
+    selected && ['file', 'project-file', 'artifact', 'document'].includes(selected.kind);
+  const title =
+    compact && selected
+      ? selected.kind === 'start'
+        ? interfaceCopy('工具')
+        : workspaceTabLabel(selected, tabs).label
+      : undefined;
+  const heading = <span id={id + '-title'}>{title}</span>;
+  const backLabel = hideLabel ?? interfaceCopy('返回会话');
+  const slot = <div className="workspace-tabs-slot" ref={retained.mount} />;
   const shell = compact ? (
     <Drawer
-      placement="bottom"
+      placement={fileReader ? 'right' : 'bottom'}
+      overlaySize={fileReader ? 'screen' : 'compact'}
       bodyLayout="canvas"
       open={Boolean(active)}
       onClose={onHide}
       forceRender
       rootClassName="workspace-reader-sheet"
-      title={
-        <span id={id + '-title'}>
-          {selected?.kind === 'start'
-            ? interfaceCopy('工具')
-            : selected && workspaceTabLabel(selected, tabs).label}
-        </span>
-      }
+      title={fileReader ? undefined : heading}
+      aria-label={fileReader ? title : undefined}
       closable={false}
       extra={
-        <Button htmlType="button" className="workspace-reader-return" onClick={onHide}>
-          <ChevronDown size={18} aria-hidden />
-          {hideLabel ?? interfaceCopy('返回会话')}
-        </Button>
+        fileReader ? undefined : (
+          <Button htmlType="button" className="workspace-reader-return" onClick={onHide}>
+            <ChevronDown size={18} aria-hidden />
+            {backLabel}
+          </Button>
+        )
       }
     >
-      <div className="workspace-tabs-slot" ref={retained.mount} />
+      {fileReader ? (
+        <MobileFileReader title={heading} backLabel={backLabel} onBack={onHide}>
+          {slot}
+        </MobileFileReader>
+      ) : (
+        slot
+      )}
     </Drawer>
   ) : (
-    <div className="workspace-tabs-slot" ref={retained.mount} />
+    slot
   );
   return (
     <>

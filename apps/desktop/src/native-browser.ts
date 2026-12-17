@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
-import { WebSocketServer, type WebSocket } from 'ws';
+import type { WebSocketServer, WebSocket } from 'ws';
 import {
   session,
   type BrowserWindow,
@@ -15,7 +15,7 @@ import {
   nativeBrowserRequestSchema,
   type NativeBrowserRequest,
   type NativeBrowserPage
-} from '@keeco/contracts';
+} from '@keeco/contracts/desktop-host';
 import { HOST_IPC } from './protocol.js';
 import { NativeBrowserCdp } from './native-browser-cdp.js';
 
@@ -44,6 +44,7 @@ interface BrowserResource {
   socket?: WebSocket;
   secret: string;
   grant?: { token: string; interactive: boolean; expiresAt: number };
+  grantTimer?: NodeJS.Timeout;
   shown?: GuestPage;
   downloadPath?: string;
   creating?: Promise<unknown>;
@@ -54,17 +55,28 @@ interface BrowserResource {
 export class NativeBrowserHost {
   private readonly resources = new Map<string, BrowserResource>();
   private readonly sessions = new WeakSet<Session>();
-  private readonly server: Server;
-  private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
+  private server?: Server;
+  private sockets?: WebSocketServer;
   private listening: Promise<number> | undefined;
-  private readonly expiry: NodeJS.Timeout;
+  private disposed = false;
 
-  constructor(private readonly window: () => BrowserWindow | null) {
-    this.server = createServer((_request, response) => {
+  constructor(private readonly window: () => BrowserWindow | null) {}
+
+  owns(contents: WebContents): boolean {
+    return this.sessions.has(contents.session);
+  }
+
+  private async listen(): Promise<number> {
+    const { WebSocketServer } = await import('ws');
+    if (this.disposed) throw Error('native_browser_closed');
+    const sockets = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
+    const server = createServer((_request, response) => {
       response.writeHead(404);
       response.end();
     });
-    this.server.on('upgrade', (request, socket, head) => {
+    this.server = server;
+    this.sockets = sockets;
+    server.on('upgrade', (request, socket, head) => {
       const resource = [...this.resources.values()].find(
         (entry) => request.url === '/' + entry.secret
       );
@@ -72,7 +84,7 @@ export class NativeBrowserHost {
         socket.destroy();
         return;
       }
-      this.sockets.handleUpgrade(request, socket, head, (ws) => {
+      sockets.handleUpgrade(request, socket, head, (ws) => {
         resource.socket = ws;
         resource.cdp.connect((message) => {
           if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
@@ -90,26 +102,14 @@ export class NativeBrowserHost {
         });
       });
     });
-    this.expiry = setInterval(() => {
-      for (const resource of this.resources.values())
-        if (resource.grant && resource.grant.expiresAt <= Date.now()) this.inhibit(resource);
-    }, 250);
-    this.expiry.unref();
-  }
-
-  owns(contents: WebContents): boolean {
-    return this.sessions.has(contents.session);
-  }
-
-  private port(): Promise<number> {
-    return (this.listening ??= new Promise((resolve, reject) => {
-      this.server.once('error', reject);
-      this.server.listen(0, '127.0.0.1', () => {
-        const address = this.server.address();
+    return new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => {
+        const address = server.address();
         if (!address || typeof address === 'string') reject(Error('native_browser_listen_failed'));
         else resolve(address.port);
       });
-    }));
+    });
   }
 
   async request(value: NativeBrowserRequest): Promise<unknown> {
@@ -214,7 +214,8 @@ export class NativeBrowserHost {
       });
       try {
         await this.createPage(resource, 'about:blank');
-        return { endpoint: `ws://127.0.0.1:${await this.port()}/${resource.secret}` };
+        this.listening ??= this.listen();
+        return { endpoint: `ws://127.0.0.1:${await this.listening}/${resource.secret}` };
       } catch (error) {
         await this.closeResource(resource);
         throw error;
@@ -268,6 +269,9 @@ export class NativeBrowserHost {
           interactive: input.interactive,
           expiresAt
         };
+        clearTimeout(resource.grantTimer);
+        resource.grantTimer = setTimeout(() => this.inhibit(resource), expiresAt - Date.now());
+        resource.grantTimer.unref();
         return resource.grant;
       }
     }
@@ -480,14 +484,22 @@ export class NativeBrowserHost {
   hideAll(): void {
     for (const resource of this.resources.values()) this.hide(resource);
   }
+  expireGrants(): void {
+    const now = Date.now();
+    for (const resource of this.resources.values()) {
+      if (resource.grant && resource.grant.expiresAt <= now) this.inhibit(resource);
+    }
+  }
   private hide(resource: BrowserResource): void {
     if (!resource.shown) return;
     delete resource.shown;
     this.publish();
   }
   private inhibit(resource: BrowserResource): void {
-    this.hide(resource);
+    clearTimeout(resource.grantTimer);
+    delete resource.grantTimer;
     delete resource.grant;
+    this.hide(resource);
   }
 
   private async closeResource(resource: BrowserResource): Promise<void> {
@@ -505,9 +517,9 @@ export class NativeBrowserHost {
   }
 
   async dispose(): Promise<void> {
-    clearInterval(this.expiry);
+    this.disposed = true;
     for (const resource of [...this.resources.values()]) await this.closeResource(resource);
-    this.sockets.close();
-    this.server.close();
+    this.sockets?.close();
+    this.server?.close();
   }
 }

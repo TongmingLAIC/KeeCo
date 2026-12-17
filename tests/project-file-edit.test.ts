@@ -45,6 +45,12 @@ describe('project file edit semantics', () => {
     expect(applyFileEdit('', 'nothing', 'x', true)).toEqual({ error: 'no_match', occurrences: 0 });
   });
 
+  it('bounds global replacement bytes before allocating the expanded text', () => {
+    expect(() => applyFileEdit('a'.repeat(4096), 'a', '中'.repeat(262_144), true)).toThrow(
+      expect.objectContaining({ code: 'project_file_too_large' })
+    );
+  });
+
   it('accepts workspace-relative paths and rejects escapes and malformed segments', () => {
     const valid = [
       'README.md',

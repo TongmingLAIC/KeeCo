@@ -58,7 +58,10 @@ describe('Cordis composition profiles', () => {
       expect(new Set(profile.map((entry) => entry.name)).size).toBe(profile.length);
     }
     expect(apiProfile.map((entry) => entry.name)).toContain('@keeco/plugins/documents');
-    expect(apiProfile.map((entry) => entry.name)).toContain('@keeco/plugins/device-link');
+    expect(apiProfile.map((entry) => entry.name)).toContain('@keeco/plugins/starmap');
+    expect(
+      apiProfile.some(({ id }) => ['keeco-device-link', 'keeco-enterprise-link'].includes(id))
+    ).toBe(false);
     expect(workerProfile.map((entry) => entry.id)).toEqual(['keeco-automation', 'keeco-office']);
   });
 

@@ -1,4 +1,7 @@
+import { channel } from 'node:diagnostics_channel';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { sessionItemsHttpQuerySchema } from '@keeco/contracts/session-events';
+import { startHarnessTiming } from '@keeco/harness/core';
 import { SessionPreviewPoll } from './session-preview-poll.js';
 import {
   sessionApplicationFor,
@@ -18,9 +21,8 @@ import { officeSessionActivity } from '@keeco/plugins/documents';
 import { readKleinSessionActivity } from '@keeco/plugins/klein';
 import {
   SessionEventReader,
-  withSessionActivity,
+  readSessionItems,
   SessionItemProjection,
-  ITEM_PROJECTION_KIND,
   SessionPreviewHub,
   readingPositionOf,
   type SessionEventAccess,
@@ -105,36 +107,7 @@ export interface SessionEventRouteOptions extends SessionHttpApplication {
   now?: () => Date;
 }
 
-/** Validate every frame's item, sharing only the scoped run lookup within one batch. */
-export function sessionRunPreviewVisibility(
-  read: (
-    scope: SessionTenantScope,
-    sessionId: string,
-    runId: string,
-    access: SessionEventAccess
-  ) => Promise<boolean>
-): NonNullable<SessionEventRouteOptions['previewVisible']> {
-  return async (scope, sessionId, frame, access, runVisibility) => {
-    if (frame.modelRetry !== undefined) {
-      if (
-        frame.itemId !== `model-retry:${frame.runId}:${frame.attemptId}` ||
-        !frame.anchorItemId?.startsWith(`native-call:${frame.runId}:`) ||
-        frame.delta !== ''
-      )
-        return false;
-    } else if (
-      !frame.itemId.startsWith(`message:${frame.runId}:`) &&
-      !frame.itemId.startsWith(`native-call:${frame.runId}:tool:`) &&
-      !frame.itemId.startsWith(`tool-draft:${frame.runId}:`)
-    )
-      return false;
-    const cached = runVisibility.get(frame.runId);
-    if (cached !== undefined) return cached;
-    const visible = await read(scope, sessionId, frame.runId, access);
-    runVisibility.set(frame.runId, visible);
-    return visible;
-  };
-}
+export { sessionRunPreviewVisibility } from '@keeco/session';
 
 export function registerSessionEventRoutes(
   app: FastifyInstance,
@@ -527,17 +500,21 @@ export function registerSessionEventRoutes(
     return reply.send(previews ? { ...page, ...previews } : (page satisfies SessionEventsPage));
   });
 
+  const itemStage = channel('keeco.session.items.stage');
   // ---- Items: the semantic timeline (rebuildable projection) --------------------------
 
   app.get('/api/v1/sessions/:sessionId/items', async (request, reply) => {
+    const endRead = startHarnessTiming('session.items.total');
     const started = performance.now();
     const stages: Record<string, number> = {};
     const measure = async <T>(name: string, read: () => Promise<T>): Promise<T> => {
+      const endStage = startHarnessTiming(`session.items.${name}`);
       const at = performance.now();
       try {
-        return await read();
+        return await (itemStage.hasSubscribers ? itemStage.runStores(name, read) : read());
       } finally {
         stages[name] = Math.round(performance.now() - at);
+        endStage?.();
       }
     };
     try {
@@ -553,104 +530,33 @@ export function registerSessionEventRoutes(
       if (denied) return failure(request, reply, denied);
       const { sessionId } = request.params as { sessionId: string };
       const scope: SessionTenantScope = { tenantId: principal.tenantId };
-      const probed = await measure('authorize', () =>
-        accessFor(scope, principal.userId, sessionId)
-      );
-      if (!('ok' in probed)) return failure(request, reply, probed);
-      const query = request.query as Record<string, string | undefined>;
-      const after = Number(query['after']);
-      const before = Number(query['before']);
-      const limit = Number(query['limit']);
-      const conversation = query['conversation'] === '1';
-      const beforeSeq = Number.isSafeInteger(before) && before >= 0 ? before : undefined;
-      const readHistory =
-        conversation &&
-        query['history'] === '1' &&
-        beforeSeq !== undefined &&
-        beforeSeq < Number.MAX_SAFE_INTEGER;
-      const projectedThrough = readHistory
-        ? await measure('projectionOffset', () =>
-            store.projectionOffset(scope, sessionId, ITEM_PROJECTION_KIND)
-          )
-        : undefined;
-      // A backward cursor from the authorized snapshot only needs the already
-      // folded prefix. Current approvals and run changes arrive on the live path.
-      const coveredHistory = projectedThrough !== undefined && projectedThrough >= before - 1;
-      let through = projectedThrough ?? -1;
-      if (!coveredHistory) {
-        await Promise.all([
-          measure('reconcile', () => reconcileMessages(scope, sessionId)),
-          measure(
-            'activity',
-            () => options.refreshActivity?.(scope, sessionId) ?? Promise.resolve()
-          )
-        ]);
-        through = (await measure('projection', () => projection.advance(scope, sessionId)))
-          .throughSeq;
-      }
-      const page = await measure('page', () =>
-        reader.items(scope, sessionId, probed.access, store, {
-          ...(Number.isInteger(after) && after >= 0 ? { afterSeq: after } : {}),
-          ...(beforeSeq !== undefined ? { beforeSeq } : {}),
-          ...(beforeSeq === Number.MAX_SAFE_INTEGER && conversation
-            ? { includeActivePlugins: true }
-            : {}),
-          ...(coveredHistory ? { includeActionable: false } : {}),
-          ...(conversation && query['roundBoundary'] === '1' ? { extendToQuestion: true } : {}),
-          ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
-        })
-      );
-      const items = await measure('hydrate', () =>
-        options.hydrateItems ? options.hydrateItems(scope, page.items) : Promise.resolve(page.items)
-      );
-      const conversationEvents = conversation
-        ? await measure('conversation', () =>
-            reader.conversationWindow(
-              scope,
-              sessionId,
-              probed.access,
-              items,
-              Math.max(through, ...items.map((item) => Number(item.throughCursor)))
-            )
-          )
-        : undefined;
-      const current = await accessFor(scope, principal.userId, sessionId);
-      if (!('ok' in current)) return failure(request, reply, current);
-      if (
-        current.access.audience !== probed.access.audience ||
-        current.access.historyFromInputSeq !== probed.access.historyFromInputSeq
-      )
+      const parsed = sessionItemsHttpQuerySchema.safeParse(request.query);
+      if (!parsed.success)
         return failure(request, reply, {
-          status: 409,
-          code: 'policy_changed',
-          message: '会话权限已变化，请重新读取。'
+          status: 400,
+          code: 'invalid_query',
+          message: '会话时间线查询参数无效。'
         });
-      // D14: finish the complete projection and its metadata/cursor first, then
-      // check the current permission at the final disclosure seam.
-      const finalPolicyRevision = (await store.getSession(scope, sessionId))?.policyRevision;
-      if (conversationEvents && finalPolicyRevision !== probed.policyRevision)
-        return failure(request, reply, {
-          status: 409,
-          code: 'policy_changed',
-          message: '会话权限已变化，请重新读取。'
-        });
-      const finalCursor = await reader.cursorAt(scope, sessionId, probed.access, through);
+      const result = await readSessionItems<RouteFailure>({
+        scope,
+        sessionId,
+        query: parsed.data,
+        store,
+        reader,
+        projection,
+        measure,
+        authorize: () => accessFor(scope, principal.userId, sessionId),
+        reconcileMessages: () => reconcileMessages(scope, sessionId),
+        refreshActivity: () => options.refreshActivity?.(scope, sessionId) ?? Promise.resolve(),
+        hydrateItems: (items) => options.hydrateItems?.(scope, items) ?? Promise.resolve(items),
+        readActivity: (call) => officeSessionActivity(call) ?? readKleinSessionActivity(call)
+      });
+      if ('status' in result) return failure(request, reply, result);
       const deniedAfter = await applicationDenied(request, principal, ['sessions.read']);
       if (deniedAfter) return failure(request, reply, deniedAfter);
-      return reply.send({
-        ...page,
-        ...(beforeSeq !== undefined ? { through: Math.max(page.through, through) } : {}),
-        items: items.map((item) =>
-          withSessionActivity(
-            item,
-            (call) => officeSessionActivity(call) ?? readKleinSessionActivity(call)
-          )
-        ),
-        ...(conversationEvents ? { conversationEvents } : {}),
-        policyRevision: finalPolicyRevision,
-        cursor: finalCursor
-      });
+      return reply.send(result);
     } finally {
+      endRead?.();
       request.log.info(
         {
           metric: 'session.items.read',

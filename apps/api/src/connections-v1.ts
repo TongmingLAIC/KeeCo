@@ -31,6 +31,11 @@ import {
  */
 
 export interface ConnectionsV1Options {
+  readonly prepareConnection?: (
+    request: FastifyRequest,
+    actor: { tenantId: string; userId: string },
+    providerId: string
+  ) => Promise<void>;
   /** 挂载好的连接宿主（`ctx.connections`）。 */
   readonly connections: ConnectionsHost | null;
   /** 每请求解析出的统一主体；由组合根的 principal 服务写入请求。 */
@@ -329,6 +334,7 @@ export function registerConnectionsV1Routes(
           ? { connectionId: parsed.data.connectionId }
           : {})
       });
+      await options.prepareConnection?.(request, context.scope, parsed.data.providerId);
       const begun = await auth.begin({
         providerId: parsed.data.providerId,
         requestedScopes: parsed.data.requestedScopes,
@@ -629,6 +635,8 @@ export function registerConnectionsV1Routes(
       // 个人应用无需企业管理员：owner 由引擎从服务器 Principal 折算，
       // 请求体不接受 owner 字段（strictObject 已拒绝伪造参数）。
       await gate.authorizeAppSave(context.principal, parsed.data.appType);
+      if (options.prepareConnection && !host?.registry.providerOf(parsed.data.providerId))
+        await options.prepareConnection(request, context.scope, parsed.data.providerId);
       const app = await auth.saveAppFor(context.principal, {
         providerId: parsed.data.providerId,
         appType: parsed.data.appType,

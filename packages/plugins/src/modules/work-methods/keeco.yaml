@@ -1,0 +1,72 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: work-methods
+  version: 1.1.0
+  title: 工作方法
+  description: 在会话中选择写作对象，分别撰写经营决策简报、一线行动稿或客户说明信。也可以选择组合工作方法，按当前任务匹配核对与分析步骤。
+  purpose: agents
+  section: builtin
+  icon: icon.svg
+  i18n:
+    en:
+      title: Work methods
+      description: Choose a decision brief, field brief or customer letter in a conversation. Select method matching to combine checks and analysis suited to the current task.
+  tags:
+    zh-CN: [写作, 决策, 团队协作]
+    en: [Writing, Decisions, Teamwork]
+spec:
+  contains:
+    skills: [decision-brief, field-brief, customer-letter, work-method-matching]
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: decision-brief
+  title: 经营决策简报
+  description: 面向决策人写一份简报，讲清待决事项、已有依据、风险和仍待核实的信息。
+  i18n:
+    en:
+      title: Decision brief
+      description: Brief a decision maker on the choice, available evidence, risks and open questions.
+spec:
+  path: skills/decision-brief/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: field-brief
+  title: 一线行动稿
+  description: 把已确定的安排写成一线人员可执行的说明，交代动作、适用范围和核验方式。
+  i18n:
+    en:
+      title: Field brief
+      description: Turn agreed plans into practical instructions for frontline staff, including actions, scope and verification.
+spec:
+  path: skills/field-brief/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: customer-letter
+  title: 客户说明信
+  description: 用客户能理解的语言说明影响、已核实的情况和可确认的后续安排。
+  i18n:
+    en:
+      title: Customer letter
+      description: Explain the impact, verified facts and confirmed next steps in language the customer can understand.
+spec:
+  path: skills/customer-letter/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: work-method-matching
+  title: 组合工作方法
+  description: 在当前会话选用后，自动按每次请求匹配方法。可随时移除，或在本轮要求跳过。
+  i18n:
+    en:
+      title: Combine work methods
+      description: Once selected in a conversation, match methods to each request. Skip them for one turn or remove the skill at any time.
+spec:
+  path: skills/work-method-matching/SKILL.md

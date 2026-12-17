@@ -113,7 +113,11 @@ export type WorkflowLayoutCommand =
   | { type: 'set-viewport'; viewport: EditorDocument['viewport'] }
   | { type: 'select-elements'; elementIds: string[] }
   | { type: 'set-panel'; panel: Partial<EditorDocument['panel']> }
-  | { type: 'auto-layout'; graph: WorkflowGraphSpec };
+  | {
+      type: 'auto-layout';
+      graph: WorkflowGraphSpec;
+      stack?: { stepById: ReadonlyMap<string, number>; center: number; top: number; gap: number };
+    };
 
 // End is a hard workflow boundary. Repair only deterministic legacy bindings:
 // a missing input gets the interface output contract, and a Text reference is
@@ -204,6 +208,18 @@ export const WorkflowCanvasAdapter = {
    */
   toWorkflowJSON(spec: WorkflowSpec, editor: EditorDocument): AlignedWorkflowJSON {
     const views = new Map(editor.nodeViews.map((view) => [view.nodeId, view]));
+    const stacked =
+      spec.graph.controlEdges.length > 0 &&
+      spec.graph.controlEdges.every(({ from, to }) => {
+        const source = views.get(from.nodeId);
+        const target = views.get(to.nodeId);
+        return (
+          source &&
+          target &&
+          Math.abs(source.x - target.x) < DEFAULT_NODE_WIDTH / 2 &&
+          target.y > source.y
+        );
+      });
     return {
       nodes: spec.graph.nodes.map((node, index) => {
         const view = views.get(node.id) ?? defaultNodeView(node.id, index);
@@ -213,8 +229,8 @@ export const WorkflowCanvasAdapter = {
           meta: {
             position: { x: view.x, y: view.y },
             defaultPorts: [
-              ...flowgramPortDefinitions(node.id, 'input', controlInputPorts(node)),
-              ...flowgramPortDefinitions(node.id, 'output', controlOutputPorts(node))
+              ...flowgramPortDefinitions(node.id, 'input', controlInputPorts(node), stacked),
+              ...flowgramPortDefinitions(node.id, 'output', controlOutputPorts(node), stacked)
             ],
             [FLOWGRAM_OUTPUT_SCHEMA_META_KEY]: flowgramOutputSchema(node, spec.graph.schemas),
             [FLOWGRAM_SCHEMA_REGISTRY_META_KEY]: flowgramSchemaRegistry(spec.graph.schemas)
@@ -556,7 +572,15 @@ export const WorkflowCanvasAdapter = {
         return next;
       }
       case 'auto-layout': {
-        const nodeViews = autoLayoutNodeViews(command.graph);
+        const { stack } = command;
+        const nodeViews =
+          stack && command.graph.nodes.every(({ id }) => stack.stepById.has(id))
+            ? command.graph.nodes.map(({ id }, index) => ({
+                ...defaultNodeView(id, index),
+                x: stack.center,
+                y: stack.top + (stack.stepById.get(id)! - 1) * stack.gap
+              }))
+            : autoLayoutNodeViews(command.graph);
         if (sameNodeViews(current.nodeViews, nodeViews)) return current;
         const next = structuredClone(current);
         next.nodeViews = nodeViews;

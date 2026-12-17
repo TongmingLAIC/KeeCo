@@ -68,9 +68,8 @@ it('keeps online agenda, projects and shared meeting sessions in the authenticat
     expect(linked.statusCode, linked.body).toBe(200);
     expect(linked.json()).toMatchObject({ event: { id: eventId }, nativeLaunch: false });
     expect((await get(`/api/v1/sessions/${sessionId}/meeting`)).json()).toEqual({ meeting: null });
-    expect(
-      (await command({ action: 'prepare-meeting', eventId }, w.cookieOf(other))).statusCode
-    ).toBe(404);
+    const foreign = await command({ action: 'prepare-meeting', eventId }, w.cookieOf(other));
+    expect(foreign.statusCode, foreign.body).toBe(404);
     const hidden = await w.app.inject({
       url: `/api/v1/meeting-agenda/sessions/${sessionId}`,
       headers: { cookie: w.cookieOf(other) }

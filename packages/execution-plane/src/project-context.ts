@@ -4,6 +4,8 @@ import { ReferenceMaterialChangedError } from '@keeco/agent-runtime';
 import type { ProjectContextSnapshot, ProjectWorkspaceFactsSnapshot } from '@keeco/contracts';
 import { pgProjects, projectContextSnapshot, projectWorkspaceFacts } from '@keeco/plugins/sessions';
 import { isDeepStrictEqual } from 'node:util';
+import { uncoveredOperations, type ProjectCheckpoint } from './harness/project-operations.js';
+export type { ProjectCheckpoint } from './harness/project-operations.js';
 
 /** Owner-scoped read of the bounded project context; PG in production, stubs in tests. */
 type SessionFolderContext = {
@@ -15,13 +17,15 @@ type SessionFolderContext = {
 export type ProjectContextSource = (
   actor: { tenantId: string; userId: string },
   sessionId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  additional?: { edits: number; commands: number }
 ) => Promise<
   | ((
       | ProjectContextSnapshot
       | SessionFolderContext
       | { format: 'keeco.project-context.v1'; projectId: null; instructions: string }
     ) & {
+      historicalOperations?: ProjectCheckpoint;
       grantedFolders?: {
         folders: { path: string; access: 'read' | 'write' }[];
         instructions: string;
@@ -46,7 +50,7 @@ async function readProjectContext(
 ): Promise<string | null> {
   request.signal?.throwIfAborted();
   const principal = request.principal;
-  if (!principal || principal.subject.kind !== 'user') return null;
+  if (!principal || principal.subject.kind !== 'user' || principal.peerAccess) return null;
   if (
     !request.scope ||
     request.scope.tenantId !== principal.tenantId ||
@@ -54,12 +58,23 @@ async function readProjectContext(
   )
     throw new Error('Project context scope does not match the submitting principal');
   if (!request.sessionId) return null;
+  const visible = request.visibleProjectOperations;
   const snapshot = await source(
     { tenantId: principal.tenantId, userId: principal.subject.id },
     request.sessionId,
-    request.signal
+    request.signal,
+    ...(visible ? [{ edits: visible.edits.length, commands: visible.commands.length }] : [])
   );
   request.signal?.throwIfAborted();
+  if (visible && snapshot?.historicalOperations)
+    return JSON.stringify({
+      ...snapshot,
+      historicalOperations: uncoveredOperations(
+        request.runId,
+        snapshot.historicalOperations,
+        visible
+      )
+    });
   return JSON.stringify(
     snapshot ?? {
       format: 'keeco.project-context.v1',

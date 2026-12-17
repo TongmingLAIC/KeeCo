@@ -1,12 +1,13 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './ConnectedDataPage.css';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
-import { ChevronRight, Trash2 } from 'lucide-react';
+import { ChevronRight, Trash2, TriangleAlert } from 'lucide-react';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { MaterialPreviewLayout } from '@keeco/components/advanced/resourceDocument/MaterialPreviewLayout';
 import {
   MaterialDetailHeader,
-  MaterialsHeadingTools
+  MaterialsHeadingTools,
+  MaterialsState
 } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
 import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
@@ -113,15 +114,17 @@ export default function ConnectedDataPage() {
   const unavailable = [404, 501].includes((query.error as { status?: number } | null)?.status ?? 0);
   return (
     <section className="connected-data-page" aria-label={interfaceCopy('已接入资料')}>
-      <MaterialsHeadingTools>
-        <UnifiedSearchInput
-          allowClear
-          aria-label={interfaceCopy('搜索已接入资料')}
-          placeholder={interfaceCopy('搜索资料名称')}
-          value={search}
-          onChange={(e) => setSearch(e)}
-        />
-      </MaterialsHeadingTools>
+      {!unavailable && (
+        <MaterialsHeadingTools>
+          <UnifiedSearchInput
+            allowClear
+            aria-label={interfaceCopy('搜索已接入资料')}
+            placeholder={interfaceCopy('搜索资料名称')}
+            value={search}
+            onChange={(e) => setSearch(e)}
+          />
+        </MaterialsHeadingTools>
+      )}
       {notice && (
         <StatusNotice as="p" tone="info" role="status" className="materials-detail-note">
           {interfaceCopy(notice)}
@@ -179,24 +182,36 @@ export default function ConnectedDataPage() {
       >
         <div className="connected-data-catalog">
           {query.isPending && <ProductStatus domain="load" value="loading" layout="fill" />}
-          {query.isError && (
-            <ProductStatus
-              domain="load"
-              value="failed"
-              layout="fill"
-              description={
-                unavailable
-                  ? interfaceCopy('当前设备暂不支持管理已接入资料。')
-                  : query.error instanceof ApiError
-                    ? queryErrorPresentation(query.error).description
-                    : interfaceCopy('资料读取失败，请重试。')
-              }
+          {unavailable ? (
+            <MaterialsState
+              warning
+              icon={TriangleAlert}
+              title={interfaceCopy('数据插件暂不可用')}
+              description={interfaceCopy('请在插件中心检查数据插件是否启用，再重新获取。')}
               actions={
                 <Button type="primary" onClick={() => void query.refetch()}>
                   {interfaceCopy('重试')}
                 </Button>
               }
             />
+          ) : (
+            query.isError && (
+              <ProductStatus
+                domain="load"
+                value="failed"
+                layout="fill"
+                description={
+                  query.error instanceof ApiError
+                    ? queryErrorPresentation(query.error).description
+                    : interfaceCopy('资料读取失败，请重试。')
+                }
+                actions={
+                  <Button type="primary" onClick={() => void query.refetch()}>
+                    {interfaceCopy('重试')}
+                  </Button>
+                }
+              />
+            )
           )}
           <ul className="connected-data-list">
             {items.map((source) => (

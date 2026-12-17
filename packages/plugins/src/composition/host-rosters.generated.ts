@@ -2,9 +2,7 @@
 export const hostRosters = {
   mobile: [
     'computer',
-    'device-link',
     'directory',
-    'enterprise-link',
     'agenda',
     'meeting',
     'notifications',
@@ -13,14 +11,27 @@ export const hostRosters = {
     'projects',
     'sessions',
     'starmap',
+    'alarms',
+    'app-usage',
+    'bluetooth',
     'calendar',
+    'calls',
     'contacts',
     'device-actions',
+    'folders',
+    'home',
+    'location',
+    'motion',
+    'music',
+    'notification-access',
+    'system-one',
+    'phone-settings',
     'photos',
-    'sms'
+    'reminders',
+    'sms',
+    'weather'
   ],
   web: [
-    'device-link',
     'dingtalk',
     'directory',
     'feishu',
@@ -30,6 +41,7 @@ export const hostRosters = {
     'agenda',
     'meeting',
     'model-routing',
+    'monitor',
     'notifications',
     'documents',
     'permission-control',
@@ -37,6 +49,7 @@ export const hostRosters = {
     'projects',
     'sessions',
     'starmap',
+    'system-one',
     'telegram',
     'wechat',
     'wecom'
@@ -44,9 +57,7 @@ export const hostRosters = {
   desktop: [
     'appweave',
     'data',
-    'device-link',
     'directory',
-    'enterprise-link',
     'feishu',
     'gitee',
     'github',
@@ -56,6 +67,7 @@ export const hostRosters = {
     'agenda',
     'meeting',
     'model-routing',
+    'monitor',
     'notifications',
     'documents',
     'permission-control',
@@ -64,6 +76,7 @@ export const hostRosters = {
     'sessions',
     'starmap',
     'calendar',
+    'system-one',
     'tencent-meeting',
     'whiteboard'
   ]

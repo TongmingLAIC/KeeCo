@@ -1045,6 +1045,8 @@ it('saves a brand kit and sets it as the default', async () => {
       files: [new File([new Uint8Array([137, 80, 78, 71])], 'mark.png', { type: 'image/png' })]
     }
   });
+  expect(uploadAgentAttachment).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', { name: '使用此图片' }));
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   const saved = await screen.findByText('星河');
   expect(saved.closest('li')?.textContent).toContain('Source Han Sans SC');

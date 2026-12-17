@@ -30,6 +30,18 @@ function setup() {
   return { accountId, store, provider, directory, principal, launch, input };
 }
 describe('explicit human resource launch', () => {
+  it('never attaches a real desktop from an account session, even with the computer grant', async () => {
+    const f = setup();
+    const open = vi.spyOn(f.provider, 'open');
+    const launch = createHumanInteractionLauncher({
+      ...f.input,
+      computer: { ...f.input.computer, desktop: true }
+    });
+    await expect(launch(f.principal, { kind: 'computer', desktop: true })).rejects.toMatchObject({
+      code: 'resource_use_forbidden'
+    });
+    expect(open).not.toHaveBeenCalled();
+  });
   it('associates only an authorized session and rechecks after opening', async () => {
     const f = setup(),
       sessionId = newEntityId();

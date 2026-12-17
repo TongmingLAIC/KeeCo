@@ -12,6 +12,7 @@ import { Activity, Eraser, HardDrive } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { readHostBridge } from '../../shared/host/hostBridge';
+import { formatBytes } from './local-performance-bytes';
 import './LocalPerformanceSettings.css';
 
 interface Measurements {
@@ -21,11 +22,6 @@ interface Measurements {
   sampledAt: string;
   storage?: { bytes: number | null; measuredAt: string; incomplete: boolean };
   disk: { freeBytes: number; totalBytes: number; warned: boolean } | null;
-}
-function formatBytes(value: number | null | undefined) {
-  if (value === null || value === undefined) return null;
-  const unit = value >= 1024 ** 3 ? 'GB' : 'MB';
-  return `${(value / (unit === 'GB' ? 1024 ** 3 : 1024 ** 2)).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${unit}`;
 }
 function bytesText(value: number | null | undefined) {
   return formatBytes(value) ?? interfaceCopy('暂不可用');
@@ -121,6 +117,7 @@ export function LocalPerformanceSettings() {
     refetchInterval: 60_000,
     retry: false
   });
+  const reveal = useMutation({ mutationFn: () => bridge!.revealDataRoot!() });
   const clearCaches = useMutation({
     mutationFn: () => bridge!.clearCaches!(),
     onSuccess: (result) => client.setQueryData(['desktop-cache-storage'], result),
@@ -234,13 +231,20 @@ export function LocalPerformanceSettings() {
           icon={HardDrive}
           title={interfaceCopy('磁盘与数据')}
           action={
-            readHostBridge()?.revealDataRoot ? (
-              <Button type="text" onClick={() => void readHostBridge()?.revealDataRoot?.()}>
+            bridge?.revealDataRoot ? (
+              <Button type="text" loading={reveal.isPending} onClick={() => reveal.mutate()}>
                 {interfaceCopy('打开数据目录')}
               </Button>
             ) : undefined
           }
         >
+          {(reveal.isSuccess || reveal.isError) && (
+            <StatusNotice as="p" tone={reveal.data?.opened ? 'success' : 'error'} role="status">
+              {reveal.data?.opened
+                ? interfaceCopy('已打开数据目录')
+                : interfaceCopy('未能打开数据目录，请稍后重试。')}
+            </StatusNotice>
+          )}
           {disk && diskPercent !== null && diskUsed !== null && (
             <div className="local-performance-disk">
               <div className="local-performance-disk-heading">
@@ -271,6 +275,11 @@ export function LocalPerformanceSettings() {
                 })}
               </p>
             </div>
+          )}
+          {disk?.warned && (
+            <StatusNotice as="p" tone="warning" role="alert">
+              {interfaceCopy('本机磁盘空间不足，请及时释放磁盘空间，以免影响文件保存。')}
+            </StatusNotice>
           )}
           <SettingsRow label={interfaceCopy('KeeCo 数据')}>
             <span
@@ -335,13 +344,6 @@ export function LocalPerformanceSettings() {
             </p>
           )}
         </PerformanceGroup>
-      )}
-      {data?.disk?.warned && (
-        <Alert
-          type="warning"
-          title={interfaceCopy('磁盘空间不足')}
-          description={interfaceCopy('请释放磁盘空间，避免影响文件保存和本地备份。')}
-        />
       )}
       {data && (
         <p className="local-performance-updated">

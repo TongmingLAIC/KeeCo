@@ -1,15 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { GatewayKeyService } from '@keeco/model-gateway';
-import { GatewayKeyError, gatewayKeyCreateSchema } from '@keeco/model-gateway';
 import type { UsageEventRecord, UsageRange, UsageStore } from '@keeco/usage';
-
-/**
- * Gateway admin surface: tenant-admin management of gateway API
- * keys and read-only usage ledger queries. Key plaintext appears exactly once
- * in the create/rotate response; every view is hash-free by construction.
- * Usage events serialize bigint costs as decimal strings — JSON never sees a
- * float or a bigint.
- */
 
 export interface GatewayAdminActor {
   readonly tenantId: string;
@@ -18,7 +8,6 @@ export interface GatewayAdminActor {
 }
 
 export interface GatewayAdminRouteOptions {
-  keys: GatewayKeyService;
   usage: UsageStore;
   /** Same session-derived resolution as the model catalog routes. */
   resolveActor: (request: FastifyRequest) => GatewayAdminActor | Promise<GatewayAdminActor>;
@@ -67,13 +56,6 @@ function requireAdmin(
   return false;
 }
 
-function sendKeyError(error: unknown, request: FastifyRequest, reply: FastifyReply): boolean {
-  if (!(error instanceof GatewayKeyError)) return false;
-  const status = error.code === 'gateway_key_not_found' ? 404 : 400;
-  fail(reply, request, status, error.code, error.message);
-  return true;
-}
-
 /** JSON-safe usage event: bigint micro-units become decimal strings. */
 function serializeEvent(event: UsageEventRecord): Record<string, unknown> {
   return {
@@ -101,65 +83,7 @@ export function registerGatewayAdminRoutes(
   app: FastifyInstance,
   options: GatewayAdminRouteOptions
 ): void {
-  const { keys, usage, resolveActor } = options;
-
-  // ---- /api/v1/gateway-keys (tenant admin) ----
-
-  app.get('/api/v1/gateway-keys', async (request, reply) => {
-    const who = await resolveActor(request);
-    if (!requireAdmin(who, request, reply)) return reply;
-    const rows = await keys.list(who.tenantId);
-    return envelope(rows, request.query as QueryParams);
-  });
-
-  app.post('/api/v1/gateway-keys', async (request, reply) => {
-    const who = await resolveActor(request);
-    if (!requireAdmin(who, request, reply)) return reply;
-    const parsed = gatewayKeyCreateSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return fail(reply, request, 400, 'gateway_invalid_request', 'Request body failed validation');
-    }
-    const { key, token } = await keys.create({
-      tenantId: who.tenantId,
-      userId: who.userId,
-      name: parsed.data.name,
-      scopes: parsed.data.scopes ?? {},
-      expiresAt: parsed.data.expiresAt ?? null
-    });
-    // The plaintext token rides this response exactly once; it is not
-    // retrievable afterwards by any endpoint.
-    return reply.code(201).send({ data: { ...key, token } });
-  });
-
-  app.post('/api/v1/gateway-keys/revoke', async (request, reply) => {
-    const who = await resolveActor(request);
-    if (!requireAdmin(who, request, reply)) return reply;
-    const id = (request.query as QueryParams)['id'];
-    if (!id)
-      return fail(reply, request, 400, 'gateway_invalid_request', 'Missing query parameter: id');
-    try {
-      const view = await keys.revoke(who.tenantId, id);
-      return { data: view };
-    } catch (error) {
-      if (sendKeyError(error, request, reply)) return reply;
-      throw error;
-    }
-  });
-
-  app.post('/api/v1/gateway-keys/rotate', async (request, reply) => {
-    const who = await resolveActor(request);
-    if (!requireAdmin(who, request, reply)) return reply;
-    const id = (request.query as QueryParams)['id'];
-    if (!id)
-      return fail(reply, request, 400, 'gateway_invalid_request', 'Missing query parameter: id');
-    try {
-      const { key, token } = await keys.rotate(who.tenantId, id);
-      return { data: { ...key, token } };
-    } catch (error) {
-      if (sendKeyError(error, request, reply)) return reply;
-      throw error;
-    }
-  });
+  const { usage, resolveActor } = options;
 
   // ---- /api/v1/usage (tenant admin, read-only ledger) ----
 

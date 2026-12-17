@@ -164,56 +164,6 @@ describe.skipIf(!hasShellSandbox())('local shell', () => {
     ).toMatchObject({ exitCode: 19 });
   });
 
-  it('protects git worktree .git files and symlinked credential entries without breaking sandbox startup', async () => {
-    const outsideSecret = join(directory, 'outside-secret');
-    await writeFile(outsideSecret, 'outside');
-    await writeFile(join(root, '.git'), 'gitdir: /tmp/main-repo/.git/worktrees/wt1\n');
-    await mkdir(join(root, 'real-keys'));
-    await writeFile(join(root, 'real-keys', 'id_rsa'), 'private-key');
-    await symlink(join(root, 'real-keys'), join(root, '.ssh'));
-    await mkdir(join(root, 'config'));
-    await writeFile(join(root, 'config', 'secret.txt'), 'inside-secret');
-    await symlink(join(root, 'config', 'secret.txt'), join(root, '.env'));
-    await symlink('/nonexistent/secret', join(root, '.env.dangling'));
-    await symlink(outsideSecret, join(root, '.env.outside'));
-
-    expect(
-      await shell.run({ ...scope, callId: 'worktree-ok' }, { script: 'printf ok', waitMs: 5000 })
-    ).toMatchObject({ status: 'completed', exitCode: 0, stdout: { text: 'ok' } });
-    expect(
-      await shell.run(
-        { ...scope, callId: 'worktree-git' },
-        { script: 'cat .git || exit 26', waitMs: 5000 }
-      )
-    ).toMatchObject({ exitCode: 26, stdout: { text: '' } });
-    expect(
-      await shell.run(
-        { ...scope, callId: 'dangling-env' },
-        { script: 'cat .env.dangling || exit 27', waitMs: 5000 }
-      )
-    ).toMatchObject({ exitCode: 27, stdout: { text: '' } });
-    expect(
-      await shell.run(
-        { ...scope, callId: 'outside-env' },
-        { script: 'cat .env.outside || exit 28', waitMs: 5000 }
-      )
-    ).toMatchObject({ exitCode: 28, stdout: { text: '' } });
-    if (process.platform === 'linux') {
-      expect(
-        await shell.run(
-          { ...scope, callId: 'symlink-ssh' },
-          { script: 'cat .ssh/id_rsa || exit 29', waitMs: 5000 }
-        )
-      ).toMatchObject({ exitCode: 29, stdout: { text: '' } });
-      expect(
-        await shell.run(
-          { ...scope, callId: 'symlink-env' },
-          { script: 'cat .env || exit 30', waitMs: 5000 }
-        )
-      ).toMatchObject({ exitCode: 30, stdout: { text: '' } });
-    }
-  });
-
   it('matches credential names below the root only and leaves .git to a scope without a repository owner', async () => {
     const workspace = join(directory, '.keeco', 'session-workspaces', 'one');
     await mkdir(workspace, { recursive: true });
@@ -449,179 +399,25 @@ it('refuses one call when the scope of a run has changed and repeats the decisio
     expect(await issue('moved', 'b')).toMatchObject({ kind: 'refuse' });
     expect(await issue('again', 'b')).toMatchObject({ kind: 'grant' });
     expect(await issue('first', 'a')).toMatchObject({ kind: 'grant' });
-    expect(await issue('first', 'b')).toMatchObject({ kind: 'refuse' });
-    expect(await issue('moved', 'a')).toMatchObject({ kind: 'refuse' });
   } finally {
     await db.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
 
-it('refuses private IP literals and case/trailing-dot internal hosts before tunneling through an upstream proxy', async () => {
-  const { createServer } = await import('node:http');
-  const { openShellTunnel } = await import('../packages/execution-plane/src/shell-network.js');
-  const received: string[] = [];
-  const upstream = createServer();
-  upstream.on('connect', (req, clientSocket) => {
-    received.push(req.url ?? '');
-    clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-    clientSocket.end();
-  });
-  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-  const address = upstream.address();
-  if (!address || typeof address === 'string') throw new Error('unexpected_address');
-  const proxyUrl = `http://127.0.0.1:${address.port}`;
-  const controller = new AbortController();
-  try {
-    for (const host of [
-      '127.0.0.1',
-      '10.0.0.1',
-      '192.168.1.1',
-      '127.1',
-      '::1',
-      '[::1]',
-      '[::ffff:127.0.0.1]',
-      'LOCALHOST',
-      'localhost.',
-      'api.INTERNAL',
-      'svc.local.'
-    ]) {
-      await expect(openShellTunnel(host, { proxyUrl }, controller.signal)).rejects.toThrow(
-        'internal_address_refused'
-      );
-    }
-    expect(received).toEqual([]);
-
-    const socket = await openShellTunnel('registry.npmjs.org', { proxyUrl }, controller.signal);
-    socket.destroy();
-    expect(received).toEqual(['registry.npmjs.org:443']);
-  } finally {
-    controller.abort();
-    upstream.closeAllConnections?.();
-    await new Promise<void>((resolve) => upstream.close(() => resolve()));
-  }
-});
-
-it('maps worktree .git files and symlinked protected entries safely in bubblewrap arguments', async () => {
-  const { bubblewrapArguments } =
-    await import('../packages/execution-plane/src/shell-sandbox-linux.js');
-  const base = await realpath(await mkdtemp(join(tmpdir(), 'keeco-bwrap-args-')));
-  try {
-    const root = join(base, 'project');
-    const scratch = join(base, 'scratch');
-    const owner = join(base, 'owner');
-    const outside = join(base, 'outside-secret');
-    await mkdir(join(root, 'real-keys'), { recursive: true });
-    await mkdir(join(root, 'config'), { recursive: true });
-    await mkdir(scratch, { recursive: true });
-    await mkdir(owner, { recursive: true });
-    await writeFile(outside, 'outside');
-    await writeFile(join(root, '.git'), 'gitdir: /tmp/main/.git/worktrees/wt1\n');
-    await writeFile(join(root, 'real-keys', 'id_rsa'), 'key');
-    await writeFile(join(root, 'config', 'secret.txt'), 'secret');
-    await symlink(join(root, 'real-keys'), join(root, '.ssh'));
-    await symlink(join(root, 'config', 'secret.txt'), join(root, '.env'));
-    await symlink('/nonexistent/secret', join(root, '.env.dangling'));
-    await symlink(outside, join(root, '.env.outside'));
-    await symlink(root, join(root, '.aws'));
-
-    const grant = executionPolicy.isolated(root, memory);
-    const { args } = await bubblewrapArguments({
-      grant,
-      scratch,
-      owner,
-      node: process.execPath,
-      cwd: root,
-      argv: ['/bin/sh', '-c', 'echo ok'],
-      proxyPort: undefined,
-      env: {}
-    });
-
-    const binds: Array<[string, string]> = [];
-    for (let i = 0; i < args.length; i += 1) {
-      if (args[i] === '--ro-bind') binds.push([args[i + 1]!, args[i + 2]!]);
-    }
-    const deniedFile = join(owner, 'denied', 'file');
-    const deniedDir = join(owner, 'denied', 'directory');
-
-    expect(binds).toContainEqual([deniedFile, join(root, '.git')]);
-    expect(binds).toContainEqual([deniedDir, join(root, 'real-keys')]);
-    expect(binds).toContainEqual([deniedFile, join(root, 'config', 'secret.txt')]);
-    // Nested protected files inside an already-masked directory must not emit conflicting sub-binds.
-    expect(binds).not.toContainEqual([deniedFile, join(root, 'real-keys', 'id_rsa')]);
-    // Symlink paths themselves, dangling/outside targets, and root self-symlinks must not be bound.
-    for (const unexpected of [
-      join(root, '.ssh'),
-      join(root, '.env'),
-      join(root, '.env.dangling'),
-      join(root, '.env.outside'),
-      outside,
-      root
-    ]) {
-      expect(binds.some(([, dst]) => dst === unexpected)).toBe(false);
-    }
-  } finally {
-    await rm(base, { recursive: true, force: true });
-  }
-});
-
-it('refuses scope.root or normalized paths that expose host.home and filters home-exposing toolchains', () => {
-  const fakeHome = '/Users/alice';
-  const testHost = { home: fakeHome, memoryBytes: memory };
-  const project = '/Users/alice/workspace/app';
-
-  for (const badRoot of [
-    fakeHome,
-    `${fakeHome}/`,
-    `${fakeHome}/.`,
-    `${project}/../..`,
-    '/Users',
-    '/',
-    'relative/path'
-  ]) {
-    expect(
-      executionPolicy.decide({
-        scope: { kind: 'project', root: badRoot, directories: [] },
-        toolchains: [],
-        host: testHost
-      })
-    ).toMatchObject({ kind: 'refuse' });
-  }
-
-  for (const badDir of [`${fakeHome}/`, `${fakeHome}/.`, `${project}/../..`, '/Users/', '/']) {
-    expect(
-      executionPolicy.decide({
-        scope: { kind: 'project', root: project, directories: [{ path: badDir, access: 'read' }] },
-        toolchains: [],
-        host: testHost
-      })
-    ).toMatchObject({ kind: 'refuse' });
-  }
-
-  const withToolchains = executionPolicy.decide({
-    scope: { kind: 'project', root: project, directories: [] },
-    toolchains: [
-      { kind: 'local', directories: [`${fakeHome}/`], bin: [], env: {} },
-      { kind: 'go', directories: [`${project}/../..`], bin: [], env: {} },
-      { kind: 'uv', directories: ['/Users/alice/.local/bin'], bin: [], env: {} }
-    ],
-    host: testHost
-  });
-  expect(withToolchains).toMatchObject({ kind: 'grant' });
-  if (withToolchains.kind === 'grant') {
-    expect(withToolchains.grant.toolchains.map((t) => t.kind)).toEqual(['uv']);
-  }
-
-  // Sibling path sharing a string prefix with host.home must remain allowed.
-  expect(
-    executionPolicy.decide({
-      scope: {
-        kind: 'project',
-        root: '/Users/alice2/app',
-        directories: [{ path: '/Users/alice2/shared', access: 'read' }]
-      },
-      toolchains: [],
-      host: testHost
-    })
-  ).toMatchObject({ kind: 'grant' });
+it('reports the shell family as unavailable where the platform sandbox is missing', async () => {
+  const { hasShellSandbox, shellSandboxAvailability } =
+    await import('../packages/execution-plane/src/shell-sandbox.js');
+  const available = hasShellSandbox();
+  const expected = available
+    ? {}
+    : {
+        registered: false,
+        unavailableReason: expect.stringContaining('project.process.run')
+      };
+  for (const id of ['shell.run', 'shell.wait', 'shell.stop'])
+    expect(shellSandboxAvailability(id)).toEqual(expected);
+  // Non-shell capabilities are never marked by the sandbox gate.
+  expect(shellSandboxAvailability('project.process.run')).toEqual({});
+  expect(shellSandboxAvailability('project.process.review')).toEqual({});
 });

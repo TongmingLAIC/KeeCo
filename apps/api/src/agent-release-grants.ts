@@ -23,7 +23,10 @@ const settings = z.strictObject({
   displayName: z.string().trim().min(1).max(200).optional(),
   pinned: z.boolean().optional()
 });
-const changes = settings.partial().extend({ status: z.enum(['enabled', 'disabled']).optional() });
+const changes = settings.partial().extend({
+  status: z.enum(['enabled', 'disabled']).optional(),
+  releaseId: z.string().min(1).optional()
+});
 const releaseJoin = `FROM agent_releases r
   JOIN agent_revisions v ON v.tenant_id=r.tenant_id AND v.agent_id=r.agent_id AND v.id=r.revision_id
   LEFT JOIN agent_release_revocations x ON x.tenant_id=r.tenant_id AND x.release_id=r.id`;
@@ -233,7 +236,7 @@ export function registerAgentReleaseGrantRoutes(app: FastifyInstance, pool: Pool
       const upgrade = z.strictObject({ releaseId: z.string().min(1) }).safeParse(req.body);
       if (action === 'update' ? !body.success : !upgrade.success) return invalid(reply);
       const { visibility, pinned, status, displayName } = body.data ?? {};
-      const releaseId = upgrade.data?.releaseId;
+      const releaseId = action === 'upgrade' ? upgrade.data?.releaseId : body.data?.releaseId;
       const result = await pool.query(
         `UPDATE agent_center_grants g SET
         enabled=COALESCE($4,enabled),display_name=COALESCE($5,display_name),config=config || $6::jsonb,

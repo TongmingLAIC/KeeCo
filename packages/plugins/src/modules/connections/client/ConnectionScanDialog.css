@@ -58,6 +58,8 @@
   gap: var(--keeco-space-2);
   min-width: 0;
   font-size: var(--keeco-font-label);
+}
+.connection-scan-field > span {
   font-weight: var(--keeco-weight-medium);
 }
 .connection-scan-dialog .connection-scan-actions {

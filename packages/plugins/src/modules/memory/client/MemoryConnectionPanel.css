@@ -55,3 +55,36 @@
   color: var(--keeco-color-danger);
   margin: 0;
 }
+.memory-console-grant {
+  margin-block-start: var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.memory-console-grant-body,
+.memory-console-grant-form {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-3);
+}
+.memory-console-grant-body {
+  padding: var(--keeco-space-2) var(--keeco-space-2) var(--keeco-space-4);
+}
+.memory-console-grant-target {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--keeco-space-2) var(--keeco-space-4);
+  margin: 0;
+}
+.memory-console-grant-target dt,
+.memory-console-grant-form p {
+  color: var(--keeco-color-text-secondary);
+}
+.memory-console-grant-target dd,
+.memory-console-grant-form p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.memory-console-grant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}

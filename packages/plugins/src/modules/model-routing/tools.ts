@@ -28,18 +28,19 @@ export function modelToolContributions(
       id: modelOperationIds.media,
       display: {
         provider: { zh: 'KeeCo 模型路由', en: 'KeeCo Model Routing' },
-        operation: { zh: '生成和处理多媒体', en: 'Generate and process media' },
+        operation: { zh: '调用模型扩展与媒体工具', en: 'Use model extensions and media tools' },
         summary: {
-          zh: '使用已获准的模型生成图片、处理语音或完成其他媒体任务。',
-          en: 'Generate images, process speech, and perform other authorized media tasks.'
+          zh: '查询并调用已授权模型的扩展操作，或生成图片、处理语音和视频。',
+          en: 'Discover and call authorized model operations, generate images, and process audio and video.'
         }
       },
       sideEffect: 'external-unknown',
       description:
-        "Call an authorized media model. For video.generations, create with prompt, seconds, size and requestKey. Use jobId to get or cancel. Seedance accepts owned firstFrame and lastFrame attachments and returnLastFrame. For ark.audio.generations, use prompt or Ark content. Owned inputs can use reference_audio, separate_audio or reference_image. Request video and subtitles with include. Use owned files for multipart file, image and mask inputs. To speak text aloud, pick the protocol the model actually uses and pass that protocol's parameter names. volcengine.tts-3.http or volcengine.tts.http take exactly text and voice (a Volcengine speaker id such as zh_female_vv_uranus_bigtts) and model may be left empty, in which case the host picks the person's Volcengine speech model. openai.audio.speech takes input (the text), voice and optionally response_format and speed. Model may be the model's upstream name as shown in its details or its catalog id, never a protocol name.",
+        'Call an authorized model. For model.extension, send parameters {"describe":true} without files to inspect operations, versions and schemas. Then send {"operation":"model.example","version":"1.0.0","input":{}} as parameters using the returned schema. If the schema accepts an owned attachment, supply it in files and omit that field from input. Each unique field becomes input[field] = {mediaType,data} with Base64 data. The JSON request including files must fit 16 MiB. Extension output is JSON under result. For video.generations, create with prompt, seconds, size and requestKey. Use jobId to get or cancel. Seedance accepts owned firstFrame and lastFrame attachments and returnLastFrame. For ark.audio.generations, use prompt or Ark content. Owned inputs can use reference_audio, separate_audio or reference_image. Request video and subtitles with include. Use owned files for multipart file, image and mask inputs. To speak text aloud, pick the protocol the model actually uses and pass that protocol\'s parameter names. volcengine.tts-3.http or volcengine.tts.http take exactly text and voice (a Volcengine speaker id such as zh_female_vv_uranus_bigtts) and model may be left empty, in which case the host picks the person\'s Volcengine speech model. openai.audio.speech takes input (the text), voice and optionally response_format and speed. Model may be the model\'s upstream name as shown in its details or its catalog id, never a protocol name.',
       schema: z.strictObject({
         model: z.string(),
         protocol: z.enum([
+          'model.extension',
           'openai.images.generations',
           'openai.images.edits',
           'openai.images.variations',

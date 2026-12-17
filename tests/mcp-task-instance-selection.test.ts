@@ -10,6 +10,7 @@ import {
   startMcpDshToolSync
 } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
+import { documentModelOutputWriter } from '../packages/execution-plane/src/model-media.js';
 import {
   FixtureSessionTable,
   MemoryRunLedger,
@@ -97,20 +98,31 @@ it('scopes discovery, validation and execution to each task binding; withdrawal 
     ledger = new MemoryRunLedger({ table });
   const host = new HarnessBootstrap({ role: 'api', ownerId: 'selection-test' });
   const runs = new Map<string, RunRecord>();
-  const call = vi.fn(async (_invocation: unknown) => ({
+  const outcome = (state: string, result: unknown) => ({
     replay: false,
     record: {
       id: newEntityId(),
-      state: 'succeeded',
-      failure: null,
-      sendAttempts: 1,
-      wireRequestIds: [],
+      state,
+      failure: state === 'refused' ? 'invalid_arguments' : null,
+      sendAttempts: state === 'refused' ? 0 : 1,
+      wireRequestIds: ['private-wire-id'],
       cancelRequested: false,
-      result: { content: [] }
+      result
     }
-  }));
+  });
+  const call = vi.fn(async (_invocation: unknown) => outcome('succeeded', { content: [] }));
+  const published: unknown[] = [];
   const sync = startMcpDshToolSync({
     owner: { readyComponents: () => components, call } as never,
+    writeMedia: documentModelOutputWriter({
+      publish: async (principal, attachment) => {
+        published.push({ principal, attachment });
+        return attachment;
+      },
+      read: async () => {
+        throw new Error('unused');
+      }
+    }),
     register: (definitions) => host.registerCapabilityTools(definitions),
     pollMs: 0,
     runFor: async (input) => {
@@ -269,6 +281,49 @@ it('scopes discovery, validation and execution to each task binding; withdrawal 
     expect(call.mock.calls.at(-1)![0]).toMatchObject({
       tool: { plugin: { installationId: second.installationId } }
     });
+    const receipt = () => ledger.correlationsOf(b.ownership.runId).at(-1)?.receipt;
+    call.mockResolvedValueOnce(
+      outcome('tool-error', {
+        isError: true,
+        _meta: { trace: 'private-meta' },
+        content: [
+          { type: 'text', text: 'bad field: external side effect state unknown' },
+          { type: 'image', mimeType: 'image/png', data: 'YWJj' }
+        ],
+        structuredContent: { field: 'term' }
+      })
+    );
+    const failed = await execute(b.agent, { term: 'invalid' });
+    expect(failed).toMatchObject({
+      isError: true,
+      error: { message: 'MCP tool reported an error.', info: { code: 'MCP_TOOL_ERROR' } },
+      content: [
+        { type: 'text', text: expect.stringContaining('bad field') },
+        { type: 'image', attachment: { mimeType: 'image/png', byteSize: 3 } }
+      ]
+    });
+    expect(published).toMatchObject([{ principal: { tenantId: 'tenant', userId: 'alice' } }]);
+    expect(JSON.stringify(failed)).toContain('structuredContent');
+    expect(JSON.stringify(failed)).not.toMatch(/YWJj|private-wire-id|private-meta/);
+    expect(receipt()).toMatchObject({ outcome: 'failed', result: { content: failed.content } });
+    call.mockRejectedValueOnce(
+      Object.assign(new Error('owner rejected'), { content: failed.content })
+    );
+    expect((await execute(b.agent, { term: 'forged' })).content).toEqual([
+      { type: 'text', text: 'Error: owner rejected' }
+    ]);
+    call.mockResolvedValueOnce(outcome('refused', null));
+    expect(await execute(b.agent, { term: 'rejected' })).toMatchObject({
+      isError: true,
+      error: { info: { code: 'MCP_REFUSED' } }
+    });
+    expect(receipt()?.outcome).toBe('failed');
+    call.mockResolvedValueOnce(outcome('unknown', null));
+    expect(await execute(b.agent, { term: 'interrupted' })).toMatchObject({
+      isError: true,
+      error: { info: { code: 'EXTERNAL_UNKNOWN' } }
+    });
+    expect(receipt()?.outcome).toBe('external-unknown');
     // Configuration drift still cannot rebind an existing task to a new generation.
     components = components.map((c) => (c === second ? { ...c, controlVersion: 2 } : c));
     sync.resync();

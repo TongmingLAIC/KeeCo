@@ -2,6 +2,47 @@
 
 系统插件的代码、工具和装配统一归属本工作区。Cordis 位于平级的 `packages/cordis`，负责插件生命周期；模型调用继续经过统一 ToolRuntime 和 `ctx.approval`。
 
+## 独立发布控制台
+
+平台管理（`platform-console`）和租户控制台（`tenant-console`）独立发版。每个插件在 `src/modules/<插件名>/release.json` 中声明版本和宿主接口。所有用户都能查看市场条目。Web 服务读取受信发布目录后，管理员才能安装或升级。本地端可从市场前往已连接的 Web 站点。
+
+### 1. 在发布机上签名
+
+在仓库根目录执行命令。首次发布才需要 `keygen`，以后沿用同一密钥对。私钥留在发布机的仓库外。下面以租户控制台为例，发布平台管理时将 `tenant-console` 换成 `platform-console`。
+
+```sh
+npm run console:plugins -- keygen --private-key "$HOME/console-private.pem" --public-key "$HOME/console-public.pem"
+npm run console:plugins -- pack tenant-console --private-key "$HOME/console-private.pem" --output tenant-console.keeco-console
+```
+
+交付 `.keeco-console` 文件和命令输出的 SHA-256 摘要。部署方通过可信渠道核对发布公钥。
+
+### 2. 在部署机上发布并校验
+
+以下命令假设包在仓库根目录，公钥已保存为 `$HOME/console-public.pem`。发布目录默认为 `packages/plugins/releases/consoles`。如需改用外部目录，请给 `publish` 和 `verify` 传入同一个 `--directory` 路径。
+
+```sh
+npm run console:plugins -- publish tenant-console.keeco-console --public-key "$HOME/console-public.pem"
+npm run console:plugins -- verify --public-key "$HOME/console-public.pem"
+```
+
+确认插件名、版本和摘要与发布方一致。首次配置时，把命令输出的 `consolePlugins` 合并到 [Web 服务配置](../../config/example.yaml)。容器内要只读挂载目录和公钥，并使用容器内的绝对路径。配置变更后重启 Web 服务。向同一目录发布新版本后，刷新插件市场即可查看。
+
+### 3. 在 Web 插件市场选择安装范围
+
+| 插件       | 谁能操作                                                                                    | 影响范围      |
+| ---------- | ------------------------------------------------------------------------------------------- | ------------- |
+| 平台管理   | `consolePlugins.operators` 中列出的账号，同时拥有 `system_admin` 角色。名单为空时无人可安装 | 整个 Web 部署 |
+| 租户控制台 | 个人或团队空间所有者，或拥有 `plugin.manage` 的企业管理员                                   | 选中的空间    |
+
+进入插件详情，核对目标空间和版本后选择安装。打开控制台仍需当前账号拥有对应权限。升级或卸载会撤销该范围的旧管理凭据，保留业务数据。
+
+### 发布异常与升级
+
+- **版本已存在**。运行 `verify` 核对摘要。相同则无需再次发布。内容有变化时，递增该插件 `release.json` 的 `version`，用新的输出文件名重新签名，再发布。
+- **验签失败**。核对已信任的公钥和交付摘要，从发布方重新获取原包。保留仍被安装引用的旧版本，每个空间都需要单独确认升级。
+- **市场看不到可安装版本**。核对 Web 服务账号是否能读取公钥和完整发布目录，确认配置指向两个插件目录的共同上级。可见版本但缺少安装操作时，核对上表中的账号、角色和权限。
+
 ## 许可与第三方插件
 
 插件授权范围见[项目授权说明](../../LICENSING.md#插件与扩展)：KeeCo 自研插件的原创代码遵循项目的 AGPL-3.0-only 协议，文件或组件另有声明的除外。独立第三方插件的著作权归其开发者或相应权利人，许可由其自行选择和声明；引用的上游代码保留原有许可，受 AGPL 约束的组合或衍生作品仍须履行相应义务。

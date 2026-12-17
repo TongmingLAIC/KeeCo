@@ -1,3 +1,5 @@
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { assetLocalization } from '@keeco/contracts';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
@@ -25,6 +27,8 @@ import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton
 import { useEffect, useRef, useState } from 'react';
 import {
   SKILL_ASSET_MEDIA_TYPES,
+  SKILL_INSTRUCTION_LIMIT_BYTES,
+  byteSize,
   buildSkillRevisionManifest,
   inferSkillAssetDraft,
   skillRevisionUploadPlan,
@@ -45,6 +49,7 @@ const KIND_LABELS: Record<'reference' | 'code', string> = {
 
 interface SkillRevisionEditorModalProps {
   open: boolean;
+  inline?: boolean;
   skill: TenantSkillView | null;
   onClose: () => void;
 }
@@ -57,11 +62,15 @@ interface SkillRevisionEditorModalProps {
  */
 export default function SkillRevisionEditorModal({
   open,
+  inline = false,
   skill,
   onClose
 }: SkillRevisionEditorModalProps) {
+  const compact = useMobileForm();
+  const horizontal = inline && !compact;
   const { message } = App.useApp();
   const [form] = Form.useForm<SkillRevisionDraftValues>();
+  const instructionBytes = byteSize(Form.useWatch('instruction', form) ?? '');
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [missing, setMissing] = useState<{
@@ -70,7 +79,10 @@ export default function SkillRevisionEditorModal({
     mediaType: string;
   } | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const baseRevision = useRef<string | null>(null);
+  const [baseRevision, setBaseRevision] = useState<{ id: string | null; number: number }>({
+    id: null,
+    number: 0
+  });
   const [submitting, setSubmitting] = useState(false);
   const [dirty, setDirty] = useState(false);
   const pageDraft = useManagementFormDraft(open, submitting);
@@ -88,7 +100,7 @@ export default function SkillRevisionEditorModal({
     setDirty(false);
     setLoadError('');
     setMissing(null);
-    baseRevision.current = skill.latestRevisionId ?? null;
+    setBaseRevision({ id: skill.latestRevisionId ?? null, number: skill.latestRevisionNumber });
     if (!skill.latestRevisionId) {
       loadedSkillId.current = skill.id;
       setLoading(false);
@@ -164,12 +176,13 @@ export default function SkillRevisionEditorModal({
   function closeEditor() {
     if (submitting) return;
     onClose();
+    if (inline) return;
     form.resetFields();
     setDirty(false);
   }
 
   async function submitRevision() {
-    if (!skill || loading || loadError) return;
+    if (!skill || loading || loadError || submitting) return;
     let values: SkillRevisionDraftValues;
     try {
       values = await form.validateFields();
@@ -218,7 +231,7 @@ export default function SkillRevisionEditorModal({
       const saved = await createRevision.mutateAsync({
         skillId: skill.id,
         enterpriseId: skill.tenantId,
-        expectedLatestRevisionId: baseRevision.current,
+        expectedLatestRevisionId: baseRevision.id,
         manifest: { ...manifest, ...assetLocalization(skill) }
       });
       void message.open({
@@ -226,7 +239,7 @@ export default function SkillRevisionEditorModal({
         type: 'success',
         content: `内容版本 ${saved.revisionNumber} 已保存，新的选用使用该版本`
       });
-      onClose();
+      pageDraft.saved(onClose);
       form.resetFields();
       setDirty(false);
     } catch (error) {
@@ -240,24 +253,11 @@ export default function SkillRevisionEditorModal({
     }
   }
 
-  return (
-    <Modal
-      title={skill ? `编辑${skill.name}` : '编辑技能'}
-      open={open}
-      overlaySize="standard"
-      okText="保存新版本"
-      cancelText="取消"
-      confirmLoading={submitting || loading}
-      okButtonProps={{ disabled: Boolean(loadError) }}
-      mask={{ closable: !submitting }}
-      onCancel={closeEditor}
-      onOk={() => {
-        void submitRevision();
-      }}
-    >
-      {skill?.latestRevisionId && (
+  const fields = (
+    <>
+      {!inline && baseRevision.id && (
         <p className="keeco-skill-revision-base">
-          基于内容版本 {skill.latestRevisionNumber || '—'}
+          基于内容版本 {baseRevision.number || '—'}
           {dirty && <span> · 未保存修改</span>}
         </p>
       )}
@@ -299,7 +299,11 @@ export default function SkillRevisionEditorModal({
       ) : null}
       <Form
         form={form}
-        layout="vertical"
+        layout={horizontal ? 'horizontal' : 'vertical'}
+        colon={false}
+        labelAlign="left"
+        labelCol={horizontal ? { flex: '24%' } : undefined}
+        wrapperCol={horizontal ? { flex: '1' } : undefined}
         onValuesChange={() => {
           setDirty(true);
           pageDraft.changed();
@@ -313,22 +317,50 @@ export default function SkillRevisionEditorModal({
         }}
         disabled={submitting || loading || Boolean(loadError)}
       >
+        {inline && (
+          <>
+            <Form.Item label="基于版本">
+              {baseRevision.id ? '第 ' + baseRevision.number + ' 版' : '首次编写'}
+              {dirty && <span> · 未保存修改</span>}
+            </Form.Item>
+            <Form.Item label="当前文件">
+              <Input readOnly value="SKILL.md" />
+            </Form.Item>
+          </>
+        )}
         <Form.Item
           name="instruction"
-          label="指令正文（SKILL.md）"
+          label={inline ? '技能正文' : '指令正文（SKILL.md）'}
+          extra={
+            !inline &&
+            `内容大小 ${instructionBytes.toLocaleString()} 字节 · 上限 ${SKILL_INSTRUCTION_LIMIT_BYTES / 1024} KB`
+          }
           validateFirst
           rules={[
             { required: true, message: '请填写指令正文' },
-            { max: 64 * 1024, message: '指令正文不能超过 64KB' }
+            {
+              max: SKILL_INSTRUCTION_LIMIT_BYTES,
+              transform: (value: string) => byteSize(value ?? ''),
+              type: 'number',
+              message: '指令正文不能超过 64 KB'
+            }
           ]}
         >
           <Input.TextArea
-            rows={10}
+            rows={inline ? 4 : 10}
             placeholder={
               '面向模型的执行说明，建议包含：\n## 何时使用\n## 输入\n## 步骤\n## 输出\n## 边界'
             }
           />
         </Form.Item>
+        {inline && (
+          <>
+            <Form.Item label="内容大小">
+              <span role="status">{instructionBytes.toLocaleString()} 字节</span>
+            </Form.Item>
+            <Form.Item label="内容上限">{SKILL_INSTRUCTION_LIMIT_BYTES / 1024} KB</Form.Item>
+          </>
+        )}
         <Disclosure>
           <Disclosure.Summary>高级设置</Disclosure.Summary>
           <Form.Item
@@ -390,7 +422,10 @@ export default function SkillRevisionEditorModal({
             <Select mode="tags" placeholder="如 web_search.query" tokenSeparators={[',', ' ']} />
           </Form.Item>
         </Disclosure>
-        <Form.Item label="附加资产（参考资料 / 脚本）" style={{ marginBottom: 0 }}>
+        <Form.Item
+          label={inline ? '附加资产' : '附加资产（参考资料 / 脚本）'}
+          style={{ marginBottom: 0 }}
+        >
           <Form.List name="assets">
             {(fields, { add, remove }) => (
               <>
@@ -419,8 +454,48 @@ export default function SkillRevisionEditorModal({
             )}
           </Form.List>
         </Form.Item>
-        <p className="keeco-skill-revision-note">保存将生成新内容版本；历史内容保留。</p>
+        <StatusNotice as="p" tone="info" className="keeco-skill-revision-note">
+          保存后将生成新的内容版本。历史版本仍可查看。
+        </StatusNotice>
       </Form>
+    </>
+  );
+  if (inline) {
+    return (
+      <section className="skill-revision-editor" aria-label="编辑技能正文">
+        {fields}
+        <footer className="enterprise-detail-actions">
+          <Button onClick={closeEditor} disabled={submitting}>
+            取消
+          </Button>
+          <Button
+            type="primary"
+            loading={submitting}
+            disabled={loading || Boolean(loadError)}
+            onClick={() => void submitRevision()}
+          >
+            保存新版本
+          </Button>
+        </footer>
+      </section>
+    );
+  }
+  return (
+    <Modal
+      title={skill ? `编辑技能正文 · ${skill.name}` : '编辑技能正文'}
+      open={open}
+      overlaySize="standard"
+      okText="保存新版本"
+      cancelText="取消"
+      confirmLoading={submitting || loading}
+      okButtonProps={{ disabled: Boolean(loadError) }}
+      mask={{ closable: !submitting }}
+      onCancel={closeEditor}
+      onOk={() => {
+        void submitRevision();
+      }}
+    >
+      {fields}
     </Modal>
   );
 }
@@ -520,3 +595,5 @@ function AssetDraftRow({
     </Card>
   );
 }
+
+export { SkillRevisionEditorModal };

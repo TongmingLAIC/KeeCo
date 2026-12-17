@@ -21,8 +21,7 @@ import {
   readReferenceProjection,
   validateReferenceAdoption,
   referenceRequestFacts,
-  sessionContextTranscript,
-  sessionToolEvidence,
+  sessionHistoryProjection,
   renderHistoryTranscript,
   historyContentDigest,
   ReferenceMaterialChangedError,
@@ -36,6 +35,7 @@ import {
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
 import type { ContextModelCapacity } from '@keeco/agent-protocol';
+import { visibleProjectOperations } from './project-operations.js';
 
 /**
  * Advisory capacity resolver for native history projections (four-module
@@ -129,6 +129,41 @@ const previousReferenceValidators = new WeakMap<
   object,
   (previous: AgentReferenceAssembly, signal?: AbortSignal) => Promise<void>
 >();
+
+interface ReferenceInstructions {
+  readonly name: string;
+  readonly source: { id: string; version: string };
+  readonly choices: Readonly<Record<string, string>>;
+  select(content: string): string | undefined;
+}
+
+// Only host-registered text may be promoted. Never interpolate retrieved strings or replay a choice from a receipt.
+const selectedInstructions = new WeakMap<AgentReferenceAssembly, { name: string; text: string }>();
+
+export function nativeReferenceAssembly(
+  contexts: readonly import('@keeco/harness/runtime/context').AssembledContext[],
+  runId: string
+) {
+  const source = contexts.find((entry) => entry.name === 'keeco-context:references');
+  if (!source?.validate || source.evidence?.kind !== 'keeco.references') return;
+  const assembly = source.evidence.value as AgentReferenceAssembly;
+  if (
+    !previousReferenceValidators.has(assembly) ||
+    assembly.request.runId !== runId ||
+    !assembly.request.sessionId ||
+    assembly.request.principal?.delegatedBy
+  )
+    return;
+  return { assembly, validate: source.validate };
+}
+
+export function nativeReferenceInstructions(
+  contexts: readonly import('@keeco/harness/runtime/context').AssembledContext[],
+  runId: string
+) {
+  const source = nativeReferenceAssembly(contexts, runId);
+  if (source) return selectedInstructions.get(source.assembly);
+}
 
 /** Only a live registered Composer may attest that an old source changed while
  * still authorized. Persisted receipts or caller-added properties grant nothing. */
@@ -272,8 +307,7 @@ export function nativeSessionHistoryContext(
           ...facts,
           signal,
           iteration: 0,
-          transcript: sessionContextTranscript(snapshot.sections),
-          historicalEvidence: sessionToolEvidence(snapshot.sections),
+          ...sessionHistoryProjection(snapshot.sections),
           tools: input.tools,
           ...(capacity ? { capacity } : {})
         });
@@ -384,8 +418,13 @@ export function nativeReferenceRequest(
     )
       throw new Error('native_context_principal_required');
     if (run.binding.catalogConsultation) return null;
+    const visible =
+      run.binding.sessionContinuityVersion === 1 && run.input.sessionContext
+        ? visibleProjectOperations(run.id, context.agent.session.deriveMessages())
+        : undefined;
     return {
       runId: run.id,
+      ...(visible ? { visibleProjectOperations: visible } : {}),
       principal: structuredClone(run.input.principal),
       scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
       ...(run.input.sessionContext ? { sessionId: run.input.sessionContext.sessionId } : {}),
@@ -513,10 +552,12 @@ export function registerReferenceContributor(
 export function registerReferenceComposer(
   ctx: Context,
   composer: AgentReferenceComposer,
-  options: ContributorOptions = {}
+  options: ContributorOptions & { instructions?: ReferenceInstructions } = {}
 ): () => void {
   // Each assembly has its own signal. Keep diagnostics on its evidence, outside model text.
   const skipped = new WeakMap<AbortSignal, NonNullable<AgentReferenceAssembly['exclusions']>>();
+  const instructions = options.instructions;
+  const choices = new Map(Object.entries(instructions?.choices ?? {}));
   return registerReferenceContributor(
     ctx,
     {
@@ -549,6 +590,15 @@ export function registerReferenceComposer(
         const projected = readReferenceProjection(request, content);
         const exclusions = request.signal && skipped.get(request.signal);
         const value = exclusions ? { ...projected, exclusions } : projected;
+        if (instructions && request.sessionId && !request.principal?.delegatedBy) {
+          const source = value.references.find(
+            (entry) =>
+              entry.id === instructions.source.id && entry.version === instructions.source.version
+          );
+          const key = source?.content && instructions.select(source.content);
+          const text = key && choices.get(key);
+          if (text) selectedInstructions.set(value, { name: instructions.name, text });
+        }
         previousReferenceValidators.set(value, async (previous, signal) => {
           const active = AbortSignal.any([
             AbortSignal.timeout(options.timeoutMs ?? 10_000),
@@ -646,6 +696,7 @@ export type GenerationContextEntry =
   | {
       readonly kind: 'references';
       readonly composer: AgentReferenceComposer;
+      readonly instructions?: ReferenceInstructions;
       readonly requestFor: ReferenceRequestResolver;
       readonly timeoutMs?: number;
       readonly required?: boolean;
@@ -690,6 +741,7 @@ export function registerGenerationContextEntries(
         });
       } else if (entry.kind === 'references') {
         yield registerReferenceComposer(ctx, entry.composer, {
+          ...(entry.instructions && { instructions: entry.instructions }),
           requestFor: entry.requestFor,
           ...(entry.timeoutMs !== undefined ? { timeoutMs: entry.timeoutMs } : {}),
           ...(entry.required !== undefined ? { required: entry.required } : {})

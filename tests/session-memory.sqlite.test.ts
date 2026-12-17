@@ -4,11 +4,9 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase, schemaMismatches, sqliteEngine } from '@keeco/storage';
+import { applySessionMemorySchema } from '@keeco/local-schema';
 import { openSqliteSessionStore } from '@keeco/session';
-import {
-  openSqliteSessionMemoryStore,
-  sessionMemoryTable
-} from '../apps/api/src/session-memory.js';
+import { SqlSessionMemoryStore, sessionMemoryTable } from '../apps/api/src/session-memory.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -53,7 +51,8 @@ it('keeps legacy session memory across the upgrade and reopens', async () => {
   for (const round of [1, 2]) {
     const reopened = await SqliteDatabase.open(path);
     try {
-      const store = await openSqliteSessionMemoryStore(reopened);
+      await applySessionMemorySchema(reopened);
+      const store = new SqlSessionMemoryStore(sqliteEngine(reopened));
       expect(await schemaMismatches(sqliteEngine(reopened), sessionMemoryTable)).toEqual([]);
       if (round === 1) {
         expect(await store.read(owner, legacy)).toEqual({

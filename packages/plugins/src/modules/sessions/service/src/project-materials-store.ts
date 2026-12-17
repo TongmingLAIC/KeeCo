@@ -1,5 +1,5 @@
 import { newEntityId } from '@keeco/ids';
-import type { EngineValue } from '@keeco/storage/driver';
+import { defineTable, type EngineValue } from '@keeco/storage/driver';
 import type { ProjectMaterialView } from '@keeco/contracts';
 import { requireDefaultSessionsHash } from './platform-hash.js';
 import { ProjectError } from './project-errors.js';
@@ -9,6 +9,7 @@ import type {
   ProjectMaterialStore
 } from './project-store.js';
 import { isExpectationFailure, type SqlProjects } from './projects-store.js';
+import { materialExcerpt } from './material-excerpt.js';
 import { itemInRecovery, type ConversationRecovery } from './recovery/model.js';
 
 type Row = Record<string, EngineValue>;
@@ -69,11 +70,7 @@ function materialView(r: Row): ProjectMaterialView {
 
 /** Excerpt window around the first case-insensitive match, honestly bounded. */
 function excerptOf(text: string, query: string): string {
-  if (!text) return '';
-  const at = text.toLowerCase().indexOf(query.toLowerCase());
-  if (at < 0) return text.slice(0, 280);
-  const start = Math.max(0, at - 80);
-  return (start > 0 ? '…' : '') + text.slice(start, start + 360);
+  return materialExcerpt(text, query);
 }
 
 const marks = (count: number) => Array.from({ length: count }, () => '?').join(',');
@@ -510,3 +507,37 @@ export class SqlProjectMaterials implements ProjectMaterialStore {
 }
 
 const changed = () => new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+
+export const projectMaterialsTable = defineTable({
+  name: 'project_materials',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    tenant_id: { type: 'text' },
+    project_id: { type: 'text' },
+    kind: { type: 'text' },
+    document_id: { type: 'text' },
+    pinned_version: { type: 'integer' },
+    pinned_digest: { type: 'text' },
+    format: { type: 'text' },
+    title: { type: 'text' },
+    added_by: { type: 'text' },
+    added_at: { type: 'timestamp' },
+    removed_at: { type: 'timestamp', nullable: true }
+  },
+  unique: [['tenant_id', 'project_id', 'document_id']],
+  indexes: [
+    { name: 'project_materials_project', columns: ['tenant_id', 'project_id', 'added_at', 'id'] }
+  ]
+});
+
+export const projectMaterialCommandsTable = defineTable({
+  name: 'project_material_commands',
+  columns: {
+    tenant_id: { type: 'text' },
+    owner_user_id: { type: 'text' },
+    command_key: { type: 'text' },
+    digest: { type: 'text' },
+    material_id: { type: 'text' }
+  },
+  unique: [['tenant_id', 'owner_user_id', 'command_key']]
+});

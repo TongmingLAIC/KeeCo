@@ -4,12 +4,7 @@ import type {
   ModelUsageHistoryRow
 } from '@keeco/contracts/model-usage';
 import { modelUsageFailureReasons } from '@keeco/contracts/model-usage';
-import {
-  isoTimestampText,
-  timestampText,
-  type EngineValue,
-  type StorageEngine
-} from '@keeco/storage';
+import { utcTimestampCursor, type EngineValue, type StorageEngine } from '@keeco/storage/driver';
 import { formatPicos } from '@keeco/usage';
 import {
   usageLabelKey,
@@ -29,7 +24,7 @@ const number = (value: unknown) => (value === null || value === undefined ? null
 
 /** One subject's own model calls, newest first, with the provider and model choices it can filter by. */
 export async function readModelUsageHistory(
-  engine: Pick<StorageEngine, 'query'>,
+  engine: StorageEngine,
   host: Pick<UsageStatisticsHost, 'labels' | 'traces'>,
   tenantId: string,
   subject: UsageHistorySubject,
@@ -48,7 +43,6 @@ export async function readModelUsageHistory(
   }
   const choices = await subjectChoices(engine, tenantId, subject);
   const labels = await host.labels(
-    engine,
     choices.flatMap((choice) => [
       ...(choice.provider
         ? [{ kind: 'provider', tenantId, id: choice.provider } as UsageLabelRef]
@@ -85,14 +79,14 @@ export async function readModelUsageHistory(
   }
   const records = (
     await engine.query(
-      `SELECT e.id,e.request_id,e.subject_user_id,e.created_at,e.status,e.attempt_index,e.error_code,
+      `SELECT e.id,e.request_id,e.subject_user_id,e.created_at,CAST(e.created_at AS TEXT) AS cursor_at,
+         e.status,e.attempt_index,e.error_code,
          e.legacy_has_usage,e.prompt_tokens,e.completion_tokens,e.total_tokens,e.protocol,e.usage_detail,
          e.legacy_cached_tokens,e.legacy_implicit_cache_hit_tokens,e.legacy_explicit_cache_read_tokens,
          e.legacy_cache_creation_tokens,e.legacy_explicit_cache_create_5m_tokens,
          e.legacy_explicit_cache_create_1h_tokens,e.legacy_reasoning_tokens,e.legacy_status_code,
          e.legacy_error_reason,e.legacy_latency_ms,e.cost_decimal,CAST(e.cost_micros AS TEXT) AS cost_micros,
-         e.currency,e.unit_usage,e.provider_id,e.model_catalog_id,e.model_id,
-         ${timestampText('e.created_at')} AS created_text
+         e.currency,e.provider_id,e.model_catalog_id,e.model_id,e.unit_usage
        FROM usage_events e WHERE ${conditions.join(' AND ')}
        ORDER BY e.created_at DESC,e.id DESC LIMIT ?`,
       [...params, PAGE_SIZE + 1]
@@ -100,7 +94,6 @@ export async function readModelUsageHistory(
   ).rows;
   const page = records.slice(0, PAGE_SIZE);
   const traces = await host.traces(
-    engine,
     tenantId,
     page.map((row) => ({
       requestId: String(row['request_id']),
@@ -173,8 +166,8 @@ export async function readModelUsageHistory(
     next:
       records.length > rows.length && last
         ? {
-            before: isoTimestampText(text(last['created_text']) ?? ''),
-            beforeId: String(last['id'])
+            before: utcTimestampCursor(last.createdAt, String(page.at(-1)?.['cursor_at'])),
+            beforeId: last.id
           }
         : null
   };
@@ -182,7 +175,7 @@ export async function readModelUsageHistory(
 
 /** The distinct providers and models of the subject's receipts, from the usage rollup. */
 async function subjectChoices(
-  engine: Pick<StorageEngine, 'query'>,
+  engine: StorageEngine,
   tenantId: string,
   subject: UsageHistorySubject
 ) {
@@ -197,7 +190,7 @@ async function subjectChoices(
   return (
     await engine.query(
       `SELECT DISTINCT provider_id,model_catalog_id,model_id FROM usage_rollups
-        WHERE tenant_id=? AND ${filter.sql}`,
+        WHERE tenant_id=? AND request_count>0 AND ${filter.sql}`,
       [tenantId, ...filter.params]
     )
   ).rows.map((row) => ({
@@ -237,11 +230,11 @@ function nullableSum(a: number | null, b: number | null) {
 
 /**
  * The characters a record was metered in. Speech synthesis has no tokens; its
- * count sits in the unit measurements, which arrive parsed or as JSON text
- * depending on the engine.
+ * count sits in the unit measurements, which arrive parsed from a jsonb column
+ * or as JSON text depending on the engine.
  */
 function billedCharacters(value: EngineValue | undefined): number | null {
-  if (value == null) return null;
+  if (value === null || value === undefined) return null;
   let measurements: unknown = value;
   if (typeof value === 'string') {
     try {
@@ -251,16 +244,15 @@ function billedCharacters(value: EngineValue | undefined): number | null {
     }
   }
   if (!Array.isArray(measurements)) return null;
-  const characters = measurements.find(
-    (entry): entry is { unit: string; quantity: string | number } =>
-      typeof entry === 'object' &&
-      entry !== null &&
-      (entry as { unit?: unknown }).unit === 'character' &&
-      ['string', 'number'].includes(typeof (entry as { quantity?: unknown }).quantity)
-  );
-  if (!characters) return null;
-  const quantity = Number(characters.quantity);
-  return Number.isSafeInteger(quantity) && quantity >= 0 ? quantity : null;
+  for (const entry of measurements) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const { unit, quantity } = entry as { unit?: unknown; quantity?: unknown };
+    if (unit !== 'character') continue;
+    if (typeof quantity !== 'string' && typeof quantity !== 'number') return null;
+    const characters = Number(quantity);
+    return Number.isSafeInteger(characters) && characters >= 0 ? characters : null;
+  }
+  return null;
 }
 
 function callStatus(value: EngineValue | undefined): ModelUsageHistoryRow['status'] {

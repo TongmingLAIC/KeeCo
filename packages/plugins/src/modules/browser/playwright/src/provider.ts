@@ -21,7 +21,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { arch as osArch, platform as osPlatform } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type CDPSession, type Download, type Page } from 'playwright';
+import type { CDPSession, Download, Page } from 'playwright';
 import { newEntityId } from '@keeco/ids';
 import {
   BROWSER_FRAME_MAX_EDGE_PX,
@@ -97,6 +97,7 @@ export interface PlaywrightProviderOptions {
 
 interface DriverSession {
   readonly session: BrowserSession;
+  readonly temporary: boolean;
   readonly pages: BrowserPages;
   readonly completeDownloads: WeakSet<Download>;
   humanDrag?: HeldBrowserDrag;
@@ -150,15 +151,17 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     };
   }
 
-  describe(): Promise<ProviderCapabilities> {
-    const available = !!this.options.nativeBrowser || existsSync(chromium.executablePath());
-    return Promise.resolve({
+  async describe(): Promise<ProviderCapabilities> {
+    const available =
+      !!this.options.nativeBrowser ||
+      existsSync((await import('playwright')).chromium.executablePath());
+    return {
       ...this.described,
       available,
       ...(available
         ? {}
         : { availabilityReason: '浏览器运行环境尚未安装，请在当前主机安装 Chromium 后重试。' })
-    });
+    };
   }
 
   async open(
@@ -190,7 +193,11 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     let session: BrowserSession;
     let handleRef: string;
     let diagnosticsScope: { onlyPage?: import('playwright').Page } | undefined;
+    const launch = spec.temporary
+      ? { ...this.options.launch, devServices: [], headless: true }
+      : this.options.launch;
     if (spec.launchMode === 'attach') {
+      if (spec.temporary) throw new Error('temporary_browser_requires_isolation');
       // §10.3 + WP12 step 1: host-registered or enterprise-overlay endpoints
       // — the server resolved either into this trusted spec, and a ref is all
       // anyone upstream can quote. An enterprise spec carries the URL the
@@ -219,7 +226,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         resourceId: spec.resourceId,
         activationId: newEntityId(),
         host: this.options.nativeBrowser,
-        options: this.options.launch,
+        options: launch,
         signal
       });
       handleRef = `electron:${spec.resourceId}`;
@@ -227,7 +234,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       session = await launchIsolatedBrowser({
         resourceId: spec.resourceId,
         activationId: newEntityId(),
-        options: this.options.launch,
+        options: launch,
         signal
       });
       handleRef = `playwright:${spec.resourceId}`;
@@ -275,6 +282,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     const diagnostics = new DiagnosticsCollector(session.context, diagnosticsScope);
     const driver: DriverSession = {
       session,
+      temporary: spec.temporary === true,
       pages,
       completeDownloads: new WeakSet(),
       registry,
@@ -418,6 +426,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         () =>
           buildObservation({
             page: driver.registry.page,
+            includeLinks: driver.temporary,
             registry: driver.registry,
             request,
             envelope,

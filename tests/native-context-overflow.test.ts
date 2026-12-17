@@ -62,7 +62,17 @@ async function fixture(contextSnapshots = false) {
       }),
       { surfaceOp: 'append' }
     );
-  if (contextSnapshots) context('Earlier plan snapshot');
+  if (contextSnapshots) {
+    context('Earlier plan snapshot');
+    session.append(
+      'user/message',
+      createUserMessage({
+        source: { kind: 'runtime-notice', version: 1, name: 'keeco-lookup:run' },
+        content: [{ type: 'text', text: 'Transient lookup hint' }]
+      }),
+      { surfaceOp: 'append' }
+    );
+  }
   session.append(
     'assistant/message',
     {
@@ -157,6 +167,16 @@ describe('native context overflow recovery', () => {
         f.session.workingEvents().filter((event) => event.type === 'compaction/result')
       )
     ).toBe(true);
+    expect(JSON.stringify(f.summaryCall.mock.calls)).not.toContain('Transient lookup hint');
+    expect(JSON.stringify(f.session.deriveMessages())).not.toContain('Transient lookup hint');
+    f.session.append(
+      'user/message',
+      createUserMessage({
+        source: { kind: 'runtime-notice', version: 1, name: 'keeco-lookup:run' },
+        content: [{ type: 'text', text: 'Restored lookup hint' }]
+      }),
+      { surfaceOp: 'append' }
+    );
     const events = structuredClone(f.session.workingEvents());
     expect(reducedContextRecoveryInput(events, [f.call], f.run.id)).toEqual(f.input);
     const snapshots = events.filter(

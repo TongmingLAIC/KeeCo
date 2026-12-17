@@ -13,11 +13,16 @@ import {
 import { ContentState, OverlayLifecycleContext, PageErrorBoundary } from '@keeco/components/basic';
 import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 import { useAuth } from '@keeco/shared/auth';
+import { useManagementScopes } from '@keeco/shared/auth/useManagementScopes';
 import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
-import { useNativeBackIntentController } from '../../shared/hooks/useNativeBackIntent';
 import { isDesktopHome } from '../desktop/isDesktopHome';
-import { menuAccountKey, rememberLastPage } from '../../shared/menu/preferences';
-import { normalizeManagementPathname, resolveManagementRoute } from '../../shared/menu/resolve';
+import { menuAccountKey, rememberLastPage } from './menu/preferences';
+import { registryForScopes, type MenuRegistry } from './menu/registry';
+import {
+  normalizeManagementPathname,
+  resolveManagementRoute,
+  scopeOfPathname
+} from './menu/resolve';
 import SessionLayout from '../session/SessionLayout';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { desktopHomeRoute } from '../session/preloadSessionRoute';
@@ -37,9 +42,14 @@ interface Surface {
   location: Location;
 }
 const DesktopHome = desktopHomeRoute.Component;
-function surfaceFor(location: Location): Surface {
+function surfaceFor(location: Location, registry: MenuRegistry): Surface {
   if (isDesktopHome(location)) return { id: 'home', location };
-  const application = applicationForLocation(location);
+  const application = applicationForLocation(location, registry);
+  if (
+    application.id === 'session' &&
+    scopeOfPathname(normalizeManagementPathname(location.pathname) ?? '')
+  )
+    return { id: 'management', location };
   return { id: application.id, application, location };
 }
 function RouteContent({ routes, location }: { routes: RouteObject[]; location: Location }) {
@@ -78,10 +88,12 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
-  // The ONE subscription for native hardware-back intents; inert without a
-  // native carrier, so web/desktop behavior stays byte-for-byte the same.
-  useNativeBackIntentController();
-  const current = surfaceFor(location);
+  const scope = scopeOfPathname(normalizeManagementPathname(location.pathname) ?? '');
+  const { scopes } = useManagementScopes(user, scope === 'tenant' || scope === 'platform');
+  const tenantId =
+    scope === 'platform' ? '' : new URLSearchParams(location.search).get('tid') || undefined;
+  const registry = useMemo(() => registryForScopes(scopes, tenantId), [scopes, tenantId]);
+  const current = surfaceFor(location, registry);
   const homeActive = current.id === 'home' || current.id === 'session';
   const [opening, setOpening] = useState<{
     sourceKey: string;
@@ -108,19 +120,31 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
   const [surfaces, setSurfaces] = useState<Surface[]>(() => [current]);
   const [lastLocation, setLastLocation] = useState(location);
   const warnings = useRef(new Map<string, string>());
-  if (lastLocation !== location) {
+  if (
+    lastLocation !== location ||
+    !surfaces.some((item) => item.id === current.id && item.location === location)
+  ) {
     setLastLocation(location);
-    setSurfaces((previous) => [...previous.filter((item) => item.id !== current.id), current]);
+    setSurfaces((previous) => [
+      ...previous.filter(
+        (item) =>
+          item.id !== current.id &&
+          item.id !== 'management' &&
+          item.application?.scope !== 'platform' &&
+          item.application?.scope !== 'tenant'
+      ),
+      current
+    ]);
   }
   useEffect(() => {
-    const managed = resolveManagementRoute(location.pathname);
+    const managed = resolveManagementRoute(location.pathname, registry);
     if (managed)
       rememberLastPage(
         menuAccountKey(user),
         managed.applicationId,
         location.pathname + location.search
       );
-  }, [location.pathname, location.search, user]);
+  }, [location.pathname, location.search, user, registry]);
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (!warnings.current.size) return;
@@ -163,6 +187,7 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
             <SurfacePanel
               key={surface.id}
               surface={surface}
+              registry={registry}
               active={surface.id === current.id}
               visible={openingDestination ? surface.id === 'home' : surface.id === current.id}
               openingText={
@@ -191,6 +216,7 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
 
 function SurfacePanel({
   surface,
+  registry,
   active,
   visible,
   openingText,
@@ -200,6 +226,7 @@ function SurfacePanel({
   onWarning
 }: {
   surface: Surface;
+  registry: MenuRegistry;
   active: boolean;
   visible: boolean;
   openingText?: string | undefined;
@@ -232,7 +259,7 @@ function SurfacePanel({
   );
   const content = (
     <>
-      {!fileChrome && titlebar}
+      {titlebar}
       <div className="unified-surface-content">
         <PageErrorBoundary
           resetKey={surface.location.key}
@@ -256,17 +283,14 @@ function SurfacePanel({
   );
   const panel =
     area && section ? (
-      <>
-        {fileChrome && titlebar}
-        <div className="materials-shell">
-          {compactViewport ? (
-            <MaterialsMobileHead area={area} current={section} />
-          ) : (
-            <MaterialsNavigation area={area} current={section} sidebar={materialsSidebar} />
-          )}
-          <div className="materials-shell-main">{content}</div>
-        </div>
-      </>
+      <div className="materials-shell">
+        {compactViewport ? (
+          <MaterialsMobileHead area={area} current={section} />
+        ) : (
+          <MaterialsNavigation area={area} current={section} sidebar={materialsSidebar} />
+        )}
+        <div className="materials-shell-main">{content}</div>
+      </div>
     ) : (
       content
     );
@@ -290,7 +314,7 @@ function SurfacePanel({
               preservesDestination: (pathname, search) =>
                 isDesktopHome({ pathname, search }) ||
                 (Boolean(matchRoutes(routes, pathname)) &&
-                  applicationForLocation({ pathname, search }).id !== surface.id)
+                  applicationForLocation({ pathname, search }, registry).id !== surface.id)
             }}
           >
             {area === 'files' ? <MaterialHistory>{panel}</MaterialHistory> : panel}

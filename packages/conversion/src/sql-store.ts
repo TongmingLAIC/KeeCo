@@ -416,8 +416,9 @@ export class SqlConversionStore implements ConversionStore {
     leaseUntil: Date,
     limit: number
   ): Promise<ConversionJob[]> {
-    return this.engine.coordinate('conversion-jobs:claim', async () => {
-      const { rows } = await this.engine.query(CLAIM_ACTIVE_JOBS_SQL, [
+    return this.engine.transact(async (tx) => {
+      await tx.lock('conversion-jobs:claim');
+      const { rows } = await tx.query(CLAIM_ACTIVE_JOBS_SQL, [
         leaseOwner,
         leaseUntil.toISOString(),
         now.toISOString(),

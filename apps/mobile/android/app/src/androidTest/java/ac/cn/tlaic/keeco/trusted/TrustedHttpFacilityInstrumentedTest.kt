@@ -708,32 +708,8 @@ class TrustedHttpFacilityInstrumentedTest {
                 val memoryScope = mapOf("kind" to scope["kind"], "id" to scope["id"])
                 val savedMemory = call(f, "memory.document.save", mapOf("scope" to memoryScope, "commandId" to "native-real-plan-memory", "memory" to mapOf("text" to "团队验证计划偏好：每天先写发布阻断条件，再写负责人和可核验的证据；未确认的负责人必须写待确认。")))
                 assertNotEquals(false, savedMemory["ok"])
-                val humanCompletion = InstrumentationRegistry.getArguments().getString("realDecision") == "true"
-                if (humanCompletion) assertEquals("human", call(f, "decision.account.preferences.set", mapOf("completion" to "human", "recovery" to "automatic", "revision" to 0))["completion"])
                 val draft = call(f, "session.draft.create")
                 id = call(f, "session.input.submit", mapOf("submissionToken" to draft["submissionToken"], "kind" to "advance", "text" to "我下周要给五位同事试用手机会议助手。只有两名工程师和三天时间，最担心录音中断后丢失、纪要没有原文依据。请用简短方案安排每天最重要的验证，并说明什么结果应该阻止试用。"))["sessionId"]
-                if (humanCompletion) {
-                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
-                    var pending: Map<*, *>? = null
-                    while (System.nanoTime() < deadline) {
-                        pending = (call(f, "decision.list", mapOf("sessionId" to id))["items"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.firstOrNull { it["status"] == "pending" }
-                        if (pending != null) break
-                        Thread.sleep(100)
-                    }
-                    val decision = pending ?: throw AssertionError("real model must await human completion")
-                    val events = (call(f, "session.events.poll", mapOf("sessionId" to id))["events"] as List<*>).filterIsInstance<Map<*, *>>()
-                    assertTrue(events.any { it["type"] == "decision.requested" }); assertFalse(events.any { it["type"] == "run.settled" })
-                    val refused = call(f, "decision.answer", mapOf("sessionId" to id, "decisionId" to decision["id"], "digest" to "f".repeat(64), "choice" to "complete"))
-                    assertEquals(409, (refused["status"] as Number).toInt())
-                    f.host.close().get(60, TimeUnit.SECONDS); f = boot()
-                    val preferences = call(f, "decision.account.preferences.get")
-                    assertEquals("human", preferences["completion"])
-                    val restored = (call(f, "decision.list", mapOf("sessionId" to id))["items"] as List<*>).filterIsInstance<Map<*, *>>()
-                    assertTrue(restored.any { it["id"] == decision["id"] && it["status"] == "pending" })
-                    assertEquals(true, call(f, "decision.answer", mapOf("sessionId" to id, "decisionId" to decision["id"], "digest" to decision["digest"], "choice" to "complete"))["accepted"])
-                    call(f, "decision.account.preferences.set", mapOf("completion" to "automatic", "recovery" to "automatic", "revision" to preferences["revision"]))
-                    android.util.Log.i("KeeRealModel", "DECISION: restored pending event; stale answer rejected; exact answer accepted")
-                }
                 android.util.Log.i("KeeRealModel", "FIRST: " + awaitReply(f, id, 1))
                 val memoryEvents = (call(f, "session.events.poll", mapOf("sessionId" to id))["events"] as List<*>).filterIsInstance<Map<*, *>>().filter { it["type"] == "memory.used" }
                 assertTrue("admitted memory must produce a conversation event", memoryEvents.isNotEmpty())

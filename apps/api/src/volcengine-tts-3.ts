@@ -12,7 +12,8 @@ import {
   UpstreamRejected,
   volcengineEndpoint,
   volcengineHeaders,
-  type VolcengineStreamState
+  type VolcengineStreamState,
+  type VolcengineTransport
 } from './volcengine-tts-stream.js';
 import type { VolcengineTtsResult } from './volcengine-tts.js';
 
@@ -132,14 +133,13 @@ function readEvent(line: Record<string, unknown>, state: VolcengineStreamState):
  */
 export async function synthesizeVolcengineTts3(
   input: VolcengineTts3Input,
-  options: { baseUrl: string; apiKey: string }
+  options: VolcengineTransport
 ): Promise<VolcengineTtsResult> {
   const url = volcengineTts3Endpoint(options.baseUrl, input.voice);
   const request = volcengineTts3Request(input, options.apiKey);
   const state = await readVolcengineStream({
     options: {
-      baseUrl: options.baseUrl,
-      apiKey: options.apiKey,
+      ...options,
       text: input.text,
       signal: input.signal,
       model: input.model,

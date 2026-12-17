@@ -7,7 +7,7 @@ import {
   type DataResourceOwner,
   type VersionRef
 } from '@keeco/plugins/data';
-import { decodeDataText } from './text-encoding.js';
+import { decodeTextSource } from './text-encoding.js';
 
 /** Originals remain with the attachment owner. Parsed bytes have their own digest. */
 export function localDataAttachments(options: {
@@ -30,7 +30,7 @@ export function localDataAttachments(options: {
       /^(text\/|application\/json(?:;|$))/.test(file.mediaType) ||
       /\.(txt|md|csv|json)$/i.test(file.name)
     ) {
-      text = decodeDataText(file.content);
+      text = decodeTextSource(file.content);
     } else {
       const parsed = await options.extract(actor, id);
       if (parsed.contentDigest !== digest || parsed.parseDigest !== textDigest(parsed.text))

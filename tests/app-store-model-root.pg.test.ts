@@ -138,6 +138,7 @@ it('enterprise original ownership survives creator departure but current indepen
       });
       expect(login.statusCode, login.body).toBe(200);
       const cookie = w.cookieOf(login);
+      await w.installConsole(tenantId);
       const issued = await w.app.inject({
         method: 'POST',
         url: '/api/v1/auth/management-session',

@@ -1,7 +1,13 @@
-import { nativeBrowserRequestSchema } from '@keeco/contracts';
-import type { MeetingLaunchReceipt } from '@keeco/contracts';
-import { systemCalendarRequest, type SystemCalendarPort } from '@keeco/contracts';
-import { hostNetworkTarget, hostNetworkRoute, type HostNetworkResolver } from '@keeco/contracts';
+import {
+  nativeBrowserRequestSchema,
+  meetingJoinUrl,
+  systemCalendarRequest,
+  hostNetworkTarget,
+  hostNetworkRoute,
+  type HostNetworkResolver,
+  type MeetingLaunchReceipt,
+  type SystemCalendarPort
+} from '@keeco/contracts/desktop-host';
 import { parseAgendaReminderBatch } from './agenda-notifications.js';
 import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
 /**
@@ -17,7 +23,6 @@ import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contract
  */
 
 import { timingSafeEqual } from 'node:crypto';
-import { meetingJoinUrl } from '@keeco/contracts';
 import {
   CONTROL_KEY_ID_PATTERN,
   CONTROL_MAX_LINE_BYTES,

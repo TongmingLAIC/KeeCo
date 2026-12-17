@@ -48,7 +48,6 @@ export const officeSkillDefinitions: readonly OfficeSkillDefinition[] = hostedSk
   'keeco-office'
 ).map((skill) => ({
   ...skill,
-  key: `builtin.office.${skill.slug}`,
   pluginKeys: OFFICE_SKILL_PLUGIN_KEYS,
   files: skillFiles(skill.slug)
 }));

@@ -79,6 +79,7 @@ export function ProductStatus({
   value,
   description,
   actions,
+  icon,
   layout = 'inline',
   title
 }: {
@@ -86,6 +87,7 @@ export function ProductStatus({
   value: string;
   description?: ReactNode;
   actions?: ReactNode;
+  icon?: ReactNode;
   layout?: 'inline' | 'section' | 'fill';
   /** Resource-specific empty states may replace the generic empty title. */
   title?: ReactNode;
@@ -98,15 +100,20 @@ export function ProductStatus({
         title={title ?? status.label}
         description={description}
         actions={actions}
+        icon={icon}
         layout={layout}
         busy={status.busy}
+        showBusyTitle={domain !== 'load'}
         tone={status.tone}
       />
     );
   return (
     <span className="product-status" data-product-status={`${domain}:${value}`}>
       {(status.tone || status.busy) && (
-        <StateIcon tone={status.busy ? 'loading' : status.tone} size={14} />
+        <StateIcon
+          tone={status.busy ? 'loading' : status.tone}
+          size={domain === 'load' ? 18 : 14}
+        />
       )}
       <span>{status.label}</span>
       {description && (

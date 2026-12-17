@@ -61,6 +61,8 @@ export interface LoopbackPeer {
   calls: { name: string; arguments: Record<string, unknown> }[];
   authorizations: (string | undefined)[];
   lists: number;
+  requests: string[];
+  tcpConnections: number;
   listGate: Promise<void> | null;
   /**
    * R08.6 fixture hook: when set, tools/list serves THIS catalog instead of
@@ -79,6 +81,8 @@ export async function loopbackPeer(serverName = 'installed-mcp-fixture'): Promis
     calls: [],
     authorizations: [],
     lists: 0,
+    requests: [],
+    tcpConnections: 0,
     listGate: null,
     catalog: null,
     authorization: () => peer.authorizations.at(-1),
@@ -93,6 +97,7 @@ export async function loopbackPeer(serverName = 'installed-mcp-fixture'): Promis
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk as Buffer);
       const body = Buffer.concat(chunks).toString();
+      if (body) peer.requests.push(String(JSON.parse(body).method));
       const authorization = req.headers['authorization'];
       peer.authorizations.push(Array.isArray(authorization) ? authorization[0] : authorization);
       const headers = new Headers();
@@ -116,6 +121,7 @@ export async function loopbackPeer(serverName = 'installed-mcp-fixture'): Promis
       if (!res.destroyed) res.destroy();
     }
   });
+  server.on('connection', () => peer.tcpConnections++);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();

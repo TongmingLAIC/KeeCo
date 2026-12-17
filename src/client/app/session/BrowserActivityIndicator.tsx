@@ -1,11 +1,11 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { createPollSignal, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Bot, Video, Volume2 } from 'lucide-react';
 import type { BrowserPageTab } from '@keeco/contracts/interaction';
 import { interactionsApi } from '@keeco/shared/api/interactions';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarIconButton, SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Popover } from '@keeco/components/basic';
+import { createInteractionPoll } from './interactionPolling';
 import { getSessionDetail } from './sessionApi';
 import { sessionTitle } from './sessionTitle';
 import type { SessionSummary } from './types';
@@ -18,33 +18,7 @@ interface Location {
 }
 const Context = createContext<readonly Location[]>([]);
 
-/**
- * Poll cadence while background pages exist: the locator has to react to
- * playback and agent activity as it happens.
- */
-const ACTIVE_INTERVAL_MS = 2_000;
-/**
- * Idle back-off. Most sessions never open a background page, and the idle
- * response is an empty list, so polling it every 2s only burns requests and
- * battery for a locator that stays hidden. Idle polls step through these
- * intervals and reset to `ACTIVE_INTERVAL_MS` as soon as a resource appears.
- */
-const IDLE_INTERVAL_MS = [5_000, 15_000] as const;
-
-/** First idle poll keeps the active cadence, then each miss steps down once. */
-export function nextDelay(idlePolls: number): number {
-  if (idlePolls <= 1) return ACTIVE_INTERVAL_MS;
-  return IDLE_INTERVAL_MS[Math.min(idlePolls - 2, IDLE_INTERVAL_MS.length - 1)]!;
-}
-
-/**
- * A local launch knows a background page appeared before any poll could see
- * it. Without this signal a backed-off sidebar would surface the new page up
- * to the slowest idle step late. Polling still has to discover pages opened
- * outside this client, so the signal complements the cadence instead of
- * replacing it.
- */
-const pagesChanged = createPollSignal();
+const pagesChanged = new EventTarget();
 export function notifyBrowserPagesChanged() {
   pagesChanged.notify();
 }
@@ -58,13 +32,60 @@ export function BrowserActivityProvider({
   children: ReactNode;
 }) {
   const [locations, setLocations] = useState<readonly Location[]>([]);
-  const sessionsRef = useRef(new Map<string, { value: SessionSummary; at: number }>());
-  const publishedRef = useRef('[]');
-  useEffect(() => {
-    if (enabled) return;
-    sessionsRef.current.clear();
-    publishedRef.current = '[]';
-    setLocations([]);
+  useLayoutEffect(() => {
+    if (!enabled) {
+      setLocations([]);
+      return;
+    }
+    const sessions = new Map<string, { value: SessionSummary; at: number }>();
+    let published = '[]';
+    const poll = createInteractionPoll([2_000, 2_000, 5_000, 15_000], async (signal) => {
+      const { resources } = await interactionsApi
+        .browserActivity(signal)
+        .catch(() => ({ resources: [] }));
+      if (signal.aborted) return false;
+      const ids = new Set(resources.flatMap((resource) => resource.sessionIds));
+      for (const id of sessions.keys()) if (!ids.has(id)) sessions.delete(id);
+      await Promise.all(
+        [...ids].map(async (id) => {
+          const cached = sessions.get(id);
+          if (cached && Date.now() - cached.at < 30_000) return;
+          try {
+            const { session } = await getSessionDetail(id, signal);
+            if (!signal.aborted) sessions.set(id, { value: session, at: Date.now() });
+          } catch {
+            sessions.delete(id);
+          }
+        })
+      );
+      if (signal.aborted) return false;
+      const next = resources.flatMap((resource) =>
+        !resource.sessionIds.length
+          ? resource.pages.map((page) => ({ resourceId: resource.resourceId, page }))
+          : resource.sessionIds.flatMap((id) => {
+              const session = sessions.get(id)?.value;
+              return session
+                ? resource.pages.map((page) => ({
+                    resourceId: resource.resourceId,
+                    page,
+                    session
+                  }))
+                : [];
+            })
+      );
+      // Stable context avoids re-rendering every sidebar row on a playback tick.
+      const canonical = JSON.stringify(next);
+      if (canonical !== published) {
+        published = canonical;
+        setLocations(next);
+      }
+      return next.length > 0;
+    });
+    pagesChanged.addEventListener('change', poll.wake);
+    return () => {
+      pagesChanged.removeEventListener('change', poll.wake);
+      poll.dispose();
+    };
   }, [enabled]);
   useIdlePoll({
     enabled,

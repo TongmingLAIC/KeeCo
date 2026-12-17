@@ -24,9 +24,7 @@ export function ResourcesCenter({ children }: { children: ReactNode }) {
   const hasOwnHeading =
     (section === 'templates' && Boolean(params.get('id'))) || section === 'memory';
   const shellNavigation = useDesktopWindow()?.navigationProvided === true;
-  // The files surface hands its heading tools to the materials navigation and
-  // lets the session tabs own the whole main area (issue #93).
-  const filesSurface = location.pathname === '/files' || location.pathname.startsWith('/files/');
+  const filesSurface = area === 'files' || section === 'meetings';
   const entry = (area === 'files' ? fileSections : knowledgeSections).find(
     (item) => item.key === section
   );
@@ -44,7 +42,7 @@ export function ResourcesCenter({ children }: { children: ReactNode }) {
           {!compact && !hasOwnHeading && !filesSurface && (
             <PageHeader
               className="catalog-page-header"
-              title={interfaceCopy(entry?.label ?? (section === 'meetings' ? '会议' : '全部'))}
+              title={interfaceCopy(entry?.label ?? '全部')}
               actions={<div className="resources-heading-tools" ref={setToolsNode} />}
             />
           )}

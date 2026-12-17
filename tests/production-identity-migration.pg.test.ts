@@ -1,5 +1,6 @@
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { randomBytes, createHash, createHmac } from 'node:crypto';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -136,6 +137,7 @@ run('production identity migration in isolated schemas', () => {
           apply: true
         })
       ).toMatchObject({ application: 1, coding: 1 });
+      await pool.query(await readFile('migrations/1123_gateway_key_secrets.sql', 'utf8'));
       const keyService = new GatewayKeyService(
         new SqlGatewayApiKeyStore(postgresEngine(pool, { detached: true })),
         {

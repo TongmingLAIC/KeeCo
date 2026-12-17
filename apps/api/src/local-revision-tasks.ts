@@ -360,7 +360,7 @@ export class LocalRevisionTasks implements RevisionTasks {
   }
 
   /** Recheck every source in the child's actual input ancestry at model dispatch. */
-  async authorizeChild(run: RunRecord) {
+  async authorizeChild(run: Pick<RunRecord, 'id' | 'parentRunId' | 'idempotencyKey'>) {
     if (!run.parentRunId) return;
     const db = this.options.db;
     const row = (

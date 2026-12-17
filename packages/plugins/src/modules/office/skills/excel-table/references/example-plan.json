@@ -1,11 +1,16 @@
 {
-  "sheetId": "s1",
-  "cells": [
-    { "cell": "A1", "value": "项目" },
-    { "cell": "B1", "value": "金额" },
-    { "cell": "A2", "value": "收入" },
-    { "cell": "B2", "number": 120 },
-    { "cell": "A3", "value": "合计" },
-    { "cell": "B3", "formula": "=SUM(B2:B2)" }
+  "commands": [
+    {
+      "type": "setRangeValues",
+      "sheetId": "s1",
+      "range": "A2:D5",
+      "parseFormulas": true,
+      "values": [
+        ["项目", "预算（元）", "实际（元）", "差额（元）"],
+        ["运输", 2000, 2150, "=C3-B3"],
+        ["包装", 800, 680, "=C4-B4"],
+        ["合计", "=SUM(B3:B4)", "=SUM(C3:C4)", "=C5-B5"]
+      ]
+    }
   ]
 }

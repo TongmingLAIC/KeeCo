@@ -11,6 +11,7 @@
 
 export {
   SqliteDatabase,
+  type StorageOperationMetric,
   type SqliteStatement,
   type SqliteResult,
   type SqliteValue,
@@ -44,11 +45,37 @@ export {
   resolvePersonalDataRoot,
   ensurePersonalDataLayout,
   measurePersonalDataCapacity,
-  PERSONAL_DATA_CAPACITY_WARN_RATIO,
-  PERSONAL_DATA_CAPACITY_WARN_BYTES,
+  resolvePersonalDiskPolicyLimits,
+  computePersonalDiskMinFreeBytes,
+  classifyPersonalDiskCapacity,
+  computePersonalDiskWriteReservationBytes,
+  applyPersonalDiskWriteReservation,
+  PERSONAL_DISK_POLICY_MIN_FREE_FLOOR_BYTES,
+  PERSONAL_DISK_POLICY_MIN_FREE_CEILING_BYTES,
+  PERSONAL_DISK_POLICY_CRITICAL_FLOOR_BYTES,
+  PERSONAL_DISK_POLICY_WRITE_RESERVATION_MAX_BYTES,
+  PERSONAL_DISK_POLICY_DEFAULT_LIMITS,
   type PersonalDataLayout,
-  type PersonalDataCapacity
+  type PersonalDataCapacity,
+  type PersonalDiskTier,
+  type PersonalDiskPolicyLimits,
+  type PersonalDiskPolicyInput,
+  type PersonalDiskClassification
 } from './dataroot.js';
+
+// Default project workspace root ladder (feat/project-default-workspace).
+export {
+  selectWorkspaceRoot,
+  resolveWorkspaceMinFreeBytes,
+  nodeStatFs,
+  WORKSPACE_ROOT_DIR_NAME,
+  WORKSPACE_FALLBACK_DIR_NAME,
+  WORKSPACE_MIN_FREE_DEFAULT_BYTES,
+  type StatFsPort,
+  type WorkspaceRootSource,
+  type WorkspaceRootResolution,
+  type WorkspaceVolumeStats
+} from './workspace-root.js';
 
 export { FsObjectStore } from './fs-object-store.js';
 export { syncDirectory } from './durable-fs.js';

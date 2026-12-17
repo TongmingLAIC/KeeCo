@@ -401,7 +401,7 @@ export function CreatedSkills({
                       key={skill.latestRevisionId}
                       owner={frameworkOwner}
                       initiallyOpen={false}
-                      detail={{ skillId: skill.id, revisionId: skill.latestRevisionId! }}
+                      detail={{ skillId: skill.id, revisionId: skill.latestRevisionId!, name }}
                     />
                   )}
                 </CapabilityListItem>

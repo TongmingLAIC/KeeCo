@@ -2,9 +2,6 @@ import { sha256Hex } from '@keeco/contracts/sha256';
 import { snapshotJsonValue, type JsonValue } from './values.js';
 import type { DecisionBinding, DecisionRequest } from './decision.js';
 
-export const AGENT_COMPLETION_DECISION = 'agent.turn.complete';
-export const AGENT_RECOVERY_DECISION = 'agent.failure.recover';
-
 function canonical(value: JsonValue): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (value !== null && typeof value === 'object')

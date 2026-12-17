@@ -1,5 +1,12 @@
 import { Validator } from '@cfworker/json-schema';
 import { declaredProviderSchema, isPluginReferenceUrl, parseResourceIcon } from '@keeco/contracts';
+import {
+  assertModelOperationSchema,
+  isModelAdapterModule,
+  isModelAdapterRequestPath,
+  validAdapterOptions,
+  isModelAdapterPath
+} from '@keeco/contracts/model-operation-schema';
 import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
 import semver from 'semver';
 import { isScalar, parseAllDocuments, visit } from 'yaml';
@@ -143,10 +150,97 @@ function checkModelService(spec, location) {
         fail(field + '.endpoint', 'unknown endpoint ' + route.endpoint);
       if (route.discovery.endpoint && !Object.hasOwn(spec.endpoints, route.discovery.endpoint))
         fail(field + '.discovery.endpoint', 'unknown endpoint ' + route.discovery.endpoint);
-      for (const [operation, version] of Object.entries(route.operations))
+      const extension = role === 'extension';
+      if (extension !== (route.protocol === 'model.extension'))
+        fail(field + '.protocol', 'model.extension belongs to services.extension');
+      if (extension && !route.adapter) fail(field + '.adapter', 'expected an extension adapter');
+      const video = route.protocol === 'video.generations';
+      const realtime = route.protocol === 'model.realtime';
+      const speech = route.protocol === 'dashscope.asr.realtime';
+      if (
+        realtime !== (role === 'realtime') ||
+        (speech && role !== 'audio') ||
+        (video && role !== 'video')
+      )
+        fail(field + '.protocol', 'unexpected transport for this service');
+      if ((realtime || speech || video) && (!route.adapter || route.discovery.mode !== 'manual'))
+        fail(field + '.adapter', 'expected a transport adapter and manual discovery');
+      if (video !== Boolean(route.adapter?.video) || (role === 'video' && route.adapter && !video))
+        fail(field + '.adapter.video', 'expected video paths only for video.generations');
+      for (const [key, path] of Object.entries(route.adapter?.video ?? {}))
+        if (key.endsWith('Path') && !isModelAdapterPath(path))
+          fail(field + '.adapter.video.' + key, 'expected a fixed endpoint path');
+      if (!extension && route.operationSchemas)
+        fail(field + '.operationSchemas', 'only extension routes declare operation schemas');
+      if (route.adapter && !isModelAdapterModule(route.adapter.module))
+        fail(field + '.adapter.module', 'expected a package-relative JavaScript file');
+      if (
+        route.adapter &&
+        (!isModelAdapterRequestPath(route.adapter.path) ||
+          !validAdapterOptions(route.adapter, route.protocol))
+      )
+        fail(field + '.adapter.path', 'expected a fixed endpoint path');
+      if (
+        route.adapter?.directoryPath !== undefined &&
+        (!isModelAdapterPath(route.adapter.directoryPath) ||
+          role !== 'language' ||
+          route.discovery.mode !== 'list' ||
+          route.discovery.protocol !== 'openai.models' ||
+          (route.discovery.endpoint ?? route.endpoint) !== route.endpoint)
+      )
+        fail(
+          field + '.adapter.directoryPath',
+          'expected a fixed openai.models directory on the language endpoint'
+        );
+      if (route.adapter?.poll?.filePath && !isModelAdapterPath(route.adapter.poll.filePath))
+        fail(field + '.adapter.poll.filePath', 'expected a fixed endpoint path');
+      if (route.adapter?.poll && !isModelAdapterPath(route.adapter.poll.path))
+        fail(field + '.adapter.poll.path', 'expected a fixed endpoint path');
+      if (route.adapter?.stream && role !== 'language')
+        fail(field + '.adapter.stream', 'only language routes support streaming');
+      if (route.adapter?.poll && !['image', 'extension', 'audio'].includes(role))
+        fail(field + '.adapter.poll', 'expected a polling-capable route');
+      for (const [operation, version] of Object.entries(route.operations)) {
         if (!validVersion(version))
           fail(field + '.operations.' + operation, 'expected a SemVer operation version');
+        if (
+          extension &&
+          (!operation.startsWith('model.') ||
+            !Object.hasOwn(route.operationSchemas ?? {}, operation))
+        )
+          fail(field + '.operationSchemas', 'expected a schema for each model.* operation');
+      }
+      for (const [operation, description] of Object.entries(route.operationSchemas ?? {})) {
+        const key = field + '.operationSchemas.' + operation;
+        if (!Object.hasOwn(route.operations, operation)) fail(key, 'unknown operation');
+        if (description.path !== undefined && !isModelAdapterRequestPath(description.path))
+          fail(key + '.path', 'expected a fixed endpoint path');
+        for (const side of ['input', 'output']) {
+          try {
+            assertModelOperationSchema(description[side]);
+          } catch (error) {
+            fail(key + '.' + side, error.message);
+          }
+        }
+      }
     }
+}
+
+export function readModelAdapterModules(resource, read) {
+  const modules = {};
+  for (const service of Object.values(resource.spec.services))
+    for (const { adapter } of Object.values(service.routes)) {
+      if (!adapter || Object.hasOwn(modules, adapter.module)) continue;
+      const bytes = read(adapter.module);
+      if (bytes.byteLength > 64 * 1024) fail(adapter.module, 'adapter exceeds the 64 KiB limit');
+      const source = new globalThis.TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+        bytes
+      );
+      if (!source.trim() || source.includes('\0'))
+        fail(adapter.module, 'expected JavaScript source');
+      modules[adapter.module] = source;
+    }
+  return modules;
 }
 
 // The public parser returns the same keyed model for both authoring forms.

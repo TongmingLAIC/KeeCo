@@ -1,0 +1,6 @@
+.navigation-menu-icon {
+  display: block;
+  flex: none;
+  background-color: currentColor;
+  mask: url('../../shared/assets/mobile/openSidebar.svg') center no-repeat;
+}

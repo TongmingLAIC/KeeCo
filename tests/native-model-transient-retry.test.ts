@@ -4,16 +4,26 @@
  * records the final result or the last failure after the retry budget.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { AgentRunOrchestrator, GovernedLlmAdapter, HarnessBootstrap } from '@keeco/execution-plane';
+import { MODEL_EXECUTION_TIMEOUT_MS } from '@keeco/agent-protocol';
+import {
+  AgentRunOrchestrator,
+  catalogInvocationResolver,
+  catalogRouteId,
+  GovernedLlmAdapter,
+  HarnessBootstrap
+} from '@keeco/execution-plane';
 import { isTransientProviderRefusal, ProviderHttpError } from '@keeco/model-adapters';
 import { QuotaExceededError } from '@keeco/quota';
+import { MonthlyBudgetError } from '@keeco/usage';
 import {
+  buildExecutionBinding,
+  modelSemanticDigest,
   ModelAuthorityError,
   type ModelClient,
   type ModelGenerateRequest,
   type ModelResponse
 } from '@keeco/agent-runtime';
-import type { SessionModelRetry } from '@keeco/contracts';
+import type { MonitorTiming, SessionModelRetry } from '@keeco/contracts';
 import type { SessionClaimInput } from '@keeco/harness';
 import { createUserMessage } from '@keeco/harness/runtime/types';
 import type { GenerateOptions, StreamChunk } from '@keeco/harness/runtime/types';
@@ -24,7 +34,6 @@ import {
   MemorySessionPersistence,
   createMemoryPersistencePlugin,
   fixtureResolver,
-  invocationFor,
   until
 } from './fixtures/dsh-run-path/helpers.js';
 
@@ -33,8 +42,8 @@ vi.mock('@keeco/model-adapters', async (importOriginal) => {
   return {
     ...adapters,
     // Exercise the real abortable wait with a small delay in this fixture.
-    transientRetryDelay: (_retry: number, signal?: AbortSignal) =>
-      adapters.transientRetryDelay(-10, signal)
+    transientRetryDelay: (_retry: number, signal?: AbortSignal, minimumMs?: number) =>
+      adapters.transientRetryDelay(-10, signal, minimumMs)
   };
 });
 
@@ -240,10 +249,44 @@ describe('governed model dispatch', () => {
     expect(client.calls).toHaveLength(1);
   });
 
-  it.each([400, 401, 404, 413])('does not repeat HTTP %i', async (status) => {
+  it.each([400, 401, 404, 408, 413, 500, 502, 504])('does not repeat HTTP %i', async (status) => {
     const client = new ScriptedClient();
     client.script = () => Promise.reject(refusal(status));
     await expect(collect(streamOf(client))).rejects.toMatchObject({ status });
+    expect(client.calls).toHaveLength(1);
+  });
+
+  it('waits for a local token window before re-entering admission', async () => {
+    const client = new ScriptedClient();
+    client.script = (attempt) => {
+      if (attempt === 1) throw new QuotaExceededError('provider:example:tokens', 60_000);
+      return ANSWER;
+    };
+    vi.useFakeTimers();
+    try {
+      const pending = collect(streamOf(client));
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(client.calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(textOf(await pending)).toBe('ok');
+      expect(client.calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not schedule a retry beyond the generation deadline', async () => {
+    const client = new ScriptedClient();
+    const limited = new ProviderHttpError(
+      'provider_http_error',
+      429,
+      'busy',
+      undefined,
+      undefined,
+      MODEL_EXECUTION_TIMEOUT_MS
+    );
+    client.script = () => Promise.reject(limited);
+    await expect(collect(streamOf(client))).rejects.toMatchObject({ status: 429 });
     expect(client.calls).toHaveLength(1);
   });
 
@@ -252,7 +295,9 @@ describe('governed model dispatch', () => {
     const controller = new AbortController();
     client.script = () => {
       setTimeout(() => controller.abort(), 0);
-      return Promise.reject(refusal(429));
+      return Promise.reject(
+        new ProviderHttpError('provider_http_error', 429, 'busy', undefined, undefined, 60_000)
+      );
     };
     await expect(collect(streamOf(client, controller.signal))).rejects.toMatchObject({
       name: 'AbortError'
@@ -262,19 +307,56 @@ describe('governed model dispatch', () => {
 });
 
 describe('a bridged run meets a transient refusal', () => {
+  function bindingFor(id: string, owner = 'session-owner') {
+    const model = {
+      identifier: id,
+      modelCatalogId: id,
+      providerId: `provider-${id}`,
+      routeProtocol: 'openai-chat',
+      routeId: `route-${id}`,
+      upstreamModelId: id,
+      providerBaseUrl: 'https://provider.invalid'
+    };
+    return buildExecutionBinding({
+      principal: {
+        tenantId: 'tenant-transient',
+        workspaceId: 'workspace-transient',
+        subject: { kind: 'user', id: owner },
+        source: 'trusted-local',
+        delegatedBy: null
+      },
+      model: { ...model, semanticDigest: modelSemanticDigest(model) },
+      agent: null,
+      tools: [],
+      skills: [],
+      budget: { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 },
+      compilerVersion: 'test',
+      targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null }
+    });
+  }
+  const original = bindingFor('transient-model');
+  const provider = catalogRouteId(original.model!.providerId);
   const table = new FixtureSessionTable();
   const ledger = new MemoryRunLedger({ table });
   const client = new ScriptedClient();
   const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'transient-owner' });
-  const retryFrames: { runId: string; progress: SessionModelRetry | null; calls: number }[] = [];
+  const retryFrames: {
+    runId: string;
+    attemptId: string;
+    progress: SessionModelRetry | null;
+    calls: number;
+  }[] = [];
+  const timings: MonitorTiming[] = [];
   const orchestrator = new AgentRunOrchestrator({
     bootstrap,
     ledger,
+    timing: (value) => timings.push(value),
     preview: {
       publish(frame) {
         if (frame.modelRetry !== undefined) {
           retryFrames.push({
             runId: frame.runId,
+            attemptId: frame.attemptId,
             progress: frame.modelRetry,
             calls: client.calls.length
           });
@@ -306,7 +388,8 @@ describe('a bridged run meets a transient refusal', () => {
     const selection = await orchestrator.selectOrCreate(
       {
         ownership,
-        agentOptions: { provider: 'governed', model: 'transient-model' },
+        executionBinding: original,
+        agentOptions: { provider, model: original.model!.identifier },
         resume: false
       },
       async (_runId, context) => {
@@ -325,11 +408,13 @@ describe('a bridged run meets a transient refusal', () => {
       failureCode: settlements[0]?.failureCode,
       failureRetryCount: settlements[0]?.failureRetryCount,
       attempts: client.calls.length - before,
+      timings: timings.filter((event) => event.runId === ownership.runId),
       retryFrames: retryFrames
         .filter((frame) => frame.runId === ownership.runId)
         .map((frame) => ({ progress: frame.progress, calls: frame.calls - before })),
       modelCalls: ledger.correlationsOf(ownership.runId).filter((row) => row.kind === 'model'),
       turnEnd: events.findLast((event) => event.type === 'turn/end')?.data.reason,
+      source: events.findLast((event) => event.type === 'assistant/message')?.data.message.source,
       replies: events.filter((event) => event.type === 'assistant/message').length
     };
   };
@@ -350,12 +435,12 @@ describe('a bridged run meets a transient refusal', () => {
       )
     });
     bootstrap.registerGovernedRoutes({
-      routes: { governed: { name: 'transient refusal fixture route' } },
+      routes: { [provider]: { name: 'transient refusal fixture route' } },
       clientFor: () => client,
-      resolveInvocation: async (input) => {
-        const bound = await ledger.resolveRunForSession(input.sessionId ?? '');
-        return bound ? invocationFor(bound, input.callId) : null;
-      }
+      resolveInvocation: catalogInvocationResolver({
+        ledger,
+        runs: { loadRunBinding: async () => ({ ...original.principal, binding: original }) }
+      })
     });
   });
 
@@ -367,12 +452,110 @@ describe('a bridged run meets a transient refusal', () => {
     await bootstrap.close();
   });
 
+  it.each(['backoff', 'in-flight'])('switches only the active retry during %s', async (phase) => {
+    const key = `switch-${phase}`;
+    const { runId } = ownershipFor(key);
+    const next = bindingFor('replacement-model');
+    const start = client.calls.length;
+    const pending = runToSettlement(key, (attempt, request) => {
+      if (attempt === 1)
+        throw new ProviderHttpError(
+          'provider_http_error',
+          503,
+          'busy',
+          undefined,
+          undefined,
+          phase === 'backoff' ? 60_000 : 0
+        );
+      if (request.invocation?.modelIdentifier === original.model!.identifier)
+        return new Promise((_, reject) => {
+          request.signal!.addEventListener('abort', () => reject(request.signal!.reason), {
+            once: true
+          });
+        });
+      request.onDelta?.({ text: 'ok' });
+      return ANSWER;
+    });
+    const calls = phase === 'backoff' ? 1 : 2;
+    await until(() => retryFrames.at(-1)?.runId === runId && client.calls.length === start + calls);
+    const { attemptId } = retryFrames.at(-1)!;
+    expect(orchestrator.retryModel(runId, 'obsolete', next)).toBe(false);
+    expect(orchestrator.retryModel(runId, attemptId, bindingFor('other-model', 'foreign'))).toBe(
+      false
+    );
+    expect(orchestrator.retryModel(runId, attemptId, next)).toBe(true);
+    expect(orchestrator.retryModel(runId, attemptId, original)).toBe(false);
+    const result = await pending;
+    expect(result.turnEnd).toEqual({ kind: 'completed' });
+    expect(result.replies).toBe(1);
+    expect(result.modelCalls).toHaveLength(1);
+    expect(result.attempts).toBe(calls + 1);
+    expect(result.retryFrames.at(-1)?.progress).toBeNull();
+    const route = {
+      provider: catalogRouteId(next.model!.providerId),
+      model: next.model!.identifier
+    };
+    expect(result.source).toMatchObject(route);
+    expect(result.modelCalls[0]?.receipt?.result).toMatchObject({ retryRoute: route, text: 'ok' });
+    expect(client.calls.at(-1)).toMatchObject({
+      transcript: client.calls[start]!.transcript,
+      recoveryAttempt: calls,
+      invocation: {
+        runId,
+        attemptId,
+        bindingDigest: original.closureDigest,
+        callId: client.calls[start]!.invocation!.callId,
+        modelCatalogId: next.model!.modelCatalogId,
+        modelIdentifier: next.model!.identifier
+      }
+    });
+    expect(orchestrator.retryModel(runId, attemptId, original)).toBe(false);
+  });
+
+  it('keeps the selected model on the next step of the same run', async () => {
+    const key = 'switch-then-tool';
+    const { runId } = ownershipFor(key);
+    const next = bindingFor('replacement-model');
+    const start = client.calls.length;
+    const pending = runToSettlement(key, (attempt) => {
+      if (attempt === 1)
+        throw new ProviderHttpError(
+          'provider_http_error',
+          503,
+          'busy',
+          undefined,
+          undefined,
+          60_000
+        );
+      if (attempt === 2)
+        return {
+          content: null,
+          reasoning: 'Check availability',
+          toolCalls: [{ id: 'probe', name: 'lookup', arguments: '{}' }]
+        };
+      return ANSWER;
+    });
+    await until(() => retryFrames.at(-1)?.runId === runId);
+    expect(orchestrator.retryModel(runId, retryFrames.at(-1)!.attemptId, next)).toBe(true);
+    const result = await pending;
+    expect(result.turnEnd).toEqual({ kind: 'completed' });
+    expect(client.calls.slice(start).map((call) => call.invocation?.modelIdentifier)).toEqual([
+      original.model!.identifier,
+      next.model!.identifier,
+      next.model!.identifier
+    ]);
+    expect(client.calls.at(-1)?.transcript).toContainEqual(
+      expect.objectContaining({ role: 'assistant', reasoning: 'Check availability' })
+    );
+    expect(result.source).toMatchObject({ model: next.model!.identifier });
+  });
+
   it.each([
     ['rate-recovers', () => refusal(429), 'provider_rate_limited'],
     [
-      'quota-recovers',
-      () => new ProviderHttpError('provider_quota_exceeded', 429, '模型服务额度不足。'),
-      'provider_quota_exceeded'
+      'local-rate-recovers',
+      () => new QuotaExceededError('provider:example:rpm', 100),
+      'provider_rate_limited'
     ]
   ])(
     'clears the status on recovery inside one durable dispatch (%s)',
@@ -384,6 +567,15 @@ describe('a bridged run meets a transient refusal', () => {
       });
       expect(result.controlFailure).toBeUndefined();
       expect(result.attempts).toBe(2);
+      expect(result.timings.map((event) => event.phase)).toEqual(
+        expect.arrayContaining(['routing', 'context', 'retry'])
+      );
+      expect(result.timings).toContainEqual(
+        expect.objectContaining({ phase: 'context', strategyVersion: expect.any(String) })
+      );
+      expect(result.timings.filter((event) => event.phase === 'retry')).toEqual([
+        expect.objectContaining({ errorCode: reason, elapsedMs: expect.any(Number) })
+      ]);
       expect(result.retryFrames).toEqual([
         { calls: 1, progress: { attempt: 1, maxRetries: 10, reason } },
         { calls: 2, progress: null }
@@ -402,23 +594,71 @@ describe('a bridged run meets a transient refusal', () => {
     [
       'provider-quota',
       () => new ProviderHttpError('provider_quota_exceeded', 429, '模型服务额度不足。'),
-      'provider_quota_exceeded'
+      '模型服务额度不足。'
     ],
-    ['provider-rate', () => refusal(429), 'provider_rate_limited'],
+    [
+      'monthly-quota',
+      () => new MonthlyBudgetError('monthly_quota_exceeded'),
+      'monthly_quota_exceeded'
+    ],
     [
       'connected-quota',
       () =>
         Object.assign(new Error('budget'), { code: 'connected_model_inference_budget_exhausted' }),
-      'provider_quota_exceeded'
+      'connected_model_inference_budget_exhausted'
     ],
     [
-      'local-quota',
+      'local-cost',
       () => new QuotaExceededError('provider:example:cost', 86_400_000),
       'provider_quota_exceeded'
     ],
     [
+      'local-spend',
+      () => new QuotaExceededError('provider:example:spend', 86_400_000),
+      'provider_quota_exceeded'
+    ]
+  ])('settles %s without waiting or retrying', async (key, fail, message) => {
+    const result = await runToSettlement(key, () => {
+      throw fail();
+    });
+    expect(result.attempts).toBe(1);
+    expect(result.retryFrames).toEqual([]);
+    expect(result.timings.filter((event) => event.phase === 'retry')).toEqual([]);
+    expect(result.failureCode).toBe('provider_quota_exceeded');
+    expect(result.failureRetryCount).toBeUndefined();
+    expect(result.modelCalls).toHaveLength(1);
+    expect(result.modelCalls[0]!.receipt).toMatchObject({
+      outcome: 'failed',
+      result: { finish: { kind: 'error', failure: { code: 'provider_quota_exceeded', message } } }
+    });
+    expect(result.replies).toBe(0);
+  });
+
+  it('stops an active retry when the provider reports exhausted quota', async () => {
+    const result = await runToSettlement('rate-then-quota', (attempt) => {
+      if (attempt === 1) throw refusal(429);
+      throw new ProviderHttpError('provider_quota_exceeded', 429, '模型服务额度不足。');
+    });
+    expect(result.attempts).toBe(2);
+    expect(result.retryFrames).toEqual([
+      { calls: 1, progress: { attempt: 1, maxRetries: 10, reason: 'provider_rate_limited' } }
+    ]);
+    expect(result.failureCode).toBe('provider_quota_exceeded');
+    expect(result.failureRetryCount).toBe(1);
+    expect(result.modelCalls).toHaveLength(1);
+    expect(result.modelCalls[0]!.receipt?.result).toMatchObject({
+      finish: {
+        kind: 'error',
+        failure: { code: 'provider_quota_exceeded', status: 429, retryCount: 1 }
+      }
+    });
+  });
+
+  it.each([
+    ['provider-rate', () => refusal(429), 'provider_rate_limited'],
+    [
       'local-rate',
-      () => new QuotaExceededError('provider:example:tokens', 60_000),
+      () => new QuotaExceededError('provider:example:tokens', 1),
       'provider_rate_limited'
     ]
   ])('shows all ten retries and the final reason for %s', async (key, fail, reason) => {
@@ -472,17 +712,29 @@ describe('a bridged run meets a transient refusal', () => {
     });
   });
 
-  it('does not retry a quota error that already reports inference usage', async () => {
-    const result = await runToSettlement('quota-after-inference', () => {
-      throw new ProviderHttpError('provider_quota_exceeded', 429, '模型服务额度不足。', {
-        promptTokens: 1,
-        completionTokens: 0,
-        totalTokens: 1
-      });
+  it('keeps a provider-declared hard limit terminal even without inference usage', async () => {
+    const result = await runToSettlement('hard-limit', () => {
+      throw new ProviderHttpError(
+        'provider_quota_exceeded',
+        429,
+        '已达到周用量上限',
+        undefined,
+        false
+      );
     });
     expect(result.attempts).toBe(1);
     expect(result.retryFrames).toEqual([]);
-    expect(result.modelCalls[0]!.receipt?.outcome).toBe('failed');
+    expect(result.failureCode).toBe('provider_quota_exceeded');
+  });
+
+  it('does not retry a quota error that already reports inference usage', async () => {
+    const usage = { promptTokens: 1, completionTokens: 0, totalTokens: 1 };
+    const result = await runToSettlement('quota-after-inference', () => {
+      throw new ProviderHttpError('provider_quota_exceeded', 429, '模型服务额度不足。', usage);
+    });
+    expect(result.attempts).toBe(1);
+    expect(result.retryFrames).toEqual([]);
+    expect(result.modelCalls[0]!.receipt).toMatchObject({ outcome: 'failed', usage });
   });
 
   it('preserves the public summary, usage and failure code of a billed interruption', async () => {

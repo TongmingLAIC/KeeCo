@@ -35,24 +35,6 @@ describe('live status', () => {
     expect(screen.getByRole('status').className).toBe('sess-sr-only');
     expect(document.querySelector('.sess-live-elapsed')).not.toBeNull();
   });
-  it('waits for a real decision and resumes only after its answered receipt', () => {
-    const pending = { kind: 'decision' as const, item: call({ decision: { status: 'pending' } }) };
-    const view = render(
-      <TurnLiveStatus live={pending} state={initialSessionViewState} items={[]} />
-    );
-    expect(screen.getByRole('status').textContent).toBe('等待你决定下一步');
-    expect(document.querySelector('.sess-live-elapsed')).toBeNull();
-    view.rerender(
-      <TurnLiveStatus
-        live={{ ...pending, item: call({ decision: { status: 'answered' } }) }}
-        state={initialSessionViewState}
-        items={[]}
-      />
-    );
-    expect(screen.getByRole('status').textContent).toBe('运行中');
-    expect(screen.getByRole('status').className).toBe('sess-sr-only');
-    expect(document.querySelector('.sess-live-elapsed')).not.toBeNull();
-  });
   it('keeps enterprise marks attached to the actual model instead of an earlier model', () => {
     const items = [
       call({

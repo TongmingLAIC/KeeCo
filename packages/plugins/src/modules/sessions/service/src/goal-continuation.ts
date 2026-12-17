@@ -431,7 +431,7 @@ export class SessionGoalContinuation {
   private readonly goals: SessionGoalStore;
   private readonly sessions: SessionService;
   private readonly now: () => Date;
-  private readonly canWake: (goal: SessionGoalRecord) => boolean;
+  private readonly canWake: (goal: SessionGoalRecord) => boolean | Promise<boolean>;
 
   constructor(deps: {
     store: SessionStore;
@@ -440,7 +440,7 @@ export class SessionGoalContinuation {
     now?: () => Date;
     observeCalendar?: GoalCalendarObserver;
     /** Composition-owned residency selection; never supplied by a goal request. */
-    canWake?: (goal: SessionGoalRecord) => boolean;
+    canWake?: (goal: SessionGoalRecord) => boolean | Promise<boolean>;
   }) {
     this.observeCalendar = deps.observeCalendar;
     this.store = deps.store;
@@ -1008,7 +1008,7 @@ export class SessionGoalContinuation {
     const due = await this.goals.listDueGoals(now, limit);
     const outcomes: GoalWakeOutcome[] = [];
     for (const entry of due) {
-      if (!this.canWake(entry.goal)) continue;
+      if (!(await this.canWake(entry.goal))) continue;
       const scope: SessionTenantScope = { tenantId: entry.tenantId };
       try {
         const result = await this.wakeOne(scope, entry.sessionId, entry.goal, now);

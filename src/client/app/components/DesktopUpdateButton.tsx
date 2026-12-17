@@ -44,9 +44,11 @@ export function DesktopUpdateButton({
               ? interfaceCopy('重试安装')
               : interfaceCopy('重启更新')
             : download
-              ? state.phase === 'error'
-                ? interfaceCopy('重试下载')
-                : interfaceCopy('下载更新')
+              ? state.store
+                ? interfaceCopy('前往 {{v0}} 更新', { v0: state.store })
+                : state.phase === 'error'
+                  ? interfaceCopy('重试下载')
+                  : interfaceCopy('下载更新')
               : interfaceCopy('检查更新');
   const disabled =
     pending || ['disabled', 'checking', 'downloading', 'installing'].includes(state.phase);
@@ -56,7 +58,9 @@ export function DesktopUpdateButton({
       ? state.retry === 'check'
         ? interfaceCopy('检查更新失败，请稍后重试。')
         : state.retry === 'download'
-          ? interfaceCopy('下载失败，当前版本可继续使用。')
+          ? state.store
+            ? interfaceCopy('无法打开安装程序或商店，请重试。')
+            : interfaceCopy('下载失败，当前版本可继续使用。')
           : interfaceCopy('安装未完成，请重试或重新打开应用。')
       : null;
   return (
@@ -80,7 +84,7 @@ export function DesktopUpdateButton({
         )
       ) : (
         <Button
-          type="text"
+          type={details ? 'default' : 'text'}
           className="desktop-update-action"
           aria-label={label}
           title={
@@ -106,7 +110,17 @@ export function DesktopUpdateButton({
       )}
       {details && state.mode === 'manual' && state.phase === 'available' && (
         <StatusNotice as="p" tone="info" role="status">
-          {interfaceCopy('下载后打开安装包完成更新。')}
+          {state.appImage
+            ? interfaceCopy('下载后，在文件属性中允许执行 AppImage，再打开新版本。')
+            : state.percent === 100
+              ? interfaceCopy('已保存到下载文件夹，请打开安装包完成更新。')
+              : interfaceCopy('下载后打开安装包完成更新。')}
+        </StatusNotice>
+      )}
+      {details && state.notes && <p className="desktop-update-notes">{state.notes}</p>}
+      {details && state.store && state.phase === 'available' && state.percent === 100 && (
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('请在 {{v0}} 中完成更新。', { v0: state.store })}
         </StatusNotice>
       )}
       {error && (

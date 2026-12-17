@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PeerConnectionsStatus, PeerConnectionView, PeerGrantView } from '@keeco/contracts';
 import type { AccountConnectionView } from '@keeco/shared/hooks/useAccountConnection';
-import { addTopologyAgentGroups, connectionTopology } from './connectionTopology';
+import { addTopologyAgentGroups, connectionTopology, ungroupedAgents } from './connectionTopology';
 import { peerGrantPresentation } from './PeerSharing';
 
 const pair: PeerConnectionView = {
@@ -36,6 +36,21 @@ const link: AccountConnectionView['connections'][number] = {
 };
 
 describe('KeeCo connection topology', () => {
+  it('only includes visible candidates outside the enterprise groups as standalone agents', () => {
+    const first = { id: 'a', name: '助手' },
+      second = { id: 'b', name: '助手' };
+    const entries = ungroupedAgents('service', {
+      groups: [{ id: 'g', name: '团队', version: 1, members: [first] }],
+      candidates: [first, second],
+      canManage: false
+    });
+    expect(entries).toMatchObject([
+      {
+        node: { id: 'enterprise-agent:b', role: 'candidate' },
+        edges: [{ source: 'service', kind: 'candidate', status: '未分组' }]
+      }
+    ]);
+  });
   it('keeps group membership scoped to each entity and group across shared agent IDs', () => {
     const base = connectionTopology({ local: true, account: undefined, peer });
     const group = { id: 'team', name: 'Research', members: [{ id: 'analyst', name: 'Analyst' }] };
@@ -183,6 +198,44 @@ describe('KeeCo connection topology', () => {
       { id: 'peer:pair', status: '撤销待确认', medium: '路径待探测' }
     ]);
     expect(view.neighbors[0]?.edges[1]).not.toHaveProperty('observedAt');
+  });
+
+  it('separates pairing, network permission and measured reachability', () => {
+    const observedAt = '2026-12-04T00:00:00Z';
+    const connection = { state: 'connected', path: 'wss-relay', observedAt, error: null } as const;
+    function link(changes: Partial<PeerConnectionView>, checking = false) {
+      return connectionTopology({
+        local: true,
+        account: undefined,
+        checking: checking ? pair.id : undefined,
+        peer: { ...peer, observedAt, pairs: [{ ...pair, connection, ...changes }] }
+      }).neighbors[0]!.edges[0]!;
+    }
+    const pending = { state: 'pending', acknowledged: false } as const;
+    expect(link(pending).phase).toBe('pending');
+    expect(link({ ...pending, direction: 'outgoing' }).phase).toBe('waiting');
+    expect(link({ ...pending, direction: 'outgoing', awaitingReceipt: true }).phase).toBe(
+      'receipt'
+    );
+    expect(link({ networkNegotiating: true }).phase).toBe('negotiating');
+    expect(link({ networkStopped: true })).toMatchObject({
+      phase: 'stopped',
+      medium: '路径待探测'
+    });
+    expect(link({ networkExpiresAt: observedAt }).phase).toBe('expired');
+    expect(link({ networkMutualAutoRenew: true, networkExpiresAt: observedAt }).phase).toBe(
+      'connected'
+    );
+    expect(
+      link({ networkStopped: true, connection: { ...connection, path: 'lan' } })
+    ).toMatchObject({
+      phase: 'connected',
+      medium: '局域网'
+    });
+    expect(link({ connection: { ...connection, state: 'unavailable' } }, true).phase).toBe(
+      'retrying'
+    );
+    expect(link({ revocationPending: true }, true)).not.toHaveProperty('observedAt');
   });
 
   it('uses the same service identity from Web and keeps authorized devices in their own ID space', () => {

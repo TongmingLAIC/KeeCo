@@ -22,32 +22,30 @@ UNIT_VALUES['-'.charCodeAt(0)] = 62;
 UNIT_VALUES['_'.charCodeAt(0)] = 63;
 
 export function decodeBase64Text(text: string): Uint8Array {
-  const units: number[] = [];
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    if (code === 0x3d) break; // '=' — Node stops decoding at the first padding
+  const padding = text.indexOf('=');
+  const end = padding < 0 ? text.length : padding;
+  // Count before allocating: embedded bundles can contain millions of units.
+  let units = 0;
+  for (let i = 0; i < end; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 128 && UNIT_VALUES[code]! >= 0) units++;
+  }
+  const out = new Uint8Array(Math.floor((units * 3) / 4));
+  let bits = 0;
+  let pending = 0;
+  let offset = 0;
+  for (let i = 0; i < end; i++) {
+    const code = text.charCodeAt(i);
     if (code >= 128) continue;
     const value = UNIT_VALUES[code]!;
-    if (value >= 0) units.push(value);
+    if (value < 0) continue;
+    pending = (pending << 6) | value;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[offset++] = pending >>> bits;
+    }
   }
-  const fullGroups = Math.floor(units.length / 4);
-  const trailing = units.length % 4;
-  const out = new Uint8Array(fullGroups * 3 + (trailing === 2 ? 1 : trailing === 3 ? 2 : 0));
-  let offset = 0;
-  const emit = (a: number, b: number, c: number, d: number): void => {
-    out[offset++] = (a << 2) | (b >> 4);
-    if (c >= 0) out[offset++] = (b << 4) | (c >> 2);
-    if (d >= 0) out[offset++] = (c << 6) | d;
-  };
-  let group = 0;
-  while (group < fullGroups) {
-    const base = group * 4;
-    emit(units[base]!, units[base + 1]!, units[base + 2]!, units[base + 3]!);
-    group += 1;
-  }
-  if (trailing === 2) emit(units[group * 4]!, units[group * 4 + 1]!, -1, -1);
-  else if (trailing === 3)
-    emit(units[group * 4]!, units[group * 4 + 1]!, units[group * 4 + 2]!, -1);
   return out;
 }
 

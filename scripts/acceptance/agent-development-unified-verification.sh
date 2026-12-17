@@ -88,7 +88,7 @@ step 05-client-tests npm run test -w @keeco/client -- \
   app/session/useSessionView.test.tsx \
   app/session/SessionTimeline.test.tsx \
   ../../packages/plugins/src/modules/authoring/client/agentWorkflow/components/AgentDebugSession.test.tsx \
-  admin/pages/tenant/agents/AgentWorkbenchPage.test.tsx \
+  ../../packages/plugins/src/modules/tenant-console/client/pages/tenant/agents/AgentWorkbenchPage.test.tsx \
   shared/api/agentLifecycle.test.ts \
   ../../packages/plugins/src/modules/authoring/client/agentWorkflow/components/ConnectorConfigRow.test.tsx \
   ../../packages/plugins/src/modules/authoring/client/agentWorkflow/components/PluginConfigSection.test.tsx

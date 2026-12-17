@@ -1,4 +1,3 @@
-import { createStarmapPlugin, starmapPackage } from '@keeco/plugins/starmap';
 import { verifyDriverInstallation } from '@keeco/computer-use-cua';
 import { createLinkeeCommunityPlugin, defaultCommunity } from '@keeco/plugins/linkee-community';
 import {
@@ -15,6 +14,9 @@ import {
   discoverNativeTargetTools,
   type NativeToolInvoker
 } from '@keeco/execution-plane';
+import { SqlAuthorizationAuditStore } from '@keeco/identity';
+import { postgresIsolatedEngine } from '@keeco/storage';
+import { MemoryConsoleStore } from '../memory-library-console-store.js';
 import { StandardMcpSession } from '../standard-mcp-session.js';
 import {
   assembleConnectionsPlane,
@@ -57,6 +59,7 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
   const connectionsPlane = await assembleConnectionsPlane({
     pool,
     runtime,
+    standardPluginsAvailable: !!standardPlugins,
     secretsBox,
     nativePluginAdmission: d.nativePluginAdmission,
     deviceTrustForPrincipal: d.deviceTrustForPrincipal,
@@ -69,8 +72,6 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
     runtimePluginControls,
     accountIdentity
   });
-  if (standardPlugins)
-    await composition.mount({ name: starmapPackage, plugin: createStarmapPlugin() });
   const projectWorkspace =
     config.projects && pool
       ? ProjectWorkspaceManager.forPostgres(pool, {
@@ -200,7 +201,14 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
       installedMcp,
       installedMcpStore,
       pluginTarget,
-      config.runtime.workspaceId
+      config.runtime.workspaceId,
+      pool && sealedCredentials && secretsBox
+        ? new MemoryConsoleStore(
+            sealedCredentials,
+            async () => secretsBox,
+            new SqlAuthorizationAuditStore(postgresIsolatedEngine(pool))
+          )
+        : undefined
     );
   return {
     ...connectionsPlane,

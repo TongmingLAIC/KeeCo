@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { sha256Hex } from '@keeco/contracts/sha256';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
-  buildExecutionBinding
+  buildExecutionBinding,
+  workingRunIdentity
 } from '@keeco/agent-runtime';
 import { openSqliteSessionStore } from '@keeco/session';
 import { SqliteDocumentStore, documentDigest, type DocumentConsumerGuard } from '@keeco/document';
@@ -160,6 +162,94 @@ async function world(kind: 'legacy' | 'harness', existing?: Record<string, unkno
   const source = await localOfficeWorkingResourceSource(db, access);
   return { root, db, runs, access, source, identity, insert, binding, sessionId, runId, principal };
 }
+
+it('rechecks input and the entire model binding without sharing a mutable snapshot', async () => {
+  const { db, runs, runId, binding } = await world('harness');
+  const read = runs.createRunContextReader(runId);
+  const large = 'x'.repeat(128 * 1024);
+  const replace = (value: unknown) =>
+    db.query('UPDATE agent_runs SET binding=? WHERE id=?', [
+      value === null ? null : JSON.stringify(value),
+      runId
+    ]);
+  await replace({ ...binding, tools: [large] });
+  const first = (await read())!;
+  Object.assign(first.binding!, { tools: [] });
+  await db.query(
+    `UPDATE agent_runs SET input=json_set(input,'$.materialParts',json(?)),status='canceled' WHERE id=?`,
+    [JSON.stringify([{ type: 'text', text: 'changed' }]), runId]
+  );
+  let bytes = 0;
+  const stop = db.observeOperations((event) => {
+    bytes += event.readBytes;
+  });
+  const next = await read();
+  stop();
+  expect(bytes).toBeGreaterThan(0);
+  expect(bytes).toBeLessThan(large.length);
+  expect(next?.binding?.tools).toEqual([large]);
+  expect(next?.status).toBe('canceled');
+  expect(next?.input.materialParts).toEqual([{ type: 'text', text: 'changed' }]);
+  await replace({ ...binding, tools: ['different'] });
+  expect((await read())?.binding?.tools).toEqual(['different']);
+  await replace(null);
+  expect((await read())?.binding).toBeNull();
+  await db.query('DELETE FROM agent_runs WHERE id=?', [runId]);
+  expect(await read()).toBeNull();
+});
+
+it('reads the live working identity without transferring the tool closure', async () => {
+  const { db, runs, runId, binding, principal } = await world('harness');
+  const large = 'x'.repeat(128 * 1024);
+  const changed = { ...principal, subject: { kind: 'user', id: newEntityId() } };
+  const setBinding = (value: string | null) =>
+    db.query('UPDATE agent_runs SET binding=? WHERE id=?', [value, runId]);
+  await setBinding(JSON.stringify({ ...binding, principal: changed, tools: [large] }));
+  const expected = workingRunIdentity((await runs.getRun(runId))!);
+  expect(expected.binding?.principal).toEqual(changed);
+  expect(expected.input.principal).toEqual(principal);
+  let bytes = 0;
+  const stop = db.observeOperations((event) => {
+    bytes += event.readBytes;
+  });
+  expect(await runs.getWorkingIdentity(runId)).toStrictEqual(expected);
+  expect((await runs.getWorkingQuery(runId))?.run).toStrictEqual(expected);
+  expect((await runs.getWorkingSnapshot(runId))?.run).toStrictEqual(expected);
+  const scope = await runs.getRunHistoryScope(runId);
+  expect(scope?.binding).toStrictEqual(expected.binding);
+  expect(scope?.input.principal).toStrictEqual(principal);
+  expect(scope?.input.sessionContext?.sections).toEqual([]);
+  const authority = await runs.getRunAuthority(runId);
+  expect(authority?.binding).toStrictEqual(expected.binding);
+  expect(authority?.bindingProof).toBe(
+    sha256Hex(JSON.stringify({ ...binding, principal: changed, tools: [large] }))
+  );
+  expect(authority?.input).toStrictEqual(scope?.input);
+  expect(authority?.leaseGeneration).toBe(expected.leaseGeneration);
+  expect(authority?.executionKind).toBe(expected.executionKind);
+  stop();
+  expect(bytes).toBeGreaterThan(0);
+  expect(bytes).toBeLessThan(large.length);
+  const portable = new SqliteRunStore({
+    query: db.query.bind(db),
+    transaction: db.transaction.bind(db),
+    transact: db.transact.bind(db),
+    coordinate: db.coordinate.bind(db)
+  });
+  expect(await portable.getRunAuthority(runId)).toStrictEqual(authority);
+  expect((await portable.createRunContextReader(runId)())?.binding).toEqual(
+    (await runs.getRun(runId))?.binding
+  );
+  await setBinding(JSON.stringify({ ...binding, principal: changed, tools: ['different'] }));
+  expect((await runs.getRunAuthority(runId))?.bindingProof).not.toEqual(authority?.bindingProof);
+  for (const value of [null, 'null', '{}', '{"principal":null}']) {
+    await setBinding(value);
+    const full = workingRunIdentity((await runs.getRun(runId))!);
+    expect(await runs.getWorkingIdentity(runId)).toStrictEqual(full);
+    expect((await runs.getRunHistoryScope(runId))?.binding).toStrictEqual(full.binding);
+    expect((await runs.getRunAuthority(runId))?.binding).toStrictEqual(full.binding);
+  }
+});
 
 it.each(['legacy', 'harness'] as const)(
   'projects only bounded successful %s receipts from the correct ledger',
@@ -313,6 +403,7 @@ it('does not contribute resources without the original Office execution binding'
 it('does not turn an original selected reference into full-document working metadata', async () => {
   const w = await world('harness');
   const documentId = newEntityId();
+  const large = 'x'.repeat(128 * 1024);
   await w.insert({ documentId, version: 1, digest: 'a'.repeat(64) });
   const reference = {
     selection: {
@@ -336,11 +427,31 @@ it('does not turn an original selected reference into full-document working meta
       w.sessionId,
       w.principal.tenantId,
       w.principal.subject.id,
-      JSON.stringify({ documentReferences: [reference] }),
+      JSON.stringify({ documentReferences: [reference], executionBinding: { tools: [large] } }),
       JSON.stringify({ claimedByRun: w.runId })
     ]
   );
+  let bytes = 0;
+  const stop = w.db.observeOperations((event) => {
+    bytes += event.readBytes;
+  });
   expect(await w.source.read(w.identity)).toBeNull();
+  stop();
+  expect(bytes).toBeGreaterThan(0);
+  expect(bytes).toBeLessThan(large.length);
+  const select = (documentReferences: unknown) =>
+    w.db.query('UPDATE session_inputs SET authority_ceiling=? WHERE session_id=?', [
+      JSON.stringify({ documentReferences }),
+      w.sessionId
+    ]);
+  for (const invalid of ['null', '[]', {}, [{}]]) {
+    await select(invalid);
+    await expect(w.source.read(w.identity)).rejects.toThrow('office_review_scope_invalid');
+  }
+  for (const empty of [null, [], undefined]) {
+    await select(empty);
+    expect((await w.source.read(w.identity))?.totalResources).toBe(1);
+  }
 });
 
 it('rejects input drift after the last resource action', async () => {

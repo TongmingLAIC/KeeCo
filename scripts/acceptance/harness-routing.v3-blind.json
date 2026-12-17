@@ -1,0 +1,370 @@
+[
+  {
+    "expected": "appweave.task.collect",
+    "zh": "织语里那份结果文件我改好了，麻烦再交一次。检查没过的话告诉我卡在哪儿。",
+    "en": "I fixed the output file in AppWeave. Submit it again and tell me what’s blocking it if it fails the checks."
+  },
+  {
+    "expected": "appweave.task.read",
+    "zh": "织语这单的 inputs/steps.md 里具体写了什么？把原文给我。",
+    "en": "What exactly does inputs/steps.md say in this AppWeave job? Show me the file verbatim."
+  },
+  {
+    "expected": "appweave.skills.prepare",
+    "zh": "我想把退货流程做成一个技能。用给你的操作记录和 API 样本，在织语里先建好相应的开发任务。",
+    "en": "I want to turn our returns process into a skill. For now, set up the development job in AppWeave using the steps and API samples I gave you."
+  },
+  {
+    "expected": "appweave.setup",
+    "zh": "这台电脑还没用过织语。先把应用自带的那套运行环境装好，等我说了再开始采集。",
+    "en": "I haven’t used AppWeave on this computer yet. Get the bundled runtime ready and wait for my go-ahead before capturing anything."
+  },
+  {
+    "expected": "appweave.evidence.read",
+    "zh": "刚才那次织语采集已经结束了，给我看一下其中 traces/orders.jsonl 脱敏后的记录。",
+    "en": "The AppWeave capture just finished. Show me the sanitized entries from traces/orders.jsonl in that capture."
+  },
+  {
+    "expected": "appweave.task.inspect",
+    "zh": "我接手的这个织语任务是从哪儿来的？顺便列一下它带了哪些文件，先不用展开内容。",
+    "en": "Where did this AppWeave job I inherited come from? Include an inventory of its files, but leave their contents out for now."
+  },
+  {
+    "expected": "external.claude-code.reconcile",
+    "zh": "这段对话里发给 Claude Code 的活儿，还有几件到现在都不知道成没成？只报个数，别重跑。",
+    "en": "How many jobs did we send to Claude Code in this chat that still have no clear outcome? Just give me the count without rerunning anything."
+  },
+  {
+    "expected": "external.codex.run",
+    "zh": "刚才说好的导入报错修复就让 Codex 动手吧，我已经批准过了。",
+    "en": "Have Codex go ahead with the fix for the import error we discussed. I’ve already approved it."
+  },
+  {
+    "expected": "computer.open",
+    "zh": "我把「备忘录」切到最前面了。现在接管这台电脑上的这个窗口，先别打字。",
+    "en": "I’ve brought Notes to the front. Take control of that window on this computer now, but don’t type yet."
+  },
+  {
+    "expected": "external.cursor.run",
+    "zh": "把我在这儿批过的那次日期选择器重构交给 Cursor 去做。",
+    "en": "Send the date picker refactor I approved here over to Cursor to carry out."
+  },
+  {
+    "expected": "data.search",
+    "zh": "在已接入的《经销手册》里找一下“跨区调货”这几个字，命中的段落和位置一起给我。",
+    "en": "Look for the exact phrase “cross-region transfers” in the distributor handbook we’ve connected. Give me the matching passages and their locations."
+  },
+  {
+    "expected": "data.workspace.restore",
+    "zh": "用我上周导出的那份数据包重新建一份冻结副本，先留着，别动集合的线上版本。",
+    "en": "Rebuild a frozen copy from the data package I exported last week. Keep it on hand and leave the collection’s live version alone."
+  },
+  {
+    "expected": "data.graph.replace",
+    "zh": "把从《旧厂名录》这份资料里抽出来的实体关系全部撤掉，图里其他来源的关系和名录原件都留着。",
+    "en": "Withdraw every relationship extracted from the Old Factory Directory. Keep the original document and all graph links from other sources."
+  },
+  {
+    "expected": "data.workspace.prepare",
+    "zh": "这个数据集合下次只发刚才选中的两份月报。先把候选版整理好，让我看看和现在相比增减了哪些来源，等我确认再上线。",
+    "en": "For the next release of this collection, include only the two monthly reports I just selected. Stage it and show me which sources would come and go. Wait for my approval before going live."
+  },
+  {
+    "expected": "data.ingest",
+    "zh": "把刚上传的《门店盘点.xlsx》加到灵玑织数里，方便我待会儿分析。",
+    "en": "Add the Store Inventory.xlsx attachment I just uploaded to DataMind so I can analyze it later."
+  },
+  {
+    "expected": "data.build.verify",
+    "zh": "这份还没冻结的数据构建里，有没有内容跟原件对不上，或者我现在已经无权看的来源？逐项查一遍。",
+    "en": "Go through this unfrozen data build source by source. Does anything differ from the original, or have I lost access to any of it?"
+  },
+  {
+    "expected": "data.read.begin",
+    "zh": "接下来我要分几次查这个集合。先帮我锁定现在的线上版本，中途有人发新版也别跟着切过去。",
+    "en": "I’ll be querying this collection in several passes. Hold the current live snapshot for my reads so they stay on it if someone publishes an update."
+  },
+  {
+    "expected": "data.addText",
+    "zh": "“南区仓库每周四下午盘点，暂停出库。”把这句话单独存到本机，作为灵玑织数的一份新资料。",
+    "en": "“The south warehouse suspends outbound shipments every Thursday afternoon for inventory.” Keep that sentence as a new local document in DataMind."
+  },
+  {
+    "expected": "data.graph.schema",
+    "zh": "我想先摸清这张关系图里有哪些实体类别、边叫什么、各种边分别有多少条。",
+    "en": "Give me a quick breakdown of this graph. What kinds of entities are there, what labels do the edges have, and how many edges carry each label?"
+  },
+  {
+    "expected": "data.workspace.publish",
+    "zh": "刚才备好的那批文档、表格和关系已经确认过了，现在就让它们成为这个集合的正式版本。",
+    "en": "I’ve signed off on the documents, tables and relationships we staged. Make that release live for this collection now."
+  },
+  {
+    "expected": "data.collection.list",
+    "zh": "我这个账号下面自己建过哪些数据集？给我列个清单。",
+    "en": "Which datasets have I set up under my own account? Show me the list."
+  },
+  {
+    "expected": "data.collection.create",
+    "zh": "在我的账号下开一个叫“春季抽检”的空数据集合，之后几个会话都会用到。",
+    "en": "Set up an empty data collection called “Spring Spot Checks” under my account. I’ll use it across several chats."
+  },
+  {
+    "expected": "data.workspace.export.release",
+    "zh": "这次导出不用再占着原来的数据版本和导出包了。把这两处保留引用解除，文件本身留着。",
+    "en": "This export no longer needs to keep either the original data version or the exported package on hold. Release both references and leave the files in place."
+  },
+  {
+    "expected": "data.methods.read",
+    "zh": "调出我之前存的“异常订单复盘”方法，我想看看最新版的具体步骤，先别执行。",
+    "en": "Pull up the latest steps in my saved “Order Exception Review” method so I can look them over. Don’t run it yet."
+  },
+  {
+    "expected": "data.build.abort",
+    "zh": "刚才为数据集合打的那个候选包选错来源了，直接作废吧，别碰已经上线的版本。",
+    "en": "I picked the wrong sources for the candidate build of this data collection. Scrap that build and leave the live release alone."
+  },
+  {
+    "expected": "data.workspace.rollback",
+    "zh": "把这个数据集合切回历史记录里刚选中的那一版。它还保留着，直接让它重新生效。",
+    "en": "Switch this data collection back to the revision I just picked in its history. That copy is still available, so make it current again."
+  },
+  {
+    "expected": "external.deepseek-harness.reconcile",
+    "zh": "帮我数数这次聊天里有几项 DeepSeek Harness 的工作还没法确定最终状态，数字就够了。",
+    "en": "In this chat, how many DeepSeek Harness jobs still have an unknown final status? A number is enough."
+  },
+  {
+    "expected": "external.hermes-agent.run",
+    "zh": "我在这次对话里授权过的日志归类工作，现在请 Hermes Agent 接手处理。",
+    "en": "Have Hermes Agent take over the log classification work I authorized in this conversation."
+  },
+  {
+    "expected": "klein.compile",
+    "zh": "当前项目的工作流草稿已经存好了，帮我把它打成能装进 KeeCo 的插件。缺什么就具体指出来。",
+    "en": "The workflow draft is saved in this project. Package it as a plugin I can install in KeeCo and flag any missing pieces by name."
+  },
+  {
+    "expected": "knowledge.speech.save",
+    "zh": "你刚才列的音色里，“清禾”已经验证过了。把知识订阅视频的旁白切到这个音色，继续用现在的语音模型。",
+    "en": "You just listed “Qinghe” as a verified voice. Switch the voiceover for my video news updates to that voice and keep the same speech model."
+  },
+  {
+    "expected": "knowledge.sources.remove",
+    "zh": "把我手动加的“芯片快讯”这个信源彻底删掉，所有订阅里都别再留它。",
+    "en": "Delete the Chip Bulletin feed I added manually and drop it from every subscription that uses it."
+  },
+  {
+    "expected": "knowledge.brief",
+    "zh": "按我的科技订阅整理一下近三天的 AI 行业动态，给我一份中文图文速览，每条附上原文链接。",
+    "en": "Use my tech subscriptions to put together an illustrated roundup in Chinese of AI industry news from the last three days. Link each item to the original story."
+  },
+  {
+    "expected": "knowledge.speech.get",
+    "zh": "我的订阅视频现在用谁的声音做旁白？帮我看下它配的是哪个语音模型，音色验证过没有。",
+    "en": "Which voice is narrating my subscription videos right now? Check which speech model it uses and whether the voice has been verified."
+  },
+  {
+    "expected": "knowledge.video",
+    "zh": "把上面刚出的那期资讯做成能直接播放的视频吧，用现成的配图，加上口播和字幕。",
+    "en": "Make a playable video out of the news roundup you just delivered here. Use its existing images and add a voiceover and subtitles."
+  },
+  {
+    "expected": "external.openclaw.status",
+    "zh": "这台机器上 OpenClaw 装好了没？顺手确认一下现在能不能连上。",
+    "en": "Is OpenClaw installed on this machine, and can we reach it right now?"
+  },
+  {
+    "expected": "external.opencode.reconcile",
+    "zh": "这次对话里，交给 OpenCode 后就没了准信的任务一共有多少？不要重新发。",
+    "en": "How many tasks sent to OpenCode from this conversation are still in limbo? Don’t resend them."
+  },
+  {
+    "expected": "project.create",
+    "zh": "另开一个项目叫“社区口述史”，今后几个月的采访都归到这儿来。",
+    "en": "Start a separate project called “Community Oral History” for the interviews we’ll be doing over the next few months."
+  },
+  {
+    "expected": "project.search",
+    "zh": "以前有个项目简介里写了“海岛调研”，应该已经归档了。在归档里帮我找找。",
+    "en": "I remember an old project with “island research” in its description. I think we archived it. Look for it in the archived projects."
+  },
+  {
+    "expected": "project.materials.remove",
+    "zh": "《场地报价单》别再挂在“年会”项目下面了，原文档我还要用。",
+    "en": "Detach the Venue Quote document from the Annual Party project. I still need the original."
+  },
+  {
+    "expected": "session.delegation.events",
+    "zh": "上次看远端任务进度只看到一半。从那个断点往后拉一下新记录，尤其是等我批准的工具调用。",
+    "en": "We stopped partway through the remote job’s progress log. Pick up from that checkpoint and fetch new entries, especially any tool calls awaiting my approval."
+  },
+  {
+    "expected": "session.delegate",
+    "zh": "把核对附录页码这一步单独分给本地的校对智能体，只让它看刚才那份定稿。",
+    "en": "Assign just the appendix page number check to the local proofreading agent. Give it only the final draft we just used."
+  },
+  {
+    "expected": "catalog.search",
+    "zh": "我这里有没有能把语音转成文字的插件或技能？找一找，标明哪些已经配好了。",
+    "en": "See if there are any plugins or skills here for transcribing speech. Indicate which ones are already configured."
+  },
+  {
+    "expected": "session.resource.link",
+    "zh": "把资料库里《展陈方案》的第三版挂到这次对话，标成我们要交付的成果。",
+    "en": "Attach version three of the Exhibition Plan from the library to this chat and mark it as our deliverable."
+  },
+  {
+    "expected": "session.targets",
+    "zh": "我授权过的远程设备现在哪些在线？列一下各自能用的工具和执行限制。",
+    "en": "Which of the remote devices I authorized are online? Include the tools and execution limits for each one."
+  },
+  {
+    "expected": "session.delegations",
+    "zh": "这次聊天里我分派出去的活儿都怎么样了？把已交回的结果列出来，没做成的也说下原因。",
+    "en": "How’s everything I handed off in this chat coming along? List the results that came back and explain any failures."
+  },
+  {
+    "expected": "session.prompt",
+    "zh": "先出一道带选项的问题，让我选以后咱们合作时按什么频率同步进展。",
+    "en": "Ask me one multiple-choice question so I can pick how often you should update me when we work together."
+  },
+  {
+    "expected": "catalog.consult",
+    "zh": "问问已经装好的文案顾问智能体，面向新用户的欢迎语该用什么语气。只听建议，别让它调工具。",
+    "en": "Ask the installed copywriting advisor agent what tone works for a welcome message to new users. Get its advice without letting it use any tools."
+  },
+  {
+    "expected": "session.title",
+    "zh": "给这段聊天自动拟个短标题并用上。如果已经有人手动命名，就沿用原来的。",
+    "en": "Generate a short title for this chat and apply it automatically. Keep the existing title if someone named it by hand."
+  },
+  {
+    "expected": "session.delegation.cancel",
+    "zh": "刚才这轮派到远程电脑上的那项工作不用做了，马上发个停止请求。",
+    "en": "We no longer need the job we just sent to the remote computer in this turn. Send a stop request right away."
+  },
+  {
+    "expected": "intent.suggest",
+    "zh": "这件事放哪个项目或对话里合适？给我几个能点开的去处，也可以有新建选项，等我点了再跳转。",
+    "en": "Which project or chat should I use for this? Show me some clickable destinations, including options to start fresh, and wait for my choice before taking me there."
+  },
+  {
+    "expected": "external.workbuddy.reconcile",
+    "zh": "只统计本会话里 WorkBuddy 接过但结果仍然不明的任务有几单，别再派一次。",
+    "en": "Just tally the jobs WorkBuddy took on in this chat whose outcomes are still uncertain. Don’t dispatch them again."
+  },
+  {
+    "expected": "external.zcode.status",
+    "zh": "替我确认一下本机有没有装 ZCode，以及它目前是不是已经连通了。",
+    "en": "Can you tell me whether ZCode is installed locally and connected at the moment?"
+  },
+  { "expected": null, "zh": "嗯，明白了。", "en": "Okay, got it." },
+  { "expected": null, "zh": "然后呢？", "en": "And then?" },
+  { "expected": null, "zh": "刚才那句再短点。", "en": "Make that last sentence a bit shorter." },
+  {
+    "expected": null,
+    "zh": "第二种说法听着顺耳多了。",
+    "en": "The second wording sounds much more natural."
+  },
+  {
+    "expected": null,
+    "zh": "今天开会开到不想说话了，给我讲个冷笑话吧。",
+    "en": "I’ve been in meetings all day and I’m all talked out. Tell me a corny joke."
+  },
+  {
+    "expected": null,
+    "zh": "我给猫起名叫 Cursor，因为我一动鼠标它就追过来。好笑吗？",
+    "en": "I named my cat Cursor because it chases the mouse whenever I move it. Is that funny?"
+  },
+  {
+    "expected": null,
+    "zh": "“已经装好”和“现在能连上”分别说明什么？拿 OpenClaw 举个假设的例子，别查我的电脑。",
+    "en": "What’s the difference between “installed” and “reachable right now”? Use a hypothetical OpenClaw example and leave my computer alone."
+  },
+  {
+    "expected": null,
+    "zh": "把“请确认 ZCode 能否连通，暂时不要重试”翻成自然的英文，只给译文。",
+    "en": "Translate “请确认 ZCode 能否连通，暂时不要重试” into natural English. Output only the translation."
+  },
+  {
+    "expected": null,
+    "zh": "我想给同事留言说“把修登录页的活交给 Codex”。帮我换个客气点的说法，草稿留在这里就行。",
+    "en": "I want to tell a colleague, “Give the login page fix to Codex.” Make it sound more polite and just leave the draft here."
+  },
+  {
+    "expected": null,
+    "zh": "假设给 Claude Code 派了 9 单，5 单成功，1 单明确失败，剩下的都没有回音。按这几个数算，有几单结果不明？",
+    "en": "Suppose Claude Code got nine jobs. Five succeeded, one definitely failed and the rest went silent. Based on those numbers, how many outcomes are unknown?"
+  },
+  {
+    "expected": null,
+    "zh": "我看不懂“读取租约”这个词。能用图书馆借书打个比方吗？",
+    "en": "I don’t understand the term “read lease.” Could you explain it with a library book analogy?"
+  },
+  {
+    "expected": null,
+    "zh": "数据库课上说的实体和关系有什么区别？用“阿兰在海星书店上班”这句话说明。",
+    "en": "In a database class, what’s the difference between an entity and a relationship? Use the sentence “Lan works at Starfish Books.”"
+  },
+  {
+    "expected": null,
+    "zh": "“从导出包恢复”和“切回旧版本”在概念上有什么区别？我写培训材料用，先别改任何数据。",
+    "en": "Conceptually, how does restoring from an export differ from switching back to an earlier revision? This is for a training guide. Leave all data as is."
+  },
+  {
+    "expected": null,
+    "zh": "只看这行字“原价 80 元，打八折，再减 5 元”，最后付多少？",
+    "en": "Using just this line, how much do I pay? “Original price 80 yuan, take 20% off and then subtract another 5 yuan.”"
+  },
+  {
+    "expected": null,
+    "zh": "把这段压到一句话里：“周二暂停出库。仓库要盘点。周三上午恢复发货。”",
+    "en": "Condense this into one sentence. “Shipments pause Tuesday. The warehouse is taking inventory. Shipping resumes Wednesday morning.”"
+  },
+  {
+    "expected": null,
+    "zh": "“南仓缺货，北仓有货，南仓在补货。”这里“南仓”出现了几次？",
+    "en": "How many times does “South Depot” occur in “South Depot is out of stock, North Depot has stock, South Depot is restocking”?"
+  },
+  {
+    "expected": null,
+    "zh": "给这篇虚构的科技简报想三个俏皮标题，内容是“扫地机器人学会了躲猫猫”。不用找新闻。",
+    "en": "Suggest three playful headlines for a fictional tech bulletin about a robot vacuum learning to play hide-and-seek. No need to look up news."
+  },
+  {
+    "expected": null,
+    "zh": "视频旁白里“欢迎回来，今天我们聊聊芯片”这句在哪儿停顿最自然？用斜线标一下。",
+    "en": "Where would you pause naturally in this voiceover line? Mark the pauses with slashes in “Welcome back, today we’re talking about chips.”"
+  },
+  {
+    "expected": null,
+    "zh": "我在写界面提示，“删除订阅源后，引用它的方案也会受影响”能不能改得更直白一点？",
+    "en": "I’m writing interface copy. Can you make “Deleting a feed will also affect plans that reference it” easier to understand?"
+  },
+  {
+    "expected": null,
+    "zh": "别真去建项目，先给一个记录街边小店变迁的长期项目想五个名字。",
+    "en": "Hold off on creating anything. Suggest five names for a long-term project documenting changes in neighborhood shops."
+  },
+  {
+    "expected": null,
+    "zh": "下面两个对话标题哪个更方便以后认出来？“会议记录”和“秋季招募会分工”。只选一个，别改标题。",
+    "en": "Which chat title would be easier to recognize later, “Meeting Notes” or “Fall Recruitment Meeting Assignments”? Just pick one and leave the title alone."
+  },
+  {
+    "expected": null,
+    "zh": "如果项目里只放文档的链接，那把链接拿掉，原文档还在吗？我只想弄懂这个逻辑。",
+    "en": "If a project contains only a link to a document, does the original still exist when the link is removed? I just want to understand the logic."
+  },
+  {
+    "expected": null,
+    "zh": "我已经自己把远端作业停了，你不用再取消，也不用查状态。",
+    "en": "I stopped the remote job myself. You don’t need to cancel it again or check its status."
+  },
+  {
+    "expected": null,
+    "zh": "假设一个插件只做单位换算，你觉得它有必要联网吗？说说理由就好。",
+    "en": "Imagine a plugin that only converts units. Would it need internet access? Just explain your reasoning."
+  }
+]

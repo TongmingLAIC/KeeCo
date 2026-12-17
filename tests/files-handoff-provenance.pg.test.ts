@@ -4,12 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import {
-  createPool,
-  numberedParameters,
-  postgresEngine,
-  postgresIsolatedEngine
-} from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
@@ -39,9 +34,10 @@ it('persists verified staged personal provenance through the original PostgreSQL
       const staging = migration.match(/CREATE TABLE artifact_handoff_staging \([\s\S]*?\n\);/)?.[0];
       if (!staging) throw new Error('original staging migration missing');
       await pool.query(staging);
-      const meta = new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool));
+      const engine = postgresEngine(pool);
+      const meta = new SqlArtifactMetaStore(engine, postgresIsolatedEngine(pool));
       domains.push({
-        meta,
+        engine,
         service: new ArtifactService(meta, new FsBlobStore(join(root, String(index)))),
         actor: { tenantId: newEntityId(), userId: newEntityId() }
       });
@@ -76,22 +72,14 @@ it('persists verified staged personal provenance through the original PostgreSQL
       transferId,
       digest
     );
-    const connection = await pools[1]!.connect();
-    try {
-      await connection.query('BEGIN');
-      for (const statement of statements) {
-        const result = await connection.query(numberedParameters(statement.sql), [
-          ...(statement.params ?? [])
-        ]);
-        if (statement.expectRows !== undefined) expect(result.rowCount).toBe(statement.expectRows);
-      }
-      await connection.query('COMMIT');
-    } catch (error) {
-      await connection.query('ROLLBACK');
-      throw error;
-    } finally {
-      connection.release();
-    }
+    await target.engine.transaction(statements);
+    expect(
+      (
+        await target.engine.query('SELECT 1 FROM artifact_handoff_staging WHERE transfer_id=?', [
+          transferId
+        ])
+      ).rows
+    ).toEqual([]);
     const after = await target.service.get(target.actor.tenantId, original.id);
     expect(after).toMatchObject({
       id: original.id,

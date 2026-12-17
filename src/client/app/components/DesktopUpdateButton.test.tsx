@@ -102,6 +102,16 @@ it('keeps Apple-managed installations out of the DMG download and install flow',
   expect(bridge.installUpdate).not.toHaveBeenCalled();
 });
 
+it('opens the Apple channel from a store build with an available update', async () => {
+  const { emit, bridge } = setup();
+  render(<DesktopUpdateButton details />);
+  await screen.findByRole('button', { name: '下载更新' });
+  emit({ mode: 'store', store: 'TestFlight' });
+  fireEvent.click(screen.getByRole('button', { name: '前往 TestFlight 更新' }));
+  await waitFor(() => expect(bridge.downloadUpdate).toHaveBeenCalledOnce());
+  expect(bridge.installUpdate).not.toHaveBeenCalled();
+});
+
 it('explains older installed hosts without throwing or pretending to check', () => {
   vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
   render(<DesktopUpdateButton details />);

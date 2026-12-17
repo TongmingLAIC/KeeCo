@@ -50,6 +50,7 @@ function launch(s: RealScenario) {
     env: {
       ...process.env,
       HARNESS_REAL_BASE_URL: provider!.baseUrl,
+      HARNESS_REAL_MODEL_ID: provider!.model.modelId,
       HARNESS_REAL_RELAY_KEY: provider!.apiKey
     }
   });

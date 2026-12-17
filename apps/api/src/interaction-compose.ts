@@ -268,7 +268,8 @@ export async function canResumeInteractionRun(
   directory: InteractionIdentityDirectory,
   runId: string,
   subjectId: string,
-  activeBrowsers: ActiveBrowserResources
+  activeBrowsers: ActiveBrowserResources,
+  activeComputers?: ActiveBrowserResources
 ) {
   const live = await liveLedgerRun(runStore, directory, runId);
   if (!live || live.facts.subjectId !== subjectId) return false;
@@ -276,6 +277,7 @@ export async function canResumeInteractionRun(
   return {
     onGranted(resource: { kind: string; id: string }) {
       if (resource.kind === 'browser') activeBrowsers.set(key, resource.id);
+      if (resource.kind === 'computer') activeComputers?.set(key, resource.id);
     }
   };
 }
@@ -692,6 +694,7 @@ export function createBrowserToolInvoker(input: {
     const context: BrowserToolContext = {
       scope: { tenantId: run.tenantId, workspaceId: run.workspaceId } satisfies InteractionScope,
       run: { runId: run.id, ...facts },
+      ...(id === 'browser.open' && args.temporary === true && _signal ? { signal: _signal } : {}),
       ...(resourceId === undefined ? {} : { resourceId })
     };
     const invocationArgs =
@@ -987,6 +990,8 @@ export const computerCapabilityIds: readonly string[] = COMPUTER_TOOL_WHITELIST.
  * file surface), no pre-run gate yet (see the block comment above).
  */
 export function createComputerToolInvoker(input: {
+  invocationIdFor?: Parameters<typeof createBrowserToolInvoker>[0]['invocationIdFor'];
+  discardResource?: (resourceId: string) => Promise<void>;
   permissions?: Pick<CapabilityPermissions, 'assertCall'>;
   invoke: ComputerToolInvoke;
   activeResources: ActiveBrowserResources;
@@ -1075,12 +1080,35 @@ export function createComputerToolInvoker(input: {
       ...(resourceId === undefined ? {} : { resourceId })
     };
     const invocationArgs =
-      (id === 'browser.act' || id === 'computer.act') && dispatch
-        ? { ...args, invocationId: dispatch.callId }
+      id === 'computer.act' && dispatch
+        ? {
+            ...args,
+            invocationId: input.invocationIdFor
+              ? await input.invocationIdFor({
+                  runId: run.id,
+                  callId: dispatch.callId,
+                  capability: id,
+                  args
+                })
+              : dispatch.callId
+          }
         : args;
-    const result = await invoke(id, invocationArgs, context);
-    await input.permissions?.assertCall(run, id, args, dispatch?.callId);
     _signal?.throwIfAborted();
+    const result = await invoke(id, invocationArgs, context);
+    try {
+      await input.permissions?.assertCall(run, id, args, dispatch?.callId);
+      _signal?.throwIfAborted();
+      if (
+        result.withheld ||
+        (await input.keecoGrant?.({ accountId: facts.subjectId, capability: id, run })) !==
+          'granted'
+      )
+        throw new HarnessError('电脑操作授权已失效，结果已保留在宿主。', 'authorization_revoked');
+    } catch (error) {
+      if (id === 'computer.open' && result.opened === true && typeof result.resourceId === 'string')
+        await input.discardResource?.(result.resourceId);
+      throw error;
+    }
     if (id === 'computer.open' && result['opened'] === true) {
       const openedId = result['resourceId'];
       if (typeof openedId === 'string') {
@@ -1099,7 +1127,7 @@ export function createComputerToolInvoker(input: {
         }
       }
     }
-    if (id === 'computer.close') activeResources.clear(pointerKey);
+    if (id === 'computer.close' && !result.error) activeResources.clear(pointerKey);
     return result;
   };
 }

@@ -21,7 +21,6 @@ import {
  */
 
 export interface AgentCenterRouteOptions {
-  initialize?: (request: FastifyRequest) => Promise<void>;
   resolveActor?: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   enterpriseSource?: (tenantId: string) => Promise<boolean>;
   service: AgentAuthoringService;

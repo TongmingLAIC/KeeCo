@@ -30,9 +30,8 @@ function accessContract(name: string, make: () => Promise<GatewayApiKeyStore>): 
     it('returns plaintext once; stores only the versioned hash', async () => {
       const service = new GatewayKeyService(await make());
       const { key, token } = await service.create({ tenantId: 't1', name: 'ci-bot' });
-      expect(token.startsWith('lkdg_')).toBe(true);
-      expect(key.tokenPreview).not.toContain(token.slice(9));
-      expect(key.tokenPreview.endsWith(token.slice(-4))).toBe(true);
+      expect(token).toMatch(/^keeco-sk-[0-9a-f]{48}$/);
+      expect(key.tokenPreview).toBe(`${token.slice(0, 13)}…${token.slice(-4)}`);
       expect('tokenHash' in key).toBe(false);
       const stored = await service.list('t1');
       expect(stored).toHaveLength(1);
@@ -60,7 +59,7 @@ function accessContract(name: string, make: () => Promise<GatewayApiKeyStore>): 
         expiresAt: '2000-01-01T00:00:00.000Z'
       });
 
-      await expect(service.verify('lkdg_00000000000000000000000000000000')).rejects.toSatisfy(
+      await expect(service.verify(`keeco-sk-${'0'.repeat(48)}`)).rejects.toSatisfy(
         (e: unknown) => e instanceof GatewayKeyError && e.code === 'gateway_key_invalid'
       );
       await expect(service.verify('not-a-gateway-token')).rejects.toSatisfy(
@@ -82,6 +81,7 @@ function accessContract(name: string, make: () => Promise<GatewayApiKeyStore>): 
       const rotated = await service.rotate('t1', key.id);
       expect(rotated.key.id).toBe(key.id);
       expect(rotated.token).not.toBe(token);
+      expect(rotated.token).toMatch(/^keeco-sk-[0-9a-f]{48}$/);
       await expect(service.verify(token)).rejects.toSatisfy(
         (e: unknown) => e instanceof GatewayKeyError && e.code === 'gateway_key_invalid'
       );

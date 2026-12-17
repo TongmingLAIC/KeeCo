@@ -82,7 +82,8 @@ export interface CreateAgentGrantRequest {
 }
 
 export interface UpdateAgentGrantRequest {
-  status?: AgentGrantStatus;
+  releaseId?: string;
+  status?: Exclude<AgentGrantStatus, 'suspended'>;
   displayName?: string;
   visibility?: AgentGrantVisibilityPolicy;
   pinned?: boolean;
@@ -93,6 +94,8 @@ export interface UpgradeAgentGrantRequest {
 }
 
 export interface AgentCatalogView extends Omit<AssetDisplayMetadata, 'name' | 'description'> {
+  executionAvailable?: boolean;
+  missing?: string[];
   conversation?: import('@keeco/contracts').ConversationSpec;
   enterpriseProvided?: boolean;
   id: string;

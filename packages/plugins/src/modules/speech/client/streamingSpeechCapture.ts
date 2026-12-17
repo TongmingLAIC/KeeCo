@@ -1,7 +1,7 @@
 import { acquireSpeechAudio, type SpeechAudioSource } from './meetingAudioSource';
 import type { CreateSpeechStream, SpeechStream } from '@keeco/shared/pluginUI/speech';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { audioRecordingMimeType } from '@keeco/components/advanced/audioRecordingFormat';
 import { SegmentedAudioRecorder, type AudioCheckpoint } from './segmentedAudioRecorder';
 import type { CaptureInterruptionReason } from '@keeco/contracts';
@@ -58,7 +58,7 @@ export function streamingSpeechCaptureSupported(): boolean {
 }
 
 export function streamingSpeechCaptureUnsupportedMessage(): string {
-  if (hasMobileNativeCarrier()) {
+  if (hostCapability('mobileRuntime')) {
     if (typeof navigator.mediaDevices?.getUserMedia !== 'function')
       return '当前应用无法访问系统麦克风，请检查 KeeCo 的麦克风权限并重新打开应用。';
     return '当前应用无法启动音频采集，请检查系统和 KeeCo 更新后重试。';
@@ -74,7 +74,7 @@ export function streamingSpeechCaptureErrorMessage(cause: unknown): string {
     cause instanceof Error && cause.cause instanceof DOMException ? cause.cause : cause;
   const name = original instanceof DOMException ? original.name : '';
   if (name === 'NotAllowedError' || name === 'SecurityError') {
-    if (readHostBridge() || hasMobileNativeCarrier()) {
+    if (readHostBridge() || hostCapability('mobileRuntime')) {
       return '无法访问麦克风，请在系统设置的隐私权限中允许 KeeCo 使用麦克风，然后重启应用重试';
     }
     return '麦克风权限被拒绝，请在浏览器设置中允许后重试';
@@ -82,7 +82,7 @@ export function streamingSpeechCaptureErrorMessage(cause: unknown): string {
   if (name === 'NotFoundError') return '未检测到可用的麦克风';
   return cause instanceof Error && cause.message
     ? cause.message
-    : readHostBridge() || hasMobileNativeCarrier()
+    : readHostBridge() || hostCapability('mobileRuntime')
       ? '无法启动麦克风采集，请检查系统麦克风权限后重试'
       : '无法启动麦克风采集，请确认浏览器权限后重试';
 }

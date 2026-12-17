@@ -1,0 +1,23 @@
+.enterprise-analysis-drawer {
+  --keeco-drawer-standard-width: 40.25rem;
+}
+.enterprise-analysis-drawer .keeco-detail-summary {
+  padding: 0;
+  align-items: center;
+}
+.enterprise-analysis-drawer .keeco-detail-titles > p {
+  font-weight: var(--keeco-weight-regular);
+}
+.enterprise-analysis-drawer .enterprise-detail-facts .keeco-field-grid {
+  gap: 0;
+}
+.enterprise-analysis-drawer .enterprise-detail-facts .keeco-field dt {
+  font-size: var(--keeco-font-label);
+}
+.enterprise-analysis-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}

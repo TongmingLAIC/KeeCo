@@ -1,9 +1,10 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
+import { importManifestPackage } from '@keeco/imports';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { openSqliteIdentityStore } from '@keeco/identity';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
@@ -20,6 +21,7 @@ import {
   openSqliteVideoJobStore,
   InMemoryModelCatalogStore,
   ModelCatalogService,
+  ModelServiceOwner,
   ProviderCredentialResolver,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
@@ -34,8 +36,14 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 async function fixture(
-  protocol: 'omniroute.video-job' | 'runway.video' | 'ark.video' = 'omniroute.video-job',
-  requiredTags?: string[]
+  protocol:
+    | 'omniroute.video-job'
+    | 'runway.video'
+    | 'ark.video'
+    | 'video.generations' = 'omniroute.video-job',
+  requiredTags?: string[],
+  adapterOverride = '',
+  adapterManifest = (manifest: string) => manifest
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-video-contract-'));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
@@ -49,6 +57,30 @@ async function fixture(
     managementScope: 'platform' as const
   };
   const store = new InMemoryModelCatalogStore();
+  const installVideoAdapter = async (extra = '') => {
+    const owner = new ModelServiceOwner();
+    const { supply } = importManifestPackage([
+      {
+        path: 'keeco.yaml',
+        content: Buffer.from(
+          adapterManifest(await readFile('examples/model-video-provider/keeco.yaml', 'utf8'))
+        )
+      },
+      {
+        path: 'video.js',
+        content: Buffer.from(
+          (await readFile('examples/model-video-provider/video.js', 'utf8')) + extra
+        )
+      }
+    ]);
+    const context = { actor, acquisitionKey: newEntityId(), component: supply.components[0]! };
+    await owner.acquire(context);
+    const release = () => owner.release(context);
+    cleanups.push(release);
+    return release;
+  };
+  const release =
+    protocol === 'video.generations' ? await installVideoAdapter(adapterOverride) : undefined;
   const credentials = new ProviderCredentialResolver(
     new SecretsBox({ masterKey: generateMasterKey() })
   );
@@ -56,7 +88,7 @@ async function fixture(
   const service = new ModelCatalogService(
     store,
     credentials,
-    new ProviderProbe({ store, credentials }),
+    new ProviderProbe({ store, credentials, fetchImpl: vi.fn<typeof fetch>() }),
     policy
   );
   const provider = await service.createProvider(actor, {
@@ -65,7 +97,9 @@ async function fixture(
     baseUrl:
       protocol === 'ark.video'
         ? 'https://ark.cn-beijing.volces.com/api/v3'
-        : 'https://provider.example.test/v1',
+        : protocol === 'video.generations'
+          ? 'https://video.atlas.example/api'
+          : 'https://provider.example.test/v1',
     apiKey: 'fixture-only',
     spendLimitMicros: protocol === 'ark.video' ? null : 100000000
   });
@@ -146,7 +180,9 @@ async function fixture(
       jobs,
       artifacts,
       fetchImpl,
-      ...(protocol === 'ark.video' ? { fetchMedia: fetchImpl } : {}),
+      ...(protocol === 'ark.video' || protocol === 'video.generations'
+        ? { fetchMedia: fetchImpl }
+        : {}),
       quotaGuard: new QuotaGuard({ ...createInMemoryRateWindows(), reservations }),
       usageMeter: new UsageMeter(ledger, { pricingFor: async () => pricing }),
       traceSink: {
@@ -166,6 +202,8 @@ async function fixture(
   };
   return {
     actor,
+    release,
+    installVideoAdapter,
     store,
     model,
     provider,
@@ -221,6 +259,251 @@ async function fixture(
 }
 
 describe('native durable video gateway', () => {
+  it.each(['metadata', 'redirect'])(
+    'downloads a signed video by %s without forwarding credentials',
+    async (mode) => {
+      const metadata = mode === 'metadata';
+      const f = await fixture(
+        'video.generations',
+        undefined,
+        metadata
+          ? '\nconst normalize = globalThis.response; globalThis.response = input => { if(input.operation === "file") return {body:{url:input.body.link}}; const result = normalize(input); if (input.body.file) result.body.file_id = input.body.file; return result; };'
+          : '',
+        (manifest) =>
+          manifest
+            .replace(
+              'authentication: x-api-key',
+              'authentication: x-api-key\n            headers: { X-DashScope-Async: enable }'
+            )
+            .replace(
+              'contentPath: /files',
+              metadata
+                ? 'filePath: /files\n              statusQuery: task_id'
+                : 'contentPath: /files\n              contentSuffix: content\n              statusMethod: POST\n              statusField: requestId'
+            )
+      );
+      const base = 'https://video.atlas.example/api';
+      const media = 'https://media.atlas.example/clip.mp4?sig=private';
+      f.reply((url) => {
+        if (f.requests.length === 1) return Response.json({ job: 'job1', state: 'pending' });
+        if (url.startsWith(base + '/renders'))
+          return Response.json({ job: 'job1', state: 'ready', seconds: 4, file: 'file2' });
+        if (url === media)
+          return new Response('video', { headers: { 'content-type': 'video/mp4' } });
+        return metadata ? Response.json({ link: media }) : Response.redirect(media, 302);
+      });
+      const task = await f.gateway.create(f.actor, f.input, 'video-media');
+      await f.gateway.tick();
+      f.advance();
+      await f.gateway.tick();
+      expect(await f.gateway.get(f.actor, task.id)).toMatchObject({
+        delivery: 'ready',
+        billing: 'recorded'
+      });
+      expect(f.requests.map((request) => request.url)).toEqual([
+        base + '/renders',
+        base + (metadata ? '/renders?task_id=job1' : '/renders'),
+        base + (metadata ? '/files?file_id=file2' : '/files/job1/content?index=0'),
+        media
+      ]);
+      expect(f.requests.map(({ headers }) => headers.get('x-api-key'))).toEqual([
+        'fixture-only',
+        'fixture-only',
+        'fixture-only',
+        null
+      ]);
+      expect(f.requests.map(({ headers }) => headers.get('X-DashScope-Async'))).toEqual([
+        'enable',
+        null,
+        null,
+        null
+      ]);
+      expect(f.requests[1]?.body).toEqual(metadata ? undefined : { requestId: 'job1' });
+      expect(JSON.stringify(await f.jobs.get(task.id))).not.toContain('sig=private');
+    }
+  );
+  it('recovers an installed video adapter and delivers authenticated content plus a public last frame', async () => {
+    const f = await fixture('video.generations');
+    const base = 'https://video.atlas.example/api';
+    const frameUrl = 'https://media.atlas.example/last.png?sig=private';
+    f.reply((url, method) => {
+      if (method === 'POST') return Response.json({ job: 'task_1', state: 'pending', percent: 15 });
+      if (url === base + '/files/task_1')
+        return new Response('video', { headers: { 'content-type': 'video/mp4' } });
+      if (url === frameUrl)
+        return new Response('frame', { headers: { 'content-type': 'image/png' } });
+      return Response.json({ job: 'task_1', state: 'ready', seconds: 4, preview: frameUrl });
+    });
+    const frame = { type: 'base64', media_type: 'image/png', data: 'Zmlyc3Q=' };
+    const input = { ...f.input, image: frame, lastFrame: frame, returnLastFrame: true };
+    const created = await f.gateway.create(f.actor, input, 'adapter-restart');
+    await f.gateway.tick();
+    expect(await f.gateway.get(f.actor, created.id)).toMatchObject({
+      status: 'running',
+      progress: 15,
+      canCancel: true
+    });
+    expect(f.requests[0]).toMatchObject({
+      url: base + '/renders',
+      body: {
+        engine: 'fixture-video',
+        text: input.prompt,
+        duration: 4,
+        first: frame,
+        last: frame,
+        preview: true
+      }
+    });
+    await f.release!();
+    await f.restart();
+    await f.installVideoAdapter();
+    f.advance();
+    await f.gateway.tick();
+    const result = await f.gateway.get(f.actor, created.id);
+    expect(result).toMatchObject({
+      status: 'succeeded',
+      billing: 'recorded',
+      delivery: 'ready',
+      lastFrameDelivery: 'ready'
+    });
+    expect(f.requests.map(({ url }) => url)).toEqual([
+      base + '/renders',
+      base + '/renders/task_1',
+      base + '/files/task_1',
+      frameUrl
+    ]);
+    expect(f.requests.map(({ headers }) => headers.get('x-api-key'))).toEqual([
+      'fixture-only',
+      'fixture-only',
+      'fixture-only',
+      null
+    ]);
+    expect(f.requests.every(({ headers }) => !headers.has('authorization'))).toBe(true);
+    expect(JSON.stringify(await f.jobs.get(created.id))).not.toMatch(
+      /sig=private|fixture-only|globalThis|deterministic protocol fixture/
+    );
+    expect(await f.ledger.list(f.actor.tenantId)).toMatchObject([
+      { requestId: created.id, costDecimal: '0.500000000000' }
+    ]);
+    const api = Fastify();
+    cleanups.push(() => api.close());
+    registerNativeVideoRoutes(api, '/v1', async () => f.actor, { videoGateway: f.gateway });
+    expect((await api.inject('/v1/videos/' + created.id + '/content')).body).toBe('video');
+    expect((await api.inject('/v1/videos/' + created.id + '/last-frame')).body).toBe('frame');
+  });
+
+  it('persists an asynchronous adapter cancellation and polls without reissuing DELETE', async () => {
+    const f = await fixture('video.generations');
+    f.reply((_url, method) =>
+      method === 'DELETE'
+        ? new Response(null, { status: 202 })
+        : Response.json({
+            job: 'task_1',
+            state: method === 'POST' ? 'pending' : 'stopped',
+            seconds: 1
+          })
+    );
+    const job = await f.gateway.create(f.actor, f.input, 'adapter-cancel');
+    await f.gateway.tick();
+    await f.gateway.cancel(f.actor, job.id);
+    await f.gateway.tick();
+    await f.restart();
+    f.advance();
+    await f.gateway.tick();
+    expect(await f.gateway.get(f.actor, job.id)).toMatchObject({ status: 'cancelled' });
+    expect(f.requests.map(({ method }) => method)).toEqual(['POST', 'DELETE', 'GET']);
+    expect(f.requests[1]?.url).toBe('https://video.atlas.example/api/renders/task_1');
+  });
+
+  it('refuses an adapter replacement before submit and while polling an accepted task', async () => {
+    const f = await fixture('video.generations');
+    f.reply(() => Response.json({ job: 'task_1', state: 'pending' }));
+    const accepted = await f.gateway.create(f.actor, f.input, 'adapter-accepted');
+    await f.gateway.tick();
+    const queued = await f.gateway.create(f.actor, f.input, 'adapter-not-yet-sent');
+    await f.release!();
+    await f.installVideoAdapter('\n');
+    f.advance();
+    await f.gateway.tick();
+    expect(f.requests).toHaveLength(1);
+    expect(await f.gateway.get(f.actor, queued.id)).toMatchObject({
+      status: 'failed',
+      errorCode: 'video_admission_refused'
+    });
+    expect(await f.gateway.get(f.actor, accepted.id)).toMatchObject({
+      status: 'running',
+      errorCode: 'video_poll_retry'
+    });
+  });
+
+  it('rejects mismatched ids and unsafe public links before artifact download', async () => {
+    const f = await fixture(
+      'video.generations',
+      undefined,
+      `
+      const adapt = globalThis.response;
+      globalThis.response = input => {
+        const result = adapt(input);
+        if (input.body.unsafe) result.body.url = 'https://unreported.example/video';
+        return result;
+      };
+    `
+    );
+    f.reply(() => Response.json({ job: 'task_1', state: 'pending' }));
+    const job = await f.gateway.create(f.actor, f.input, 'adapter-untrusted');
+    await f.gateway.tick();
+    for (const result of [
+      { job: 'other_task', state: 'ready' },
+      { job: 'task_1', state: 'ready', unsafe: true },
+      { job: 'task_1', state: 'ready', clip: 'http://unsafe.example/video' }
+    ]) {
+      f.reply(() => Response.json(result));
+      f.advance(300_000);
+      await f.gateway.tick();
+      expect(await f.gateway.get(f.actor, job.id)).toMatchObject({
+        status: 'running',
+        errorCode: 'video_poll_retry'
+      });
+    }
+    expect(f.requests).toHaveLength(4);
+    expect(await f.ledger.list(f.actor.tenantId)).toHaveLength(0);
+  });
+
+  it('renews a signed URL after restart without forwarding credentials or billing twice', async () => {
+    const f = await fixture('video.generations');
+    const media = 'https://media.atlas.example/clip.mp4?sig=';
+    let lookup = 0;
+    f.reply((url) => {
+      if (!url.startsWith(media))
+        return Response.json({ job: 'task_1', state: 'ready', clip: media + ++lookup, seconds: 4 });
+      return lookup === 1
+        ? new Response(null, { status: 403 })
+        : new Response('clip', { headers: { 'content-type': 'video/mp4' } });
+    });
+    const job = await f.gateway.create(f.actor, f.input, 'signed-recovery');
+    await f.gateway.tick();
+    const saved = await f.jobs.get(job.id);
+    expect(saved).toMatchObject({
+      state: 'succeeded',
+      delivery: 'pending',
+      observation: { result: { kind: 'provider-lookup' } }
+    });
+    expect(JSON.stringify(saved)).not.toContain(media);
+    await f.restart();
+    f.advance(60_000);
+    await f.gateway.tick();
+    expect(await f.gateway.get(f.actor, job.id)).toMatchObject({ delivery: 'ready' });
+    expect(f.requests.map(({ url }) => url)).toEqual([
+      'https://video.atlas.example/api/renders',
+      media + '1',
+      'https://video.atlas.example/api/renders/task_1',
+      media + '2'
+    ]);
+    for (const request of f.requests.filter(({ url }) => url.startsWith(media)))
+      expect([...request.headers]).toEqual([]);
+    expect(await f.ledger.list(f.actor.tenantId)).toHaveLength(1);
+  });
+
   it('recovers a Seedance task by its upstream ID and settles tokens while delivering both artifacts', async () => {
     const f = await fixture('ark.video');
     const endpoint = 'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks';

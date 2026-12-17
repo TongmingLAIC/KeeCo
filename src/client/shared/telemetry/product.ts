@@ -2,7 +2,7 @@ import type { ProductMetricName } from '@keeco/contracts';
 import { reportProductMetric } from './rum';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
-type Kind = 'approval' | 'question' | 'decision' | 'attention';
+type Kind = 'approval' | 'question' | 'attention';
 type Observation = { key: string; kind: Kind; at: number; handled: boolean; runKey?: string };
 type TaskOutcome = 'active' | 'succeeded' | 'failed' | 'canceled';
 type TaskObservation = {
@@ -47,7 +47,7 @@ export function createProductMeasurements(options: {
           typeof row === 'object' &&
           typeof row.key === 'string' &&
           row.key.length <= 500 &&
-          ['approval', 'question', 'decision', 'attention'].includes(row.kind) &&
+          ['approval', 'question', 'attention'].includes(row.kind) &&
           Number.isFinite(row.at) &&
           row.at <= options.now() &&
           options.now() - row.at <= maxAge &&

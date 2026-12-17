@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import updaterModule from 'electron-updater';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createDesktopUpdates, SignedUpdateProvider } from '../apps/desktop/src/updates.js';
+import { createDesktopUpdates } from '../apps/desktop/src/updates.js';
+import { SignedUpdateProvider } from '../apps/desktop/src/signed-update-provider.js';
 import type { DesktopUpdateConfig } from '../apps/desktop/src/update-feed.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -22,7 +23,7 @@ it('never polls or downloads the DMG channel for an Apple-distributed desktop ap
     changed: vi.fn(),
     prepareInstall: vi.fn(),
     recoverInstall: vi.fn(),
-    openDownload: download
+    downloadInstaller: download
   });
   controller.start();
   await controller.check();
@@ -36,6 +37,68 @@ it('never polls or downloads the DMG channel for an Apple-distributed desktop ap
   expect(download).not.toHaveBeenCalled();
   controller.stop();
 });
+
+it.each([
+  ['stable', 'https://apps.apple.com/app/id12345678', 'App Store'],
+  ['beta', 'https://testflight.apple.com/join/example1', 'TestFlight']
+])(
+  'checks the dedicated Mac %s channel and opens only the newer Apple release',
+  async (channel, url, store) => {
+    const resources = await mkdtemp(join(tmpdir(), 'keeco-mas-'));
+    const origin = 'https://example.test';
+    const openAppleStore = vi.fn();
+    const downloadInstaller = vi.fn();
+    const entry = {
+      schemaVersion: 1,
+      platform: 'macos',
+      version: '1.0.0',
+      channel,
+      build: 12,
+      url
+    };
+    const fetcher = vi.fn(async () => Response.json(entry));
+    vi.stubGlobal('fetch', fetcher);
+    try {
+      await writeFile(
+        join(resources, 'desktop-store-publisher.json'),
+        JSON.stringify({ origin, channel, build: 12 })
+      );
+      const controller = await createDesktopUpdates({
+        currentVersion: '1.0.0',
+        packaged: true,
+        acceptance: false,
+        appleStore: true,
+        resources,
+        openAppleStore,
+        changed: vi.fn(),
+        prepareInstall: vi.fn(),
+        recoverInstall: vi.fn(),
+        downloadInstaller
+      });
+      expect((await controller.check()).phase).toBe('idle');
+      expect(fetcher).toHaveBeenCalledWith(
+        origin + '/downloads/desktop/channels/' + channel + '/macos.json',
+        expect.anything()
+      );
+      entry.build++;
+      entry.url = 'https://example.test/installer.dmg';
+      expect((await controller.check()).phase).toBe('error');
+      entry.url = url;
+      expect(await controller.check()).toMatchObject({
+        phase: 'available',
+        mode: 'store',
+        store,
+        version: '1.0.0 (13)'
+      });
+      expect(openAppleStore).not.toHaveBeenCalled();
+      await controller.download();
+      expect(openAppleStore).toHaveBeenCalledExactlyOnceWith(url);
+      expect(downloadInstaller).not.toHaveBeenCalled();
+    } finally {
+      await rm(resources, { recursive: true, force: true });
+    }
+  }
+);
 
 it('enables manual checks only with a bundled publisher and no signed channel configuration', async () => {
   const resources = await mkdtemp(join(tmpdir(), 'keeco-manual-publisher-'));
@@ -51,7 +114,7 @@ it('enables manual checks only with a bundled publisher and no signed channel co
     changed: vi.fn(),
     prepareInstall: vi.fn(),
     recoverInstall: vi.fn(),
-    openDownload: vi.fn()
+    downloadInstaller: vi.fn()
   };
   const file = join(resources, 'desktop-manual-publisher.json');
   const select = async () => {
@@ -68,11 +131,14 @@ it('enables manual checks only with a bundled publisher and no signed channel co
     expect(fetcher).not.toHaveBeenCalled();
     await rm(join(resources, 'desktop-update.json'));
     const supported =
-      ['darwin', 'win32'].includes(process.platform) && ['arm64', 'x64'].includes(process.arch);
+      ['darwin', 'win32', 'linux'].includes(process.platform) &&
+      ['arm64', 'x64'].includes(process.arch);
     if (supported) {
       expect(await select()).toMatchObject({ phase: 'idle', mode: 'manual' });
       expect(fetcher).toHaveBeenCalledExactlyOnceWith(
-        'https://publisher.invalid/downloads/desktop/channels/beta/downloads.json',
+        'https://publisher.invalid/downloads/desktop/channels/beta/' +
+          (process.platform === 'linux' ? 'linux' : 'downloads') +
+          '.json',
         expect.objectContaining({ redirect: 'error', credentials: 'omit' })
       );
     } else {

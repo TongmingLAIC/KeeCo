@@ -19,7 +19,7 @@
 
 **KeeCo is a Linkee-native open-source agent framework.** It uses conversations as the starting point for work and plugins to bring together models, skills, tools, memory and external systems. People and agents can continue work across sessions and hand it off within their permissions. Linkee refers to [Linkee OS](https://linkee.tlaic.ac.cn/), the open-source agent operating-system framework whose ecosystem KeeCo belongs to; see [About us](#about-us).
 
-**Kee(p) Connect: maintain connections and continuity.** The **Co-** in Lin**KeeCo**- represents connection, composition, collaboration, co-creation and shared evolution. The project investigates continuity of personal context, task-specific capability composition, coordination among participants and the reuse of validated experience.
+The **Co-** in Lin**KeeCo**- represents connection, composition, collaboration, co-creation and shared evolution. The project investigates continuity of personal context, task-specific capability composition, coordination among participants and the reuse of validated experience.
 
 **[Cordis](https://github.com/cordiverse/cordis) is KeeCo's composition kernel.** Its design is based on [**Spatiotemporal Composability**](https://arxiv.org/abs/2608.25512): managing service scopes and component dependencies across the system, and component activation, resource registration and cleanup over time.
 

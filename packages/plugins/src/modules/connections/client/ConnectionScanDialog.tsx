@@ -1,3 +1,4 @@
+import { InvitationInputActions } from './InvitationInputActions';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScanLine } from 'lucide-react';
@@ -179,6 +180,14 @@ export function ConnectionScanDialog({
               />
             </label>
             <div className="connection-scan-actions">
+              {!accountOnly && (
+                <InvitationInputActions
+                  allowOtherCodes
+                  disabled={scanning}
+                  onCode={accept}
+                  onError={setError}
+                />
+              )}
               {nativeCodeScanner() && (
                 <Button
                   variant="outlined"

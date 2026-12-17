@@ -40,7 +40,7 @@
 .global-tag-small {
   min-height: 22px;
   padding: 2px 7px;
-  font-size: 11px;
+  font-size: var(--keeco-font-caption, 12px);
 }
 
 .global-tag-muted {

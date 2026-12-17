@@ -209,7 +209,13 @@ describePg('agent construction wiring (PostgreSQL)', () => {
         url: url + '?agentId=' + agentId,
         headers: { cookie: session, 'x-keeco-credential-audience': 'management' }
       });
-      expect(response.statusCode, url + ': ' + response.body).toBe(404);
+      if (url.startsWith('/api/v1/agent-center/')) {
+        // A retired route has no session principal for the enterprise management scope.
+        expect(response.statusCode, response.body).toBe(403);
+        expect(response.json().error.code).toBe('management_scope_mismatch');
+      } else {
+        expect(response.statusCode, url + ': ' + response.body).toBe(404);
+      }
     }
     for (const acquisition of ['registry', 'local-daemon', 'docker-archive']) {
       const response = await server.inject({

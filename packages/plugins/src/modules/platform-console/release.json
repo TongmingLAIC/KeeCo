@@ -1,0 +1,5 @@
+{
+  "version": "0.1.0",
+  "hostAbi": "keeco-console-v1",
+  "hostScope": "deployment"
+}

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { runHostRouteCheck } from '../check-host-routes.mjs';
 import { runMobileRouteCheck } from '../check-mobile-routes.mjs';
 import { collectApiRoutes } from '../lib/api-routes.mjs';
 import { extractMobileRoutes, regexPaths } from '../lib/mobile-routes.mjs';
@@ -63,6 +64,81 @@ test('backend routes resolve through constants, loops, helpers, imports and pref
   assert.equal(status.file, 'apps/api/src/routes.ts');
 });
 
+test('shared definitions keep the mounting host, its prefix and the plugin source location', async (t) => {
+  const root = fixture(t, {
+    'packages/goals/package.json': JSON.stringify({
+      name: '@test/goals',
+      exports: { '.': './dist/index.js' }
+    }),
+    'packages/goals/src/index.ts': "export { goals } from './routes.js';",
+    'packages/goals/src/routes.ts': [
+      "const list = { method: 'GET', path: '/goals' } as const;",
+      "const create = { method: 'POST', path: list.path };",
+      "export const goals = [list, create, { method: 'POST', path: '/goals/:id/control' }];"
+    ].join('\n'),
+    'apps/api/src/shared.ts': `
+      export function mount(app, definitions) {
+        for (const entry of definitions)
+          app.route({ method: entry.method, url: entry.path, handler: entry.handler });
+      }`,
+    'apps/api/src/app.ts': `
+      import { mount as register } from './shared.js';
+      import { goals } from '@test/goals';
+      export function buildApp(app) {
+        app.register(scope => register<Context>(scope, goals), { prefix: '/web' });
+      }`,
+    'apps/api/src/local-entry.ts': `
+      import { mount } from './shared.js';
+      export function startPersonalLocal(app) {
+        mount(app, [{ method: 'GET', path: '/local' }]);
+      }`,
+    'apps/api/src/unrelated.ts': `
+      import { mount } from './elsewhere.js';
+      mount(app, [{ method: 'GET', path: '/not-a-route' }]);`
+  });
+  const { routes, unresolved } = await collectApiRoutes(root);
+  assert.deepEqual(unresolved, []);
+  assert.deepEqual(keys(routes), [
+    'GET /local',
+    'GET /web/goals',
+    'POST /web/goals',
+    'POST /web/goals/:id/control'
+  ]);
+  const create = routes.find((r) => r.method === 'POST' && r.path === '/web/goals');
+  assert.equal(create.file, 'apps/api/src/app.ts');
+  assert.equal(create.topLevelDeclaration, 'buildApp');
+  assert.deepEqual(create.definition, { file: 'packages/goals/src/routes.ts', line: 2 });
+  const report = await runHostRouteCheck(root, { twins: {}, oneHost: {} });
+  assert.equal(report.only.web.length, 3);
+  assert.equal(report.only.local.length, 1);
+  assert.equal(report.shared, 0);
+});
+
+test('typed verbs, helper arguments and loop branches retain only their own method and path', async (t) => {
+  const root = fixture(t, {
+    'apps/api/src/assets.ts': "app.get<{ Params: Params }>('/asset/:id', async () => {});",
+    'apps/api/src/resources.ts': `
+      const route = (method, suffix) =>
+        app.route({ method, url: '/plugins' + suffix, handler });
+      route('GET', '/items');
+      route('POST', '/install');
+      route('DELETE', dynamic());
+      for (const action of ['list', 'cancel'] as const)
+        app.route({ method: action === 'cancel' ? 'POST' : 'GET',
+          url: '/jobs' + (action === 'list' ? '' : '/' + action), handler });`
+  });
+  const { routes, unresolved } = await collectApiRoutes(root);
+  assert.deepEqual(keys(routes), [
+    'GET /asset/:id',
+    'GET /jobs',
+    'GET /plugins/items',
+    'POST /jobs/cancel',
+    'POST /plugins/install'
+  ]);
+  assert.equal(unresolved.length, 1);
+  assert.equal(unresolved[0].line, 6);
+});
+
 test('a backend path that is not static is reported, not dropped', async (t) => {
   const root = fixture(t, {
     'apps/api/src/routes.ts': `export function register(app, config) { app.get(config.path(), async () => 1); }`
@@ -76,12 +152,12 @@ test('a backend path that is not static is reported, not dropped', async (t) => 
 test('path regular expressions expand to every accepted path', () => {
   assert.deepEqual(
     regexPaths(
-      String.raw`^\/api\/v1\/sessions\/([^/]+)\/human-decisions(?:\/(preferences)|\/([^/]+)\/answer)?$`
+      String.raw`^\/api\/v1\/sessions\/([^/]+)\/resources(?:\/(settings)|\/([^/]+)\/view)?$`
     ).sort(),
     [
-      '/api/v1/sessions/:/human-decisions',
-      '/api/v1/sessions/:/human-decisions/:/answer',
-      '/api/v1/sessions/:/human-decisions/preferences'
+      '/api/v1/sessions/:/resources',
+      '/api/v1/sessions/:/resources/:/view',
+      '/api/v1/sessions/:/resources/settings'
     ]
   );
   assert.equal(regexPaths(String.raw`^\/api\/v1\/files\/.*$`), null);

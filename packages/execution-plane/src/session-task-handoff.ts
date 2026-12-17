@@ -1,4 +1,9 @@
-import type { SessionAdmissionStore, SessionService, SessionStore } from '@keeco/plugins/sessions';
+import type {
+  SessionAdmissionStore,
+  SessionInputRecord,
+  SessionService,
+  SessionStore
+} from '@keeco/plugins/sessions';
 import type { RunFacts } from './session-advance.js';
 import {
   askedBlockingQuestion,
@@ -12,6 +17,19 @@ export const TASK_HANDOFF_ACTOR = { type: 'service', id: 'task-handoff' } as con
 
 /** `queued`: the plan turn was admitted. `proposed`: only a card was left. */
 export type TaskHandoffOutcome = 'none' | 'queued' | 'proposed';
+
+function handoffSourceMode(input: SessionInputRecord) {
+  return (input.authorityCeiling as { executionOptions?: { taskMode?: unknown } } | null)
+    ?.executionOptions?.taskMode;
+}
+
+export function canProposeTaskHandoff(input: SessionInputRecord) {
+  return (
+    input.actorType === 'human' &&
+    (input.kind === 'advance' || input.kind === 'queue') &&
+    handoffSourceMode(input) !== 'plan'
+  );
+}
 
 export class SessionTaskHandoff {
   /** Runs whose proposal this process already settled, per session (bounded). */
@@ -57,18 +75,12 @@ export class SessionTaskHandoff {
     if (
       !input ||
       input.inputSeq !== inputSeq ||
-      input.actorType !== 'human' ||
-      (input.kind !== 'advance' && input.kind !== 'queue') ||
+      !canProposeTaskHandoff(input) ||
       input.status !== 'processed'
     )
       return settled('none');
     const session = await store.getSession(scope, sessionId);
     if (!session || session.lifecycle !== 'open') return settled('none');
-    const sourceMode = (
-      input.authorityCeiling as { executionOptions?: { taskMode?: unknown } } | null
-    )?.executionOptions?.taskMode;
-    // A plan turn's own proposal would loop.
-    if (sourceMode === 'plan') return settled('none');
     const submissionToken = `handoff:${sessionId}:${run.runId}:plan`;
     // Read before any check that may leave a card: after a restart the plan
     // turn this run proposed may itself be the live run.
@@ -110,7 +122,7 @@ export class SessionTaskHandoff {
       return settled('proposed');
     };
     // A question the person must answer first outranks any plan.
-    if (sourceMode === 'ask' || askedBlockingQuestion(tools.tools)) return propose();
+    if (handoffSourceMode(input) === 'ask' || askedBlockingQuestion(tools.tools)) return propose();
     if (session.dispatchPaused || (await admission.liveRootRun(scope, sessionId))) return propose();
     if (handoff.mode !== 'plan' || run.principalUserId !== input.actorId) return propose();
     let admitted = false;

@@ -6,6 +6,8 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { FileEntry } from '@keeco/shared/api/types/files';
 export type { FileEntry } from '@keeco/shared/api/types/files';
 
+export { fileAccessFailure } from '@keeco/shared/domain/fileAccess';
+
 export type FileList = {
   directoriesReady: boolean;
   nativeOpen?: boolean;

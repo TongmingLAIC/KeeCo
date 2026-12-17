@@ -4,6 +4,7 @@ export * from './core-memory-evidence.js';
 export * from './memory-evidence-lineage.js';
 export * from './session-evidence.js';
 export * from './memory-call-records.js';
+export * from './memory-query.js';
 export * from './memory-call-route.js';
 
 export type { ScopedMemoryActor } from './scoped-memory-authority.js';

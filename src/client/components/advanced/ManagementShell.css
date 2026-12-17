@@ -1,0 +1,99 @@
+.keeco-platform-console .admin-console-menu .ant-menu-item-group-title {
+  padding: calc(var(--keeco-space-1) * 1.5) var(--console-nav-inset);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-platform-console .admin-console-menu .ant-menu-item-group-list > .ant-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  width: 100%;
+  height: calc(var(--keeco-touch-target) + var(--keeco-space-1) / 2);
+  margin: calc(var(--keeco-space-1) * 1.25) 0;
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-color-text-body);
+}
+.keeco-platform-console .admin-console-menu .ant-menu-item-group-list .ant-menu-title-content {
+  margin-inline-start: 0;
+}
+.keeco-platform-console .admin-console-menu .ant-menu-item-group-list > .ant-menu-item-selected {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
+
+.keeco-platform-console .keeco-panel[data-flush] .ant-table :is(thead, tbody) > tr > :is(th, td) {
+  padding-inline: var(--platform-pad);
+  border-color: var(--keeco-color-split);
+  overflow-wrap: anywhere;
+}
+.keeco-platform-console .keeco-panel[data-flush] .ant-table thead > tr > th {
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+  font-size: calc((var(--keeco-font-caption) + var(--keeco-font-body)) / 2);
+  font-weight: var(--keeco-weight-medium);
+  height: calc(var(--keeco-space-12) - var(--keeco-space-1));
+  padding-block: var(--keeco-space-2);
+  border-radius: 0;
+}
+.keeco-platform-console .keeco-panel .ant-table thead > tr > th::before {
+  display: none;
+}
+.keeco-platform-console .keeco-panel[data-flush] .ant-table tbody > tr > td {
+  height: var(--platform-row);
+}
+.keeco-platform-console .keeco-panel .ant-table tbody > tr:last-child > td {
+  border-bottom: 0;
+}
+.keeco-platform-console .ant-tag:not(.ant-tag-checkable),
+.keeco-platform-drawer .ant-tag {
+  text-align: center;
+  border-radius: var(--keeco-radius-md);
+  margin: 0;
+  padding: var(--keeco-space-1) var(--keeco-space-3);
+  line-height: var(--keeco-leading-caption);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-platform-console .ant-table .ant-tag {
+  min-width: calc(var(--keeco-space-12) + var(--keeco-space-6));
+}
+
+.keeco-platform-drawer .ant-drawer-header-title {
+  flex-direction: row-reverse;
+}
+.keeco-platform-drawer .ant-drawer-close {
+  margin-inline-end: 0;
+}
+.keeco-platform-drawer .ant-drawer-footer {
+  display: flex;
+  justify-content: end;
+  gap: var(--keeco-space-2);
+  align-items: center;
+}
+
+:is(.keeco-platform-console, .keeco-platform-drawer) .ant-tag.ant-tag-filled.ant-tag-success {
+  color: var(--keeco-color-success-on-soft);
+  background: var(--keeco-color-success-soft);
+  border-color: transparent;
+}
+
+@media (min-width: 768px) {
+  .keeco-platform-drawer {
+    --keeco-drawer-width: min(35.625rem, 100%);
+  }
+  .keeco-platform-drawer .ant-drawer-header {
+    min-height: calc(var(--keeco-space-12) * 2);
+    padding-inline: var(--keeco-space-8);
+  }
+  .keeco-platform-drawer .ant-drawer-body {
+    padding-inline: var(--keeco-space-8);
+  }
+  .keeco-platform-drawer .ant-drawer-footer {
+    min-height: calc(var(--keeco-space-12) + var(--keeco-touch-target));
+    padding-inline: var(--keeco-space-8);
+  }
+}
+.keeco-platform-console .keeco-panel .ant-table td .keeco-button.ant-btn-variant-link {
+  padding-inline: 0;
+}

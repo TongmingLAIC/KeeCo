@@ -16,7 +16,6 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   openSqliteAccountIdentityStore,
   openSqliteAccountConnections,
-  openSqliteHostManagementSessions,
   openSqliteLocalOwnerStore,
   migrateLocalOwnerTables,
   type OutboundCredentialSealer
@@ -433,7 +432,7 @@ describe('local owner authority (isolated SQLite)', () => {
     const owners = await openSqliteLocalOwnerStore(db, options());
     await owners.ensure();
     const bootstrapProofs = new LocalBootstrapProofs();
-    const app = createLocalHttpApp({
+    const app = await createLocalHttpApp({
       bootstrapProofs,
       loggingLevel: 'silent',
       host: '127.0.0.1',

@@ -114,9 +114,25 @@ export async function seed({
       await api('/api/v1/agent-installations', { agentId: agent.id, releaseId: release.id });
       report.seeded.installedAgents = (report.seeded.installedAgents ?? 0) + 1;
     }
+    const model = (
+      await api('/api/v1/models?scope=own', {
+        providerId: provider.id,
+        modelId: 'layout-model-' + i,
+        upstreamModelId: 'layout-model-' + i,
+        name: { zh: title + ' 模型 ' + i },
+        modelVendor: 'OpenAI',
+        modelTypes: ['llm'],
+        modelFeatures: ['reasoning', 'tool_call'],
+        contextLength: 128000,
+        maxOutputTokens: 8192,
+        protocol: 'openai.chat',
+        pricing: { currency: 'CNY', inputPer1k: '0.002', outputPer1k: '0.008' }
+      })
+    ).data;
     const key = await api('/api/self/v1/gateway/api-keys', {
       name: title + ' API Key ' + i,
-      purpose: 'general'
+      modelScope: [model.id],
+      expiresAt: null
     });
     await insert('usage_events', {
       id: newEntityId(),
@@ -158,21 +174,6 @@ export async function seed({
       created_by: userId,
       updated_by: userId
     });
-    const model = (
-      await api('/api/v1/models?scope=own', {
-        providerId: provider.id,
-        modelId: 'layout-model-' + i,
-        upstreamModelId: 'layout-model-' + i,
-        name: { zh: title + ' 模型 ' + i },
-        modelVendor: 'OpenAI',
-        modelTypes: ['llm'],
-        modelFeatures: ['reasoning', 'tool_call'],
-        contextLength: 128000,
-        maxOutputTokens: 8192,
-        protocol: 'openai.chat',
-        pricing: { currency: 'CNY', inputPer1k: '0.002', outputPer1k: '0.008' }
-      })
-    ).data;
     if (i < 8) {
       await pool.query('UPDATE models SET owner_user_id=NULL WHERE id=$1', [model.id]);
       await insert('model_grants', {
@@ -211,11 +212,6 @@ export async function seed({
     },
     enabled: true,
     private: true
-  });
-  await api('/api/v1/account/decision-preferences', {
-    ...(await api('/api/v1/account/decision-preferences')),
-    completion: 'human',
-    recovery: 'human'
   });
   await api('/api/self/v1/asr-preference/update', {
     mode: 'stream',
@@ -272,7 +268,7 @@ export async function seed({
       '/market',
       '/session/' + sessionId,
       '/settings?section=authorizations',
-      '/settings?section=decisions',
+      '/settings?section=preferences',
       '/settings?section=voice',
       '/settings?section=account',
       '/files',

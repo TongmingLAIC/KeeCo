@@ -45,8 +45,12 @@
 }
 .sess-project-appearance-picker {
   display: grid;
-  gap: 8px;
-  padding: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-2);
+  max-height: calc(100dvh - var(--keeco-space-6));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .sess-project-appearance-picker p {
   margin: 8px 0;
@@ -55,14 +59,17 @@
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
 }
-.sess-project-color-option {
+.sess-project-appearance-picker
+  :is(.sess-project-color-option, .sess-project-symbol-option).keeco-button {
+  width: 100%;
   min-width: 0;
-  min-height: 36px;
+  min-height: var(--keeco-touch-target);
 }
 .sess-project-color-swatch {
+  flex: none;
   width: 20px;
   height: 20px;
-  border-radius: 50%;
+  border-radius: var(--keeco-radius-round);
   background: var(--project-mark-color, currentColor);
 }
 .sess-project-color-option[aria-pressed='true'] .sess-project-color-swatch {
@@ -78,10 +85,6 @@
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
-}
-.sess-project-symbol-option {
-  min-width: 0;
-  min-height: 40px;
 }
 .sess-project-title {
   display: flex;

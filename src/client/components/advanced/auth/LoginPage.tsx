@@ -14,8 +14,9 @@ import {
   Typography
 } from '@keeco/components/basic/index';
 import { TranslationOutlined } from '@ant-design/icons';
-import { ChevronDown, Lock, Mail, Sparkles } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, Lock, Mail, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { preload } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -24,9 +25,15 @@ import {
   type PublicLoginConfig,
   type PublicSocialProvider
 } from '@keeco/shared/api/index';
+import { requestLoginCredentials } from '@keeco/shared/api/session';
 import { languageOptions, type LanguageCode } from '@keeco/shared/i18n';
 import { auroraTokens, defaultCustomThemeColor, type ResolvedThemeMode } from '@keeco/shared/theme';
-import { resolveBrandingAsset, useBranding, type BrandingProfile } from '@keeco/shared/branding';
+import {
+  defaultBrandingProfile,
+  resolveBrandingAsset,
+  useBranding,
+  type BrandingProfile
+} from '@keeco/shared/branding';
 import { useAuth } from '@keeco/shared/auth/useCurrentUser';
 import {
   loginActivationCandidates,
@@ -38,6 +45,7 @@ import {
   createOAuthState,
   saveOAuthAttempt
 } from '@keeco/shared/auth/authProcessing';
+import { FeishuLoginProgress } from './FeishuLoginProgress';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveCommunicationLogo, type BrandLogoRecord } from '@keeco/shared/brandLogos';
 
@@ -134,6 +142,7 @@ export function LoginPage({
   const [otpSending, setOtpSending] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [otpCooldown, setOtpCooldown] = useState(0);
+  const [redirectingToFeishu, setRedirectingToFeishu] = useState(false);
   const [loginConfig, setLoginConfig] = useState<PublicLoginConfig | null>(null);
   const [loginMode, setLoginMode] = useState<LoginMode>('password');
   const [error, setError] = useState<string | null>(null);
@@ -185,6 +194,13 @@ export function LoginPage({
     };
   }, []);
 
+  useEffect(() => {
+    if (!redirectingToFeishu) return;
+    const restore = () => setRedirectingToFeishu(false);
+    window.addEventListener('pageshow', restore);
+    return () => window.removeEventListener('pageshow', restore);
+  }, [redirectingToFeishu]);
+
   const fail = (err: unknown, fallback = t('auth.passwordIncorrect')) => {
     const nextError = localizedApiErrorMessage(err, t, fallback);
     setError(nextError);
@@ -203,7 +219,9 @@ export function LoginPage({
   };
 
   const completeEmailOtpLogin = async (email: string, code: string) => {
-    const result = await authApi.verifyEmailOTP({ email, code, rememberMe: remember });
+    const result = await requestLoginCredentials(() =>
+      authApi.verifyEmailOTP({ email, code, rememberMe: remember })
+    );
     const candidates = loginActivationCandidates(result);
     if (!candidates) {
       throw new Error('login returned no activation candidate');
@@ -240,8 +258,13 @@ export function LoginPage({
   const passwordEnabled = loginConfig?.passwordEnabled ?? true;
   const emailOtpEnabled = loginConfig?.emailOtpEnabled ?? false;
   const socialProviders = useMemo(() => resolveSocialProviders(loginConfig), [loginConfig]);
+  if (socialProviders.some(({ id, ready }) => id === 'feishu' && ready)) {
+    preload(resolveBrandingAsset(branding, 'logo_mark'), { as: 'image' });
+  }
   const showLoginModeSwitch = passwordEnabled && emailOtpEnabled;
   const showSocialLogin = socialProviders.length > 0;
+  const dialog = variant === 'dialog';
+  const showLoginForm = !dialog || passwordEnabled || emailOtpEnabled;
   const loginLogoUrl = resolveBrandingAsset(
     branding,
     appearance === 'light' ? 'logo' : 'logo_dark'
@@ -300,6 +323,20 @@ export function LoginPage({
     }
   };
 
+  const languageSwitch = (
+    <Dropdown menu={languageMenu} trigger={['click']}>
+      <ControlButton
+        type="default"
+        htmlType="button"
+        className="tm-login-language-button"
+        aria-label={t('auth.languageSwitch')}
+      >
+        <TranslationOutlined />
+        {currentLanguageLabel}
+        <ChevronDown size={15} />
+      </ControlButton>
+    </Dropdown>
+  );
   const startSocialLogin = (provider: PublicSocialProvider['id'], ready: boolean) => {
     if (!ready || typeof window === 'undefined') {
       message.warning(
@@ -314,15 +351,21 @@ export function LoginPage({
       return;
     }
     setError(null);
-    const state = createOAuthState();
-    saveOAuthAttempt(provider, { state, remember, returnTo });
-    const url =
-      provider === 'wecom'
-        ? authApi.wecomAuthorizeUrl(state)
-        : provider === 'dingtalk'
-          ? authApi.dingtalkAuthorizeUrl(state)
-          : authApi.feishuAuthorizeUrl(state);
-    window.location.assign(url);
+    try {
+      const state = createOAuthState();
+      saveOAuthAttempt(provider, { state, remember, returnTo });
+      const url =
+        provider === 'wecom'
+          ? authApi.wecomAuthorizeUrl(state)
+          : provider === 'dingtalk'
+            ? authApi.dingtalkAuthorizeUrl(state)
+            : authApi.feishuAuthorizeUrl(state);
+      if (provider === 'feishu') setRedirectingToFeishu(true);
+      window.location.assign(url);
+    } catch {
+      setRedirectingToFeishu(false);
+      setError(t(`auth.${provider}LoginFailed`));
+    }
   };
 
   const switchLoginMode = (mode: LoginMode) => {
@@ -367,53 +410,53 @@ export function LoginPage({
   return (
     <div
       className={`tm-login-screen tm-login-screen--${appearance}${
-        variant === 'dialog' ? ' tm-login-screen--dialog' : ''
+        dialog ? ' tm-login-screen--dialog' : ''
       }${loginBackgroundUrl && variant === 'page' ? ' tm-login-screen--branded' : ''}`}
       lang={currentLanguage}
       style={variant === 'page' ? loginScreenStyle : undefined}
     >
       {variant === 'page' && !loginBackgroundUrl ? <LoginAmbient appearance={appearance} /> : null}
-      {variant === 'page' ? (
-        <Dropdown menu={languageMenu} trigger={['click']}>
-          <ControlButton
-            htmlType="button"
-            className="tm-login-language-button"
-            aria-label={t('auth.languageSwitch')}
-          >
-            <TranslationOutlined />
-            {currentLanguageLabel}
-            <ChevronDown size={15} />
-          </ControlButton>
-        </Dropdown>
-      ) : null}
+      {variant === 'page' && languageSwitch}
 
       <main className="tm-login-shell" aria-label={branding.productName}>
-        <section className="tm-login-showcase">
-          <div className="tm-login-showcase-top">
-            <img src={loginLogoUrl} alt={branding.productName} />
-          </div>
+        {!dialog && (
+          <section className="tm-login-showcase">
+            <div className="tm-login-showcase-top">
+              <img src={loginLogoUrl} alt={branding.productName} />
+            </div>
 
-          <div className="tm-login-hero">
-            <span className="tm-login-hero-eyebrow">
-              <Sparkles size={14} />
-              {t('auth.brandTagline')}
-            </span>
-            <h1 className="tm-login-hero-title">
-              <span className="tm-login-hero-title-line">{t('auth.heroLineOne')}</span>
-              <span className="tm-login-hero-title-line tm-login-hero-title-line--offset">
-                {t('auth.heroLineTwoLead')}
-                <em>{t('auth.heroHighlight')}</em>
+            <div className="tm-login-hero">
+              <span className="tm-login-hero-eyebrow">
+                <Sparkles size={14} />
+                {t('auth.brandTagline')}
               </span>
-            </h1>
-          </div>
-        </section>
+              <h1 className="tm-login-hero-title">
+                <span className="tm-login-hero-title-line">{t('auth.heroLineOne')}</span>
+                <span className="tm-login-hero-title-line tm-login-hero-title-line--offset">
+                  {t('auth.heroLineTwoLead')}
+                  <em>{t('auth.heroHighlight')}</em>
+                </span>
+              </h1>
+            </div>
+          </section>
+        )}
 
         <section className="tm-login-panel">
-          <div className="tm-login-card">
-            <div className="tm-login-card-brand">
-              <img src={loginLogoUrl} alt={branding.productName} />
-              <p>{loginCardSubtitle}</p>
-            </div>
+          {redirectingToFeishu && <FeishuLoginProgress step="redirect" />}
+          <div className="tm-login-card" hidden={redirectingToFeishu}>
+            {dialog ? (
+              <div className="tm-login-heading">
+                <h2 className="tm-login-dialog-title">{t('auth.signIn')}</h2>
+                {useBrandCopy && loginCardSubtitle !== defaultBrandingProfile.loginCardSubtitle && (
+                  <p>{loginCardSubtitle}</p>
+                )}
+              </div>
+            ) : (
+              <div className="tm-login-card-brand">
+                <img src={loginLogoUrl} alt={branding.productName} />
+                <p>{loginCardSubtitle}</p>
+              </div>
+            )}
 
             {error && (
               <StatusNotice
@@ -454,162 +497,170 @@ export function LoginPage({
               </div>
             ) : null}
 
-            <Form<LoginForm>
-              form={form}
-              layout="vertical"
-              size="large"
-              onFinish={handleSubmit}
-              requiredMark={false}
-              className="tm-login-form"
-            >
-              <Form.Item
-                label={
-                  loginMode === 'emailOtp' ? t('auth.enterpriseEmailLabel') : t('auth.accountLabel')
-                }
-                name="email"
-                rules={[
-                  {
-                    required: true,
-                    message:
-                      loginMode === 'emailOtp'
-                        ? t('auth.enterpriseEmailRequired')
-                        : t('auth.accountRequired')
-                  }
-                ]}
+            {showLoginForm && (
+              <Form<LoginForm>
+                form={form}
+                layout="vertical"
+                labelAlign={dialog ? 'left' : undefined}
+                colon={false}
+                size="large"
+                onFinish={handleSubmit}
+                scrollToFirstError={dialog}
+                requiredMark={false}
+                className="tm-login-form"
               >
-                <Input
-                  prefix={<Mail size={18} />}
-                  placeholder={
-                    loginMode === 'emailOtp'
-                      ? t('auth.enterpriseEmailPlaceholder')
-                      : t('auth.accountPlaceholder')
-                  }
-                  autoComplete="username"
-                />
-              </Form.Item>
-
-              {passwordEnabled && loginMode === 'password' ? (
                 <Form.Item
-                  label={t('auth.password')}
-                  name="password"
-                  rules={[{ required: true, message: t('auth.passwordRequired') }]}
+                  label={
+                    loginMode === 'emailOtp'
+                      ? t('auth.enterpriseEmailLabel')
+                      : t('auth.accountLabel')
+                  }
+                  name="email"
+                  rules={[
+                    {
+                      required: true,
+                      message:
+                        loginMode === 'emailOtp'
+                          ? t('auth.enterpriseEmailRequired')
+                          : t('auth.accountRequired')
+                    }
+                  ]}
                 >
-                  <Input.Password
-                    prefix={<Lock size={18} />}
-                    placeholder={t('auth.passwordPlaceholder')}
-                    autoComplete="current-password"
+                  <Input
+                    prefix={dialog ? undefined : <Mail size={18} />}
+                    placeholder={
+                      loginMode === 'emailOtp'
+                        ? t('auth.enterpriseEmailPlaceholder')
+                        : t('auth.accountPlaceholder')
+                    }
+                    autoComplete="username"
                   />
                 </Form.Item>
-              ) : null}
 
-              {emailOtpEnabled && loginMode === 'emailOtp' ? (
-                <Form.Item label={t('auth.emailOtpCode')} required>
-                  <FieldActions
-                    field={
-                      <Form.Item
-                        name="code"
-                        noStyle
-                        rules={[
-                          { required: true, message: t('auth.emailOtpCodeRequired') },
-                          {
-                            pattern: new RegExp(`^\\d{${OTP_CODE_LENGTH}}$`),
-                            message: t('auth.emailOtpCodePlaceholder')
-                          }
-                        ]}
-                      >
-                        <Input
-                          placeholder={t('auth.emailOtpCodePlaceholder')}
-                          autoComplete="one-time-code"
-                          inputMode="numeric"
-                          maxLength={OTP_CODE_LENGTH}
-                        />
-                      </Form.Item>
-                    }
-                    actions={
-                      <VerificationCodeButton
-                        onClick={() => void handleSendEmailOtp()}
-                        loading={otpSending}
-                        disabled={submitting || otpCooldown > 0}
-                      >
-                        {otpSending
-                          ? t('auth.emailOtpSending')
-                          : otpCooldown > 0
-                            ? t('auth.emailOtpResendIn', { seconds: otpCooldown })
-                            : otpSent
-                              ? t('auth.emailOtpResend')
-                              : t('auth.emailOtpSend')}
-                      </VerificationCodeButton>
-                    }
-                  />
-                </Form.Item>
-              ) : null}
-
-              <div className="tm-login-options">
-                <Checkbox
-                  checked={remember}
-                  onChange={(event) => setRemember(event.target.checked)}
-                >
-                  {t('auth.rememberMe')}
-                </Checkbox>
                 {passwordEnabled && loginMode === 'password' ? (
-                  <ControlButton
-                    htmlType="button"
-                    className="tm-login-link-button"
-                    onClick={handleForgotPassword}
-                    disabled={forgotSubmitting || submitting}
+                  <Form.Item
+                    label={t('auth.password')}
+                    name="password"
+                    rules={[{ required: true, message: t('auth.passwordRequired') }]}
                   >
-                    {forgotSubmitting
-                      ? t('auth.forgotPasswordSubmitting')
-                      : t('auth.forgotPassword')}
-                  </ControlButton>
+                    <Input.Password
+                      {...(dialog && {
+                        iconRender: (visible: boolean) =>
+                          visible ? <EyeOff size={19} /> : <Eye size={19} />
+                      })}
+                      prefix={dialog ? undefined : <Lock size={18} />}
+                      placeholder={t('auth.passwordPlaceholder')}
+                      autoComplete="current-password"
+                    />
+                  </Form.Item>
                 ) : null}
-              </div>
 
-              {(passwordEnabled && loginMode === 'password') ||
-              (emailOtpEnabled && loginMode === 'emailOtp') ? (
-                <PrimaryActionButton htmlType="submit" block size="large" loading={submitting}>
-                  {submitting ? t('auth.signingIn') : t('auth.signIn')}
-                </PrimaryActionButton>
-              ) : null}
-            </Form>
+                {emailOtpEnabled && loginMode === 'emailOtp' ? (
+                  <Form.Item label={t('auth.emailOtpCode')} required>
+                    <FieldActions
+                      field={
+                        <Form.Item
+                          name="code"
+                          noStyle
+                          rules={[
+                            { required: true, message: t('auth.emailOtpCodeRequired') },
+                            {
+                              pattern: new RegExp(`^\\d{${OTP_CODE_LENGTH}}$`),
+                              message: t('auth.emailOtpCodePlaceholder')
+                            }
+                          ]}
+                        >
+                          <Input
+                            placeholder={t('auth.emailOtpCodePlaceholder')}
+                            autoComplete="one-time-code"
+                            inputMode="numeric"
+                            maxLength={OTP_CODE_LENGTH}
+                          />
+                        </Form.Item>
+                      }
+                      actions={
+                        <VerificationCodeButton
+                          onClick={() => void handleSendEmailOtp()}
+                          loading={otpSending}
+                          disabled={submitting || otpCooldown > 0}
+                        >
+                          {otpSending
+                            ? t('auth.emailOtpSending')
+                            : otpCooldown > 0
+                              ? t('auth.emailOtpResendIn', { seconds: otpCooldown })
+                              : otpSent
+                                ? t('auth.emailOtpResend')
+                                : t('auth.emailOtpSend')}
+                        </VerificationCodeButton>
+                      }
+                    />
+                  </Form.Item>
+                ) : null}
+
+                <div className="tm-login-options">
+                  <Checkbox
+                    checked={remember}
+                    onChange={(event) => setRemember(event.target.checked)}
+                  >
+                    {t(dialog ? 'auth.staySignedIn' : 'auth.rememberMe')}
+                  </Checkbox>
+                  {passwordEnabled && loginMode === 'password' && (
+                    <ControlButton
+                      htmlType="button"
+                      type={dialog ? 'link' : 'default'}
+                      className="tm-login-link-button"
+                      onClick={handleForgotPassword}
+                      disabled={forgotSubmitting || submitting}
+                    >
+                      {forgotSubmitting
+                        ? t('auth.forgotPasswordSubmitting')
+                        : t('auth.forgotPassword')}
+                    </ControlButton>
+                  )}
+                </div>
+
+                {(passwordEnabled && loginMode === 'password') ||
+                (emailOtpEnabled && loginMode === 'emailOtp') ? (
+                  <div className="tm-login-actions">
+                    <PrimaryActionButton htmlType="submit" block size="large" loading={submitting}>
+                      {submitting ? t('auth.signingIn') : t('auth.signIn')}
+                    </PrimaryActionButton>
+                  </div>
+                ) : null}
+              </Form>
+            )}
 
             {showSocialLogin ? (
               <>
-                <div className="tm-login-social-divider">
-                  <span />
-                  <Text type="secondary">{t('auth.socialLoginDivider')}</Text>
-                  <span />
-                </div>
+                {showLoginForm && (
+                  <div className="tm-login-social-divider">
+                    <span />
+                    <Text type="secondary">
+                      {t(dialog ? 'auth.alternative' : 'auth.socialLoginDivider')}
+                    </Text>
+                    <span />
+                  </div>
+                )}
 
                 <div
                   className="tm-login-social-grid"
-                  style={{
-                    gridTemplateColumns: `repeat(${Math.min(socialProviders.length, 3)}, minmax(0, 1fr))`
-                  }}
+                  style={
+                    dialog
+                      ? undefined
+                      : {
+                          gridTemplateColumns: `repeat(${Math.min(socialProviders.length, 3)}, minmax(0, 1fr))`
+                        }
+                  }
                 >
                   {socialProviders.map((provider) => (
                     <SocialLoginButton
                       key={provider.id}
                       logo={resolveCommunicationLogo(provider.id)}
-                      label={t(`auth.${provider.id}`)}
+                      label={t(`auth.${provider.id}${dialog ? 'Login' : ''}`)}
                       tone={provider.id}
-                      tooltip={
-                        provider.ready
-                          ? t(
-                              provider.id === 'wecom'
-                                ? 'auth.wecomLogin'
-                                : provider.id === 'dingtalk'
-                                  ? 'auth.dingtalkLogin'
-                                  : 'auth.feishuLogin'
-                            )
-                          : t(
-                              provider.id === 'wecom'
-                                ? 'auth.wecomNotConfigured'
-                                : provider.id === 'dingtalk'
-                                  ? 'auth.dingtalkNotConfigured'
-                                  : 'auth.feishuNotConfigured'
-                            )
-                      }
+                      tooltip={t(
+                        `auth.${provider.id}${provider.ready ? 'Login' : 'NotConfigured'}`
+                      )}
                       disabled={!provider.ready}
                       onClick={() => startSocialLogin(provider.id, provider.ready)}
                     />
@@ -617,7 +668,7 @@ export function LoginPage({
                 </div>
               </>
             ) : null}
-            <LoginBrandingFooter profile={branding} />
+            {!dialog && <LoginBrandingFooter profile={branding} />}
           </div>
         </section>
       </main>
@@ -698,7 +749,7 @@ function SocialLoginButton({
       <SocialAuthButton
         htmlType="button"
         className={`tm-login-social-button tm-login-social-${tone}`}
-        aria-label={`${label} - ${tooltip}`}
+        aria-label={label === tooltip ? label : `${label} - ${tooltip}`}
         disabled={disabled}
         onClick={onClick}
       >

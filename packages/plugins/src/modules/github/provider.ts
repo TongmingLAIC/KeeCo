@@ -1,3 +1,4 @@
+import { githubRefreshExpiryMs } from './token-expiry.js';
 import { githubRepositoryProtocol } from './protocol.js';
 import type { Plugin } from '@keeco/cordis';
 import {
@@ -94,8 +95,8 @@ export function githubProviderDefinition(
           typeof refreshExpiresIn !== 'number' ||
           !Number.isFinite(refreshExpiresIn) ||
           refreshExpiresIn <= 0 ||
-          Number.isNaN(expiresDate.getTime()) ||
-          Number.isNaN(refreshExpiresDate.getTime())
+          !(expiresAt <= 8.64e15) ||
+          !(refreshExpiresAt <= 8.64e15)
         )
           throw new Error('GitHub token refresh unavailable');
         return {
@@ -141,6 +142,10 @@ export function githubProviderDefinition(
           (typeof credential['token'] === 'string' && credential['token']) ||
           '';
         if (!token) throw new Error('github 授权结果缺少访问令牌');
+        const refreshExpiresAt = githubRefreshExpiryMs(
+          credential['refresh_token_expires_in'],
+          Date.now()
+        );
         return {
           provider: 'github',
           token,
@@ -149,11 +154,7 @@ export function githubProviderDefinition(
           ...(typeof credential['refresh_token'] === 'string' && credential['refresh_token']
             ? { refreshToken: credential['refresh_token'] }
             : {}),
-          ...(typeof credential['refresh_token_expires_in'] === 'number' &&
-          Number.isFinite(credential['refresh_token_expires_in']) &&
-          credential['refresh_token_expires_in'] > 0
-            ? { refreshExpiresAt: Date.now() + credential['refresh_token_expires_in'] * 1000 }
-            : {})
+          ...(refreshExpiresAt !== undefined ? { refreshExpiresAt } : {})
         };
       }
     }

@@ -75,6 +75,7 @@ export function McpServiceDrawer({
       label: copy('客户端授权'),
       children: (
         <PluginMcpSharing
+          serviceName={name}
           drawer
           installationId={installationId}
           packageKey={packageKey}

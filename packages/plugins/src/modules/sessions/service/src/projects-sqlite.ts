@@ -167,6 +167,19 @@ export async function migrateSqliteProjects(database: SessionSqliteDatabase) {
     { sql: 'ALTER TABLE projects ADD COLUMN external_history INTEGER NOT NULL DEFAULT 0' }
   ]);
   await migrateIsoTimestamps(database, 'project-timestamps', PROJECT_TIMESTAMPS);
+  await database.migrate('project-auxiliary-folders', 1, [
+    {
+      sql: `ALTER TABLE projects ADD COLUMN auxiliary_folders TEXT
+        CHECK(auxiliary_folders IS NULL OR (local_path IS NOT NULL AND json_type(auxiliary_folders)='array'))`
+    }
+  ]);
+  await database.migrate('project-workspace-source', 1, [
+    {
+      sql:
+        'ALTER TABLE projects ADD COLUMN workspace_source TEXT CHECK(workspace_source IS NULL ' +
+        "OR workspace_source IN ('configured-root','d-drive','largest-drive','data-root-fallback','user-selected'))"
+    }
+  ]);
 }
 
 /**
@@ -182,6 +195,8 @@ const deviceOwnerKind = (database: SessionSqliteDatabase) => async (): Promise<P
 export function sqliteProjects(database: ProjectsSqliteDatabase): SqlProjects {
   return new SqlProjects(sqliteEngine(database), {
     owner: deviceOwnerKind(database),
+    // The device host owns the workspace folders on disk, so it answers deletion.
+    deletion: true,
     prepare: () =>
       migrateLocalOwnerTables(database, 'projects', [
         { table: 'projects', legacyColumn: 'owner_account_id', ownerColumn: 'owner_id' }

@@ -11,7 +11,11 @@ import { agentEvents, type Agent } from '@keeco/harness/runtime/agent';
 import { assembleAssistantStream, lastAssistantStreamChunk } from '@keeco/harness/runtime/models';
 import type { SessionEvent, TurnEndReason } from '@keeco/harness/runtime/session';
 import type { MessageId, UserMessage } from '@keeco/harness/runtime/types';
-import { nativeAssistantBoundary, nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
+import {
+  nativeAssistantBoundary,
+  nativeRecoveryCallsSettled,
+  nativeResponseRoute
+} from './native-recovery-evidence.js';
 
 export interface NativeTurnRecoveryPlan {
   readonly turn: number;
@@ -72,9 +76,7 @@ export function nativeTurnRecoveryPlan(
     !validNativeModelEntry(model.modelInput) ||
     model.modelInput.entry.phase !== 'entered' ||
     model.modelInput.request.sessionId !== ownership.runtimeSessionId ||
-    model.modelInput.request.provider !== message.source.provider ||
-    model.providerOrTool !== message.source.provider ||
-    model.modelInput.request.model !== message.source.model ||
+    !nativeResponseRoute(model, message.source) ||
     digest(model.modelInput.request.boundary) !== digest(boundary) ||
     !Array.isArray(model.modelInput.request.messages)
   )

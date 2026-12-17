@@ -129,13 +129,15 @@ try {
   const dialog = kp.getByRole('dialog', { name: '新建 API Key' });
   const keyName = '隔离恢复密钥' + Date.now();
   await dialog.getByRole('textbox', { name: /名称$/ }).fill(keyName);
-  await dialog.getByRole('radio', { name: /^API/ }).check();
+  const grants = dialog.getByRole('checkbox');
+  await grants.first().check();
+  if ((await grants.count()) > 1) await grants.nth(1).check();
   await kp.route(keyPath, (r) =>
     r.request().method() === 'POST'
       ? r.fulfill({ status: 503, json: { error: { message: '隔离创建故障' } } })
       : r.continue()
   );
-  await dialog.getByRole('button', { name: '创建', exact: true }).click();
+  await dialog.getByRole('button', { name: '创建密钥', exact: true }).click();
   await dialog.getByRole('alert').waitFor();
   assert.equal(await dialog.getByRole('textbox', { name: /名称$/ }).inputValue(), keyName);
   await dialog.locator('button.ant-btn-loading').waitFor({ state: 'hidden' });
@@ -148,16 +150,31 @@ try {
     }
     await r.continue();
   });
-  await dialog.locator('form').evaluate((form) => {
-    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await dialog.getByRole('button', { name: '创建密钥' }).evaluate((button) => {
+    button.click();
+    button.click();
   });
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(keyWrites, 1);
   await kp.reload();
   await kp.getByText(keyName, { exact: true }).waitFor();
-  await kp.setViewportSize({ width: 390, height: 844 });
-  assert.ok(await kp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  for (const width of [320, 360, 390]) {
+    await kp.setViewportSize({ width, height: 844 });
+    await kp.evaluate(() => document.fonts.ready);
+    const row = kp.getByRole('listitem').filter({ has: kp.getByText(keyName, { exact: true }) });
+    assert.ok(await kp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    assert.ok(
+      await row.locator('.gateway-key-count,time,.gateway-key-status').evaluateAll(
+        (nodes) =>
+          nodes.length > 0 &&
+          nodes.every((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.getClientRects().length === 1 && el.scrollWidth <= el.clientWidth + 1;
+          })
+      )
+    );
+  }
   await screenshot(kp, 'keeco-api-keys-mobile');
   check('KeeCo API Key：读取失败不伪装空列表，创建失败保留输入，防重、真实保存与刷新恢复');
   await kp.goto(base + '/notifications');

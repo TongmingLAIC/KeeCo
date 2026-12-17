@@ -50,7 +50,7 @@ it('updates theme without losing data, resizes with its container, and releases 
   expect(dark.xAxis.axisLabel.color).not.toBe(light.xAxis.axisLabel.color);
   expect(dark.tooltip.confine).toBe(true);
   resized();
-  expect(chart.resize).toHaveBeenCalledOnce();
+  expect(chart.resize).toHaveBeenCalledWith({ width: 'auto', height: 'auto' });
   result.unmount();
   expect(disconnect).toHaveBeenCalledOnce();
   expect(chart.dispose).toHaveBeenCalledOnce();

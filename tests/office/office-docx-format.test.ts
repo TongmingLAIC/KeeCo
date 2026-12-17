@@ -170,6 +170,76 @@ describe('Word format computation', () => {
     expect(xml).toContain('</w:r></w:p>');
   });
 
+  test('reads a phonetic guide as base text only and exposes the annotation', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:ruby><w:rubyPr><w:rubyAlign w:val="center"/><w:hps w:val="0"/><w:hpsRaise w:val="0"/><w:hpsBaseText w:val="0"/><w:lid w:val="zh-CN"/></w:rubyPr><w:rt><w:r><w:t>wén zì</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>文字</w:t></w:r></w:rubyBase></w:ruby><w:r><w:t>末尾</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const block = (engine.inspect(source).metadata['blocks'] as Array<Record<string, unknown>>)[0]!;
+    expect(block['text']).toBe('文字末尾');
+    expect(block['editable']).toBe(false);
+    expect(block['ruby']).toEqual([{ text: '文字', rubyText: 'wén zì', start: 0 }]);
+  });
+
+  test('applies and removes a phonetic guide over one run', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p w14:paraId="00000001" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:r><w:t>文字</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const applied = engine.apply(source, [
+      {
+        type: 'setRuby',
+        blockId: 'p1',
+        start: 0,
+        count: 2,
+        expectedText: '文字',
+        rubyText: 'wén zì'
+      }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toMatch(/<w:r[^>]*><w:ruby>/);
+    expect(xml).toContain('<w:hps w:val="11"/>');
+    expect(xml).toContain('<w:hpsBaseText w:val="22"/>');
+    expect(xml).toContain('<w:rubyBase><w:r><w:t>文字</w:t></w:r></w:rubyBase>');
+    const readback = (
+      engine.inspect(applied.document).metadata['blocks'] as Array<Record<string, unknown>>
+    )[0]!;
+    expect(readback['text']).toBe('文字');
+    expect(readback['ruby']).toEqual([{ text: '文字', rubyText: 'wén zì', start: 0 }]);
+
+    const removed = engine.apply(applied.document, [
+      { type: 'setRuby', blockId: 'p1', start: 0, count: 2, rubyText: null }
+    ]);
+    const removedXml = new TextDecoder().decode(
+      new OoxmlPackage(removed.document).part('word/document.xml')
+    );
+    expect(removedXml).not.toContain('<w:ruby>');
+    expect(removedXml).toMatch(/<w:r[^>]*><w:t>文字<\/w:t><\/w:r>/);
+    expect(
+      (engine.inspect(removed.document).metadata['blocks'] as Array<Record<string, unknown>>)[0]![
+        'editable'
+      ]
+    ).toBe(true);
+  });
+
+  test('rejects a phonetic range that does not cover exactly one run', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>ABCD</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    expect(() =>
+      engine.apply(source, [{ type: 'setRuby', blockId: 'p1', start: 1, count: 2, rubyText: 'x' }])
+    ).toThrow(/phonetic guides must cover exactly one run/i);
+  });
+
   test('replaces a scalar range without flattening unaffected runs or unknown parts', () => {
     const engine = new DocxFormatEngine();
     const original = documentFixture();
@@ -375,34 +445,6 @@ describe('Word format computation', () => {
     expect(cellParagraph['editable']).toBe(true);
   });
 
-  test('pads a Word table cell with an inner margin on every edge', () => {
-    const engine = new DocxFormatEngine();
-    const cellOf = (metadata: Record<string, unknown>) =>
-      (
-        (metadata['blocks'] as Array<Record<string, unknown>>).find(
-          (block) => block['blockId'] === 't1'
-        )!['cells'] as Array<Record<string, unknown>>
-      )[0]!;
-    const padded = engine.apply(documentFixture(), [
-      { type: 'setTableCellStyle', blockId: 'p11', cellMarginPt: 5 }
-    ]);
-    expect(cellOf(padded.metadata)).toMatchObject({ cellMarginPt: 5 });
-    // Re-applying the margin alone keeps the paragraph editable and the text intact.
-    const paragraph = (padded.metadata['blocks'] as Array<Record<string, unknown>>).find(
-      (block) => block['blockId'] === 'p11'
-    )!;
-    expect(paragraph['editable']).toBe(true);
-    const cleared = engine.apply(padded.document, [
-      { type: 'setTableCellStyle', blockId: 'p11', cellMarginPt: 0 }
-    ]);
-    expect(cellOf(cleared.metadata)).toMatchObject({ cellMarginPt: 0 });
-    expect(() =>
-      engine.apply(documentFixture(), [
-        { type: 'setTableCellStyle', blockId: 'p11', cellMarginPt: 400 }
-      ])
-    ).toThrow(/cell style needs/);
-  });
-
   test('hides a Word table cell end mark, and shows it again', () => {
     const engine = new DocxFormatEngine();
     const cellOf = (metadata: Record<string, unknown>) =>
@@ -422,6 +464,7 @@ describe('Word format computation', () => {
     expect(cellOf(shown.metadata)['hideMark']).toBeUndefined();
     expect(new TextDecoder().decode(shown.document)).not.toContain('hideMark');
   });
+
   test('shrinks a Word table cell text to fit, and clears it', () => {
     const engine = new DocxFormatEngine();
     const cellOf = (metadata: Record<string, unknown>) =>
@@ -468,6 +511,7 @@ describe('Word format computation', () => {
       ])
     ).toThrow(/table shading needs/);
   });
+
   test('toggles Word table autofit between content sizing and a fixed grid', () => {
     const engine = new DocxFormatEngine();
     const tableOf = (metadata: Record<string, unknown>) =>
@@ -486,10 +530,7 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [{ type: 'setTableAutofit', blockId: 'p10', autofit: true }])
     ).toThrow(/inside a Word table/);
     expect(() =>
-      engine.apply(documentFixture(), [
-        // @ts-expect-error a non-boolean autofit is rejected at runtime
-        { type: 'setTableAutofit', blockId: 'p11', autofit: 'yes' }
-      ])
+      engine.apply(documentFixture(), [{ type: 'setTableAutofit', blockId: 'p11', autofit: 'yes' }])
     ).toThrow(/table autofit needs/);
   });
 
@@ -513,10 +554,7 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [{ type: 'setTableLayout', blockId: 'p10', align: 'center' }])
     ).toThrow(/inside a Word table/);
     expect(() =>
-      engine.apply(documentFixture(), [
-        // @ts-expect-error an out-of-range indent is rejected at runtime
-        { type: 'setTableLayout', blockId: 'p11', indentPt: 5000 }
-      ])
+      engine.apply(documentFixture(), [{ type: 'setTableLayout', blockId: 'p11', indentPt: 5000 }])
     ).toThrow(/table layout needs/);
   });
 
@@ -543,7 +581,6 @@ describe('Word format computation', () => {
     ).toThrow(/inside a Word table/);
     expect(() =>
       engine.apply(documentFixture(), [
-        // a zero width is rejected at runtime
         { type: 'setTableColumnWidth', blockId: 'p11', column: 0, widthPt: 0 }
       ])
     ).toThrow(/column width needs/);
@@ -571,7 +608,6 @@ describe('Word format computation', () => {
     ).toThrow(/inside a Word table cell/);
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error a non-boolean repeatHeader is rejected at runtime
         { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: 'yes' }
       ])
     ).toThrow(/row style needs/);
@@ -600,7 +636,6 @@ describe('Word format computation', () => {
     expect(rowOf(cleared.metadata)).toBeUndefined();
     expect(() =>
       engine.apply(documentFixture(), [
-        // a height without a numeric value is rejected at runtime
         { type: 'setTableRowStyle', blockId: 'p11', rowHeightPt: -1 }
       ])
     ).toThrow(/row style needs/);
@@ -623,11 +658,36 @@ describe('Word format computation', () => {
       engine.apply(documentFixture(), [{ type: 'deleteTable', blockId: 'p10' }])
     ).toThrow(/inside a Word table/);
     expect(() =>
-      engine.apply(documentFixture(), [
-        // a malformed block id is rejected at runtime
-        { type: 'deleteTable', blockId: 'table' }
-      ])
+      engine.apply(documentFixture(), [{ type: 'deleteTable', blockId: 'table' }])
     ).toThrow(/table deletion needs/);
+  });
+
+  test('pads a Word table cell with an inner margin on every edge', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const padded = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', cellMarginPt: 5 }
+    ]);
+    expect(cellOf(padded.metadata)).toMatchObject({ cellMarginPt: 5 });
+    // Re-applying the margin alone keeps the paragraph editable and the text intact.
+    const paragraph = (padded.metadata['blocks'] as Array<Record<string, unknown>>).find(
+      (block) => block['blockId'] === 'p11'
+    )!;
+    expect(paragraph['editable']).toBe(true);
+    const cleared = engine.apply(padded.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', cellMarginPt: 0 }
+    ]);
+    expect(cellOf(cleared.metadata)).toMatchObject({ cellMarginPt: 0 });
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableCellStyle', blockId: 'p11', cellMarginPt: 400 }
+      ])
+    ).toThrow(/cell style needs/);
   });
 
   test('rotates a Word table cell text direction', () => {
@@ -648,11 +708,11 @@ describe('Word format computation', () => {
     expect(cellOf(restored.metadata)).toMatchObject({ textDirection: 'lrTb' });
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error an unsupported direction is rejected at runtime
         { type: 'setTableCellStyle', blockId: 'p11', textDirection: 'sideways' }
       ])
     ).toThrow(/cell style needs/);
   });
+
   test('rejects table cell styling on a body paragraph and invalid values', () => {
     const engine = new DocxFormatEngine();
     // p10 is the body "Hello" paragraph, not inside a table.
@@ -674,8 +734,76 @@ describe('Word format computation', () => {
     ).toThrow(/cell style needs/);
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error invalid vertical alignment is rejected at runtime
         { type: 'setTableCellStyle', blockId: 'p11', verticalAlign: 'middle' }
+      ])
+    ).toThrow(/cell style needs/);
+  });
+
+  test('sets a Word table cell width in points', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const sized = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', widthPt: 90 }
+    ]);
+    expect(cellOf(sized.metadata)['widthPt']).toBe(90);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(sized.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:tcW w:w="1800" w:type="dxa"/>');
+    expect(() =>
+      engine.apply(documentFixture(), [{ type: 'setTableCellStyle', blockId: 'p11', widthPt: 0 }])
+    ).toThrow(/cell style needs/);
+  });
+
+  test('turns a Word table cell no-wrap on and off', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const wrapped = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', noWrap: true }
+    ]);
+    expect(cellOf(wrapped.metadata)['noWrap']).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(wrapped.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:noWrap w:val="1"/>');
+    const unwrapped = engine.apply(wrapped.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', noWrap: false }
+    ]);
+    expect(cellOf(unwrapped.metadata)['noWrap']).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(unwrapped.document).part('word/document.xml'))
+    ).not.toContain('w:noWrap');
+  });
+
+  test('boxes a Word table cell and clears the border again', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const boxed = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', border: 'box' }
+    ]);
+    expect(cellOf(boxed.metadata)['border']).toBe('box');
+    const cleared = engine.apply(boxed.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', border: 'none' }
+    ]);
+    expect(cellOf(cleared.metadata)['border']).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableCellStyle', blockId: 'p11', border: 'double' }
       ])
     ).toThrow(/cell style needs/);
   });
@@ -702,55 +830,9 @@ describe('Word format computation', () => {
     ).toBe('right');
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error invalid horizontal alignment is rejected at runtime
         { type: 'setTableCellStyle', blockId: 'p11', horizontalAlign: 'justify' }
       ])
     ).toThrow(/cell style needs/);
-  });
-
-  test('sets a Word table cell width in points', () => {
-    const engine = new DocxFormatEngine();
-    const cellOf = (metadata: Record<string, unknown>) =>
-      (
-        (metadata['blocks'] as Array<Record<string, unknown>>).find(
-          (block) => block['blockId'] === 't1'
-        )!['cells'] as Array<Record<string, unknown>>
-      )[0]!;
-    const sized = engine.apply(documentFixture(), [
-      { type: 'setTableCellStyle', blockId: 'p11', widthPt: 90 }
-    ]);
-    expect(cellOf(sized.metadata)['widthPt']).toBe(90);
-    const xml = new TextDecoder().decode(
-      new OoxmlPackage(sized.document).part('word/document.xml')
-    );
-    expect(xml).toContain('<w:tcW w:w="1800" w:type="dxa"/>');
-    expect(() =>
-      engine.apply(documentFixture(), [{ type: 'setTableCellStyle', blockId: 'p11', widthPt: 0 }])
-    ).toThrow(/cell style needs/);
-  });
-  test('turns a Word table cell no-wrap on and off', () => {
-    const engine = new DocxFormatEngine();
-    const cellOf = (metadata: Record<string, unknown>) =>
-      (
-        (metadata['blocks'] as Array<Record<string, unknown>>).find(
-          (block) => block['blockId'] === 't1'
-        )!['cells'] as Array<Record<string, unknown>>
-      )[0]!;
-    const wrapped = engine.apply(documentFixture(), [
-      { type: 'setTableCellStyle', blockId: 'p11', noWrap: true }
-    ]);
-    expect(cellOf(wrapped.metadata)['noWrap']).toBe(true);
-    const xml = new TextDecoder().decode(
-      new OoxmlPackage(wrapped.document).part('word/document.xml')
-    );
-    expect(xml).toContain('<w:noWrap w:val="1"/>');
-    const unwrapped = engine.apply(wrapped.document, [
-      { type: 'setTableCellStyle', blockId: 'p11', noWrap: false }
-    ]);
-    expect(cellOf(unwrapped.metadata)['noWrap']).toBeUndefined();
-    expect(
-      new TextDecoder().decode(new OoxmlPackage(unwrapped.document).part('word/document.xml'))
-    ).not.toContain('w:noWrap');
   });
 
   test('updates page size and margins without dropping other section attributes', () => {
@@ -811,7 +893,6 @@ describe('Word format computation', () => {
     expect(formatOf(cleared.metadata)['tabStops']).toBeUndefined();
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error an unknown tab alignment is rejected at runtime
         { type: 'setParagraphStyle', blockId: 'p10', tabStops: [{ posPt: 10, align: 'mid' }] }
       ])
     ).toThrow(/paragraph formatting/);
@@ -835,6 +916,53 @@ describe('Word format computation', () => {
     ).toContain('w:num="1"');
     expect(() =>
       engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columns: 10 } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('turns mirror margins on and off', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const mirrored = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { mirrorMargins: true } }
+    ]);
+    expect(mirrored.metadata).toMatchObject({ pageLayout: { mirrorMargins: true } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(mirrored.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:mirrorMargins="1"');
+    const restored = engine.apply(mirrored.document, [
+      { type: 'setPageLayout', pageLayout: { mirrorMargins: false } }
+    ]);
+    expect(restored.metadata).not.toMatchObject({ pageLayout: { mirrorMargins: true } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(restored.document).part('word/document.xml'))
+    ).not.toContain('w:mirrorMargins');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setPageLayout', pageLayout: { mirrorMargins: 'yes' as unknown as boolean } }
+      ])
+    ).toThrow(/page layout/);
+  });
+
+  test('uses a different first-page header and footer', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const on = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { differentFirstPage: true } }
+    ]);
+    expect(on.metadata).toMatchObject({ pageLayout: { differentFirstPage: true } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(on.document).part('word/document.xml'))
+    ).toContain('<w:titlePg/>');
+    const off = engine.apply(on.document, [
+      { type: 'setPageLayout', pageLayout: { differentFirstPage: false } }
+    ]);
+    expect(off.metadata).toMatchObject({ pageLayout: { differentFirstPage: false } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(off.document).part('word/document.xml'))
+    ).not.toContain('<w:titlePg/>');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { differentFirstPage: 'yes' } }])
     ).toThrow(/page layout/);
   });
 
@@ -918,52 +1046,29 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
-  test('turns mirror margins on and off', () => {
+  test('sets header and footer distances without touching the margins', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();
-    const mirrored = engine.apply(source, [
-      { type: 'setPageLayout', pageLayout: { mirrorMargins: true } }
+    const result = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { headerDistancePt: 36, footerDistancePt: 54 } }
     ]);
-    expect(mirrored.metadata).toMatchObject({ pageLayout: { mirrorMargins: true } });
+    expect(result.metadata).toMatchObject({
+      pageLayout: { headerDistancePt: 36, footerDistancePt: 54 }
+    });
     const xml = new TextDecoder().decode(
-      new OoxmlPackage(mirrored.document).part('word/document.xml')
+      new OoxmlPackage(result.document).part('word/document.xml')
     );
-    expect(xml).toContain('w:mirrorMargins="1"');
-    const restored = engine.apply(mirrored.document, [
-      { type: 'setPageLayout', pageLayout: { mirrorMargins: false } }
+    expect(xml).toContain('w:header="720"');
+    expect(xml).toContain('w:footer="1080"');
+    // A later margin-only edit keeps the distances in place.
+    const marginEdit = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { marginTopPt: 60 } }
     ]);
-    expect(restored.metadata).not.toMatchObject({ pageLayout: { mirrorMargins: true } });
-    expect(
-      new TextDecoder().decode(new OoxmlPackage(restored.document).part('word/document.xml'))
-    ).not.toContain('w:mirrorMargins');
+    expect(marginEdit.metadata).toMatchObject({
+      pageLayout: { marginTopPt: 60, headerDistancePt: 36, footerDistancePt: 54 }
+    });
     expect(() =>
-      engine.apply(source, [
-        { type: 'setPageLayout', pageLayout: { mirrorMargins: 'yes' as unknown as boolean } }
-      ])
-    ).toThrow(/page layout/);
-  });
-  test('uses a different first-page header and footer', () => {
-    const engine = new DocxFormatEngine();
-    const source = documentFixture();
-    const on = engine.apply(source, [
-      { type: 'setPageLayout', pageLayout: { differentFirstPage: true } }
-    ]);
-    expect(on.metadata).toMatchObject({ pageLayout: { differentFirstPage: true } });
-    expect(
-      new TextDecoder().decode(new OoxmlPackage(on.document).part('word/document.xml'))
-    ).toContain('<w:titlePg/>');
-    const off = engine.apply(on.document, [
-      { type: 'setPageLayout', pageLayout: { differentFirstPage: false } }
-    ]);
-    expect(off.metadata).toMatchObject({ pageLayout: { differentFirstPage: false } });
-    expect(
-      new TextDecoder().decode(new OoxmlPackage(off.document).part('word/document.xml'))
-    ).not.toContain('<w:titlePg/>');
-    expect(() =>
-      engine.apply(source, [
-        // @ts-expect-error a non-boolean value is rejected at runtime
-        { type: 'setPageLayout', pageLayout: { differentFirstPage: 'yes' } }
-      ])
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { headerDistancePt: -1 } }])
     ).toThrow(/page layout/);
   });
 
@@ -989,6 +1094,168 @@ describe('Word format computation', () => {
     );
     expect(xml).toContain('w:header="720"');
     expect(xml).toContain('w:footer="1080"');
+  });
+
+  test('sets and clears the space between text columns', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { columns: 2, columnSpacePt: 36 } }
+    ]);
+    expect(result.metadata).toMatchObject({ pageLayout: { columns: 2, columnSpacePt: 36 } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:num="2"');
+    expect(xml).toContain('w:space="720"');
+    // Space-only edits keep the existing column count.
+    const spaced = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { columnSpacePt: 18 } }
+    ]);
+    expect(spaced.metadata).toMatchObject({ pageLayout: { columns: 2, columnSpacePt: 18 } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(spaced.document).part('word/document.xml'))
+    ).toContain('w:space="360"');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columnSpacePt: -1 } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('adds a binding gutter to the page margins and clears it', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const guttered = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { gutterPt: 36 } }
+    ]);
+    expect(guttered.metadata).toMatchObject({ pageLayout: { gutterPt: 36 } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(guttered.document).part('word/document.xml'))
+    ).toContain('w:gutter="720"');
+    // A later margin-only edit keeps the gutter the file already stores.
+    const margins = engine.apply(guttered.document, [
+      { type: 'setPageLayout', pageLayout: { marginLeftPt: 108 } }
+    ]);
+    expect(margins.metadata).toMatchObject({ pageLayout: { gutterPt: 36, marginLeftPt: 108 } });
+    const cleared = engine.apply(guttered.document, [
+      { type: 'setPageLayout', pageLayout: { gutterPt: 0 } }
+    ]);
+    expect(
+      (cleared.metadata as { pageLayout: Record<string, unknown> }).pageLayout['gutterPt']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(cleared.document).part('word/document.xml'))
+    ).toContain('w:gutter="0"');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { gutterPt: 500 } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('sets the section page-number format and start', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [
+      {
+        type: 'setPageLayout',
+        pageLayout: { pageNumberFormat: 'upperRoman', pageNumberStart: 5 }
+      }
+    ]);
+    expect(result.metadata).toMatchObject({
+      pageLayout: { pageNumberFormat: 'upperRoman', pageNumberStart: 5 }
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:pgNumType w:fmt="upperRoman" w:start="5"/>');
+    const updated = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { pageNumberFormat: 'decimal' } }
+    ]);
+    expect(updated.metadata).toMatchObject({
+      pageLayout: { pageNumberFormat: 'decimal', pageNumberStart: 5 }
+    });
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { pageNumberStart: 0 } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('turns section line numbering on with a restart rule and off again', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const on = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { lineNumbers: true, lineNumberRestart: 'continuous' } }
+    ]);
+    expect(on.metadata).toMatchObject({
+      pageLayout: { lineNumbers: true, lineNumberRestart: 'continuous' }
+    });
+    const xml = new TextDecoder().decode(new OoxmlPackage(on.document).part('word/document.xml'));
+    expect(xml).toContain('<w:lnNumType w:countBy="1" w:restart="continuous"');
+    const off = engine.apply(on.document, [
+      { type: 'setPageLayout', pageLayout: { lineNumbers: false } }
+    ]);
+    expect(
+      (off.metadata as { pageLayout: Record<string, unknown> }).pageLayout['lineNumbers']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(off.document).part('word/document.xml'))
+    ).not.toContain('<w:lnNumType');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setPageLayout', pageLayout: { lineNumberRestart: 'weekly' as 'continuous' } }
+      ])
+    ).toThrow(/page layout/);
+  });
+
+  test('frames the page with a box border and clears it', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const framed = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { pageBorder: 'box' } }
+    ]);
+    expect(framed.metadata).toMatchObject({ pageLayout: { pageBorder: 'box' } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(framed.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:pgBorders w:offsetFrom="page">');
+    expect(xml).toContain('<w:top w:val="single"');
+    expect(xml).toContain('<w:right w:val="single"');
+    const cleared = engine.apply(framed.document, [
+      { type: 'setPageLayout', pageLayout: { pageBorder: 'none' } }
+    ]);
+    expect(
+      (cleared.metadata as { pageLayout: Record<string, unknown> }).pageLayout['pageBorder']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(cleared.document).part('word/document.xml'))
+    ).not.toContain('<w:pgBorders');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { pageBorder: 'dashed' } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('centres the section body vertically and restores top', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const centered = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'center' } }
+    ]);
+    expect(centered.metadata).toMatchObject({ pageLayout: { pageVerticalAlign: 'center' } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(centered.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:vAlign w:val="center"/>');
+    const top = engine.apply(centered.document, [
+      { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'top' } }
+    ]);
+    expect(
+      (top.metadata as { pageLayout: Record<string, unknown> }).pageLayout['pageVerticalAlign']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(top.document).part('word/document.xml'))
+    ).not.toContain('<w:vAlign');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'middle' as 'center' } }
+      ])
+    ).toThrow(/page layout/);
   });
 
   test('adds page layout to a Word document without a section', () => {
@@ -4090,6 +4357,63 @@ describe('Word right indent in characters', () => {
     expect(() =>
       engine.apply(doc, [{ type: 'setParagraphStyle', blockId, rightChars: 21 } as never])
     ).toThrow();
+  });
+});
+
+test('reads and removes standard run-contained ruby without losing adjacent text or base styles', () => {
+  const engine = new DocxFormatEngine();
+  const source = zipFromParts({
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>前😀</w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>甲</w:t><w:ruby><w:rt><w:r><w:t>zhōng wén</w:t></w:r></w:rt><w:rubyBase><w:r><w:rPr><w:b/></w:rPr><w:t>中文</w:t></w:r></w:rubyBase></w:ruby><w:t>乙</w:t></w:r></w:p></w:body></w:document>`
+    )
+  });
+  expect(engine.inspect(source).metadata).toMatchObject({
+    blocks: [
+      {
+        text: '前😀甲中文乙',
+        editable: false,
+        ruby: [{ text: '中文', rubyText: 'zhōng wén', start: 3 }]
+      }
+    ]
+  });
+  const removed = engine.apply(source, [
+    { type: 'setRuby', blockId: 'p1', start: 3, count: 2, expectedText: '中文', rubyText: null }
+  ]);
+  expect(removed.metadata).toMatchObject({ blocks: [{ text: '前😀甲中文乙', editable: true }] });
+  const xml = new TextDecoder().decode(
+    new OoxmlPackage(removed.document).part('word/document.xml')
+  );
+  expect(xml).not.toContain('<w:ruby>');
+  expect(xml).toContain('<w:rPr><w:b/></w:rPr><w:t>中文</w:t>');
+  expect(xml).toContain('<w:rPr><w:i/></w:rPr><w:t>乙</w:t>');
+});
+
+test('rejects removing a guide when the expected base text is stale', () => {
+  const engine = new DocxFormatEngine();
+  const source = zipFromParts({
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body><w:p><w:ruby><w:rt><w:r><w:t>xīn</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>新</w:t></w:r></w:rubyBase></w:ruby></w:p></w:body></w:document>`
+    )
+  });
+  expect(() =>
+    engine.apply(source, [
+      { type: 'setRuby', blockId: 'p1', start: 0, count: 1, expectedText: '旧', rubyText: null }
+    ])
+  ).toThrow(/expectedText/);
+});
+
+test('preserves ruby base namespace bindings when removing an imported guide', () => {
+  const engine = new DocxFormatEngine();
+  const source = zipFromParts({
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:ruby xmlns:x="${WORD}"><w:rt><w:r><w:t>zì</w:t></w:r></w:rt><w:rubyBase><x:r><x:rPr><x:b/></x:rPr><x:t>字</x:t></x:r></w:rubyBase></w:ruby></w:r></w:p></w:body></w:document>`
+    )
+  });
+  const removed = engine.apply(source, [
+    { type: 'setRuby', blockId: 'p1', start: 0, count: 1, expectedText: '字', rubyText: null }
+  ]);
+  expect(removed.metadata).toMatchObject({
+    blocks: [{ text: '字', editable: true, runs: [{ text: '字', format: { bold: true } }] }]
   });
 });
 

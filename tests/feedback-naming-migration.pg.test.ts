@@ -6,7 +6,7 @@ import { migrate, postgresEngine } from '@keeco/storage';
 import { loadConfig } from '@keeco/config';
 import { pgSessionStore } from '@keeco/session';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
-import { applyCurrentSessionColumns } from './helpers/legacy-session-schema.js';
+import { migrateSessionColumns } from './helpers/retired-execution/historical-schema.js';
 import { SqlReplyFeedbackStore, feedbackTable } from '../apps/api/src/feedback-store.js';
 import { registerResidualRoutes } from '../apps/api/src/residual.js';
 import { registerSessionFeedbackRoutes } from '../apps/api/src/session-feedback.js';
@@ -20,8 +20,7 @@ suite('feedback naming cutover (isolated PostgreSQL)', () => {
   it('preserves relation identity and every stored field, then reads and updates the same reply feedback', async () => {
     const { database } = await loadConfig('.local/test-database.yaml');
     const pool = await openMigratedTestPool(database!, cleanup, '0216');
-    // The current session store selects columns 0216 predates.
-    await applyCurrentSessionColumns(pool);
+    await migrateSessionColumns(pool, 'write');
     const store = pgSessionStore(pool);
     const scope = { tenantId: 'tenant', workspaceId: 'workspace' };
     const sessionId = newEntityId();

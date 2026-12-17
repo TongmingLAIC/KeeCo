@@ -32,6 +32,8 @@ vi.mock('@keeco/shared/api', () => ({
 }));
 vi.mock('@keeco/plugins/speech/client/api/asrStream', () => ({
   fetchAsrPreference: async () => ({ mode: 'stream', configured: true }),
+  speechModelSelections: (models: { modelId: string }[]) =>
+    models.map((item) => ({ value: item.modelId })),
   fetchSpeechModels: mocks.speechModels
 }));
 vi.mock('../../../../packages/plugins/src/modules/meeting/client/runtime', () => {
@@ -689,15 +691,33 @@ it('retains a failed preference choice and prevents recording with the old model
   unmount();
 });
 
-it('loads the catalog for a resident meeting whose visible pane is owned by the session', async () => {
+it('loads speech choices when the resident meeting is opened, preserving the model preference', async () => {
   mocks.speechModels.mockResolvedValue([{ modelId: 'preferred-model', name: 'Preferred' }]);
   localStorage.setItem('keeco.meeting.speech-default.owner', 'preferred-model');
   const { result, unmount } = renderHook(() => useUnifiedMeeting('A', 'owner', false));
-  await waitFor(() => expect(result.current.speechModels).toHaveLength(1));
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
   expect(result.current.open).toBe(false);
+  expect(mocks.speechModels).not.toHaveBeenCalled();
+  act(() => result.current.setOpen(true));
+  await waitFor(() => expect(result.current.speechModels).toHaveLength(1));
   expect(result.current.transcriptionModel).toBe('preferred-model');
   expect(result.current.speechModels[0]?.modelId).toBe(result.current.transcriptionModel);
   unmount();
+});
+
+it('stops background reads and heartbeats if the active recording loses access', async () => {
+  vi.useFakeTimers();
+  const { result } = hook();
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  await act(() => result.current.start());
+  mocks.query.mockClear();
+  mocks.query.mockRejectedValueOnce(Object.assign(new Error('会议权限已停用'), { status: 403 }));
+  await act(() => vi.advanceTimersByTimeAsync(45_000));
+  expect(mocks.query).toHaveBeenCalledOnce();
+  expect(mocks.command.mock.calls.filter(([, body]) => body.action === 'heartbeat')).toHaveLength(
+    0
+  );
+  await act(() => result.current.stop('ended'));
 });
 
 it('stops the device before denied state publication and retains an explicit retry', async () => {
@@ -706,12 +726,15 @@ it('stops the device before denied state publication and retains an explicit ret
   await act(() => result.current.start());
   mocks.command.mockImplementationOnce(async () => {
     expect(mocks.stopped).toBe(true);
-    throw new Error('会议权限已停用');
+    throw Object.assign(new Error('会议权限已停用'), { status: 403 });
   });
   await act(() => result.current.stop('ended'));
   expect(result.current.recording).toBe(false);
   expect(result.current.pendingState).toBe(true);
   expect(result.current.error).toContain('会议权限已停用');
+  const count = mocks.query.mock.calls.length;
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  expect(mocks.query).toHaveBeenCalledTimes(count);
   await act(() => result.current.retry());
   expect(result.current.pendingState).toBe(false);
 });
@@ -912,53 +935,39 @@ it('keeps server access for a failed pre-disable save but releases devices on fo
   view.unmount();
 });
 
-it('preserves meeting record identity across unchanged incremental analysis polls and pauses while hidden', async () => {
-  vi.useFakeTimers();
+it('rechecks native speech permissions before opening the microphone and retries with the updated catalog', async () => {
+  const carrier = await import('@keeco/shared/api/mobileNativeTransport');
+  const capture =
+    await import('../../../../packages/plugins/src/modules/speech/client/streamingSpeechCapture');
+  const native = vi.spyOn(carrier, 'hasMobileNativeCarrier').mockReturnValue(true);
+  const supported = vi.spyOn(capture, 'streamingSpeechCaptureSupported').mockReturnValue(true);
+  vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
+  vi.stubGlobal('indexedDB', {});
+  const locks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: {} });
+  const { result, unmount } = hook();
   try {
-    const running = {
-      ...record('A'),
-      status: 'ended' as const,
-      analysis: 'running' as const,
-      sources: [{ position: 1, elapsedMs: 1000, text: '第一句' }]
-    };
-    mocks.query.mockResolvedValueOnce({ meeting: running }).mockResolvedValue({
-      meeting: { ...running, sources: [] },
-      sourceOffset: 1,
-      totalSources: 1
-    });
-
-    const { result } = hook();
-    await act(async () => {});
-    const initialRecord = result.current.record;
-    expect(initialRecord?.analysis).toBe('running');
-    const callsAfterInit = mocks.query.mock.calls.length;
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1500);
-    });
-    expect(mocks.query.mock.calls.length).toBe(callsAfterInit + 1);
-    // Unchanged incremental snapshot must keep the exact SessionMeeting reference.
-    expect(result.current.record).toBe(initialRecord);
-
-    // Hidden tab suspends further polling until visible again.
-    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
-    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-    await act(async () => {
-      document.dispatchEvent(new Event('visibilitychange'));
-      await vi.advanceTimersByTimeAsync(30000);
-    });
-    const callsWhileHidden = mocks.query.mock.calls.length;
-    expect(callsWhileHidden).toBe(callsAfterInit + 1);
-
-    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-    await act(async () => {
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    expect(mocks.query.mock.calls.length).toBe(callsWhileHidden + 1);
+    await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+    await act(() => result.current.start());
+    expect(result.current.startError).toContain('所选语音模型暂不可用');
+    expect(mocks.acquire).not.toHaveBeenCalled();
+    expect(mocks.command).not.toHaveBeenCalled();
+    mocks.speechModels.mockResolvedValue([{ modelId: 'test-speech-model' }]);
+    mocks.acquire.mockRejectedValueOnce(
+      new Error('request failed', { cause: new DOMException('Denied', 'NotAllowedError') })
+    );
+    await act(() => result.current.start());
+    expect(result.current.startError).toContain('允许 KeeCo 使用麦克风');
+    expect(mocks.command).not.toHaveBeenCalled();
+    await act(() => result.current.start());
+    expect(result.current.recording).toBe(true);
+    expect(mocks.captures).toHaveLength(1);
+    await act(() => result.current.stop('paused'));
   } finally {
-    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-    vi.useRealTimers();
+    unmount();
+    if (locks) Object.defineProperty(navigator, 'locks', locks);
+    else Reflect.deleteProperty(navigator, 'locks');
+    supported.mockRestore();
+    native.mockRestore();
   }
 });

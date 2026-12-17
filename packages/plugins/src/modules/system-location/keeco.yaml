@@ -1,0 +1,43 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: location
+  version: 1.0.0
+  icon: icon.svg
+  title: 位置
+  description: 读取手机当前的位置和地名，交给智能体查询附近或当地的信息。每次读取都要你在手机上确认，并且先由你在系统里允许访问位置；你可以只给大致位置。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Location
+      description: "Reads the phone's current position and place name for the agent to look up nearby or local information. You confirm each read on the phone, after allowing location access in the system; you can share an approximate location only."
+  tags:
+    zh-CN:
+      - 位置
+    en:
+      - Location
+spec:
+  patches:
+    insert:
+      - id: keeco-system-location
+        name: '@keeco/plugins/location'
+  platforms: [ios, android]
+  operations:
+    location.read:
+      kind: application
+      entry: keeco-system-location
+      version: 1.0.0
+      title: 读取当前位置
+
+      description: 读取手机当前的位置和地名，每次读取都由你在手机上确认。
+
+      operation: location.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/location.read
+      permissions:
+        device:
+          resourceType: device
+          action: location.read

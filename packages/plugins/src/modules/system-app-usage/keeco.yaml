@@ -1,0 +1,43 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: app-usage
+  version: 1.0.0
+  icon: icon.svg
+  title: 应用使用情况
+  description: 读取一段时间内各个应用在前台的使用时长。先由你在系统设置里给 KeeCo 打开“使用情况访问权限”。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: App usage
+      description: 'Reads how long each app was in the foreground over a period. You first turn on usage access for KeeCo in system settings.'
+  tags:
+    zh-CN:
+      - 应用使用情况
+    en:
+      - App usage
+spec:
+  patches:
+    insert:
+      - id: keeco-system-app-usage
+        name: '@keeco/plugins/app-usage'
+  platforms: [android]
+  operations:
+    usage.read:
+      kind: application
+      entry: keeco-system-app-usage
+      version: 1.0.0
+      title: 读取应用使用情况
+
+      description: 列出一段时间内各应用在前台的时长。
+
+      operation: usage.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/usage.read
+      permissions:
+        device:
+          resourceType: device
+          action: usage.read

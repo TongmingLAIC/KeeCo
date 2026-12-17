@@ -94,6 +94,8 @@ export async function buildTrustedBundle({ label, entryPoint, alias, requiredGlo
     // uuid must resolve its browser condition and read the realm's
     // crypto.getRandomValues instead of node:crypto.
     platform: 'browser',
+    // Both native realms lack Node's process, including dependency debug switches.
+    define: { process: 'undefined' },
     // keepNames restores the source name of every renamed class and function:
     // HarnessError takes its name from new.target.name, callers route on
     // error.name, and schema errors report constructor.name.

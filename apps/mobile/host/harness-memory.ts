@@ -2,6 +2,7 @@ import type { Context } from '@keeco/cordis';
 import type { AgentContextService } from '@keeco/agent-context';
 import {
   createMemoryContextPlugin,
+  memoryPreferenceInstructions,
   memoryWriteContributor,
   type ResourceMemoryProvider,
   type MemoryCommands,
@@ -9,6 +10,8 @@ import {
 } from '@keeco/plugins/memory/portable';
 import {
   coreMemoryInputGuard,
+  memoryQueryFor,
+  type MemoryFeedback,
   SessionEvidenceReader,
   withCoreMemoryEvidence,
   MemoryCallService
@@ -32,6 +35,7 @@ export async function configureMobileMemoryRuntime(input: {
   stores: TrustedSessionStores;
   messages: SessionModelMessages;
   ledger: LocalRunLedger;
+  feedbackFor?: MemoryFeedback;
   driver: MobileSqliteDriver;
 }) {
   const { context, composer, provider, stores, messages, ledger } = input;
@@ -44,11 +48,18 @@ export async function configureMobileMemoryRuntime(input: {
       { runs: stores.runs, reader: () => evidence }
     )
   });
+  const taskContext = memoryQueryFor({
+    runs: stores.runs,
+    sessions: stores.sessions,
+    admission: stores.admission,
+    feedbackFor: input.feedbackFor,
+    calls: () => context.get('memoryCalls')
+  });
   await context.plugin(
     createMemoryContextPlugin({
       memory: provider,
       composer,
-      queryFor: async (request) => (await stores.runs.getRun(request.runId))?.input.prompt ?? ''
+      queryFor: taskContext
     })
   );
   context.effect(
@@ -67,6 +78,7 @@ export async function configureMobileMemoryRuntime(input: {
     'mobile-memory-input'
   );
   registerReferenceComposer(context, composer, {
+    instructions: memoryPreferenceInstructions,
     requestFor: nativeReferenceRequest(
       createLedgerNativeRunResolver(sqliteEngine(input.driver), stores.runs)
     ),

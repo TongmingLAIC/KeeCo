@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  observeHarnessTimings,
   sealModelDispatchInput,
   sameModelDispatchInput,
   validModelDispatchInput,
@@ -29,6 +30,92 @@ function request() {
 }
 
 describe('native model input evidence', () => {
+  it('normalizes and hashes a detached snapshot once while rechecking every current input', () => {
+    const stages: string[] = [];
+    const stop = observeHarnessTimings(({ name }) => stages.push(name));
+    try {
+      const source = request();
+      const saved = sealModelDispatchInput(source);
+      const entry = {
+        version: 'native-model-entry-v1',
+        phase: 'entered',
+        attempts: 1,
+        priorAttempts: []
+      };
+      const nested = (saved.request as typeof source).messages[0]!.content;
+      expect(Object.isFrozen(saved.request)).toBe(true);
+      expect(Object.isFrozen(nested)).toBe(true);
+      expect(Reflect.set(nested[0]!, 'text', 'forged')).toBe(false);
+      for (const current of [source, structuredClone(source), { ...source, optional: undefined }]) {
+        const check = sealModelDispatchInput(current, saved.request);
+        expect(check.request).toBe(saved.request);
+        expect(sameModelDispatchInput(saved, check)).toBe(true);
+        expect(validNativeModelEntry({ ...check, entry })).toBe(true);
+      }
+      expect(validNativeModelEntry({ ...saved, entry: { ...entry, attempts: 0 } })).toBe(false);
+      expect(validModelDispatchInput({ ...saved, requestDigest: 'forged' })).toBe(false);
+      expect(stages.filter((n) => n === 'modelInput.canonical')).toHaveLength(1);
+      expect(stages.filter((n) => n === 'modelInput.digest')).toHaveLength(1);
+      expect(stages.filter((n) => n === 'modelInput.compare')).toHaveLength(3);
+      source.messages[0]!.content[0]!.text = 'changed after dispatch';
+      expect(sameModelDispatchInput(saved, sealModelDispatchInput(source, saved.request))).toBe(
+        false
+      );
+    } finally {
+      stop();
+    }
+  });
+
+  it('preserves the v1 digest and captures regenerated transport IDs without trusting external freezes', () => {
+    const value = {
+      system: 'a',
+      messages: [
+        { role: 'user', id: 'x', content: [{ text: '你好😀', type: 'text', id: 'nested' }] },
+        { id: 'y', toolCallId: 't', role: 'tool', content: [] }
+      ],
+      z: null,
+      a: undefined,
+      tools: [
+        { parameters: JSON.parse('{"__proto__":true,"2":"two","11":false,"a":0}'), name: 'n' }
+      ]
+    };
+    const saved = sealModelDispatchInput(value);
+    expect(saved.requestDigest).toBe(
+      'sha256:586c015cee64bd2f0f789e91198715028778cbbd4b07b23862be686bbf1b0595'
+    );
+    value.messages[0]!.id = 'new';
+    const next = sealModelDispatchInput(value, saved.request);
+    expect(next.requestDigest).toBe(saved.requestDigest);
+    expect(next.request.messages).toEqual(value.messages);
+    const decoded = structuredClone(saved);
+    Object.freeze(decoded.request);
+    expect(validModelDispatchInput(decoded)).toBe(true);
+    (decoded.request as typeof value).messages[0]!.content[0]!.id = 'other';
+    expect(validModelDispatchInput(decoded)).toBe(false);
+    expect(sealModelDispatchInput(decoded.request, decoded.request).requestDigest).not.toBe(
+      saved.requestDigest
+    );
+  });
+
+  it('never invokes array accessors or caller-supplied mapping functions to reuse a seal', () => {
+    const source = request();
+    const saved = sealModelDispatchInput(source);
+    const messages = source.messages;
+    Object.defineProperty(messages, 'map', { value: () => saved.request.messages });
+    messages[0]!.role = 'user';
+    expect(sealModelDispatchInput(source, saved.request).requestDigest).not.toBe(
+      saved.requestDigest
+    );
+    Object.defineProperty(messages, 0, {
+      get() {
+        throw new Error('accessor invoked');
+      }
+    });
+    expect(() => sealModelDispatchInput(source, saved.request)).toThrow(
+      'native_model_input_not_json'
+    );
+  });
+
   it('locates the same adopted boundary across prompt refresh and ignores queued but unadopted messages', () => {
     const user = fixtureUserEvent(0, 'goal', 'original goal');
     const context = fixtureUserEvent(2, 'context', 'new memory');

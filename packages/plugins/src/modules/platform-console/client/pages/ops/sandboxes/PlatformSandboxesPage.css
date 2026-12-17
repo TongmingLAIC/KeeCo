@@ -1,0 +1,16 @@
+.platform-lane-name.keeco-list-item-button[data-variant='cell'] {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-heading);
+}
+.platform-lane-name svg {
+  flex: none;
+  color: var(--keeco-color-primary);
+}
+.platform-lane-state .keeco-panel-body {
+  display: grid;
+  min-height: calc(100dvh - var(--keeco-space-12) * 4);
+  place-items: center;
+}

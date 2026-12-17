@@ -1,6 +1,8 @@
+import { useState } from 'react';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import type { AgendaRepeatRule } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { DateTimePicker, Input, Select, TextArea } from '@keeco/components/basic';
+import { Button, DateTimePicker, Input, Select, TextArea } from '@keeco/components/basic';
 
 export interface ScheduleDraft {
   title: string;
@@ -20,6 +22,7 @@ export function ScheduleFields({
   onChange,
   disabled,
   allDay = false,
+  compact = false,
   onTimeValidityChange,
   localDetails = true,
   canRepeat = false
@@ -29,10 +32,13 @@ export function ScheduleFields({
   disabled?: boolean;
   localDetails?: boolean;
   canRepeat?: boolean;
+  compact?: boolean;
   allDay?: boolean;
   onTimeValidityChange?: (field: 'start' | 'end' | 'repeat', valid: boolean) => void;
 }) {
   useInterfaceLanguage();
+  const mobile = useMobileForm();
+  const [expanded, setExpanded] = useState(false);
   return (
     <div className="keeco-agenda-form-grid">
       <label className="keeco-agenda-span-2">
@@ -47,45 +53,79 @@ export function ScheduleFields({
           onChange={(event) => onChange({ title: event.target.value })}
         />
       </label>
-      <label className="keeco-agenda-span-2">
-        {interfaceCopy('日历')}
-        <Input size="large" aria-label={interfaceCopy('日历')} readOnly value={draft.calendar} />
-      </label>
+      {(!compact || expanded) && (
+        <label className="keeco-agenda-span-2">
+          {interfaceCopy('日历')}
+          <Input size="large" aria-label={interfaceCopy('日历')} readOnly value={draft.calendar} />
+        </label>
+      )}
       <label>
         {allDay ? interfaceCopy('开始日期') : interfaceCopy('开始时间')}
-        <DateTimePicker
-          size="large"
-          aria-label={allDay ? interfaceCopy('开始日期') : interfaceCopy('开始时间')}
-          dateOnly={allDay}
-          onValidityChange={(valid) => onTimeValidityChange?.('start', valid)}
-          value={draft.start}
-          disabled={disabled}
-          onChange={(start) => onChange({ start })}
-        />
+        {mobile ? (
+          <Input
+            type={allDay ? 'date' : 'datetime-local'}
+            required
+            step={1}
+            aria-label={allDay ? interfaceCopy('开始日期') : interfaceCopy('开始时间')}
+            value={draft.start}
+            disabled={disabled}
+            onChange={(event) => {
+              onTimeValidityChange?.('start', event.target.validity.valid);
+              onChange({ start: event.target.value });
+            }}
+          />
+        ) : (
+          <DateTimePicker
+            size="large"
+            aria-label={allDay ? interfaceCopy('开始日期') : interfaceCopy('开始时间')}
+            dateOnly={allDay}
+            onValidityChange={(valid) => onTimeValidityChange?.('start', valid)}
+            value={draft.start}
+            disabled={disabled}
+            onChange={(start) => onChange({ start })}
+          />
+        )}
       </label>
       <label>
         {allDay ? interfaceCopy('结束日期') : interfaceCopy('结束时间')}
-        <DateTimePicker
-          size="large"
-          aria-label={allDay ? interfaceCopy('结束日期') : interfaceCopy('结束时间')}
-          dateOnly={allDay}
-          onValidityChange={(valid) => onTimeValidityChange?.('end', valid)}
-          value={draft.end}
-          disabled={disabled}
-          onChange={(end) => onChange({ end })}
-        />
+        {mobile ? (
+          <Input
+            type={allDay ? 'date' : 'datetime-local'}
+            required
+            step={1}
+            aria-label={allDay ? interfaceCopy('结束日期') : interfaceCopy('结束时间')}
+            value={draft.end}
+            disabled={disabled}
+            onChange={(event) => {
+              onTimeValidityChange?.('end', event.target.validity.valid);
+              onChange({ end: event.target.value });
+            }}
+          />
+        ) : (
+          <DateTimePicker
+            size="large"
+            aria-label={allDay ? interfaceCopy('结束日期') : interfaceCopy('结束时间')}
+            dateOnly={allDay}
+            onValidityChange={(valid) => onTimeValidityChange?.('end', valid)}
+            value={draft.end}
+            disabled={disabled}
+            onChange={(end) => onChange({ end })}
+          />
+        )}
       </label>
-      <label>
-        {interfaceCopy('时区')}
-        <Input
-          size="large"
-          aria-label={interfaceCopy('时区')}
-          required
-          value={draft.zone}
-          disabled={disabled || allDay}
-          onChange={(event) => onChange({ zone: event.target.value })}
-        />
-      </label>
+      {(!compact || expanded) && (
+        <label>
+          {interfaceCopy('时区')}
+          <Input
+            size="large"
+            aria-label={interfaceCopy('时区')}
+            required
+            value={draft.zone}
+            disabled={disabled || allDay}
+            onChange={(event) => onChange({ zone: event.target.value })}
+          />
+        </label>
+      )}
       <label>
         {interfaceCopy('重复')}
         {canRepeat && !allDay ? (
@@ -171,19 +211,21 @@ export function ScheduleFields({
           onChange={(event) => onChange({ location: event.target.value })}
         />
       </label>
-      <label>
-        {interfaceCopy('参与人')}
-        <Input
-          size="large"
-          aria-label={interfaceCopy('参与人')}
-          value={draft.participants}
-          maxLength={20100}
-          placeholder={interfaceCopy('用顿号或逗号分隔姓名')}
-          readOnly={!localDetails}
-          disabled={disabled}
-          onChange={(event) => onChange({ participants: event.target.value })}
-        />
-      </label>
+      {(!compact || expanded) && (
+        <label>
+          {interfaceCopy('参与人')}
+          <Input
+            size="large"
+            aria-label={interfaceCopy('参与人')}
+            value={draft.participants}
+            maxLength={20100}
+            placeholder={interfaceCopy('用顿号或逗号分隔姓名')}
+            readOnly={!localDetails}
+            disabled={disabled}
+            onChange={(event) => onChange({ participants: event.target.value })}
+          />
+        </label>
+      )}
       <label>
         {interfaceCopy('提醒')}
         <Select
@@ -215,19 +257,31 @@ export function ScheduleFields({
           }
         />
       </label>
-      <label className="keeco-agenda-span-2">
-        {interfaceCopy('描述')}
-        <TextArea
-          aria-label={interfaceCopy('描述')}
-          size="large"
-          autoSize={{ minRows: 1, maxRows: 4 }}
-          value={draft.description}
-          maxLength={20000}
-          readOnly={!localDetails}
-          disabled={disabled}
-          onChange={(event) => onChange({ description: event.target.value })}
-        />
-      </label>
+      {(!compact || expanded) && (
+        <label className="keeco-agenda-span-2">
+          {interfaceCopy('描述')}
+          <TextArea
+            aria-label={interfaceCopy('描述')}
+            size="large"
+            autoSize={{ minRows: 1, maxRows: 4 }}
+            value={draft.description}
+            maxLength={20000}
+            readOnly={!localDetails}
+            disabled={disabled}
+            onChange={(event) => onChange({ description: event.target.value })}
+          />
+        </label>
+      )}
+      {compact && (
+        <Button
+          type="text"
+          htmlType="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {interfaceCopy(expanded ? '收起' : '更多设置')}
+        </Button>
+      )}
     </div>
   );
 }

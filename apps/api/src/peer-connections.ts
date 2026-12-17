@@ -10,7 +10,7 @@ export function registerPeerConnectionRoutes(
   deps: {
     actor(request: FastifyRequest): { ownerId?: string } | null;
     token(request: FastifyRequest): string;
-    service(): PeerConnectionsService | undefined;
+    service(request: FastifyRequest): Promise<PeerConnectionsService | undefined>;
     vaultAvailable(): boolean;
   }
 ) {
@@ -71,12 +71,12 @@ export function registerPeerConnectionRoutes(
         if (request.headers.origin !== `${request.protocol}://${request.host}`)
           return reply.code(403).send();
         reply.header('cache-control', 'no-store');
-        const service = deps.service();
+        const service = await deps.service(request);
         if (!service) {
           const failure = deps.vaultAvailable()
             ? {
                 code: 'plugin_unavailable',
-                message: '设备连接插件暂不可用，请在插件中心查看状态。'
+                message: 'KeeCo 织星暂不可用，请在插件中心查看状态。'
               }
             : { code: 'peer_vault_unavailable', message: '本机密钥库不可用' };
           if (action === 'status')

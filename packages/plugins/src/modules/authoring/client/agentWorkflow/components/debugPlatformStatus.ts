@@ -25,7 +25,7 @@ export interface DebugPlatformStatus {
 
 const FAILURE_COPY: Readonly<Record<string, string>> = {
   http_0: '网络连接暂时不可用，请检查网络后重试',
-  http_401: '登录状态已失效，请重新登录后再试',
+  http_401: '本次操作未获授权，请检查访问权限后重试',
   http_403: '当前账号没有运行这个工作流的权限',
   http_404: '当前工作流配置已不存在，请刷新页面',
   http_409: '工作流配置刚刚发生变化，请保存后重试',

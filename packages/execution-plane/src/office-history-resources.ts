@@ -1,5 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
-import { sessionToolEvidence, type RunStore, type WorkingRunIdentity } from '@keeco/agent-runtime';
+import {
+  sessionToolEvidence,
+  type RunHistoryScope,
+  type RunHistorySource,
+  type RunStore,
+  type WorkingRunIdentity
+} from '@keeco/agent-runtime';
 import type {
   OfficeWorkingResources,
   OfficeWorkingResourceSource
@@ -11,12 +17,13 @@ import type { SessionEvidenceReader } from './session-evidence.js';
  * The sealed snapshot locates evidence, but never replaces current Session/resource authorization. */
 export function sessionOfficeWorkingResourceSource(
   current: OfficeWorkingResourceSource,
-  runs: Pick<RunStore, 'getHistorySource'>,
+  runs: Pick<RunStore, 'getHistorySource' | 'getRunHistoryScope'>,
   history: Pick<SessionEvidenceReader, 'readMany'>
 ): OfficeWorkingResourceSource {
-  const loadHistory = async (run: WorkingRunIdentity) => {
-    if (!runs.getHistorySource) throw new Error('office_history_resources_source_unavailable');
-    const source = await runs.getHistorySource(run.id);
+  function checked<T extends RunHistoryScope | RunHistorySource>(
+    run: WorkingRunIdentity,
+    source: T | null
+  ) {
     const context = run.input.sessionContext;
     if (
       !source ||
@@ -34,7 +41,7 @@ export function sessionOfficeWorkingResourceSource(
     )
       throw new Error('office_history_resources_context_changed');
     return source;
-  };
+  }
   return {
     async read(run, signal) {
       signal?.throwIfAborted();
@@ -42,7 +49,13 @@ export function sessionOfficeWorkingResourceSource(
       if (!live || live.totalResources >= 8) return live;
       if (live.totalResources !== live.resources.length)
         throw new Error('office_history_resources_incomplete');
-      const source = await loadHistory(run);
+      if (!runs.getHistorySource) throw new Error('office_history_resources_source_unavailable');
+      if (runs.getRunHistoryScope) {
+        const scope = checked(run, await runs.getRunHistoryScope(run.id));
+        if (!scope.input.sessionContext!.sections.some(({ role }) => role === 'notice'))
+          return live;
+      }
+      const source = checked(run, await runs.getHistorySource(run.id));
       if (!source.binding?.tools.some((tool) => tool.capability === 'office.use')) return live;
       const liveIds = new Set(live.resources.map((item) => item.documentId));
       const latest = new Map<string, ReturnType<typeof sessionToolEvidence>[number]>();
@@ -83,7 +96,7 @@ export function sessionOfficeWorkingResourceSource(
         });
       }
       // Session input snapshots may change independently of the small Run identity.
-      if (!isDeepStrictEqual(source, await loadHistory(run)))
+      if (!isDeepStrictEqual(source, checked(run, await runs.getHistorySource(run.id))))
         throw new Error('office_history_resources_context_changed');
       signal?.throwIfAborted();
       return {

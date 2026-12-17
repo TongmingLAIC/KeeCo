@@ -155,14 +155,6 @@
   position: absolute;
   inset: 0;
 }
-.office-code-editor-loading {
-  display: grid;
-  flex: 1;
-  min-height: 180px;
-  place-items: center;
-  color: var(--app-text-secondary, #667085);
-  font-size: 12px;
-}
 .office-source-pagination {
   position: absolute;
   bottom: 12px;

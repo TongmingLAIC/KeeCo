@@ -18,6 +18,25 @@ export function pluginCatalogTags(display: AssetLocalization) {
   return zh.length ? { localizedTags: { 'zh-CN': zh, en: labels('en') } } : {};
 }
 
+export function hostedSkillKey(entry: string, slug: string) {
+  return 'builtin.' + entry.replace(/^keeco-/, '') + '.' + slug;
+}
+
+export function hostedSkillPresentation(skill: AssetLocalization & { key: string; slug?: string }) {
+  const field = (name: string) =>
+    Object.fromEntries(
+      ['zh-CN', 'en'].map((lang) => [lang, localizedAssetField(skill, name, lang)])
+    );
+  return {
+    key: skill.key,
+    linkComponent: skill.key,
+    slug: skill.slug,
+    name: field('name'),
+    summary: field('description'),
+    ...pluginCatalogTags(skill)
+  };
+}
+
 /** Public catalog text and labels for one installed Skill or MCP component. */
 export function pluginComponentPresentation(
   name: string,

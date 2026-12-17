@@ -10,7 +10,10 @@ import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 it.skipIf(!process.env.KEECO_PEER_UI)(
   'shows the account device access on a narrow Web page and revokes it with the device',
   async () => {
-    const world = await cloudCredentialWorld({ uiUpstream: 'http://127.0.0.1:5173' });
+    const world = await cloudCredentialWorld({
+      maxConnections: 3,
+      uiUpstream: 'http://127.0.0.1:5173'
+    });
     const browser = await chromium.launch({ headless: true });
     const evidence = resolve('.local/peer-cloud-ui');
     await mkdir(evidence, { recursive: true });
@@ -65,7 +68,10 @@ it.skipIf(!process.env.KEECO_PEER_UI)(
         title: '授权会话',
         now: new Date()
       });
-      const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const context = await browser.newContext({
+        locale: 'zh-CN',
+        viewport: { width: 390, height: 844 }
+      });
       await context.addCookies([
         {
           name: cookie.slice(0, cookie.indexOf('=')),
@@ -77,14 +83,19 @@ it.skipIf(!process.env.KEECO_PEER_UI)(
       ]);
       await context.route('**/*', async (route) => {
         const url = new URL(route.request().url());
-        if (!['127.0.0.1', 'localhost'].includes(url.hostname)) {
+        if (url.origin !== origin) {
           report.blockedExternalRequests.push(url.origin);
           await route.abort();
         } else await route.continue();
       });
       const page = await context.newPage();
       page.on('pageerror', (error) => report.pageErrors.push(error.message));
-      await page.goto(origin + '/profile/connections');
+      const query = new URLSearchParams({
+        plugin: '@keeco/plugins/starmap',
+        connections: 'devices'
+      });
+      await page.goto(origin + '/market/plugins?' + query);
+      expect(new URL(page.url()).origin).toBe(origin);
       const instanceId = (await world.app.inject('/api/v1/connection-instance')).json().instanceId;
       const directory = await world.app.inject({
         method: 'POST',
@@ -98,6 +109,7 @@ it.skipIf(!process.env.KEECO_PEER_UI)(
       await page.getByText('隔离手机', { exact: true }).click();
       await page.getByText('此设备可用你的账号访问会话。', { exact: true }).waitFor();
       expect(await page.getByRole('button', { name: '会话授权', exact: true }).count()).toBe(0);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)
       ).toBe(true);
@@ -109,7 +121,7 @@ it.skipIf(!process.env.KEECO_PEER_UI)(
       });
       await page.getByRole('button', { name: '撤销连接', exact: true }).focus();
       await page.keyboard.press('Enter');
-      const dialog = page.getByRole('dialog');
+      const dialog = page.getByRole('dialog').filter({ hasText: '确认撤销' });
       await dialog.getByRole('button', { name: '确认撤销', exact: true }).focus();
       await page.keyboard.press('Enter');
       await dialog.waitFor({ state: 'hidden' });
@@ -130,7 +142,13 @@ it.skipIf(!process.env.KEECO_PEER_UI)(
       });
       expect(denied.statusCode).toBe(401);
       report.checks.push('键盘撤销设备后立即停止远端会话读取');
+      const me = await context.request.get(origin + '/api/v1/me', { maxRedirects: 0 });
+      expect(me.status()).toBe(200);
+      expect((await me.json()).accountId).toBe(accountId);
+      expect(await page.getByRole('dialog', { name: '登录已过期' }).count()).toBe(0);
+      report.checks.push('撤销远端设备后浏览器仍登录原账号');
       expect(report.pageErrors).toEqual([]);
+      expect(report.blockedExternalRequests).toEqual([]);
       report.passed = true;
     } finally {
       await browser.close();

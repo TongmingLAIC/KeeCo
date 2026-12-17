@@ -6,6 +6,7 @@ import {
   compileModelService,
   type ModelServiceResource
 } from '@keeco/model-adapters/model-services/compile';
+import { validateModelServiceAdapters } from '@keeco/model-adapters/providers/adapter-sandbox';
 import { markModelServicesCurrent } from './model-service-policy.js';
 
 interface ModelServiceComponentContext {
@@ -29,6 +30,7 @@ export class ModelServiceOwner {
       context.component.descriptor['declaration'] as ModelServiceResource,
       'installed'
     );
+    await validateModelServiceAdapters(registration);
     const prior = this.held.get(context.acquisitionKey);
     if (prior && prior.serviceId !== registration.service.id)
       throw Error('Acquisition already holds another Model service');

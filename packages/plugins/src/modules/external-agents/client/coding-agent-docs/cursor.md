@@ -6,15 +6,15 @@ Cursor 是图形化 IDE，它的接入方式和终端 CLI 不一样。你主要�
 
 ## 先准备三个值
 
-打开 [**个人中心 → API Keys**](/profile/api-keys)，创建一个专用 Key。然后准备：
+打开 [**个人中心 → API Keys**](/profile/api-keys)，创建 API Key 并选择模型。然后准备：
 
 ```text
-Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-API Key: <your-coding-agent-api-key>
+Base URL: {{PLATFORM_ORIGIN}}/api/llm/v1
+API Key: <your-api-key>
 Model ID: <authorized-model-id>
 ```
 
-Model ID 必须从平台模型目录复制。Cursor 里展示的模型名称可以自己命名，但真正发送给平台的模型 ID 要准确。
+在「接入信息」中复制 `provider/model` 格式的模型调用标识，填入 Model ID。Cursor 的模型显示名称可以自定义。
 
 ## 安装并打开模型设置
 
@@ -37,11 +37,11 @@ Cursor → Settings → Models
 
 ```text
 Add Model: <authorized-model-id>
-OpenAI API Key: <your-coding-agent-api-key>
-Override OpenAI Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
+OpenAI API Key: <your-api-key>
+Override OpenAI Base URL: {{PLATFORM_ORIGIN}}/api/llm/v1
 ```
 
-保存后点击 Verify。如果 Verify 失败，先检查 Base URL 是否只填到 `/api/gateway/v1`，不要追加 `/chat/completions`。
+保存后点击 Verify。如果 Verify 失败，先检查 Base URL 是否只填到 `/api/llm/v1`，不要追加 `/chat/completions`。
 
 ## 在 Chat、Composer、Agent 中选择模型
 
@@ -77,13 +77,13 @@ Cursor 可能在不同面板里分别保存模型选择。添加模型后，分�
 确认 Base URL 只填平台根路径：
 
 ```text
-{{PLATFORM_ORIGIN}}/api/gateway/v1
+{{PLATFORM_ORIGIN}}/api/llm/v1
 ```
 
 不要填：
 
 ```text
-{{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions
+{{PLATFORM_ORIGIN}}/api/llm/v1/chat/completions
 ```
 
 ### 仍然调用外部模型

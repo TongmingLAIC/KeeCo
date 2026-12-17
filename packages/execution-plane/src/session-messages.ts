@@ -569,7 +569,7 @@ export async function projectLegacySessionModelMessage(
 
 export function readSessionModelMessage(
   call: Pick<CallCorrelationRecord, 'kind' | 'dispatchState' | 'receipt'> &
-    Partial<Pick<CallCorrelationRecord, 'modelInput'>>
+    Partial<Pick<CallCorrelationRecord, 'modelInput' | 'requestPurpose'>>
 ): {
   text: string;
   reasoningSummary?: string;
@@ -578,6 +578,7 @@ export function readSessionModelMessage(
 } | null {
   if (
     call.kind !== 'model' ||
+    call.requestPurpose === 'tool-review' ||
     call.modelInput?.request.purpose === 'tool-review' ||
     call.dispatchState !== 'completed' ||
     !call.receipt ||
@@ -625,7 +626,7 @@ export function readSessionModelMessage(
 /** A final control receipt supplies its own reply without another model dispatch. */
 export function readSessionAssistantMessage(
   call: Pick<CallCorrelationRecord, 'kind' | 'dispatchState' | 'receipt' | 'intent'> &
-    Partial<Pick<CallCorrelationRecord, 'modelInput'>>
+    Partial<Pick<CallCorrelationRecord, 'modelInput' | 'requestPurpose'>>
 ): ReturnType<typeof readSessionModelMessage> {
   const model = readSessionModelMessage(call);
   if (model) return model;

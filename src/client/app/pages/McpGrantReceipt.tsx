@@ -58,11 +58,13 @@ export function McpConnectionField({
 
 export function McpGrantReceipt({
   grant,
+  serviceName,
   drawer,
   onIssuing,
   onDismiss,
   onComplete
 }: {
+  serviceName: string;
   grant: {
     id: string;
     client: string;
@@ -108,6 +110,7 @@ export function McpGrantReceipt({
           </div>
         </header>
         <McpClientInstall
+          serviceName={serviceName}
           id={grant.id}
           name={grant.client}
           installed={!!grant.installed}

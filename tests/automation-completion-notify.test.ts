@@ -149,6 +149,59 @@ it('notifies the owner sink after settled runs and survives a throwing sink', as
   }
 });
 
+it('notifies only after the current lease settles an occurrence', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-automation-lease-'));
+  const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  let now = new Date('2026-11-13T00:00:00Z');
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const store = await openSqliteAutomationStore(db, { now: () => now });
+  const notifications: string[] = [];
+  const dispatcher = new AutomationDispatcher(
+    store,
+    {
+      find: async () => null,
+      prepare: async () => ({}),
+      start: async (work) => {
+        if (work.attempts === 1) {
+          now = new Date(now.getTime() + 121_000);
+          throw new AutomationAdmissionRefused('automation_agent_required');
+        }
+        return newEntityId();
+      },
+      outcome: async (work) => {
+        if (work.attempts === 3) now = new Date(now.getTime() + 121_000);
+        return { status: 'succeeded' };
+      }
+    },
+    {
+      batchSize: 1,
+      onRunSettled: ({ status }) => {
+        notifications.push(status);
+      }
+    }
+  );
+  try {
+    await store.write(actor, {
+      name: 'Lease recovery',
+      prompt: 'Report the outcome.',
+      agentId: newEntityId(),
+      notifyOnCompletion: true,
+      enabled: true,
+      schedule: { kind: 'once', runAt: '2026-11-13T00:01:00Z' }
+    });
+    now = new Date('2026-11-13T00:01:00Z');
+    for (const status of ['pending', 'running', 'running', 'succeeded']) {
+      await dispatcher.runOnce();
+      expect((await store.listRuns(actor))[0]?.status).toBe(status);
+      expect(notifications).toEqual(status === 'succeeded' ? ['succeeded'] : []);
+    }
+  } finally {
+    await dispatcher.close();
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it('reports the run time in the schedule timezone rather than the server timezone', async () => {
   const bodies: string[] = [];
   const notify = automationRunNotifier({

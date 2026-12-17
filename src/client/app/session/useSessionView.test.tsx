@@ -290,14 +290,16 @@ describe('bounded Session history loading', () => {
         text: '使用这个安装',
         attachments: [],
         agentId: '019f0000-0000-7000-8000-000000000001',
-        agentInstallationId: '019f0000-0000-7000-8000-000000000002'
+        agentInstallationId: '019f0000-0000-7000-8000-000000000002',
+        agentInstallationRevisionId: '019f0000-0000-7000-8000-000000000003'
       });
     });
     expect(sendSessionInput).toHaveBeenCalledWith(
       'owner:new',
       expect.objectContaining({
         agentId: '019f0000-0000-7000-8000-000000000001',
-        agentInstallationId: '019f0000-0000-7000-8000-000000000002'
+        agentInstallationId: '019f0000-0000-7000-8000-000000000002',
+        agentInstallationRevisionId: '019f0000-0000-7000-8000-000000000003'
       })
     );
   });

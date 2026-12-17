@@ -1,6 +1,36 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { AgentInputComposer, type AgentInputComposerProps } from '@keeco/components/advanced';
+import {
+  AgentInputComposer,
+  type AgentInputComposerProps
+} from '@keeco/components/advanced/AgentInputComposer';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import { useContext, useState } from 'react';
+import { Puzzle } from 'lucide-react';
+import { SessionInstallationsContext } from '@keeco/shared/pluginUI/sessionExtensions';
+import { ComposerClientsContext, usePluginClients } from '../plugins/clientActivation';
+
+function useComposerDecorations(scope: string | undefined, remote: boolean) {
+  const { account, modules } = useContext(ComposerClientsContext);
+  const [opened, setOpened] = useState<string[]>([]);
+  const ids: string[] = [];
+  const actions = (remote ? [] : modules).map(({ installationId, generation, moduleId }) => {
+    const key = JSON.stringify([account, scope, installationId, generation]);
+    const active = opened.includes(key);
+    if (active) ids.push(installationId);
+    return {
+      id: 'composer-client-' + installationId,
+      label: interfaceCopy(active ? '关闭' : '打开') + ' ' + moduleId,
+      description: interfaceCopy('会话插件'),
+      icon: Puzzle,
+      onSelect: () =>
+        setOpened((previous) =>
+          previous.includes(key) ? previous.filter((item) => item !== key) : [...previous, key]
+        )
+    };
+  });
+  usePluginClients(ids);
+  return { actions, ids };
+}
 
 function splitCommand(value: string, commands: AgentInputComposerProps['commands']) {
   for (const command of commands ?? []) {
@@ -14,9 +44,16 @@ function splitCommand(value: string, commands: AgentInputComposerProps['commands
 
 /** Shared input surface for persisted sessions and transient authoring conversations. */
 export default function SessionComposerInput(
-  props: AgentInputComposerProps & { remote?: boolean; remoteAttachments?: boolean }
+  props: AgentInputComposerProps & {
+    remote?: boolean;
+    clientScope?: string;
+    remoteAttachments?: boolean;
+    remoteOptions?: Partial<AgentInputComposerProps> | undefined;
+  }
 ) {
   useInterfaceLanguage();
+  const installations = useContext(SessionInstallationsContext);
+  const decorations = useComposerDecorations(props.clientScope, !!props.remote);
   // Persist and submit the canonical wire value. Only its presentation is split,
   // so reloading a draft restores the selection without a second source of state.
   const selected = props.remote ? undefined : splitCommand(props.value, props.commands);
@@ -25,9 +62,24 @@ export default function SessionComposerInput(
         permissionStatus: 'remote',
         commands: [],
         capabilities: [],
-        extensionActions: props.remoteAttachments ? props.extensionActions : [],
+        extensionActions: [],
+        slotActions: [],
+        onConfigureActions: undefined,
         agents: [],
         models: [],
+        modelProviders: [],
+        onModelsConfigure: undefined,
+        onModelsReload: undefined,
+        onModelProviderSelect: undefined,
+        onModelProvidersReload: undefined,
+        modelProvidersError: undefined,
+        automaticModelMode: undefined,
+        modelParameters: undefined,
+        onModelParameterChange: undefined,
+        onThinkingChange: undefined,
+        onSpeedChange: undefined,
+        modelsLoading: false,
+        modelExpired: false,
         pluginControl: undefined,
         runtimeModes: undefined,
         selectedParticipants: [],
@@ -41,18 +93,26 @@ export default function SessionComposerInput(
         modelsError: undefined,
         compact: undefined,
         taskMode: undefined,
+        ...props.remoteOptions,
         placeholder: props.inputDisabled ? props.placeholder : interfaceCopy('输入消息…')
       }
     : {};
   return (
     <AgentInputComposer
       {...props}
+      extensionActions={
+        decorations.actions.length
+          ? [...(props.extensionActions ?? []), ...decorations.actions]
+          : props.extensionActions
+      }
       {...remoteProps}
       leadingChrome={
         props.remote ? undefined : (
           <>
             {props.leadingChrome}
-            <PluginSurface slot="session.composer.dock" />
+            <SessionInstallationsContext.Provider value={[...installations, ...decorations.ids]}>
+              <PluginSurface slot="session.composer.dock" />
+            </SessionInstallationsContext.Provider>
           </>
         )
       }
@@ -75,14 +135,14 @@ export default function SessionComposerInput(
         props.remote
           ? {
               suggestions: false,
-              extensions: Boolean(props.remoteAttachments),
+              extensions: Boolean(props.remoteAttachments || props.remoteOptions?.taskMode),
               runtimeModes: false,
               files: Boolean(props.remoteAttachments),
               agents: false,
               quickCommands: false,
               permission: true,
-              model: false,
-              pluginActions: false,
+              model: Boolean(props.remoteOptions?.taskMode),
+              pluginActions: !props.inputDisabled,
               submit: true
             }
           : { ...props.features, quickCommands: false }

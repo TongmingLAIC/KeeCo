@@ -40,6 +40,29 @@ it('does not retry permission failures at the query layer', async () => {
   expect(fetch).toHaveBeenCalledOnce();
 });
 
+it.each([401, 403, 404, 409])(
+  'does not revive a rejected read (%i) on the next outage',
+  async (status) => {
+    const queryKey = ['resource'];
+    const queryFn = vi
+      .fn()
+      .mockResolvedValueOnce('previous')
+      .mockRejectedValueOnce(new ApiError(503, 'offline'))
+      .mockRejectedValueOnce(new ApiError(status, 'unavailable'))
+      .mockRejectedValueOnce(new ApiError(503, 'offline'))
+      .mockResolvedValueOnce('current');
+    const read = () => queryClient.fetchQuery({ queryKey, queryFn, staleTime: 0 });
+    await read();
+    await expect(read()).rejects.toMatchObject({ status: 503 });
+    expect(queryClient.getQueryData(queryKey)).toBe('previous');
+    await expect(read()).rejects.toMatchObject({ status });
+    expect(queryClient.getQueryState(queryKey)).toMatchObject({ status: 'error', data: undefined });
+    await expect(read()).rejects.toMatchObject({ status: 503 });
+    expect(queryClient.getQueryData(queryKey)).toBeUndefined();
+    await expect(read()).resolves.toBe('current');
+  }
+);
+
 it('retains bounded native readiness retries because that path has no HTTP recovery', async () => {
   vi.useFakeTimers();
   const queryFn = vi

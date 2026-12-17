@@ -32,6 +32,8 @@ export function projectContextTools(
   return [
     {
       id: 'project.sessions.search',
+      sideEffect: 'none',
+      parallelRead: true,
       activity: 'resourceRead',
       description:
         "Search the user's other sessions linked to this session's project for a phrase, returning locatable excerpts with session and item ids. Use it when project history is relevant; current-session history is already in context.",

@@ -43,7 +43,7 @@ import { z } from 'zod';
 export interface SkillRouteOptions extends InstalledCatalogOptions {
   localFiles?: import('./local-resource-directory.js').LocalResourceView;
   authoringPrincipal?: (request: FastifyRequest) => Principal | null;
-  prepareCatalog?: (tenantId: string) => Promise<void>;
+  prepareCatalog?: (tenantId: string, active: ReadonlySet<string>) => Promise<void>;
   enterpriseSource?: (tenantId: string) => Promise<boolean>;
   artifacts?: ArtifactService | null;
   publications?: SkillPublicationService | null;
@@ -234,18 +234,63 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       throw new SkillError('skill_forbidden', '此技能由系统维护，或你没有管理权限。');
   };
 
+  const refreshCatalog = async (actor: { tenantId: string; userId: string }) => {
+    const { standard, prepareCatalog } = options;
+    if (!prepareCatalog) return;
+    const active = new Set<string>();
+    if (standard) {
+      const principal = {
+        tenantId: actor.tenantId,
+        subjectId: actor.userId,
+        subjectKind: 'user' as const
+      };
+      for (const { installation, revision } of await standard.installationContext(
+        principal,
+        'bundle-host'
+      )) {
+        if (
+          installation.scopeKind !== 'user' ||
+          installation.scopeId !== actor.userId ||
+          !['@keeco/plugins/meeting', '@keeco/plugins/documents'].includes(revision.packageKey)
+        )
+          continue;
+        try {
+          await standard.authorizeComponent(
+            principal,
+            installation.id,
+            'host',
+            installation.controlVersion,
+            revision.digest
+          );
+          active.add(revision.packageKey);
+        } catch (error) {
+          if (!(error instanceof StandardPluginError)) throw error;
+        }
+      }
+    }
+    await prepareCatalog(actor.tenantId, active);
+    if (active.has('@keeco/plugins/documents')) {
+      const skills = requireService();
+      await refreshOfficeSkillCatalog(
+        skills,
+        actor.tenantId,
+        await skills.listSkills(actor.tenantId)
+      );
+    }
+  };
+
   // ---- reads ----
   const onList = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, READ);
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
-      await options.prepareCatalog?.(actor.tenantId);
+      await refreshCatalog(actor).catch((error: unknown) =>
+        request.log.warn({ err: error }, 'Installed skill refresh failed')
+      );
       const files = await options.localFiles?.(actor);
       if (!(await authorize(actor, READ)))
         return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
-      let skills = await requireService().listSkills(actor.tenantId);
-      await refreshOfficeSkillCatalog(requireService(), actor.tenantId, skills);
-      skills = await requireService().listSkills(actor.tenantId);
+      const skills = await requireService().listSkills(actor.tenantId);
       const available = skills.filter(
         (skill) => !files?.has(skill.id) || files.get(skill.id)?.state === 'available'
       );

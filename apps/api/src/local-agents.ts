@@ -22,6 +22,9 @@ import {
   NativeAgentBuildService,
   AgentAdmissionService,
   CandidateConfigurationService,
+  CandidateEvidenceService,
+  ConstructionService,
+  InProcessConstructionCoordinator,
   InstallationConfigurationService,
   AgentPlatformError,
   CandidatePluginResolutionService,
@@ -36,6 +39,8 @@ import {
   compileSealedPlan
 } from '@keeco/execution-plane';
 import type { openLocalSkills } from './local-skills.js';
+import { registerAgentConstructionRoutes } from './agent-construction.js';
+import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence.js';
 import type { SessionStore } from '@keeco/plugins/sessions';
 import { assertLocalGraphPlan } from './local-graph.js';
 import type { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
@@ -119,6 +124,15 @@ export async function openLocalAgents(options: {
     undefined,
     checkGraph
   );
+  // Publish pipeline (P12c batch 6): durable construction runs with the same
+  // in-process coordinator as the web assembly, and historical evidence plus
+  // server validation through the shared admission controller. Without these
+  // the desktop publish flow 404s at `POST /construction-runs` and the client
+  // swallows it as a generic failure.
+  const construction = new ConstructionService(store, {
+    coordinator: new InProcessConstructionCoordinator()
+  });
+  const evidence = new CandidateEvidenceService(store);
   const resolveActor = async (request: FastifyRequest) => {
     const actor = request.localActor;
     const current = await options.actor();
@@ -266,7 +280,14 @@ export async function openLocalAgents(options: {
           verifyDependency: (...args) => options.pluginResources!.verifySkillDependency(...args),
           verifyInstalledDependency: (...args) =>
             options.pluginResources!.verifyInstalledSkillDependency(...args)
-        }
+        },
+        // Personal-local host: the session runtime resolves graph releases with
+        // allowGraph (a2a / agent-runtime-sessions / resolveReleaseConfig), so
+        // the publication gate admits the same graph builds here. Model pins are
+        // resolved from the same locally sealed candidate configuration, so they
+        // need no store binding either. Web and cloud hosts keep the store
+        // closure and graph-rejection publication semantics.
+        { allowGraphPublication: true, allowLocalModelDependencies: true }
       )
     : null;
   if (agentSource) options.pluginResources!.attachAgentSource(agentSource);
@@ -275,6 +296,13 @@ export async function openLocalAgents(options: {
     admission,
     ...(options.isManagedAgent ? { isManagedAgent: options.isManagedAgent } : {}),
     resolveActor,
+    // Personal-local publication: there is no enterprise review stream to
+    // coordinate with, so a store release publishes directly (the web line
+    // defers through coordinateReviewedAgentRelease only when a pool exists).
+    // The local owner holds every authoring verb, so no enterprise or store
+    // revocation authorization callback is consulted.
+    coordinateReviewedPublication: (_actor, _agentId, _revisionId, _enterprise, publish) =>
+      publish(),
     ...(agentSource
       ? {
           publish: agentStorePublisher(
@@ -287,6 +315,17 @@ export async function openLocalAgents(options: {
         }
       : {})
   });
+  registerAgentConstructionRoutes(options.app, {
+    construction,
+    nativeBuild: builder,
+    resolveActor: async (request) => {
+      const actor = await resolveActor(request);
+      // The local owner is the machine's full-verb principal; the admin flag
+      // only gates external construction sources (agent-construction.ts).
+      return { ...actor, admin: true };
+    }
+  });
+  registerAgentCandidateEvidenceRoutes(options.app, { evidence, admission, resolveActor });
   options.product.agentNativeBuild(builder, resolveActor);
   options.product.agentCandidateConfiguration({ configurations, resolveActor });
   options.product.agentInstallationConfiguration({

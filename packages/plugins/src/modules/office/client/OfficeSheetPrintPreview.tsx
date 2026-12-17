@@ -1,14 +1,14 @@
+import { Button, DialogSurface, StatusNotice } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button, Modal } from '@keeco/components/basic';
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import {
   sheetCellTextAlign,
   sheetColumnName,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
-  sheetReferenceRange
+  sheetReferenceRange,
+  sheetShrinkStyle
 } from './officeSheetEditing';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
@@ -24,15 +24,30 @@ type PrintCell = {
   format?: XlsxCellFormat;
 };
 
+/** Excel error literals an error cell holds; pageSetup@errors replaces these
+ *  on the printed page rather than any text that happens to start with `#`. */
+const ERROR_VALUES = new Set([
+  '#NULL!',
+  '#DIV/0!',
+  '#VALUE!',
+  '#REF!',
+  '#NAME?',
+  '#NUM!',
+  '#N/A',
+  '#GETTING_DATA'
+]);
+
 /**
  * The text a cell prints, matching what the grid shows: a deferred formula
  * prints its "待重算" placeholder, sheetView@showFormulas prints the formula
  * instead of its result, and sheetView@showZeros=false blanks a numeric zero.
+ * pageSetup@errors then blanks or dashes a printed error value.
  */
 function printedText(
   cell: PrintCell | undefined,
   showFormulas: boolean | undefined,
-  showZeros: boolean | undefined
+  showZeros: boolean | undefined,
+  printErrors: 'displayed' | 'blank' | 'dash' | undefined
 ): string {
   if (!cell) return '';
   if (cell.calculation === 'deferred') return interfaceCopy('待重算');
@@ -44,7 +59,13 @@ function printedText(
     Number(cell.rawValue) === 0
   )
     return '';
-  return cell.displayValue ?? cell.value ?? '';
+  const text = cell.displayValue ?? cell.value ?? '';
+  if (ERROR_VALUES.has(text)) {
+    // Excel prints error values as two dashes ("--") or blanks them.
+    if (printErrors === 'blank') return '';
+    if (printErrors === 'dash') return '--';
+  }
+  return text;
 }
 
 /**
@@ -66,13 +87,6 @@ export function OfficeSheetPrintPreview({
   onClose: () => void;
 }) {
   useInterfaceLanguage();
-  const root = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const before = globalThis.document.activeElement as HTMLElement | null;
-    root.current?.focus();
-    return () => before?.focus();
-  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -113,8 +127,10 @@ export function OfficeSheetPrintPreview({
     { length: printedColumns.count },
     (_, index) => printedColumns.start + index
   ).filter((column) => !hiddenColumns.has(sheetColumnName(column)));
-  // A manual row page break at id=N starts a new page after row N.
+  // A manual row page break at id=N starts a new page after row N, and a manual
+  // column page break at id=N starts a new page before column N.
   const rowBreakAfter = new Set(sheet.rowPageBreaks ?? []);
+  const columnBreakBefore = new Set(sheet.columnPageBreaks ?? []);
   // printOptions@headings defaults on; false omits the row/column headers from
   // the printed sheet, matching Excel.
   const showHeadings = sheet.printOptions?.headings !== false;
@@ -202,6 +218,8 @@ export function OfficeSheetPrintPreview({
           fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
           color: format.textColor,
           whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
+          // shrinkToFit scales the text down and keeps it on one line.
+          ...sheetShrinkStyle(format),
           // Each alignment@indent level steps the text in ~3
           // characters, matching the grid.
           paddingInlineStart:
@@ -227,13 +245,16 @@ export function OfficeSheetPrintPreview({
               textDecorationLine: textStyle.textDecorationLine ?? 'underline'
             }
           : undefined;
-        const text = printedText(cell, sheet.showFormulas, sheet.showZeros);
+        const text = printedText(cell, sheet.showFormulas, sheet.showZeros, sheet.printErrors);
         return (
           <td
             key={address}
             rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
             colSpan={merge ? merge.right - merge.left + 1 : undefined}
             style={{
+              // A manual column page break at column N starts the following
+              // content on a new page before column N.
+              ...(columnBreakBefore.has(column) ? { breakBefore: 'page' as const } : {}),
               // Draft quality skips cell fills and graphics; text,
               // borders and gridlines still print.
               backgroundColor: sheet.printDraft ? undefined : format.fillColor,
@@ -287,103 +308,99 @@ export function OfficeSheetPrintPreview({
   );
 
   return (
-    <Modal
-      open
-      title={interfaceCopy('打印预览')}
-      overlaySize="screen"
-      bodyLayout="canvas"
-      headerHidden
-      footer={null}
-      closable={false}
-      mask={{ closable: false }}
-      onCancel={onClose}
+    <DialogSurface
+      className="office-sheet-print"
+      aria-modal={true}
+      aria-label={interfaceCopy('打印预览')}
     >
-      <div ref={root} className="office-sheet-print" tabIndex={-1}>
-        {pageRule ? <style>{pageRule}</style> : null}
-        <div
-          className={`office-sheet-print-pages${horizontalCentered ? ' is-horizontal-centered' : ''}`}
+      {pageRule ? <style>{pageRule}</style> : null}
+      <div
+        className={`office-sheet-print-pages${horizontalCentered ? ' is-horizontal-centered' : ''}`}
+      >
+        <table
+          className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}
+          aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}
+          // pageSetup@scale shrinks or enlarges the printed sheet; absent keeps
+          // 100%. Zoom scales the whole table, columns and rows together.
+          // pageSetup@blackAndWhite desaturates the print without changing the
+          // saved colours. A right-to-left sheet prints right-to-left unless
+          // printOptions@leftToRight overrides it, matching the grid.
+          style={{
+            ...(sheet.pageScale && sheet.pageScale !== 100 ? { zoom: sheet.pageScale / 100 } : {}),
+            ...(sheet.printBlackAndWhite ? { filter: 'grayscale(1)' } : {}),
+            ...(sheet.rightToLeft && sheet.printOptions?.leftToRight !== true
+              ? { direction: 'rtl' as const }
+              : {})
+          }}
         >
-          <table
-            className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}
-            aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}
-            // pageSetup@scale shrinks or enlarges the printed sheet; absent keeps
-            // 100%. Zoom scales the whole table, columns and rows together.
-            // pageSetup@blackAndWhite desaturates the print without changing the
-            // saved colours. A right-to-left sheet prints right-to-left unless
-            // printOptions@leftToRight overrides it, matching the grid.
-            style={{
-              ...(sheet.pageScale && sheet.pageScale !== 100
-                ? { zoom: sheet.pageScale / 100 }
-                : {}),
-              ...(sheet.printBlackAndWhite ? { filter: 'grayscale(1)' } : {}),
-              ...(sheet.rightToLeft && sheet.printOptions?.leftToRight !== true
-                ? { direction: 'rtl' as const }
-                : {})
-            }}
-          >
-            <colgroup>
-              <col />
-              {columns.map((column) => {
-                // A custom column width prints at its native size; the default
-                // width falls back to the CSS min-width.
-                const width = sheet.columnWidths?.[sheetColumnName(column)];
-                return (
-                  <col key={column} style={width ? { width: `${width * 7 + 5}px` } : undefined} />
-                );
-              })}
-            </colgroup>
-            {showHeadings || titleRows.length ? (
-              <thead>
-                {showHeadings ? (
-                  <tr>
-                    <th />
-                    {columns.map((column) => (
-                      <th key={column} scope="col">
-                        {sheetColumnName(column)}
-                      </th>
-                    ))}
-                  </tr>
-                ) : null}
-                {titleRows.map(renderRow)}
-              </thead>
-            ) : null}
-            <tbody>{bodyRows.map(renderRow)}</tbody>
-          </table>
-          {sheet.charts?.length ? (
-            <div className="office-sheet-print-charts" aria-label={interfaceCopy('图表')}>
-              {sheet.charts.map((chart) =>
-                chart.svg ? (
-                  <figure key={chart.chartId} className="office-sheet-print-chart">
-                    <img
-                      alt={
-                        chart.dataSourceDeleted?.length || chart.titleSourceDeleted
-                          ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}）`
-                          : chart.title || chart.name
-                      }
-                      src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}
-                    />
-                    {chart.title || chart.name ? (
-                      <figcaption>{chart.title || chart.name}</figcaption>
-                    ) : null}
-                  </figure>
-                ) : null
-              )}
-            </div>
+          <colgroup>
+            <col />
+            {columns.map((column) => {
+              // A custom column width prints at its native size; absent falls
+              // back to sheetFormatPr@defaultColWidth before the CSS min-width.
+              const width =
+                sheet.columnWidths?.[sheetColumnName(column)] ?? sheet.defaultColumnWidth;
+              return (
+                <col key={column} style={width ? { width: `${width * 7 + 5}px` } : undefined} />
+              );
+            })}
+          </colgroup>
+          {showHeadings || titleRows.length ? (
+            <thead>
+              {showHeadings ? (
+                <tr>
+                  <th />
+                  {columns.map((column) => (
+                    <th key={column} scope="col">
+                      {sheetColumnName(column)}
+                    </th>
+                  ))}
+                </tr>
+              ) : null}
+              {titleRows.map(renderRow)}
+            </thead>
           ) : null}
-        </div>
-        <nav className="office-sheet-print-nav" aria-label={interfaceCopy('打印操作')}>
-          <span>
-            {interfaceCopy('{{v0}} 行 × {{v1}} 列', { v0: rows.length, v1: columns.length })}
-          </span>
-          {sheet.truncated ? (
-            <StatusNotice as="span" tone="warning" role="status">
-              {interfaceCopy('此处只包含已载入的区域，打印前请先载入完整表格。')}
-            </StatusNotice>
-          ) : null}
-          <Button onClick={() => window.print()}>{interfaceCopy('打印')}</Button>
-          <Button onClick={onClose}>{interfaceCopy('关闭预览')}</Button>
-        </nav>
+          <tbody>{bodyRows.map(renderRow)}</tbody>
+        </table>
+        {/* Draft quality skips graphics, so a draft sheet prints no charts. */}
+        {!sheet.printDraft && sheet.charts?.length ? (
+          <div className="office-sheet-print-charts" aria-label={interfaceCopy('图表')}>
+            {sheet.charts.map((chart) =>
+              chart.svg ? (
+                <figure key={chart.chartId} className="office-sheet-print-chart">
+                  <img
+                    alt={
+                      chart.dataSourceDeleted?.length || chart.titleSourceDeleted
+                        ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}）`
+                        : chart.title || chart.name
+                    }
+                    src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}
+                  />
+                  {chart.title || chart.name ? (
+                    <figcaption>{chart.title || chart.name}</figcaption>
+                  ) : null}
+                </figure>
+              ) : null
+            )}
+          </div>
+        ) : null}
       </div>
-    </Modal>
+      <nav className="office-sheet-print-nav" aria-label={interfaceCopy('打印操作')}>
+        <span>
+          {interfaceCopy('{{v0}} 行 × {{v1}} 列', { v0: rows.length, v1: columns.length })}
+        </span>
+        {sheet.truncated ? (
+          <StatusNotice as="span" tone="warning" role="status">
+            {interfaceCopy('此处只包含已载入的区域，打印前请先载入完整表格。')}
+          </StatusNotice>
+        ) : null}
+        <Button type="text" onClick={() => window.print()}>
+          {interfaceCopy('打印')}
+        </Button>
+        <Button type="text" onClick={onClose}>
+          {interfaceCopy('关闭预览')}
+        </Button>
+      </nav>
+    </DialogSurface>
   );
 }

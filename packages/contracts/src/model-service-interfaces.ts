@@ -19,7 +19,7 @@ export interface ModelCredentialOption {
 
 export type ModelApiKeyAuthentication =
   | { readonly scheme: 'bearer'; readonly header: 'authorization' }
-  | { readonly scheme: 'api-key'; readonly header: 'x-api-key' | 'x-goog-api-key' };
+  | { readonly scheme: 'api-key'; readonly header: 'x-api-key' | 'x-goog-api-key' | 'api-key' };
 
 function apiKey(header: 'x-api-key' | 'x-goog-api-key'): ModelApiKeyAuthentication {
   return { scheme: 'api-key', header };
@@ -28,11 +28,21 @@ function apiKey(header: 'x-api-key' | 'x-goog-api-key'): ModelApiKeyAuthenticati
 const bearer = { scheme: 'bearer', header: 'authorization' } as const;
 const anthropicHeaders = { 'anthropic-version': '2023-06-01' } as const;
 
-export function modelProtocolAuthentication(protocol: string): ModelApiKeyAuthentication {
+export function modelProtocolAuthentication(
+  protocol: string,
+  authentication?: 'bearer'
+): ModelApiKeyAuthentication {
+  if (authentication === 'bearer') return bearer;
   protocol = protocol.trim().toLowerCase();
   if (protocol === 'anthropic.messages') return apiKey('x-api-key');
   if (protocol.startsWith('gemini.')) return apiKey('x-goog-api-key');
   return bearer;
+}
+
+export function adapterAuthentication(
+  header: import('./model-operation-schema.js').ModelAdapterDeclaration['authentication']
+): ModelApiKeyAuthentication {
+  return !header || header === 'bearer' ? bearer : { scheme: 'api-key', header };
 }
 
 export function modelApiKeyHeaders(auth: ModelApiKeyAuthentication, key: string) {
@@ -86,6 +96,7 @@ export const modelCatalogQueries = {
     execution: 'gateway'
   },
   'ark.inference-endpoints': {
+    administrationBaseUrl: 'https://ark.cn-beijing.volcengineapi.com',
     method: 'POST',
     path: '/',
     query: { Action: 'ListEndpoints', Version: '2024-01-01' },
@@ -101,7 +112,7 @@ export const modelCatalogQueries = {
       size: 'PageSize',
       total: 'Result.TotalCount'
     },
-    execution: 'declared'
+    execution: 'gateway'
   }
 } as const;
 
@@ -119,6 +130,7 @@ export const modelUsageProtocols = {
     execution: 'gateway'
   },
   'openai.organization.usage': {
+    administrationBaseUrl: 'https://api.openai.com/v1',
     method: 'GET',
     path: '/organization/usage/completions',
     scope: 'organization',
@@ -128,9 +140,10 @@ export const modelUsageProtocols = {
     response: 'usage-buckets',
     window: { from: 'start_time', to: 'end_time', encoding: 'unix-seconds' },
     pagination: { mode: 'cursor', request: 'page', response: 'next_page', more: 'has_more' },
-    execution: 'declared'
+    execution: 'gateway'
   },
   'anthropic.organization.usage': {
+    administrationBaseUrl: 'https://api.anthropic.com/v1',
     method: 'GET',
     path: '/organizations/usage_report/messages',
     scope: 'organization',
@@ -141,7 +154,7 @@ export const modelUsageProtocols = {
     response: 'usage-buckets',
     window: { from: 'starting_at', to: 'ending_at', encoding: 'rfc3339' },
     pagination: { mode: 'cursor', request: 'page', response: 'next_page', more: 'has_more' },
-    execution: 'declared'
+    execution: 'gateway'
   }
 } as const;
 
@@ -156,7 +169,7 @@ export const modelRequestUsageProtocols = {
     authentication: bearer,
     response: 'request-usage',
     pagination: { mode: 'single' },
-    execution: 'declared'
+    execution: 'gateway'
   }
 } as const;
 
@@ -213,12 +226,60 @@ export interface ModelProviderSpendSnapshot {
   readonly monthly: string | null;
 }
 
+/** Supplied for one authorized POST only, never a property of a saved connection. */
+export type ModelProviderAdministrationRequest =
+  | { readonly adminKey: string; readonly from: string; readonly to: string }
+  | {
+      readonly accessKeyId: string;
+      readonly secretAccessKey: string;
+      readonly projectName?: string;
+    };
+
+export interface ModelProviderOrganizationUsage {
+  readonly source: 'provider';
+  readonly providerId: string;
+  readonly queryId: string;
+  readonly scope: 'organization';
+  readonly buckets: readonly {
+    readonly from: string;
+    readonly to: string;
+    /** Includes cache reads and writes for both providers. */
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly cacheReadTokens: number;
+    readonly cacheWriteTokens: number;
+    readonly requests: number | null;
+  }[];
+}
+
+export interface ModelProviderEndpointDirectory {
+  readonly source: 'provider';
+  readonly providerId: string;
+  readonly queryId: string;
+  readonly scope: 'inference-endpoints';
+  readonly endpoints: readonly {
+    readonly id: string;
+    readonly name?: string;
+    readonly status?: string;
+    readonly model?: string;
+    readonly version?: string;
+    readonly projectName?: string;
+  }[];
+}
+
+export type ModelProviderQueryResult =
+  | ModelProviderSpendSnapshot
+  | ModelProviderModelDirectory
+  | ModelProviderOrganizationUsage
+  | ModelProviderEndpointDirectory;
+
 export interface ModelProviderWireOperation {
+  readonly requestIdField?: string;
   readonly operation: string;
-  readonly method: 'GET' | 'POST' | 'DELETE';
+  readonly method: 'GET' | 'POST' | 'DELETE' | 'WebSocket';
   readonly path: string;
   readonly query?: Readonly<Record<string, string>>;
-  readonly requestEncoding?: 'json' | 'multipart';
+  readonly requestEncoding?: 'json' | 'multipart' | 'form';
   readonly responseEncodings: readonly ('json' | 'sse' | 'binary')[];
   readonly billable: boolean;
 }
@@ -228,10 +289,15 @@ export interface ModelProviderInterfaceRoute {
   readonly protocol: string;
   readonly role: string;
   readonly contracts: Readonly<Record<string, string>>;
+  readonly adapterProtocol?: string;
+  readonly operationSchemas?: Readonly<
+    Record<string, import('./model-operation-schema.js').ModelOperationDescription>
+  >;
   readonly baseUrl: string;
-  readonly authentication: ModelApiKeyAuthentication;
+  readonly authentication:
+    ModelApiKeyAuthentication | { readonly scheme: 'query'; readonly parameter: 'apikey' };
   readonly headers: Readonly<Record<string, string>>;
-  readonly execution: 'request' | 'task';
+  readonly execution: 'request' | 'task' | 'websocket';
   readonly wireOperations: readonly ModelProviderWireOperation[];
   readonly discovery:
     | { readonly mode: 'manual' }
@@ -239,7 +305,7 @@ export interface ModelProviderInterfaceRoute {
         readonly mode: 'list';
         readonly endpoint: string;
         readonly baseUrl: string;
-        readonly path: '/models';
+        readonly path: string;
         readonly method: 'GET';
         readonly protocol: ModelDirectoryProtocol;
         readonly authentication: ModelApiKeyAuthentication;
@@ -271,10 +337,15 @@ export interface ModelProviderInterfaces {
   readonly routes: readonly ModelProviderInterfaceRoute[];
   readonly modelQueries: readonly ModelProviderQueryInterface<keyof typeof modelCatalogQueries>[];
   readonly usageQueries: readonly ModelProviderQueryInterface<keyof typeof modelUsageProtocols>[];
+  readonly requestUsage?: ModelServiceRequestUsageQuery & {
+    readonly interface: (typeof modelRequestUsageProtocols)[ModelRequestUsageProtocol];
+    readonly availability: 'automatic' | 'connection-required' | 'host-unavailable';
+  };
 }
 
 export type ModelProviderQueryInterface<Protocol extends ModelProviderQueryProtocol> =
   ModelServiceQuery<Protocol> & {
     readonly interface: (typeof modelProviderQueryProtocols)[Protocol];
-    readonly availability: 'configured' | 'connection-required' | 'host-unavailable' | 'declared';
+    readonly availability:
+      'configured' | 'connection-required' | 'host-unavailable' | 'credential-required';
   };

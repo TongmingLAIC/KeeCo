@@ -123,6 +123,16 @@ it('keeps the current directory on picker cancellation and releases its handle w
   await chooseFolderFromMenu();
   await waitFor(() => expect(host.choose).toHaveBeenCalledTimes(2));
   fireEvent.click((await directoryActions()).getByRole('menuitem', { name: '信任此文件夹' }));
+  const confirmation = await screen.findByRole('dialog', { name: '是否信任此文件夹？' });
+  expect(host.setTrust).not.toHaveBeenCalled();
+  fireEvent.click(within(confirmation).getByRole('button', { name: '仅浏览' }));
+  expect(host.setTrust).not.toHaveBeenCalled();
+  fireEvent.click((await directoryActions()).getByRole('menuitem', { name: '信任此文件夹' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog', { name: '是否信任此文件夹？' })).getByRole('button', {
+      name: '信任此文件夹'
+    })
+  );
   await waitFor(() => expect(host.setTrust).toHaveBeenCalledWith(root.token, true));
   fireEvent.click(screen.getByRole('button', { name: 'plan.txt' }));
   expect(await screen.findByText('已用默认应用打开文件。')).toBeTruthy();

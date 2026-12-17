@@ -9,3 +9,7 @@ export {
   memoryCatalogSelection as catalogPackageSelection,
   memoryHiddenCatalogPackages as catalogHiddenPackages
 } from '@keeco/plugins/memory/client/catalogManagement';
+export {
+  starmapConnectionHref as catalogAccountConnectionHref,
+  starmapPackageRedirect as catalogPackageRedirect
+} from '@keeco/plugins/starmap/client';

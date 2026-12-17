@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useMemo, useState } from 'react';
-import { Button, Input, ListItemButton, Modal } from '@keeco/components/basic';
+import { Button, Input, Modal } from '@keeco/components/basic';
 import {
   SHEET_FUNCTION_CATEGORIES,
   sheetFunctionIndex,
@@ -69,17 +69,13 @@ export function OfficeSheetFunctionDialog({
             <div key={group.key} className="office-sheet-function-group">
               <p className="office-sheet-function-category">{interfaceCopy(group.label)}</p>
               {group.functions.map((fn) => (
-                <ListItemButton
-                  key={fn.name}
-                  variant="row"
-                  className="office-sheet-function-row"
-                  role="listitem"
-                  onClick={() => choose(fn)}
-                >
-                  <strong>{fn.name}</strong>
-                  <span>{interfaceCopy(fn.label)}</span>
-                  {fn.signature ? <code>{fn.signature}</code> : null}
-                </ListItemButton>
+                <span key={fn.name} role="listitem">
+                  <Button size="small" type="text" onClick={() => choose(fn)}>
+                    <strong>{fn.name}</strong>
+                    <span>{interfaceCopy(fn.label)}</span>
+                    {fn.signature ? <code>{fn.signature}</code> : null}
+                  </Button>
+                </span>
               ))}
             </div>
           ))}

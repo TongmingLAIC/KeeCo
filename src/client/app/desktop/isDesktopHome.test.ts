@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { isDesktopHome } from './isDesktopHome';
+import { homeDeviceParams, isDesktopHome } from './isDesktopHome';
 
 describe('desktop home routing', () => {
+  it('keeps a project draft on its selected device only', () => {
+    const search = '?homeDevice=mac&homeProject=draft';
+    expect(isDesktopHome({ pathname: '/', search })).toBe(true);
+    expect(homeDeviceParams(search, 'mac').get('homeProject')).toBe('draft');
+    expect(homeDeviceParams(search, 'other').has('homeProject')).toBe(false);
+    expect(homeDeviceParams(search, '').has('homeProject')).toBe(false);
+  });
   it('keeps the todo list, detail and calendar filters in the homepage workspace', () => {
     const search =
       '?homeView=todos&todoId=019a55b0-0000-7000-8000-000000000001&homeDate=2026-11-05&homeSpan=week';

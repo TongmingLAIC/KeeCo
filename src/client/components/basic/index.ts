@@ -23,6 +23,7 @@ export {
   type TableActionItem
 } from './ActionComponents';
 export { BrandLoading, type BrandLoadingProps } from './BrandLoading';
+export { KeeCoLogo } from './KeeCoLogo';
 export { CatalogBrowseControls, type CatalogBrowseOption } from './CatalogBrowseControls';
 export { CatalogViewControls, type CatalogLayout } from './CatalogViewControls';
 export { ComponentsProvider } from './ComponentsProvider';
@@ -85,6 +86,7 @@ export { useThemeRevision } from './useThemeRevision';
 
 export {
   App,
+  DialogSurface,
   Drawer,
   Modal,
   OverlayLifecycleContext,
@@ -110,8 +112,8 @@ export { Form } from './Form';
 export { Disclosure } from './Disclosure';
 export { ResizeHandle, type ResizeHandleProps, type ResizeHandleCorner } from './ResizeHandle';
 export { SplitHandle, type SplitHandleProps } from './SplitHandle';
-export { ActionSurface, type ActionSurfaceProps } from './ActionSurface';
-export { CanvasSelectionTarget, KeyboardCapture, SvgSelectionTarget } from './CanvasControls';
+export { ActionSurface, SvgActionGroup, type ActionSurfaceProps } from './ActionSurface';
+export { CanvasSelectionTarget, KeyboardCapture } from './CanvasControls';
 export { AnchoredPanel, type AnchoredPanelProps } from './AnchoredPanel';
 export { UnitInputNumber, type UnitInputNumberProps } from './UnitInputNumber';
 

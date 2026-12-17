@@ -24,13 +24,14 @@ export function OfficeWordCaptionDialog({
   onClose: () => void;
 }) {
   useInterfaceLanguage();
-  const [label, setLabel] = useState<string>(WORD_CAPTION_LABELS[0]);
+  const [choice, setChoice] = useState<string>(WORD_CAPTION_LABELS[0]);
+  const [customLabel, setCustomLabel] = useState('');
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const trimmed = text.trim();
-  const trimmedLabel = label.trim();
+  const trimmedLabel = choice === '__custom' ? customLabel.trim() : choice;
   const save = async () => {
     if (locked || saving) return;
     if (!trimmedLabel) {
@@ -77,33 +78,29 @@ export function OfficeWordCaptionDialog({
           {interfaceCopy('标签')}
           <Select
             aria-label={interfaceCopy('题注标签')}
-            value={
-              WORD_CAPTION_LABELS.includes(label as (typeof WORD_CAPTION_LABELS)[number])
-                ? label
-                : CUSTOM_CAPTION_LABEL
-            }
-            disabled={locked || saving}
+            value={choice}
             options={[
               ...WORD_CAPTION_LABELS.map((value) => ({ value, label: value })),
-              { value: CUSTOM_CAPTION_LABEL, label: interfaceCopy('自定义…') }
+              { value: '__custom', label: interfaceCopy('自定义…') }
             ]}
-            onChange={(value: string) => {
-              setLabel(value === CUSTOM_CAPTION_LABEL ? '' : value);
+            disabled={locked || saving}
+            onChange={(value) => {
+              setChoice(value);
               setError('');
             }}
           />
         </label>
-        {!WORD_CAPTION_LABELS.includes(label as (typeof WORD_CAPTION_LABELS)[number]) ? (
+        {choice === '__custom' ? (
           <label>
             {interfaceCopy('自定义标签')}
             <TextInput
               aria-label={interfaceCopy('自定义标签')}
               placeholder={interfaceCopy('例如 示例')}
-              value={label}
+              value={customLabel}
               maxLength={32}
               disabled={locked || saving}
               onChange={(event) => {
-                setLabel(event.target.value);
+                setCustomLabel(event.target.value);
                 setError('');
               }}
             />

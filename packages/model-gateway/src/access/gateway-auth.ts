@@ -2,12 +2,12 @@ import type { QuotaGuard } from '@keeco/quota';
 import { QuotaExceededError } from '@keeco/quota';
 import type { GatewayKeyService } from './service.js';
 import { GatewayKeyError } from './types.js';
-import type { GatewayApiKeyView, GatewayAppKind, GatewayKeyPurpose } from './types.js';
+import type { GatewayApiKeyView } from './types.js';
 
 /**
  * Gateway Bearer authentication + scope enforcement + quota.
  * A gateway key is a tenant-scoped machine credential, orthogonal to user
- * sessions: `authenticate` maps `Authorization: Bearer lkdg_…` to a
+ * sessions: `authenticate` maps a Bearer token to a
  * GatewayPrincipal; it never mints or impersonates a user session. Scope
  * arrays in the key's `scopes` jsonb restrict endpoints/models/workspaces —
  * an absent array means unrestricted for that dimension, `'*'` matches all.
@@ -51,8 +51,6 @@ export interface GatewayPrincipal {
    * never presented as the calling principal.
    */
   readonly serviceAccountId?: string | null;
-  readonly purpose?: GatewayKeyPurpose;
-  readonly appKind?: GatewayAppKind;
 }
 
 export interface GatewayRequirement {
@@ -105,9 +103,7 @@ export class GatewayAccess {
       keyId: view.id,
       userId: view.userId,
       scopes: view.scopes,
-      serviceAccountId: view.serviceAccountId ?? null,
-      purpose: view.purpose ?? 'general',
-      appKind: view.appKind ?? 'api_key'
+      serviceAccountId: view.serviceAccountId ?? null
     };
   }
 

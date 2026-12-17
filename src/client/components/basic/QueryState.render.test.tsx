@@ -5,6 +5,21 @@ import { QueryState } from './QueryState';
 
 afterEach(cleanup);
 
+it('announces the pending resource and never replaces an access failure with a busy placeholder', () => {
+  const props = {
+    loadingLabel: '正在读取企业详情',
+    isLoading: true,
+    data: undefined,
+    isEmpty: () => false,
+    children: () => <p>企业详情</p>
+  };
+  const view = render(<QueryState {...props} error={null} />);
+  expect(screen.getByRole('status', { name: props.loadingLabel })).toBeTruthy();
+  view.rerender(<QueryState {...props} error={new ApiError(403, '权限已变更')} />);
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByRole('alert').textContent).toContain('权限已变更');
+});
+
 it('retains loaded content and offers retry after a transient read failure', () => {
   const retry = vi.fn();
   render(

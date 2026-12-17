@@ -19,6 +19,7 @@ const provider = {
   hasCredential: true,
   status: 'active'
 } as SelfMaasProviderView;
+const custom = { ...provider, baseUrl: 'https://models.example/v1' };
 const registered = {
   id: 'registered-model',
   providerId: provider.id,
@@ -83,8 +84,10 @@ const on = (element: HTMLElement) =>
 
 it('adds every switched-on model with only what its directory reported', async () => {
   const { onClose } = mount();
-  // A preset service decides its own interface format.
-  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getAllByRole('radio').map((item) => (item as HTMLInputElement).value)).toEqual([
+    'openai.chat',
+    'openai.responses'
+  ]);
   // Each model is picked with its own switch; there is no select-all.
   expect(screen.queryByText('全选')).toBeNull();
   expect((await listed('kimi-k2.6')).closest('li')?.textContent).toContain('图片理解');
@@ -251,9 +254,9 @@ it('points at the connection instead of listing models when the service has no u
 });
 
 it('registers a speech model by its own protocol and capability tag', async () => {
-  mount();
+  mount({ provider: custom });
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '类型' }));
-  fireEvent.click(await screen.findByText('实时语音识别（Paraformer）'));
+  fireEvent.click(await screen.findByText('实时语音识别'));
   expect(screen.queryByLabelText('上下文窗口')).toBeNull();
   fireEvent.change(screen.getByLabelText('模型 ID'), { target: { value: 'fun-asr-realtime' } });
   fireEvent.click(screen.getByRole('button', { name: '添加' }));
@@ -271,9 +274,7 @@ it('registers a speech model by its own protocol and capability tag', async () =
 });
 
 it('lets a custom service choose its interface format', async () => {
-  mount({
-    provider: { ...provider, baseUrl: 'https://models.example/v1' } as SelfMaasProviderView
-  });
+  mount({ provider: custom });
   expect(
     screen.getByRole('radio', { name: 'OpenAI Chat Completions', checked: true })
   ).toBeTruthy();
@@ -298,7 +299,7 @@ it('moves speech synthesis models to the front when that type is chosen', async 
       { id: 'chat-last' }
     ]
   });
-  mount();
+  mount({ provider: custom });
   await listed('chat-first');
   expect(listedOrder()).toEqual([
     'chat-first',
@@ -323,7 +324,7 @@ it('keeps every model searchable under speech synthesis, including unlabelled sp
   vi.mocked(selfMaasProvidersApi.discoverModels).mockResolvedValue({
     data: [{ id: 'qwen-voice' }, { id: 'vendor-tts' }, { id: 'chat-model' }]
   });
-  mount();
+  mount({ provider: custom });
   await listed('qwen-voice');
   await chooseType('语音合成');
   await waitFor(() => expect(listedOrder()).toEqual(['vendor-tts', 'qwen-voice', 'chat-model']));
@@ -339,8 +340,28 @@ it('leaves the model order alone for every other type', async () => {
   vi.mocked(selfMaasProvidersApi.discoverModels).mockResolvedValue({
     data: [{ id: 'chat-model' }, { id: 'vendor-tts' }]
   });
-  mount();
+  mount({ provider: custom });
   await listed('chat-model');
   await chooseType('图像生成');
   await waitFor(() => expect(listedOrder()).toEqual(['chat-model', 'vendor-tts']));
+});
+
+it('offers only registered operations on a Gemini connection and adds an embedding model', async () => {
+  mount({ provider: { ...provider, baseUrl: 'https://generativelanguage.googleapis.com/v1beta' } });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '类型' }));
+  expect(screen.getByText('模型扩展')).toBeTruthy();
+  expect(screen.getByText('图像编辑')).toBeTruthy();
+  expect(screen.queryByText('图像变体')).toBeNull();
+  fireEvent.click(await screen.findByText('Gemini 向量'));
+  fireEvent.change(screen.getByLabelText('模型 ID'), { target: { value: 'embedding-fixture' } });
+  fireEvent.click(screen.getByRole('button', { name: '添加' }));
+  await waitFor(() =>
+    expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        protocol: 'gemini.embeddings',
+        modelTypes: ['embedding'],
+        upstreamModelId: 'embedding-fixture'
+      })
+    )
+  );
 });

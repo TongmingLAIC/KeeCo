@@ -1,0 +1,86 @@
+[
+  {
+    "expected": "knowledge.sources.preview",
+    "zh": "先看看这个 RSS 里最近几篇文章的链接，别加到订阅里。",
+    "en": "Show a few headlines from this RSS feed before I sign up."
+  },
+  {
+    "expected": "knowledge.plans.list",
+    "zh": "我每天定时收到的那些简报都有哪些？",
+    "en": "Which recurring news briefs am I getting?"
+  },
+  {
+    "expected": "meeting.transcript.read",
+    "zh": "给我看看讨论预算时大家逐字都说了什么。",
+    "en": "Show exactly what was said during the budget discussion."
+  },
+  {
+    "expected": "meeting.notes.update",
+    "zh": "把刚才讨论的行动项补到会后的纪要里。",
+    "en": "Add the agreed action items to the minutes."
+  },
+  {
+    "expected": "organization.people.search",
+    "zh": "帮我找下公司里叫陈明的同事。",
+    "en": "Who in the company goes by Chris?"
+  },
+  {
+    "expected": "organization.teams.search",
+    "zh": "公司里负责支付业务的是哪个部门？",
+    "en": "Which department handles payments?"
+  },
+  {
+    "expected": "project.archive",
+    "zh": "这个项目已经交付，先把它收起来，以后还要查。",
+    "en": "Take this finished workspace out of the active list but keep its history."
+  },
+  {
+    "expected": "project.restore",
+    "zh": "之前收起来的那个项目现在又要接着做了。",
+    "en": "Bring that retired workspace back into use."
+  },
+  {
+    "expected": "computer.observe",
+    "zh": "我现在屏幕上显示的是什么？",
+    "en": "What is on my screen right now?"
+  },
+  {
+    "expected": "computer.close",
+    "zh": "我想自己操作了，请结束这次桌面控制。",
+    "en": "Hand my desktop back to me and end remote control."
+  },
+  {
+    "expected": "data.sql",
+    "zh": "用这条 SELECT 语句算一下各城市销售总额。",
+    "en": "Run this SELECT statement to total sales by city."
+  },
+  {
+    "expected": "data.sources",
+    "zh": "现在有哪些资料已经接进来可以拿来分析？",
+    "en": "Which datasets have already been connected for analysis?"
+  },
+  {
+    "expected": "appweave.capture",
+    "zh": "把我接下来在网站上的操作录下来，用来梳理业务流程。",
+    "en": "Record what I do on this website so we can map the workflow."
+  },
+  {
+    "expected": "appweave.database.probe",
+    "zh": "先摸一下这个库里有哪些表和字段，不要导入内容。",
+    "en": "Inspect the table structure without importing any rows."
+  },
+  {
+    "expected": "klein.rehearse",
+    "zh": "正式部署前用样本试跑一遍这个自动化流程。",
+    "en": "Try this automation with sample input before deployment."
+  },
+  {
+    "expected": "klein.install",
+    "zh": "把已经验证过的自动化加到我的工作区。",
+    "en": "Make the verified automation available in my workspace."
+  },
+  { "expected": null, "zh": "好，继续吧。", "en": "OK, continue." },
+  { "expected": null, "zh": "进入下一个环节吧", "en": "Next step please." },
+  { "expected": null, "zh": "谢谢，先这样。", "en": "Thanks, that's all." },
+  { "expected": null, "zh": "晚安", "en": "Good night." }
+]

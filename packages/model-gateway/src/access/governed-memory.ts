@@ -105,6 +105,7 @@ export class InMemoryGovernedKeyStore implements GovernedKeyStore {
     }
     await this.keys.update(tenantId, keyId, {
       status: 'revoked',
+      tokenCiphertext: null,
       revokedAt,
       updatedAt: revokedAt
     });
@@ -165,6 +166,7 @@ export class InMemoryGovernedKeyStore implements GovernedKeyStore {
       ) {
         await this.keys.update(record.tenantId, record.id, {
           status: 'revoked',
+          tokenCiphertext: null,
           revokedAt: now,
           updatedAt: now
         });

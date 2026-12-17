@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { openConsoleReleases } from '../apps/api/src/console-releases.js';
 import { get } from 'node:http';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ManagementSessionService } from '@keeco/identity';
@@ -35,6 +36,7 @@ async function streamWorld(ttl: number) {
     service: {
       resolve: vi.fn(async () => (live ? scope : null))
     } as unknown as ManagementSessionService,
+    releases: openConsoleReleases(),
     cookie: { name: 'stream_test', secure: false }
   });
   let profile: string | undefined;

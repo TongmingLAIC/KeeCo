@@ -11,13 +11,15 @@ import {
   Button,
   ContentState,
   Disclosure,
+  Dropdown,
+  IconButton,
   Input,
   Modal,
   FilePicker,
   Radio,
   UnifiedSearchInput
 } from '@keeco/components/basic';
-import { ArrowLeft, ArrowRight, Palette, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, LayoutGrid, Palette, Upload } from 'lucide-react';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { FileSystemCreateMenu } from '@keeco/components/advanced/fileExplorer/FileSystemExplorer';
 import {
@@ -719,6 +721,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
   const [brandName, setBrandName] = useState('');
   const [brandAccent, setBrandAccent] = useState('');
   const [brandFont, setBrandFont] = useState('');
+  const [pendingLogo, setPendingLogo] = useState<File>();
   const [brandLogo, setBrandLogo] = useState<File | null>(null);
   const brandFileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<{
@@ -1383,6 +1386,26 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
               <Input
                 maxLength={64}
                 value={brandFont}
+                suffix={
+                  <Dropdown
+                    trigger={['click']}
+                    placement="bottomRight"
+                    menu={{
+                      selectable: true,
+                      selectedKeys: [brandFont],
+                      items: ['思源黑体', '微软雅黑', '黑体', '宋体'].map((font) => ({
+                        key: font,
+                        label: interfaceCopy(font)
+                      })),
+                      onClick: ({ key }) => setBrandFont(key)
+                    }}
+                  >
+                    <IconButton
+                      label={interfaceCopy('品牌字体')}
+                      icon={<ChevronDown size={14} />}
+                    />
+                  </Dropdown>
+                }
                 onChange={(event) => setBrandFont(event.target.value)}
               />
             </label>
@@ -1390,20 +1413,48 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
               {interfaceCopy('标志')}
               <FilePicker
                 ref={brandFileRef}
+                showSelection={false}
                 accept=".png,.jpg,.jpeg,image/png,image/jpeg"
                 onChange={(event) => {
                   const file = logoFile(event.target.files?.[0]);
                   if (event.target.files?.[0] && !file) {
-                    setBrandLogo(null);
+                    setPendingLogo(undefined);
                     setNotice(interfaceCopy('标志只接受 PNG 或 JPEG'));
                     event.target.value = '';
                     return;
                   }
                   setNotice('');
-                  setBrandLogo(file ?? null);
+                  setPendingLogo(file);
                 }}
               />
+              {brandLogo && <span aria-live="polite">{brandLogo.name}</span>}
             </label>
+            <Modal
+              title={interfaceCopy('选择品牌标志')}
+              overlaySize="compact"
+              open={!!pendingLogo}
+              okText={interfaceCopy('使用此图片')}
+              cancelText={interfaceCopy('取消')}
+              onCancel={() => {
+                setPendingLogo(undefined);
+                if (brandFileRef.current) brandFileRef.current.value = '';
+              }}
+              onOk={() => {
+                if (pendingLogo) setBrandLogo(pendingLogo);
+                setPendingLogo(undefined);
+              }}
+            >
+              <p>{interfaceCopy('品牌标志支持 PNG 和 JPEG 图片。')}</p>
+              <dl className="office-document-metadata">
+                <dt>{interfaceCopy('文件')}</dt>
+                <dd>{pendingLogo?.name}</dd>
+                <dt>{interfaceCopy('格式')}</dt>
+                <dd>
+                  {pendingLogo &&
+                    (/png$/i.test(pendingLogo.type || pendingLogo.name) ? 'PNG' : 'JPEG')}
+                </dd>
+              </dl>
+            </Modal>
             {duplicateBrand && (
               <StatusNotice as="p" tone="error" role="alert">
                 {interfaceCopy('已有同名品牌，请使用其他名称')}
@@ -1442,9 +1493,24 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
           <ul className="office-brand-list">
             {brands.map((row) => (
               <li key={row.brandId}>
-                <span>{row.name}</span>
-                {row.accent ? <span>{row.accent}</span> : null}
-                {row.font ? <span>{row.font}</span> : null}
+                <span className="office-brand-name">
+                  <Palette
+                    size={18}
+                    color={row.accent ? accentColor(row.accent) : undefined}
+                    aria-hidden
+                  />
+                  {row.name}
+                </span>
+                {row.accent ? (
+                  <span>
+                    {interfaceCopy('强调色')} · <span>{accentColor(row.accent) ?? row.accent}</span>
+                  </span>
+                ) : null}
+                {row.font ? (
+                  <span>
+                    {interfaceCopy('字体')} · {row.font}
+                  </span>
+                ) : null}
                 {row.logo ? <span>{interfaceCopy('标志')}</span> : null}
                 {row.origin === 'personal' && row.manifestStatus === 'pending' ? (
                   <Button type="text" disabled={busy} onClick={() => void confirmBrandKit(row)}>
@@ -1662,6 +1728,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
           onOk={() => void revokeTemplate(selected)}
         >
           <p>{interfaceCopy('撤销后不能再用此模板新建文档，已建文档不受影响。')}</p>
+          <strong>{displayName(selected)}</strong>
         </Modal>
         {notice ? (
           <StatusNotice as="p" tone="info" role="status">
@@ -1965,7 +2032,12 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         modified: row.updatedAt ? formatMaterialTime(row.updatedAt) : undefined,
         size: row.sizeBytes === undefined ? undefined : formatFileSize(row.sizeBytes),
         icon: (
-          <FileTypeIcon name={row.name} extension={row.format} size={layout === 'grid' ? 48 : 24} />
+          <FileTypeIcon
+            name={row.name}
+            extension={row.format}
+            line={layout === 'list'}
+            size={layout === 'grid' ? 48 : 24}
+          />
         ),
         type: formatLabel(row.format),
         source: [
@@ -1981,6 +2053,8 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         <DocumentBrowser<(typeof directories)[number] | (typeof files)[number]>
           presentation="workbench"
           label={label}
+          root={{ name: label, icon: LayoutGrid }}
+          columnLabels={{ modified: interfaceCopy('修改时间') }}
           preview={preview}
           items={(isDiskLibrary && !query && activeFormat === 'all'
             ? [...directories, ...files]

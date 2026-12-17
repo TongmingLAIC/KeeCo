@@ -60,6 +60,7 @@ export function OfficePdfThumbnails({
             return (
               <li key={number}>
                 <ListItemButton
+                  variant="cell"
                   className="office-pdf-thumbnail"
                   aria-current={number === page ? 'page' : undefined}
                   aria-label={interfaceCopy('第 {{v0}} 页', { v0: number })}
@@ -68,8 +69,10 @@ export function OfficePdfThumbnails({
                     setOpen(false);
                   }}
                 >
-                  <PdfThumbnail pdf={pdf} pageNumber={number} active={open} />
-                  <span className="office-pdf-thumbnail-number">{number}</span>
+                  <span className="office-pdf-thumbnail-content">
+                    <PdfThumbnail pdf={pdf} pageNumber={number} active={open} />
+                    <span className="office-pdf-thumbnail-number">{number}</span>
+                  </span>
                 </ListItemButton>
               </li>
             );

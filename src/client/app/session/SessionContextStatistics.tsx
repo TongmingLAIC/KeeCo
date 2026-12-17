@@ -13,6 +13,7 @@ import { PickerPopover, PickerPopoverDialog } from '@keeco/components/basic/Pick
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useSessionApi } from './SessionAccess';
+import { tokenAmount } from './token-amount';
 import './SessionContextStatistics.css';
 
 const labels: Record<ContextCategory, string> = {
@@ -45,22 +46,68 @@ export function contextShares(statistics: ModelContextStatistics) {
   return rows.sort((a, b) => b.weight - a.weight);
 }
 
+export { tokenAmount } from './token-amount';
+
+/** Shares under 3% fold into 其他 so sliver-wide segments stay readable. */
+const minorShareTenths = 30;
+
+export function contextDisplayRows(statistics: ModelContextStatistics) {
+  const rows = contextShares(statistics);
+  const minors = rows.filter((row) => row.key !== 'other' && row.tenths < minorShareTenths);
+  if (!minors.length || minors.every((row) => !row.weight && !row.tenths)) return rows;
+  const minorTenths = minors.reduce((total, row) => total + row.tenths, 0);
+  const minorWeight = minors.reduce((total, row) => total + row.weight, 0);
+  return rows
+    .map((row) =>
+      row.key === 'other'
+        ? { ...row, weight: row.weight + minorWeight, tenths: row.tenths + minorTenths }
+        : row
+    )
+    .filter((row) => row.key === 'other' || row.tenths >= minorShareTenths)
+    .sort((a, b) => b.weight - a.weight);
+}
+
 export function ContextStatisticsContent({ data }: { data: Statistics }) {
   useInterfaceLanguage();
   const statistics = data.latest?.statistics;
-  const rows = statistics ? contextShares(statistics) : [];
+  const rows = statistics ? contextDisplayRows(statistics) : [];
+  /** Tone index follows share rank: the largest share takes the darkest neutral. */
+  const toneByCategory = new Map(rows.map((row, index) => [row.key, Math.min(index + 1, 6)]));
   const percent = (value: number) =>
     new Intl.NumberFormat(interfaceLocale(), {
       style: 'percent',
       maximumFractionDigits: 1
     }).format(value);
   const { cache } = data;
+  // Provider-reported input tokens of the latest request are the used part of
+  // the window; the byte estimate only splits that part, so the bar never
+  // claims the whole window is full.
+  const used = data.latest?.inputTokens ?? null;
+  const window = statistics?.contextWindowTokens ?? null;
+  const occupancy =
+    used !== null && window !== null && window > 0 ? Math.min(used / window, 1) : null;
+  const shareOf = (tenths: number) =>
+    occupancy === null ? tenths / 1000 : (tenths / 1000) * occupancy;
   return (
     <>
       <div className="sess-context-heading">
         <span>{interfaceCopy('分类占比')}</span>
         <span className="sess-context-basis">{interfaceCopy('估算')}</span>
       </div>
+      {used !== null && (
+        <div className="sess-context-usage">
+          <span>{interfaceCopy('已用')}</span>
+          <strong>
+            {window === null
+              ? tokenAmount(used)
+              : interfaceCopy('{{used}} / {{total}}', {
+                  used: tokenAmount(used),
+                  total: tokenAmount(window)
+                })}
+          </strong>
+          {occupancy !== null && <span>{percent(occupancy)}</span>}
+        </div>
+      )}
       {rows.length ? (
         <>
           <div className="sess-context-bar" aria-hidden="true">
@@ -69,24 +116,42 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
               .map((row) => (
                 <span
                   key={row.key}
-                  className={`sess-context-color-${row.key}`}
-                  style={{ flexGrow: row.weight }}
+                  className={`sess-context-tone-${toneByCategory.get(row.key)}`}
+                  style={{
+                    flexGrow:
+                      occupancy === null ? row.weight : Math.max(row.tenths * occupancy, 0.001)
+                  }}
                 />
               ))}
+            {occupancy !== null && occupancy < 1 && (
+              <span
+                className="sess-context-free"
+                style={{ flexGrow: Math.max((1 - occupancy) * 1000, 0.001) }}
+              />
+            )}
           </div>
           <dl className="sess-context-categories">
             {rows.map((row) => (
               <div key={row.key}>
                 <dt>
                   <span
-                    className={`sess-context-dot sess-context-color-${row.key}`}
+                    className={`sess-context-dot sess-context-tone-${toneByCategory.get(row.key)}`}
                     aria-hidden="true"
                   />
                   {interfaceCopy(labels[row.key])}
                 </dt>
-                <dd>{percent(row.tenths / 1000)}</dd>
+                <dd>{percent(shareOf(row.tenths))}</dd>
               </div>
             ))}
+            {occupancy !== null && occupancy < 1 && (
+              <div>
+                <dt>
+                  <span className="sess-context-dot sess-context-free" aria-hidden="true" />
+                  {interfaceCopy('未占用')}
+                </dt>
+                <dd>{percent(1 - occupancy)}</dd>
+              </div>
+            )}
           </dl>
           {statistics?.unmeasuredMedia && (
             <p className="sess-context-caption">
@@ -115,6 +180,19 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
               : interfaceCopy('暂无数据')}
           </span>
         </div>
+        {cache.hitRate !== null && (
+          <div
+            className={`sess-context-cache-meter${cache.hitRate === 0 ? ' sess-context-cache-meter-zero' : ''}`}
+            aria-hidden="true"
+          >
+            <span
+              className="sess-context-cache-meter-fill"
+              style={{
+                width: `${Math.round(Math.min(Math.max(cache.hitRate, 0), 1) * 100)}%`
+              }}
+            />
+          </div>
+        )}
         <div className="sess-context-cache-value">
           <span>{interfaceCopy('本会话')}</span>
           <strong>{cache.hitRate === null ? '—' : percent(cache.hitRate)}</strong>
@@ -124,10 +202,21 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
   );
 }
 
-export function SessionContextStatistics({ sessionId }: { sessionId: string | undefined }) {
+export function SessionContextStatistics({
+  sessionId,
+  onOpenChange
+}: {
+  sessionId: string | undefined;
+  onOpenChange?: (open: boolean) => void;
+}) {
   useInterfaceLanguage();
   const api = useSessionApi();
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open || !onOpenChange) return;
+    onOpenChange(true);
+    return () => onOpenChange(false);
+  }, [open, onOpenChange]);
   const [retry, setRetry] = useState(0);
   const [loaded, setLoaded] = useState<{
     sessionId: string;
@@ -175,6 +264,7 @@ export function SessionContextStatistics({ sessionId }: { sessionId: string | un
       onOpenChange={setOpen}
       trigger="click"
       placement="topRight"
+      align={{ overflow: { shiftY: true } }}
       afterOpenChange={(visible) => {
         if (visible) panel.current?.focus();
       }}

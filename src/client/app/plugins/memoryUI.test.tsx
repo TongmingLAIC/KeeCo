@@ -14,7 +14,10 @@ const commands = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/client', () => ({
   apiQuery: api,
   apiGet: registrations,
-  apiCommand: commands
+  apiCommand: commands,
+  apiResponse: vi.fn(async () =>
+    Response.json({ view: 'graph', nodes: 0, edges: 0, node_types: {}, relations: {} })
+  )
 }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { kind: 'local-owner', ownerId: 'owner' } })
@@ -168,9 +171,7 @@ it('keeps the library header and tabs usable while the selected tab loads', asyn
   const documents = new Promise<void>((resolve) => {
     finishLoading = resolve;
   }).then(() => ({ view: 'documents', items: [] }));
-  commands
-    .mockResolvedValueOnce({ view: 'graph', nodes: 0, edges: 0, node_types: {}, relations: {} })
-    .mockReturnValue(documents);
+  commands.mockReturnValue(documents);
 
   function LibraryRoute() {
     const { key } = useLocation();

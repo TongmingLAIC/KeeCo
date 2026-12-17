@@ -1,6 +1,20 @@
+import { readDomainHistoryRun } from './domain-history-evidence.js';
 import type { AgentInputGuard } from '@keeco/agent-context';
-import { sessionToolEvidence, type RunRecord, type RunStore } from '@keeco/agent-runtime';
-import { isOfficeHistoryTool } from '@keeco/plugins/office/host/history-tools';
+import {
+  sessionToolEvidence,
+  withoutNativeToolReceipt,
+  type AgentInputRequest,
+  type DriverTranscriptToolCall,
+  type RunRecord,
+  type RunStore
+} from '@keeco/agent-runtime';
+import { isRecordedOfficeUseTool } from '@keeco/office/task-policy';
+import {
+  canPreviewOfficeResult,
+  isOfficeHistoryTool
+} from '@keeco/plugins/office/host/history-tools';
+import { budgetedRunResultView } from './tool-result-preview.js';
+import type { RunEvidenceAuthorizer } from './run-evidence.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   authorizeSessionEvidenceCopy,
@@ -24,39 +38,121 @@ const authority = (run: RunRecord) => ({
   barrier: run.barrier
 });
 
-/** Validate the server-sealed historical Office receipts, including the native
- * text container. Current tool messages retain their original ledger validator.
- * The reader must route Office to its original resource owners; unsupported
- * evidence is refused, never promoted by the existence of a Session snapshot. */
+const invalidPreview = () => new Error('office_current_run_preview_invalid');
+
+function recordedJson(content: string): unknown {
+  try {
+    return JSON.parse(content);
+  } catch {
+    throw invalidPreview();
+  }
+}
+
+function visibleOfficeResults(request: AgentInputRequest) {
+  if (request.sessionContinuityVersion !== 1) return [];
+  const calls = new Map<string, DriverTranscriptToolCall>();
+  const seen = new Set<string>();
+  return request.transcript.flatMap((entry) => {
+    for (const call of entry.toolCalls ?? []) {
+      const previous = calls.get(call.id);
+      if (
+        (entry.role !== 'assistant' && isRecordedOfficeUseTool(call.name)) ||
+        (previous && (isRecordedOfficeUseTool(call.name) || isRecordedOfficeUseTool(previous.name)))
+      )
+        throw invalidPreview();
+      calls.set(call.id, call);
+    }
+    if (entry.role !== 'tool' || entry.isError) return [];
+    const call = calls.get(entry.toolCallId ?? '');
+    if (!isRecordedOfficeUseTool(call?.name) && !isRecordedOfficeUseTool(entry.toolName)) return [];
+    if (
+      !call ||
+      seen.has(call.id) ||
+      (entry.toolName !== undefined && entry.toolName !== call.name)
+    )
+      throw invalidPreview();
+    seen.add(call.id);
+    return [{ call, entry }];
+  });
+}
+
+/** A preview cannot confer access. Verify its exact bytes and reauthorize the full receipt. */
+async function validateCurrentOfficeResults(
+  run: RunRecord,
+  results: ReturnType<typeof visibleOfficeResults>,
+  runs: Pick<RunStore, 'readToolEvidence'>,
+  owner: RunEvidenceAuthorizer | undefined,
+  signal?: AbortSignal
+) {
+  if (run.binding?.sessionContinuityVersion !== 1 || !runs.readToolEvidence) throw invalidPreview();
+  for (const { call, entry } of results) {
+    signal?.throwIfAborted();
+    const evidence = await runs.readToolEvidence(run.id, call.id);
+    if (
+      !evidence?.arguments ||
+      evidence.tool !== call.name ||
+      evidence.callId !== `tool:${call.id}` ||
+      evidence.result.encoding !== 'stored-json' ||
+      (evidence.arguments.encoding === 'recorded-json' &&
+        evidence.arguments.content !== call.arguments)
+    )
+      throw invalidPreview();
+    const args = recordedJson(evidence.arguments.content);
+    if (!isDeepStrictEqual(args, recordedJson(call.arguments))) throw invalidPreview();
+    const content = withoutNativeToolReceipt(evidence, call.id, entry.content);
+    if (content === evidence.result.content) continue;
+    const result = recordedJson(evidence.result.content);
+    if (isDeepStrictEqual(recordedJson(content), result)) continue;
+    if (
+      !owner ||
+      entry.contentParts?.length ||
+      !canPreviewOfficeResult(call.name, args, result) ||
+      budgetedRunResultView(evidence) !== entry.content
+    )
+      throw invalidPreview();
+    await owner.authorize(run, evidence, signal);
+    signal?.throwIfAborted();
+  }
+}
+
 export function officeHistoryInputGuard(
-  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
+  runs: Pick<
+    RunStore,
+    'getRun' | 'getRunHistoryScope' | 'revalidateSessionRun' | 'readToolEvidence'
+  >,
   history: () =>
     | (Pick<SessionEvidenceReader, 'readMany'> &
         Partial<Pick<SessionEvidenceReader, 'readSummarySources'>>)
     | undefined,
-  lineage?: SessionEvidenceLineagePorts
+  lineage?: SessionEvidenceLineagePorts,
+  currentOwner?: RunEvidenceAuthorizer
 ): AgentInputGuard {
   return {
     id: 'keeco.office-history-input',
     version: '1',
     async validate(request) {
-      request.signal?.throwIfAborted();
-      if (!request.sessionId) return;
-      const run = await runs.getRun(request.runId);
-      if (
-        !run?.input.principal ||
-        run.status !== 'running' ||
-        run.barrier?.active ||
-        run.id !== request.runId ||
-        run.tenantId !== request.scope?.tenantId ||
-        run.workspaceId !== request.scope?.workspaceId ||
-        !isDeepStrictEqual(run.input.principal, request.principal) ||
-        !isDeepStrictEqual(run.binding?.principal, request.principal) ||
-        !isDeepStrictEqual(run.input.context, request.reference) ||
-        run.input.sessionContext?.sessionId !== request.sessionId
-      )
-        throw new Error('office_history_context_mismatch');
-      const sections = run.input.sessionContext.sections;
+      const currentResults = visibleOfficeResults(request);
+      const live = await readDomainHistoryRun(
+        runs,
+        request,
+        'office_history_context_mismatch',
+        currentResults.length > 0
+      );
+      if (currentResults.length) {
+        if (!live) throw invalidPreview();
+        await validateCurrentOfficeResults(
+          live.run,
+          currentResults,
+          runs,
+          currentOwner,
+          request.signal
+        );
+      }
+      if (!live) return;
+      const {
+        run,
+        session: { sections }
+      } = live;
       const summaries = sections.filter((section) => section.role === 'summary');
       const historical = sessionToolEvidence(sections);
       const selected = historical.filter((entry) => isOfficeHistoryTool(entry.tool));

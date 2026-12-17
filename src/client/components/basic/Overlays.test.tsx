@@ -1,12 +1,42 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { App, Drawer, Modal } from './Overlays';
+import { App, DialogSurface, Drawer, Modal } from './Overlays';
 import { Button } from './Controls';
 import { useNativeBackIntentController } from '../../shared/hooks/useNativeBackIntent';
 import { MOBILE_FORM_QUERY } from '../../shared/hooks/useMobileForm';
 
 describe('shared overlay behavior', () => {
+  it('moves and restores focus for a modal preview but leaves an inline picker alone', () => {
+    const preview = (modal?: boolean) => (
+      <>
+        <button>编辑文档</button>
+        {modal !== undefined && (
+          <DialogSurface aria-label="预览" aria-modal={modal}>
+            <button disabled>上一页</button>
+            <button>下一页</button>
+            <button>退出</button>
+          </DialogSurface>
+        )}
+      </>
+    );
+    const { rerender } = render(preview());
+    const editor = screen.getByRole('button', { name: '编辑文档' });
+    editor.focus();
+    rerender(preview(false));
+    expect(document.activeElement).toBe(editor);
+    rerender(preview(true));
+    const dialog = screen.getByRole('dialog', { name: '预览' });
+    expect(document.activeElement).toBe(dialog);
+    const exit = within(dialog).getByRole('button', { name: '退出' });
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(exit);
+    fireEvent.keyDown(exit, { key: 'Tab' });
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: '下一页' }));
+    rerender(preview());
+    expect(document.activeElement).toBe(editor);
+  });
+
   it('closes only the focused drawer and honors keyboard and content guards', async () => {
     const parent = vi.fn();
     const child = vi.fn();

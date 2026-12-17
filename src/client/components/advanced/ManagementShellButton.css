@@ -26,6 +26,9 @@
   border-radius: var(--keeco-radius-md);
   text-align: start;
 }
+.console-frame .console-sidebar-collapse[aria-expanded='false'] {
+  padding-inline: 0;
+}
 .console-search-icon:hover,
 .console-search-icon:focus-visible,
 .console-sidebar-collapse:hover,
@@ -99,4 +102,61 @@
 
 .keeco-management-range-preset[aria-pressed='true']:not(:disabled):not(:hover):not(:focus-visible) {
   border-color: var(--keeco-color-split);
+}
+
+.console-frame[data-surface] .console-header-scope.keeco-button {
+  min-width: 0;
+  justify-content: space-between;
+  border-color: var(--console-edge);
+  border-radius: var(--keeco-radius-md);
+  padding-inline: var(--keeco-space-4);
+  gap: var(--keeco-space-2);
+}
+.console-frame .enterprise-search-trigger.keeco-button {
+  position: relative;
+  flex: none;
+  width: calc(var(--keeco-space-12) * 3 + var(--keeco-space-6));
+  padding-inline: var(--keeco-space-3);
+  justify-content: start;
+  gap: var(--keeco-space-2);
+  border: 1px solid transparent;
+  background: var(--console-canvas);
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-regular);
+}
+.console-frame[data-surface] .console-sidebar-footer .console-app-menu-trigger.keeco-button {
+  grid-area: 1 / 1 / auto / -1;
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-2));
+  padding: var(--keeco-space-2);
+  gap: var(--keeco-space-3);
+}
+
+@container enterprise (max-width: 1210px) {
+  .console-frame .enterprise-search-trigger.keeco-button {
+    width: var(--keeco-touch-target);
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .console-frame[data-surface] .console-header-scope.keeco-button {
+    max-width: calc(var(--keeco-space-12) * 3);
+    padding-inline: var(--keeco-space-2);
+  }
+}
+
+.enterprise-home-trend .keeco-button.enterprise-home-trend-picker,
+.gateway-request-trend .keeco-button.gateway-request-trend-picker {
+  padding-inline: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.platform-fields .keeco-button {
+  padding-inline: 0;
+}
+.platform-related .platform-related-action {
+  margin-top: var(--keeco-space-4);
+  width: 100%;
+  justify-content: space-between;
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
 }

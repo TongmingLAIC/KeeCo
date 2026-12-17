@@ -175,6 +175,29 @@ describe('Session event route read boundaries', () => {
     }
   });
 
+  it('refuses malformed timeline parameters before projection and rechecks access after minting the cursor', async () => {
+    const { app, store, reader, scope } = await fixture();
+    const original = reader.cursorAt.bind(reader);
+    const cursor = vi.spyOn(reader, 'cursorAt').mockImplementation(async (...args) => {
+      const value = await original(...args);
+      await store.removeMembership(scope, 'stream-session', 'human', 'viewer', new Date());
+      return value;
+    });
+    const path = '/api/v1/sessions/stream-session/items?conversation=1';
+    try {
+      for (const invalid of ['before=1.5', 'history=yes', 'limit=1001']) {
+        expect((await app.inject(path + '&' + invalid)).statusCode).toBe(400);
+      }
+      expect(cursor).not.toHaveBeenCalled();
+      const refused = await app.inject(path + '&after=-1');
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json()).not.toHaveProperty('items');
+      expect(cursor).toHaveBeenCalledOnce();
+    } finally {
+      await app.close();
+    }
+  });
+
   it('returns a round with many folded steps whole within the scan ceiling', async () => {
     const { app, store, scope } = await fixture();
     const sessionId = 'stream-session';

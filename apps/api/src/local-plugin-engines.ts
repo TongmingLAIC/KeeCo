@@ -46,22 +46,40 @@ import {
 } from './plugin-host-capabilities.js';
 import type { createLocalPlatformRuntime } from './runtime.js';
 
-/**
- * Admission, tracing and billing for narration, from the same governance the
- * other local model ports use. Only the three narration needs are taken: the
- * provider transport stays the synthesizer's own.
- */
-async function narrationGovernance(db: SqliteDatabase) {
-  const { quotaGuard, traceSink, usageMeter } = await localModelGovernance(db);
-  return { quotaGuard, traceSink, usageMeter };
-}
-
 function renderHostVideoInput(value: unknown): HostVideoRenderInput {
   const parsed = value as Partial<HostVideoRenderInput>;
+  const images = Array.isArray(parsed?.images) ? parsed.images : [];
+  const stories = Array.isArray(parsed?.stories) ? parsed.stories : undefined;
   return {
-    images: Array.isArray(parsed?.images) ? parsed.images : [],
+    orientation: parsed?.orientation === 'portrait' ? 'portrait' : 'landscape',
+    images,
     audio: typeof parsed?.audio === 'string' ? parsed.audio : '',
-    subtitles: typeof parsed?.subtitles === 'string' ? parsed.subtitles : ''
+    subtitles: typeof parsed?.subtitles === 'string' ? parsed.subtitles : '',
+    ...(typeof parsed?.title === 'string' ? { title: parsed.title } : {}),
+    ...(Array.isArray(parsed?.sources) ? { sources: parsed.sources } : {}),
+    // A story whose picture indexes do not all point at a picture is dropped
+    // rather than trusted: the renderer indexes `images` with them.
+    ...(stories?.length
+      ? {
+          stories: stories
+            .filter(
+              (story) =>
+                typeof story?.title === 'string' &&
+                Array.isArray(story.imageIndexes) &&
+                story.imageIndexes.every(
+                  (index) => Number.isInteger(index) && index >= 0 && index < images.length
+                ) &&
+                Number.isFinite(story.start) &&
+                Number.isFinite(story.end)
+            )
+            .map((story) => ({
+              title: story.title,
+              imageIndexes: story.imageIndexes,
+              start: story.start,
+              end: story.end
+            }))
+        }
+      : {})
   };
 }
 
@@ -280,17 +298,18 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
           readArtifact: (id) => briefContext.read(id),
           // The sandboxed adapter asks before starting a video, so it can
           // stop early when the page cleared the paths or the files went
-          // away instead of failing after narration was synthesized.
+          // away instead of failing after narration was synthesized. The
+          // narration voice is checked here too, for the same reason: an
+          // unproven voice must stop the video before its script is drafted.
           videoAvailability: async () => {
             if (!host.knowledgeHost) throw new Error('app_host_capability_unavailable');
-            const available = Boolean(await host.knowledgeHost.videoPaths());
-            if (!available) return { available: false };
-            const prefs = host.knowledgePlans
-              ? await host.knowledgePlans.speechPrefs(owner).catch(() => null)
-              : null;
-            const provider = prefs?.provider ?? registration.configuration['speechProvider'];
-            const voice = prefs?.voice ?? registration.configuration['speechVoice'] ?? '';
-            if (prefs && !voice)
+            if (!(await host.knowledgeHost.videoPaths())) return { available: false };
+            const prefs = await host.knowledgePlans?.speechPrefs(owner).catch(() => null);
+            if (!prefs) return { available: true };
+            const configuration = registration.configuration;
+            const provider = prefs.provider ?? configuration['speechProvider'];
+            const voice = prefs.voice ?? configuration['speechVoice'] ?? '';
+            if (!voice)
               return {
                 available: false,
                 code: 'app_host_speech_unavailable',
@@ -298,13 +317,12 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
                   '更换配音方式或语音模型后尚未选择音色。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域（或会话中说“配置配音”）选择音色后再生成视频。'
               };
             if (
-              prefs &&
-              host.knowledgePlans &&
               provider === 'gateway-tts' &&
+              host.knowledgePlans &&
               !(await host.knowledgePlans.narrationVerified(
                 owner.ownerId,
                 provider,
-                prefs.modelId ?? registration.configuration['speechTtsModel'] ?? '',
+                prefs.modelId ?? configuration['speechTtsModel'] ?? '',
                 voice
               ))
             )
@@ -378,22 +396,15 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
               host.secrets &&
               host.catalogServices.get()?.catalog
             ) {
-              const resolved = await resolveGatewayTts(
-                {
-                  store: host.catalogServices.get()!.catalog,
-                  credentials: new ProviderCredentialResolver(await host.secrets.box()),
-                  principal: { tenantId: owner.tenantId, userId: owner.userId },
-                  ...(await narrationGovernance(database))
-                },
-                ttsModel
-              );
+              const ttsOptions = {
+                ...(await localModelGovernance(database)),
+                store: host.catalogServices.get()!.catalog,
+                credentials: new ProviderCredentialResolver(await host.secrets.box()),
+                principal: actor,
+                assertCurrent: input.assertCurrent
+              };
+              const resolved = await resolveGatewayTts(ttsOptions, ttsModel);
               if (resolved) {
-                const ttsOptions = {
-                  store: host.catalogServices.get()!.catalog,
-                  credentials: new ProviderCredentialResolver(await host.secrets.box()),
-                  principal: { tenantId: owner.tenantId, userId: owner.userId },
-                  ...(await narrationGovernance(database))
-                };
                 const voice = {
                   modelId: resolved.binding.route.upstreamModelId,
                   voice: effectiveVoice

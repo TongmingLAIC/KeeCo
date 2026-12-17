@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 // eslint-disable-next-line no-restricted-imports -- The suffix fits the input line box, which is smaller than a shared action.
 import { Button, Input, type InputProps, type InputRef } from 'antd';
-import { Search } from 'lucide-react';
+import { CircleX, Search } from 'lucide-react';
 import { createContext, useContext, type Ref } from 'react';
 import './UnifiedSearchInput.css';
 import { useEditableInputValue } from './useEditableInputValue';
@@ -10,7 +10,7 @@ export interface UnifiedSearchInputProps extends Omit<
   InputProps,
   'onChange' | 'prefix' | 'suffix' | 'value'
 > {
-  presentation?: 'default' | 'navigation' | 'prominent';
+  presentation?: 'default' | 'navigation' | 'prominent' | 'embedded' | 'picker' | 'mobile';
   value?: string;
   onChange?: (value: string) => void;
   onSearch?: (value: string) => void;
@@ -47,6 +47,7 @@ export function UnifiedSearchInput({
   useInterfaceLanguage();
   const actionAllowed = useContext(UnifiedSearchInputActionContext);
   const editable = useEditableInputValue(value, (next) => onChange?.(next));
+  const fieldLabel = inputProps['aria-label'] ?? placeholder;
   const hasAction = actionAllowed && Boolean(onSearch) && showSearchButton !== false;
   const search = () => {
     if (!disabled) onSearch?.(editable.value);
@@ -54,7 +55,13 @@ export function UnifiedSearchInput({
   return (
     <Input
       {...inputProps}
-      variant={presentation === 'navigation' ? 'filled' : inputProps.variant}
+      variant={
+        presentation === 'mobile'
+          ? 'borderless'
+          : presentation === 'navigation'
+            ? 'filled'
+            : inputProps.variant
+      }
       ref={(instance) => {
         assignRef(ref, instance);
         assignRef(inputRef, instance?.input ?? null);
@@ -68,12 +75,27 @@ export function UnifiedSearchInput({
         .join(' ')}
       disabled={disabled}
       placeholder={placeholder}
-      aria-label={inputProps['aria-label'] ?? placeholder}
-      allowClear={allowClear}
+      aria-label={fieldLabel}
+      allowClear={
+        presentation === 'mobile' && allowClear === true
+          ? {
+              clearIcon: (
+                <CircleX
+                  role="img"
+                  aria-label={`${interfaceCopy('清空')} ${fieldLabel}`}
+                  size={17}
+                />
+              )
+            }
+          : allowClear
+      }
       value={editable.value}
       prefix={
         showLeadingIcon ? (
-          <Search size={presentation === 'navigation' ? 16 : 15} aria-hidden />
+          <Search
+            size={presentation === 'mobile' ? 19 : presentation === 'navigation' ? 16 : 15}
+            aria-hidden
+          />
         ) : undefined
       }
       suffix={

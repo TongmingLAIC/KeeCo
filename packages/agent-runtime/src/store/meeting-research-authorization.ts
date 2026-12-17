@@ -11,14 +11,13 @@ import {
  */
 export type MeetingSubjectSpace = 'account' | 'owner';
 
-/**
- * The meeting owner stores the source fence; execution only checks its current
- * facts. A basis is accepted only in the host's id space: an owner host also
- * accepts the account a meeting was rekeyed from, and a subject that cannot be
- * resolved is refused.
- */
+type Query = (sql: string, values: (string | number)[]) => Promise<Record<string, unknown>[]>;
+
+export const MEETING_INPUT_COLUMNS = `answer.actor_type, answer.actor_id,
+  CAST(answer.authority_ceiling -> 'meetingResearch' AS TEXT) AS research_stamp`;
+
 export async function authorizeMeetingResearch(
-  query: (sql: string, values: (string | number)[]) => Promise<Record<string, unknown>[]>,
+  query: Query,
   subjects: MeetingSubjectSpace,
   sessionId: string,
   inputSeq: number,
@@ -26,11 +25,27 @@ export async function authorizeMeetingResearch(
 ): Promise<boolean> {
   const input = (
     await query(
-      `SELECT actor_type,actor_id,CAST(authority_ceiling -> 'meetingResearch' AS text) AS research_stamp
-       FROM session_inputs WHERE session_id=? AND input_seq=?`,
+      `SELECT ${MEETING_INPUT_COLUMNS} FROM session_inputs answer
+       WHERE answer.session_id=? AND answer.input_seq=?`,
       [sessionId, inputSeq]
     )
   )[0];
+  return authorizeMeetingInput(query, subjects, sessionId, input, taskMode);
+}
+
+/**
+ * The meeting owner stores the source fence; execution only checks its current
+ * facts. A basis is accepted only in the host's id space: an owner host also
+ * accepts the account a meeting was rekeyed from, and a subject that cannot be
+ * resolved is refused.
+ */
+export async function authorizeMeetingInput(
+  query: Query,
+  subjects: MeetingSubjectSpace,
+  sessionId: string,
+  input: Record<string, unknown> | undefined,
+  taskMode: string | undefined
+): Promise<boolean> {
   if (!input) return true; // Ordinary Session authorization handles missing input evidence.
   const lane = input['actor_type'] === 'service' && input['actor_id'] === 'meeting-research';
   const stamp = input['research_stamp'];

@@ -1,8 +1,11 @@
 import { expect, it } from 'vitest';
-import { installRealmStandardFacilities } from '../apps/mobile/host/realm-standard.js';
+import {
+  installRealmStandardFacilities,
+  type RealmStandardFacilities
+} from '../apps/mobile/host/realm-standard.js';
+import type { TrustedAsyncEvent } from '../apps/mobile/src/trusted-abi.js';
 
-// Standard-library only. No model, gateway, network or native execution is substituted.
-it('clones shared views, collection cycles and sparse records, and detaches aborted compositions', () => {
+function installTestRealm(network?: Pick<RealmStandardFacilities, 'http' | 'async'>) {
   const names = [
     'setTimeout',
     'clearTimeout',
@@ -26,8 +29,56 @@ it('clones shared views, collection cycles and sparse records, and detaches abor
   const handle = installRealmStandardFacilities({
     http: { open: unused, read: unused, cancel: unused },
     timers: { start: unused, clear: unused },
-    async: { setSink() {} }
+    async: { setSink() {} },
+    ...network
   });
+  return () => {
+    handle.dispose();
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  };
+}
+
+it.each(['中📊', ''])(
+  'receives a buffered native HTTP response synchronously on read (%j)',
+  async (text) => {
+    let sink!: (events: readonly TrustedAsyncEvent[]) => void;
+    const bytes = Buffer.from(text).toString('latin1');
+    let offset = 0;
+    const dispose = installTestRealm({
+      async: {
+        setSink: (callback) => {
+          sink = callback;
+        }
+      },
+      http: {
+        open() {
+          queueMicrotask(() =>
+            sink([{ kind: 'http_headers', jobId: 1, status: 200, headers: {} }])
+          );
+          return { jobId: 1 };
+        },
+        read(jobId) {
+          const b = bytes[offset++];
+          sink([b === undefined ? { kind: 'http_end', jobId } : { kind: 'http_chunk', jobId, b }]);
+        },
+        cancel() {}
+      }
+    });
+    try {
+      const response = await fetch('https://fixture.invalid/');
+      const stalled = new Promise<null>((resolve) => setImmediate(() => resolve(null)));
+      expect(await Promise.race([response.text(), stalled])).toBe(text);
+    } finally {
+      dispose();
+    }
+  }
+);
+
+it('clones shared views, collection cycles and sparse records, and detaches aborted compositions', () => {
+  const dispose = installTestRealm();
   try {
     const buffer = new ArrayBuffer(24);
     const bytes = new Uint8Array(buffer, 4, 8);
@@ -74,10 +125,6 @@ it('clones shared views, collection cycles and sparse records, and detaches abor
     expect(() => AbortSignal.any([live.signal, {} as AbortSignal])).toThrow();
     expect(listeners).toBe(0);
   } finally {
-    handle.dispose();
-    for (const [name, descriptor] of saved) {
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else Reflect.deleteProperty(globalThis, name);
-    }
+    dispose();
   }
 });

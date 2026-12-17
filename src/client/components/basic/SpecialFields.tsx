@@ -21,7 +21,7 @@ export function ChoiceInput({
   ...props
 }: Omit<CheckboxProps & RadioProps, 'type'> & {
   type?: 'checkbox' | 'radio';
-  presentation?: 'plain' | 'card' | 'compact';
+  presentation?: 'plain' | 'card' | 'compact' | 'completion';
   marker?: string;
 }) {
   useInterfaceLanguage();

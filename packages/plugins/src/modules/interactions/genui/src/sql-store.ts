@@ -12,8 +12,9 @@ import { canonicalActionParams, type GenuiStore, type SurfaceActionClaim } from 
 
 export const sessionSurfacesTable = defineTable({
   name: 'session_surfaces',
+  unique: [['surface_id']],
   columns: {
-    surface_id: { type: 'text', primaryKey: true },
+    surface_id: { type: 'text' },
     session_id: { type: 'text' },
     tenant_id: { type: 'text' },
     schema_version: { type: 'integer' },

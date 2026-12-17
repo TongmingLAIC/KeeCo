@@ -4,7 +4,6 @@ import { setClientApp } from '../api/clientApp';
 import {
   clearLoginContexts,
   clearLoginTransitionState,
-  consoleAccessFromRoles,
   currentLoginSurface,
   feishuTenantKeyFromLoginError,
   loginActivationCandidates,
@@ -14,7 +13,6 @@ import {
   safeLoginReturnPath,
   loginSurfaceFromPath,
   loginIntentPath,
-  loginSurfacePath,
   readLoginContexts,
   readLoginTransitionState,
   readRememberedEmail,
@@ -111,14 +109,6 @@ describe('login landing contract', () => {
   });
 
   it.each([
-    ['platform', '/center'],
-    ['admin', '/tenant'],
-    ['app', '/']
-  ] as const)('maps %s navigation to %s', (surface, expected) => {
-    expect(loginSurfacePath(surface)).toBe(expected);
-  });
-
-  it.each([
     [['system_admin'], '/'],
     [['platform_auditor'], '/'],
     [['tenant_admin'], '/'],
@@ -150,22 +140,15 @@ describe('login landing contract', () => {
   });
 });
 
-describe('console access from roles', () => {
-  it('shows console and platform entries from the signed-in roles', () => {
-    expect(consoleAccessFromRoles(['member'])).toEqual({ admin: false, platform: false });
-    expect(consoleAccessFromRoles(['member', 'tenant_admin'])).toEqual({
-      admin: true,
-      platform: false
-    });
-    expect(consoleAccessFromRoles(['system_admin'])).toEqual({ admin: false, platform: true });
-    expect(consoleAccessFromRoles(['tenant_admin', 'platform_operator'])).toEqual({
-      admin: true,
-      platform: true
-    });
-  });
-});
-
 describe('unauthenticated login redirect', () => {
+  it('reopens sign-in on the original page after a failed login', () => {
+    expect(loginIntentPath('/files?folder=abc&login=1#recent')).toBe(
+      '/files?folder=abc&login=1#recent'
+    );
+    expect(loginIntentPath('//example.test')).toBe('/?login=1');
+    expect(loginIntentPath('/login/continue')).toBe('/?login=1');
+  });
+
   it('opens the employee home login dialog instead of a standalone login page', () => {
     setClientApp('app');
     expect(loginIntentPath()).toBe('/?login=1');

@@ -14,3 +14,10 @@
   flex: 1;
   min-height: 0;
 }
+
+.whiteboards-page > nav {
+  align-items: center;
+  min-height: 53px;
+  padding-inline: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-popup-border);
+}

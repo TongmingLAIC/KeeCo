@@ -275,19 +275,20 @@ it("moves each owner's plugin document into rows and reopens without changing th
           reason: null
         }
       ],
-      audits: [
-        {
+      audits: ['install', 'code_revoked', 'code_approved', 'enable_requested'].map((action) => {
+        const codeDecision = action === 'code_revoked' || action === 'code_approved';
+        return {
           id: newEntityId(),
           tenantId,
           actorId: 'user-1',
           actorKind: 'user',
-          action: 'install',
-          installationId,
-          packageId,
+          action,
+          installationId: codeDecision ? null : installationId,
+          packageId: codeDecision ? null : packageId,
           at,
-          detail: {}
-        }
-      ]
+          detail: codeDecision ? { packageId, digest } : {}
+        };
+      })
     };
   });
   try {
@@ -336,6 +337,17 @@ it("moves each owner's plugin document into rows and reopens without changing th
         const store = await openSqliteStandardPluginStore(db, async () => owner);
         const document = documents[index]!;
         expect(await store.readStandard(tenantId, (state) => state)).toEqual(document);
+        const targets = await db.query(
+          `SELECT json_extract(record, '$.action') AS action, lifecycle_target_id AS target
+           FROM plugin_standard_audits WHERE tenant_id=? ORDER BY action`,
+          [tenantId]
+        );
+        expect(targets.rows).toEqual([
+          { action: 'code_approved', target: document.packages[0]!.id },
+          { action: 'code_revoked', target: document.packages[0]!.id },
+          { action: 'enable_requested', target: document.installations[0]!.id },
+          { action: 'install', target: null }
+        ]);
         expect(await store.pendingStandardTransitions(10)).toEqual(
           owners
             .map((entry, position) => ({

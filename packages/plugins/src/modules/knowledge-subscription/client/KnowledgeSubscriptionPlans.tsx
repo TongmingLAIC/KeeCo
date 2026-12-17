@@ -1,4 +1,4 @@
-import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
+﻿import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
 import { KnowledgeBriefHistory } from './KnowledgeBriefHistory';
@@ -17,7 +17,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useAutomationResourceChoices } from '@keeco/plugins/automation/client/hooks';
 import { knowledgePlanSelection, hostNetworkHostLimit, isPublicHost } from '@keeco/contracts';
-import { useId, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SubscriptionPlan, SubscriptionPlanDirectory } from '@keeco/contracts';
 import {
@@ -27,6 +27,7 @@ import {
   BrandLoading,
   Form,
   Input,
+  InputNumber,
   IconButton,
   Modal,
   SaveButton,
@@ -112,9 +113,25 @@ interface TtsModelView {
 export interface KnowledgeHostSettings {
   ffmpeg: string;
   ffprobe: string;
+  videoOrientation: VideoOrientation;
   networkHosts: string[];
   cdnHosts?: { host: string; sourceName: string | null }[];
 }
+
+type VideoOrientation = 'landscape' | 'portrait';
+type PlanOrientation = SubscriptionPlan['orientation'];
+
+const planOrientationOptions: Array<{ value: PlanOrientation; label: string }> = [
+  { value: 'follow', label: '跟随全局设置' },
+  { value: 'landscape', label: '横版 16:9' },
+  { value: 'portrait', label: '竖版 9:16' }
+];
+const hostOrientationOptions: Array<{ value: VideoOrientation; label: string }> = [
+  { value: 'landscape', label: '横版 16:9' },
+  { value: 'portrait', label: '竖版 9:16' }
+];
+const orientationLabel = (value: PlanOrientation) =>
+  copy(planOrientationOptions.find((option) => option.value === value)!.label);
 
 export function useKnowledgePlans(enabled = true) {
   const { user } = useAuth();
@@ -176,7 +193,8 @@ function PlanLoadError({ retry }: { retry(): void }) {
   );
 }
 
-type Draft = Pick<SubscriptionPlan, 'name' | 'sources' | 'focus'>;
+type Draft = Pick<SubscriptionPlan, 'name' | 'sources' | 'focus' | 'days' | 'orientation'>;
+const validDays = (days: number) => Number.isInteger(days) && days >= 1 && days <= 90;
 
 /** Video narration picker: operator default, per-user override. */
 function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
@@ -216,20 +234,39 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   const modelId = prefs.data?.modelId ?? defaults.data?.modelId ?? '';
   const savedVoice = prefs.data?.voice ?? defaults.data?.voice ?? '';
   const voices = prefs.data?.voices ?? [];
-  const [voiceOptionsOpen, setVoiceOptionsOpen] = useState(false);
-  const voiceInput = useRef<ComponentRef<typeof AutoComplete>>(null);
-  // The value that was in the box when the list was opened. The list filters by
-  // the box, so opening it empties the box to show every saved voice; closing
-  // without a choice puts this back.
-  const voiceBeforeOpen = useRef(savedVoice);
-  // Local edit buffer: mirrors the saved voice so re-renders keep it filled;
-  // only a real edit diverges until blur or Enter commits it.
-  const [voiceDraft, setVoiceDraft] = useState(savedVoice);
-  const [voiceSynced, setVoiceSynced] = useState('');
-  if (savedVoice !== voiceSynced) {
-    setVoiceSynced(savedVoice);
-    setVoiceDraft(savedVoice);
-  }
+  // The edit buffer: null while the box shows the saved voice as it is, so a
+  // saved voice arriving at any time shows without any syncing state. Clicking
+  // into the box, or typing in it, makes it a string, which is what the box
+  // shows until the person switches, saves, or leaves it unchanged. A save
+  // made from this box changes the saved voice but not the buffer, so what the
+  // person is still typing is never overwritten.
+  const [voiceEdit, setVoiceEdit] = useState<string | null>(null);
+  const voiceDraft = voiceEdit ?? savedVoice;
+  const voiceEditing = voiceEdit !== null;
+  // What is in the box, and whether it names a voice other than the saved one.
+  const voiceTyped = voiceDraft.trim();
+  const voiceChanged = voiceTyped !== savedVoice.trim();
+  const voiceIsSaved = voices.some((row) => row.voice === voiceTyped);
+  // The person clicked into the box: the saved voice is cleared so a new name
+  // is easy to type and every saved voice is listed. Leaving the box with
+  // nothing typed puts it back, so a click alone never loses the voice.
+  const enterVoiceBox = () => {
+    if (!voiceEditing && savedVoice) setVoiceEdit('');
+  };
+  // Ends an edit that saved nothing: the box goes back to showing the saved voice.
+  const cancelVoiceEdit = () => setVoiceEdit(null);
+  // Whether the box has focus, and whether its list may show. Kept by the
+  // box's own focus and blur events; the two together keep the list closed
+  // whenever a value arrives from somewhere other than the person typing.
+  const voiceFocused = useRef(false);
+  const [voiceListOpen, setVoiceListOpen] = useState(false);
+  // Leaving the box with nothing typed, or with the saved voice as it was,
+  // ends the edit so the box shows the saved voice again. A typed name stays
+  // for the button. Called on blur and again when the list closes: the two
+  // arrive in either order, and only one of them finds an edit still open.
+  const leaveVoiceBox = () => {
+    if (voiceEditing && (!voiceTyped || !voiceChanged)) cancelVoiceEdit();
+  };
   const [verifying, setVerifying] = useState(false);
   const [verifyNotice, setVerifyNotice] = useState<{ tone: 'success' | 'error'; text: string }>();
   // The result belongs to the model and voice it was asked about. Any later change
@@ -264,8 +301,10 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   };
   const choose = async (nextProvider: SpeechPrefs['provider'], nextModel: string) => {
     if (nextProvider === provider && nextModel === modelId && !providerPreview) return;
+    // A model keeps its own voices: whatever was being typed for the previous
+    // one does not carry over.
+    setVoiceEdit(null);
     setVerifyNotice(undefined);
-    setVoiceOptionsOpen(false);
     if (nextProvider === 'macos-speech') {
       void save({ provider: nextProvider, modelId: '', voice: savedVoice || 'Tingting' });
       return;
@@ -291,14 +330,16 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
     }
     void save({ provider: nextProvider, modelId: nextModel, voice });
   };
+  // A committed voice stays in the buffer until the saved voice has caught up
+  // with it, so the box shows the same name before, during and after the
+  // save: clearing it any earlier would flash the previous voice for a moment.
+  useEffect(() => {
+    if (voiceEdit !== null && voiceEdit === savedVoice) setVoiceEdit(null);
+  }, [voiceEdit, savedVoice]);
   const commitVoice = (value: string) => {
     const next = value.trim();
-    setVoiceOptionsOpen(false);
-    if (next === savedVoice) {
-      setVoiceDraft(savedVoice);
-      return;
-    }
-    if (!next || saving) return;
+    // Nothing to save when the box holds what is already saved, or nothing.
+    if (next === savedVoice.trim() || !next || saving) return;
     setVerifyNotice(undefined);
     void save({ provider: provider as SpeechPrefs['provider'], modelId, voice: next });
   };
@@ -404,73 +445,97 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
         <div className="knowledge-settings-field knowledge-voice-field">
           <label htmlFor={fieldId + '-voice'}>{copy('音色')}</label>
           {gateway ? (
-            <AutoComplete
-              ref={voiceInput}
-              value={voiceDraft}
-              onChange={(value) => setVoiceDraft(String(value))}
-              onOpenChange={(open) => {
-                // The list filters by the box, so opening it empties the box to show
-                // every saved voice. Closing without a choice puts the value back.
-                if (open) {
-                  voiceBeforeOpen.current = voiceDraft;
-                  setVoiceOptionsOpen(true);
-                  if (voices.length) setVoiceDraft('');
-                  return;
+            <div className="knowledge-voice-entry">
+              <AutoComplete
+                value={voiceDraft}
+                onChange={(value) => setVoiceEdit(String(value))}
+                // The list is controlled: antd would open it on its own whenever
+                // the value changes, including when switching the model brings
+                // in that model's voice. It opens only while the box has focus,
+                // so a value that arrives from elsewhere never opens it.
+                open={voiceListOpen}
+                onOpenChange={(open) => {
+                  setVoiceListOpen(open && voiceFocused.current);
+                  // The list closing may be the last event of leaving the box
+                  // (it closes a tick after the blur), so it ends an empty edit too.
+                  if (!open) leaveVoiceBox();
+                }}
+                onSelect={(value) => commitVoice(String(value))}
+                options={voices.map((row) => ({
+                  value: row.voice,
+                  label: (
+                    <span className="knowledge-voice-option" data-verified={row.verified}>
+                      <span className="knowledge-voice-option-name">{row.voice}</span>
+                      <small>{row.verified ? copy('已验证') : copy('未验证')}</small>
+                      <Button
+                        type="text"
+                        size="small"
+                        disabled={saving}
+                        aria-label={copy('删除音色 {{v0}}', { v0: row.voice })}
+                        icon={<X size={14} />}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void removeVoice(row.voice);
+                        }}
+                      />
+                    </span>
+                  )
+                }))}
+                filterOption={(input, option) =>
+                  String(option?.value ?? '')
+                    .toLowerCase()
+                    .includes(input.toLowerCase())
                 }
-                setVoiceOptionsOpen(false);
-                commitVoice(voiceDraft || voiceBeforeOpen.current);
-              }}
-              options={voices.map((row) => ({
-                value: row.voice,
-                label: (
-                  <span className="knowledge-voice-option" data-verified={row.verified}>
-                    <span className="knowledge-voice-option-name">{row.voice}</span>
-                    <small>{row.verified ? copy('已验证') : copy('未验证')}</small>
-                    <Button
-                      type="text"
-                      size="small"
-                      disabled={saving}
-                      aria-label={copy('删除音色 {{v0}}', { v0: row.voice })}
-                      icon={<X size={14} />}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void removeVoice(row.voice);
-                      }}
-                    />
-                  </span>
-                )
-              }))}
-              filterOption={(input, option) =>
-                String(option?.value ?? '')
-                  .toLowerCase()
-                  .includes(input.toLowerCase())
-              }
-            >
-              <Input
-                id={fieldId + '-voice'}
-                maxLength={64}
-                autoComplete="off"
-                disabled={saving || verifying || !!providerPreview}
-                placeholder={copy('输入新音色，或从已保存的音色中选择')}
-                suffix={<ChevronDown size={16} aria-hidden />}
-                onBlur={() => {
-                  if (!voiceOptionsOpen) commitVoice(voiceDraft);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    commitVoice(voiceDraft);
-                  }
-                }}
-              />
-            </AutoComplete>
+              >
+                <Input
+                  id={fieldId + '-voice'}
+                  maxLength={64}
+                  autoComplete="off"
+                  disabled={saving || verifying || !!providerPreview}
+                  placeholder={copy('输入新音色，或从已保存的音色中选择')}
+                  suffix={<ChevronDown size={16} aria-hidden />}
+                  onMouseDown={enterVoiceBox}
+                  onFocus={() => {
+                    voiceFocused.current = true;
+                    enterVoiceBox();
+                  }}
+                  onBlur={() => {
+                    // Without focus the list has no reason to show; a value that
+                    // arrives afterwards (a model switch) must not reopen it.
+                    voiceFocused.current = false;
+                    setVoiceListOpen(false);
+                    leaveVoiceBox();
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      commitVoice(voiceDraft);
+                    }
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      setVoiceListOpen(false);
+                      cancelVoiceEdit();
+                    }
+                  }}
+                />
+              </AutoComplete>
+              {voiceChanged && voiceTyped && (
+                <Button
+                  type="primary"
+                  disabled={saving || verifying || !!providerPreview}
+                  onClick={() => commitVoice(voiceDraft)}
+                >
+                  {voiceIsSaved ? copy('切换') : copy('保存并切换')}
+                </Button>
+              )}
+            </div>
           ) : (
             <Input
               id={fieldId + '-voice'}
               value={voiceDraft}
               maxLength={64}
               disabled={saving}
-              onChange={(e) => setVoiceDraft(e.target.value)}
+              onChange={(e) => setVoiceEdit(e.target.value)}
               onBlur={() => commitVoice(voiceDraft)}
             />
           )}
@@ -527,13 +592,19 @@ function HostSettings() {
   const fieldId = useId();
   const [ffmpegDraft, setFfmpeg] = useState<string>();
   const [ffprobeDraft, setFfprobe] = useState<string>();
+  const [orientationDraft, setOrientationDraft] = useState<VideoOrientation>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const data = settings.data;
   const ffmpeg = ffmpegDraft ?? data?.ffmpeg ?? '';
   const ffprobe = ffprobeDraft ?? data?.ffprobe ?? '';
-  const dirty = !!data && (ffmpeg.trim() !== data.ffmpeg || ffprobe.trim() !== data.ffprobe);
+  const videoOrientation = orientationDraft ?? data?.videoOrientation ?? 'landscape';
+  const dirty =
+    !!data &&
+    (ffmpeg.trim() !== data.ffmpeg ||
+      ffprobe.trim() !== data.ffprobe ||
+      videoOrientation !== data.videoOrientation);
   const controlsDisabled = saving || !data;
   const save = async () => {
     if (controlsDisabled || !dirty) return;
@@ -543,11 +614,13 @@ function HostSettings() {
     try {
       const result = await apiCommand<KnowledgeHostSettings>(hostSettingsPath, {
         ffmpeg: ffmpeg.trim(),
-        ffprobe: ffprobe.trim()
+        ffprobe: ffprobe.trim(),
+        videoOrientation
       });
       client.setQueryData([hostSettingsPath, authSubjectId(user)], result);
       setFfmpeg(undefined);
       setFfprobe(undefined);
+      setOrientationDraft(undefined);
       await client.invalidateQueries({
         queryKey: [path, authSubjectId(user), user?.tenantId]
       });
@@ -599,6 +672,20 @@ function HostSettings() {
                 placeholder={copy('FFprobe 可执行文件的绝对路径，与 ffmpeg 成对')}
                 onChange={(e) => setFfprobe(e.target.value)}
               />
+            </div>
+            <div className="knowledge-settings-field">
+              <label id={fieldId + '-orientation'}>{copy('全局视频画幅')}</label>
+              <Select
+                aria-labelledby={fieldId + '-orientation'}
+                value={videoOrientation}
+                disabled={controlsDisabled}
+                options={hostOrientationOptions.map((option) => ({
+                  value: option.value,
+                  label: copy(option.label)
+                }))}
+                onChange={(value) => setOrientationDraft(value as VideoOrientation)}
+              />
+              <small>{copy('方案里选「跟随全局设置」时使用这里的画幅。')}</small>
             </div>
           </div>
           {error && <Alert type="error" title={error} />}
@@ -854,8 +941,14 @@ export function KnowledgePlanManager() {
     setEditing(plan);
     setDraft(
       plan
-        ? { name: plan.name, sources: [...plan.sources], focus: plan.focus }
-        : { name: '', sources: [], focus: '' }
+        ? {
+            name: plan.name,
+            sources: [...plan.sources],
+            focus: plan.focus,
+            days: plan.days,
+            orientation: plan.orientation
+          }
+        : { name: '', sources: [], focus: '', days: 5, orientation: 'follow' }
     );
     setError('');
   };
@@ -963,6 +1056,10 @@ export function KnowledgePlanManager() {
                         <span key={source}>{source}</span>
                       ))}
                     </dd>
+                    <dt>{copy('最近天数')}</dt>
+                    <dd>{copy('{{v0}} 天', { v0: plan.days })}</dd>
+                    <dt>{copy('视频画幅')}</dt>
+                    <dd>{orientationLabel(plan.orientation)}</dd>
                     {plan.focus && (
                       <>
                         <dt>{copy('关注点')}</dt>
@@ -1250,6 +1347,7 @@ export function KnowledgePlanManager() {
                   disabled={
                     !draft.name.trim() ||
                     !draft.sources.length ||
+                    !validDays(draft.days) ||
                     draft.sources.some((s) => !available.includes(s))
                   }
                 >
@@ -1306,6 +1404,35 @@ export function KnowledgePlanManager() {
                 </div>
                 {draft.sources.length >= 12 && <small>{copy('每个方案最多选择 12 个来源')}</small>}
               </fieldset>
+              <div className="knowledge-plan-window">
+                <Form.Item label={copy('最近天数')} htmlFor={formId + '-days'}>
+                  <InputNumber
+                    id={formId + '-days'}
+                    min={1}
+                    max={90}
+                    precision={0}
+                    value={draft.days}
+                    status={validDays(draft.days) ? undefined : 'error'}
+                    onChange={(days) => setDraft({ ...draft, days: days ?? 0 })}
+                  />
+                  <small>{copy('简报回看最近几天的新闻。')}</small>
+                  {!validDays(draft.days) && <small>{copy('请输入 1 到 90 之间的天数。')}</small>}
+                </Form.Item>
+                <Form.Item label={copy('视频画幅')} htmlFor={formId + '-orientation'}>
+                  <Select
+                    id={formId + '-orientation'}
+                    value={draft.orientation}
+                    options={planOrientationOptions.map((option) => ({
+                      value: option.value,
+                      label: copy(option.label)
+                    }))}
+                    onChange={(orientation) =>
+                      setDraft({ ...draft, orientation: orientation as PlanOrientation })
+                    }
+                  />
+                  <small>{copy('做视频时使用的画面比例。')}</small>
+                </Form.Item>
+              </div>
               <Form.Item label={copy('关注点')} htmlFor={formId + '-focus'}>
                 <TextArea
                   id={formId + '-focus'}

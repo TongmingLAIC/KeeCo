@@ -22,6 +22,8 @@ export async function runOfficeCompute(job: ComputeJob): Promise<ComputeResult> 
   const source = isSourceFormat(format) ? new TextFormatEngine(format) : undefined;
   const baseHost = officePlatform().host;
   if (job.operation === 'capabilities') return { document: null, metadata: engine.capabilities() };
+  if (job.operation === 'create' && format === 'xlsx')
+    return xlsxEngine.create(job.title ?? '', job.theme, job.variant, job.sheetDraft);
   if (job.operation === 'create')
     return engine.create(job.title ?? '演示文稿', job.theme ?? '', job.variant);
   const content = job.content;
@@ -74,7 +76,7 @@ export async function runOfficeCompute(job: ComputeJob): Promise<ComputeResult> 
     const commands: unknown = JSON.parse(job.commands ?? '[]');
     if (source) return source.apply(content, commands);
     if (format === 'docx') return docxEngine.apply(content, commands, assets);
-    if (format === 'xlsx') return xlsxEngine.apply(content, commands);
+    if (format === 'xlsx') return xlsxEngine.apply(content, commands, job.sheetDraft);
     if (format === 'pdf') return getPdfEngine().apply(content, commands);
     return pptxEngine.apply(content, commands, host, assets);
   }

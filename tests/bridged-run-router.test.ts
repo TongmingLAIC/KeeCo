@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RunBudget } from '@keeco/contracts';
 import { InMemoryModelCatalogStore, ProviderCredentialResolver } from '@keeco/model-gateway';
 import { SecretsBox } from '@keeco/secrets';
+import { AgentRunOrchestrator } from '@keeco/execution-plane';
 import { SqliteDatabase } from '@keeco/storage';
 import {
+  buildExecutionBinding,
   ExecutionCapacityExceededError,
   isBindingIntact,
   type ExecutionBinding,
@@ -181,6 +183,7 @@ const fakeOrchestrator = () => {
     deliverResult: true
   };
   const orchestrator: BridgedRunRouterOptions['orchestrator'] = {
+    canServeBinding: () => true,
     selectOrCreate: async (input, onSettled) => {
       log.inputs.push(input);
       if (onSettled) log.settlements.push(onSettled);
@@ -266,6 +269,8 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
   const makeRouter = (
     over: {
       generation?: BridgedRunRouterOptions['generation'];
+      canServe?: BridgedRunRouterOptions['canServe'];
+      toolPreparation?: BridgedRunRouterOptions['toolPreparation'];
       agentOptionsOf?: BridgedRunRouterOptions['agentOptionsOf'];
       instructions?: BridgedRunRouterOptions['instructions'];
       scan?: BridgedRunRouterOptions['scanRecoverable'];
@@ -285,6 +290,8 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
       ledger,
       runs: store,
       generation: over.generation ?? (() => ({ id: 'gen-local', publicationId: 'pub-local' })),
+      ...(over.canServe ? { canServe: over.canServe } : {}),
+      ...(over.toolPreparation ? { toolPreparation: over.toolPreparation } : {}),
       agentOptionsOf:
         over.agentOptionsOf ??
         ((binding: ExecutionBinding) =>
@@ -437,6 +444,52 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
     expect(input.ownership.publicationId).toBe('pub-local');
   });
 
+  it('leaves a Cordis session unclaimed on a worker without a session loader', async () => {
+    const run = await harnessSeed({
+      binding: buildExecutionBinding({
+        ...sealedBinding,
+        pluginComposition: [
+          {
+            selection: {
+              cordis: { sourceNamespace: 'keeco', packageKey: 'example' },
+              operations: []
+            },
+            version: '1',
+            entry: { id: 'entry', name: 'example' },
+            provide: [],
+            inject: []
+          }
+        ]
+      })
+    });
+    const worker = new AgentRunOrchestrator({ bootstrap: { activeGeneration: undefined }, ledger });
+    fake.orchestrator.canServeBinding = (binding) => worker.canServeBinding(binding);
+    const { router } = makeRouter({ prefix: 'automation' });
+    expect(await router.adopt()).toBe(0);
+    expect(fake.log.inputs).toHaveLength(0);
+    expect((await store.getRun(run.id))?.status).toBe('pending');
+    expect(await ledger.resolveSessionForRun(run.id)).toBeNull();
+  });
+
+  it('resumes an expired worker session under its stored identity on an API host', async () => {
+    const run = await harnessSeed();
+    const existing = claimInput(run.id, `automation-${run.id}`);
+    const claim = await ledger.claimQueuedRun(existing);
+    if (!claim.claimed) throw new Error('initial claim failed');
+    await ledger.releaseWriter({ ...existing, writerFence: claim.fence });
+    fake.log.selectImpl = async (input) => {
+      expect(input.ownership).toMatchObject({
+        runtimeSessionId: existing.runtimeSessionId,
+        conversationId: existing.conversationId
+      });
+      const next = await ledger.claimQueuedRun(input.ownership);
+      expect(next).toMatchObject({ claimed: true, transitioned: false });
+      return { path: 'bridge' } as RunPathSelection;
+    };
+    expect(await makeRouter({ prefix: 'api' }).router.route(run.id)).toBe('bridge');
+    expect((await ledger.resolveSessionForRun(run.id))?.writerFence).not.toBe(claim.fence);
+  });
+
   it('delivers nothing for an empty accepted prompt — no fabricated first input', async () => {
     const run = await harnessSeed({ prompt: '' });
     const { router } = makeRouter();
@@ -489,6 +542,59 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
     );
     expect((await store.getRun(run.id))?.status).toBe('running');
   });
+
+  it.each([
+    { prefix: 'automation', controlFailure: 'execution_blocked' },
+    {
+      prefix: 'acp',
+      controlFailure: 'upstream unavailable',
+      failureCode: 'TIMEOUT',
+      failureRetryCount: 2
+    }
+  ])(
+    'honors a $prefix control failure after a successful model receipt',
+    async ({ prefix, ...failure }) => {
+      const run = await harnessSeed();
+      const { router } = makeRouter({ prefix });
+      await router.route(run.id);
+      const input = fake.log.inputs[0]!.ownership;
+      const claim = await ledger.claimQueuedRun(input);
+      if (!claim.claimed) throw new Error('initial claim failed');
+      const ownership = { ...input, writerFence: claim.fence };
+      const dispatch = {
+        providerOrTool: 'fixture',
+        kind: 'model' as const,
+        callId: newEntityId(),
+        attemptId: newEntityId()
+      };
+      expect(await ledger.beginDispatch({ ...dispatch, ownership })).toMatchObject({
+        state: 'new'
+      });
+      await ledger.recordReceipt(
+        {
+          ...dispatch,
+          runId: run.id,
+          dispatchState: 'in-flight',
+          writerFence: claim.fence,
+          intentRecordedAt: T0.toISOString()
+        },
+        { outcome: 'succeeded', result: { text: 'unverified' } }
+      );
+      await fake.log.settlements[0]!(run.id, {
+        writerFence: claim.fence,
+        ...failure
+      });
+      expect(await store.getRun(run.id)).toMatchObject({
+        status: 'failed',
+        failure: {
+          message: failure.controlFailure,
+          ...('failureCode' in failure
+            ? { code: failure.failureCode, retryCount: failure.failureRetryCount }
+            : {})
+        }
+      });
+    }
+  );
 
   // ---- typed claim refusals ----
 
@@ -565,6 +671,97 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
       runId
     ]);
   };
+
+  it('only fails a permanently invalid model after acquiring the abandoned writer', async () => {
+    const run = await harnessSeed();
+    const ownership = claimInput(run.id, newEntityId());
+    const claim = await ledger.claimQueuedRun(ownership);
+    if (!claim.claimed) throw new Error('initial claim failed');
+    const { router, routes } = makeRouter({ agentOptionsOf: () => null });
+    await router.route(run.id);
+    expect(routes.at(-1)?.outcome).toBe('unrouted');
+    expect((await store.getRun(run.id))?.status).toBe('running');
+    await ledger.releaseWriter({ ...ownership, writerFence: claim.fence });
+    await makeRouter({ agentOptionsOf: () => undefined }).router.route(run.id);
+    expect((await store.getRun(run.id))?.status).toBe('running');
+    await router.route(run.id);
+    expect(routes.at(-1)?.outcome).toBe('refused');
+    expect(await store.getRun(run.id)).toMatchObject({
+      status: 'failed',
+      failure: { code: 'recovery_unavailable' }
+    });
+    expect(await ledger.renewWriter((await ledger.resolveSessionForRun(run.id))!)).toBe(false);
+    expect(fake.log.inputs).toHaveLength(0);
+  });
+
+  it('never applies an old refusal to a later execution generation', async () => {
+    const run = await harnessSeed();
+    const ownership = claimInput(run.id, newEntityId());
+    const advance = async () => {
+      const claim = await ledger.claimQueuedRun(ownership);
+      if (!claim.claimed) throw new Error('claim failed');
+      await ledger.releaseWriter({ ...ownership, writerFence: claim.fence });
+    };
+    await advance();
+    const { router, routes } = makeRouter({
+      agentOptionsOf: async () => {
+        await advance();
+        return null;
+      }
+    });
+    await router.route(run.id);
+    expect(routes.at(-1)?.outcome).toBe('unrouted');
+    expect((await store.getRun(run.id))?.status).toBe('running');
+  });
+
+  it('keeps a recoverable skill read failure distinct from a revoked skill', async () => {
+    const run = await harnessSeed();
+    await pinSkillOnRow(run.id);
+    const ownership = claimInput(run.id, newEntityId());
+    const claim = await ledger.claimQueuedRun(ownership);
+    if (!claim.claimed) throw new Error('initial claim failed');
+    await ledger.releaseWriter({ ...ownership, writerFence: claim.fence });
+    for (const reason of ['missing_service', 'skill_bytes_missing', 'skill_revoked'] as const) {
+      const { router } = makeRouter({
+        instructions: { instructionsFor: async () => ({ ok: false, reason, message: reason }) }
+      });
+      await router.route(run.id);
+      expect((await store.getRun(run.id))?.status).toBe(
+        reason === 'skill_revoked' ? 'failed' : 'running'
+      );
+    }
+    expect(fake.log.inputs).toHaveLength(0);
+  });
+
+  it('does not mark an installed skill as permanently revoked on an ambiguous admission failure', async () => {
+    const run = await harnessSeed();
+    await pinSkillOnRow(run.id);
+    const binding = (await store.getRun(run.id))!.binding!;
+    const storeInstallation = {
+      installationId: newEntityId(),
+      installationRevisionId: newEntityId(),
+      itemId: newEntityId(),
+      versionId: newEntityId(),
+      artifactDigest: 'artifact',
+      publicationDigest: 'publication'
+    };
+    await database.query('UPDATE agent_runs SET binding = ? WHERE id = ?', [
+      JSON.stringify({ ...binding, skills: [{ ...binding.skills[0], storeInstallation }] }),
+      run.id
+    ]);
+    const { router } = makeRouter({
+      instructions: {
+        instructionsFor: async () => ({
+          ok: false,
+          reason: 'skill_revoked',
+          message: 'admission failed'
+        })
+      }
+    });
+    expect(await router.adopt()).toBe(0);
+    expect((await store.getRun(run.id))?.status).toBe('pending');
+    expect(fake.log.inputs).toHaveLength(0);
+  });
 
   it('refuses a pinned binding with no instruction authority — fail closed, zero model requests', async () => {
     const run = await harnessSeed();
@@ -677,6 +874,19 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
 
   // ---- F01.5 adoption: the bridge-side recovery scan ----
 
+  it('lets only one host claim the same recoverable run', async () => {
+    const next = await harnessSeed();
+    const other = localRunLedger(database);
+    const candidates = await Promise.all(
+      [ledger, other].map((host) => host.scanBridgeRecoverableRunIds({ limit: 1 }))
+    );
+    expect(candidates).toEqual([[next.id], [next.id]]);
+    const claims = await Promise.all(
+      [ledger, other].map((host) => host.claimQueuedRun(claimInput(next.id, 'next-session')))
+    );
+    expect(claims.filter((claim) => claim.claimed)).toHaveLength(1);
+  });
+
   it('scanBridgeRecoverableRunIds finds pending and dead-lease harness runs, never legacy or live-lease holds, with the seal filter honored', async () => {
     await harnessSeed({ runId: 'run_a1', taskId: 'task_a1' }); // pending harness
     await seedRun({ runId: 'run_a2', taskId: 'task_a2' }); // legacy — excluded
@@ -740,10 +950,19 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
       sections: []
     };
     const withContext = await harnessSeed({ sessionContext: ctx });
-    const { router } = makeRouter({ historyContext });
+    const limitedHost = makeRouter({
+      prefix: 'acp',
+      canServe: ({ input }) => !input.sessionContext,
+      agentOptionsOf: () => null
+    });
+    expect(await limitedHost.router.route(withContext.id)).toBe('unrouted');
+    expect((await store.getRun(withContext.id))?.status).toBe('pending');
+    const toolPreparation = { prepare: async () => ({ kind: 'allow' as const }) };
+    const { router } = makeRouter({ prefix: 'automation', historyContext, toolPreparation });
     await expect(router.route(withContext.id)).resolves.toBe('bridge');
     expect(fake.log.inputs[0]!.sessionContext).toEqual(ctx);
     expect(fake.log.inputs[0]!.historyContext).toBe(historyContext);
+    expect(fake.log.inputs[0]!.toolPreparation).toBe(toolPreparation);
     // No sessionContext ⇒ nothing to project: the seam stays off the input
     // even when provided, and the harness renders raw sealed sections.
     const bare = await harnessSeed({ runId: 'run_bare', taskId: 'task_bare' });

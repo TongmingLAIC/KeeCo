@@ -262,7 +262,6 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
       historical: async () => null
     });
     const sealer = new SecretsAccessOutboundSealer(secrets);
-    let clock = Date.parse('2026-10-17T10:00:00.000Z');
     const accounts = await openSqliteLocalOwnerStore(db, {
       sessionTtlMs: 86400000,
       deviceName: 'local',
@@ -271,6 +270,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
       now: () => new Date(clock)
     });
     const booted = await accounts.bootstrap({ ip: '127.0.0.1', userAgent: 'test' });
+    let clock = Date.parse('2026-10-17T10:00:00.000Z');
     const trust = await openSqlitePeerTrustStore(db, sealer, () => new Date(clock), {
       sha256Hex: (text) => createHash('sha256').update(text).digest('hex'),
       randomUrlSafeToken: () => randomBytes(32).toString('base64url')

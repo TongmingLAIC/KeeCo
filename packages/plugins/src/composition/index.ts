@@ -1,3 +1,5 @@
+import { readPlatformCatalogBundles } from './host-bundle.js';
+
 export { authMethodRegistration } from './connection-auth.js';
 export { resolvePluginStdioContributions } from './stdio-contributions.js';
 export { createLocalPluginContributions, sessionPluginSelectionPolicy } from './local-host.js';
@@ -196,9 +198,9 @@ export {
 } from '../modules/feishu/calendar-installation-host.js';
 export { createSystemCalendarSource } from '../modules/system-apps/calendar-source.js';
 
+export const platformCatalogBundles = readPlatformCatalogBundles();
 export {
   readHostBundle,
-  platformCatalogBundles,
   hostOperatingSystem,
   runtimeHostFamily,
   supportsHostPlatform,

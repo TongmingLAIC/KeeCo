@@ -5,10 +5,24 @@ import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import { AgentRunBridge, AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
+import {
+  AgentRunBridge,
+  AgentRunOrchestrator,
+  HarnessBootstrap,
+  recordSessionDecisions
+} from '@keeco/execution-plane';
 import type { RunSettlementCallback } from '@keeco/execution-plane';
 import { createUserMessage, HarnessError, ToolCallId } from '@keeco/harness/runtime/types';
-import { foldInputProcessing } from '@keeco/harness';
+import {
+  decisionRequestDigest,
+  foldInputProcessing,
+  reviewToolExecution,
+  SessionDecisionStore,
+  TOOL_EXECUTION_DECISION,
+  type DecisionBinding,
+  type GenerationSpec
+} from '@keeco/harness';
+import type { Agent } from '@keeco/harness/runtime/agent';
 import { nativeToolRecoveryPlan } from '../packages/execution-plane/src/harness/native-tool-recovery.js';
 import {
   createSessionPersistencePlugin,
@@ -27,7 +41,10 @@ import {
 } from './fixtures/dsh-run-path/helpers.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
-async function loopFixture(callback?: RunSettlementCallback) {
+async function loopFixture(
+  callback?: RunSettlementCallback,
+  spec: Pick<GenerationSpec, 'decision'> = {}
+) {
   const table = new FixtureSessionTable();
   const ledger = new MemoryRunLedger({ table });
   const client = new GatedGovernedClient(ledger.events);
@@ -42,6 +59,7 @@ async function loopFixture(callback?: RunSettlementCallback) {
     role: 'api',
     ownerId: 'audit',
     publicationId,
+    spec,
     entries: [{ id: 'persist', name: 'audit-persistence' }],
     moduleResolver: fixtureResolver(
       new Map([
@@ -178,6 +196,14 @@ it('unknown side effect with a durable receipt never settles as success: the run
     expect(await store.getRun(runId)).toMatchObject({
       status: 'failed',
       failure: { code: 'unknown_side_effect' }
+    });
+    expect(await store.getSessionItemRun(newEntityId(), runId)).toBeNull();
+    expect(await store.getSessionItemRun(tenantId, runId)).toMatchObject({
+      id: runId,
+      status: 'failed',
+      failure: { code: 'unknown_side_effect' },
+      input: {},
+      binding: { graph: false, agent: null }
     });
     expect(
       (await ledger.loadCorrelations(runId)).filter(
@@ -595,6 +621,7 @@ it('latches followup at the final turn microtask and whenIdle follows the next t
 
 it('serializes concurrent duplicate deliveries and never starts a second call for the same input', async () => {
   const h = await loopFixture();
+  const ack = vi.spyOn(h.ledger, 'acknowledgeInputProcessed').mockResolvedValueOnce(false);
   try {
     const input = newEntityId();
     expect(
@@ -608,8 +635,12 @@ it('serializes concurrent duplicate deliveries and never starts a second call fo
     expect(await h.orchestrator.deliver(h.runId, input, 'once')).toBe(true);
     await h.run.whenIdle();
     expect(h.client.calls).toHaveLength(1);
-    expect(await h.ledger.loadRunInputs(h.runId)).toHaveLength(1);
+    expect(ack).toHaveBeenCalledTimes(2);
+    expect(await h.ledger.loadRunInputs(h.runId)).toMatchObject([
+      { inputId: input, processedAt: expect.any(String) }
+    ]);
   } finally {
+    ack.mockRestore();
     await h.close();
   }
 });
@@ -830,6 +861,185 @@ it('cancellation during a real tool call preserves its late receipt and never re
   } finally {
     release();
     model.mockRestore();
+    await h.close();
+  }
+});
+
+async function historicalDecision(agent: Agent, id: string, point: string) {
+  const store = new SessionDecisionStore(agent.ctx, agent.session);
+  const tool = point === TOOL_EXECUTION_DECISION;
+  const binding: DecisionBinding = {
+    point: { id: point, version: '1', choices: tool ? ['allow', 'ask', 'deny'] : ['continue'] },
+    policy: {
+      provider: { id: 'archived', version: '1' },
+      version: '1',
+      mode: 'enforce',
+      timeoutMs: 1000
+    }
+  };
+  const request = {
+    point,
+    occurrence: tool ? `tool:${id}:1:archived` : id,
+    turn: 1,
+    step: 1,
+    state: { facts: {} },
+    candidates: binding.point.choices
+  };
+  await store.bind([binding]);
+  await store.request({
+    id,
+    binding,
+    request,
+    providerKind: tool ? 'llm' : 'human',
+    requestedAt: new Date().toISOString(),
+    digest: decisionRequestDigest(request, binding)
+  });
+  return store;
+}
+
+it.each(['waiting', 'failed', 'continued', 'untracked', 'queued', 'pending', 'answered'])(
+  'refuses a %s historical wait without replaying the model',
+  async (state) => {
+    const h = await loopFixture(undefined, { decision: false });
+    try {
+      expect(h.run.agent.ctx.get('decision')).toBeUndefined();
+      const inputId = ['untracked', 'queued', 'answered'].includes(state)
+        ? undefined
+        : newEntityId();
+      if (inputId) await h.orchestrator.deliver(h.runId, inputId, 'one request');
+      else
+        h.run.agent.followup(
+          createUserMessage({
+            source: { kind: 'user' },
+            content: [{ type: 'text', text: 'one request' }]
+          })
+        );
+      await until(() => h.client.inFlight);
+      const id = newEntityId();
+      const interrupted = state === 'pending' || state === 'answered';
+      if (interrupted) {
+        const store = await historicalDecision(h.run.agent, id, 'archived');
+        await store.resolve(id, {
+          status: 'pending',
+          reason: 'confirmation',
+          expiresAt: new Date(Date.now() + 60000).toISOString()
+        });
+        if (state === 'answered')
+          await store.resolve(id, { status: 'resolved', choice: 'continue' });
+      }
+      h.client.release();
+      await h.run.agent.whenIdle();
+      if (state === 'queued') {
+        h.run.agent.send(
+          createUserMessage({
+            source: { kind: 'decision', decisionId: id },
+            content: [{ type: 'text', text: 'continue' }]
+          }),
+          'next-step',
+          false
+        );
+      }
+      await h.orchestrator.release(h.runId);
+      const log = h.ledger.sessionTable.peek(h.run.ownership.runtimeSessionId)!;
+      if (state !== 'queued') {
+        const end = log.pop();
+        if (end?.type !== 'turn/end') throw Error('turn end required');
+        const { turn } = end.data;
+        if (!interrupted)
+          log.push(
+            state === 'failed' || state === 'continued'
+              ? {
+                  ...end,
+                  type: 'decision/settled',
+                  data: { turn, id, outcome: state === 'failed' ? 'error' : 'continued' }
+                }
+              : { ...end, data: { turn, reason: { kind: 'waiting-decision', decisionId: id } } }
+          );
+      }
+      expect(foldInputProcessing(log).unresolved.size).toBe(inputId ? 1 : 0);
+      const fail = vi.fn(async () => true);
+      Object.assign(h.ledger, { failUnrecoverableRun: fail });
+      await expect(
+        h.orchestrator.selectOrCreate({
+          ownership: h.run.ownership,
+          agentOptions: { provider: 'governed', model: 'audit' },
+          resume: true
+        })
+      ).rejects.toThrow('重新发起');
+      expect(fail).toHaveBeenCalledWith(
+        expect.objectContaining({ runId: h.runId }),
+        expect.stringContaining('重新发起')
+      );
+      if (inputId) expect(h.ledger.inputState(h.runId, inputId).processed).toBe(false);
+      expect(h.client.calls).toHaveLength(1);
+    } finally {
+      await h.close();
+    }
+  }
+);
+
+it('projects a prior tool review without reusing it as approval when decisions are disabled', async () => {
+  const h = await loopFixture(undefined, { decision: false });
+  try {
+    const id = newEntityId();
+    const store = await historicalDecision(h.run.agent, id, TOOL_EXECUTION_DECISION);
+    await store.resolve(id, { status: 'resolved', choice: 'allow' });
+    await store.applied(id, 'allow', h.run.agent.session.seq - 1);
+    await h.orchestrator.release(h.runId);
+    const selected = await h.orchestrator.selectOrCreate({
+      ownership: h.run.ownership,
+      agentOptions: { provider: 'governed', model: 'audit' },
+      resume: true
+    });
+    if (selected.path !== 'bridge') throw Error('bridge required');
+    const agent = selected.run.agent;
+    const seq = agent.session.seq;
+    const appendEvents = vi.fn(async () => []);
+    const sessionId = newEntityId();
+    const tenantId = h.run.ownership.tenantId;
+    await recordSessionDecisions(
+      { appendEvents },
+      {
+        id: h.runId,
+        tenantId,
+        input: {
+          prompt: 'one request',
+          tools: [],
+          sessionContext: {
+            sessionId,
+            policyRevision: 1,
+            sourceInputSeq: 1,
+            digest: 'test',
+            sections: []
+          }
+        }
+      },
+      agent
+    );
+    expect(appendEvents).toHaveBeenCalledExactlyOnceWith({ tenantId }, sessionId, [
+      expect.objectContaining({
+        type: 'decision.recorded',
+        payload: expect.objectContaining({
+          decision: {
+            id,
+            point: TOOL_EXECUTION_DECISION,
+            providerKind: 'llm',
+            choice: 'allow',
+            status: 'applied'
+          }
+        })
+      })
+    ]);
+    await expect(
+      reviewToolExecution(
+        agent,
+        { callId: id, authorityDigest: 'archived', approvalRevision: 1, facts: {} },
+        new AbortController().signal
+      )
+    ).resolves.toMatchObject({ choice: 'ask' });
+    expect(agent.session.seq).toBe(seq);
+    expect(h.client.calls).toHaveLength(0);
+  } finally {
     await h.close();
   }
 });

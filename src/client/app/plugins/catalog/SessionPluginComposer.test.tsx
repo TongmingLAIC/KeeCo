@@ -228,7 +228,7 @@ it('keeps the conversation default out of manual selections while other plugins 
   );
 });
 
-it('offers KeeCo Creation in @ while preserving an existing creator reference and a third-party namesake', async () => {
+it('offers KeeCo Creation in @ while preserving existing authoring references and third-party plugins', async () => {
   const catalogRow = (name: string, packageKey: string, sourceNamespace = 'bundled') => {
     const cordis = { sourceNamespace, packageKey };
     return {
@@ -240,30 +240,41 @@ it('offers KeeCo Creation in @ while preserving an existing creator reference an
   };
   const agent = catalogRow('智能体创建', 'agent-creator');
   const skill = catalogRow('技能创建', 'skill-creator');
+  const agentOptimizer = catalogRow('智能体优化', 'agent-optimizer');
+  const skillOptimizer = catalogRow('技能优化', 'skill-optimizer');
   const creation = catalogRow('KeeCo 创作', 'keeco-creation');
   const imported = {
     ...catalogRow('团队创建助手', 'agent-creator', 'enterprise'),
     selection: { installationId: 'custom-agent-creator', controlVersion: 1, operations: [] }
   };
-  api.get.mockResolvedValue({ items: [agent, skill, creation, imported] });
+  const importedOptimizer = catalogRow('团队优化助手', 'skill-optimizer', 'enterprise');
+  api.get.mockResolvedValue({
+    items: [agent, skill, agentOptimizer, skillOptimizer, creation, imported, importedOptimizer]
+  });
+  const previous = [skill.selection, skillOptimizer.selection];
   const submit = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <Entry home={false} onSubmit={submit} initialSelection={[skill.selection]} />
+      <Entry home={false} onSubmit={submit} initialSelection={previous} />
     </QueryClientProvider>
   );
   const input = screen.getByRole('textbox', { name: '消息输入' });
   await screen.findByRole('button', { name: '插件：技能创建' });
+  await screen.findByRole('button', { name: '插件：技能优化' });
   fireEvent.change(input, { target: { value: '请帮我 @' } });
   expect(await screen.findByRole('option', { name: /KeeCo 创作/ })).toBeTruthy();
-  expect(screen.queryAllByRole('option', { name: /智能体创建|技能创建/ })).toHaveLength(0);
+  const legacyNames = /智能体创建|技能创建|智能体优化|技能优化/;
+  expect(screen.queryAllByRole('option', { name: legacyNames })).toHaveLength(0);
   fireEvent.change(input, { target: { value: '请帮我 @创建' } });
   expect(screen.getByRole('option', { name: /团队创建助手/ })).toBeTruthy();
-  expect(screen.queryAllByRole('option', { name: /智能体创建|技能创建/ })).toHaveLength(0);
+  expect(screen.queryAllByRole('option', { name: legacyNames })).toHaveLength(0);
+  fireEvent.change(input, { target: { value: '请帮我 @优化' } });
+  expect(screen.getByRole('option', { name: /团队优化助手/ })).toBeTruthy();
+  expect(screen.queryAllByRole('option', { name: legacyNames })).toHaveLength(0);
   fireEvent.change(input, { target: { value: '请帮我 @KeeCo' } });
   fireEvent.click(screen.getByRole('option', { name: /KeeCo 创作/ }));
   fireEvent.click(screen.getByRole('button', { name: /发送/ }));
-  expect(submit).toHaveBeenCalledWith([skill.selection, creation.selection]);
+  expect(submit).toHaveBeenCalledWith([...previous, creation.selection]);
 });
 
 it('moves an @ selection to the toolbar and keeps its details and removal independent of the text', async () => {

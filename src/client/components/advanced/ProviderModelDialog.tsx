@@ -40,11 +40,11 @@ import type {
   UpdateCatalogRequest
 } from '@keeco/shared/api/types';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
+import { useModelServices } from '@keeco/shared/hooks/modelServices';
 import { formatTokenWindow } from '@keeco/shared/format';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
-  LANGUAGE_PROTOCOL_OPTIONS,
-  catalogOperations,
+  modelConnectionOptions,
   modelLanguageProtocol,
   serviceState
 } from '@keeco/shared/modelConfiguration';
@@ -123,23 +123,37 @@ export function ProviderModelDialog({
   onEditConnection?(): void;
 }) {
   useInterfaceLanguage();
+  useModelServices();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<SelfModelValues>();
-  const [kind, setKind] = useState<ModelProtocol | 'chat'>('chat');
-  const [protocol, setProtocol] = useState<LanguageProtocol>(
-    () =>
-      initialProtocol ??
-      models.map(modelLanguageProtocol).find(Boolean) ??
-      matchSetupProvider(provider.baseUrl)?.protocol ??
-      'openai.chat'
+  const options = modelConnectionOptions(provider);
+  const operations = options.operations.filter(
+    ({ protocol }) => hostCapability('modelOperations') || protocol === 'dashscope.asr.realtime'
   );
-  // Speech synthesis is one type with two wire formats; which one a new model
-  // takes is chosen here, never inferred from the provider.
-  const [speechFormat, setSpeechFormat] = useState<SpeechSynthesisFormat>(
+  const [selectedSpeechFormat, setSpeechFormat] = useState<SpeechSynthesisFormat>(
     () =>
       models.map((model) => model.nativeProtocols?.find(isSpeechSynthesisFormat)).find(Boolean) ??
       'openai.audio.speech'
   );
+  const speechFormats = SPEECH_SYNTHESIS_FORMATS.filter(
+    ({ value }) => !options.routes || options.routes.some((route) => route.protocol === value)
+  );
+  const speechFormat = speechFormats.some(({ value }) => value === selectedSpeechFormat)
+    ? selectedSpeechFormat
+    : SPEECH_SYNTHESIS_PROTOCOL;
+  const [selectedKind, setKind] = useState<ModelProtocol | 'chat'>();
+  const kind =
+    selectedKind ?? (options.languages.length ? 'chat' : (operations[0]?.protocol ?? 'chat'));
+  const [selectedProtocol, setProtocol] = useState<LanguageProtocol>();
+  const protocol =
+    selectedProtocol ??
+    [
+      initialProtocol,
+      ...models.map(modelLanguageProtocol),
+      matchSetupProvider(provider.baseUrl)?.protocol,
+      options.languages[0]?.value
+    ].find((candidate) => options.languages.some(({ value }) => value === candidate)) ??
+    'openai.chat';
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [modalities, setModalities] = useState<ModelInputModality[]>();
@@ -148,8 +162,7 @@ export function ProviderModelDialog({
   const working = useRef(false);
   const busy = create.isPending || update.isPending;
   const upstreamModelId = (Form.useWatch('upstreamModelId', form) ?? '').trim();
-  const operation =
-    kind === 'chat' ? undefined : catalogOperations.find((item) => item.protocol === kind);
+  const operation = kind === 'chat' ? undefined : operations.find((item) => item.protocol === kind);
   /** The route new models take, or the route of the model being edited. */
   const route: ModelProtocol = editing
     ? (modelLanguageProtocol(editing) ?? editing.nativeProtocols?.[0] ?? 'openai.chat')
@@ -157,16 +170,17 @@ export function ProviderModelDialog({
       ? speechFormat
       : (operation?.protocol ?? protocol);
   const configurable = editing ? modelLanguageProtocol(editing) !== undefined : kind === 'chat';
-  const manualOnly =
-    !discover ||
-    requiresManualModelRegistration(provider.baseUrl, configurable ? protocol : undefined);
   const speechSynthesis = kind === SPEECH_SYNTHESIS_PROTOCOL;
-  // Volcengine has no model-list endpoint: its ids are typed in by hand. That is
-  // a property of the protocol, not a problem with the connection, so it shows
-  // neither a warning nor the discovery tools.
-  const discoveryUnsupported = isVolcengineSpeechProtocol(route);
-  const discoverable =
-    provider.status === 'active' && provider.credentialStatus === 'ok' && !discoveryUnsupported;
+  const supported =
+    !!editing ||
+    (configurable ? options.languages.some(({ value }) => value === protocol) : !!operation);
+  const manualOnly =
+    isVolcengineSpeechProtocol(route) ||
+    !discover ||
+    !supported ||
+    (!configurable && !!options.routes) ||
+    requiresManualModelRegistration(provider.baseUrl, configurable ? protocol : undefined);
+  const discoverable = provider.status === 'active' && provider.credentialStatus === 'ok';
   const discovery = useQuery({
     queryKey: [scope, 'model-discovery', provider.id, provider.updatedAt, route],
     queryFn: discover
@@ -299,7 +313,7 @@ export function ProviderModelDialog({
     }
   ];
   const submit = async (values: SelfModelValues) => {
-    if (working.current) return;
+    if (working.current || !supported) return;
     working.current = true;
     setError('');
     try {
@@ -379,6 +393,7 @@ export function ProviderModelDialog({
       }
       cancelText={interfaceCopy('取消')}
       confirmLoading={busy}
+      okButtonProps={{ disabled: !supported }}
       closable={!busy}
       keyboard={!busy}
       mask={{ closable: false }}
@@ -389,7 +404,7 @@ export function ProviderModelDialog({
         form={form}
         layout="vertical"
         requiredMark={false}
-        disabled={busy}
+        disabled={busy || !supported}
         initialValues={{
           upstreamModelId: editing?.upstreamModelId ?? '',
           contextLength: editing?.contextLength || undefined,
@@ -398,6 +413,13 @@ export function ProviderModelDialog({
         onFinish={(values) => void submit(values)}
       >
         {error && <Alert type="error" showIcon role="alert" title={error} />}
+        {!supported && (
+          <Alert
+            type="warning"
+            showIcon
+            title={interfaceCopy('当前设备或连接不支持此模型服务。')}
+          />
+        )}
         {!editing && (
           <Form.Item label={interfaceCopy('类型')}>
             <Select
@@ -406,35 +428,33 @@ export function ProviderModelDialog({
               value={kind}
               onChange={(next) => changeSource(next)}
               options={[
-                { value: 'chat', label: interfaceCopy('对话') },
-                ...catalogOperations
-                  .filter(
-                    (item) =>
-                      scope === 'enterprise' ||
-                      hostCapability('modelOperations') ||
-                      item.protocol === 'dashscope.asr.realtime'
-                  )
-                  .map((item) => ({ value: item.protocol, label: interfaceCopy(item.label) }))
+                ...(options.languages.length
+                  ? [{ value: 'chat', label: interfaceCopy('对话') }]
+                  : []),
+                ...operations.map((item) => ({
+                  value: item.protocol,
+                  label: interfaceCopy(item.label)
+                }))
               ]}
             />
           </Form.Item>
         )}
-        {configurable && !editing && (manualOnly || !matchSetupProvider(provider.baseUrl)) && (
+        {configurable && !editing && options.languages.length > 1 && (
           <Form.Item label={interfaceCopy('接口格式')}>
             <Radio.Group
               aria-label={interfaceCopy('接口格式')}
               value={protocol}
-              options={LANGUAGE_PROTOCOL_OPTIONS}
+              options={options.languages}
               onChange={(event) => changeSource('chat', event.target.value as LanguageProtocol)}
             />
           </Form.Item>
         )}
-        {speechSynthesis && !editing && (
+        {speechSynthesis && !editing && speechFormats.length > 1 && (
           <Form.Item label={interfaceCopy('接口格式')}>
             <Radio.Group
               aria-label={interfaceCopy('接口格式')}
               value={speechFormat}
-              options={SPEECH_SYNTHESIS_FORMATS.map(({ value, label }) => ({
+              options={speechFormats.map(({ value, label }) => ({
                 value,
                 label: interfaceCopy(label)
               }))}
@@ -447,7 +467,7 @@ export function ProviderModelDialog({
             />
           </Form.Item>
         )}
-        {!editing && !manualOnly && !discoveryUnsupported && (
+        {!editing && !manualOnly && (
           <FormSection title={interfaceCopy('从服务获取')}>
             <FormFull>
               {!discoverable ? (

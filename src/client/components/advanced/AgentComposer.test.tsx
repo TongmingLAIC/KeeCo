@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AgentComposer,
@@ -10,7 +11,10 @@ import {
 } from './AgentComposer';
 
 describe('AgentComposer', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   it('exposes a controlled input and submits with Enter', () => {
     const onSubmit = vi.fn();
@@ -111,32 +115,47 @@ describe('AgentComposer', () => {
     );
   });
 
-  it('leaves the caret scroll alone on value-driven resizes', () => {
-    render(
-      <AgentComposerInput
-        inputAriaLabel="消息"
-        value=""
-        onValueChange={() => undefined}
-        minRows={1}
-        maxRows={3}
-      />
-    );
-    const textarea = screen.getByRole('textbox', { name: '消息' }) as HTMLTextAreaElement;
-    textarea.style.borderWidth = '0px';
-    let recorded = '';
-    Object.defineProperty(textarea.style, 'height', {
-      configurable: true,
-      get: () => recorded,
-      set: (next: string) => {
-        recorded = next;
+  it.each([
+    { native: false, maxRows: 3, reads: 1 },
+    { native: false, maxRows: 1, reads: 0 },
+    { native: true, maxRows: 3, reads: 0 }
+  ])(
+    'preserves the caret with $reads layout reads per edit ($native, $maxRows rows)',
+    ({ native, maxRows, reads }) => {
+      vi.stubGlobal('CSS', { ...globalThis.CSS, supports: () => native });
+      const submit = vi.fn();
+      function Draft() {
+        const [value, setValue] = useState('');
+        return (
+          <AgentComposerInput
+            inputAriaLabel="消息"
+            value={value}
+            onValueChange={setValue}
+            onSubmit={() => submit(value)}
+            minRows={1}
+            maxRows={maxRows}
+            style={{ borderWidth: 0, padding: 0, lineHeight: '24px' }}
+          />
+        );
       }
-    });
-    textarea.scrollTop = 17;
-    fireEvent.change(textarea, { target: { value: '继续写' } });
-    expect(recorded).toBe('24px');
-    // Typing only re-measured the height; the user's scroll offset survived.
-    expect(textarea.scrollTop).toBe(17);
-  });
+      render(<Draft />);
+      const textarea = screen.getByRole('textbox', { name: '消息' }) as HTMLTextAreaElement;
+      const measure = vi.fn(() => 200);
+      Object.defineProperty(textarea, 'scrollHeight', { get: measure });
+      textarea.scrollTop = 17;
+      fireEvent.change(textarea, {
+        target: { value: '继续写', selectionStart: 1, selectionEnd: 2 }
+      });
+      expect(measure).toHaveBeenCalledTimes(reads);
+      expect(native ? textarea.style.maxHeight : textarea.style.height).toBe(`${maxRows * 24}px`);
+      expect(textarea.scrollTop).toBe(17);
+      expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([1, 2]);
+      fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true });
+      expect(submit).not.toHaveBeenCalled();
+      fireEvent.keyDown(textarea, { key: 'Enter' });
+      expect(submit).toHaveBeenCalledWith('继续写');
+    }
+  );
 
   it('re-anchors scroll only for width-driven observer callbacks, not its own height changes', async () => {
     const fire: Array<() => void> = [];

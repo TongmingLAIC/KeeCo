@@ -29,10 +29,13 @@ export interface PeerRelayRoute {
   instanceId: string;
   remoteDeviceId: string;
   expiresAt: string;
+  mutualAutoRenew?: true;
 }
 export interface PeerConnectionPolicy {
   mode: 'lan-only' | 'direct-preferred' | 'relay-only';
   generation: number;
+  negotiating?: true;
+  keepLan?: true;
   interfaceName?: string;
   stun?: [string, number];
 }
@@ -64,9 +67,27 @@ export interface PeerNetworkOffer {
   deviceId: string;
   baseUrl: string;
   expiresAt: string;
+  autoRenew?: true;
 }
-export interface PeerRemoteRoute extends PeerRelayRoute {
+export interface PeerRemoteRoute extends Omit<PeerRelayRoute, 'mutualAutoRenew'> {
   baseUrl: string;
+  autoRenew?: true;
+}
+/** Only the control handshake may retry an interrupted exchange. Business traffic needs a live lease. */
+export function canRequestPeerRenewal(pair: PeerPair, route: PeerRelayRoute): boolean {
+  const local = pair.networkOffer;
+  return (
+    local?.autoRenew === true &&
+    local.connectionId === route.connectionId &&
+    local.instanceId === route.instanceId &&
+    (route.mutualAutoRenew === true ||
+      (pair.state === 'paired' &&
+        pair.connectionPolicy?.negotiating === true &&
+        pair.remoteRoute?.remoteDeviceId === route.remoteDeviceId &&
+        pair.remoteRoute.instanceId === route.instanceId &&
+        pair.remoteRoute.connectionId === route.connectionId &&
+        pair.remoteRoute.baseUrl === local.baseUrl))
+  );
 }
 export interface PeerRemoteInvitation extends Omit<PeerInvitation, 'version' | 'endpoint'> {
   version: 2;
@@ -84,6 +105,7 @@ export interface PeerRemoteWindow {
   ticketHash: string;
   expiresAt: string;
   routeExpiresAt: string;
+  autoRenew?: true;
   consumedPairId: string | null;
 }
 export interface PeerInvitation {

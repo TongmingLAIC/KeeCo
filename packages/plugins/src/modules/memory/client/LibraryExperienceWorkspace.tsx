@@ -1,7 +1,9 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Files, MessagesSquare, Workflow } from 'lucide-react';
+import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
+import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
 import {
   Button,
   ListItemButton,
@@ -9,7 +11,8 @@ import {
   Input,
   Modal,
   MultilineInput,
-  PrimaryActionButton
+  PrimaryActionButton,
+  Select
 } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
@@ -17,6 +20,7 @@ import { apiCommand } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { experienceSchema } from '../experience';
 import type { LibraryAccess } from '../public';
+import type { LibraryContent } from '../library-content';
 import type { Experience, ExperienceAction, ExperienceDetail, ExperienceList } from '../experience';
 import './LibraryExperienceWorkspace.css';
 
@@ -87,7 +91,7 @@ function ExperienceEditor({
       onCancel={() => {
         if (!busy) onClose();
       }}
-      maskClosable={!busy}
+      mask={{ closable: !busy }}
       keyboard={!busy}
     >
       <form
@@ -163,6 +167,7 @@ export function LibraryExperienceWorkspace({
   const base = ['linkeemem-content', identity, installationId, 'experience'];
   const [experienceId, setExperienceId] = useState('');
   const [page, setPage] = useState<string[]>([]);
+  const [origin, setOrigin] = useState<'all' | 'manual' | 'memory'>('all');
   const [editor, setEditor] = useState<{ memory?: MemorySource } | null>(
     seed ? { memory: seed } : null
   );
@@ -179,9 +184,16 @@ export function LibraryExperienceWorkspace({
   const options = { retry: false, gcTime: 0 };
   const list = useQuery({
     ...options,
-    queryKey: [...base, 'list', before],
+    queryKey: [...base, 'list', origin, before],
     queryFn: ({ signal }) =>
-      request<ExperienceList>({ action: 'list', ...(before ? { before } : {}) }, signal),
+      request<ExperienceList>(
+        {
+          action: 'list',
+          ...(before ? { before } : {}),
+          ...(origin === 'all' ? {} : { origin })
+        },
+        signal
+      ),
     enabled: !experienceId
   });
   const detail = useQuery({
@@ -190,6 +202,17 @@ export function LibraryExperienceWorkspace({
     queryFn: ({ signal }) =>
       request<ExperienceDetail>({ action: 'detail', id: experienceId }, signal),
     enabled: !!experienceId
+  });
+  const evolution = useQuery({
+    ...options,
+    queryKey: [...base, 'evolutionStatus'],
+    queryFn: ({ signal }) =>
+      apiCommand<Extract<LibraryContent, { view: 'evolutionStatus' }>>(
+        `/api/v1/standard-plugins/mcp-registrations/${encodeURIComponent(installationId)}/library-content`,
+        { view: 'evolutionStatus' },
+        { signal }
+      ),
+    enabled: access.evolutionStatus === true && !experienceId
   });
   const query = experienceId ? detail : list;
   useLayoutEffect(() => {
@@ -217,6 +240,71 @@ export function LibraryExperienceWorkspace({
           {copy('返回经验列表')}
         </Button>
       )}
+      {!experienceId &&
+        access.evolutionStatus &&
+        (evolution.isError ? (
+          <StatusNotice
+            tone="error"
+            actions={<Button onClick={() => void evolution.refetch()}>{copy('重试')}</Button>}
+          >
+            {copy('无法读取沉淀状态')}
+          </StatusNotice>
+        ) : (
+          <MetricGrid label={copy('经验沉淀')}>
+            <MetricCard
+              label={copy('自动沉淀')}
+              value={
+                evolution.data &&
+                copy(
+                  evolution.data.enabled
+                    ? '已启用'
+                    : evolution.data.configured
+                      ? '已停用'
+                      : '未配置模型'
+                )
+              }
+              loading={evolution.isPending}
+              icon={Workflow}
+            />
+            <MetricCard
+              label={copy('待沉淀会话')}
+              value={evolution.data?.pendingSessions}
+              icon={MessagesSquare}
+              loading={evolution.isPending}
+            />
+            <MetricCard
+              label={copy('待沉淀资料')}
+              value={evolution.data?.pendingMaterials}
+              icon={Files}
+              loading={evolution.isPending}
+            />
+          </MetricGrid>
+        ))}
+      {!experienceId && (
+        <ListToolbar
+          primaryAction={
+            access.createExperience && (
+              <PrimaryActionButton onClick={() => setEditor({})}>
+                {copy('记录经验')}
+              </PrimaryActionButton>
+            )
+          }
+        >
+          <Select<typeof origin>
+            aria-label={copy('经验来源')}
+            value={origin}
+            onChange={(value) => {
+              setOrigin(value);
+              setPage([]);
+            }}
+            options={[
+              { value: 'all', label: copy('全部来源') },
+              { value: 'manual', label: copy('手动记录') },
+              { value: 'memory', label: copy('由记忆整理') }
+            ]}
+          />
+        </ListToolbar>
+      )}
       {query.isError ? (
         <ContentState
           tone="error"
@@ -238,29 +326,30 @@ export function LibraryExperienceWorkspace({
         <ContentState busy title={copy('加载中…')} />
       ) : !experienceId ? (
         <>
-          {access.createExperience && (
-            <div className="library-experience-actions">
-              <PrimaryActionButton onClick={() => setEditor({})}>
-                {copy('记录经验')}
-              </PrimaryActionButton>
-            </div>
-          )}
           {list.data?.items.length ? (
             <ul className="library-experience-list">
-              {list.data.items.map((x) => (
-                <li key={x.id}>
+              {list.data.items.map(({ id, title, excerpt, origin: itemOrigin }) => (
+                <li key={id}>
                   <ListItemButton
                     variant="navigation"
-                    data-entry={x.id}
-                    onClick={() => setExperienceId(x.id)}
+                    data-entry={id}
+                    onClick={() => setExperienceId(id)}
+                    aria-label={title}
                   >
-                    {x.title}
+                    <span className="library-experience-row">
+                      <strong>{title}</strong>
+                      <span className="library-experience-origin">
+                        {copy(itemOrigin === 'memory' ? '由记忆整理' : '手动记录')}
+                      </span>
+                      <ChevronRight size={16} aria-hidden />
+                    </span>
+                    <span className="library-experience-excerpt">{excerpt}</span>
                   </ListItemButton>
                 </li>
               ))}
             </ul>
           ) : (
-            <ContentState title={copy('暂无经验记录')} />
+            <ContentState title={copy(origin === 'all' ? '暂无经验记录' : '此来源暂无经验记录')} />
           )}
           {(page.length > 0 || list.data?.next) && (
             <div className="library-experience-actions">
@@ -281,6 +370,14 @@ export function LibraryExperienceWorkspace({
             <h2 tabIndex={-1} ref={heading}>
               {source.title}
             </h2>
+            <div className="library-experience-source">
+              <span>{copy(source.sourceMemoryId ? '由记忆整理' : '手动记录')}</span>
+              {source.sourceMemoryId && (
+                <span>
+                  {copy('来源记忆')} <code>{source.sourceMemoryId}</code>
+                </span>
+              )}
+            </div>
             <h3>{copy('适用场景')}</h3>
             <p>{source.context}</p>
             <h3>{copy('操作步骤')}</h3>
@@ -298,6 +395,8 @@ export function LibraryExperienceWorkspace({
           }}
           onSaved={(id) => {
             setEditor(null);
+            setPage([]);
+            setOrigin('all');
             void client.invalidateQueries({ queryKey: base });
             setExperienceId(id);
           }}

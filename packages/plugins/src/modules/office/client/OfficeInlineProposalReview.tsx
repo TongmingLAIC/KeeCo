@@ -240,14 +240,16 @@ export function OfficeInlineProposalReview({
       <ControlButton
         htmlType="button"
         className={`office-inline-proposal-trigger${compact ? ' is-compact' : ''}`}
+        color={compact ? 'default' : 'primary'}
+        variant={compact ? 'text' : 'filled'}
         aria-label={interfaceCopy('查看{{v0}}的 AI 修改', { v0: label })}
+        title={interfaceCopy('查看 AI 修改')}
+        size="small"
+        icon={<Sparkles size={compact ? 12 : 15} aria-hidden />}
         aria-expanded={open}
         onMouseDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
-      >
-        <Sparkles size={compact ? 12 : 13} aria-hidden />
-        {compact ? null : <span>{interfaceCopy('查看 AI 修改')}</span>}
-      </ControlButton>
+      />
     </Popover>
   );
 }

@@ -1,0 +1,43 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: weather
+  version: 1.0.0
+  icon: icon.svg
+  title: 天气
+  description: 读取手机当前位置的天气和未来几天的预报，数据来自系统的天气服务。每次读取都要你在手机上确认，并且先由你在系统里允许访问位置。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Weather
+      description: "Reads the weather and the forecast for the next days at the phone's current location from the system weather service. You confirm each read on the phone, after allowing access to location in the system."
+  tags:
+    zh-CN:
+      - 天气
+    en:
+      - Weather
+spec:
+  patches:
+    insert:
+      - id: keeco-system-weather
+        name: '@keeco/plugins/weather'
+  platforms: [ios]
+  operations:
+    weather.read:
+      kind: application
+      entry: keeco-system-weather
+      version: 1.0.0
+      title: 读取天气
+
+      description: 读取手机当前位置的天气和预报，每次读取都由你在手机上确认。
+
+      operation: weather.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/weather.read
+      permissions:
+        device:
+          resourceType: device
+          action: weather.read

@@ -224,6 +224,7 @@ export function registerConnectorRoutes(
       sendError(request, reply, 400, 'invalid_request', '连接请求不合法。');
       return reply;
     }
+    await options.repositoryOAuth?.prepareConnection?.(request, actor, parsed.data.connectorId);
     try {
       const connection = await options.connections.connect({
         tenantId: actor.tenantId,

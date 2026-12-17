@@ -619,3 +619,66 @@ it('returns to the latest saved task in the current authoring session', () => {
   expect(createdAutomationTaskId([rejected], 's1')).toBeUndefined();
   expect(createdAutomationTaskId([created], 's2')).toBeUndefined();
 });
+
+describe('phone approvals', () => {
+  const phone = (tool: string, parameters: unknown, output?: unknown) =>
+    item('phone', {
+      tool,
+      runId: 'run',
+      callId: 'phone',
+      status: output ? 'succeeded' : 'intended',
+      approval: { status: output ? 'approved' : 'pending', requestDigest: digest },
+      receipt: { parameters, output }
+    });
+  it('preserves all recipients and full copy for review, but omits both from history', () => {
+    const input = {
+      body: '确认时间'.repeat(200),
+      recipients: ['13800000612', '+1 (202) 555-0123']
+    };
+    const request = describeApproval(phone('device.sms.compose', input), []);
+    expect(request?.device?.message).toBe(input.body);
+    expect(request?.device?.fields.map((row) => row.value)).toEqual(input.recipients);
+    expect(request?.device?.fields[0]?.masked).toBe('•••••••0612');
+    const result = describeApprovalResult(
+      phone('device.sms.compose', input, { status: 'opened' }),
+      []
+    );
+    expect(result?.result).toBe('已打开短信编辑器');
+    expect(JSON.stringify(result)).not.toContain('0612');
+    expect(JSON.stringify(result)).not.toContain(input.body);
+  });
+  it('distinguishes editing, cancellation and an actual calendar save', () => {
+    const event = {
+      title: '彩排',
+      startAt: '2026-12-15T10:00:00+08:00',
+      endAt: '2026-12-15T11:00:00+08:00',
+      location: '三楼',
+      notes: '演示'
+    };
+    expect(
+      describeApproval(phone('device.calendar.create', event), [])?.device?.fields.map(
+        (f) => f.value
+      )
+    ).toEqual(['彩排', expect.any(String), expect.any(String), '三楼', '演示']);
+    for (const [status, result] of [
+      ['cancelled', '已取消系统操作'],
+      ['opened', '已打开日历编辑器'],
+      ['completed', '日程已保存']
+    ]) {
+      expect(
+        describeApprovalResult(
+          phone('device.calendar.create', event, { isError: false, value: { status } }),
+          []
+        )?.result
+      ).toBe(result);
+    }
+  });
+  it.each([
+    ['device.sms.compose', { body: '正文' }],
+    ['device.contact.pick', { all: true }],
+    ['device.calendar.create', { title: '彩排' }],
+    ['device.calendar.list', {}]
+  ] as const)('disallows incomplete or unexpected %s parameters', (tool, input) => {
+    expect(describeApproval(phone(tool, input), [])?.unavailable).toBe(true);
+  });
+});

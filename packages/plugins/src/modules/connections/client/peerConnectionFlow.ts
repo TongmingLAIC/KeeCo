@@ -21,8 +21,9 @@ export function needsPairSync(pair: PeerConnectionView) {
 export function syncPeerPair(client: QueryClient, pairingId: string) {
   return client.fetchQuery({
     queryKey: ['peer-pair-sync', pairingId],
+    networkMode: 'always',
     queryFn: () => peerCommand<{ state: string }>('sync', { pairingId }),
-    staleTime: 0,
+    staleTime: 1800,
     retry: false
   });
 }

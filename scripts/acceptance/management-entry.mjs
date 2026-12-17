@@ -8,6 +8,7 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { buildApp } from '../../apps/api/dist/app.js';
+import { consoleFixture } from '../../tests/helpers/console-plugins.ts';
 
 const test = await loadConfig('.local/test-database.yaml');
 assert(test.database, 'Independent TEST database required');
@@ -39,8 +40,10 @@ process.once('SIGINT', () => void close());
 process.once('SIGTERM', () => void close());
 try {
   await migrate(pool, resolve('migrations'), schema);
+  const consoles = await consoleFixture(directory, ['platform-console', 'tenant-console']);
   ({ app } = await buildApp(
     configSchema.parse({
+      consolePlugins: consoles.config,
       database,
       server: { host: '127.0.0.1', port: 4378 },
       dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
@@ -92,6 +95,7 @@ try {
     const cookies = [].concat(login.headers['set-cookie'] ?? []);
     const cookie = cookies.find((value) => value.startsWith(`${cookieName}=`))?.split(';')[0];
     assert(cookie);
+    await consoles.install(pool, tenantId);
     const scopes = await app.inject({
       url: '/api/v1/auth/management-session',
       headers: { cookie }

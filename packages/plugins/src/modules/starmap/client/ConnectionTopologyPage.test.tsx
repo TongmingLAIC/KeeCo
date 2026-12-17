@@ -19,12 +19,12 @@ vi.mock('@keeco/shared/api/protocolAgents', () => ({
 }));
 vi.mock('./StarmapConnectionActions', () => ({ StarmapConnectionActions: () => null }));
 
-function show(local = true) {
+function show(local = true, devices = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <MemoryRouter>
       <QueryClientProvider client={client}>
-        <ConnectionTopologyPage local={local} workspace="page" />
+        <ConnectionTopologyPage local={local} {...(!devices && { workspace: 'page' as const })} />
       </QueryClientProvider>
     </MemoryRouter>
   );
@@ -52,6 +52,84 @@ function expectNoDetails() {
   expect(screen.queryByRole('complementary')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
 }
+
+it('keeps the last measured device visible while refreshing the compact topology', async () => {
+  let resolve!: (value: unknown) => void;
+  vi.mocked(apiRequest).mockImplementation(async (url) => {
+    if (url.endsWith('/account/connection')) return { mode: 'local', connections: [] };
+    if (url.endsWith('/lan/status'))
+      return new Promise((done) => {
+        resolve = done;
+      });
+    if (url === path) return { groups: [], candidates: [] };
+    throw new Error(url);
+  });
+  show(true, true);
+  expect(await screen.findByText('正在读取连接…')).toBeTruthy();
+  const measured = {
+    ...status,
+    pairs: [{ ...status.pairs[0], connection: { state: 'connected', path: 'lan' } }]
+  };
+  resolve(measured);
+  const graph = within(await screen.findByRole('group', { name: '拓扑图' }));
+  const device = graph.getByRole('button', { name: /笔记本.*最近可达/ });
+  fireEvent.click(screen.getByRole('button', { name: '刷新连接状态' }));
+  await screen.findByRole('button', { name: '正在刷新连接状态' });
+  expect(graph.getByRole('button', { name: /笔记本.*最近可达/ })).toBe(device);
+  resolve(status);
+  expect(await graph.findByRole('button', { name: /笔记本.*未探测/ })).toBe(device);
+});
+
+it('checks one pairing, shows the failed observation and lets the user retry from its details', async () => {
+  const user = userEvent.setup();
+  let observation: 'unavailable' | 'connected' | undefined;
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  vi.mocked(apiRequest).mockImplementation(async (url, options) => {
+    if (url.endsWith('/account/connection')) return { mode: 'local', connections: [] };
+    if (url.endsWith('/lan/status'))
+      return {
+        ...status,
+        pairs: [
+          {
+            ...status.pairs[0],
+            connection: observation && {
+              state: observation,
+              path: observation === 'connected' ? 'wss-relay' : null,
+              observedAt: '2026-12-04T00:00:00Z'
+            }
+          }
+        ]
+      };
+    if (url.endsWith('/lan/resource-grants')) return { grants: [] };
+    if (url.endsWith('/lan/check-connection')) {
+      expect(options?.body).toEqual({ pairingId: 'pair' });
+      if (!observation) {
+        observation = 'unavailable';
+        throw new Error('offline');
+      }
+      await wait;
+      observation = 'connected';
+      return { label: '笔记本' };
+    }
+    if (url === path) return { groups: [], candidates: [] };
+    throw new Error(url);
+  });
+  show();
+  await user.click(screen.getByRole('tab', { name: '列表' }));
+  await user.click(await screen.findByRole('button', { name: /路径待探测.*未探测/ }));
+  const details = within(await screen.findByRole('complementary', { name: '关系详情' }));
+  expect(details.getByText('设备已配对')).toBeTruthy();
+  await user.click(details.getByRole('button', { name: '检查连接' }));
+  await user.click(await details.findByRole('button', { name: '重试连接' }));
+  expect(await details.findByText('正在重连')).toBeTruthy();
+  finish();
+  expect(await details.findByText('最近可达')).toBeTruthy();
+  expect(details.getByText('云中继')).toBeTruthy();
+  expect(details.queryByRole('alert')).toBeNull();
+});
 
 it('keeps edge metadata and directory messages with each local neighbor and reveals search results in their own subtree', async () => {
   const user = userEvent.setup();
@@ -236,14 +314,19 @@ it('creates and edits groups inside their entity and navigates the same hierarch
   fireEvent.change(dialog.getByRole('textbox', { name: '群名称' }), {
     target: { value: '研究组' }
   });
-  fireEvent.click(dialog.getByRole('checkbox', { name: '资料助手' }));
+  fireEvent.click(dialog.getByRole('switch', { name: '资料助手' }));
   fireEvent.click(dialog.getByRole('button', { name: '保存' }));
   const group = await graph.findByLabelText(/查看节点 研究组/);
   expect(group.getAttribute('aria-expanded')).toBe('true');
   const branch = within(entity.getByRole('group', { name: '研究组' }));
   const agent = await branch.findByLabelText(/查看节点 资料助手/);
   expect(branch.getByRole('button', { name: /查看与 研究组 的连接，包含智能体群/ })).toBeTruthy();
-  expect(branch.getByRole('button', { name: /查看与 资料助手 的连接，包含成员/ })).toBeTruthy();
+  const membership = branch.getByRole('button', { name: /查看与 资料助手 的连接，包含成员/ });
+  membership.focus();
+  await user.keyboard(' ');
+  expect(membership.getAttribute('aria-pressed')).toBe('true');
+  await user.click(screen.getByRole('button', { name: '关闭详情' }));
+  await waitFor(() => expect(document.activeElement).toBe(membership));
   fireEvent.click(agent);
   expectNoDetails();
   fireEvent.click(branch.getByRole('button', { name: '编辑智能体群' }));
@@ -438,4 +521,32 @@ it('shows identically named enterprise groups under their own source and omits d
   fireEvent.click(screen.getByRole('button', { name: '关闭详情' }));
   await waitFor(() => expect(document.activeElement).toBe(detailsButton));
   expectNoDetails();
+});
+
+it('opens authorized group details from the devices list and preserves the view on return', async () => {
+  const user = userEvent.setup();
+  vi.mocked(apiRequest).mockImplementation(async (url) => {
+    if (url.endsWith('/lan/status')) return { ...status, pairs: [] };
+    if (url.endsWith('/account/connection')) return { mode: 'local', connections: [] };
+    if (url === path)
+      return {
+        canManage: true,
+        candidates: [member],
+        groups: [{ id: 'research', name: '检索协作组', version: 2, members: [member] }]
+      };
+    throw new Error(url);
+  });
+  show(true, true);
+  await user.click(await screen.findByRole('tab', { name: '列表' }));
+  await user.click(await screen.findByRole('button', { name: /检索协作组.*1 位成员/ }));
+  const details = within(await screen.findByRole('complementary', { name: '节点详情' }));
+  expect(details.getByRole('button', { name: '资料助手' })).toBeTruthy();
+  await user.click(details.getByRole('button', { name: '删除智能体群' }));
+  const confirm = within(screen.getByRole('dialog', { name: '删除智能体群' }));
+  expect(confirm.getByText('检索协作组')).toBeTruthy();
+  await user.click(confirm.getByRole('button', { name: '取消' }));
+  await user.click(screen.getByRole('button', { name: '返回链图' }));
+  expect(screen.getByRole('tab', { name: '列表', selected: true })).toBeTruthy();
+  expect(screen.queryByRole('complementary')).toBeNull();
+  expect(vi.mocked(apiRequest).mock.calls.some(([url]) => url.endsWith('/remove'))).toBe(false);
 });

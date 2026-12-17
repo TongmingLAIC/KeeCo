@@ -45,6 +45,20 @@ export function sheetCellTextAlign(
   }
 }
 
+/** Excel's shrinkToFit keeps the cell text on one line by scaling it to the
+ *  column width. CSS has no shrink-to-fit, so a fixed step down plus a single
+ *  line is the closest native approximation, matching how the Word renderers
+ *  handle a table cell's tcFitText. Returns an empty style when unset. */
+export function sheetShrinkStyle(
+  format: { shrinkToFit?: boolean; fontSizePt?: number } | undefined
+): { fontSize?: string; whiteSpace?: 'nowrap' } {
+  if (!format?.shrinkToFit) return {};
+  return {
+    fontSize: format.fontSizePt ? `${format.fontSizePt * 0.85}pt` : '0.85em',
+    whiteSpace: 'nowrap'
+  };
+}
+
 /** The hover text for a formula cell: the formula itself, plus — when the
  * engine deferred the result — why it could not yet produce a trustworthy
  * value. Undefined for ordinary cells. */
@@ -1098,7 +1112,7 @@ export function sheetFillPatternImage(
   pattern: string | undefined
 ): { image: string; size?: string } | undefined {
   if (!pattern || pattern === 'solid') return undefined;
-  const stroke = 'rgba(0, 0, 0, 0.28)'; // token-exempt: OOXML spreadsheet cell fill-pattern ink
+  const stroke = 'rgba(0, 0, 0, 0.28)'; // token-exempt: Excel pattern ink must match the printed sheet across app themes.
   switch (pattern) {
     case 'gray125':
     case 'gray0625':
@@ -1106,7 +1120,7 @@ export function sheetFillPatternImage(
     case 'mediumGray':
     case 'darkGray':
       return {
-        image: 'radial-gradient(circle, rgba(0,0,0,0.32) 1px, transparent 1px)', // token-exempt: OOXML spreadsheet cell fill-pattern ink
+        image: 'radial-gradient(circle, rgba(0,0,0,0.32) 1px, transparent 1px)',
         size: '4px 4px'
       };
     case 'lightUp':

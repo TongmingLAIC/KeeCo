@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { ModelUsageHistoryRow } from '@keeco/contracts/model-usage';
 import { usageApi } from '@keeco/shared/api';
@@ -70,7 +70,7 @@ it('shows token components and attempt outcomes, preserving reported zero and mi
     next: null
   });
   const client = new QueryClient();
-  render(
+  const { rerender } = render(
     <QueryClientProvider client={client}>
       <ModelUsageHistory active />
     </QueryClientProvider>
@@ -99,4 +99,21 @@ it('shows token components and attempt outcomes, preserving reported zero and mi
       cell.textContent?.endsWith('—')
     )
   ).toEqual([true, true]);
+  fireEvent.click(within(succeeded!).getByRole('button', { name: /调用明细/ }));
+  const detail = within(await screen.findByRole('dialog', { name: '调用明细' }));
+  expect(detail.getByText('65,283 · 缓存读取 62,784')).toBeTruthy();
+  expect(detail.getByText('844 · 推理 0')).toBeTruthy();
+  fireEvent.click(detail.getByRole('button', { name: '返回记录' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  rerender(
+    <QueryClientProvider client={client}>
+      <ModelUsageHistory active mobile />
+    </QueryClientProvider>
+  );
+  expect(screen.queryByRole('table')).toBeNull();
+  const list = within(await screen.findByRole('list'));
+  expect(list.getByRole('button', { name: /66,127 tokens/ })).toBeTruthy();
+  fireEvent.click(list.getByRole('button', { name: /未返回 Token 用量/ }));
+  const error = within(await screen.findByRole('dialog', { name: '调用明细' }));
+  expect(error.getByText(/请求的输出上限过高 · HTTP 400/)).toBeTruthy();
 });

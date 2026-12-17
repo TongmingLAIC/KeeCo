@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { EditorActionGroup } from '@keeco/components/advanced';
+import { EditorActionGroup } from '@keeco/components/advanced/EditorActionBar';
 import './FileTabActions.css';
 
 /** Keep file actions in the workspace toolbar without remounting the editor. */

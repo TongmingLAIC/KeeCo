@@ -1,3 +1,5 @@
+import '@keeco/components/mobile/MobileModelHero.css';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { useModelServiceCatalog } from '@keeco/shared/hooks/modelServices';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
@@ -16,7 +18,7 @@ import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { llmProviderLogoRecords, resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { modelServiceLogo, modelServiceText } from '@keeco/shared/modelServicePresentation';
-import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
+import { providerDirectoryChoices } from '@keeco/shared/modelConfiguration';
 import type { ProviderView } from '@keeco/shared/api';
 import './ProviderConnectionFields.css';
 
@@ -66,31 +68,45 @@ export function ProviderDirectory({
   value,
   onOpenSettings,
   sharedSearch,
+  includeOperations = false,
   disabled,
   onChange
 }: {
   value?: string;
   onOpenSettings?: (destination: 'directory' | 'custom') => void;
   sharedSearch?: string;
+  includeOperations?: boolean;
   disabled?: boolean;
   onChange(id?: string): void;
 }) {
-  useModelServiceCatalog();
+  const registry = useModelServiceCatalog();
+  const mobile = useMobileForm();
+  const quick = mobile && !!onOpenSettings;
   const [search, setSearch] = useState('');
   const directory = useRef<HTMLElement>(null);
   const nextFocus = useRef<string | undefined>(undefined);
-  const preset = setupProviders().find((item) => item.id === value);
+  const providers = providerDirectoryChoices(includeOperations, registry);
+  const preset = providers.find((item) => item.id === value);
   const query = (sharedSearch ?? search).trim().toLowerCase();
   const choices = onOpenSettings
-    ? setupProviders().filter((item) => item.presentation?.featured)
-    : setupProviders().filter((item) =>
+    ? providers.filter((item) => item.presentation?.featured)
+    : providers.filter((item) =>
         [
           item.id,
           item.label,
           modelServiceText(item.label, item.labels),
           item.baseUrl,
           item.protocol,
-          item.suggestedModel ?? ''
+          'suggestedModel' in item ? (item.suggestedModel ?? '') : '',
+          ...(includeOperations
+            ? registry
+                .routesForEndpoint(item.modelService.id, item.modelService.endpoint)
+                .flatMap(({ protocol, operations, operationSchemas }) => [
+                  protocol,
+                  ...Object.keys(operations),
+                  ...Object.values(operationSchemas ?? {}).map(({ description }) => description)
+                ])
+            : [])
         ].some((term) => term.toLowerCase().includes(query))
       );
 
@@ -125,7 +141,7 @@ export function ProviderDirectory({
   const trailingActions =
     sharedSearch === undefined
       ? [
-          ...(onOpenSettings
+          ...(onOpenSettings && !quick
             ? [
                 {
                   id: 'directory' as const,
@@ -156,7 +172,7 @@ export function ProviderDirectory({
       variant="outlined"
       className="provider-directory-choice provider-directory-action"
       aria-label={interfaceCopy(label)}
-      onClick={() => (onOpenSettings ? onOpenSettings(id) : select(id))}
+      onClick={() => (onOpenSettings && !quick ? onOpenSettings(id) : select(id))}
     >
       <span className="provider-custom-icon">
         <Icon size={19} aria-hidden />
@@ -174,6 +190,26 @@ export function ProviderDirectory({
       className="provider-directory-picker"
       aria-label={interfaceCopy('模型供应商')}
     >
+      {quick && (
+        <div className="mobile-model-hero">
+          {value && <span>{interfaceCopy('配置模型')}</span>}
+          <strong>
+            {preset
+              ? modelServiceText(preset.label, preset.labels)
+              : interfaceCopy(value ? '自定义供应商' : '选择模型服务')}
+          </strong>
+          <small>{interfaceCopy(value ? '连接你的模型' : '选择提供 API Key 的服务商')}</small>
+        </div>
+      )}
+      {quick && !value && (
+        <div className="provider-mobile-header">
+          <strong>{interfaceCopy('服务商')}</strong>
+          <Button type="link" disabled={disabled} onClick={() => onOpenSettings('directory')}>
+            {interfaceCopy('管理连接')}
+            <ChevronRight size={14} aria-hidden />
+          </Button>
+        </div>
+      )}
       {value ? (
         <div className="provider-directory-selected">
           {preset ? (
@@ -240,7 +276,10 @@ export function ProviderDirectory({
                 <ProviderMark name={item.label} address={item.baseUrl} />
                 <span className="provider-directory-copy">
                   <strong>{modelServiceText(item.label, item.labels)}</strong>
-                  <small title={item.baseUrl}>{new URL(item.baseUrl).host}</small>
+                  <small title={item.baseUrl}>
+                    {new URL(item.baseUrl).host}
+                    {'route' in item && ` · ${item.protocol}`}
+                  </small>
                 </span>
                 <ChevronRight size={15} className="provider-directory-arrow" aria-hidden />
               </Button>
@@ -362,3 +401,5 @@ export function ProviderKeyField({
     </Form.Item>
   );
 }
+
+export { ProviderAdministration } from './ProviderAdministration';

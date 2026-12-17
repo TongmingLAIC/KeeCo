@@ -17,6 +17,7 @@ const codingTools = new Set([
   'workspace.files.list',
   'workspace.files.glob',
   'workspace.files.search',
+  'workspace.files.definition',
   'workspace.files.write',
   'workspace.files.edit',
   'workspace.files.mkdir',

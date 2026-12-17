@@ -1,0 +1,527 @@
+import { RecordOverlayTitle } from './RecordOverlayTitle';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { useContext, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Activity, AppWindow, Gauge, Layers, Monitor } from 'lucide-react';
+import { AuthContext } from '@keeco/shared/auth/AuthContext';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Disclosure,
+  Button,
+  ContentState,
+  Drawer,
+  ListItemButton,
+  Skeleton,
+  Tag
+} from '@keeco/components/basic';
+import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { useMembersGovernance } from '@keeco/shared/hooks';
+import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
+import { formatFullDateTime } from '@keeco/shared/domain';
+import { ApiError } from '@keeco/shared/api/errors';
+import {
+  computerUseApi,
+  interactionOpsApi,
+  type ComputerUseStatus,
+  type InteractionOpsStatus
+} from '@keeco/shared/api/interactions';
+import { useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
+import DeviceConsolePage from './DeviceConsolePage';
+import { AvailabilityFacts } from './InteractionAvailability';
+import './InteractionOpsPage.css';
+
+const labels: Record<string, string> = {
+  provisioning: '准备中',
+  ready: '就绪',
+  active: '使用中',
+  draining: '释放中',
+  quarantined: '隔离',
+  unavailable: '不可用',
+  closed: '已关闭',
+  accepted: '已接收',
+  dispatched: '已派发',
+  executing: '执行中',
+  awaiting_verification: '待验证',
+  settled: '已结算',
+  unknown: '未知',
+  archived: '已归档',
+  browser: '浏览器',
+  computer: '桌面',
+  info: '信息',
+  warn: '警告',
+  error: '错误'
+};
+
+function shortId(id: string) {
+  return id.length > 16 ? id.slice(0, 8) + '…' + id.slice(-4) : id;
+}
+
+function Identifier({ value }: { value: string }) {
+  return (
+    <span title={value} aria-label={value}>
+      {shortId(value)}
+    </span>
+  );
+}
+
+type Resource = InteractionOpsStatus['resources']['live'][number];
+const statusColors: Record<string, string> = {
+  provisioning: 'processing',
+  ready: 'success',
+  active: 'processing',
+  draining: 'warning',
+  quarantined: 'error',
+  unavailable: 'error',
+  closed: 'default'
+};
+const resourceName = (row: Resource) => (labels[row.kind] ?? row.kind) + '资源';
+const statusTag = (row: Resource) => (
+  <Tag color={statusColors[row.status] ?? 'default'} bordered={false}>
+    {labels[row.status] ?? row.status}
+  </Tag>
+);
+
+function useOwnerNames() {
+  const members = useMembersGovernance({ retry: false, refetchOnWindowFocus: false });
+  return useMemo(() => {
+    const names = new Map<string, string>();
+    for (const member of members.data?.members ?? []) {
+      if (member.accountId) names.set(member.accountId, member.displayName || member.email);
+    }
+    return names;
+  }, [members.data]);
+}
+
+function ResourceList({
+  resources,
+  owners,
+  selected,
+  onOpen
+}: {
+  resources: Resource[];
+  owners: Map<string, string>;
+  selected: string;
+  onOpen: (id: string) => void;
+}) {
+  if (!resources.length)
+    return <ContentState icon={<Layers size={32} aria-hidden />} title="当前企业没有存活资源" />;
+  const columns = [
+    {
+      title: '资源',
+      key: 'resource',
+      render: (row: Resource) => (
+        <div className="device-console-stack">
+          <ListItemButton
+            variant="cell"
+            className="device-console-name"
+            aria-label={`查看${resourceName(row)} ${shortId(row.resourceId)}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen(row.resourceId);
+            }}
+          >
+            <span className="device-registry-label">
+              <Monitor size={18} aria-hidden />
+              {resourceName(row)}
+            </span>
+          </ListItemButton>
+          <span className="device-console-secondary">
+            <Identifier value={row.resourceId} />
+          </span>
+        </div>
+      )
+    },
+    {
+      title: '归属成员',
+      key: 'owner',
+      render: (row: Resource) =>
+        owners.get(row.ownerAccountId) ?? <Identifier value={row.ownerAccountId} />
+    },
+    {
+      title: '更新时间',
+      key: 'updated',
+      render: (row: Resource) => (
+        <time dateTime={row.updatedAt} title={formatFullDateTime(row.updatedAt)}>
+          {formatFullDateTime(row.updatedAt).slice(5)}
+        </time>
+      )
+    },
+    { title: '状态', key: 'status', render: statusTag },
+    { title: '原因', key: 'reason', render: (row: Resource) => row.statusReason || '—' }
+  ];
+  return (
+    <table className="device-console-table" aria-label="存活资源">
+      <thead>
+        <tr>
+          {columns.map((column) => (
+            <th scope="col" key={column.key}>
+              {column.title}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {resources.map((row) => (
+          <tr
+            key={row.resourceId}
+            data-row-link
+            data-selected={row.resourceId === selected || undefined}
+            onClick={() => onOpen(row.resourceId)}
+          >
+            {columns.map((column) => (
+              <td key={column.key}>
+                <span className="device-console-cell-label" aria-hidden>
+                  {column.title}
+                </span>
+                {column.render(row)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ResourceDetail({ row, owner }: { row: Resource; owner?: string }) {
+  const Icon = row.kind === 'computer' ? Monitor : AppWindow;
+  return (
+    <>
+      <DetailSummary
+        icon={<Icon size={20} />}
+        title={resourceName(row)}
+        meta={statusTag(row)}
+        subtitle={`归属 ${owner ?? shortId(row.ownerAccountId)} · 更新于 ${formatFullDateTime(row.updatedAt)}`}
+      />
+      {row.statusReason && (
+        <DetailSection title="状态原因">
+          <p className="device-console-detail-text">{row.statusReason}</p>
+        </DetailSection>
+      )}
+      <DetailSection title="归属">
+        <FieldGrid
+          columns={1}
+          items={[
+            { label: '归属成员', value: owner },
+            { label: '账号 ID', value: row.ownerAccountId, copy: true },
+            { label: '工作区 ID', value: row.workspaceId, copy: true, wide: true }
+          ]}
+        />
+      </DetailSection>
+      <DetailSection title="资源">
+        <FieldGrid
+          columns={1}
+          items={[
+            { label: '类型', value: labels[row.kind] ?? row.kind },
+            { label: '状态', value: labels[row.status] ?? row.status },
+            { label: '创建时间', value: formatFullDateTime(row.createdAt) },
+            { label: '更新时间', value: formatFullDateTime(row.updatedAt) },
+            { label: '资源 ID', value: row.resourceId, copy: true, wide: true }
+          ]}
+        />
+      </DetailSection>
+    </>
+  );
+}
+
+export default function TenantInteractionOpsPage() {
+  const { tid } = useAdminRouteQuery();
+  const user = useContext(AuthContext)?.user;
+  const client = useQueryClient();
+  const queryKey = ['interaction-ops', tid, user?.id];
+  const gatesKey = ['interaction-ops-gates', tid, user?.id];
+  const query = useQuery({
+    queryKey,
+    queryFn: async ({ signal }): Promise<InteractionOpsStatus | null> => {
+      try {
+        return await interactionOpsApi.status(signal);
+      } catch (error) {
+        if (error instanceof ApiError && [401, 403].includes(error.status))
+          client.setQueryData(queryKey, null);
+        throw error;
+      }
+    },
+    retry: false
+  });
+  const gatesQuery = useQuery({
+    queryKey: gatesKey,
+    queryFn: async ({ signal }): Promise<ComputerUseStatus | null> => {
+      try {
+        return await computerUseApi.status(signal);
+      } catch (error) {
+        if (error instanceof ApiError && [401, 403].includes(error.status))
+          client.setQueryData(gatesKey, null);
+        throw error;
+      }
+    },
+    retry: false
+  });
+  const denied = query.error instanceof ApiError && [401, 403].includes(query.error.status);
+  const gatesDenied =
+    gatesQuery.error instanceof ApiError && [401, 403].includes(gatesQuery.error.status);
+  const status = denied ? undefined : query.data;
+  const owners = useOwnerNames();
+  const [search, setSearch] = useSearchParams();
+  const resourceId = search.get('resource') ?? '';
+  const setResource = (id: string) =>
+    setSearch((current) => {
+      const next = new URLSearchParams(current);
+      if (id) next.set('resource', id);
+      else next.delete('resource');
+      return next;
+    });
+  const resource = status?.resources.live.find((row) => row.resourceId === resourceId);
+  const gates = gatesDenied ? null : (gatesQuery.data ?? null);
+  const refresh = () => {
+    void query.refetch();
+    void gatesQuery.refetch();
+  };
+  return (
+    <DeviceConsolePage
+      title="浏览器与桌面"
+      description="查看本企业浏览器与桌面资源的容量、运行条件和恢复清扫。"
+      active="ops"
+      onRefresh={refresh}
+      loading={query.isFetching || gatesQuery.isFetching}
+    >
+      {query.error && status ? (
+        <StatusNotice
+          as="div"
+          tone="error"
+          role="alert"
+          className="device-console-notice"
+          actions={
+            <Button type="link" loading={query.isFetching} onClick={refresh}>
+              重试
+            </Button>
+          }
+        >
+          刷新失败，已保留上次结果
+        </StatusNotice>
+      ) : query.error ? (
+        <PagePanel>
+          <ContentState
+            title={denied ? '无权查看交互运行状态' : '无法加载浏览器与桌面'}
+            tone="error"
+            description={
+              denied ? '请确认当前账号的管理授权。' : '当前无法读取运行状态，请稍后重试。'
+            }
+            actions={
+              <Button type="primary" onClick={refresh}>
+                重试
+              </Button>
+            }
+          />
+        </PagePanel>
+      ) : null}
+      {!status && query.isPending && (
+        <PagePanel>
+          <div role="status" aria-label="正在加载浏览器与桌面">
+            <Skeleton active title={false} paragraph={{ rows: 4 }} />
+          </div>
+        </PagePanel>
+      )}
+      {status && (
+        <OpsSnapshot
+          status={status}
+          gates={gatesQuery.isPending ? undefined : gates}
+          readAt={query.dataUpdatedAt}
+          owners={owners}
+          selected={resourceId}
+          onOpen={setResource}
+        />
+      )}
+      <Drawer
+        overlaySize="standard"
+        title={<RecordOverlayTitle icon={Monitor}>资源详情</RecordOverlayTitle>}
+        rootClassName="device-console-detail"
+        footer={
+          <div className="device-console-footer">
+            <Button type="primary" onClick={() => setResource('')}>
+              完成
+            </Button>
+          </div>
+        }
+        open={Boolean(resourceId && status)}
+        destroyOnHidden
+        onClose={() => setResource('')}
+      >
+        {resource ? (
+          <ResourceDetail row={resource} owner={owners.get(resource.ownerAccountId)} />
+        ) : (
+          <ContentState
+            title="这个资源已不在存活列表中"
+            description="它可能已被回收或关闭。"
+            actions={<Button onClick={() => setResource('')}>返回资源列表</Button>}
+          />
+        )}
+      </Drawer>
+    </DeviceConsolePage>
+  );
+}
+
+function OpsSnapshot({
+  status,
+  gates,
+  readAt,
+  owners,
+  selected,
+  onOpen
+}: {
+  status: InteractionOpsStatus;
+  gates: ComputerUseStatus | null | undefined;
+  readAt: number;
+  owners: Map<string, string>;
+  selected: string;
+  onOpen: (id: string) => void;
+}) {
+  const { capacity, sweep, resources, operations, events } = status;
+  const full = capacity.live >= capacity.maxLive;
+  const lastScan = sweep.lastScan;
+  const lastReap = sweep.lastReap;
+  const resourceTotal = resources.counts.reduce((sum, row) => sum + row.count, 0);
+  const operationTotal = operations.counts.reduce((sum, row) => sum + row.count, 0);
+  return (
+    <>
+      <MetricGrid label="运行概况">
+        <MetricCard
+          label="节点容量"
+          icon={Gauge}
+          tone={full ? 'warning' : 'neutral'}
+          value={capacity.live}
+          unit={'/ ' + capacity.maxLive}
+          meta={full ? '容量已满，新建资源将被拒绝' : '隔离资源仍计入容量'}
+        />
+        <MetricCard
+          label="资源"
+          icon={Layers}
+          value={resourceTotal}
+          unit="个"
+          meta={
+            resources.counts
+              .map(({ status, count }) => (labels[status] ?? status) + ' ' + count)
+              .join(' · ') || '暂无资源'
+          }
+        />
+        <MetricCard
+          label="操作"
+          icon={Activity}
+          value={operationTotal}
+          unit="次"
+          meta={
+            operations.counts
+              .map(({ state, count }) => (labels[state] ?? state) + ' ' + count)
+              .join(' · ') || '暂无操作'
+          }
+        />
+      </MetricGrid>
+      {sweep.lastFailure && (
+        <StatusNotice as="div" tone="error" role="alert" className="device-console-notice">
+          最近一次清扫失败：
+          {formatFullDateTime(sweep.lastFailure.at) + ' · ' + sweep.lastFailure.message}
+        </StatusNotice>
+      )}
+      <PagePanel title="存活资源" flush>
+        <ResourceList
+          resources={resources.live}
+          owners={owners}
+          selected={selected}
+          onOpen={onOpen}
+        />
+        {resources.live.length > 0 && (
+          <p className="device-console-footnote">当前显示 {resources.live.length} 条记录</p>
+        )}
+      </PagePanel>
+      <div className="device-ops-columns">
+        <PagePanel
+          title="运行条件"
+          description={
+            <>
+              本节点 <Identifier value={capacity.nodeId} /> · 读取于{' '}
+              {formatFullDateTime(new Date(readAt).toISOString())}
+            </>
+          }
+        >
+          {gates !== undefined ? (
+            <AvailabilityFacts className="device-console-facts" status={gates} />
+          ) : (
+            <Skeleton active title={false} paragraph={{ rows: 3 }} />
+          )}
+        </PagePanel>
+        <PagePanel title="恢复清扫" description="隔离资源仍计入容量；服务重启后清扫统计重置。">
+          <dl className="device-console-facts">
+            <dt>清扫计划</dt>
+            <dd>
+              {sweep.sweepEnabled
+                ? sweep.intervalMs
+                  ? '每 ' + sweep.intervalMs / 1000 + ' 秒'
+                  : '已启用'
+                : '已停用'}
+            </dd>
+            <dt>最近清扫</dt>
+            <dd>{sweep.lastScanAt ? formatFullDateTime(sweep.lastScanAt) : '本进程尚未清扫'}</dd>
+            <dt>执行驱动</dt>
+            <dd>{sweep.providerComposed ? '已接入' : '未接入'}</dd>
+            <dt>计入容量</dt>
+            <dd>{capacity.countedStatuses.map((s) => labels[s] ?? s).join('、')}</dd>
+          </dl>
+          {(lastScan || lastReap) && (
+            <Disclosure className="device-ops-sweep">
+              <Disclosure.Summary>最近一次清扫结果</Disclosure.Summary>
+              <dl className="device-console-facts">
+                {lastScan && (
+                  <>
+                    <dt>扫描</dt>
+                    <dd>
+                      过期租约 {lastScan.expiredLeases} · 未知操作 {lastScan.unknownOperations} ·
+                      归档 {lastScan.archivedOperations} · 静默待确认{' '}
+                      {lastScan.quiescentPendingSurfaces} · 日志确认 {lastScan.settledFromJournal}
+                    </dd>
+                  </>
+                )}
+                {lastReap && (
+                  <>
+                    <dt>回收</dt>
+                    <dd>
+                      候选 {lastReap.candidates} · 回收 {lastReap.reaped} · 隔离{' '}
+                      {lastReap.quarantined}
+                    </dd>
+                  </>
+                )}
+              </dl>
+            </Disclosure>
+          )}
+        </PagePanel>
+      </div>
+      <PagePanel title="最近诊断" flush>
+        {events.length ? (
+          <ul className="device-ops-events">
+            {events.map((event, i) => (
+              <li key={event.time + ':' + event.name + ':' + i}>
+                <Tag
+                  color={
+                    event.level === 'error'
+                      ? 'error'
+                      : event.level === 'warn'
+                        ? 'warning'
+                        : 'default'
+                  }
+                  bordered={false}
+                >
+                  {labels[event.level] ?? event.level}
+                </Tag>
+                <span title={event.name}>{event.message || event.name}</span>
+                <time dateTime={event.time} title={formatFullDateTime(event.time)}>
+                  {formatFullDateTime(event.time).slice(5)}
+                </time>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ContentState icon={<Activity size={32} aria-hidden />} title="暂无诊断事件" />
+        )}
+      </PagePanel>
+    </>
+  );
+}

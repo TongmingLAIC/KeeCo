@@ -1,14 +1,45 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { requireDefaultAgentProtocolHash } from '@keeco/agent-protocol';
 import {
   sessionToolEvidence,
   historyContentDigest,
   sessionContextTranscript,
+  sessionHistoryProjection,
   type RunStore
 } from '@keeco/agent-runtime';
 import { NativeAgentTools, type NativeSessionCapabilities } from '@keeco/execution-plane';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
 describe('authorized Session evidence', () => {
+  it('derives the transcript and evidence together without reusing a changed notice', async () => {
+    const f = await evidenceFixture();
+    const section = {
+      ...f.section,
+      text: JSON.stringify({ traceReference: f.evidence.reference, trace: JSON.stringify(f.trace) })
+    };
+    const expected = sessionContextTranscript([f.section]);
+    const hash = vi.spyOn(requireDefaultAgentProtocolHash(), 'sha256Hex');
+    try {
+      const first = sessionHistoryProjection([section]);
+      expect(hash.mock.calls).toEqual([
+        [JSON.stringify([f.trace.runId, f.trace.callId, f.trace.invocation.id])],
+        [f.evidence.content]
+      ]);
+      expect(first).toEqual({ transcript: expected, historicalEvidence: [f.evidence] });
+      section.text = JSON.stringify({
+        traceReference: f.evidence.reference,
+        trace: { ...f.trace, outcome: 'failed', reason: 'unavailable', result: null }
+      });
+      const changed = sessionHistoryProjection([section]);
+      expect(changed.historicalEvidence[0]?.digest).not.toBe(f.evidence.digest);
+      expect(changed.historicalEvidence[0]?.content).toBe(changed.transcript[1]?.content);
+      expect(changed.historicalEvidence[0]?.content).toContain('unavailable');
+      expect(first.transcript).toEqual(expected);
+    } finally {
+      hash.mockRestore();
+    }
+  });
+
   it('exposes full and explicitly paged reads through the sealed native tool', async () => {
     const f = await evidenceFixture();
     f.run.status = 'running';
@@ -282,5 +313,9 @@ describe('authorized Session evidence', () => {
     ];
     expect(sessionToolEvidence(notices)).toEqual([]);
     expect(sessionContextTranscript(notices)).toHaveLength(4);
+    expect(sessionHistoryProjection(notices)).toEqual({
+      transcript: sessionContextTranscript(notices),
+      historicalEvidence: []
+    });
   });
 });

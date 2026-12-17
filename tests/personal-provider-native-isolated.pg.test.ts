@@ -128,14 +128,13 @@ run('personal provider in isolated full API assembly', () => {
       });
       expect(providerResponse.statusCode, providerResponse.body).toBe(201);
       const provider = providerResponse.json().data;
-      const keyResponse = await app.inject({
+      const keyRequest = await app.inject({
         method: 'POST',
         url: '/api/self/v1/gateway/api-keys',
         headers: owner,
-        payload: { name: 'isolated-native' }
+        payload: { name: 'unregistered', modelScope: ['zai/glm-5.3'], expiresAt: null }
       });
-      expect(keyResponse.statusCode, keyResponse.body).toBe(201);
-      const key = keyResponse.json();
+      expect(keyRequest.statusCode).toBe(400);
       // Reproduce production: tenant billing is configured, but this provider is personal.
       await pool.query(
         `INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit) SELECT tenant_id,1,0.000001,1,0.000001 FROM model_providers WHERE id=$1 ON CONFLICT (tenant_id) DO NOTHING`,
@@ -144,8 +143,8 @@ run('personal provider in isolated full API assembly', () => {
       const call = (model = 'zai/glm-5.3', extra: Record<string, unknown> = {}, count = false) =>
         app.inject({
           method: 'POST',
-          url: `/api/gateway/anthropic/v1/messages${count ? '/count_tokens' : ''}`,
-          headers: { 'x-api-key': key.token },
+          url: `/api/self/v1/gateway/anthropic/messages${count ? '/count_tokens' : ''}`,
+          headers: owner,
           payload: {
             model,
             max_tokens: 16,
@@ -209,14 +208,6 @@ run('personal provider in isolated full API assembly', () => {
         payload: { model: 'zai/glm-5.3', max_tokens: 16, messages: [] }
       });
       expect(foreign.statusCode).toBe(404);
-      for (const scopes of [{ models: ['other/model'] }, { endpoints: ['responses'] }]) {
-        await pool.query('UPDATE gateway_api_keys SET scopes=$1 WHERE id=$2', [
-          JSON.stringify(scopes),
-          key.id
-        ]);
-        expect((await call()).statusCode).toBe(403);
-      }
-      await pool.query("UPDATE gateway_api_keys SET scopes='{}' WHERE id=$1", [key.id]);
       await update({ status: 'disabled' });
       expect((await call()).statusCode).toBe(503);
       await update({ status: 'active', rpmLimit: 1 });
@@ -229,14 +220,6 @@ run('personal provider in isolated full API assembly', () => {
       await update({ tpmLimit: null, spendLimitMicros: 100 });
       expect((await call()).statusCode).toBe(503);
       await update({ spendLimitMicros: null });
-      const revoke = await app.inject({
-        method: 'POST',
-        url: '/api/self/v1/gateway/api-keys/delete',
-        headers: owner,
-        payload: { id: key.id }
-      });
-      expect(revoke.statusCode, revoke.body).toBe(200);
-      expect((await call()).statusCode).toBe(401);
       expect(received).toHaveLength(5);
     } finally {
       try {

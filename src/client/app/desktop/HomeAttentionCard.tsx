@@ -1,11 +1,9 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, CalendarDays, CircleHelp, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, CircleHelp, ShieldCheck } from 'lucide-react';
 import { Button, Modal } from '@keeco/components/basic';
 import { ReviewContent } from '@keeco/components/basic/ReviewContent';
-import { apiCommand } from '@keeco/shared/api';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
@@ -28,10 +26,7 @@ export function HomeAttentionCard({
   onChanged: () => Promise<unknown>;
 }) {
   useInterfaceLanguage();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [answerOpen, setAnswerOpen] = useState(false);
-  const pending = useRef(false);
   const answerButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const approval = todo.approval;
@@ -50,13 +45,6 @@ export function HomeAttentionCard({
           (question.payload as { askedByRun?: string } | null)?.askedByRun
         );
     }
-    const decision = todo.decision;
-    if (decision?.status === 'pending')
-      productMeasurements.begin(
-        'decision',
-        `${todo.sessionId}:${decision.id}:${decision.digest}`,
-        decision.runId
-      );
   }, [todo]);
   const Icon =
     todo.display?.icon === 'calendar'
@@ -64,7 +52,6 @@ export function HomeAttentionCard({
       : {
           approval: ShieldCheck,
           question: CircleHelp,
-          failure: TriangleAlert,
           connection: ShieldCheck
         }[todo.kind];
   const label =
@@ -72,28 +59,11 @@ export function HomeAttentionCard({
     {
       approval: '授权审批',
       question: '智能体提问',
-      failure: '任务失败',
       connection: '服务连接'
     }[todo.kind];
   const source =
     `/session/${encodeURIComponent(todo.sessionId)}` +
     (todo.connection ? '' : `?highlightItem=${encodeURIComponent(todo.itemId)}`);
-  const act = async (action: () => Promise<unknown>) => {
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
-    setError('');
-    try {
-      await action();
-      productMeasurements.handled('attention', todo.itemId);
-      await onChanged();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : interfaceCopy('操作失败，请重试'));
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  };
   const decide = async (decision: 'approved' | 'rejected' | 'task', offerDigest?: string) => {
     const request = todo.approval;
     if (!request) throw new Error(interfaceCopy('授权请求已失效，请刷新后重试'));
@@ -111,18 +81,6 @@ export function HomeAttentionCard({
       `${request.runId}:${request.callId}:${request.requestDigest}`
     );
   };
-  const retry = async () => {
-    const decision = todo.decision;
-    if (!decision || decision.status !== 'pending' || !decision.candidates.includes('retry'))
-      throw new Error(interfaceCopy('任务状态已变化，请打开会话核对'));
-    await apiCommand(
-      `/api/v1/sessions/${encodeURIComponent(todo.sessionId)}/human-decisions/${encodeURIComponent(decision.id)}/answer`,
-      { digest: decision.digest, choice: 'retry' }
-    );
-    productMeasurements.handled('decision', `${todo.sessionId}:${decision.id}:${decision.digest}`);
-  };
-  const retryAllowed =
-    todo.decision?.status === 'pending' && todo.decision.candidates.includes('retry');
   const facts = todo.display?.facts.map((fact) => (
     <p key={fact.label} className="home-approval-destination">
       {interfaceCopy(fact.label)}{' '}
@@ -204,7 +162,6 @@ export function HomeAttentionCard({
     <article
       className={`home-attention-card home-pending-${todo.display?.icon ?? todo.kind}`}
       aria-label={todo.title || interfaceCopy(label)}
-      aria-busy={busy}
       onClickCapture={(event) => {
         if (event.target instanceof Element && event.target.closest('a,button'))
           productMeasurements.begin('attention', todo.itemId);
@@ -222,19 +179,6 @@ export function HomeAttentionCard({
           {interfaceCopy('来源')}：{todo.sessionTitle || interfaceCopy('未命名会话')}{' '}
           <ArrowUpRight size={13} aria-hidden />
         </Link>
-        {todo.decision?.status === 'answered' && (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('你的选择已保存，正在恢复任务。')}
-          </StatusNotice>
-        )}
-        {error && (
-          <StatusNotice as="p" tone="error" className="home-section-status" role="alert">
-            {error}
-            <Button disabled={busy} onClick={() => void onChanged()}>
-              {interfaceCopy('刷新')}
-            </Button>
-          </StatusNotice>
-        )}
       </div>
       <div className="home-attention-actions">
         {todo.kind === 'question' &&
@@ -245,18 +189,6 @@ export function HomeAttentionCard({
           ) : (
             <Link to={source}>{interfaceCopy('去回答')}</Link>
           ))}
-        {todo.kind === 'failure' && (
-          <>
-            <Button
-              color="primary"
-              disabled={busy || !retryAllowed}
-              onClick={() => void act(retry)}
-            >
-              {interfaceCopy('重试')}
-            </Button>
-            <Link to={source}>{interfaceCopy('查看详情')}</Link>
-          </>
-        )}
       </div>
       {todo.question && (
         <Modal

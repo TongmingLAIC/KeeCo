@@ -5,12 +5,11 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Check, Laptop, ShieldCheck } from 'lucide-react';
-import { Alert, Button } from '@keeco/components/basic';
+import { Alert, Button, KeeCoLogo } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
-import { logoMarkUrl } from '@keeco/shared/branding';
 import './DeviceAuthorization.css';
 
 type Preview = { deviceName: string; accountId: string; displayName: string; expiresAt: string };
@@ -101,8 +100,7 @@ function DeviceAuthorizationPage() {
   return (
     <main className="device-authorization-page">
       <header className="device-authorization-brand">
-        <img src={logoMarkUrl} alt="" />
-        <strong>KeeCo</strong>
+        <KeeCoLogo wordmark />
       </header>
       <section className="device-authorization-panel" aria-labelledby="device-authorization-title">
         <div className="device-authorization-heading" aria-live="polite">

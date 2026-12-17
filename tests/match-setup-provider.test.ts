@@ -71,7 +71,10 @@ it('publishes the existing connection presets from registered Model routes in th
     'volcengine-ark',
     'openrouter',
     'moonshot-cn',
-    'siliconflow-cn'
+    'siliconflow-cn',
+    'cohere',
+    'jina-ocr',
+    'jina-deepsearch'
   ]);
   for (const preset of setupProviders()) {
     expect(matchModelServiceRoute(preset.baseUrl, preset.protocol)).toMatchObject({
@@ -80,7 +83,7 @@ it('publishes the existing connection presets from registered Model routes in th
       operations: { 'model.language.generate': '1.0.0' }
     });
   }
-  expect(new Set(setupProviders().map(({ modelService }) => modelService.id)).size).toBe(22);
+  expect(new Set(setupProviders().map(({ modelService }) => modelService.id)).size).toBe(24);
 });
 
 it('identifies explicitly registered normalized addresses and keeps product credentials distinct', () => {
