@@ -930,6 +930,10 @@ function SessionLayoutHost({
                   </nav>
                 )}
               </aside>
+            ) : navigation ? (
+              /* The rail sidebar is the whole left bar: the workspace host
+                 supplies it with the session column already absorbed. */
+              navigation
             ) : (
               <SidebarNavigation
                 ref={historyPanel}
