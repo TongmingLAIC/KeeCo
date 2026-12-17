@@ -147,6 +147,9 @@ export interface DisplayChart {
   categoryLabelAtFarEnd?: boolean | undefined;
   /** c:catAx/c:lblAlgn: category-label alignment within its slot (ctr default). */
   categoryLabelAlign?: 'ctr' | 'l' | 'r' | undefined;
+  /** c:catAx/c:crosses val="max": the value axis crosses the category axis at
+   *  its maximum, so on a column chart the value axis moves to the right edge. */
+  valueAxisAtMax?: boolean | undefined;
   /** c:catAx/c:tickLblSkip: label every nth category (2 = every other one). */
   categoryLabelSkip?: number | undefined;
   /** c:catAx/c:majorTickMark: a stub at each category boundary. */
@@ -1014,6 +1017,11 @@ export function parseChart(
   // c:catAx/c:lblAlgn aligns the category label within its slot.
   const categoryLblAlgnNode =
     categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'lblAlgn')[0];
+  // c:catAx/c:crosses val="max" puts the value axis at the category axis's far
+  // end (the right edge of a column chart) instead of its start.
+  const categoryCrossesNode =
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'crosses')[0];
+  const valueAxisAtMax = categoryCrossesNode ? attr(categoryCrossesNode, 'val') === 'max' : false;
   const categoryLblAlgn = categoryLblAlgnNode ? attr(categoryLblAlgnNode, 'val') : undefined;
   const categoryLabelAlign: 'ctr' | 'l' | 'r' | undefined =
     categoryLblAlgn === 'l' || categoryLblAlgn === 'r' || categoryLblAlgn === 'ctr'
@@ -1150,6 +1158,7 @@ export function parseChart(
     categoryAxisVisible,
     categoryAxisLabelsVisible,
     ...(categoryLabelAtFarEnd ? { categoryLabelAtFarEnd } : {}),
+    ...(valueAxisAtMax ? { valueAxisAtMax } : {}),
     ...(categoryLabelAlign ? { categoryLabelAlign } : {}),
     ...(categoryAxisNode ? { categoryTickMark: tickMarkValue(categoryAxisNode) } : {}),
     ...(categoryLabelSkip !== undefined ? { categoryLabelSkip } : {}),

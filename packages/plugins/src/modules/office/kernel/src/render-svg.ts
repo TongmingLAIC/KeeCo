@@ -500,6 +500,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     });
   if (axisScale) {
     const horizontal = chart.kind === 'bar';
+    // c:catAx/c:crosses val="max": the value axis crosses the category axis at
+    // its maximum, moving it to the far edge of the plot (right on a column
+    // chart, top on a bar chart).
+    const valueAxisRight = !horizontal && chart.valueAxisAtMax === true;
+    const valueAxisFar = horizontal && chart.valueAxisAtMax === true;
     // Category-axis major gridlines run perpendicular to the category axis:
     // vertical on a column chart, horizontal on a bar chart. They fall on the
     // category boundaries, including both plot edges.
@@ -610,12 +615,14 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
         if (chart.valueAxis?.visible !== false) {
           // tickLblPos=none hides only the label text; the axis line and its
-          // tick stubs stay.
+          // tick stubs stay. crosses=max puts the axis on the top edge.
+          const axisEdgeY = valueAxisFar ? y : y + h;
+          const labelY = valueAxisFar ? y - geometry.axisPx * 0.35 : y + h + geometry.axisPx * 1.1;
           const label =
             chart.valueAxis?.labelsVisible !== false
-              ? `<text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
+              ? `<text x="${px.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
               : '';
-          body += horizontalTick(px, y + h) + label;
+          body += horizontalTick(px, axisEdgeY) + label;
         }
       } else {
         const py = valueY(tick);
@@ -623,11 +630,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"${gridDash}/>`;
         }
         if (chart.valueAxis?.visible !== false) {
+          // crosses=max draws the value axis (and its labels) on the right edge.
+          const axisEdge = valueAxisRight ? x + w : x;
           const label =
             chart.valueAxis?.labelsVisible !== false
-              ? `<text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
+              ? `<text x="${(axisEdge + (valueAxisRight ? geometry.axisGap : -geometry.axisGap)).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="${valueAxisRight ? 'start' : 'end'}" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
               : '';
-          body += verticalTick(x, py) + label;
+          body += verticalTick(axisEdge, py) + label;
         }
       }
     }
@@ -638,13 +647,25 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const valueBottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
     const categoryLeftLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
     const categoryBottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
+    const valueRightLine = `<line x1="${(x + w).toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
+    const valueTopLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${y.toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
     const leftLine = chart.kind === 'bar' ? categoryLeftLine : valueLeftLine;
     const bottomLine = chart.kind === 'bar' ? valueBottomLine : categoryBottomLine;
     const valueAxisVisible = chart.valueAxis?.visible !== false;
     const leftVisible = chart.kind === 'bar' ? showCategoryAxis : valueAxisVisible;
     const bottomVisible = chart.kind === 'bar' ? valueAxisVisible : showCategoryAxis;
-    if (leftVisible) body += leftLine;
-    if (bottomVisible) body += bottomLine;
+    if (valueAxisRight) {
+      // The value axis moved to the right edge; the category axis stays put.
+      if (showCategoryAxis) body += chart.kind === 'bar' ? categoryLeftLine : categoryBottomLine;
+      if (valueAxisVisible) body += valueRightLine;
+    } else if (valueAxisFar) {
+      // The value axis moved to the top edge; the category axis stays put.
+      if (showCategoryAxis) body += categoryLeftLine;
+      if (valueAxisVisible) body += valueTopLine;
+    } else {
+      if (leftVisible) body += leftLine;
+      if (bottomVisible) body += bottomLine;
+    }
   }
   // c:dLbls/c:numFmt@formatCode formats a data label's numeric part; the
   // percent-stacked labels already read as a percent, so they keep their form.
