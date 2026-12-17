@@ -203,19 +203,6 @@ export function buildTrustedModelEntries(
     const { defaultModelId, defaultModelName } = result['data'];
     return { defaultModelId, defaultModelName };
   };
-  const modelCatalog = trustedRouteEntry(availableModelsRoute, {
-    ...catalogMount,
-    payload: optionalObject
-  });
-  const modelDefaultGet = trustedRouteEntry(defaultModelRoute, {
-    ...catalogMount,
-    payload: optionalObject
-  });
-  const modelDefaultSave = trustedRouteEntry(saveDefaultModelRoute, {
-    ...catalogMount,
-    payload: optionalObject
-  });
-
   const modelCheck = trustedRouteEntry<ModelCheckRouteContext>(modelCheckRoute, {
     payload: {
       safeParse: (raw) => ({ success: true, data: isObject(raw) ? raw : {} })

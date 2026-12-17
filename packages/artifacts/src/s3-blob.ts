@@ -630,7 +630,7 @@ async function confirmS3Result(
     !Array.from(root.childNodes).some(
       (child) =>
         child.nodeType === 1 &&
-        (child as Element).localName === 'ETag' &&
+        child.localName === 'ETag' &&
         (child.textContent ?? '').trim()
     )
   )

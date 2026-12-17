@@ -469,36 +469,6 @@ export function buildTrustedSessionEntries(
       return listServices(null);
     return { providers: await listProviders(payload), models: await listModels(payload) };
   };
-  const objectPayload = {
-    safeParse: (raw: unknown) =>
-      isObject(raw) ? { success: true as const, data: raw } : { success: false as const }
-  };
-  // No key material, masked or not, crosses the native bridge.
-  const withoutKeyPreview =
-    (entry: TrustedEntryHandler): TrustedEntryHandler =>
-    async (raw) => {
-      const result = await entry(raw);
-      const answer = isObject(result) && isObject(result['body']) ? result['body'] : result;
-      const data = isObject(answer) ? answer['data'] : undefined;
-      for (const row of Array.isArray(data) ? data : [data])
-        if (isObject(row) && 'apiKeyPreview' in row) row['apiKeyPreview'] = null;
-      return result;
-    };
-  const noPayload = {
-    safeParse: (raw: unknown) =>
-      raw === null || raw === undefined
-        ? { success: true as const, data: {} }
-        : { success: false as const }
-  };
-  const listProviders = withoutKeyPreview(
-    trustedRouteEntry(listOwnProvidersRoute, { ...catalogMount, payload: noPayload })
-  );
-  const listModels = trustedRouteEntry(listOwnModelsRoute, { ...catalogMount, payload: noPayload });
-  // One bridge read answers both list routes; the caller picks its route's answer.
-  const modelSettingsGet: TrustedEntryHandler = async (payload) => ({
-    providers: await listProviders(payload),
-    models: await listModels(payload)
-  });
 
   const createProvider = withoutKeyPreview(
     trustedRouteEntry(createOwnProviderRoute, { ...catalogMount, payload: objectPayload })

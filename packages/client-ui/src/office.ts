@@ -231,7 +231,6 @@ export interface DocxBlock {
   hasHyperlinks?: boolean;
   /** Bookmark anchors in this paragraph, in document order. */
   bookmarks?: { name: string; start: number; end: number }[];
-  ruby?: { start: number; text: string; rubyText: string }[];
   /** An inline checkbox content control (待办事项) on this paragraph; its state
    *  lives in the native control, not in the paragraph text or runs. */
   checkbox?: { checked: boolean };

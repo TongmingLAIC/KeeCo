@@ -896,7 +896,13 @@ export async function composeHostServices(d: IdentityScope) {
     // both consult the live settings and the files on disk, never a snapshot.
     d.knowledgePlans.videoAvailable = async () => Boolean(await knowledge.videoPaths());
     await d.knowledgePlans.initialize();
-    registerKnowledgePlanRoutes(app, d.knowledgePlans, knowledge);
+    registerKnowledgePlanRoutes(
+      app,
+      d.knowledgePlans,
+      knowledge,
+      sessions.store,
+      config.runtime.workspaceId
+    );
     if (d.ttsSpeechList) registerKnowledgeTtsModelsRoute(app, d.ttsSpeechList);
     if (options.hostKey?.chooseProjectDirectory) {
       kleinPlugins = new KleinPluginHost({

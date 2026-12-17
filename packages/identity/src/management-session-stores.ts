@@ -363,7 +363,8 @@ export class HostManagementSessionStore implements ManagementSessionStore<LocalM
         [input.source.sessionId, input.source.ownerId]
       );
       const check = this.live(input.source, at);
-      if (held.changes !== 1 || !(await tx.query(check.sql, check.params)).rows.length)
+      const liveRows = await tx.query(check.sql, check.params);
+      if (held.changes !== 1 || !liveRows.rows.length)
         throw new ManagementSessionError('management_denied');
       await tx.transaction([
         {
@@ -430,7 +431,8 @@ export class HostManagementSessionStore implements ManagementSessionStore<LocalM
 
 /** Already-issued host management references keep their table and migration domain. */
 export async function openSqliteHostManagementSessions(
-  db: SqliteOwnerDatabase
+  db: SqliteOwnerDatabase,
+  options: { now?: () => Date } = {}
 ): Promise<HostManagementSessionStore> {
   await db.migrate('local-management-credentials', 1, [
     {
@@ -446,5 +448,5 @@ export async function openSqliteHostManagementSessions(
     )`
     }
   ]);
-  return new HostManagementSessionStore(sqliteEngine(db));
+  return new HostManagementSessionStore(sqliteEngine(db), options.now);
 }

@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PeerSessionBinding } from '@keeco/connections';
 import { newEntityId } from '@keeco/ids';
-import { defineTable, type EngineValue, type StorageEngine } from '@keeco/storage';
+import { defineTable, type EngineValue, type SqliteDatabase, type StorageEngine } from '@keeco/storage';
+import { applyDomainMigrations, sqliteEngine } from '@keeco/storage/driver';
 import { z } from 'zod';
 
 type Actor = { tenantId: string; userId: string };

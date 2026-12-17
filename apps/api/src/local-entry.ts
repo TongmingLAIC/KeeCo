@@ -841,56 +841,6 @@ function localStartupFailure(
   }
 }
 
-function localStartupFailure(
-  error: unknown,
-  seen = new Set<Error>()
-): LocalHostStartupFailure | null {
-  if (!(error instanceof Error) || seen.has(error)) return null;
-  seen.add(error);
-  const code = 'code' in error ? error.code : error.message;
-  switch (code) {
-    case 'sqlite_owner_locked':
-      return 'local_data_in_use';
-    case 'ENOSPC':
-    case 'EDQUOT':
-    case 'sqlite_disk_full':
-    case 'sqlite_write_reservation_exhausted':
-      return 'local_disk_full';
-    case 'EROFS':
-    case 'sqlite_readonly':
-      return 'local_data_readonly';
-    case 'sqlite_schema_newer_than_runtime':
-    case 'sqlite_domain_schema_newer_than_runtime':
-      return 'local_data_newer';
-    case 'sqlite_corrupt':
-      return 'local_data_check_failed';
-    case 'sqlite_migration_checksum_mismatch':
-    case 'sqlite_domain_migration_gap':
-    case 'sqlite_migration_foreign_key_violation':
-      return 'local_data_upgrade_failed';
-    case 'secret_key_locked':
-      return 'local_key_locked';
-    case 'host_key_unavailable':
-    case 'secret_key_missing':
-    case 'secret_key_unsupported':
-    case 'secret_key_unavailable':
-      return 'local_key_unavailable';
-    case 'EADDRINUSE':
-      return 'local_port_in_use';
-    default: {
-      const cause = localStartupFailure(error.cause, seen);
-      if (cause) return cause;
-      if (error instanceof AggregateError) {
-        for (const child of error.errors) {
-          const failure = localStartupFailure(child, seen);
-          if (failure) return failure;
-        }
-      }
-      return null;
-    }
-  }
-}
-
 // Execute only when run directly (Electron Main / CLI), never on import.
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {
   void main().catch((error) => {

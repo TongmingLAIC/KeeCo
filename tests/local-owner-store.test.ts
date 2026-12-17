@@ -16,6 +16,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   openSqliteAccountIdentityStore,
   openSqliteAccountConnections,
+  openSqliteHostManagementSessions,
   openSqliteLocalOwnerStore,
   migrateLocalOwnerTables,
   type OutboundCredentialSealer
