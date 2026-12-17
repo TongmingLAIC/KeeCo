@@ -750,7 +750,22 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
     );
     const swatch = legendKeySwatch(String(value), px, py, anchor, size, color);
-    return `${swatch}<text x="${px.toFixed(2)}" y="${py.toFixed(2)}" text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
+    const background = labelBackground(String(value), px, py, anchor, size);
+    return `${background}${swatch}<text x="${px.toFixed(2)}" y="${py.toFixed(2)}" text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
+  };
+  // c:dLbls/c:spPr paints a filled box behind a data label. Text width is
+  // estimated from the glyph count, matching the swatch and layout estimates.
+  const labelBackground = (
+    text: string,
+    px: number,
+    baseline: number,
+    anchor: string,
+    size: number
+  ) => {
+    if (!chart.dataLabelFill || !text) return '';
+    const width = text.length * size * 0.55 + 6;
+    const left = anchor === 'middle' ? px - width / 2 : anchor === 'end' ? px - width : px;
+    return `<rect x="${left.toFixed(2)}" y="${(baseline - size).toFixed(2)}" width="${width.toFixed(2)}" height="${(size * 1.35).toFixed(2)}" fill="${chart.dataLabelFill}"/>`;
   };
   // c:showLegendKey puts a small colour swatch before a data label. Text width
   // is estimated from the glyph count so the swatch sits just left of the label.
@@ -861,6 +876,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           point?.text ??
           (parts.length ? parts.join(point?.separator ?? chart.dataLabelSeparator ?? ' · ') : '');
         if (text) {
+          body += labelBackground(text, labelX, labelY, 'middle', size);
           body += legendKeySwatch(text, labelX, labelY, 'middle', size, color);
           body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(text)}</text>`;
         }
