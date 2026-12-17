@@ -1103,15 +1103,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     series.pointColors?.[index] ??
     ((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) ||
       series.color);
-  // c:ser/c:spPr/a:gradFill paints the bars with a gradient. Register one
-  // <linearGradient> per series the first time a bar needs it.
+  // c:spPr/a:gradFill paints a mark with a gradient. Register one
+  // <linearGradient> each time a mark needs it.
   let gradientSeq = 0;
   const gradientDefs: string[] = [];
-  const gradientPaint = (series: DisplayChart['series'][number], value: number): string | null => {
-    if (!series.gradient || series.noFill) return null;
-    const invert = series.invertNegative ?? chart.invertIfNegative;
-    if (invert && value < 0) return null;
-    const { stops, angleDeg } = series.gradient;
+  type ChartGradient = NonNullable<DisplayChart['series'][number]['gradient']>;
+  const paintGradient = (gradient: ChartGradient): string => {
+    const { stops, angleDeg } = gradient;
     const id = `chart-grad-${gradientSeq++}`;
     const angle = ((angleDeg % 360) * Math.PI) / 180;
     const x2 = (Math.cos(angle) + 1) / 2;
@@ -1126,15 +1124,19 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     );
     return `url(#${id})`;
   };
-  // c:ser/c:spPr/a:pattFill paints the bars with a hatch pattern; register one
-  // <pattern> per series the first time a bar needs it.
-  let patternSeq = 0;
-  const patternDefs: string[] = [];
-  const patternPaint = (series: DisplayChart['series'][number], value: number): string | null => {
-    if (!series.pattern || series.noFill) return null;
+  const gradientPaint = (series: DisplayChart['series'][number], value: number): string | null => {
+    if (!series.gradient || series.noFill) return null;
     const invert = series.invertNegative ?? chart.invertIfNegative;
     if (invert && value < 0) return null;
-    const { preset, foreground, background } = series.pattern;
+    return paintGradient(series.gradient);
+  };
+  // c:spPr/a:pattFill paints a mark with a hatch pattern; register one
+  // <pattern> each time a mark needs it.
+  let patternSeq = 0;
+  const patternDefs: string[] = [];
+  type ChartPattern = NonNullable<DisplayChart['series'][number]['pattern']>;
+  const paintPattern = (pattern: ChartPattern): string => {
+    const { preset, foreground, background } = pattern;
     const id = `chart-patt-${patternSeq++}`;
     const motif =
       preset.includes('Horz') || preset.includes('dash')
@@ -1146,6 +1148,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="${background}"/>${motif}</pattern>`
     );
     return `url(#${id})`;
+  };
+  const patternPaint = (series: DisplayChart['series'][number], value: number): string | null => {
+    if (!series.pattern || series.noFill) return null;
+    const invert = series.invertNegative ?? chart.invertIfNegative;
+    if (invert && value < 0) return null;
+    return paintPattern(series.pattern);
   };
   // Every paint def the bars/slices registered, wrapped for a <defs> block. A
   // chart branch returns through this so its gradients/patterns resolve.
@@ -1296,13 +1304,20 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         chartPointColor(chart, index) ??
         chart.series[0]?.color ??
         '#4F81BD';
-      // A series gradFill/patternFill paints slices that keep the series colour;
+      // A per-point c:dPt gradFill/patternFill paints just this slice. Otherwise
+      // a series gradFill/patternFill paints slices that keep the series colour;
       // a per-point c:dPt colour (or varyColors) still wins.
       const series = chart.series[0];
+      const pointGradient = chart.pointGradients?.[index];
+      const pointPattern = chart.pointPatterns?.[index];
       const color =
-        (series && flatColor === series.color
-          ? (patternPaint(series, value) ?? gradientPaint(series, value))
-          : null) ?? flatColor;
+        (pointPattern
+          ? paintPattern(pointPattern)
+          : pointGradient
+            ? paintGradient(pointGradient)
+            : series && flatColor === series.color
+              ? (patternPaint(series, value) ?? gradientPaint(series, value))
+              : null) ?? flatColor;
       const path =
         `M${(sliceX + r * Math.cos(angle)).toFixed(2)},${(sliceY + r * Math.sin(angle)).toFixed(2)}A${r},${r} 0 ${large} 1 ${(sliceX + r * Math.cos(next)).toFixed(2)},${(sliceY + r * Math.sin(next)).toFixed(2)}` +
         (inner
