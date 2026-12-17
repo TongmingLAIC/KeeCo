@@ -2217,7 +2217,8 @@ function SessionPageContent({
             />
           ) : null}
         </SessionChangesCard>
-          {changesOpen && changesDismissed ? (
+          {/* 收起面板（rail）不改变 dismissed 语义：stub 随面板重新展开而可见。 */}
+          {changesDismissed ? (
             <ContentState
               layout="fill"
               title={interfaceCopy('产物与变更已收起')}
@@ -3251,7 +3252,16 @@ function SessionPageContent({
                     office.cancelPendingOfficeOpen();
                     tabs.newTab(full);
                   }}
-                  onHide={tabs.hide}
+                  onHide={() => {
+                    // 收起面板时，打开中的产物卡片原地收起（stub 与「重新打开」留在
+                    // changes 面板里，读屏经 rail 标签条仍可达），面板本体收成 rail。
+                    if (tabs.active === 'changes' && !changesDismissed) setChangesDismissed(true);
+                    tabs.hide();
+                  }}
+                  onRestore={() => {
+                    const key = tabs.resumeKey;
+                    if (key) void selectTab(key);
+                  }}
                   onToggleFull={tabs.toggleFull}
                   onClose={closeSelectedTab}
                   onCloseMany={closeSelectedTabs}

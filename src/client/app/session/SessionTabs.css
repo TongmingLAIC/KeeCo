@@ -48,6 +48,14 @@
 .sess-tab-panel[hidden] {
   display: none;
 }
+/* 收起 rail：标签条留在右缘，内容区全部隐藏，会话列回占全宽。 */
+.sess-tabs[data-collapsed] .sess-tab-workspace {
+  display: none;
+}
+.sess-tabs[data-collapsed] {
+  align-self: start;
+  width: 340px;
+}
 .sess-tab-panel {
   position: relative;
   flex: 1;

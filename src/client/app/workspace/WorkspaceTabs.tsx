@@ -47,6 +47,7 @@ import {
   Users,
   ListTree,
   PanelRightClose,
+  PanelRightOpen,
   TerminalSquare,
   Store,
   FolderKanban,
@@ -93,6 +94,7 @@ export function WorkspaceTabs({
   onReopen,
   onReorder,
   onHide,
+  onRestore,
   onEmptyFocus,
   onNew,
   onNewResource,
@@ -121,6 +123,8 @@ export function WorkspaceTabs({
   onReopen?: () => void;
   onReorder?: (key: string, target: string, after: boolean) => void;
   onHide: () => void;
+  /** Collapsed-rail restore: brings back the last viewed tab instead of hiding. */
+  onRestore?: () => void;
   onEmptyFocus?: () => void;
   onNew?: (full?: boolean) => void;
   onNewResource?: (kind: 'browser' | 'computer') => void;
@@ -143,6 +147,10 @@ export function WorkspaceTabs({
   // The start guide is a function state, not a strip tab: the "+" button at the
   // strip's end opens it, so it never renders as (or competes with) a real tab.
   const stripTabs = tabs.filter((tab) => tab.kind !== 'start');
+  // 收起 ≠ 销毁：桌面收起后标签条留在读屏树里（slim rail），键盘仍可切回；
+  // 无任何标签或窄屏 compact 仍整体隐藏。
+  const collapsedRail = !compact && !active && stripTabs.length > 0;
+  const railFocusKey = collapsedRail ? stripTabs[0]?.key : undefined;
   const stripIndex = new Map(tabs.map((tab) => [tab.key, 0]));
   {
     let index = 0;
@@ -305,7 +313,10 @@ export function WorkspaceTabs({
               }}
             />
           )}
-          {tabs.map((tab, index) => {
+          {/* 收起 rail 只显示真实标签：start 伪标签仍可经「+」打开，rail 空间留给真标签。 */}
+          {tabs
+            .filter((tab) => !collapsedRail || tab.kind !== 'start')
+            .map((tab, index) => {
             const label = workspaceTabLabel(tab, tabs);
             const site =
               tab.kind === 'interaction-resource' &&
@@ -433,7 +444,8 @@ export function WorkspaceTabs({
                   tabProps={{
                     id: `${id}-tab-${index}`,
                     'aria-controls': `${id}-panel-${index}`,
-                    tabIndex: active === tab.key ? 0 : -1,
+                    // 收起 rail 里没有选中标签：首标签保留 Tab 停留点。
+                    tabIndex: active === tab.key || tab.key === railFocusKey ? 0 : -1,
                     onClick: () => {
                       void onSelect(tab.key);
                     },
@@ -481,11 +493,19 @@ export function WorkspaceTabs({
         {(!directoryTab || active) && (
           <EditorTabAction
             htmlType="button"
-            aria-label={hideLabel ?? interfaceCopy('收起标签页')}
-            title={hideLabel ?? interfaceCopy('收起标签页')}
-            onClick={onHide}
+            aria-label={
+              active || directoryTab
+                ? (hideLabel ?? interfaceCopy('收起标签页'))
+                : interfaceCopy('展开标签页')
+            }
+            title={
+              active || directoryTab
+                ? (hideLabel ?? interfaceCopy('收起标签页'))
+                : interfaceCopy('展开标签页')
+            }
+            onClick={active || directoryTab || !onRestore ? onHide : onRestore}
           >
-            <PanelRightClose size={17} />
+            {active || directoryTab ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
           </EditorTabAction>
         )}
       </EditorTabHeader>
@@ -495,7 +515,8 @@ export function WorkspaceTabs({
     <aside
       className="sess-tabs"
       aria-label={interfaceCopy(compact ? '工作区' : '工具面板')}
-      hidden={!active}
+      hidden={!active && !collapsedRail}
+      data-collapsed={collapsedRail || undefined}
       data-resizing={resizing}
       onPointerDownCapture={() => setKeyboardTarget(undefined)}
       onKeyDownCapture={(event) => {

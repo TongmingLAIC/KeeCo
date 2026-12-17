@@ -455,7 +455,9 @@ it('keeps panel drafts mounted while switching and hiding; supports keyboard tab
   fireEvent.click(screen.getByRole('button', { name: '恢复左右分栏' }));
   expect(screen.getByLabelText('目标与续行草稿')).toHaveProperty('value', '保留内容');
   fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
-  expect(screen.queryByRole('tablist')).toBeNull();
+  // 收起 ≠ 销毁：rail 保留标签条，键盘与读屏仍可切回。
+  expect(screen.getByRole('tablist')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '展开标签页' })).toBeTruthy();
   fireEvent.click(screen.getByText('打开目标'));
   expect(screen.getByLabelText('目标与续行草稿')).toHaveProperty('value', '保留内容');
 });

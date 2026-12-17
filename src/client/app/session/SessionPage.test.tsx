@@ -386,7 +386,7 @@ it.each([
       // PR2: files open inside the editor container. Its container tab is selected
       // on the strip and the file shows up as the selected nested tab beneath it.
       expect(
-        (await screen.findByRole('tab', { name: '编辑器' })).getAttribute('aria-selected')
+        (await screen.findByRole('tab', { name: '文件' })).getAttribute('aria-selected')
       ).toBe('true');
       expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
         'true'
@@ -1576,7 +1576,9 @@ it.each(['select', 'hide'])(
         'true'
       );
     } else {
-      expect(screen.queryByRole('tablist')).toBeNull();
+      // 收起 ≠ 销毁：标签条留在 rail 里，键盘与读屏仍可切回。
+      expect(screen.getByRole('tablist')).toBeTruthy();
+      expect(screen.getByRole('button', { name: '展开标签页' })).toBeTruthy();
       expect(screen.getByRole('button', { name: '恢复工作区' })).toBeTruthy();
     }
     expect(screen.queryByRole('tab', { name: '目标与续行', hidden: true })).toBeNull();
@@ -1723,7 +1725,7 @@ it.each(['start', 'collapsed'])(
         expect(screen.getByRole('tab', { name: 'first.docx' }).getAttribute('aria-selected')).toBe(
           'false'
         );
-      } else expect(screen.queryByRole('tablist')).toBeNull();
+      } else expect(screen.getByRole('tablist')).toBeTruthy(); // 收起 ≠ 销毁：rail 保留标签条
       expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
     } finally {
       cleanup();
