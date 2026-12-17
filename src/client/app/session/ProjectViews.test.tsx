@@ -30,6 +30,8 @@ const mocks = vi.hoisted(() => ({
   workspaceLog: vi.fn(),
   send: vi.fn(),
   navigate: vi.fn(),
+  deletePreview: vi.fn(),
+  remove: vi.fn(),
   location: { search: '?project=project-a' }
 }));
 vi.mock('@keeco/plugins/projects/client/api/projectMemory', () => ({
@@ -69,7 +71,9 @@ vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
   readProjectFile: mocks.fileRead,
   getProjectWorkspace: mocks.workspace,
   getProjectWorkspaceDiff: mocks.workspaceDiff,
-  getProjectWorkspaceLog: mocks.workspaceLog
+  getProjectWorkspaceLog: mocks.workspaceLog,
+  getProjectDeletePreview: mocks.deletePreview,
+  deleteProject: mocks.remove
 }));
 vi.mock('react-router-dom', async (original) => ({
   ...(await original<typeof import('react-router-dom')>()),
@@ -856,4 +860,92 @@ it('keeps legacy material links in Files and disables reference changes for arch
   ).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: '移除引用' }));
   expect(mocks.removeMaterial).not.toHaveBeenCalled();
+});
+
+it('deletes only after the typed project name matches and reports the removal scope', async () => {
+  mocks.location.search = '?project=project-a&tab=settings';
+  mocks.get.mockResolvedValue({ project });
+  mocks.deletePreview.mockResolvedValue({
+    sessions: 3,
+    attachments: 7,
+    workspaceFolder: null
+  });
+  mocks.remove.mockResolvedValue({ removed: true, workspaceDirectory: null });
+  render(
+    <MemoryRouter>
+      <ProjectDetails projectId={project.id} />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '删除' }));
+  const dialog = await screen.findByRole('dialog');
+  await within(dialog).findByText('将删除 3 个会话');
+  within(dialog).getByText('将清除 7 条附件记录');
+  expect(within(dialog).queryByText(/工作区目录将从磁盘删除/)).toBeNull();
+  const confirm = within(dialog).getByRole('button', {
+    name: '删除'
+  }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.change(within(dialog).getByLabelText('输入项目名称确认删除'), {
+    target: { value: '个人产' }
+  });
+  expect(confirm.disabled).toBe(true);
+  fireEvent.change(within(dialog).getByLabelText('输入项目名称确认删除'), {
+    target: { value: '个人产品' }
+  });
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith('project-a', 1));
+  await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/projects'));
+});
+
+it('deletes from the project menu only after preview and typed-name confirmation', async () => {
+  mocks.get.mockResolvedValue({ project });
+  mocks.deletePreview.mockResolvedValue({
+    sessions: 2,
+    attachments: 0,
+    workspaceFolder: 'D:/work/demo'
+  });
+  mocks.remove.mockResolvedValue({
+    removed: true,
+    workspaceDirectory: { path: 'D:/work/demo', removed: true }
+  });
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <MemoryRouter>
+        <ProjectActionsMenu
+          project={project}
+          pinned={false}
+          onPin={() => {}}
+          beforeNavigate={() => true}
+          onOpen={() => {}}
+        >
+          {(trigger) => <div>{trigger}</div>}
+        </ProjectActionsMenu>
+      </MemoryRouter>
+    </ConfigProvider>
+  );
+  const openDelete = async () => {
+    fireEvent.click(screen.getByRole('button', { name: '个人产品 的更多操作' }));
+    const item = await screen.findByRole('menuitem', { name: '删除项目' });
+    expect(item.classList.contains('ant-dropdown-menu-item-danger')).toBe(true);
+    fireEvent.click(item);
+  };
+  await openDelete();
+  const dialog = await screen.findByRole('dialog');
+  await within(dialog).findByText('将删除 2 个会话');
+  within(dialog).getByText('工作区目录将从磁盘删除：D:/work/demo');
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(mocks.remove).not.toHaveBeenCalled();
+  await openDelete();
+  const confirmDialog = await screen.findByRole('dialog');
+  const confirm = within(confirmDialog).getByRole('button', { name: '删除' }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.change(within(confirmDialog).getByLabelText('输入项目名称确认删除'), {
+    target: { value: '个人产品' }
+  });
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith('project-a', 1));
+  await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/projects'));
 });

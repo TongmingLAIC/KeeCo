@@ -64,6 +64,11 @@ import { applyNotificationsSchema, applyResidentAgentsSchema } from '@keeco/loca
 import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
 import { createLocalProjectFoldersPlugin } from '@keeco/plugins/projects';
 import { openSqliteProjects } from '@keeco/plugins/sessions';
+import {
+  nodeStatFs,
+  resolveWorkspaceMinFreeBytes,
+  selectWorkspaceRoot
+} from '@keeco/storage/local';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { createSpeechPlugin } from '@keeco/plugins/speech';
 import type { FastifyRequest } from 'fastify';
@@ -1047,13 +1052,37 @@ export async function composeHostServices(d: IdentityScope) {
   const nativeLibrary = d.runtime.context.nativeAgentCatalog?.library;
   const nativeCatalogLinks = d.runtime.context.nativeAgentCatalog?.links;
   if (options.hostKey?.chooseProjectDirectory) {
+    // Default workspace ladder (feat/project-default-workspace): configured
+    // root → D: with headroom → largest other volume → dataRoot/workspaces.
+    const resolveWorkspaceRoot = async () => {
+      const resolution = await selectWorkspaceRoot({
+        dataRoot: layout.root,
+        configuredRoot: config.personal?.workspaceRoot,
+        platform: process.platform,
+        statfs: nodeStatFs,
+        thresholdBytes: resolveWorkspaceMinFreeBytes(config.personal?.workspacePolicy?.minFreeBytes)
+      });
+      return resolution.freeBytes === null
+        ? {
+            root: resolution.root,
+            source: resolution.source,
+            thresholdBytes: resolution.thresholdBytes
+          }
+        : {
+            root: resolution.root,
+            source: resolution.source,
+            freeBytes: resolution.freeBytes,
+            thresholdBytes: resolution.thresholdBytes
+          };
+    };
     const folderFiber = d.runtime.context.plugin(
       createLocalProjectFoldersPlugin({
         db: d.database,
         projects,
         dataRoot: layout.root,
         ...(options.localPathSearchHome ? { searchHome: options.localPathSearchHome } : {}),
-        pick: () => options.hostKey!.chooseProjectDirectory!()
+        pick: () => options.hostKey!.chooseProjectDirectory!(),
+        resolveWorkspaceRoot
       })
     );
     await folderFiber;
