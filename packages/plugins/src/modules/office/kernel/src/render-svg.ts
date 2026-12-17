@@ -1111,7 +1111,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     style = chart.dataLabelStyle,
     rotation = chart.dataLabelRotation,
     fill = chart.dataLabelFill,
-    border: string | undefined = chart.dataLabelBorder
+    border: string | undefined = chart.dataLabelBorder,
+    legendKey: boolean | undefined = undefined
   ) => {
     const size = ((style?.fontSizePt ?? 10) * 4) / 3;
     const color = style?.color ?? dataColor;
@@ -1119,7 +1120,15 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? defaultFont,
       style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily ?? defaultEaFont
     );
-    const swatch = legendKeySwatch(String(value), px, py, anchor, size, color);
+    const swatch = legendKeySwatch(
+      String(value),
+      px,
+      py,
+      anchor,
+      size,
+      color,
+      legendKey ?? chart.showLegendKey
+    );
     const background = labelBackground(String(value), px, py, anchor, size, fill, border);
     const transform = labelRotation(px, py, rotation);
     return `${background}${swatch}<text x="${px.toFixed(2)}" y="${py.toFixed(2)}"${transform} text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
@@ -1158,9 +1167,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     baseline: number,
     anchor: string,
     size: number,
-    color: string
+    color: string,
+    enabled = chart.showLegendKey
   ) => {
-    if (!chart.showLegendKey || !text) return '';
+    if (!enabled || !text) return '';
     const width = text.length * size * 0.55;
     const left = anchor === 'middle' ? px - width / 2 : anchor === 'end' ? px - width : px;
     const swatch = size * 0.9;
@@ -1268,7 +1278,15 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (text) {
           const baseline = labelY + size * 0.35;
           body += labelBackground(text, labelX, labelY, 'middle', size, point?.fill, point?.border);
-          body += legendKeySwatch(text, labelX, labelY, 'middle', size, color);
+          body += legendKeySwatch(
+            text,
+            labelX,
+            labelY,
+            'middle',
+            size,
+            color,
+            point?.legendKey ?? chart.showLegendKey
+          );
           body += `<text x="${labelX.toFixed(2)}" y="${baseline.toFixed(2)}"${labelRotation(labelX, baseline, point?.rotation)} text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(text)}</text>`;
         }
       }
@@ -1380,7 +1398,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             point?.style,
             point?.rotation,
             point?.fill,
-            point?.border
+            point?.border,
+            point?.legendKey
           );
         }
       });
@@ -1520,7 +1539,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             chart.pointLabels?.[index]?.style,
             chart.pointLabels?.[index]?.rotation,
             chart.pointLabels?.[index]?.fill,
-            chart.pointLabels?.[index]?.border
+            chart.pointLabels?.[index]?.border,
+            chart.pointLabels?.[index]?.legendKey
           );
         });
       }
@@ -1767,7 +1787,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           point?.style,
           point?.rotation,
           point?.fill,
-          point?.border
+          point?.border,
+          point?.legendKey
         );
       }
     });
