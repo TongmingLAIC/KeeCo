@@ -105,6 +105,8 @@ export interface DisplayChart {
   /** c:chartSpace/c:spPr/a:ln@w: the chart-area outline width in points. */
   areaBorderWidth?: number | undefined;
   ink?: string | undefined;
+  /** c:chartSpace/c:txPr: the chart-wide default text style (font, size). */
+  chartTextStyle?: ChartTextStyle | undefined;
   pointColors?: Record<number, string>;
   /** c:explosion on a pie/doughnut slice (c:dPt/c:explosion), as a percent of
    *  the radius pushed outward. A series-wide c:explosion lives in
@@ -1298,6 +1300,7 @@ export function parseChart(
     ...(areaLine.color ? { areaBorder: areaLine.color } : {}),
     ...(areaLine.width ? { areaBorderWidth: areaLine.width } : {}),
     ink: chartTextStyle?.color,
+    ...(chartTextStyle ? { chartTextStyle } : {}),
     legendStyle,
     ...(legendFill ? { legendFill } : {}),
     ...(legendBorder ? { legendBorder } : {}),

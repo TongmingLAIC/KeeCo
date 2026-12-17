@@ -426,21 +426,24 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const dataColor = chart.dataLabelStyle?.color ?? ink;
   const titleColor = chart.titleStyle?.color ?? ink;
   const legendColor = chart.legendStyle?.color ?? ink;
+  // c:chartSpace/c:txPr sets the chart-wide default font; a per-part txPr wins.
+  const defaultFont = chart.chartTextStyle?.fontFamily ?? 'Arial';
+  const defaultEaFont = chart.chartTextStyle?.eaFontFamily;
   const axisFont = cssFontFamily(
-    chart.axisLabelStyle?.fontFamily ?? 'Arial',
-    chart.axisLabelStyle?.eaFontFamily
+    chart.axisLabelStyle?.fontFamily ?? defaultFont,
+    chart.axisLabelStyle?.eaFontFamily ?? defaultEaFont
   );
   const categoryFont = cssFontFamily(
-    chart.categoryLabelStyle?.fontFamily ?? 'Arial',
-    chart.categoryLabelStyle?.eaFontFamily
+    chart.categoryLabelStyle?.fontFamily ?? defaultFont,
+    chart.categoryLabelStyle?.eaFontFamily ?? defaultEaFont
   );
   const titleFont = cssFontFamily(
-    chart.titleStyle?.fontFamily ?? 'Arial',
-    chart.titleStyle?.eaFontFamily
+    chart.titleStyle?.fontFamily ?? defaultFont,
+    chart.titleStyle?.eaFontFamily ?? defaultEaFont
   );
   const legendFont = cssFontFamily(
-    chart.legendStyle?.fontFamily ?? 'Arial',
-    chart.legendStyle?.eaFontFamily
+    chart.legendStyle?.fontFamily ?? defaultFont,
+    chart.legendStyle?.eaFontFamily ?? defaultEaFont
   );
   const axisStroke = chart.axisLineColor ?? '#94A3B8';
   const categoryAxisStroke = chart.categoryAxisLineColor ?? axisStroke;
@@ -925,8 +928,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const size = ((style?.fontSizePt ?? 10) * 4) / 3;
     const color = style?.color ?? dataColor;
     const family = cssFontFamily(
-      style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? 'Arial',
-      style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
+      style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? defaultFont,
+      style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily ?? defaultEaFont
     );
     const swatch = legendKeySwatch(String(value), px, py, anchor, size, color);
     const background = labelBackground(String(value), px, py, anchor, size);
@@ -1051,8 +1054,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const size = ((style?.fontSizePt ?? 10) * 4) / 3;
         const colorText = style?.color ?? dataColor;
         const family = cssFontFamily(
-          style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? 'Arial',
-          style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
+          style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? defaultFont,
+          style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily ?? defaultEaFont
         );
         const parts: string[] = [];
         if (showValues) parts.push(dataLabelNumber(value, point?.format ?? chart.dataLabelFormat));
