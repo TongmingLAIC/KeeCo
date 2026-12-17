@@ -962,7 +962,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     px: number,
     py: number,
     anchor: string,
-    style = chart.dataLabelStyle
+    style = chart.dataLabelStyle,
+    rotation = chart.dataLabelRotation
   ) => {
     const size = ((style?.fontSizePt ?? 10) * 4) / 3;
     const color = style?.color ?? dataColor;
@@ -972,13 +973,14 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     );
     const swatch = legendKeySwatch(String(value), px, py, anchor, size, color);
     const background = labelBackground(String(value), px, py, anchor, size);
-    const transform = labelRotation(px, py);
+    const transform = labelRotation(px, py, rotation);
     return `${background}${swatch}<text x="${px.toFixed(2)}" y="${py.toFixed(2)}"${transform} text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
   };
-  // c:dLbls/c:txPr/a:bodyPr@rot rotates the data-label text about its anchor.
-  const labelRotation = (px: number, py: number) =>
-    chart.dataLabelRotation !== undefined && Math.abs(chart.dataLabelRotation) >= 0.01
-      ? ` transform="rotate(${chart.dataLabelRotation} ${px.toFixed(2)} ${py.toFixed(2)})"`
+  // c:dLbls/c:txPr/a:bodyPr@rot rotates the data-label text about its anchor; a
+  // per-point c:dLbl rotation overrides the block-level value.
+  const labelRotation = (px: number, py: number, rotation = chart.dataLabelRotation) =>
+    rotation !== undefined && Math.abs(rotation) >= 0.01
+      ? ` transform="rotate(${rotation} ${px.toFixed(2)} ${py.toFixed(2)})"`
       : '';
   // c:dLbls/c:spPr paints a filled box behind a data label. Text width is
   // estimated from the glyph count, matching the swatch and layout estimates.
@@ -1113,7 +1115,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           const baseline = labelY + size * 0.35;
           body += labelBackground(text, labelX, labelY, 'middle', size);
           body += legendKeySwatch(text, labelX, labelY, 'middle', size, color);
-          body += `<text x="${labelX.toFixed(2)}" y="${baseline.toFixed(2)}"${labelRotation(labelX, baseline)} text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(text)}</text>`;
+          body += `<text x="${labelX.toFixed(2)}" y="${baseline.toFixed(2)}"${labelRotation(labelX, baseline, point?.rotation)} text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(text)}</text>`;
         }
       }
       angle = next;
@@ -1197,7 +1199,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             labelX,
             top + barH / 2 + geometry.dataPx * 0.35,
             anchor,
-            point?.style
+            point?.style,
+            point?.rotation
           );
         }
       });
@@ -1329,7 +1332,14 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
                 ? point.y + geometry.dataPx * 0.35
                 : point.y - geometry.dataPx * 0.6;
           const anchor = position === 'left' ? 'end' : position === 'right' ? 'start' : 'middle';
-          body += valueLabel(label, labelX, labelY, anchor, chart.pointLabels?.[index]?.style);
+          body += valueLabel(
+            label,
+            labelX,
+            labelY,
+            anchor,
+            chart.pointLabels?.[index]?.style,
+            chart.pointLabels?.[index]?.rotation
+          );
         });
       }
       // c:lineChart/c:dropLines drops a vertical line from each point to the
@@ -1514,7 +1524,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
               : position === 'inEnd'
                 ? end + (value < 0 ? -geometry.dataPx * 0.4 : geometry.dataPx)
                 : end + (value < 0 ? 12 : -3);
-        body += valueLabel(label, left + barW / 2, labelY, 'middle', point?.style);
+        body += valueLabel(label, left + barW / 2, labelY, 'middle', point?.style, point?.rotation);
       }
     });
   });
