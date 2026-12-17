@@ -87,6 +87,10 @@ export interface DisplayChart {
   showLeaderLines?: boolean | undefined;
   /** c:dLbls/c:showLegendKey: a small colour swatch precedes each data label. */
   showLegendKey?: boolean | undefined;
+  /** c:dLbls/c:leaderLines/c:spPr/a:ln: the outside-label leader line colour. */
+  leaderLineColor?: string | undefined;
+  /** c:dLbls/c:leaderLines/c:spPr/a:ln@w: the leader line width in points. */
+  leaderLineWidth?: number | undefined;
   /** c:dLbls/c:spPr fill: a background box behind each data label. */
   dataLabelFill?: string | undefined;
   /** c:dLbls/c:spPr/a:ln: the data-label box outline colour. */
@@ -789,6 +793,8 @@ function parseDataLabels(
   position: ChartDataLabelPosition | undefined;
   style: ChartTextStyle | undefined;
   leaderLines: boolean | undefined;
+  leaderColor: string | undefined;
+  leaderWidth: number | undefined;
   legendKey: boolean;
   fill: string | undefined;
   border: string | undefined;
@@ -812,6 +818,8 @@ function parseDataLabels(
   let position: ChartDataLabelPosition | undefined;
   let style: ChartTextStyle | undefined;
   let leaderLines: boolean | undefined;
+  let leaderColor: string | undefined;
+  let leaderWidth: number | undefined;
   let fill: string | undefined;
   let border: string | undefined;
   let borderWidth: number | undefined;
@@ -847,6 +855,12 @@ function parseDataLabels(
     position = blockPosition;
     style = blockStyle;
     leaderLines = blockLeaderLines;
+    // c:dLbls/c:leaderLines/c:spPr/a:ln styles the outside-label connector.
+    const leaderNode = directChildren(block, NS.chart, 'leaderLines')[0];
+    const leaderProps = leaderNode && directChildren(leaderNode, NS.chart, 'spPr')[0];
+    const leaderLine = lineStyle(leaderProps, resolveColor);
+    leaderColor = leaderLine.color ?? leaderColor;
+    leaderWidth = leaderLine.width ?? leaderWidth;
     const blockSpPr = directChildren(block, NS.chart, 'spPr')[0];
     // Read the fill from spPr's own solidFill, not the a:ln outline's inner
     // solidFill (which is the border colour).
@@ -942,6 +956,8 @@ function parseDataLabels(
     position,
     style,
     leaderLines,
+    leaderColor,
+    leaderWidth,
     fill,
     border,
     borderWidth,
@@ -1657,6 +1673,8 @@ export function parseChart(
     dataLabelFormat: dataLabels.format,
     dataLabelPosition: dataLabels.position,
     showLeaderLines: dataLabels.leaderLines,
+    ...(dataLabels.leaderColor ? { leaderLineColor: dataLabels.leaderColor } : {}),
+    ...(dataLabels.leaderWidth ? { leaderLineWidth: dataLabels.leaderWidth } : {}),
     showLegendKey: dataLabels.legendKey,
     dataLabelFill: dataLabels.fill,
     dataLabelBorder: dataLabels.border,
