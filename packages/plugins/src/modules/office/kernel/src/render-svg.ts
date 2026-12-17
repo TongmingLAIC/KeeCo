@@ -1044,7 +1044,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
           .join(' ');
         const path = smoothPath(segment);
-        if (chart.kind === 'area') {
+        // c:ser/c:spPr/a:noFill on an area series draws its edge only.
+        if (chart.kind === 'area' && !series.noFill) {
           // a:alpha on the series fill sets the opacity; 0.35 is the default.
           const areaOpacity = (series.alpha ?? 0.35).toFixed(3);
           // A smoothed area's fill follows the same curve as its top edge.
