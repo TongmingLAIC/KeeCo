@@ -1,5 +1,5 @@
 import type { ModelUsageHistoryPage, ModelUsageHistoryQuery } from '@keeco/contracts/model-usage';
-import type { StorageEngine, StorageTransaction } from '@keeco/storage';
+import { storageSnapshot, type StorageEngine, type StorageTransaction } from '@keeco/storage';
 import {
   decimalToPicos,
   formatPicos,
@@ -813,7 +813,9 @@ export class SqlUsageStatisticsStore implements UsageStatisticsStore {
     private readonly host: UsageStatisticsHost
   ) {}
   snapshot<T>(work: (view: UsageStatisticsSnapshot) => Promise<T>): Promise<T> {
-    return this.engine.snapshot((tx) => work(new SqlUsageStatisticsSnapshot(tx, this.host)));
+    return storageSnapshot(this.engine, (tx) =>
+      work(new SqlUsageStatisticsSnapshot(tx, this.host))
+    );
   }
 }
 

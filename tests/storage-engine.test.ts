@@ -19,6 +19,7 @@ import {
   postgresIsolatedEngine,
   postgresTransactionEngine,
   sqliteEngine,
+  storageSnapshot,
   storageEngineConformanceChecks,
   timestampText,
   withPgCommitCheck,
@@ -81,6 +82,15 @@ async function transactionEngine(pool: Pool): Promise<StorageEngine> {
 describe('storage engine contract (sqlite)', () => {
   for (const check of storageEngineConformanceChecks())
     it(check.name, async () => check.run(await sqlite()));
+
+  it('fails explicitly when an engine has no stable snapshot capability', async () => {
+    const { snapshot: _snapshot, ...engine } = await sqlite();
+    const work = vi.fn(async () => 'ran');
+    await expect(storageSnapshot(engine, work)).rejects.toMatchObject({
+      code: 'engine_snapshot_unavailable'
+    });
+    expect(work).not.toHaveBeenCalled();
+  });
 
   it('refuses to hold rows across work, which would hold back every writer', async () => {
     const work = vi.fn(async () => 'ran');

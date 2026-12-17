@@ -102,9 +102,10 @@ export interface StorageEngine {
    * innermost open `tx` and nothing else, as `transact` says; its rejection
    * reaches the caller unchanged and commits nothing. Inside a host's own
    * open transaction it is a savepoint of it and reads what that transaction
-   * reads.
+   * reads. Engines may omit this capability; callers that require a stable
+   * snapshot must fail explicitly when it is unavailable.
    */
-  snapshot<T>(work: (tx: StorageTransaction) => Promise<T>): Promise<T>;
+  snapshot?: <T>(work: (tx: StorageTransaction) => Promise<T>) => Promise<T>;
   /**
    * Runs `work` alone among the callers that name `key` on this engine's
    * database, for a read that decides a later write. It is the lock to hold
@@ -460,6 +461,7 @@ export class StorageEngineError extends Error {
       | 'engine_guard_refused'
       | 'engine_hold_unavailable'
       | 'engine_resource_result_unavailable'
+      | 'engine_snapshot_unavailable'
       | 'engine_schema_mismatch'
       | 'engine_transaction_reentered'
       | 'engine_transaction_stalled'
@@ -470,6 +472,21 @@ export class StorageEngineError extends Error {
     super(message);
     this.name = 'StorageEngineError';
   }
+}
+
+/** Runs a stable read snapshot or fails without weakening its isolation contract. */
+export function storageSnapshot<T>(
+  engine: StorageEngine,
+  work: (tx: StorageTransaction) => Promise<T>
+): Promise<T> {
+  if (!engine.snapshot)
+    return Promise.reject(
+      new StorageEngineError(
+        'engine_snapshot_unavailable',
+        `Storage engine "${engine.name}" does not support consistent snapshots`
+      )
+    );
+  return engine.snapshot(work);
 }
 
 /**

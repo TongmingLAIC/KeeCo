@@ -44,6 +44,7 @@ export {
   sqliteCommitFence,
   sqliteEngine,
   sqliteLeaseFence,
+  storageSnapshot,
   timestampText,
   type ColumnDefinition,
   type ColumnType,
