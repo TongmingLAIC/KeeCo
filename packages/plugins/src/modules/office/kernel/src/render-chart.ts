@@ -37,6 +37,8 @@ export interface ChartPointLabel {
   fill?: string | undefined;
   /** c:dLbl/c:spPr/a:ln: this point's label box outline colour. */
   border?: string | undefined;
+  /** c:dLbl/c:spPr/a:ln@w: this point's label box outline width in points. */
+  borderWidth?: number | undefined;
   /** c:dLbl/c:showLegendKey: a colour swatch precedes this point's label. */
   legendKey?: boolean | undefined;
   style?: ChartTextStyle | undefined;
@@ -838,6 +840,7 @@ function parseDataLabels(
         : undefined;
       const entryLine = lineStyle(entrySpPr, resolveColor);
       const entryBorder = entryLine.color;
+      const entryBorderWidth = entryLine.width;
       points[index] = {
         ...(deleted ? { deleted: true } : {}),
         showValues: deleted
@@ -867,6 +870,7 @@ function parseDataLabels(
         ...(entryRotation !== undefined ? { rotation: entryRotation } : {}),
         ...(entryFill !== undefined ? { fill: entryFill } : {}),
         ...(entryBorder ? { border: entryBorder } : {}),
+        ...(entryBorderWidth ? { borderWidth: entryBorderWidth } : {}),
         ...(hasLabelFlag(entry, 'showLegendKey')
           ? { legendKey: labelFlag(entry, 'showLegendKey') }
           : {}),
