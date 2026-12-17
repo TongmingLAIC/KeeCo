@@ -344,6 +344,10 @@ export interface DisplayChart {
           backward?: number | undefined;
           /** c:trendline/c:intercept: pin the fit's y-intercept to this value. */
           intercept?: number | undefined;
+          /** c:trendline/c:dispEqn: print the fitted equation on the chart. */
+          dispEqn?: boolean | undefined;
+          /** c:trendline/c:dispRSqr: print R² beside the equation. */
+          dispRSqr?: boolean | undefined;
         }
       | undefined;
   }>;
@@ -1042,6 +1046,15 @@ function seriesOf(
       const trendIntercept = numberValue(
         trendlineNode && directChildren(trendlineNode, NS.chart, 'intercept')[0]
       );
+      // c:dispEqn/c:dispRSqr print the fitted equation and R² on the chart.
+      const trendDispEqnNode =
+        trendlineNode && directChildren(trendlineNode, NS.chart, 'dispEqn')[0];
+      const trendDispRSqrNode =
+        trendlineNode && directChildren(trendlineNode, NS.chart, 'dispRSqr')[0];
+      const trendDispEqn =
+        !!trendDispEqnNode && !['0', 'false'].includes(attr(trendDispEqnNode, 'val') ?? '1');
+      const trendDispRSqr =
+        !!trendDispRSqrNode && !['0', 'false'].includes(attr(trendDispRSqrNode, 'val') ?? '1');
       const trendline = trendlineKind
         ? {
             type: trendlineKind,
@@ -1055,7 +1068,9 @@ function seriesOf(
             ...(trendlineLine.width ? { width: trendlineLine.width } : {}),
             ...(trendForward !== undefined ? { forward: trendForward } : {}),
             ...(trendBackward !== undefined ? { backward: trendBackward } : {}),
-            ...(trendIntercept !== undefined ? { intercept: trendIntercept } : {})
+            ...(trendIntercept !== undefined ? { intercept: trendIntercept } : {}),
+            ...(trendDispEqn ? { dispEqn: true } : {}),
+            ...(trendDispRSqr ? { dispRSqr: true } : {})
           }
         : undefined;
       // c:dPt on this series colours individual points (keyed by idx). Reading
