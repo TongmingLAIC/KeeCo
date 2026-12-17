@@ -47,14 +47,6 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     icon: 'agents',
     matches: (path) => path === applicationCatalog.kee.href
   },
-  {
-    get title() {
-      return interfaceCopy('项目');
-    },
-    href: '/projects',
-    icon: 'projects',
-    matches: (path: string) => path === '/projects'
-  },
 
 
   {

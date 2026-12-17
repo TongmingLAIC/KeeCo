@@ -36,7 +36,6 @@ import { ProjectDeleteDialog } from './ProjectDeleteDialog';
 import { projectMessage } from './ProjectControls';
 import { useSharedSessionLayout } from './SessionLayoutContext';
 import { useToolPanel } from '../workspace/ToolPanel';
-import { useToolPanel } from '../workspace/ToolPanel';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 
 /** Project rows expose the same commands through context and keyboard menus. */

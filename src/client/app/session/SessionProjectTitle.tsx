@@ -64,8 +64,9 @@ function SessionProjectTitle({
     };
   }, [projectId, revision]);
   return (
-    <Link
-      className="sess-project-title"
+    <>
+      <Link
+        className="sess-project-title"
       to={projectManagementHref(projectId)}
       title={name}
       onClick={(event) => {
@@ -78,7 +79,8 @@ function SessionProjectTitle({
     >
       <ProjectMark appearance={project?.appearance} size={16} />
       <span>{name}</span>
-    </Link>
-    {showFolders && project && <ProjectFolderSummary project={project} compact />}
+      </Link>
+      {showFolders && project && <ProjectFolderSummary project={project} compact />}
+    </>
   );
 }
