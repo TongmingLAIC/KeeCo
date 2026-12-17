@@ -7,7 +7,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
-import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseline.js';
+import {
+  applyCurrentIdentityColumns,
+  migrateBaselineBefore,
+  migrationFile
+} from './helpers/migration-baseline.js';
 import {
   IdentityAuthorizationService,
   SqlIdentityAuditWriter,
@@ -132,6 +136,7 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
             CHECK (id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
               OR id ~ '^[A-Za-z0-9]{12}$');
         `);
+        await applyCurrentIdentityColumns(client);
       } finally {
         client.release();
       }

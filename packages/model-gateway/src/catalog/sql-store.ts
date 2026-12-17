@@ -1038,6 +1038,13 @@ export class SqlModelCatalogStore implements ModelCatalogStore, ModelCatalogSour
     return this.readModel(this.engine, tenantId, id);
   }
 
+  /** The record read on `db`, for a caller inside a transaction of its own. */
+  readRecord(db: Db, kind: 'model' | 'provider', tenantId: string, id: string) {
+    return kind === 'model'
+      ? this.readModel(db, tenantId, id)
+      : this.readProvider(db, tenantId, id);
+  }
+
   private async readModel(db: Db, tenantId: string, id: string): Promise<ModelRecord | null> {
     const { rows } = await db.query(
       `SELECT ${MODEL_COLUMNS} FROM models WHERE tenant_id=? AND id=? AND NOT deleted`,

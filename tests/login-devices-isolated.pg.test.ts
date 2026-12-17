@@ -246,11 +246,14 @@ describePg('isolated device login and concurrent WebSockets', () => {
     );
     // A pre-0242 password user, in the shape that schema stores it.
     const historicalAccount = newEntityId();
+    // The 0079 provisioning trigger would create its own account for the user.
+    await pool.query('ALTER TABLE identity_users DISABLE TRIGGER provision_identity_account');
     await pool.query(
       `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,password_change_required,created_at,updated_at)
        VALUES($1,$2,'historical@example.test','Historical','active','["member"]','unusable:historical-test',false,now(),now())`,
       [userId, tenantId]
     );
+    await pool.query('ALTER TABLE identity_users ENABLE TRIGGER provision_identity_account');
     await pool.query(
       "INSERT INTO identity_accounts(id,authentication_mode,owner_user_id) VALUES($1,'account',$2)",
       [historicalAccount, userId]

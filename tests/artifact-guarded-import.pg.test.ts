@@ -11,7 +11,7 @@ import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-data
 import { exerciseRetiredRetryGc, retiredGcSchedules } from './helpers/artifact-retired-retry-gc.js';
 
 it.each(['artifact', 'deployment'] as const)(
-  '%s coordination serializes one authority without blocking an independent schema',
+  '%s coordination serializes one authority without blocking an independent key',
   async (namespace) => {
     const config = await loadConfig('.local/test-database.yaml');
     if (!config.database) throw new Error('isolated PostgreSQL required');
@@ -57,15 +57,15 @@ it.each(['artifact', 'deployment'] as const)(
         namespace
       );
       void second.catch(() => {});
+      // The isolated engine polls the key instead of waiting inside one
+      // statement: its session is idle between tries, whose text names the key.
       await vi.waitFor(async () => {
-        const wait = await other.query('SELECT wait_event FROM pg_stat_activity WHERE pid=$1', [
-          pid
-        ]);
-        expect(wait.rows[0]?.wait_event).toBe('advisory');
+        const wait = await other.query('SELECT query FROM pg_stat_activity WHERE pid=$1', [pid]);
+        expect(String(wait.rows[0]?.query)).toContain('pg_try_advisory_lock');
       });
       await expect(
         new SqlArtifactMetaStore(postgresEngine(other), postgresIsolatedEngine(other)).coordinate(
-          'shared-key',
+          'independent-key',
           async () => 'independent',
           namespace
         )

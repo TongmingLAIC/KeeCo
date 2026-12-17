@@ -345,7 +345,7 @@ export async function composeHostServices(d: IdentityScope) {
       return { kind: 'local-device', host: actualHost, hostId: current.deviceId };
     }
   });
-  if (config.modelHub) d.product.communityModelHub(new CommunityModelHub(config.modelHub));
+  d.product.communityModelHub(config.modelHub ? new CommunityModelHub(config.modelHub) : null);
   d.product.telemetry({ monitor: d.runtime.monitor });
   registerLocalProductRoutes(app, {
     brandingAvailable: options.hostProfile !== 'mobile',

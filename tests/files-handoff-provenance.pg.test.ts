@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import {
+  createPool,
+  numberedParameters,
+  postgresEngine,
+  postgresIsolatedEngine
+} from '@keeco/storage';
 import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
@@ -75,7 +80,9 @@ it('persists verified staged personal provenance through the original PostgreSQL
     try {
       await connection.query('BEGIN');
       for (const statement of statements) {
-        const result = await connection.query(statement.sql, [...(statement.params ?? [])]);
+        const result = await connection.query(numberedParameters(statement.sql), [
+          ...(statement.params ?? [])
+        ]);
         if (statement.expectRows !== undefined) expect(result.rowCount).toBe(statement.expectRows);
       }
       await connection.query('COMMIT');

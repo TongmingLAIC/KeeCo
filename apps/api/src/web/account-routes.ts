@@ -358,7 +358,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
         });
         // Agent conversations + model specs.
         if (pool) {
-          if (communityModelHub) d.product.communityModelHub(communityModelHub);
+          d.product.communityModelHub(communityModelHub);
           registerAgentConvRoutes(app, {
             pool,
             resolveActor: host.actor

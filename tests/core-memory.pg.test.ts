@@ -17,6 +17,10 @@ import { PgRunStore, createReferenceAssembly } from '@keeco/agent-runtime';
 import { sealModelDispatchInput } from '@keeco/harness';
 import { scopedMemoryLineageGuard, PgCoreMemoryProvider } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
+import { logPgFailures } from './helpers/log-pg-failures.js';
+
+// The host reports a database failure by code only; name the statement behind it.
+logPgFailures();
 
 it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'uses one record authority for four scopes, account isolation, CAS, Session notes and runtime erasure',
@@ -37,7 +41,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
             database,
             artifacts: { directory },
             identity: { cookieName: 'keeco_' + schema },
-            logging: { level: 'silent' },
+            logging: { level: 'error' },
             secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
           })
         )

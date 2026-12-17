@@ -88,8 +88,18 @@ export function pgExecutor(pool: Pool): Pool | PoolClient {
   return context?.client ?? pool;
 }
 
-export async function pgTransaction<T>(
+export function pgTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
+  return openTransaction(pool, 'BEGIN', work);
+}
+
+/** `pgTransaction` with every read of `work` from the state committed when its first one ran. */
+export function pgSnapshot<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
+  return openTransaction(pool, 'BEGIN ISOLATION LEVEL REPEATABLE READ', work);
+}
+
+async function openTransaction<T>(
   pool: Pool,
+  begin: string,
   work: (client: PoolClient) => Promise<T>
 ): Promise<T> {
   const inherited = contexts.getStore();
@@ -111,7 +121,7 @@ export async function pgTransaction<T>(
     failed: false
   };
   try {
-    await client.query('BEGIN');
+    await client.query(begin);
     const result = await contexts.run(new Map([...(inherited ?? []), [pool, context]]), () =>
       pgCommitBody(
         pool,

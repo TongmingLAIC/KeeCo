@@ -25,6 +25,7 @@ import {
   pgExecutor,
   pgResourceMutation,
   pgResourceResult,
+  pgSnapshot,
   pgTransaction,
   pgTryCoordinatedTransaction,
   requirePgResourceResult,
@@ -135,13 +136,16 @@ function run(
   );
 }
 
+const SNAPSHOT_BEGIN = 'BEGIN ISOLATION LEVEL REPEATABLE READ';
+
 async function detachedTransaction<T>(
   pool: Pool,
-  work: (client: PoolClient) => Promise<T>
+  work: (client: PoolClient) => Promise<T>,
+  begin = 'BEGIN'
 ): Promise<T> {
   const client = await pool.connect();
   try {
-    await client.query('BEGIN');
+    await client.query(begin);
     const result = await pgCommitBody(pool, client, () => work(client));
     await client.query('COMMIT');
     return result;
@@ -465,6 +469,7 @@ function engineOver(
     | 'query'
     | 'transaction'
     | 'transact'
+    | 'snapshot'
     | 'coordinate'
     | 'tryCoordinate'
     | 'withCommitCheck'
@@ -558,6 +563,15 @@ export function postgresEngine(pool: Pool, options: { detached?: boolean } = {})
       return begin(pool, (owned) =>
         enclosed([holder], () => transactionScope(connection(owned), work))
       );
+    },
+    snapshot(work) {
+      const client = ambient();
+      if (client) return savepoint(client, [holder, client], work);
+      const read = (owned: PoolClient) =>
+        enclosed([holder], () => transactionScope(connection(owned), work));
+      return options.detached
+        ? detachedTransaction(pool, read, SNAPSHOT_BEGIN)
+        : pgSnapshot(pool, read);
     },
     withCommitCheck: (check, work) => poolCommitCheck(pool, check, work),
     // Atop the pool's own result protocol, which resource owners not yet on an engine also join.
@@ -740,6 +754,19 @@ export function postgresIsolatedEngine(pool: Pool): StorageEngine {
         return value;
       });
     },
+    async snapshot(work) {
+      refuseInside(holder);
+      refuseLost();
+      return detachedTransaction(
+        pool,
+        async (owned) => {
+          const value = await enclosed([holder], () => transactionScope(connection(owned), work));
+          refuseLost();
+          return value;
+        },
+        SNAPSHOT_BEGIN
+      );
+    },
     withCommitCheck: (check, work) => poolCommitCheck(pool, check, work),
     async holdRows<T>(guards: readonly GuardStatement[], work: () => Promise<T>): Promise<T> {
       refuseInside(holder);
@@ -860,6 +887,11 @@ export function postgresTransactionEngine(client: PoolClient): StorageEngine {
     query: (sql, params) => turn(async () => contractResult(await run(client, sql, params))),
     transaction: (statements) => turn(() => savepointBatch(client, statements)),
     async transact(work) {
+      refuseInside(client);
+      return savepoint(client, [client], work);
+    },
+    // The caller's transaction fixes the isolation; the snapshot reads what it reads.
+    snapshot(work) {
       refuseInside(client);
       return savepoint(client, [client], work);
     },

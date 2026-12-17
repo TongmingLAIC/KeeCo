@@ -409,7 +409,7 @@ export class CoreMemory<Actor> {
       const rows = (
         await this.engine.query(
           `SELECT revision,command_id,enabled,updated_at,erased FROM memory_versions
-           WHERE record_id=(${historyRecord}) AND (CAST(? AS INTEGER) IS NULL OR revision<?)
+           WHERE record_id=(${historyRecord}) AND (CAST(? AS BIGINT) IS NULL OR revision<CAST(? AS BIGINT))
            ORDER BY revision DESC LIMIT ?`,
           [scope.kind, scope.id, before, before, limit + 1]
         )
@@ -433,6 +433,7 @@ export class CoreMemory<Actor> {
       throw new CoreMemoryError('memory_invalid');
     return this.read(actor, async (scopes) => {
       this.allowed(scopes, scope);
+      if (revision > 2_147_483_647) return null;
       const row = (
         await this.engine.query(
           `SELECT revision,data,command_id FROM memory_versions

@@ -23,6 +23,8 @@ export interface HostRoute<Ctx, Params = unknown, Query = unknown, Body = unknow
    * cross-origin caller.
    */
   readonly sameOrigin?: true;
+  /** The largest body an HTTP host accepts for this route, in bytes; the host's default otherwise. */
+  readonly bodyLimit?: number;
   readonly params?: z.ZodType<Params>;
   readonly query?: z.ZodType<Query>;
   readonly body?: z.ZodType<Body>;

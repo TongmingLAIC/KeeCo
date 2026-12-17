@@ -128,7 +128,8 @@ it.skipIf(!existsSync(configPath))(
 
       const documents = new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool)),
         actor = { tenantId: 'tenant', userId: 'owner' };
-      for (const version of [1, 2]) {
+      // 257 distinct revisions: a batch holds 256 pairs, so the read splits in two.
+      for (let version = 1; version <= 257; version++) {
         const content = Buffer.from(`body ${version}`);
         await documents.commitBatch(actor, 'doc', {
           expectedVersion: version - 1,
@@ -146,7 +147,7 @@ it.skipIf(!existsSync(configPath))(
       }
       const refs = Array.from({ length: 257 }, (_, i) => ({
         documentId: 'doc',
-        version: (i % 2) + 1
+        version: i + 1
       }));
       const documentQueries = vi.spyOn(pool, 'query');
       const revisions = await documents.readRevisionMetadataMany(actor, refs);
@@ -164,16 +165,23 @@ it.skipIf(!existsSync(configPath))(
       await expect(
         documents.readRevisionMetadataMany(actor, [...refs, { documentId: 'missing', version: 1 }])
       ).rejects.toMatchObject({ code: 'document_not_found' });
-      documentQueries.mockClear();
-      const heads = await documents.readCurrentMetadataMany(
-        actor,
-        refs.map((ref) => ref.documentId)
+      // Current heads batch over distinct documents, so 257 of them split in two.
+      await pool.query(
+        `INSERT INTO document_revisions (tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name)
+         SELECT $1,$2,'head-' || n,1,'x',$3,'text','head.txt' FROM generate_series(1,257) AS n`,
+        [actor.tenantId, actor.userId, documentDigest(Buffer.from('x'))]
       );
+      const headIds = Array.from({ length: 257 }, (_, i) => `head-${i + 1}`);
+      documentQueries.mockClear();
+      const heads = await documents.readCurrentMetadataMany(actor, headIds);
       expect(documentQueries).toHaveBeenCalledTimes(2);
       expect(heads).toHaveLength(257);
-      expect(heads.every((head) => head.version === 2)).toBe(true);
-      expect(heads[0]).toEqual(revisions[1]);
-      expect(documentQueries.mock.calls[0]![0]).not.toMatch(/\bcontent\b/);
+      expect(heads.every((head) => head.version === 1)).toBe(true);
+      expect(heads[0]).toEqual(await documents.readRevisionMetadata(actor, 'head-1', 1));
+      // The head read measures the inline bytes in the database; it never selects them.
+      expect(
+        String(documentQueries.mock.calls[0]![0]).replaceAll('length(r.content)', '')
+      ).not.toMatch(/\bcontent\b/);
       for (const denied of [
         { tenantId: 'other', userId: 'owner' },
         { tenantId: 'tenant', userId: 'other' }

@@ -31,6 +31,7 @@ import {
 } from './helpers/retired-execution/index.js';
 import { buildApp } from '../apps/api/src/app.js';
 import { toLegacyRunView } from './helpers/retired-api/collaboration-ws.js';
+import { insertRecordCopy } from './helpers/record-copy.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 
@@ -417,10 +418,7 @@ describePg('collaboration observations from production execution ledgers', () =>
         costMicros: 7000,
         pendingRequests: 1
       });
-      await pool.query(
-        `INSERT INTO usage_events SELECT * FROM jsonb_populate_record(NULL::usage_events,$1::jsonb)`,
-        [JSON.stringify(metered)]
-      );
+      await insertRecordCopy(pool, 'usage_events', metered);
       expect(await reader.usage(owner, collaborationId)).toEqual(usage.json());
       await pool.query('UPDATE usage_events SET cost_micros=9007199254740992 WHERE id=$1', [
         metered.id
@@ -471,37 +469,25 @@ describePg('collaboration observations from production execution ledgers', () =>
         id: 'historical-native',
         idempotency_key: native.idempotency_key + ':unrelated'
       };
-      await pool.query(
-        'INSERT INTO agent_runs SELECT * FROM jsonb_populate_record(NULL::agent_runs,$1::jsonb)',
-        [JSON.stringify(copiedNative)]
-      );
-      await pool.query(
-        'INSERT INTO agent_calls SELECT * FROM jsonb_populate_record(NULL::agent_calls,$1::jsonb)',
-        [JSON.stringify({ ...call, id: 'historical-call', run_id: copiedNative.id })]
-      );
-      await pool.query(
-        'INSERT INTO agent_attempts SELECT * FROM jsonb_populate_record(NULL::agent_attempts,$1::jsonb)',
-        [
-          JSON.stringify({
-            ...attempt,
-            id: 'historical-attempt',
-            call_id: 'historical-call',
-            run_id: copiedNative.id
-          })
-        ]
-      );
-      await pool.query(
-        'INSERT INTO usage_events SELECT * FROM jsonb_populate_record(NULL::usage_events,$1::jsonb)',
-        [
-          JSON.stringify({
-            ...metered,
-            id: 'historical-usage',
-            request_id: 'attempt:historical-attempt',
-            logical_request_id: null,
-            attempt_index: null
-          })
-        ]
-      );
+      await insertRecordCopy(pool, 'agent_runs', copiedNative);
+      await insertRecordCopy(pool, 'agent_calls', {
+        ...call,
+        id: 'historical-call',
+        run_id: copiedNative.id
+      });
+      await insertRecordCopy(pool, 'agent_attempts', {
+        ...attempt,
+        id: 'historical-attempt',
+        call_id: 'historical-call',
+        run_id: copiedNative.id
+      });
+      await insertRecordCopy(pool, 'usage_events', {
+        ...metered,
+        id: 'historical-usage',
+        request_id: 'attempt:historical-attempt',
+        logical_request_id: null,
+        attempt_index: null
+      });
       expect(await reader.usage(owner, collaborationId)).toMatchObject({
         tokens: 10,
         costMicros: 14000,

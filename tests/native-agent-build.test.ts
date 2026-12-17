@@ -1,4 +1,5 @@
 import { historicalAgentStore } from './helpers/historical-agent-store.js';
+import { addCurrentAgentColumns } from './helpers/legacy-agent-schema.js';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { SqliteDatabase, postgresEngine } from '@keeco/storage';
 import { SqlAgentPlatformStore, openSqliteAgentPlatformStore } from '@keeco/agent-platform';
@@ -270,6 +271,7 @@ describePg('native Agent build (PostgreSQL)', () => {
         await cp(join('migrations', name), join(directory, name));
     }
     const db = await database(directory);
+    await addCurrentAgentColumns(db.pool);
     const h = await seed(historicalAgentStore(db.pool));
     // Historical metadata fixture only; it is not an executable OCI proof.
     const digest = `sha256:${'a'.repeat(64)}`;

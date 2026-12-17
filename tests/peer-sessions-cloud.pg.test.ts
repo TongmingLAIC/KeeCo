@@ -7,9 +7,13 @@ import { checkPeerSessionFile } from './helpers/peer-session-file.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 import { createServer } from 'node:http';
 import { revalidateSessionRun } from '../packages/agent-runtime/src/store/pg.js';
+import { logPgFailures } from './helpers/log-pg-failures.js';
+
+logPgFailures();
 
 it('uses one cloud node and separate account/session grants, original drafts and revocation fences', async () => {
   const world = await cloudCredentialWorld({
+    maxConnections: 8,
     modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
   });
   let modelCalls = 0;

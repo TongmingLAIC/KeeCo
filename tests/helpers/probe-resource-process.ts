@@ -47,15 +47,18 @@ export const killResourceWriter = (input: {
     });
     let stderr = '';
     child.stderr!.on('data', (chunk) => {
-      stderr = (stderr + chunk).slice(-900);
+      stderr += chunk;
     });
     child.stdout!.resume();
     child.once('error', fail);
     child.once('close', (_code, signal) => {
       if (value && signal === 'SIGKILL') return done(value);
+      // A trace names its error first and the fixture frame last; keep both ends.
+      const trace =
+        stderr.length > 900 ? `${stderr.slice(0, 500)}\n…\n${stderr.slice(-400)}` : stderr;
       fail(
         new Error(
-          `Resource writer missed ${input.call?.capability ?? 'file command'} ${input.point}: ${stderr}`
+          `Resource writer missed ${input.call?.capability ?? 'file command'} ${input.point}: ${trace}`
         )
       );
     });

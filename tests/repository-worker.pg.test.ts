@@ -286,15 +286,22 @@ testPg.each(
       await worker.close();
       worker = await openWorker();
       const store = new PgRunStore(world.pool);
+      let failure: unknown = null;
       await expect
         .poll(
           async () => {
             await worker!.runOnce();
-            return (await store.getRun(runId))?.status;
+            const run = await store.getRun(runId);
+            failure = run?.failure;
+            return run?.status;
           },
           { timeout: 60_000, interval: 25 }
         )
-        .toBe(outcome === 'complete' ? 'succeeded' : 'failed');
+        .toBe(outcome === 'complete' ? 'succeeded' : 'failed')
+        // A run that failed early names why; the status alone hides it.
+        .catch((error: unknown) => {
+          throw new Error(`${String(error)} :: ${JSON.stringify(failure)}`);
+        });
       expect(issued).toEqual(operations);
       expect(merges).toBe(1);
       expect(generations).toBe(outcome === 'complete' ? 5 : 4);

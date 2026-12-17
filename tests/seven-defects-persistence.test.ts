@@ -192,7 +192,7 @@ describePg('seven defects: durable business behavior', () => {
     await expect(sync.apply({ ...replace, tenantId: 'foreign' })).rejects.toThrow();
   });
 
-  it('purges WebSearch, Document, credentials and artifact metadata; byte failure remains retryable', async () => {
+  it('purges Document, credentials and artifact metadata; byte failure remains retryable', async () => {
     const identity = new IdentityService({
       store: new SqlIdentityStore(postgresEngine(pool, { detached: true }), {
         purgeHost: purgePersonalHostData
@@ -212,10 +212,6 @@ describePg('seven defects: durable business behavior', () => {
     });
     const tenantId = registered.tenantId;
     const id = await accounts.ensureOwnerContext(registered.login.principal.authentication);
-    await pool.query(
-      'INSERT INTO websearch_policies (tenant_id,policy,revision) VALUES ($1,$2,1)',
-      [tenantId, {}]
-    );
     await pool.query(
       "INSERT INTO artifacts (id,tenant_id,name,media_type,status,blob_key,created_by) VALUES ('artifact-purge',$1,'test','text/plain','available','objects/orphan',$2)",
       [tenantId, id]
@@ -260,7 +256,7 @@ describePg('seven defects: durable business behavior', () => {
     expect(result.ok).toBe(true);
     if (!result.ok || !result.deletion) throw new Error('Expected durable byte cleanup');
     expect(result.deletion.status).toBe('pending_bytes');
-    for (const table of ['websearch_policies', 'artifacts', 'document_revisions', 'identity_users'])
+    for (const table of ['artifacts', 'document_revisions', 'identity_users'])
       expect(
         (await pool.query(`SELECT 1 FROM ${table} WHERE tenant_id=$1`, [tenantId])).rowCount
       ).toBe(0);

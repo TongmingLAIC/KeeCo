@@ -879,6 +879,7 @@ export function projectWorkspaceTests(group: ProjectWorkspaceGroup) {
                 url: conflictUrl + '?path=src/app.ts',
                 headers: owner.headers
               });
+              expect(freshConflict.statusCode, freshConflict.body).toBe(200);
               const resolved = await app.inject({
                 method: 'POST',
                 url: conflictUrl,

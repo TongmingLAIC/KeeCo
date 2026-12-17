@@ -22,7 +22,7 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
     const ledger = await openSqliteUsageStore(db);
     const stats = new SqlUsageStatisticsStore(
       sqliteEngine(db),
-      localUsageStatisticsHost(sqliteEngine(db), budget.service, async () => new Map())
+      localUsageStatisticsHost(budget.service, async () => new Map())
     );
     const range = {
       tenantId: owner.tenantId,

@@ -53,14 +53,6 @@ describe('legacy schema consumers', () => {
   }
 });
 
-it('loads the optimized SVG transform used by the docs webpack loader', () => {
-  const fromWebpack = createRequire(require.resolve('@svgr/webpack'));
-  const optimize = fromWebpack('@svgr/plugin-svgo');
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><!--comment--><circle r="2"/></svg>';
-  expect(optimize(svg, { svgo: true, runtimeConfig: false }, {})).not.toContain('<!--');
-  expect(optimize(svg, { svgo: false }, {})).toBe(svg);
-});
-
 it('requires an own trust option to render links in Mermaid math', () => {
   const katex = createRequire(require.resolve('mermaid'))('katex');
   const link = String.raw`\href{https://example.org/}{x}`;

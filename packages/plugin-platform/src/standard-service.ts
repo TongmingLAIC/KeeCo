@@ -15,6 +15,7 @@ import {
   pluginClientMembers,
   pluginAccessChangeSchema,
   pluginPointerValue,
+  PluginOwnerUnavailableError,
   type PluginAccessChange,
   type PluginAcquisition,
   type PluginPackageMetadata,
@@ -1315,6 +1316,12 @@ export class StandardPluginService {
                   subjectKind: audit.actorKind
                 }
               };
+            }).catch((error: unknown) => {
+              // An installation whose owner is disabled, closed or ambiguous waits for that
+              // owner; it must not keep the host from restoring every other one.
+              if (!(error instanceof PluginOwnerUnavailableError)) throw error;
+              result.failed++;
+              return null;
             });
             if (!snapshot) return;
             const unsupported = hasUnsupportedBundleDeclaration(snapshot.revision);

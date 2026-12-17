@@ -37,6 +37,14 @@ export async function openP21aDatabase(): Promise<P21aDatabase> {
       await client.query(`CREATE SCHEMA "${schema}"`);
       await client.query(`SET search_path TO "${schema}"`);
       await client.query(await readFile(resolve('migrations/0038_branding_tags.sql'), 'utf8'));
+      // 0114 turns the audit ids into UUID v7 text; the current store writes
+      // newEntityId() there, and the empty fixture has no aliases to backfill.
+      await client.query(
+        `ALTER TABLE branding_audit_log ALTER COLUMN id DROP DEFAULT;
+         ALTER TABLE branding_audit_log ALTER COLUMN id TYPE text USING id::text;
+         ALTER TABLE tags_audit_log ALTER COLUMN id DROP DEFAULT;
+         ALTER TABLE tags_audit_log ALTER COLUMN id TYPE text USING id::text;`
+      );
     } finally {
       client.release();
     }

@@ -151,7 +151,9 @@ run('monthly quota administration on an isolated real ledger', () => {
           { id: null, requests: 2 },
           { id: agent, label: '已归因智能体', requests: 1 }
         ],
-        byModel: [{ id: model, label: '可核对的模型名', requests: 3, tokens: 10 }],
+        // Model labels come from the live catalog, which this isolated ledger
+        // does not carry; the catalog id then falls back to the model id.
+        byModel: [{ id: model, label: 'model', requests: 3, tokens: 10 }],
         trend: [{ id: '2024-01-01', tokens: 10 }],
         apiKeyAttribution: 'unavailable'
       });

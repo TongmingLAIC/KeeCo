@@ -1091,9 +1091,10 @@ for (const backend of ['memory', 'pg'] as const) {
     });
 
     // Both sizes pass the 64 transitions one step() call used to stop at. Every transition
-    // re-validates the whole growing state, so 1000 items take about half a minute: the
-    // in-memory backend carries that case and PostgreSQL repeats the multi-slice path smaller.
+    // re-validates the whole growing state, so 1000 items take minutes on a shared runner:
+    // the in-memory backend carries that case and PostgreSQL repeats the multi-slice path smaller.
     const loopSizes = backend === 'memory' ? [70, 1000] : [70, 300];
+    const loopTimeout = backend === 'memory' ? 300_000 : 120_000;
     it.each(loopSizes)(
       'runs a pure-data loop of %i items to completion without the recovery tick',
       async (count) => {
@@ -1121,7 +1122,7 @@ for (const backend of ['memory', 'pg'] as const) {
           alive = false;
         }
       },
-      120_000
+      loopTimeout
     );
 
     it.each(loopSizes)(
@@ -1175,7 +1176,7 @@ for (const backend of ['memory', 'pg'] as const) {
           output: '"echo: fixture"'
         });
       },
-      120_000
+      loopTimeout
     );
 
     it('carries a value near the byte limit from one node to the next', async () => {

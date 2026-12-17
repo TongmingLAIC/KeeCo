@@ -39,6 +39,12 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
           }
         : {}
     );
+    // A response the server destroys mid-request names no route of its own.
+    const inject = app.inject.bind(app);
+    app.inject = ((options: { method?: string; url: string }) =>
+      inject(options as never).catch((error: unknown) => {
+        throw new Error(`${options.method ?? 'GET'} ${options.url} :: ${String(error)}`);
+      })) as typeof app.inject;
     try {
       const tenantId = newEntityId();
       const otherTenant = newEntityId();

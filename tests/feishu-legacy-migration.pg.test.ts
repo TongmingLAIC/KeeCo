@@ -19,6 +19,10 @@ import {
   migrateTestSchema
 } from './helpers/bounded-test-database.js';
 import { assertFeishuLegacyMigrationContract } from './helpers/feishu-legacy-migration-contract.js';
+import { logPgFailures } from './helpers/log-pg-failures.js';
+
+// The host reports a database failure by code only; name the statement behind it.
+logPgFailures();
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 (existsSync(configPath) ? it : it.skip)(
@@ -28,7 +32,7 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
     if (!config.database) throw new Error('Isolated test database required');
     const schema = `feishu_migration_${randomBytes(6).toString('hex')}`;
     const pool = createPool(
-      { ...boundedTestDatabase(config.database, schema), maxConnections: 2 },
+      { ...boundedTestDatabase(config.database, schema), maxConnections: 3 },
       () => {}
     );
     try {

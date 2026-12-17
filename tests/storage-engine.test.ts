@@ -11,6 +11,7 @@ import {
   checkPgCommit,
   createPool,
   defineTable,
+  isoTimestampText,
   numberedParameters,
   ownsExecution,
   pgTransaction,
@@ -18,7 +19,9 @@ import {
   postgresIsolatedEngine,
   postgresTransactionEngine,
   sqliteEngine,
+  storageSnapshot,
   storageEngineConformanceChecks,
+  timestampText,
   withPgCommitCheck,
   type StorageEngine
 } from '@keeco/storage';
@@ -79,6 +82,15 @@ async function transactionEngine(pool: Pool): Promise<StorageEngine> {
 describe('storage engine contract (sqlite)', () => {
   for (const check of storageEngineConformanceChecks())
     it(check.name, async () => check.run(await sqlite()));
+
+  it('fails explicitly when an engine has no stable snapshot capability', async () => {
+    const { snapshot: _snapshot, ...engine } = await sqlite();
+    const work = vi.fn(async () => 'ran');
+    await expect(storageSnapshot(engine, work)).rejects.toMatchObject({
+      code: 'engine_snapshot_unavailable'
+    });
+    expect(work).not.toHaveBeenCalled();
+  });
 
   it('refuses to hold rows across work, which would hold back every writer', async () => {
     const work = vi.fn(async () => 'ran');
@@ -659,4 +671,14 @@ it('numbers contract parameters outside quoted text and comments', () => {
   expect(
     numberedParameters(`SELECT '?', 'it''s ?', "a?" FROM t -- why ?\n WHERE a = ? AND b = ?`)
   ).toBe(`SELECT '?', 'it''s ?', "a?" FROM t -- why ?\n WHERE a = $1 AND b = $2`);
+});
+
+it('presents a postgresql timestamptz text as UTC ISO-8601 with every fraction digit', () => {
+  expect(isoTimestampText('2026-01-01 00:00:00.123456+00')).toBe('2026-01-01T00:00:00.123456Z');
+  expect(isoTimestampText('2026-12-15 20:50:03.1+08')).toBe('2026-12-15T12:50:03.100Z');
+  expect(isoTimestampText('2026-01-01 00:00:00+00')).toBe('2026-01-01T00:00:00.000Z');
+  expect(isoTimestampText('2026-01-01T00:00:00.123Z')).toBe('2026-01-01T00:00:00.123Z');
+  expect(isoTimestampText('infinity')).toBe('infinity');
+  expect(timestampText('s.updated_at')).toBe('CAST(s.updated_at AS TEXT)');
+  expect(() => timestampText('s.updated_at; DROP TABLE sessions')).toThrow();
 });

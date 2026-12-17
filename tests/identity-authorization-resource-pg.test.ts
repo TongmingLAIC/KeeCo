@@ -7,7 +7,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
-import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseline.js';
+import {
+  applyCurrentIdentityColumns,
+  migrateBaselineBefore,
+  migrationFile
+} from './helpers/migration-baseline.js';
 import {
   AuthorizationUnavailableError,
   IdentityAuthorizationService,
@@ -74,8 +78,14 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
       // hand below, exactly like the integrator will).
       await migrateBaselineBefore(admin, '0050', schemaName);
       const pool = createPool(scoped, () => {});
-      // The current tenant anchor writes the kind 0073 adds.
+      // The current tenant anchor writes the kind 0073 adds, the store joins the
+      // account memberships 0079 creates and reads the scope lists 0730 projects.
       await pool.query(await readFile(await migrationFile('0073'), 'utf8'));
+      // 0079 guards its membership table with the trigger function 0076 defines.
+      await pool.query(await readFile(await migrationFile('0076'), 'utf8'));
+      await pool.query(await readFile(await migrationFile('0079'), 'utf8'));
+      await pool.query(await readFile(await migrationFile('0730'), 'utf8'));
+      await applyCurrentIdentityColumns(pool);
 
       for (const [id, label] of [
         [TENANT, 'Resource Co'],

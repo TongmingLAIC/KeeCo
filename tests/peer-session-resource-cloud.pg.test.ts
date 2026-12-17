@@ -12,9 +12,13 @@ import {
 import { pgProjectFiles, pgProjects } from '@keeco/plugins/sessions';
 import { postgresEngine } from '@keeco/storage';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
+import { logPgFailures } from './helpers/log-pg-failures.js';
+
+// The host reports a database failure by code only; name the statement behind it.
+logPgFailures();
 
 it('reads cloud session deliveries and project file receipts and fences stale or unlinked versions', async () => {
-  const world = await cloudCredentialWorld();
+  const world = await cloudCredentialWorld({ maxConnections: 8 });
   try {
     const registration = await world.app.inject({
       method: 'POST',

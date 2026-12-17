@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { SqlDocumentStore } from '@keeco/document';
+import { SqlDocumentStore, documentDigest } from '@keeco/document';
 import { SqlFileCatalog } from '@keeco/files';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { registerFileRoutes } from '../apps/api/src/files.js';
@@ -60,10 +60,17 @@ suite('independent file catalog over existing document and attachment identities
       );
     for (const version of [1, 2])
       await pool.query(
-        `INSERT INTO document_revisions (tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name) VALUES ($1,$2,'doc-one',$3,$4,$5,'txt','draft.txt')`,
-        [actor.tenantId, actor.userId, version, Buffer.from('text'), 'a'.repeat(64)]
+        `INSERT INTO document_revisions (tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name) VALUES ($1,$2,'doc-one',$3,$4,$5,'text','draft.txt')`,
+        // The store hands out only a revision whose digest and format it can vouch for.
+        [
+          actor.tenantId,
+          actor.userId,
+          version,
+          Buffer.from('text'),
+          documentDigest(Buffer.from('text'))
+        ]
       );
-    server = Fastify();
+    server = Fastify({ logger: { level: 'error' } });
     registerFileRoutes(server, {
       catalog: webCatalog(pool),
       resolveActor: (request) => ({
@@ -223,7 +230,7 @@ suite('independent file catalog over existing document and attachment identities
   });
 });
 it('reports unconfigured storage honestly', async () => {
-  const server = Fastify();
+  const server = Fastify({ logger: { level: 'error' } });
   registerFileRoutes(server, { catalog: null, resolveActor: () => actor });
   const response = await server.inject({ method: 'GET', url: '/api/v1/files' });
   expect(response.statusCode).toBe(503);

@@ -5,6 +5,10 @@ import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { pgSessionStore } from '@keeco/session';
 import { openMigratedTestPool, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  applyCurrentSessionColumns,
+  dropCurrentSessionColumns
+} from './helpers/legacy-session-schema.js';
 
 const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -19,6 +23,8 @@ describe.skipIf(!existsSync(databaseConfig))(
       const loaded = await loadConfig(databaseConfig);
       if (!loaded.database) throw new Error('Independent TEST database required');
       const pool = await openMigratedTestPool(loaded.database, cleanups, '0431');
+      // The current session store selects columns 0431 predates.
+      await applyCurrentSessionColumns(pool);
       const sessions = pgSessionStore(pool);
       const runs = new PgRunStore(pool);
       const tenantId = newEntityId();
@@ -146,6 +152,7 @@ describe.skipIf(!existsSync(databaseConfig))(
 
       const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
         .rows[0]!.schema;
+      await dropCurrentSessionColumns(pool);
       await migrateTestSchema(pool, schema);
       const goals = await pool.query(
         `SELECT id,objective,status,next_wake,"authorization" FROM session_goals

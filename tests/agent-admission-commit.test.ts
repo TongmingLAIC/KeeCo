@@ -1,5 +1,6 @@
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { historicalAgentStore } from './helpers/historical-agent-store.js';
+import { addCurrentAgentColumns, dropCurrentAgentColumns } from './helpers/legacy-agent-schema.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -337,6 +338,7 @@ describePg('admission commit (PostgreSQL)', () => {
         await cp(join('migrations', name), join(oldMigrations, name));
     }
     await migrate(db.pool, oldMigrations, db.schema);
+    await addCurrentAgentColumns(db.pool);
     const h = await seed(historicalAgentStore(db.pool));
     // Low-level inserts represent an existing pre-upgrade database.
     const decision = buildAdmissionDecision({
@@ -362,6 +364,7 @@ describePg('admission commit (PostgreSQL)', () => {
       createdAt: clock()
     });
     const before = (await db.pool.query('SELECT * FROM agent_revisions')).rows;
+    await dropCurrentAgentColumns(db.pool);
     await migrate(db.pool, resolve('migrations'), db.schema, {
       allowUuidV7DataRewrite: true,
       allowRuntimeIdentityRename: true

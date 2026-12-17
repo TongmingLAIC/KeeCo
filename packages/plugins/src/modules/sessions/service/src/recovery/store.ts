@@ -83,7 +83,7 @@ async function recoverLocked(
 
   const saved = (
     await tx.query(
-      `SELECT payload FROM session_events WHERE session_id=?
+      `SELECT CAST(payload AS TEXT) AS payload FROM session_events WHERE session_id=?
         AND type='session.conversation_restored' ORDER BY seq DESC LIMIT 1`,
       [command.sessionId]
     )
@@ -123,7 +123,9 @@ async function recoverLocked(
 
   const input = (
     await tx.query(
-      `SELECT i.actor_type,i.kind,i.content,i.attachment_version_ids,i.authority_ceiling,
+      `SELECT i.actor_type,i.kind,CAST(i.content AS TEXT) AS content,
+          CAST(i.attachment_version_ids AS TEXT) AS attachment_version_ids,
+          CAST(i.authority_ceiling AS TEXT) AS authority_ceiling,
           (SELECT min(e.seq) FROM session_events e WHERE e.session_id=i.session_id
             AND e.item_id='input:' || i.id AND e.type IN ('input.accepted','input.queued')) AS first_seq
         FROM session_inputs i WHERE i.session_id=? AND i.tenant_id=? AND i.input_seq=?`,

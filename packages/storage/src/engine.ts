@@ -93,6 +93,20 @@ export interface StorageEngine {
    */
   transact<T>(work: (tx: StorageTransaction) => Promise<T>): Promise<T>;
   /**
+   * Runs `work` as reads of one committed state: every statement `work`
+   * issues through `tx`, and every command this engine runs inside `work`,
+   * sees the rows committed when the first of them ran, whatever other
+   * transactions commit meanwhile, where `transact` lets two reads see two
+   * states. It is for reading: a store decides no write in it, and a lock or
+   * guard taken inside holds only as long as the snapshot. `work` uses the
+   * innermost open `tx` and nothing else, as `transact` says; its rejection
+   * reaches the caller unchanged and commits nothing. Inside a host's own
+   * open transaction it is a savepoint of it and reads what that transaction
+   * reads. Engines may omit this capability; callers that require a stable
+   * snapshot must fail explicitly when it is unavailable.
+   */
+  snapshot?: <T>(work: (tx: StorageTransaction) => Promise<T>) => Promise<T>;
+  /**
    * Runs `work` alone among the callers that name `key` on this engine's
    * database, for a read that decides a later write. It is the lock to hold
    * across slow or re-entrant work, which `transact` refuses: `work` may wait
@@ -342,6 +356,37 @@ export function ownsExecution(
 }
 
 /**
+ * `column` as the text an exact cursor carries back. PostgreSQL's timestamptz
+ * keeps its microseconds there, which the Date the engine otherwise hands
+ * out cannot; SQLite already stores ISO-8601 text, which the cast keeps.
+ */
+export function timestampText(column: string): string {
+  if (!SCOPED_COLUMN.test(column)) throw new Error(`Invalid storage identifier: ${column}`);
+  return `CAST(${column} AS TEXT)`;
+}
+
+const POSTGRES_TIMESTAMP =
+  /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)(?:\.(\d{1,6}))?([+-])(\d\d)(?::?(\d\d))?$/;
+
+/**
+ * `timestampText` output as UTC ISO-8601. PostgreSQL renders
+ * `YYYY-MM-DD HH:MM:SS[.ffffff]±hh[:mm]`; every fraction digit is kept, down to
+ * the three a JavaScript instant carries, so an instant stored from one reads
+ * back unchanged. Text in another shape passes through.
+ */
+export function isoTimestampText(value: string): string {
+  const match = POSTGRES_TIMESTAMP.exec(value);
+  if (!match) return value;
+  const [, year, month, day, hour, minute, second, fraction = '', sign, hours, minutes = '00'] =
+    match;
+  const utc =
+    Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`) -
+    (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
+  const digits = fraction.padEnd(6, '0').replace(/0+$/, '').padEnd(3, '0');
+  return `${new Date(utc).toISOString().slice(0, 19)}.${digits}Z`;
+}
+
+/**
  * A host's commit fence: whatever `task` commits takes effect only while every
  * guard still returns its expected rows. A guard is a SELECT of the guarded
  * rows themselves, without aggregates, whose result depends only on them.
@@ -416,6 +461,7 @@ export class StorageEngineError extends Error {
       | 'engine_guard_refused'
       | 'engine_hold_unavailable'
       | 'engine_resource_result_unavailable'
+      | 'engine_snapshot_unavailable'
       | 'engine_schema_mismatch'
       | 'engine_transaction_reentered'
       | 'engine_transaction_stalled'
@@ -426,6 +472,21 @@ export class StorageEngineError extends Error {
     super(message);
     this.name = 'StorageEngineError';
   }
+}
+
+/** Runs a stable read snapshot or fails without weakening its isolation contract. */
+export function storageSnapshot<T>(
+  engine: StorageEngine,
+  work: (tx: StorageTransaction) => Promise<T>
+): Promise<T> {
+  if (!engine.snapshot)
+    return Promise.reject(
+      new StorageEngineError(
+        'engine_snapshot_unavailable',
+        `Storage engine "${engine.name}" does not support consistent snapshots`
+      )
+    );
+  return engine.snapshot(work);
 }
 
 /**
@@ -852,6 +913,8 @@ export function sqliteEngine(driver: SqliteEngineDriver): StorageEngine {
         ? committing((tx) => sqliteFailures(inside, () => tx.run(statements)))
         : sqliteFailures(guarded, () => driver.transaction(statements)),
     transact,
+    // From BEGIN IMMEDIATE to the end nobody else writes: every read is one state.
+    snapshot: transact,
     // The driver's context is how a mutation of any engine over this database finds the open result.
     resourceResult: (capability, writer, work) => {
       const context = driver.commitChecks;

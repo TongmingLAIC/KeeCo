@@ -143,6 +143,7 @@ export function usageRollupSourceSql(reservations: boolean): string {
     : `SELECT ${USAGE_ROLLUP_SOURCE},NULL AS reserved_cost FROM usage_events e`;
 }
 
+const zero = formatPicos(0n);
 const text = (value: EngineValue | undefined): string | null =>
   value === null || value === undefined ? null : String(value);
 const integer = (value: EngineValue | undefined): number | null =>
@@ -303,18 +304,27 @@ async function add(
   const amounts = AMOUNTS.map(
     (name) => BigInt(sign) * (row.amounts[name] - (base?.amounts[name] ?? 0n))
   );
-  if (amounts.every((value) => value === 0n)) return;
-  const stored = (
-    await tx.query(`SELECT ${AMOUNTS.join(',')} FROM usage_rollups WHERE id=?`, [row.id])
-  ).rows[0]!;
+  if (!amounts.every((value) => value === 0n)) {
+    const stored = (
+      await tx.query(`SELECT ${AMOUNTS.join(',')} FROM usage_rollups WHERE id=?`, [row.id])
+    ).rows[0]!;
+    await tx.query(
+      `UPDATE usage_rollups SET ${AMOUNTS.map((name) => `${name}=?`).join(',')} WHERE id=?`,
+      [
+        ...AMOUNTS.map((name, index) =>
+          formatPicos(decimalToPicos(String(stored[name])) + amounts[index]!)
+        ),
+        row.id
+      ]
+    );
+  }
+  if (sign > 0) return;
+  // A rebuild sums before it writes, so it keeps no row a moved receipt emptied.
+  // SQLite keeps a decimal as canonical text, so the zero is spelled the same way.
   await tx.query(
-    `UPDATE usage_rollups SET ${AMOUNTS.map((name) => `${name}=?`).join(',')} WHERE id=?`,
-    [
-      ...AMOUNTS.map((name, index) =>
-        formatPicos(decimalToPicos(String(stored[name])) + amounts[index]!)
-      ),
-      row.id
-    ]
+    `DELETE FROM usage_rollups WHERE id=? AND ${COUNTS.map((name) => `${name}=0`).join(' AND ')}
+       AND ${AMOUNTS.map((name) => `${name}='${zero}'`).join(' AND ')}`,
+    [row.id]
   );
 }
 

@@ -123,7 +123,7 @@ export class SqlCostGovernanceStore implements CostGovernanceStore {
     ].filter((id) => !modelNames.has(id));
     if (unnamed.length) {
       const refs = unnamed.map((id) => ({ kind: 'model' as const, tenantId, id }));
-      const labels = await this.host.labels(refs);
+      const labels = await this.host.labels(this.engine, refs);
       for (const ref of refs) modelNames.set(ref.id, labels.get(usageLabelKey(ref)) ?? null);
     }
     for (const row of rows) {
