@@ -143,11 +143,26 @@ export interface DiscoveredModel {
   /** Set only when the model list explicitly reports thinking. */
   readonly reasoning?: boolean;
   readonly providerCapabilities?: readonly ProviderModelCapability[];
+  readonly effort?: DiscoveredEffort;
+}
+
+export interface DiscoveredEffort {
+  readonly levels: readonly string[];
+  readonly defaultLevel?: string;
 }
 
 export interface ProviderCapabilitySnapshot {
   readonly protocol: LanguageProtocol;
-  readonly models: Readonly<Record<string, readonly ProviderModelCapability[]>>;
+  readonly models: Readonly<
+    Record<
+      string,
+      | readonly ProviderModelCapability[]
+      | {
+          readonly capabilities: readonly ProviderModelCapability[];
+          readonly effort: DiscoveredEffort;
+        }
+    >
+  >;
 }
 
 export function providerDiscoveryProtocol(provider: ProviderRecord, protocol?: LanguageProtocol) {

@@ -5,12 +5,20 @@ import { isMobileResultJson } from '@keeco/contracts/mobile-transfer';
 /** Re-read an authorized page with its owner's smaller limit so all returned
  * pagination metadata describes the contents actually delivered. */
 export async function boundedNativeSnapshot<Result>(
-  load: (limit: number) => Promise<Result>,
-  requestedLimit: number
+  load: (limit: number, extendToQuestion: boolean) => Promise<Result>,
+  requestedLimit: number,
+  extendToQuestion = false
 ): Promise<Result> {
   let limit = Math.min(Math.max(requestedLimit, 1), 1000);
+  if (extendToQuestion) {
+    // Reducing the limit cannot split the last round. Keep it intact for
+    // authorized chunk transfer, or ask the owner for a strict page.
+    const round = await load(limit, true);
+    if (isMobileResultJson(round)) return round;
+    limit = Math.max(1, Math.floor(limit / 2));
+  }
   for (;;) {
-    const result = await load(limit);
+    const result = await load(limit, false);
     if (
       validateTrustedSettlement({ kind: 'completion', callId: 'x'.repeat(128), ok: true, result })
         .ok

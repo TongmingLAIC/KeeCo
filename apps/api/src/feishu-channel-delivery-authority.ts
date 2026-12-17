@@ -1,12 +1,8 @@
-import {
-  ConfirmedDeliveryRejection,
-  splitChannelText,
-  type OutboundDelivery
-} from '@keeco/channels';
-import { deliveryText } from '@keeco/channels/delivery';
+import { ConfirmedDeliveryRejection, type OutboundDelivery } from '@keeco/channels';
 import { EgressError, type EgressBindInput, type EgressService } from '@keeco/connections';
 import {
   renderFeishuCard,
+  renderFeishuMessageParts,
   type FeishuChannelRequest,
   type FeishuDeliveryAuthority,
   type FeishuPlatformCredentialBinding
@@ -64,27 +60,15 @@ function expectedRequests(selected: SelectedDelivery) {
       >[]
     };
   }
-  const text = deliveryText(selected);
   const destination = selected.providerConversation.trim();
   const type = destination.startsWith('user:') ? 'open_id' : 'chat_id';
   const receiveId = destination.replace(/^(?:user:|chat:)/, '');
   if (!receiveId) throw refused();
-  const content = selected.content;
-  const parts =
-    content?.type === 'card' || content?.type === 'genui'
-      ? [{ msg_type: 'interactive', content: JSON.stringify(renderFeishuCard(content)) }]
-      : splitChannelText(text, 12_000).map((part) => ({
-          msg_type: content?.type === 'markdown' ? 'interactive' : 'text',
-          content: JSON.stringify(
-            content?.type === 'markdown'
-              ? renderFeishuCard({ type: 'markdown', text: part })
-              : { text: part }
-          )
-        }));
+  const parts = renderFeishuMessageParts(selected, receiveId);
   return {
     url: MESSAGES_URL + '?receive_id_type=' + type,
     method: 'POST',
-    bodies: parts.map((part) => ({ receive_id: receiveId, ...part }))
+    bodies: parts.map(({ msg_type, content }) => ({ receive_id: receiveId, msg_type, content }))
   };
 }
 

@@ -20,6 +20,7 @@ import {
 import { i18n } from '@keeco/shared/i18n';
 import { App, ConfigProvider } from 'antd';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { RouteReturnProvider } from '@keeco/shared/hooks/useRouteReturn';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { apiGet } from '@keeco/shared/api';
 import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthContext';
@@ -112,7 +113,9 @@ function Path() {
   const location = useLocation();
   return (
     <>
-      <output aria-label="location">{location.pathname + location.search}</output>
+      <output aria-label="location" data-key={location.key}>
+        {location.pathname + location.search}
+      </output>
       <output aria-label="navigation-state">{JSON.stringify(location.state)}</output>
     </>
   );
@@ -140,19 +143,28 @@ function mount(
         <QueryClientProvider client={client}>
           <PluginMemberViewsContext.Provider value={views}>
             <MemoryRouter initialEntries={[path]}>
-              {workspace && (
-                <nav aria-label="主导航">
-                  <WorkspacePluginSlot />
-                </nav>
-              )}
-              <Routes>
-                <Route path="/market/*" element={<MarketRoute />} />
-                <Route path="/settings/capabilities/*" element={<CapabilitiesPage />} />
-                <Route path="/settings/models" element={<ModelSettingsPage />} />
-                <Route path="/session" element={null} />
-                <Route path="/permission-control" element={null} />
-              </Routes>
-              <Path />
+              <RouteReturnProvider>
+                {workspace && (
+                  <nav aria-label="主导航">
+                    <WorkspacePluginSlot />
+                  </nav>
+                )}
+                <Routes>
+                  <Route path="/market/*" element={<MarketRoute />} />
+                  <Route
+                    path="/settings/capabilities/*"
+                    element={
+                      <section className="settings-layout-panel">
+                        <CapabilitiesPage />
+                      </section>
+                    }
+                  />
+                  <Route path="/settings/models" element={<ModelSettingsPage />} />
+                  <Route path="/session" element={null} />
+                  <Route path="/permission-control" element={null} />
+                </Routes>
+                <Path />
+              </RouteReturnProvider>
             </MemoryRouter>
           </PluginMemberViewsContext.Provider>
         </QueryClientProvider>
@@ -425,6 +437,31 @@ function mobilePluginSettings(native: boolean) {
   return { revision, target, latest };
 }
 
+it('reuses the filtered list when switching back between plugin settings and the catalog', async () => {
+  mobilePluginSettings(true);
+  mount('/settings/capabilities/plugins?q=recorder');
+  const location = screen.getByLabelText('location');
+  const settings = location.dataset.key;
+  fireEvent.click(await screen.findByRole('link', { name: '浏览目录' }));
+  fireEvent.click(await screen.findByRole('button', { name: '设置' }));
+  expect(location.dataset.key).toBe(settings);
+  expect(location.textContent).toBe('/settings/capabilities/plugins?q=recorder');
+  fireEvent.click(await screen.findByRole('link', { name: '浏览目录' }));
+  fireEvent.click(await screen.findByRole('link', { name: '管理插件' }));
+  expect(location.dataset.key).toBe(settings);
+});
+
+it('returns to the existing filtered catalog from the browse shortcut', async () => {
+  mobilePluginSettings(true);
+  mount('/market/plugins?view=installed&q=recorder');
+  const location = screen.getByLabelText('location');
+  const catalog = location.dataset.key;
+  fireEvent.click(await screen.findByRole('button', { name: '设置' }));
+  fireEvent.click(await screen.findByRole('link', { name: '浏览目录' }));
+  expect(location.dataset.key).toBe(catalog);
+  expect(location.textContent).toBe('/market/plugins?view=installed&q=recorder');
+});
+
 it('filters mobile plugin settings and restores the selected installation after managing it', async () => {
   const { revision, target } = mobilePluginSettings(true);
   mount('/settings/capabilities/plugins');
@@ -444,10 +481,16 @@ it('filters mobile plugin settings and restores the selected installation after 
     digest: revision.digest,
     panel: 'settings'
   });
+  const panel = link.closest<HTMLElement>('.settings-layout-panel')!;
+  panel.scrollTop = 412;
+  fireEvent.scroll(panel);
+  const key = screen.getByLabelText('location').dataset.key;
   fireEvent.click(link);
   fireEvent.click(await screen.findByRole('button', { name: '完成' }));
+  expect(screen.getByLabelText('location').dataset.key).toBe(key);
   const returned = await screen.findByRole('link', { name: '查看录音详情' });
   expect(document.activeElement).toBe(returned);
+  expect(returned.closest('.settings-layout-panel')?.scrollTop).toBe(412);
   expect(screen.getByRole('button', { name: '未启用' }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByRole('searchbox')).toHaveProperty('value', 'recorder');
   const toggle = screen.getByRole('switch', { name: '启用 录音' });
@@ -2896,7 +2939,10 @@ it('opens the personal Feishu account and read-only calendar permissions from th
   });
   mount('/market/plugins?plugin=' + encodeURIComponent(pkg.packageKey));
   const accounts = within(await screen.findByRole('region', { name: '飞书账号' }));
-  await accounts.findByRole('button', { name: '去认证' });
+  fireEvent.click(await accounts.findByRole('button', { name: '连接账号' }));
+  const review = within(await screen.findByRole('dialog', { name: '连接飞书' }));
+  fireEvent.click(review.getByRole('button', { name: '取消' }));
+  fireEvent.click(await accounts.findByRole('button', { name: '查看权限' }));
   expect(screen.queryByRole('button', { name: '连接应用身份' })).toBeNull();
   expect(screen.getByRole('heading', { name: '关于' })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: '功能概览' })).toBeNull();
@@ -4904,6 +4950,7 @@ it('opens independent workflows on their original editor and installation receip
     }
   ]);
   mount('/market/workflows?q=' + encodeURIComponent('月结'));
+  const listKey = screen.getByLabelText('location').dataset.key;
   expect((await screen.findByRole('link', { name: '月结' })).getAttribute('href')).toBe(
     '/market/workflow?id=' + id(926)
   );
@@ -4921,6 +4968,7 @@ it('opens independent workflows on their original editor and installation receip
   expect(confirm.getByText('补充核对步骤')).toBeTruthy();
   fireEvent.click(confirm.getByRole('button', { name: '取消' }));
   fireEvent.click(screen.getByRole('button', { name: '返回工作流目录' }));
+  expect(screen.getByLabelText('location').dataset.key).toBe(listKey);
   expect(
     ((await screen.findByRole('textbox', { name: '搜索工作流' })) as HTMLInputElement).value
   ).toBe('月结');

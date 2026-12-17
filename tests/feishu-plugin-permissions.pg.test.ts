@@ -99,6 +99,8 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
           code: 0,
           data: {
             scopes: [
+              { scope_name: 'im:message.p2p_msg:readonly', grant_status: 1 },
+              { scope_name: 'im:message.group_at_msg:readonly', grant_status: 2 },
               { scope_name: 'im:message:send_as_bot', grant_status: 1 },
               { scope_name: 'extra:scope', grant_status: 2 }
             ]
@@ -107,19 +109,41 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
       });
       const prepared = vi.spyOn(transport, 'prepare').mockResolvedValue({ send });
       try {
-        const response = await call(page);
+        const response = await call(page + '?identity=' + result.installation.id);
         expect(response.statusCode, response.body).toBe(200);
         expect(response.json()).toMatchObject({
+          selectedId: result.installation.id,
           account: null,
           platform: {
             status: 'verified',
             clientId: 'cli_scopes',
             scopes: [
+              { scopeName: 'im:message.p2p_msg:readonly', grantStatus: 1 },
+              { scopeName: 'im:message.group_at_msg:readonly', grantStatus: 2 },
               { scopeName: 'im:message:send_as_bot', grantStatus: 1 },
               { scopeName: 'extra:scope', grantStatus: 2 }
             ]
           },
           features: expect.arrayContaining([
+            expect.objectContaining({
+              id: 'channel/receive-p2p',
+              userAuthorization: false,
+              appAuthorization: true,
+              requiredScopeAlternatives: [['im:message.p2p_msg:readonly'], ['im:message.p2p_msg']]
+            }),
+            expect.objectContaining({
+              id: 'channel/receive-group-mention',
+              userAuthorization: false,
+              appAuthorization: true,
+              requiredScopeAlternatives: [
+                ['im:message.group_at_msg:readonly'],
+                ['im:message.group_at_msg'],
+                ['im:message.group_at_msg.include_bot:readonly'],
+                ['im:message.group_msg:readonly'],
+                ['im:message.group_msg'],
+                ['im:message.group_msg.include_bot:read']
+              ]
+            }),
             expect.objectContaining({ id: 'channel/send-message', userAuthorization: false })
           ])
         });
@@ -154,6 +178,9 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
           platform: { status: 'unconnected' }
         });
         expect((await call(page + '?view=account&identity=directory')).statusCode).toBe(404);
+        expect(
+          (await call(page + '?view=account&identity=' + result.installation.id)).statusCode
+        ).toBe(404);
         expect(send).toHaveBeenCalledTimes(2);
         send.mockImplementation(async (request) => {
           const endpoint = new URL(request.url).pathname;

@@ -79,6 +79,8 @@ export const sessionGoalAttentionSchema = z.strictObject({
 });
 export type SessionGoalAttention = z.infer<typeof sessionGoalAttentionSchema>;
 
+export const SESSION_GOAL_CRITERION_CALL_LIMIT = 20;
+
 /** A model's assertion of whole-objective completion, with ledger references. */
 export const sessionGoalCompletionReportSchema = z.strictObject({
   objective: z.string().trim().min(1).max(20_000),
@@ -94,10 +96,10 @@ export const sessionGoalCompletionReportSchema = z.strictObject({
             contentDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/)
           })
           .describe(
-            'When claiming that the entire attachment was read with tools, identify its original ID and digest. Cite all covering session.attachment.read receipts in this criterion.'
+            `For a whole attachment, cite all covering session.attachment.read receipts in this criterion. If a long document requires more than ${SESSION_GOAL_CRITERION_CALL_LIMIT} text ranges, group consecutive reads across criteria with the same wholeAttachment ID, digest and purpose. Use every range once, without gaps or overlaps.`
           )
           .optional(),
-        callIds: z.array(z.string().min(1).max(200)).min(1).max(20)
+        callIds: z.array(z.string().min(1).max(200)).min(1).max(SESSION_GOAL_CRITERION_CALL_LIMIT)
       })
     )
     .min(1)

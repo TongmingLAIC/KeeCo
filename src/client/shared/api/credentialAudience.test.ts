@@ -58,6 +58,8 @@ it('keeps the session-facing computer-use reads on use credentials while managem
 
 it('selects management credentials for authoring settings and plugin administration', () => {
   const paths = [
+    '/api/v1/enterprise-resource-grants',
+    '/api/v1/enterprise-resource-grants/revoke',
     '/api/v1/workflows/authorization-mode',
     '/api/v1/mcp/approvals',
     '/api/v1/mcp/input-requests/decide',

@@ -1,4 +1,8 @@
-import type { ModelProtocol, ModelProtocolCapability } from '@keeco/shared/api/types';
+import type {
+  ModelProtocol,
+  ModelProtocolCapability,
+  SessionModelParameters
+} from '@keeco/shared/api/types';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -28,7 +32,7 @@ export interface SessionComposerContribution {
   onSubmitBackground?: () => void | Promise<void>;
 }
 
-export interface AgentInputComposerModelSource {
+export interface AgentInputComposerModelSource extends SessionModelParameters {
   catalogProviderId?: string;
   modelTypes?: readonly string[];
   modelFeatures?: readonly string[];

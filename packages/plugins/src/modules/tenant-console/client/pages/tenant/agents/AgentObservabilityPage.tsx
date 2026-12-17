@@ -35,12 +35,14 @@ import {
   Activity,
   Check,
   ChevronRight,
-  ChartColumn,
   CircleX,
+  History,
   Info,
   Link2,
+  Play,
   RotateCw,
-  Route
+  Route,
+  TriangleAlert
 } from 'lucide-react';
 import {
   ApiError,
@@ -1949,7 +1951,7 @@ export default function AgentObservabilityPage() {
         <MetricGrid label="运行概况">
           <MetricCard
             label={partial ? '已加载运行' : '全部运行'}
-            icon={Activity}
+            icon={History}
             loading={listLoading}
             value={loaded.length.toLocaleString()}
             unit="次"
@@ -1958,7 +1960,7 @@ export default function AgentObservabilityPage() {
           />
           <MetricCard
             label="运行中"
-            icon={Activity}
+            icon={Play}
             tone="primary"
             loading={listLoading}
             value={counts.running.toLocaleString()}
@@ -1968,7 +1970,7 @@ export default function AgentObservabilityPage() {
           />
           <MetricCard
             label="需要处理"
-            icon={ChartColumn}
+            icon={TriangleAlert}
             tone="primary"
             loading={listLoading}
             value={counts.attention.toLocaleString()}

@@ -21,6 +21,29 @@ spec:
           protocol: openai.chat
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
+          parameterProfiles:
+            - models: [grok-4.6]
+              profile:
+                revision: grok-4.6-chat-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options: &grok46
+                      - &low { value: low, label: 低 }
+                      - &medium { value: medium, label: 中 }
+                      - { value: high, label: 高 }
+                      - { value: xhigh, label: 极高 }
+                    bindings: &chat [{ target: body, path: reasoning_effort }]
+            - models: [grok-4.3]
+              profile:
+                revision: grok-4.3-chat-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options: &grok43 [{ value: none, label: 关闭 }, *low, *medium]
+                    bindings: *chat
           setup:
             order: 20
             suggestedModel: 'grok-4.3'
@@ -32,6 +55,25 @@ spec:
           protocol: openai.responses
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
+          parameterProfiles:
+            - models: [grok-4.6]
+              profile:
+                revision: grok-4.6-responses-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options: *grok46
+                    bindings: &responses [{ target: body, path: reasoning.effort }]
+            - models: [grok-4.3]
+              profile:
+                revision: grok-4.3-responses-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options: *grok43
+                    bindings: *responses
     image:
       routes:
         image-generate:

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { Button, ContentState, LoadFailure, UnifiedSearchInput } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import {
@@ -35,6 +35,7 @@ import { SelfModelDialog } from '../pages/SelfModelDialog';
 
 export default function ModelServiceCatalogPage() {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const registry = useModelServiceCatalog();
   const services = useMemo(() => servicesForHost(registry), [registry]);
   const selected = services.find(({ definition }) => definition.id === params.get('service'));
@@ -43,11 +44,15 @@ export default function ModelServiceCatalogPage() {
   const models = useSelfMaasModels({ enabled: Boolean(selected) });
   const [dialog, setDialog] = useState<{ offering?: Offering; provider?: SelfMaasProviderView }>();
   const [addingTo, setAddingTo] = useState<SelfMaasProviderView>();
+  const list = useRef<HTMLDivElement>(null);
+  const focusKey = useRef<string | undefined>(undefined);
   useEffect(() => {
     setDialog(undefined);
     setAddingTo(undefined);
+    if (!selected && focusKey.current)
+      list.current?.querySelector<HTMLElement>(`[data-plugin-key="${focusKey.current}"]`)?.focus();
+    focusKey.current = selected?.definition.id;
   }, [selected?.definition.id]);
-  const list = useRef<HTMLDivElement>(null);
   const searchMatch = search.trim().toLowerCase();
   const filtered = services.filter(({ definition, offerings }) =>
     [
@@ -78,19 +83,14 @@ export default function ModelServiceCatalogPage() {
   }
 
   function back() {
-    const focusKey = selected?.definition.id;
-    setDialog(undefined);
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
         next.delete('service');
         return next;
       },
-      { replace: true }
+      { replace: true, state: location.state }
     );
-    requestAnimationFrame(() => {
-      list.current?.querySelector<HTMLElement>(`[data-plugin-key="${focusKey}"]`)?.focus();
-    });
   }
 
   if (!selected)
@@ -114,7 +114,7 @@ export default function ModelServiceCatalogPage() {
                       else next.delete('q');
                       return next;
                     },
-                    { replace: true }
+                    { replace: true, state: location.state }
                   )
                 }
               />

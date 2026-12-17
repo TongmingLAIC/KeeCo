@@ -1,6 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Alert, Collapse, Form, Input, Select, Switch } from '@keeco/components/basic';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { modelParameterProfileSchema } from '@keeco/contracts/omniroute/model-parameters';
 import type {
   ModelParameterProfile,
   ModelProtocol,
@@ -59,46 +60,46 @@ const parameterProtocols: Array<{ protocol: ModelProtocol; label: string }> = [
   { protocol: 'ark.chat', label: 'Ark Chat Completions' }
 ];
 
-function ModelParameterProfileEditor({
+export function ModelParameterProfileEditor({
+  label,
   value,
+  inherited,
   onChange
 }: {
+  label?: string;
   value?: ModelParameterProfile | null;
+  inherited?: ModelParameterProfile;
   onChange?: (value?: ModelParameterProfile | null) => void;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const [draft, setDraft] = useState(() => (value ? JSON.stringify(value, null, 2) : ''));
-
-  useEffect(() => {
-    if (value === null) return;
-    setDraft(value ? JSON.stringify(value, null, 2) : '');
-  }, [value]);
+  useInterfaceLanguage();
+  const [draft, setDraft] = useState<{ text: string; parsed: typeof value }>();
 
   return (
     <Input.TextArea
-      aria-label={interfaceCopy('模型参数 DSL')}
-      value={draft}
+      aria-label={label ?? interfaceCopy('模型参数 DSL')}
+      value={
+        draft && draft.parsed === value ? draft.text : value ? JSON.stringify(value, null, 2) : ''
+      }
       rows={12}
       spellCheck={false}
-      placeholder={'{\n  "revision": "model-parameters.v1",\n  "controls": []\n}'}
+      placeholder={JSON.stringify(
+        inherited ?? { revision: 'model-parameters.v1', controls: [] },
+        null,
+        2
+      )}
       onChange={(event) => {
-        const next = event.target.value;
-        setDraft(next);
-        if (!next.trim()) {
-          onChange?.(undefined);
-          return;
-        }
-        try {
-          const parsed: unknown = JSON.parse(next);
-          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            onChange?.(null);
-            return;
+        const text = event.target.value;
+        let parsed: typeof value;
+        if (text.trim()) {
+          try {
+            const result = modelParameterProfileSchema.safeParse(JSON.parse(text));
+            parsed = result.success ? result.data : null;
+          } catch {
+            parsed = null;
           }
-          onChange?.(parsed as ModelParameterProfile);
-        } catch {
-          onChange?.(null);
         }
+        setDraft({ text, parsed });
+        onChange?.(parsed);
       }}
     />
   );
@@ -156,7 +157,13 @@ export function ModelNativeCapabilitiesFields() {
                       {
                         validator: (_, profile) =>
                           profile === null
-                            ? Promise.reject(new Error('请输入合法的 JSON 对象'))
+                            ? Promise.reject(
+                                new Error(
+                                  interfaceCopy(
+                                    '模型参数配置无效，请检查协议、控件、选项和绑定字段。'
+                                  )
+                                )
+                              )
                             : Promise.resolve()
                       }
                     ]}

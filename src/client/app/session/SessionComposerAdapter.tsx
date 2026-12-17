@@ -153,7 +153,10 @@ import {
   MobileHomeComposerContext
 } from '@keeco/components/mobile/MobileHomeComposerContext';
 import { MobileAttachmentError } from '@keeco/components/mobile/MobileComposerAttachments';
-import { resolveModelParameterProfile } from '@keeco/shared/modelParameters';
+import {
+  composerModelParameters,
+  resolveModelParameterProfile
+} from '@keeco/shared/modelParameters';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
@@ -354,7 +357,6 @@ export default function SessionComposerAdapter({
   const compactViewport = useMobileForm();
   const mobileStart = Boolean(compactViewport && showStart && !renderSurface);
   const mobileComposer = useContext(MobileHomeComposerContext) || mobileStart;
-  const [statisticsOpen, setStatisticsOpen] = useState(false);
   const [draftTarget, setDraftTarget] = useState<HTMLDivElement | null>(null);
   const remoteSession = useRemoteSession();
   const { pendingSessionSubmission } = useSessionSubmission();
@@ -474,6 +476,7 @@ export default function SessionComposerAdapter({
     uploadedRefs
   } = attachmentsApi;
   const [modelId, setModelId] = useState(initialCapabilities.modelId);
+  const [parameterScope, setParameterScope] = useState(initialCapabilities.parameterScope);
   const [knowledgeBaseIds, setKnowledgeBaseIds] = useState<string[]>(
     initialCapabilities.knowledgeBaseIds
   );
@@ -863,6 +866,40 @@ export default function SessionComposerAdapter({
       : !models.data?.some((model) => (model.modelCatalogId || model.modelId) === modelId));
   const effectiveModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
+  const selectedParameterModel =
+    modelId === 'auto' && automaticModel.mode === 'auto'
+      ? undefined
+      : models.data?.find((model) => (model.modelCatalogId || model.modelId) === effectiveModelId);
+  const profile = resolveModelParameterProfile(selectedParameterModel);
+  const currentParameterScope =
+    profile &&
+    JSON.stringify([
+      effectiveModelId,
+      selectedParameterModel?.providerId,
+      selectedParameterModel?.upstreamModelId,
+      selectedParameterModel?.sessionProtocol ?? selectedParameterModel?.nativeProtocols?.[0],
+      profile.revision
+    ]);
+  const modelParameters =
+    !parameterScope || parameterScope === currentParameterScope
+      ? executionOptions.modelParameters
+      : undefined;
+  const chooseModel = useCallback(
+    (choice: string) => {
+      if (choice !== modelId) {
+        setParameterScope(undefined);
+        setExecutionOptions((current) => {
+          const next = { ...current };
+          delete next.thinkingEffort;
+          delete next.speedPreference;
+          delete next.modelParameters;
+          return next;
+        });
+      }
+      setModelId(choice);
+    },
+    [modelId]
+  );
   useEffect(() => {
     for (const contribution of contributions) contribution.onModelChange?.(effectiveModelId);
   }, [contributions, effectiveModelId]);
@@ -937,6 +974,7 @@ export default function SessionComposerAdapter({
       restored.runtimeMode = session.state.session?.recovery?.draft.runtimeMode ?? null;
     setCapabilitiesScope(operationScope);
     setModelId(restored.modelId);
+    setParameterScope(restored.parameterScope);
     setKnowledgeBaseIds(restored.knowledgeBaseIds);
     setSelectedPlugins(restored.plugins);
     setRuntimeModeSelection(restored.runtimeMode);
@@ -1481,6 +1519,7 @@ export default function SessionComposerAdapter({
       knowledgeBaseIds,
       plugins: selectedPlugins,
       executionOptions: executionOverrides,
+      parameterScope,
       runtimeMode: runtimeModeSelection
     });
   }, [
@@ -1491,6 +1530,7 @@ export default function SessionComposerAdapter({
     knowledgeBaseIds,
     selectedPlugins,
     executionOverrides,
+    parameterScope,
     goalMode,
     runtimeModeSelection
   ]);
@@ -1553,6 +1593,7 @@ export default function SessionComposerAdapter({
         knowledgeBaseIds,
         plugins: selectedPlugins,
         executionOptions: executionOverrides,
+        parameterScope,
         runtimeMode: runtimeModeSelection
       },
       skills: selectedSkills,
@@ -1663,8 +1704,11 @@ export default function SessionComposerAdapter({
   const presentingFirstMessage = Boolean(
     (showStart || renderSurface) && session.pendingFirstMessage
   );
+  const presentingMessage =
+    presentingFirstMessage ||
+    (compactViewport && session.submitting && session.outgoingMessage === value.trim());
   const inputDisabled =
-    draftPreparing || preparingFresh || presentingFirstMessage || Boolean(locked) || !signedIn;
+    draftPreparing || preparingFresh || presentingMessage || Boolean(locked) || !signedIn;
   const mobileProjectStart = mobileStart && Boolean(currentProjectId) && !externalProvider;
   const projectChrome =
     signedIn && projectContext && !existingSession && !presentingFirstMessage ? (
@@ -2274,21 +2318,10 @@ export default function SessionComposerAdapter({
           setCreatorDeciding(false);
         }
       }
-      const selectedModel = models.data?.find(
-        (model) =>
-          (model.modelCatalogId || model.modelId) ===
-          (modelId === 'auto' ? defaultModel.data?.effectiveModelId : modelId)
-      );
-      const profile = resolveModelParameterProfile(
-        selectedModel?.protocolCapabilities,
-        selectedModel?.nativeProtocols
-      );
-      const controls = new Map(profile?.controls.map((control) => [control.id, control]));
-      const supportsOption = (id: string, value: string | undefined) =>
-        controls.get(id)?.options?.some((option) => option.value === value);
-      // Display defaults are not portable provider parameters. Submit only
-      // controls advertised by the currently selected model, including after
-      // restoring a draft or switching away from another provider.
+      const { request } = composerModelParameters(selectedParameterModel, {
+        ...executionOptions,
+        modelParameters
+      });
       const submittedExecutionOptions: SessionExecutionOptions = {
         ...(reviewedPlan || goalLaunch
           ? { taskMode: 'execute' as const }
@@ -2298,27 +2331,7 @@ export default function SessionComposerAdapter({
               ? {}
               : { taskMode: standingTaskMode }),
         approvalMode: executionOptions.approvalMode,
-        ...(supportsOption(
-          'reasoning.effort',
-          executionOptions.thinkingEffort === 'standard'
-            ? 'medium'
-            : executionOptions.thinkingEffort
-        )
-          ? { thinkingEffort: executionOptions.thinkingEffort }
-          : {}),
-        ...(supportsOption('execution.speed', executionOptions.speedPreference)
-          ? { speedPreference: executionOptions.speedPreference }
-          : {}),
-        modelParameters: Object.fromEntries(
-          Object.entries(executionOptions.modelParameters ?? {}).filter(([id, value]) => {
-            const control = controls.get(id);
-            return (
-              control &&
-              (control.widget !== 'select' ||
-                control.options?.some((option) => option.value === value))
-            );
-          })
-        )
+        ...request
       };
       if (!reviewedPlan && documentReferences.length) {
         snapshotOfficeReviewAnnotations(documentReferences);
@@ -2405,6 +2418,12 @@ export default function SessionComposerAdapter({
           : {}),
         ...(!reviewedPlan && mode !== 'steer' && resourceReferences.length
           ? { resourceReferences }
+          : {}),
+        ...(mode !== 'steer' &&
+        !externalProvider &&
+        !submittedAgentId &&
+        Object.keys(request.modelParameters ?? {}).length
+          ? { parameterScope: currentParameterScope }
           : {}),
         ...(mode !== 'steer' && !externalProvider && !submittedAgentId && modelId !== 'auto'
           ? { modelId }
@@ -2537,8 +2556,9 @@ export default function SessionComposerAdapter({
       submitRefs,
       onSubmitted,
       modelId,
-      models.data,
-      defaultModel.data?.effectiveModelId,
+      selectedParameterModel,
+      currentParameterScope,
+      modelParameters,
       persist,
       selectedPlugins,
       sessionPlugins.validate,
@@ -2619,7 +2639,7 @@ export default function SessionComposerAdapter({
       liveModelRetries(session.state).get(liveRunId);
     if (!retry || !existingSession || !liveRunId || selectedId === effectiveModelId) {
       setRetryModelStatus(undefined);
-      setModelId(choice);
+      chooseModel(choice);
       return;
     }
     if (!selectedId) {
@@ -2636,7 +2656,7 @@ export default function SessionComposerAdapter({
     try {
       await changeRunRetryModel(liveRunId, request);
       if (retryModelRequest.current !== request) return;
-      setModelId(choice);
+      chooseModel(choice);
       setRetryModelStatus(undefined);
     } catch {
       if (retryModelRequest.current === request) setRetryModelStatus('failed');
@@ -2718,6 +2738,7 @@ export default function SessionComposerAdapter({
   const startFresh = () => {
     if (projectSwitchBlocked) return false;
     setModelId('auto');
+    setParameterScope(undefined);
     setExecutionOptions({});
     setGoalMode(false);
     setModeSwitch(undefined);
@@ -3619,7 +3640,6 @@ export default function SessionComposerAdapter({
                   }
             }
             inputRef={composerInput}
-            usageMeterOpen={statisticsOpen}
             usageMeter={
               signedIn &&
               (remoteSession ||
@@ -3631,7 +3651,6 @@ export default function SessionComposerAdapter({
                 scope === 'session:' + existingSession?.id ||
                 (remoteSession && remoteSession.sessionId === existingSession?.id)) ? (
                 <SessionContextStatistics
-                  onOpenChange={setStatisticsOpen}
                   key={existingSession?.id}
                   sessionId={existingSession?.id}
                 />
@@ -3647,9 +3666,9 @@ export default function SessionComposerAdapter({
                   }
                 : undefined
             }
-            value={presentingFirstMessage ? '' : value}
+            value={presentingMessage ? '' : value}
             onValueChange={(next) => {
-              if (preparingFresh || presentingFirstMessage) return;
+              if (preparingFresh || presentingMessage) return;
               valueRef.current = next;
               setValue(next);
               persist(next);
@@ -3786,7 +3805,7 @@ export default function SessionComposerAdapter({
             automaticModelMode={automaticModel.mode}
             modelReadOnly={retryModelStatus === 'pending'}
             onModelChange={changeModel}
-            onModelFallback={setModelId}
+            onModelFallback={chooseModel}
             permissionSessionId={session.state.session?.id}
             permissionRunId={permissionRunId}
             permissionStatus={
@@ -3843,19 +3862,20 @@ export default function SessionComposerAdapter({
             permissionPending={preparingFresh || permissionPending}
             onPermissionChange={(approvalMode) => void changePermission(approvalMode)}
             thinking={executionOptions.thinkingEffort}
-            onThinkingChange={(thinkingEffort) =>
-              setExecutionOptions((current) => ({ ...current, thinkingEffort }))
-            }
             speed={executionOptions.speedPreference}
-            onSpeedChange={(speedPreference) =>
-              setExecutionOptions((current) => ({ ...current, speedPreference }))
-            }
-            modelParameters={executionOptions.modelParameters}
-            onModelParameterChange={(id, value) =>
-              setExecutionOptions((current) => ({
-                ...current,
-                modelParameters: { ...current.modelParameters, [id]: value }
-              }))
+            modelParameters={modelParameters}
+            onModelParameterChange={
+              agentId && !isCreatorCommand
+                ? undefined
+                : (id, value) => {
+                    setParameterScope(currentParameterScope);
+                    setExecutionOptions((current) => {
+                      const parameters = { ...modelParameters };
+                      if (value === undefined) delete parameters[id];
+                      else parameters[id] = value;
+                      return { ...current, modelParameters: parameters };
+                    });
+                  }
             }
             runtimeModes={{
               catalog: runtimeModeCatalog.data,

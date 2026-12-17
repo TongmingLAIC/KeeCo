@@ -222,6 +222,42 @@ it('uses real egress final credential checks, effect marking and transport in or
   expect(f.requests).toHaveLength(2);
 });
 
+it('sends escaped Markdown within the card request budget through the authorized route', async () => {
+  const f = fixture();
+  const text = '"'.repeat(11_998) + '📄周报';
+  const receipt = await f.adapter.sender!.send({
+    ...selected,
+    content: { type: 'markdown', text }
+  });
+  const requests = f.requests.slice(1);
+  expect(requests.length).toBeGreaterThan(1);
+  expect(receipt?.messageIds).toHaveLength(requests.length);
+  const fragments = [];
+  for (const request of requests) {
+    const body = await request.text();
+    expect(Buffer.byteLength(body)).toBeLessThanOrEqual(30_000);
+    const part = JSON.parse(body);
+    expect(part).toMatchObject({ receive_id: 'room-selected', msg_type: 'interactive' });
+    fragments.push(JSON.parse(part.content).body.elements[0].content);
+  }
+  expect(fragments.join('')).toBe(text);
+});
+
+it('rejects an oversized serialized native card before requesting a token', async () => {
+  const f = fixture();
+  const card = {
+    schema: '2.0',
+    body: { elements: [{ tag: 'markdown', content: '"'.repeat(10_000) }] }
+  };
+  await expect(
+    f.adapter.sender!.send({
+      ...selected,
+      content: { type: 'card', format: 'feishu-card-2.0', card, fallbackText: '周报' }
+    })
+  ).rejects.toMatchObject({ code: 'channel_outbound_invalid' });
+  expect(f.requests).toEqual([]);
+});
+
 it('does not begin a business effect when authority is revoked during transport preparation', async () => {
   const f = fixture({ beforeSendPrepare: () => f.revoke() });
   await expect(f.adapter.sender!.send(selected)).rejects.toThrow();

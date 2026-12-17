@@ -41,6 +41,48 @@ spec:
           protocol: openai.chat
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
+          parameterProfiles:
+            - models: [qwen3.8-max, qwen3.8-flash, qwen3.8-27b, qwen3.6-flash]
+              profile:
+                revision: qwen-effort-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options:
+                      - { value: none, label: 关闭 }
+                      - { value: low, label: 低 }
+                      - { value: medium, label: 中 }
+                      - { value: xhigh, label: 极高 }
+                    bindings: [{ target: body, path: reasoning_effort }]
+            - models:
+                [
+                  qwen3.7-plus,
+                  qwen3.7-max,
+                  qwen3.7-flash,
+                  qwen3.6-plus,
+                  qwen3.5-plus,
+                  qwen3.5-flash,
+                  deepseek-v4-flash
+                ]
+              profile:
+                revision: dashscope-thinking-1
+                controls:
+                  - id: thinking.enabled
+                    label: 深度思考
+                    widget: toggle
+                    bindings: [{ target: body, path: enable_thinking }]
+            - models: [deepseek-v4-pro, glm-5.2]
+              profile:
+                revision: dashscope-effort-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options:
+                      - { value: high, label: 高 }
+                      - { value: max, label: 最高 }
+                    bindings: [{ target: body, path: reasoning_effort }]
           setup:
             order: 4
             suggestedModel: 'qwen3.7-plus'

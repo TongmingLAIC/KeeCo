@@ -66,9 +66,7 @@ it('reads one enterprise action exactly and restores that filter after the recor
   );
   expect(await screen.findByRole('button', { name: '生成成员邀请' })).toBeTruthy();
   expect(screen.getByText('enterprise_code.issue')).toBeTruthy();
-  expect(
-    screen.getByText(/成员停用与删除、模型授权、登录设置和能力策略的修改不在此记录/)
-  ).toBeTruthy();
+  expect(screen.getByText(/成员停用与删除、资源授权和登录设置的修改不在此记录/)).toBeTruthy();
   expect(auditApi.center).not.toHaveBeenCalled();
   expect(tenant).toHaveBeenLastCalledWith({
     limit: 50,

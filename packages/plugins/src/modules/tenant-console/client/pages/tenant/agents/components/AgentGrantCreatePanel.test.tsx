@@ -143,7 +143,7 @@ describe('原生智能体首次授权', () => {
   });
   it('显示授权边界说明，不让用户误以为授权涵盖模型和数据权限', () => {
     show();
-    expect(screen.getByText(/实际执行仍受发起人权限和企业资源策略约束/)).toBeTruthy();
+    expect(screen.getByText(/可见范围不包含模型、应用或数据的访问权限/)).toBeTruthy();
   });
 });
 

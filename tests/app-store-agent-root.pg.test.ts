@@ -1,3 +1,5 @@
+import { visibleAgentCardReleaseIds } from '@keeco/identity';
+import { newEntityId } from '@keeco/ids';
 import { expect, it } from 'vitest';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 import { publishSkillThroughRoot } from './helpers/app-store-skill-route.js';
@@ -59,7 +61,6 @@ it('publishes through the actual Web account session and retains the publication
   }
 }, 60000);
 
-import { newEntityId } from '@keeco/ids';
 it('keeps enterprise source ownership after creator departure while requiring current member management and domain rights', async () => {
   const world = await cloudCredentialWorld();
   try {
@@ -141,6 +142,27 @@ it('keeps enterprise source ownership after creator departure while requiring cu
         url: '/api/self/v1/agent-center/grants',
         headers: { cookie: headers.cookie.split('; ')[0]! }
       });
+    expect((await listForMember(administrator.headers)).json().data).toEqual([]);
+    const resourceUrl = '/api/v1/enterprise-resource-grants?tenantId=' + tenantId;
+    const directory = await world.app.inject({ url: resourceUrl, headers: creator.headers });
+    const agentId = grant.json().agentId;
+    expect(directory.json().resources).toContainEqual(
+      expect.objectContaining({ kind: 'Agent', id: agentId })
+    );
+    const access = await world.app.inject({
+      method: 'POST',
+      url: resourceUrl,
+      headers: creator.headers,
+      payload: {
+        tenantId,
+        kind: 'Agent',
+        resourceId: agentId,
+        binding: agentId,
+        scope: 'tenant',
+        subjectId: tenantId
+      }
+    });
+    expect(access.statusCode, access.body).toBe(200);
     expect((await listForMember(creator.headers)).json().data).toEqual([]);
     expect((await listForMember(administrator.headers)).json().data).toContainEqual(
       expect.objectContaining({
@@ -152,6 +174,49 @@ it('keeps enterprise source ownership after creator departure while requiring cu
       })
     );
 
+    const db = await world.pool.connect();
+    try {
+      await db.query('BEGIN');
+      const visible = (userId: string, target = agentId) =>
+        visibleAgentCardReleaseIds(db, { tenantId, userId }, [{ id: receipt.id, agentId: target }]);
+      expect(await visible(administrator.userId)).toEqual(new Set());
+      await db.query(
+        'INSERT INTO agent_installations(id,tenant_id,agent_id,release_id,installed_by) VALUES($1,$2,$3,$4,$5)',
+        [newEntityId(), tenantId, agentId, receipt.id, creator.userId]
+      );
+      expect(await visible(administrator.userId)).toEqual(new Set([receipt.id]));
+      expect(await visible(creator.userId)).toEqual(new Set());
+      expect(await visible(administrator.userId, newEntityId())).toEqual(new Set());
+      const toggle = (enabled: boolean) =>
+        db.query('UPDATE agent_center_grants SET enabled=$2 WHERE id=$1', [
+          grant.json().grantId,
+          enabled
+        ]);
+      await toggle(false);
+      expect(await visible(administrator.userId)).toEqual(new Set());
+      await toggle(true);
+      expect(await visible(administrator.userId)).toEqual(new Set([receipt.id]));
+      await db.query(
+        "INSERT INTO agent_release_revocations(id,tenant_id,agent_id,release_id,reason_code,created_by) VALUES($1,$2,$3,$4,'withdrawn',$5)",
+        [newEntityId(), tenantId, agentId, receipt.id, creator.userId]
+      );
+      expect(await visible(administrator.userId)).toEqual(new Set());
+    } finally {
+      await db.query('ROLLBACK');
+      db.release();
+    }
+
+    const currentGrants = (
+      await world.app.inject({ url: resourceUrl, headers: creator.headers })
+    ).json().grants;
+    const revoke = await world.app.inject({
+      method: 'POST',
+      url: '/api/v1/enterprise-resource-grants/revoke?tenantId=' + tenantId,
+      headers: creator.headers,
+      payload: { tenantId, id: currentGrants[0].id }
+    });
+    expect(revoke.statusCode, revoke.body).toBe(200);
+    expect((await listForMember(administrator.headers)).json().data).toEqual([]);
     const exportPersonal = await world.app.inject({
       method: 'POST',
       url: url.replace(`&enterpriseId=${tenantId}`, ''),

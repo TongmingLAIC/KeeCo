@@ -417,7 +417,6 @@
   },
   "schemas": [
     "apps/api/src/external-app-data-storage.ts",
-    "apps/api/src/feedback-store.ts",
     "apps/api/src/framework-mcp-registry.ts",
     "apps/api/src/framework-skills.ts",
     "apps/api/src/keeco-creation.ts",

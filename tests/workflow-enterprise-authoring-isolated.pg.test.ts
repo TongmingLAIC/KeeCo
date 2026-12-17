@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { newEntityId } from '@keeco/ids';
+import { allowedEnterpriseResources, enterpriseResourceKey } from '@keeco/identity';
 import { expect, it } from 'vitest';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
@@ -40,7 +41,11 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
           payload
         });
         expect(login.statusCode).toBe(200);
-        return { id, cookie: world.cookieOf(login) };
+        return {
+          id,
+          accountId: registered.json().accountId as string,
+          cookie: world.cookieOf(login)
+        };
       };
       const admin = await memberLogin('tenant_admin');
       const member = await memberLogin('member');
@@ -80,6 +85,13 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       expect(created.statusCode, created.body).toBe(201);
       const workflowId = created.json().id;
       const query = '?workflowId=' + workflowId;
+      const resourceUrl = '/api/v1/enterprise-resource-grants?tenantId=' + tenantId;
+      const workflow = { kind: 'Workflow', id: workflowId } as const;
+      const resources = async () =>
+        (await world.app.inject({ url: resourceUrl, headers })).json().resources;
+      const workflowAccess = () =>
+        allowedEnterpriseResources(world.pool, member.accountId, tenantId, [workflow]);
+      expect(await resources()).not.toContainEqual(expect.objectContaining(workflow));
       const readDraft = () =>
         world.app.inject({ url: base + '/draft' + query + '&' + target, headers });
       expect(
@@ -151,6 +163,23 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       );
       expect(published.statusCode, published.body).toBe(201);
       const releaseId = published.json().release.id as string;
+      expect(await resources()).toContainEqual(expect.objectContaining(workflow));
+      expect(await workflowAccess()).toEqual(new Set());
+      const granted = await world.app.inject({
+        method: 'POST',
+        url: resourceUrl,
+        headers,
+        payload: {
+          kind: workflow.kind,
+          resourceId: workflowId,
+          binding: workflowId,
+          tenantId,
+          scope: 'user',
+          subjectId: member.id
+        }
+      });
+      expect(granted.statusCode, granted.body).toBe(200);
+      expect(await workflowAccess()).toEqual(new Set([enterpriseResourceKey(workflow)]));
       const directory = async () => {
         const rows = await world.app.inject({ url: base + '?' + target, headers });
         expect(rows.statusCode, rows.body).toBe(200);
@@ -167,6 +196,8 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         { reasonCode: 'test' }
       );
       expect(revoked.statusCode, revoked.body).toBe(200);
+      expect(await workflowAccess()).toEqual(new Set());
+      expect(await resources()).not.toContainEqual(expect.objectContaining(workflow));
       expect(await directory()).toMatchObject({ releaseStatus: 'revoked', latestRelease: null });
 
       const agentBase = '/api/v1/agents';

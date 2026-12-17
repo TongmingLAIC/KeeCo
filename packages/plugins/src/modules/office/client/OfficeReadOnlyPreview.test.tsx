@@ -6,6 +6,7 @@ import { FileVisualPreview } from '@keeco/components/advanced/resourceDocument/F
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { ApiError } from '@keeco/shared/api/errors';
+import { OfficeViewActive } from './officeViewState';
 
 vi.mock('@keeco/plugins/documents/client/api/office', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/documents/client/api/office')>()),
@@ -58,6 +59,60 @@ it('keeps delivery unavailable while opening or after access loss', async () => 
   expect(screen.queryByRole('button', { name: '下载附件' })).toBeNull();
   await screen.findByText('暂无查看权限');
   expect(screen.queryByRole('button', { name: /下载|转发/ })).toBeNull();
+});
+
+it('reads phone slides in order without toolbars and releases them when inactive', async () => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {}
+  }));
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static override createObjectURL = () => 'blob:slide';
+      static override revokeObjectURL = revoke;
+    }
+  );
+  const slides = ['first', 'next'].map((slideId) => ({ slideId, elements: [] }));
+  const deck = { ...base, format: 'pptx' as const, version: 3 };
+  vi.mocked(invokeOffice).mockImplementation(async (operation) =>
+    operation === 'render'
+      ? { ...deck, result: { svg: '<svg/>' } }
+      : { ...deck, result: { inspect: { slides } } }
+  );
+  const reader = (active: boolean) => (
+    <OfficeViewActive value={active}>
+      <OfficeReadOnlyPreview name="报告.pptx" documentId={deck.documentId} allowDelivery />
+    </OfficeViewActive>
+  );
+  try {
+    const view = render(reader(true));
+    await screen.findByRole('img', { name: '幻灯片 1' });
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText('只读')).toBeNull();
+    expect(screen.queryByLabelText('选择页面或工作表')).toBeNull();
+    await screen.findByRole('img', { name: '幻灯片 2' });
+    expect(screen.getAllByRole('img').map((img) => img.getAttribute('alt'))).toEqual([
+      '幻灯片 1',
+      '幻灯片 2'
+    ]);
+    expect(invokeOffice).toHaveBeenLastCalledWith(
+      'render',
+      { documentId: deck.documentId, targetVersion: 3, slideId: 'next' },
+      undefined,
+      expect.any(AbortSignal)
+    );
+    view.rerender(reader(false));
+    expect(revoke).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('status', { name: '正在读取文件…' })).toBeNull();
+    vi.mocked(invokeOffice).mockRejectedValueOnce(new ApiError(403, 'access revoked'));
+    view.rerender(reader(true));
+    await screen.findByText('暂无查看权限');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it('reads paginated source without an editor or any mutation request', async () => {

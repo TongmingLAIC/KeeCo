@@ -1,11 +1,22 @@
 import { withSessionPermissions } from '@keeco/session';
 import { shippedPermissionDefinitions } from '@keeco/plugins/composition';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
-import type { SessionTitleSourceFact } from '@keeco/execution-plane';
+import {
+  sessionTitleSourceSnapshot,
+  type SessionSourceAccessStore,
+  type SessionTitleDispatchInput,
+  type SessionTitleSourceSnapshot
+} from '@keeco/execution-plane';
 import type { SessionTitleResult } from '@keeco/plugins/sessions';
-import { derivationSourceAllowed, readingPositionOf } from '@keeco/plugins/sessions';
 import type { SqliteStatement } from '@keeco/storage';
 import { PluginUnavailableError } from './plugin-errors.js';
+
+export {
+  sessionTitleSourceSnapshotStatements,
+  type SessionSourceAccessStore,
+  type SessionTitleDispatchInput,
+  type SessionTitleSourceSnapshot
+} from '@keeco/execution-plane';
 
 export const SESSION_APPLICATION_PERMISSIONS = [
   'sessions.read',
@@ -136,85 +147,6 @@ export class SessionTitleDispatchRefused extends Error {
   }
 }
 
-/** The session facts the dispatch guard needs — the ONE Session authority. */
-export type SessionSourceAccessStore = Pick<
-  import('@keeco/plugins/sessions').SessionStore,
-  'getSession' | 'listMemberships'
->;
-
-/** Input of the dispatch guard: the ORIGINAL initiating user and the actual prompt provenance. */
-export interface SessionTitleDispatchInput {
-  readonly tenantId: string;
-  readonly userId: string;
-  readonly sourceSessionId: string;
-  readonly sourceEvidence: {
-    readonly inputs: readonly SessionTitleSourceFact[];
-    readonly output: SessionTitleSourceFact | null;
-  };
-}
-
-/**
- * The original source rows the derived reading position consumed (2026-11-01
- * root decision). Membership mutations bump sessions.policy_revision; the
- * no-boundary history fallback reads session.nextInputSeq; the derivation
- * also consumed lifecycle and the member row's own boundary columns. These
- * are exactly the columns `sessionTitleSourceSnapshotStatements` freezes.
- */
-export interface SessionTitleSourceSnapshot {
-  readonly tenantId: string;
-  readonly sessionId: string;
-  readonly lifecycle: string;
-  readonly policyRevision: number;
-  readonly nextInputSeq: number;
-  readonly member: {
-    readonly principalId: string;
-    readonly role: string;
-    readonly historyGrant: boolean;
-    readonly historyFromInputSeq: number | null;
-  } | null;
-}
-
-/**
- * Original-row predicates for one source snapshot, over the SAME sessions /
- * session_memberships tables the store reads and mutates (the
- * local-meeting-audio guard pattern). Equality on policy_revision freezes
- * every membership mutation (each bumps it); equality on next_input_seq
- * freezes the history-head fallback; the member row predicate freezes the
- * exact boundary columns readingPositionOf consumed. A mismatch at any
- * enlisted fence is an honest refusal, never a stale authorization.
- */
-export const sessionTitleSourceSnapshotStatements = (
-  snapshot: SessionTitleSourceSnapshot
-): readonly SqliteStatement[] => [
-  {
-    sql: 'SELECT 1 FROM sessions WHERE id=? AND tenant_id=? AND lifecycle=? AND policy_revision=? AND next_input_seq=?',
-    params: [
-      snapshot.sessionId,
-      snapshot.tenantId,
-      snapshot.lifecycle,
-      snapshot.policyRevision,
-      snapshot.nextInputSeq
-    ],
-    expectRows: 1
-  },
-  ...(snapshot.member
-    ? [
-        {
-          sql: "SELECT 1 FROM session_memberships WHERE session_id=? AND tenant_id=? AND principal_type='human' AND principal_id=? AND status='active' AND role=? AND history_grant=? AND history_from_input_seq IS ?",
-          params: [
-            snapshot.sessionId,
-            snapshot.tenantId,
-            snapshot.member.principalId,
-            snapshot.member.role,
-            snapshot.member.historyGrant ? 1 : 0,
-            snapshot.member.historyFromInputSeq
-          ],
-          expectRows: 1
-        }
-      ]
-    : [])
-];
-
 /**
  * Fresh background-dispatch authorization for the ORIGINAL initiating user
  * (task-8 §4, root-consumer notes 7+9): the live application permission AND
@@ -259,47 +191,10 @@ export const createSessionTitleDispatchGuard = (options: {
   ): Promise<readonly SqliteStatement[]> => {
     const sources = async (): Promise<readonly SqliteStatement[]> => {
       if (!options.store) return [];
-      const scope = { tenantId: input.tenantId };
-      const session = await options.store.getSession(scope, input.sourceSessionId);
-      if (!session || session.lifecycle === 'tombstoned') throw new SessionTitleDispatchRefused();
-      const memberships = await options.store.listMemberships(scope, input.sourceSessionId);
-      const member =
-        memberships.find(
-          (row) =>
-            row.principalType === 'human' &&
-            row.principalId === input.userId &&
-            row.status === 'active'
-        ) ?? null;
-      const position = readingPositionOf(session, memberships, 'human', input.userId);
-      if (!position) throw new SessionTitleDispatchRefused();
-      const facts = [
-        ...input.sourceEvidence.inputs,
-        ...(input.sourceEvidence.output ? [input.sourceEvidence.output] : [])
-      ];
-      // A title is members-visible session metadata: the model-context gate
-      // with the session-default output audience. No facts = no provenance at
-      // all: fail closed rather than guess.
-      if (!facts.length) throw new SessionTitleDispatchRefused();
-      for (const fact of facts) {
-        if (!derivationSourceAllowed(position, 'members', fact.audience, fact.inputSeq))
-          throw new SessionTitleDispatchRefused();
-      }
+      const snapshot = await sessionTitleSourceSnapshot(options.store, input);
+      if (!snapshot) throw new SessionTitleDispatchRefused();
       if (!options.snapshotStatements || !options.enlistStatements) return [];
-      const statements = options.snapshotStatements({
-        tenantId: input.tenantId,
-        sessionId: input.sourceSessionId,
-        lifecycle: session.lifecycle,
-        policyRevision: session.policyRevision,
-        nextInputSeq: session.nextInputSeq,
-        member: member
-          ? {
-              principalId: member.principalId,
-              role: member.role,
-              historyGrant: member.historyGrant,
-              historyFromInputSeq: member.historyFromInputSeq ?? null
-            }
-          : null
-      });
+      const statements = options.snapshotStatements(snapshot);
       // Enlist INSIDE the read interval: the retained set now carries the
       // source snapshot alongside the application predicate, and the final
       // fence rechecks them atomically. This is an enlistment, not another

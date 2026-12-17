@@ -53,17 +53,24 @@ const view = (props: Partial<AgentInputComposerProps> = {}) => (
   </App>
 );
 
-it('keeps the statistics control mounted when its dialog takes focus outside the toolbar', () => {
+it('keeps the session toolbar available before editing and after focus leaves the draft', () => {
   const meter = <button>上下文统计</button>;
-  const view = render(mobileSession({ usageMeter: meter }));
+  const view = render(mobileSession({ usageMeter: meter, value: '保留草稿' }));
   const field = screen.getByRole('textbox', { name: '消息输入' });
-  act(() => field.focus());
   const trigger = screen.getByRole('button', { name: '上下文统计' });
-  view.rerender(mobileSession({ usageMeter: meter, usageMeterOpen: true }));
-  fireEvent.blur(field, { relatedTarget: document.body });
+  const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
+  expect(model.textContent).toBe('');
+  expect(model.querySelector('.mobile-home-composer-model')).toBeTruthy();
+  const permission = screen.getByRole('button', { name: '选择执行权限' });
+  act(() => field.focus());
+  act(() => field.blur());
+  view.rerender(
+    mobileSession({ usageMeter: meter, execution: { busy: true, stop: { onAction: vi.fn() } } })
+  );
   expect(screen.getByRole('button', { name: '上下文统计' })).toBe(trigger);
-  view.rerender(mobileSession({ usageMeter: meter, usageMeterOpen: false }));
-  expect(screen.queryByRole('button', { name: '上下文统计' })).toBeNull();
+  expect(screen.getByRole('button', { name: '配置模型与执行偏好' })).toBe(model);
+  expect(screen.getByRole('button', { name: '选择执行权限' })).toBe(permission);
+  expect(screen.getByRole('button', { name: '停止生成' })).toBeTruthy();
 });
 
 it('opens the native file selection from the shared menu without changing the draft', () => {
@@ -87,6 +94,7 @@ it.each(['full', 'single'] as const)('expands %s controls only while editing', (
   act(() => input.focus());
   expect(composer.hasAttribute('data-mobile-expanded')).toBe(true);
   const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
+  expect(model.textContent).toBe('');
   // Mouse focus must not dismiss the keyboard before the synthesized tap click.
   expect(fireEvent.mouseDown(model)).toBe(false);
   fireEvent.click(model);

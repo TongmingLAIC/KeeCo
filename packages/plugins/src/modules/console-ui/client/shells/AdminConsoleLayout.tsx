@@ -11,14 +11,18 @@ import { CornerUpLeft, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { buildAdminDocsHref } from '../docsNavigation';
 import { rebaseAdminHref } from '@keeco/shared/menu/consoleRoutes';
-import type { AdminNavigationGroupKey, AdminNavigationItemDefinition } from '../navigation';
+import {
+  adminNavigationGroups,
+  searchAdminPages,
+  type AdminNavigationGroupKey,
+  type AdminNavigationItemDefinition
+} from '../navigation';
 import type { AdminBreadcrumbItem } from './AdminConsoleHeader';
 import {
   AdminConsoleMenu,
   getAdminMenuLayout,
   platformMenuLabel,
-  findAdminMenuItem,
-  findAdminMenuParent
+  findAdminMenuItem
 } from './AdminConsoleMenu';
 import { AdminConsoleHeader } from './AdminConsoleHeader';
 import { SidebarAccountMenu, type SidebarAccountMenuProps } from './SidebarAccountMenu';
@@ -104,16 +108,13 @@ function ScopedAdminConsoleLayout({
     })
   );
   const term = quickAccess ? '' : search.trim().toLowerCase();
-  const matches = visible.filter(
-    (item) =>
-      !term ||
-      [
-        labels.get(item.key),
-        findAdminMenuParent(layout, item.key)?.label,
-        item.fallbackLabel,
-        item.to
-      ].some((value) => value?.toLowerCase().includes(term))
+  const groups = new Map(
+    adminNavigationGroups.map((group) => [
+      group.key,
+      t(group.i18nKey, { defaultValue: group.label })
+    ])
   );
+  const matches = searchAdminPages(visible, labels, groups, term);
   const active = visible.find((item) => item.key === activeKey);
   const menuMatches = matches.map((item) => {
     const saved = listLocations.get(item.key);
@@ -210,8 +211,9 @@ function ScopedAdminConsoleLayout({
             inputRef={searchRef}
             aria-label={interfaceCopy('搜索管理页面')}
             placeholder={interfaceCopy('搜索管理页面')}
-            onPressEnter={() => {
+            onPressEnter={(event) => {
               if (term && menuMatches[0]) {
+                event.preventDefault();
                 navigate(rebaseAdminHref(menuMatches[0].to, location.pathname));
                 finishNavigation();
               }
@@ -279,7 +281,12 @@ function ScopedAdminConsoleLayout({
         tabs={tabs}
         search={
           quickAccess && (
-            <EnterprisePageSearch items={menuMatches} labels={labels} shortcut={shortcutLabel} />
+            <EnterprisePageSearch
+              items={menuMatches}
+              labels={labels}
+              groups={groups}
+              shortcut={shortcutLabel}
+            />
           )
         }
       />

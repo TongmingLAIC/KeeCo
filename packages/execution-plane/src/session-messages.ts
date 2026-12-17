@@ -1,4 +1,4 @@
-import type { CallCorrelationRecord } from '@keeco/harness';
+import type { CallCorrelationRecord, RunLedgerPort } from '@keeco/harness';
 import type { SessionStore } from '@keeco/plugins/sessions';
 import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 import {
@@ -195,14 +195,20 @@ export class SqlSessionMessageEvidenceSource implements SessionMessageEvidenceSo
   }
 }
 
+type MessageLedger = Pick<RunLedgerPort, 'loadCorrelations' | 'loadProgressCorrelations'>;
+
+// Public message projection needs the receipt and request purpose, never the full prompt.
+function messageReceipts(ledger: MessageLedger, runId: string, callIds?: readonly string[]) {
+  return (
+    ledger.loadProgressCorrelations?.(runId, callIds) ?? ledger.loadCorrelations(runId, callIds)
+  );
+}
+
 /** Shared read/recovery adapter for HTTP and worker composition. */
 export class SessionModelMessages {
   constructor(
     private readonly evidence: SessionMessageEvidenceSource,
-    private readonly ledger: Pick<
-      import('@keeco/harness').RunLedgerPort,
-      'loadCorrelations' | 'loadCorrelationsBatch'
-    >,
+    private readonly ledger: MessageLedger & Pick<RunLedgerPort, 'loadCorrelationsBatch'>,
     private readonly store: SessionStore
   ) {}
 
@@ -425,7 +431,7 @@ export class SessionModelMessages {
     for (;;) {
       const page = await this.evidence.runsAwaitingProjection(scope, sessionId, afterId, 100);
       for (const run of page) {
-        const correlations = await this.ledger.loadCorrelations(run.runId);
+        const correlations = await messageReceipts(this.ledger, run.runId);
         for (const call of correlations)
           await projectSessionModelMessage(this.store, scope, sessionId, run, call);
         const legacy = await this.evidence.terminalModelCalls(run.runId);
@@ -454,6 +460,18 @@ export const sessionModelMessageItemId = (runId: string, callId: string): string
  * previews).
  */
 export function sessionModelDeltaToPreviewFrame(frame: SessionModelDelta): SessionPreviewFrame {
+  if (frame.modelThinking !== undefined)
+    return {
+      sessionId: frame.sessionId,
+      runId: frame.runId,
+      itemId: `model-thinking:${frame.runId}:${frame.attemptId}`,
+      anchorItemId: `call:${frame.callId}`,
+      attemptId: frame.attemptId,
+      streamEpoch: frame.attemptId,
+      chunkIndex: frame.chunkIndex,
+      modelThinking: frame.modelThinking,
+      delta: ''
+    };
   return {
     sessionId: frame.sessionId,
     runId: frame.runId,
@@ -692,13 +710,13 @@ export async function projectSessionModelMessage(
 export function createSessionModelReceiptProjector(
   store: SessionStore,
   runs: { getRun(id: string): Promise<RunRecord | null> },
-  ledger: Pick<import('@keeco/harness').RunLedgerPort, 'loadCorrelations'>
+  ledger: MessageLedger
 ): (runId: string, callId: string) => Promise<boolean> {
   return async (runId, callId) => {
     const run = await runs.getRun(runId);
     const context = run?.input.sessionContext;
     if (!run || !context || run.runRole === 'child') return false;
-    const call = (await ledger.loadCorrelations(runId, [callId])).find(
+    const call = (await messageReceipts(ledger, runId, [callId])).find(
       (row) => row.callId === callId
     );
     if (!call || call.kind !== 'model' || call.dispatchState !== 'completed' || !call.receipt)

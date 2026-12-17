@@ -25,6 +25,7 @@ export interface ApplicationPage {
   /** Cloud account billing pages are unavailable to a local-only identity. */
   accountOnly?: boolean;
   requiresOrganization?: boolean;
+  requiresSharedSpace?: boolean;
   /** 页面稳定 ID，同一应用内唯一，如 `models`。 */
   id: string;
   /** 应用内左侧小菜单名称。 */

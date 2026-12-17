@@ -1,6 +1,6 @@
 import { ChartCanvas, type EChartsCoreOption } from '@keeco/components/advanced/ChartCanvas';
 import { ActionSurface, ContentState, theme } from '@keeco/components/basic';
-import { Activity, ChartColumn, HardDrive } from 'lucide-react';
+import { Activity, Cpu, HardDrive, MemoryStick } from 'lucide-react';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
 import { useMemo } from 'react';
 import { formatDuration, formatMetricValue } from './service-metric';
@@ -115,6 +115,14 @@ export function ServiceTrend({
   return <ChartCanvas ariaLabel={metric.title} option={option} />;
 }
 
+const metricIcons = new Map([
+  ['cpu', Cpu],
+  ['mem', MemoryStick],
+  ['rss', MemoryStick],
+  ['heap', MemoryStick],
+  ['disk', HardDrive]
+]);
+
 export function MetricCardGroup({
   metrics,
   series,
@@ -130,7 +138,7 @@ export function MetricCardGroup({
 }) {
   return (
     <MetricGrid label="监控指标">
-      {metrics.map((metric, i) => {
+      {metrics.map((metric) => {
         const average = windowAverage(series?.[metric.key]);
         return (
           <ActionSurface
@@ -141,7 +149,7 @@ export function MetricCardGroup({
             onActivate={() => onSelect(metric)}
           >
             <MetricCard
-              icon={[HardDrive, Activity, ChartColumn][i % 3]}
+              icon={metricIcons.get(metric.key) ?? Activity}
               label={metric.title}
               loading={loading && !series}
               unavailable={average === null}

@@ -1,6 +1,7 @@
 import type { GlobalTagView, ListResponse, ModelParameterMap } from './common';
 import type { AssetDisplayMetadata } from '../../assetLocalization';
 import type { AssetLocalization } from '@keeco/contracts';
+import type { ModelParameterProfile } from '@keeco/contracts/omniroute/model-parameters';
 import type { ExecutionPluginCatalogItemView } from './execution';
 
 // ---- Modelhub: providers ----
@@ -226,7 +227,13 @@ export interface ModelPriceTier {
   explicitCacheCreate1hPriceCentsPer1k?: number;
 }
 
-export interface CatalogView extends AssetDisplayMetadata {
+export interface SessionModelParameters {
+  sessionProtocol?: ModelProtocol;
+  /** Read-only controls supplied by the service when the model has no override. */
+  sessionParameterProfile?: ModelParameterProfile;
+}
+
+export interface CatalogView extends AssetDisplayMetadata, SessionModelParameters {
   nativeProtocols?: ModelProtocol[];
   pricing?: Record<string, unknown> | null;
   modelOrigin?: import('@keeco/contracts').ModelOrigin;
@@ -333,39 +340,11 @@ export interface ModelProtocolCapability {
 
 export type ModelParameterValue = string | number | boolean;
 
-export interface ModelParameterProfile {
-  revision: string;
-  controls: ModelParameterControl[];
-  compatibilityRules?: ModelParameterCompatibilityRule[];
-}
-
-export interface ModelParameterControl {
-  id: string;
-  label: string;
-  description?: string;
-  widget: 'select' | 'integer' | 'toggle';
-  default?: ModelParameterValue;
-  options?: Array<{ value: string; label: string; description?: string }>;
-  minimum?: number;
-  maximum?: number;
-  /** Gateway-owned execution schema; applications render metadata but never interpret bindings. */
-  bindings: Array<{
-    target: 'body' | 'header' | 'query';
-    path: string;
-    operation?: 'set' | 'remove';
-    values?: Record<string, ModelParameterValue | ModelParameterValue[]>;
-  }>;
-}
-
-export interface ModelParameterCompatibilityRule {
-  when: 'forced_tool_choice';
-  actions: Array<{
-    target: 'body' | 'header' | 'query';
-    path: string;
-    operation: 'set' | 'remove';
-    value?: ModelParameterValue | ModelParameterValue[];
-  }>;
-}
+export type { ModelParameterProfile };
+export type ModelParameterControl = ModelParameterProfile['controls'][number];
+export type ModelParameterCompatibilityRule = NonNullable<
+  ModelParameterProfile['compatibilityRules']
+>[number];
 
 /** @deprecated Native passthrough no longer rewrites provider parameters. */
 export interface ModelParameterPolicyRule {
@@ -555,7 +534,7 @@ export interface AuthorizedModelAuthoringView extends AssetDisplayMetadata {
   modelFeatures: string[];
 }
 
-export interface AuthorizedModel extends AssetDisplayMetadata {
+export interface AuthorizedModel extends AssetDisplayMetadata, SessionModelParameters {
   providerCapabilities?: readonly import('@keeco/contracts').ProviderModelCapability[];
   catalogProviderId?: string;
   modelAccessSource?: import('@keeco/contracts').ModelAccessSource | undefined;

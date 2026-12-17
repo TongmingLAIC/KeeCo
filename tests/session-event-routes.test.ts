@@ -393,7 +393,7 @@ describe('Session event route read boundaries', () => {
     }
   });
 
-  it('restores only the latest authorized retry status when opening a live poll', async () => {
+  it('restores only the latest authorized model statuses when opening a live poll', async () => {
     const visible = sessionRunPreviewVisibility(
       async (_scope, _sessionId, runId) => runId === 'r1'
     );
@@ -435,6 +435,27 @@ describe('Session event route read boundaries', () => {
       ]);
       hub.publish(retry('r1', 2, null));
       hub.publish(retry('r1', 0, 1));
+      expect((await open()).json().previews).toEqual([]);
+
+      const thinking = {
+        ...retry('r1', 0, null),
+        itemId: 'model-thinking:r1:a1',
+        modelRetry: undefined,
+        modelThinking: true
+      };
+      hub.publish(thinking);
+      hub.publish({
+        ...thinking,
+        runId: 'r2',
+        itemId: 'model-thinking:r2:a1',
+        anchorItemId: 'call:c2'
+      });
+      hub.publish({ ...thinking, itemId: 'message:r1:other', delta: 'private' });
+      expect((await open()).json().previews).toEqual([
+        { seq: expect.any(Number), frame: thinking }
+      ]);
+      hub.publish({ ...thinking, chunkIndex: 1, modelThinking: false });
+      hub.publish(thinking);
       expect((await open()).json().previews).toEqual([]);
     } finally {
       await app.close();

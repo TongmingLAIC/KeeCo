@@ -27,6 +27,11 @@
       "types": "./dist/modules/index.d.ts",
       "import": "./dist/modules/index.js"
     },
+    "./catalog/portable": {
+      "keeco-source": "./src/modules/catalog.ts",
+      "types": "./dist/modules/catalog.d.ts",
+      "import": "./dist/modules/catalog.js"
+    },
     "./agents": {
       "keeco-source": "./src/modules/agents/index.ts",
       "types": "./dist/modules/agents/index.d.ts",

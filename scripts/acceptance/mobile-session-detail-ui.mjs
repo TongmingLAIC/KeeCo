@@ -130,6 +130,7 @@ try {
             payload: {
               text: '已整理日程，保留了原有会议记录。\n\n**当前尚未接通真实会议来源。** 授权成功后可继续同步。\n\n- 查看已有日程\n- 核对会议时间\n- 保留未完成事项\n\n长链接与代码会保留原文：https://example.com/meetings/calendar/synchronization/details?source=mobile-session-preview\n\n后续处理结果将继续显示在当前会话中。',
               phase: 'final_answer',
+              agentProfile: { agentId: newEntityId(), name: '日程助手' },
               runId: newEntityId(),
               timelineAt: now,
               lastEventType: 'agent.message.committed',
@@ -186,21 +187,39 @@ try {
       (report.consoleErrors ??= []).push(entry.text());
     }
   });
+  const header = page.locator('.sess-conversation-header:has([data-mobile-heading]):visible');
+  const newSession = header.getByRole('button', { name: '新建会话', exact: true });
+  const checkHeader = async (back) => {
+    await newSession.waitFor();
+    assert.deepEqual(
+      await header
+        .locator('button')
+        .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
+      [back, '新建会话']
+    );
+  };
+  const startLocalSession = async (back) => {
+    await checkHeader(back);
+    await newSession.tap();
+    await page.waitForURL(`${uiOrigin}/`);
+    await page.locator('.mobile-new-conversation:visible').waitFor();
+    assert.equal(await page.locator('.mobile-home-composer textarea:visible').inputValue(), '');
+  };
   await page.goto(`${uiOrigin}/session/${unavailableSession}?${remoteQuery}`);
-  await page
-    .getByText(/会话读取失败/)
-    .first()
-    .waitFor();
+  await page.getByText('设备会话读取失败', { exact: true }).waitFor();
+  await startLocalSession('返回设备会话');
+  await page.goto(`${uiOrigin}/session/${session}`);
+  await page.getByText('已整理日程，保留了原有会议记录。', { exact: false }).waitFor();
+  await startLocalSession('返回首页');
+  report.checks.push('local and failed remote detail headers open a fresh local conversation');
+  await page.goBack();
+  await checkHeader('返回首页');
   const composerBottomGap = () =>
     page
       .locator('.sess-composer-wrap:visible')
       .last()
       .evaluate((el) => Math.abs(el.getBoundingClientRect().bottom - visualViewport.height));
-  assert.ok((await composerBottomGap()) < 2, 'the input stays at the bottom when history fails');
-  await page.goto(`${uiOrigin}/session/${session}`);
-  await page.getByText('已整理日程，保留了原有会议记录。', { exact: false }).waitFor();
   const composer = page.locator('.sess-composer textarea').filter({ visible: true });
-  const header = page.locator('.sess-conversation-header:has([data-mobile-heading]):visible');
   const more = page.getByRole('article').getByRole('button', { name: '更多操作', exact: true });
   const actions = page.getByRole('dialog', { name: '会话操作', exact: true });
   const historyMore = { name: sessions[0].title + ' 的更多操作', exact: true };
@@ -274,10 +293,10 @@ try {
     );
     assert.equal(await page.locator('.mobile-page-header').filter({ visible: true }).count(), 0);
     await page.screenshot({ path: join(evidence, `conversation-${size.width}.png`) });
-    await header.getByRole('button', { name: '打开工作区', exact: true }).waitFor();
+    await checkHeader('返回首页');
     await more.click();
-    await actions.waitFor();
-    await page.waitForTimeout(300);
+    const workspace = actions.getByRole('button', { name: '打开工作区', exact: true });
+    await workspace.click({ trial: true });
     const menuBox = await actions.boundingBox();
     assert.ok(
       menuBox &&
@@ -287,7 +306,7 @@ try {
       JSON.stringify({ size, menuBox })
     );
     await page.screenshot({ path: join(evidence, `menu-${size.width}.png`) });
-    await actions.getByRole('button', { name: '打开工作区', exact: true }).click();
+    await workspace.click();
     await page.getByRole('navigation', { name: '工具快捷入口' }).waitFor();
     await page.getByRole('button', { name: '返回会话', exact: true }).click();
     assert.equal(await composer.inputValue(), '保留这段未发送的草稿');

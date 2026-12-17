@@ -1,8 +1,14 @@
+import { sessionParameters, type SessionParameters } from './catalog/model-parameters.js';
 import type { ModelCatalogStore } from './catalog/port.js';
-import { connectionModelServiceSetup } from '@keeco/contracts/omniroute/model-service-setup';
+import { syncModelServicePolicy } from './model-service-policy.js';
+import {
+  connectionModelServiceSetup,
+  modelServiceBinding
+} from '@keeco/contracts/omniroute/model-service-setup';
 import { CatalogError, type ProviderRecord } from './catalog/types.js';
 import {
   currentProviderOrFail,
+  protocolAllowsProvider,
   resolveAuthorizedModel,
   validateAuthorizedModelBinding,
   type AuthorizedModelBinding,
@@ -11,7 +17,7 @@ import {
 } from './resolver.js';
 
 /** A request address, not a persisted model/route entity. Never invent catalog IDs. */
-export interface PersonalProviderBinding {
+export interface PersonalProviderBinding extends SessionParameters {
   readonly kind: 'personal-provider';
   readonly resourcePrincipal?: ModelPrincipal;
   readonly provider: ProviderRecord;
@@ -92,8 +98,24 @@ export async function resolveNativeBinding(
         (subject) =>
           subject.tenantId === provider.tenantId && subject.userId === provider.ownerUserId
       )!;
+      await syncModelServicePolicy(store, provider.tenantId);
+      const route = {
+        id: null,
+        upstreamModelId,
+        protocol: protocol ?? personalProviderProtocol(provider)
+      };
+      if (
+        modelServiceBinding(provider)?.state === 'unavailable' ||
+        !protocolAllowsProvider(route.protocol, provider)
+      )
+        throw new CatalogError(
+          'model_route_unavailable',
+          503,
+          'Personal model service is unavailable'
+        );
       return {
         kind: 'personal-provider',
+        ...(await sessionParameters(store, provider, route, null)),
         provider,
         ...(owner.tenantId !== principal.tenantId || owner.userId !== principal.userId
           ? { resourcePrincipal: owner }
@@ -107,11 +129,7 @@ export async function resolveNativeBinding(
           pricing: null,
           protocolCapabilities: null
         },
-        route: {
-          id: null,
-          upstreamModelId,
-          protocol: protocol ?? personalProviderProtocol(provider)
-        }
+        route
       };
     }
     if (explicit)

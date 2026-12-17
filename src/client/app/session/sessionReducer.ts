@@ -28,6 +28,7 @@ export type SessionConnectionState = 'connecting' | 'live' | 'reconnecting' | 'o
 /** Droppable streaming buffer for one item; committed items correct it. */
 export interface SessionPreviewState {
   modelRetry?: { progress: SessionModelRetry | null; chunkIndex: number };
+  modelThinking?: { active: boolean; chunkIndex: number };
   processRole?: 'progress' | 'control';
   runId?: string;
   anchorItemId?: string;
@@ -91,6 +92,7 @@ export type SessionViewAction =
       type: 'detailLoaded';
       detail: SessionDetail;
       items: SessionItemView[];
+      through?: number;
       accessRestored?: boolean;
       conversationEvents?: readonly SessionConversationEvent[];
     }
@@ -285,7 +287,13 @@ export function sessionViewReducer(
         policyRevision: detail.session.policyRevision,
         connection,
         needsResync: state.session?.id === detail.session.id && state.eventHead > detail.eventHead,
-        itemsBehind: state.session?.id === detail.session.id && state.eventHead > detail.eventHead,
+        itemsBehind:
+          state.session?.id === detail.session.id &&
+          (state.eventHead > detail.eventHead ||
+            (state.itemsBehind &&
+              state.session.policyRevision === session.policyRevision &&
+              action.through !== undefined &&
+              state.eventHead > action.through)),
         resyncReason: undefined
       };
     }
@@ -359,7 +367,7 @@ export function sessionViewReducer(
                 action.value === 'offline' || action.value === 'reconnecting'
                   ? Object.fromEntries(
                       Object.entries(state.previews).filter(
-                        ([, preview]) => preview.modelRetry === undefined
+                        ([, preview]) => !preview.modelRetry && !preview.modelThinking
                       )
                     )
                   : state.previews
@@ -441,9 +449,11 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
       if (state.items[frame.itemId]) return state;
       const current = state.previews[frame.itemId];
       if (current?.supersededEpochs?.includes(frame.streamEpoch)) return state;
-      if (frame.modelRetry !== undefined) {
-        // Retry frames replace the current status, including an explicit clear.
-        if ((current?.modelRetry?.chunkIndex ?? -1) >= frame.chunkIndex) return state;
+      if (frame.modelRetry !== undefined || frame.modelThinking !== undefined) {
+        // A late status cannot bring back an indicator already cleared for this attempt.
+        const previous = current?.modelRetry ?? current?.modelThinking;
+        if (previous && previous.chunkIndex >= frame.chunkIndex) return state;
+        const chunkIndex = frame.chunkIndex;
         return {
           ...state,
           connection: 'live',
@@ -451,7 +461,9 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
             ...state.previews,
             [frame.itemId]: {
               processRole: 'control',
-              modelRetry: { progress: frame.modelRetry, chunkIndex: frame.chunkIndex },
+              ...(frame.modelRetry !== undefined
+                ? { modelRetry: { progress: frame.modelRetry, chunkIndex } }
+                : { modelThinking: { active: frame.modelThinking === true, chunkIndex } }),
               runId: frame.runId,
               ...(frame.anchorItemId ? { anchorItemId: frame.anchorItemId } : {}),
               streamEpoch: frame.streamEpoch,

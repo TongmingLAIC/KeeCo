@@ -53,22 +53,28 @@ describe('AdminConsoleMenu', () => {
     expect(screen.getByTestId('location').textContent).toBe('/center/login-hosts');
   });
 
-  it('uses the collapsed Ant Design menu and can omit tenant-only groups', () => {
+  it.each([
+    ['企业', buildTenantNavigation('tenant-1'), 'platform-settings', '平台设置'],
+    ['平台', buildCenterNavigation(), 'tenant-settings', '企业设置']
+  ] as const)('keeps an icon for every collapsed %s entry', (scope, items, excluded, label) => {
     render(
       <MemoryRouter>
         <AdminConsoleMenu
           activeKey="overview"
-          ariaLabel="租户控制台菜单"
+          ariaLabel={scope}
           collapsed
-          excludedGroups={['platform-settings']}
-          items={buildTenantNavigation('tenant-1')}
+          excludedGroups={[excluded]}
+          items={items}
         />
       </MemoryRouter>
     );
 
-    const menu = screen.getByRole('menu', { name: '租户控制台菜单' });
+    const menu = screen.getByRole('menu', { name: scope });
     expect(menu.classList.contains('ant-menu-inline-collapsed')).toBe(true);
-    expect(screen.queryByRole('menuitem', { name: '基础设置' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: label })).toBeNull();
+    for (const entry of screen.getAllByRole('menuitem')) {
+      expect(entry.querySelectorAll('.keeco-app-glyph svg')).toHaveLength(1);
+    }
   });
 
   it('renders the tenant model domain as a real Ant Design submenu', () => {
@@ -88,12 +94,12 @@ describe('AdminConsoleMenu', () => {
     expect(submenu.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('menuitem', { name: '供应商' })).not.toBeNull();
     expect(screen.getByRole('menuitem', { name: '模型' })).not.toBeNull();
-    expect(screen.getByRole('menuitem', { name: '模型请求' })).not.toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '模型请求' })).toBeNull();
     expect(screen.getByRole('menuitem', { name: '网关安全' })).not.toBeNull();
     expect(screen.getByRole('menuitem', { name: '语音识别' })).not.toBeNull();
   });
 
-  it('keeps runtime monitoring in the sidebar without restoring execution history', () => {
+  it('opens monitoring separately from resource management', () => {
     render(
       <MemoryRouter initialEntries={['/tenant?tid=tenant-1']}>
         <AdminConsoleMenu
@@ -109,8 +115,12 @@ describe('AdminConsoleMenu', () => {
 
     expect(
       screen.getByRole('menuitem', { name: '智能体与应用' }).getAttribute('aria-expanded')
-    ).toBe('true');
-    expect(screen.queryByRole('menuitem', { name: '执行历史' })).toBeNull();
+    ).toBe('false');
+    expect(screen.getByRole('menuitem', { name: '监控与排障' }).getAttribute('aria-expanded')).toBe(
+      'true'
+    );
+    expect(screen.getByRole('menuitem', { name: '会话监控' })).not.toBeNull();
+    expect(screen.getByRole('menuitem', { name: '模型请求' })).not.toBeNull();
 
     fireEvent.click(screen.getByRole('menuitem', { name: '运行监控' }));
     expect(screen.getByTestId('location').textContent).toBe('/tenant/agent/observability');

@@ -39,6 +39,26 @@ spec:
           protocol: openai.chat
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
+          discoverEffort: true
+          parameterProfiles:
+            - models: [deepseek-flash, deepseek-v4-flash, deepseek-v4-pro]
+              profile:
+                revision: deepseek-openai-chat-v1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options:
+                      - { value: none, label: 关闭 }
+                      - { value: low, label: 低 }
+                      - { value: high, label: 高 }
+                      - { value: max, label: 最高 }
+                    bindings: [{ target: body, path: reasoning_effort }]
+                compatibilityRules:
+                  - when: forced_tool_choice
+                    actions:
+                      - { target: body, path: reasoning_effort, operation: remove }
+                      - { target: body, path: thinking.type, value: disabled }
           setup:
             order: 3
             suggestedModel: 'deepseek-flash'
@@ -76,11 +96,43 @@ spec:
           protocol: openai.responses
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: manual }
+          parameterProfiles:
+            - models: [deepseek-flash, deepseek-v4-flash, deepseek-v4-pro]
+              profile:
+                revision: deepseek-openai-responses-v1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options:
+                      - { value: none, label: 关闭 }
+                      - { value: low, label: 低 }
+                      - { value: high, label: 高 }
+                      - { value: max, label: 最高 }
+                    bindings: [{ target: body, path: reasoning.effort }]
         messages:
           endpoint: anthropic
           protocol: anthropic.messages
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: manual }
+          parameterProfiles:
+            - models: [deepseek-flash, deepseek-v4-flash, deepseek-v4-pro]
+              profile:
+                revision: deepseek-anthropic-messages-v1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options:
+                      - { value: low, label: 低 }
+                      - { value: high, label: 高 }
+                      - { value: max, label: 最高 }
+                    bindings: [{ target: body, path: output_config.effort }]
+                compatibilityRules:
+                  - when: forced_tool_choice
+                    actions:
+                      - { target: body, path: output_config.effort, operation: remove }
+                      - { target: body, path: thinking.type, value: disabled }
     audio:
       routes:
         tts:

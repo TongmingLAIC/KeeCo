@@ -87,7 +87,7 @@ try {
   page.on('pageerror', (error) => report.pageErrors.push(error.message));
   const openHome = async () => {
     await page.goto(origin);
-    await page.getByRole('heading', { name: '今天，想做点什么？' }).waitFor();
+    await page.getByRole('heading', { name: '一念为经，众智为纬' }).waitFor();
     if (await page.getByRole('dialog').isVisible()) {
       await page.keyboard.press('Escape');
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
@@ -147,7 +147,7 @@ try {
   await page.locator('.home-panels-list').waitFor();
   await page.screenshot({ path: join(evidence, 'list-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('heading', { name: '今天，想做点什么？' }).waitFor();
+  await page.getByRole('heading', { name: '一念为经，众智为纬' }).waitFor();
   assert.equal(await shortcuts.getByRole('link').count(), 3);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: join(evidence, 'list-mobile.png') });
@@ -162,7 +162,7 @@ try {
   await openHome();
   assert.equal(await page.getByRole('navigation', { name: '首页应用' }).count(), 0);
   await page.reload();
-  await page.getByRole('heading', { name: '今天，想做点什么？' }).waitFor();
+  await page.getByRole('heading', { name: '一念为经，众智为纬' }).waitFor();
   assert.equal(await page.getByRole('navigation', { name: '首页应用' }).count(), 0);
   assert.equal(await panel.count(), 0);
   await page.screenshot({ path: join(evidence, 'default-mobile.png') });

@@ -400,6 +400,7 @@
       "workbench": "首页",
       "aiResources": "模型与供应商",
       "agentApps": "智能体与应用",
+      "monitoring": "监控与排障",
       "organization": "组织与访问",
       "devices": "设备与终端",
       "operations": "运行与运维",
@@ -445,7 +446,7 @@
       "usage": "用量分析",
       "quotas": "预算与配额",
       "exchangeRates": "汇率",
-      "capabilityPolicies": "能力策略",
+      "resourceGrants": "资源授权",
       "audit": "审计日志",
       "enterpriseIntegration": "企业集成",
       "tags": "标签"

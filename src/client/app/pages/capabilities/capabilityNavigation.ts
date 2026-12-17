@@ -27,7 +27,7 @@ export function capabilitySettingsHref(
 export function safeCapabilityReturn(value: string | null | undefined): string | undefined {
   if (
     !value ||
-    !/^\/market(?:\/(?:agents|plugins|skills|mcp|workflows|creator))?(?:\?|$)/.test(value)
+    !/^\/market(?:\/(?:agents|plugins|skills|mcp|workflows|creator))?(?:[?#]|$)/.test(value)
   )
     return;
   return value;
@@ -45,7 +45,7 @@ export function capabilityDetailHref(
   Object.entries(selection).forEach(([key, value]) => {
     if (value) url.searchParams.set(key, value);
   });
-  return url.pathname + url.search;
+  return url.pathname + url.search + url.hash;
 }
 
 export {

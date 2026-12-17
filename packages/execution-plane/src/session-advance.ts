@@ -33,6 +33,7 @@ import {
   sessionModelMessageItemId
 } from './session-messages.js';
 import { prepareAttachmentInput } from './attachment-understanding.js';
+import { sessionAttachmentOptions } from './attachment-text-window.js';
 import { sessionMemberFacts } from './session-member-participation.js';
 import { reviewedApplicationDeclaration } from './session-call-permission.js';
 import type { SessionTitleGeneration } from './session-title-generation.js';
@@ -60,6 +61,7 @@ export interface RunFacts {
   readonly adoptedSteerInputIds?: readonly string[];
   readonly calls?: readonly import('@keeco/agent-runtime').CallRecord[];
   readonly nativeCalls?: readonly import('@keeco/harness').CallCorrelationRecord[];
+  readonly enteredMemory?: (sessionId: string, callId: string) => Promise<boolean>;
   readonly nativeApprovals?: readonly NativeApprovalFacts[];
   readonly approvalMode?: import('@keeco/contracts').ToolApprovalMode;
   readonly tools?: readonly BoundTool[];
@@ -178,6 +180,7 @@ export interface SteerAttachmentPorts {
 /** The sealed binding a steer input carries in its authority ceiling. */
 interface SealedSteerBinding {
   model?: { routeProtocol?: unknown; routing?: { version?: unknown; protocol?: unknown } } | null;
+  tools?: Parameters<typeof sessionAttachmentOptions>[0];
 }
 
 /**
@@ -205,6 +208,11 @@ async function prepareSteerAttachments(input: {
   if (input.actor.type !== 'human') return undefined;
   const actor = { tenantId: input.tenantId, userId: input.actor.id };
   const parts: ModelContentPart[] = [];
+  const tools = ceiling?.executionBinding?.tools;
+  const options = sessionAttachmentOptions(
+    Array.isArray(tools) ? tools : [],
+    input.attachmentVersionIds.length
+  );
   for (const attachmentId of input.attachmentVersionIds) {
     let attachment;
     try {
@@ -219,6 +227,7 @@ async function prepareSteerAttachments(input: {
           : work();
       const prepared = await prepareAttachmentInput({
         attachment,
+        ...options,
         protocol,
         ...(input.ports.understand
           ? { understand: () => parse(() => input.ports.understand!(actor, attachmentId)) }
@@ -1249,7 +1258,9 @@ export class SessionAdvance {
       // request. Projecting it after the answer makes the UI bury that answer.
       if (
         call.providerOrTool === 'bridge-settlement' ||
-        (call.kind === 'model' && call.modelInput?.request.purpose === 'tool-review')
+        (call.kind === 'model' &&
+          (call.requestPurpose === 'tool-review' ||
+            call.modelInput?.request.purpose === 'tool-review'))
       )
         continue;
       const approval = run.nativeApprovals?.find(
@@ -1384,11 +1395,11 @@ export class SessionAdvance {
         }
       ]);
       if (
-        hasEnteredMemory(call, {
-          ...scope,
-          sessionId,
-          ...(run.principalUserId ? { userId: run.principalUserId } : {})
-        })
+        call.kind === 'model' &&
+        run.principalUserId &&
+        (run.enteredMemory
+          ? await run.enteredMemory(sessionId, call.callId)
+          : hasEnteredMemory(call, { ...scope, sessionId, userId: run.principalUserId }))
       ) {
         const memoryEventId = `memory:${run.runId}:${call.callId}`;
         await this.appendCallEvent(scope, sessionId, [

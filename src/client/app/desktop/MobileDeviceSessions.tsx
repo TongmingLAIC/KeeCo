@@ -11,6 +11,7 @@ import './MobileDeviceSessions.css';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useRemoteSessionGroups, type RemoteSessionGroup } from '../session/useRemoteSessionGroups';
 import { RemoteHomeComposer } from './RemoteHomeComposer';
+import { MobileHistoryMore } from '../session/MobileHistoryMore';
 import { RemoteSessionList } from '../session/RemoteSessionList';
 import { ProjectMark } from '../session/ProjectAppearance';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
@@ -275,9 +276,13 @@ export function MobileDeviceSessions({
             </>
           )}
           {projectId === null && readable && query.hasOlder && (
-            <Button type="text" block loading={query.loadingOlder} onClick={query.loadOlder}>
-              {interfaceCopy(query.olderFailed ? '重新读取较早的会话' : '更多会话')}
-            </Button>
+            <MobileHistoryMore
+              active={!layout?.historyOpen}
+              hasMore={query.hasOlder}
+              loading={query.loadingOlder}
+              failed={query.olderFailed}
+              onLoad={query.loadOlder}
+            />
           )}
         </section>
       </div>

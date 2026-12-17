@@ -10,6 +10,7 @@ import {
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProjectMark } from './ProjectAppearance';
 import { ScheduledHistory, HistorySection, historyDateGroups } from './SessionHistoryGroups';
+import { MobileSessionRow } from './MobileSessionList';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { sessionTitle } from './sessionTitle';
 import { mobileSessionTime } from '../desktop/mobileSessionTime';
@@ -83,34 +84,37 @@ export function SessionDirectory({
       !session.scheduledAt &&
       session.updatedAt &&
       mobileSessionTime(session.updatedAt, { groupedByDate: !nested });
+    const link = (
+      <SidebarLink
+        kind={home ? 'mobile' : 'entry'}
+        className="sess-history-entry"
+        nested={nested}
+        title={title}
+        aria-current={session.active ? 'page' : undefined}
+        to={session.href}
+        state={home ? { sessionReturnTo: location.pathname + location.search } : undefined}
+        onClick={(event) => {
+          if (beforeNavigate?.() === false) event.preventDefault();
+        }}
+      >
+        {!nested && <MessageSquare size={15} aria-hidden />}
+        <SessionHistoryLabel session={session} timeOnly={title === taskName} />
+        {time && (
+          <small>
+            <time dateTime={session.updatedAt}>{time}</time>
+          </small>
+        )}
+        {session.readOnly && <small>{interfaceCopy('只读')}</small>}
+        {local ? (
+          <SessionActivityIndicator sessionId={session.id} />
+        ) : (
+          activity && <ActivityIndicator activity={activity} />
+        )}
+      </SidebarLink>
+    );
     return (
       <li key={session.href}>
-        <SidebarLink
-          kind={home ? 'mobile' : 'entry'}
-          className="sess-history-entry"
-          nested={nested}
-          title={title}
-          aria-current={session.active ? 'page' : undefined}
-          to={session.href}
-          state={home ? { sessionReturnTo: location.pathname + location.search } : undefined}
-          onClick={(event) => {
-            if (beforeNavigate?.() === false) event.preventDefault();
-          }}
-        >
-          {!nested && <MessageSquare size={15} aria-hidden />}
-          <SessionHistoryLabel session={session} timeOnly={title === taskName} />
-          {time && (
-            <small>
-              <time dateTime={session.updatedAt}>{time}</time>
-            </small>
-          )}
-          {session.readOnly && <small>{interfaceCopy('只读')}</small>}
-          {local ? (
-            <SessionActivityIndicator sessionId={session.id} />
-          ) : (
-            activity && <ActivityIndicator activity={activity} />
-          )}
-        </SidebarLink>
+        {local && home ? <MobileSessionRow id={session.id}>{link}</MobileSessionRow> : link}
       </li>
     );
   };

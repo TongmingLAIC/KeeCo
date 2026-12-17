@@ -1,0 +1,69 @@
+.office-readonly-preview > .office-mobile-workbook {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior-y: contain;
+  background: var(--keeco-mobile-paper);
+}
+
+.office-mobile-workbook > h3 {
+  padding: var(--keeco-space-3) var(--keeco-space-2);
+  margin: 0;
+  font-size: var(--keeco-mobile-section);
+  color: var(--keeco-mobile-ink);
+  overflow-wrap: anywhere;
+}
+
+.office-mobile-window {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.office-mobile-window > * {
+  grid-area: 1 / 1;
+}
+
+.office-mobile-window > :is([role='alert'], [role='status']) {
+  position: sticky;
+  bottom: 0;
+  align-self: end;
+  background: var(--keeco-mobile-paper);
+}
+
+.office-mobile-sheet {
+  overflow-x: auto;
+  overflow-anchor: none;
+}
+
+.office-mobile-sheet:empty {
+  min-height: min(40dvh, 320px);
+}
+
+.office-mobile-sheet .office-readonly-content {
+  overflow: visible;
+  padding: 0;
+}
+
+.office-mobile-sheet table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.office-mobile-sheet table:has(th[scope='row']) col:first-child {
+  width: 36px;
+}
+
+.office-mobile-sheet .office-readonly-content :is(th, td) {
+  padding: var(--keeco-space-2) var(--keeco-space-1);
+  border-color: var(--keeco-mobile-split);
+  overflow-wrap: anywhere;
+}
+
+.office-mobile-sheet th {
+  background: var(--keeco-mobile-soft);
+  color: var(--keeco-mobile-secondary);
+  font-size: var(--keeco-mobile-label);
+  white-space: nowrap;
+}

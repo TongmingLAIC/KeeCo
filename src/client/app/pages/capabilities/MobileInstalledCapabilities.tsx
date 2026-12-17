@@ -1,3 +1,5 @@
+import { settingsEntryState } from '../../settings/settingsNavigation';
+import { useDirectoryReturn } from './useDirectoryReturn';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { ContentState, LoadFailure } from '@keeco/components/basic';
@@ -50,7 +52,7 @@ function NativeAgents() {
   const [params] = useSearchParams();
   const agents = useAgentCatalog(undefined, { retry: false });
   const defaults = useUserDefaultModel();
-  const settingsState = { settingsReturnTo: location.pathname + location.search };
+  const settingsState = settingsEntryState(location);
   const settings = (
     <Link to="/settings/models" state={settingsState}>
       {copy('模型设置')}
@@ -262,6 +264,7 @@ export function MobileMemberDetail({ category }: { category: MemberCategory }) {
 }
 
 export function MobileInstalledCapabilities({ category }: { category: CatalogCategory }) {
+  const returnToDirectory = useDirectoryReturn();
   const { user } = useAuth();
   const location = useLocation();
   const [params] = useSearchParams();
@@ -290,7 +293,8 @@ export function MobileInstalledCapabilities({ category }: { category: CatalogCat
     category === 'plugins' ? (
       <Link
         to="/settings/capabilities/plugins"
-        state={{ settingsReturnTo: location.pathname + location.search }}
+        onClick={(event) => returnToDirectory('/settings/capabilities/plugins', event)}
+        state={settingsEntryState(location)}
       >
         {copy('管理插件')}
       </Link>

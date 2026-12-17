@@ -26,11 +26,34 @@ type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'fai
   binding?: { graph?: unknown; principal?: { source?: string } } | null;
 };
 type LegacyMessageCall = Pick<CallRecord, 'id' | 'kind' | 'status' | 'result' | 'error'> &
-  Partial<Pick<CallRecord, 'idempotencyKey'>>;
+  Partial<Pick<CallRecord, 'idempotencyKey' | 'runId'>>;
 type NativeMessageCall = Pick<
   CallCorrelationRecord,
   'callId' | 'kind' | 'dispatchState' | 'receipt' | 'intent' | 'requestPurpose'
->;
+> &
+  Partial<Pick<CallCorrelationRecord, 'runId'>>;
+
+function textGeneration(call: LegacyMessageCall | NativeMessageCall, runId: string) {
+  if (call.kind !== 'model' || (call.runId !== undefined && call.runId !== runId)) return;
+  const result = ('callId' in call ? call.receipt?.result : call.result) as
+    | {
+        continuedFromCallId?: unknown;
+        finish?: { kind: string };
+        termination?: string;
+        toolCalls?: unknown[];
+        truncatedToolCall?: boolean;
+      }
+    | undefined;
+  if (
+    !result ||
+    result.truncatedToolCall ||
+    !Array.isArray(result.toolCalls) ||
+    result.toolCalls.length ||
+    ('callId' in call && call.receipt?.blocks?.some((block) => block.type === 'tool-call'))
+  )
+    return;
+  return result;
+}
 
 export interface HydrationSources {
   senderDevice?: SessionSenderDeviceLookup;
@@ -156,9 +179,10 @@ export async function hydrateSessionItems(
       delete item.requestedExecution;
     }
     let payload = (item.payload ?? {}) as Record<string, unknown>;
-    if (Object.hasOwn(payload, 'memberMessage')) {
+    if (Object.hasOwn(payload, 'memberMessage') || Object.hasOwn(payload, 'continuedFromItemId')) {
       payload = { ...payload };
       delete payload.memberMessage;
+      delete payload.continuedFromItemId;
       item = { ...item, payload };
     }
     if (
@@ -303,20 +327,68 @@ export async function hydrateSessionItems(
       if (typeof payload['callId'] === 'string') {
         const callId = payload['callId'];
         const exactItem = item.itemId === sessionModelMessageItemId(run.id, callId);
-        const call = exactItem
-          ? (await getCalls(run, item.sessionId)).find((candidate) => candidate.callId === callId)
-          : undefined;
+        const calls = exactItem ? await getCalls(run, item.sessionId) : [];
+        const call = calls.find((candidate) => candidate.callId === callId);
         // Modern receipts are authoritative; legacy rows are a fallback, not
         // another query for every message of the same run.
-        const legacy =
-          !call && exactItem
-            ? (await getLegacyCalls(run.id)).find((candidate) => candidate.id === callId)
-            : undefined;
+        const legacyCalls = !call && exactItem ? await getLegacyCalls(run.id) : [];
+        const legacy = legacyCalls.find((candidate) => candidate.id === callId);
         const message = call
           ? readSessionAssistantMessage(call)
           : legacy
             ? readLegacySessionModelMessage(legacy)
             : null;
+        const current = call ?? legacy;
+        const generation = current && textGeneration(current, run.id);
+        const from = generation?.continuedFromCallId;
+        let text = message?.text ?? '';
+        let reasoningSummary = message?.reasoningSummary;
+        let continuedFromItemId: string | undefined;
+        if (
+          typeof from === 'string' &&
+          from &&
+          from !== callId &&
+          message?.status === 'succeeded' &&
+          text.trim() &&
+          (call ? generation?.finish?.kind === 'stop' : !generation?.termination)
+        ) {
+          // A page can start at the continuation. Follow only its host-recorded link
+          // inside the authorized run, never a message id supplied by the client.
+          let previous: ReturnType<typeof readSessionAssistantMessage> = null;
+          if (call) {
+            const prior = calls.some((entry) => entry.callId === from)
+              ? calls[calls.indexOf(call) - 1]
+              : (await sources.ledger.loadProgressCorrelations?.(run.id, [from]))?.find(
+                  (entry) => entry.callId === from
+                );
+            if (
+              prior?.callId === from &&
+              prior.receipt?.outcome === 'succeeded' &&
+              textGeneration(prior, run.id)?.finish?.kind === 'max-tokens'
+            )
+              previous = readSessionAssistantMessage(prior);
+          } else if (legacy) {
+            const prior = legacyCalls[legacyCalls.indexOf(legacy) - 1];
+            if (
+              prior?.id === from &&
+              prior.status === 'failed' &&
+              prior.error?.code === 'provider_truncated' &&
+              textGeneration(prior, run.id)?.termination === 'max-tokens'
+            )
+              previous = readLegacySessionModelMessage(prior);
+          }
+          if (previous?.text.trim()) {
+            const prefix = previous.text;
+            continuedFromItemId = sessionModelMessageItemId(run.id, from);
+            if (prefix.length < 16 || !text.startsWith(prefix)) text = prefix + text;
+            const summary = previous.reasoningSummary?.trim();
+            if (summary && !reasoningSummary?.trimStart().startsWith(summary))
+              reasoningSummary = reasoningSummary?.trim()
+                ? summary + '\n\n' + reasoningSummary
+                : summary;
+          }
+        }
+        delete payload.reasoningSummary;
         return {
           ...item,
           ...(contribution && message?.status === 'succeeded' && message.text
@@ -324,9 +396,10 @@ export async function hydrateSessionItems(
             : {}),
           payload: {
             ...payload,
-            text: message?.text ?? '',
+            text,
+            ...(continuedFromItemId ? { continuedFromItemId } : {}),
             reasoning: '',
-            ...(message?.reasoningSummary ? { reasoningSummary: message.reasoningSummary } : {}),
+            ...(reasoningSummary ? { reasoningSummary } : {}),
             status: message?.status ?? 'unknown',
             failure: message?.failure ?? null
           }

@@ -26,7 +26,7 @@
 .workspace-home-content[data-home-welcome] .home-welcome-content {
   flex: none;
   width: 100%;
-  margin-block: 0;
+  margin-block: auto;
 }
 .home-welcome-compose,
 .home-apps {
@@ -159,17 +159,16 @@
   width: 28px;
   height: 28px;
   background-color: var(--keeco-color-text-heading);
-  mask: url('../../shared/assets/logos/keeBotSparkles.svg') center / contain no-repeat;
+  mask: center / contain no-repeat;
 }
 .home-meeting-mark {
   width: var(--keeco-space-8);
   height: var(--keeco-space-8);
   border-radius: var(--keeco-radius-lg);
-  background: var(--keeco-color-success-soft) url('../../shared/assets/logos/meeting-records.svg')
-    center no-repeat;
+  background: var(--keeco-color-success-soft) var(--meeting-mark) center no-repeat;
 }
 .theme-dark .home-meeting-mark {
-  background-image: url('../../shared/assets/logos/meeting-records-dark.svg');
+  background-image: var(--meeting-mark-dark);
 }
 .home-capability-mention-mark {
   color: var(--sess-muted, var(--keeco-color-text-secondary));

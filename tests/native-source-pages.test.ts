@@ -1,6 +1,13 @@
 import { expect, it } from 'vitest';
 import { projectTextWindow } from '@keeco/session';
-import { nativeToolReceiptLocator, SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-runtime/portable';
+import {
+  attachmentReadGuidance,
+  legacyToolEvidence,
+  nativeToolReceiptLocator,
+  SESSION_TOOL_RESULT_BYTES
+} from '@keeco/agent-runtime/portable';
+import { attachmentTextWindow } from '../packages/execution-plane/src/attachment-text-window.js';
+import { budgetedRunResultView } from '../packages/execution-plane/src/tool-result-preview.js';
 import type { ToolRunContext } from '@keeco/harness/runtime/tools';
 import {
   defineNativeToolDefinitions,
@@ -19,9 +26,9 @@ const page = (source: string, offset = 0, lines?: { start: number; count: number
   instructions
 });
 
-async function read(value: Record<string, unknown>, readback = true) {
+async function read(value: Record<string, unknown>, readback = true, id = 'workspace.files.read') {
   const [definition] = defineNativeToolDefinitions({
-    specs: [{ id: 'workspace.files.read', description: 'read', schema: {}, sideEffect: 'none' }],
+    specs: [{ id, description: 'read', schema: {}, sideEffect: 'none' }],
     invoke: async () => value,
     runFor: async () => ({}) as never
   });
@@ -40,6 +47,62 @@ async function read(value: Record<string, unknown>, readback = true) {
   });
   return { saved, visible, body };
 }
+
+it('delivers the full attachment window and its next cursor in both loops', async () => {
+  const capabilityId = 'session.attachment.read';
+  const source = {
+    attachmentId: 'attached',
+    contentDigest: 'sha256:' + 'a'.repeat(64),
+    format: 'text',
+    name: 'note.txt',
+    coverage: 'complete' as const,
+    text: '段落😀'.repeat(6_000)
+  };
+  const result = attachmentTextWindow(source, { offset: 400 });
+  const { visible, body } = await read(result, true, capabilityId);
+  expect(Buffer.byteLength(body)).toBeGreaterThan(SESSION_TOOL_RESULT_BYTES);
+  expect(result.nextOffset).toBe(400 + result.text.length);
+  expect(visible).toEqual([
+    { type: 'text', text: body },
+    { type: 'text', text: nativeToolReceiptLocator(callId) }
+  ]);
+  const call = { id: callId, capabilityId, input: {}, result };
+  const evidence = legacyToolEvidence(call);
+  expect(evidence.result).toEqual({ encoding: 'stored-json', content: body });
+  expect(budgetedRunResultView(evidence)).toBeNull();
+  expect(
+    legacyToolEvidence({ ...call, capabilityId: 'other', result: { text: 'ok' } }).result
+  ).toEqual({ encoding: 'text', content: 'ok' });
+});
+
+it('finds the exact remaining range even after a seek to the end of a document', () => {
+  const source = {
+    attachmentId: 'attached',
+    contentDigest: 'sha256:' + 'a'.repeat(64),
+    format: 'text',
+    name: 'note.txt',
+    coverage: 'complete' as const,
+    text: 'a'.repeat(90) + '\n' + 'b'.repeat(109)
+  };
+  const segment = (offset: number, maxCharacters: number, native = false) => ({
+    role: 'tool' as const,
+    toolCallId: callId,
+    content:
+      JSON.stringify(attachmentTextWindow(source, { offset, maxCharacters })) +
+      (native ? nativeToolReceiptLocator(callId) : '')
+  });
+  const start = segment(0, 20);
+  const tail = segment(100, 100, true);
+  const other = {
+    ...segment(20, 80),
+    content: segment(20, 80).content.replace(source.contentDigest, 'sha256:' + 'b'.repeat(64))
+  };
+  expect(attachmentReadGuidance([start, other, tail])[0]).toContain(
+    'target.offset=20 and target.maxCharacters=80'
+  );
+  expect(attachmentReadGuidance([start, tail, segment(20, 80)])).toEqual([]);
+  expect(attachmentReadGuidance([{ ...tail, role: 'user' }])).toEqual([]);
+});
 
 it('keeps a contiguous source window in the native receipt and resumes on the next whole line', async () => {
   const source = 'header\n'.repeat(480) + 'const value = "模型窗口的精确值😀\\n";\r\n'.repeat(101);

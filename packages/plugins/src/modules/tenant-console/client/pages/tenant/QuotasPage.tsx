@@ -3,12 +3,13 @@ import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { EnterpriseDetailBack, EnterpriseDetailHeader } from './EnterpriseDetailHeader';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Activity, ChartColumn, CreditCard, RotateCw } from 'lucide-react';
+import { ChartColumn, CreditCard, RotateCw, TriangleAlert } from 'lucide-react';
 import { App, Button, ContentState, Form, Tag, UnitInputNumber } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { DataTable, ProPageContainer } from '@keeco/components/advanced';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
+import { usageMetricIcons } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import type { QuotaRisk, TenantQuota, UpdateTenantQuotaRequest } from '@keeco/shared/api';
 import { useCan } from '@keeco/shared/auth';
@@ -580,7 +581,7 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
           />
           <MetricCard
             label="本周期 Token"
-            icon={Activity}
+            icon={usageMetricIcons.tokens}
             loading={canViewUsage && usage.isLoading}
             unavailable={Boolean(usageUnavailable)}
             value={totals ? tokenSummary(totals.totalTokens) : '—'}
@@ -590,7 +591,7 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
           />
           <MetricCard
             label="达到预警线"
-            icon={ChartColumn}
+            icon={TriangleAlert}
             loading={canViewUsage && risks.isLoading}
             unavailable={!canViewUsage || Boolean(risks.error)}
             value={warnings?.length ?? '—'}

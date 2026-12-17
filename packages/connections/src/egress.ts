@@ -1,7 +1,7 @@
 import { newEntityId } from '@keeco/ids';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { Obligation, OperationManifest } from '@keeco/contracts';
-import type { AuthorizedFetch, ProviderDefinition } from './registry.js';
+import type { AuthorizedFetch, ConnectorDefinition, ProviderDefinition } from './registry.js';
 
 /**
  * 出站网关（§4.5）。只有 connections 调用；连接器拿到的是这里返回的
@@ -76,6 +76,8 @@ export interface EgressCredentialSource {
   }>;
 }
 
+const catalogBase = Symbol('publicCatalogBase');
+
 export interface EgressBindInput {
   readonly tenantId: string;
   readonly connectionId: string;
@@ -93,6 +95,7 @@ export interface EgressBindInput {
   readonly markEffectStarted?: () => void;
   /** A hook swallowing an audit error cannot turn the enclosing invocation into success. */
   readonly onFailure?: (error: EgressError) => void;
+  readonly [catalogBase]?: string;
 }
 
 const MAX_REDIRECTS = 5;
@@ -222,11 +225,13 @@ export class EgressService extends Service {
     let accepting = true;
     const invocation = new AbortController();
     let auditFailure: EgressError | null = null;
+    let authorityFailure: CredentialReadFailure | undefined;
+    const catalog = input[catalogBase];
     const perform = async (
       inputUrl: string | URL | Request,
       init?: RequestInit
     ): Promise<Response> => {
-      const base = new Request(inputUrl, init);
+      const base = catalog ? catalogRequest(catalog, inputUrl, init) : new Request(inputUrl, init);
       const requestId = newEntityId();
       const signals: AbortSignal[] = [
         AbortSignal.timeout(input.operation.timeoutMs),
@@ -363,6 +368,14 @@ export class EgressService extends Service {
             await response.body?.cancel().catch(() => undefined);
             throw error;
           }
+          if (
+            catalog &&
+            (response.redirected || (response.status >= 300 && response.status < 400))
+          ) {
+            await response.body?.cancel().catch(() => undefined);
+            await emit(exchangeId, current, 'refused', response.status, 'catalog_redirect');
+            throw new EgressError('egress_redirect_refused', '公开目录不允许重定向');
+          }
           if (input.provider.redirectPolicy === 'manual') return response;
           if ([301, 302, 303, 307, 308].includes(response.status)) {
             const location = response.headers.get('location');
@@ -420,7 +433,11 @@ export class EgressService extends Service {
         await first.body?.cancel();
         return await attempt(refreshed);
       } catch (error) {
-        if (error instanceof CredentialReadFailure) throw error.original;
+        if (error instanceof CredentialReadFailure) {
+          // Catalog sync can fall back on a network failure, never on withdrawn authority.
+          if (catalog) authorityFailure ??= error;
+          throw error.original;
+        }
         if (error instanceof EgressError) throw error;
         throw new EgressError('egress_request_failed', '外部服务请求失败');
       }
@@ -460,10 +477,100 @@ export class EgressService extends Service {
         accepting = false;
         await Promise.allSettled([...pending]);
         if (auditFailure) throw auditFailure;
+        if (authorityFailure) throw authorityFailure.original;
       }
     });
     return bound;
   }
+}
+
+function catalogRequest(base: string, url: string | URL | Request, init?: RequestInit): Request {
+  const target = url instanceof Request ? url.url : String(url);
+  const path = target.slice(base.length);
+  if (
+    !target.startsWith(base) ||
+    !path.split('/').every((part) => /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(part))
+  )
+    throw new EgressError('egress_origin_refused', '目标路径不在公开目录内');
+  if (init?.body != null) throw new EgressError('egress_request_failed', '公开目录请求不接受正文');
+  const request = new Request(url, init);
+  if (
+    request.url !== target ||
+    request.method !== 'GET' ||
+    request.body ||
+    request.credentials === 'include' ||
+    !request.headers.keys().next().done
+  )
+    throw new EgressError('egress_request_failed', '公开目录只接受匿名 GET 请求');
+  return new Request(target, {
+    credentials: 'omit',
+    redirect: 'manual',
+    referrerPolicy: 'no-referrer',
+    signal: request.signal
+  });
+}
+
+export function bindPublicCatalogFetch<T = unknown>(
+  egress: EgressService,
+  source: NonNullable<ConnectorDefinition['publicCatalog']>,
+  input: Pick<
+    EgressBindInput,
+    'tenantId' | 'connectionId' | 'provider' | 'call' | 'authorizationDecisionId' | 'onFailure'
+  > & {
+    readonly signal: AbortSignal;
+    readonly validate: () => Promise<T>;
+    readonly currentDecisionId?: (validation: T) => string;
+    readonly operation?: OperationManifest;
+    readonly obligations?: readonly Obligation[];
+  }
+): AuthorizedFetch {
+  const base = URL.parse(source.baseUrl);
+  if (
+    !base ||
+    base.protocol !== 'https:' ||
+    source.baseUrl !== base.origin + base.pathname ||
+    !/^\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)+$/.test(base.pathname) ||
+    typeof source.transport?.prepare !== 'function'
+  )
+    throw new EgressError('egress_origin_refused', '公开目录必须指定固定的 HTTPS 目录');
+  const operation = input.operation ?? {
+    id: 'public-catalog',
+    title: '读取公开目录',
+    version: '1.0.0',
+    requiredScopes: [],
+    dataClasses: [],
+    resourceType: 'connection',
+    inputSchema: {},
+    timeoutMs: 20_000
+  };
+  const readSnapshot = async () => {
+    const validation = await input.validate();
+    const id = input.currentDecisionId?.(validation);
+    return { credential: null, revision: 0, ...(id ? { authorizationDecisionId: id } : {}) };
+  };
+  return egress.bind({
+    [catalogBase]: base.href,
+    tenantId: input.tenantId,
+    connectionId: input.connectionId,
+    provider: {
+      ...input.provider,
+      endpoints: { origins: [base.origin] },
+      hooks: {},
+      transport: source.transport,
+      redirectPolicy: 'manual'
+    },
+    operation: { ...operation, effect: 'none' },
+    call: input.call,
+    ...(input.call.runId === null ? { activity: 'application-read' } : {}),
+    obligations: input.obligations ?? [],
+    ...(input.authorizationDecisionId
+      ? { authorizationDecisionId: input.authorizationDecisionId }
+      : {}),
+    ...(input.onFailure ? { onFailure: input.onFailure } : {}),
+    credential: { read: async () => (await readSnapshot()).credential, readSnapshot },
+    refresh: false,
+    signal: input.signal
+  });
 }
 
 /** 条目 `@keeco/connections/egress`（根作用域，required）。 */
@@ -485,19 +592,29 @@ export function createEgressPlugin(
 
 /** Close the capability on every hook exit; failed hooks must not leave late network continuations. */
 export async function runWithAuthorizedFetch<T>(
-  fetch: AuthorizedFetch,
+  fetch: AuthorizedFetch | readonly AuthorizedFetch[],
   work: () => Promise<T>
 ): Promise<T> {
+  const channels = typeof fetch === 'function' ? [fetch] : fetch;
   try {
     const result = await work();
-    await fetch.settle?.();
+    await Promise.all(channels.map((channel) => channel.settle?.()));
     return result;
   } finally {
-    fetch.close?.();
-    await fetch.settle?.().catch((error: unknown) => {
-      if (error instanceof EgressError && error.code === 'egress_audit_failed') throw error;
-    });
+    for (const channel of channels) channel.close?.();
+    await drainClosedChannels(channels);
   }
+}
+
+async function drainClosedChannels(channels: readonly AuthorizedFetch[]) {
+  const results = await Promise.allSettled(channels.map((channel) => channel.settle?.()));
+  for (const result of results)
+    if (
+      result.status === 'rejected' &&
+      result.reason instanceof EgressError &&
+      result.reason.code === 'egress_audit_failed'
+    )
+      throw result.reason;
 }
 
 /** Stop waiting for a dependency without allowing its late result to resume this request. */
