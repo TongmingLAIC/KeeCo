@@ -172,6 +172,9 @@ export function OfficeSheetPrintPreview({
   // printOptions@horizontalCentered centers the printed area on the page;
   // absent keeps Excel's default of aligning it to the left margin.
   const horizontalCentered = sheet.printOptions?.horizontalCentered === true;
+  // printOptions@verticalCentered centers it between the top and bottom margins;
+  // absent keeps Excel's default of aligning it to the top margin.
+  const verticalCentered = sheet.printOptions?.verticalCentered === true;
 
   const renderRow = (row: number) => (
     <tr
@@ -315,7 +318,7 @@ export function OfficeSheetPrintPreview({
     >
       {pageRule ? <style>{pageRule}</style> : null}
       <div
-        className={`office-sheet-print-pages${horizontalCentered ? ' is-horizontal-centered' : ''}`}
+        className={`office-sheet-print-pages${horizontalCentered ? ' is-horizontal-centered' : ''}${verticalCentered ? ' is-vertical-centered' : ''}`}
       >
         <table
           className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}
