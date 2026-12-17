@@ -295,6 +295,8 @@ export interface DisplayChart {
     markerColor?: string | undefined;
     /** c:marker/c:spPr/a:ln outline colour, distinct from the marker fill. */
     markerOutlineColor?: string | undefined;
+    /** c:marker/c:spPr/a:ln@w outline stroke width in pt. */
+    markerOutlineWidth?: number | undefined;
     /** c:invertIfNegative/c:spPr fill: the explicit colour a negative bar takes. */
     negativeColor?: string | undefined;
     /** c:invertIfNegative on this series: its negative bars draw inverted. */
@@ -977,6 +979,7 @@ function seriesOf(
       const outlineColor = colorValue(lineFill, resolveColor);
       const markerColor = colorValue(markerFill, resolveColor);
       const markerOutline = colorValue(markerLineFill, resolveColor);
+      const markerOutlineWidth = markerLine && attr(markerLine, 'w');
       // c:invertIfNegative/c:spPr names the explicit fill a negative bar takes.
       const invertNode = directChildren(series, NS.chart, 'invertIfNegative')[0];
       const invertProps = invertNode && directChildren(invertNode, NS.chart, 'spPr')[0];
@@ -1144,6 +1147,7 @@ function seriesOf(
         ...(width ? { outlineWidth: Number(width) / 12700 } : {}),
         ...(markerColor ? { markerColor } : {}),
         ...(markerOutline ? { markerOutlineColor: markerOutline } : {}),
+        ...(markerOutlineWidth ? { markerOutlineWidth: Number(markerOutlineWidth) / 12700 } : {}),
         ...(negativeColor ? { negativeColor } : {}),
         ...(invertNegative !== undefined ? { invertNegative } : {}),
         ...(noFill ? { noFill: true } : {}),
