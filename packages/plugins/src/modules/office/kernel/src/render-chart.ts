@@ -729,28 +729,28 @@ function parseDataLabels(
     const blockLeaderLines = hasLabelFlag(block, 'showLeaderLines')
       ? labelFlag(block, 'showLeaderLines')
       : leaderLines;
+    // Block-level settings apply to every label that has no c:dLbl entry of its
+    // own, so read them whether or not the block also carries per-point entries.
+    global.showValues ||= defaults.showValues;
+    global.showPercent ||= defaults.showPercent;
+    global.showCategoryName ||= defaults.showCategoryName;
+    global.showSeriesName ||= defaults.showSeriesName;
+    global.legendKey ||= labelFlag(block, 'showLegendKey');
+    separator = blockSeparator;
+    format = blockFormat;
+    position = blockPosition;
+    style = blockStyle;
+    leaderLines = blockLeaderLines;
+    const blockSpPr = directChildren(block, NS.chart, 'spPr')[0];
+    const blockFill = blockSpPr && elementsByNs(blockSpPr, NS.drawing, 'solidFill')[0];
+    fill = colorValue(blockFill, resolveColor) ?? fill;
+    // c:txPr/a:bodyPr@rot rotates the data-label text (1/60000 degree).
+    const blockTxPr = directChildren(block, NS.chart, 'txPr')[0];
+    const blockBodyPr = blockTxPr && elementsByNs(blockTxPr, NS.drawing, 'bodyPr')[0];
+    const blockRotRaw = blockBodyPr && attr(blockBodyPr, 'rot');
+    const blockRot = blockRotRaw !== undefined ? Number(blockRotRaw) : NaN;
+    if (Number.isFinite(blockRot)) rotation = blockRot / 60000;
     const entries = directChildren(block, NS.chart, 'dLbl');
-    if (!entries.length) {
-      global.showValues ||= defaults.showValues;
-      global.showPercent ||= defaults.showPercent;
-      global.showCategoryName ||= defaults.showCategoryName;
-      global.showSeriesName ||= defaults.showSeriesName;
-      global.legendKey ||= labelFlag(block, 'showLegendKey');
-      separator = blockSeparator;
-      format = blockFormat;
-      position = blockPosition;
-      style = blockStyle;
-      leaderLines = blockLeaderLines;
-      const blockSpPr = directChildren(block, NS.chart, 'spPr')[0];
-      const blockFill = blockSpPr && elementsByNs(blockSpPr, NS.drawing, 'solidFill')[0];
-      fill = colorValue(blockFill, resolveColor) ?? fill;
-      // c:txPr/a:bodyPr@rot rotates the data-label text (1/60000 degree).
-      const blockTxPr = directChildren(block, NS.chart, 'txPr')[0];
-      const blockBodyPr = blockTxPr && elementsByNs(blockTxPr, NS.drawing, 'bodyPr')[0];
-      const blockRotRaw = blockBodyPr && attr(blockBodyPr, 'rot');
-      const blockRot = blockRotRaw !== undefined ? Number(blockRotRaw) : NaN;
-      if (Number.isFinite(blockRot)) rotation = blockRot / 60000;
-    }
     for (const entry of entries) {
       const index = Number(attr(directChildren(entry, NS.chart, 'idx')[0] ?? entry, 'val'));
       if (!Number.isInteger(index) || index < 0) continue;
