@@ -237,7 +237,9 @@ it('keeps the home draft editable while history loads independently', async () =
   const draft = await screen.findByLabelText<HTMLInputElement>('首页草稿');
   expect(rail.closest('[inert]')).toBeNull();
   expect(draft.closest('[inert]')).toBeNull();
-  const history = within(screen.getByRole('navigation', { name: '会话历史' }));
+  // The session column is hosted inside the workspace sidebar now; its loading
+  // state resolves independently of the home draft.
+  const history = within(rail);
   expect(history.getByText('读取中…').closest('[role="status"]')).toBeTruthy();
   fireEvent.change(draft, { target: { value: '等待时输入' } });
   await act(async () => finishHistory());
@@ -250,7 +252,9 @@ it('keeps the home draft editable while history loads independently', async () =
 it('retires the projects rail entry into the session surface without a dock panel', async () => {
   setup();
   const rail = await screen.findByRole('navigation', { name: '主导航' });
-  const entries = rail.querySelectorAll('.workspace-rail-primary > a, .workspace-rail-primary > button');
+  const entries = rail.querySelectorAll(
+    '.workspace-rail-primary > a, .workspace-rail-primary > button'
+  );
   expect(
     Array.from(entries).map((entry) => entry.getAttribute('aria-label') ?? entry.textContent)
   ).toEqual(['KeeBot', '资料', '能力市场', '自动化任务']);
@@ -394,9 +398,9 @@ describe('unified application shell', () => {
 
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(toggle);
-    expect(within(rail).getByRole('button', { name: '展开导航' }).getAttribute('aria-expanded')).toBe(
-      'false'
-    );
+    expect(
+      within(rail).getByRole('button', { name: '展开导航' }).getAttribute('aria-expanded')
+    ).toBe('false');
     // The absorbed session column folds away with the sidebar.
     expect(screen.queryByRole('button', { name: '最近会话' })).toBeNull();
     // The capability catalog column stays put: its collapse belongs to a
@@ -455,10 +459,12 @@ describe('unified application shell', () => {
   it('shows the unified empty state when there are no projects or conversations', async () => {
     state.emptyHistory = true;
     setup();
-    await screen.findByRole('button', { name: '新建项目' });
+    await screen.findByText('暂无会话', undefined, { timeout: 5000 });
+    // Empty catalog: the home sidebar renders no projects partition at all;
+    // creation lives on the session surface's sidebar and the mobile quick action.
+    expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
     expect(screen.queryByRole('button', { name: '项目' })).toBeNull();
     expect(screen.queryByRole('button', { name: '最近会话' })).toBeNull();
-    expect(screen.getByText('暂无会话')).toBeTruthy();
     expect(screen.getByRole('link', { name: '开始新会话' })).toBeTruthy();
     expect(screen.queryByText('将相关会话与资料整理到项目中。')).toBeNull();
   });
@@ -627,9 +633,9 @@ describe('unified application shell', () => {
     expect(router.state.location.pathname).toBe('/');
     // History stays collapsible on the home surface too.
     fireEvent.click(within(rail).getByRole('button', { name: '收起导航' }));
-    expect(within(rail).getByRole('button', { name: '展开导航' }).getAttribute('aria-expanded')).toBe(
-      'false'
-    );
+    expect(
+      within(rail).getByRole('button', { name: '展开导航' }).getAttribute('aria-expanded')
+    ).toBe('false');
     expect(screen.queryByRole('button', { name: '最近会话' })).toBeNull();
   });
 
@@ -666,6 +672,10 @@ describe('unified application shell', () => {
     fireEvent.click(within(open()).getByRole('button', { name: '应用菜单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }));
     await screen.findByLabelText('设置草稿');
+    // The settings surface replaces the drawer trigger; closing it hands back
+    // to the retained files surface where the navigation drawer lives again.
+    fireEvent.click(screen.getByRole('button', { name: '关闭设置' }));
+    await screen.findByLabelText('文件草稿');
     fireEvent.click(within(open()).getByRole('link', { name: '资料' }));
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
     expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件里的草稿');
@@ -816,9 +826,9 @@ describe('unified application shell', () => {
     const location = router.state.location;
     fireEvent.click(toggle);
     expect(screen.queryByRole('button', { name: '最近会话' })).toBeNull();
-    expect(within(rail).getByRole('button', { name: '展开导航' }).getAttribute('aria-expanded')).toBe(
-      'false'
-    );
+    expect(
+      within(rail).getByRole('button', { name: '展开导航' }).getAttribute('aria-expanded')
+    ).toBe('false');
     expect(router.state.location).toBe(location);
     expect(screen.getByLabelText('通知草稿')).toBe(draft);
     // The settings column stays put: its collapse belongs to a later phase
