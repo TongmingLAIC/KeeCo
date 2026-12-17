@@ -1463,6 +1463,8 @@ it.each(['form', 'chat', 'custom source'])(
       return plan as never;
     });
     vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+      if (path === '/api/v1/knowledge-subscription/history')
+        return { issues: [], next: null } as never;
       if (path === '/api/v1/knowledge-subscription/plans')
         return { sources, plans, videoAvailable: true } as never;
       if (path === hostSettingsPath) return hostSettingsView() as never;
@@ -1499,6 +1501,8 @@ it.each(['form', 'chat', 'custom source'])(
     fireEvent.click(within(onboarding).getByRole('button', { name: '启用知识订阅' }));
     const createPlan = await screen.findByRole('button', { name: '新建方案' });
     await waitFor(() => expect(createPlan.matches(':disabled')).toBe(false));
+    const history = screen.getByRole('region', { name: '简报历史' });
+    expect(await within(history).findByText('这个日期范围内没有简报。')).toBeTruthy();
     expect(createPlan.classList.contains('ant-btn-variant-solid')).toBe(true);
     // Re-queried: enabling the plugin re-renders the plans section as a new element.
     const plansSection = () => screen.getByRole('region', { name: '订阅方案' });
@@ -1661,6 +1665,8 @@ it.each([
     const hostSettingsPath = '/api/v1/knowledge-subscription/host-settings';
     vi.mocked(pluginApiCommand).mockResolvedValue({} as never);
     vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+      if (path === '/api/v1/knowledge-subscription/history')
+        return { issues: [], next: null } as never;
       if (path === '/api/v1/knowledge-subscription/plans')
         return { sources: ['量子位'], plans: [], videoAvailable: true } as never;
       if (path === hostSettingsPath)
@@ -4145,6 +4151,8 @@ it('offers saved voices with their proof, verifies the chosen one and forgets a 
     ]
   };
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+    if (path === '/api/v1/knowledge-subscription/history')
+      return { issues: [], next: null } as never;
     if (path === '/api/v1/knowledge-subscription/plans')
       return { sources: ['量子位'], plans: [], videoAvailable: true } as never;
     if (path === '/api/v1/knowledge-subscription/speech-defaults')
@@ -4285,6 +4293,8 @@ function mountNarrationWith(
     // to the same rule so a hand-joined '?key=' cannot pass here and fail live.
     if (path.includes('?')) throw new Error(`embedded query in path: ${path}`);
     const query = (options as { query?: Record<string, unknown> } | undefined)?.query ?? {};
+    if (path === '/api/v1/knowledge-subscription/history')
+      return { issues: [], next: null } as never;
     if (path === '/api/v1/knowledge-subscription/plans')
       return { sources: ['量子位'], plans: [], videoAvailable: true } as never;
     if (path === '/api/v1/knowledge-subscription/speech-defaults')

@@ -40,12 +40,8 @@
   align-items: center;
   gap: var(--keeco-space-2);
 }
-.knowledge-history-controls input {
-  color: var(--keeco-color-text);
-  background: var(--keeco-color-bg-container);
-  border: 1px solid var(--keeco-color-border);
-  border-radius: var(--keeco-radius-md);
-  padding: var(--keeco-space-2);
+.knowledge-history-date {
+  width: auto;
 }
 .knowledge-history-weeks {
   display: grid;

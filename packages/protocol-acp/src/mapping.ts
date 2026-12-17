@@ -158,7 +158,7 @@ export class BoundedQueue<T> {
   }
 
   async push(item: T): Promise<void> {
-    if (this.closed) throw (this.failed ? this.failure : new Error('queue closed'));
+    if (this.closed) throw this.failed ? this.failure : new Error('queue closed');
     if (this.waiters.length > 0) {
       const waiter = this.waiters.shift();
       waiter?.resolve({ value: item, done: false });
@@ -167,7 +167,7 @@ export class BoundedQueue<T> {
     while (this.items.length >= this.capacity && !this.closed) {
       await new Promise<void>((resolve) => this.pushWaiters.push(resolve));
     }
-    if (this.closed) throw (this.failed ? this.failure : new Error('queue closed'));
+    if (this.closed) throw this.failed ? this.failure : new Error('queue closed');
     this.items.push(item);
   }
 
