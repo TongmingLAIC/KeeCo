@@ -53,6 +53,8 @@ import {
   isUnresolvedStudioModelDependency,
   readModelDependencyId
 } from '../model/conversationalTemplate';
+import type { AiAssistFieldId } from '../model/aiAssistFill';
+import type { AgentAuthoringAssistToolSuggestion } from '@keeco/contracts';
 import { PluginConfigSection } from './PluginConfigSection';
 import { RuntimeConfigSection } from './RuntimeConfigSection';
 
@@ -72,6 +74,31 @@ const appearanceLanguages = [
 
 function appearanceLanguageLabel(locale: string): string {
   return appearanceLanguages.find((language) => language.value === locale)?.label ?? locale;
+}
+
+const AI_EDIT_KEYS: Record<string, AiAssistFieldId> = {
+  name: 'name',
+  description: 'description',
+  systemPrompt: 'systemPrompt',
+  greeting: 'greeting',
+  suggestedQuestions: 'suggestedQuestions'
+};
+
+/** Form change keys → provenance fields whose AI badge a manual edit removes. */
+function aiEditedFields(changed: Record<string, unknown>): AiAssistFieldId[] {
+  const fields: AiAssistFieldId[] = [];
+  for (const [key, value] of Object.entries(changed)) {
+    const mapped = AI_EDIT_KEYS[key];
+    if (mapped) {
+      fields.push(mapped);
+    } else if (key === 'conversationI18n') {
+      // Translations carry per-locale copies of the conversation fields.
+      const text = JSON.stringify(value ?? {});
+      if (text.includes('greeting')) fields.push('greeting');
+      if (text.includes('suggestedQuestions')) fields.push('suggestedQuestions');
+    }
+  }
+  return fields;
 }
 
 export interface ConversationalConfigPanelProps {
@@ -158,6 +185,12 @@ export interface ConversationalConfigPanelProps {
   optimize?: ReactNode;
   sideCard?: ReactNode | ((openVersions: () => void) => ReactNode);
   releasePanel?: ReactNode;
+  /** ✦ AI 自动创建 provenance: field → its value was AI-generated (badge). */
+  aiFieldProvenance?: Readonly<Partial<Record<AiAssistFieldId, boolean>>>;
+  /** Manual edit removes the badge; caller owns the provenance state. */
+  onAiFieldEdit?: (fields: readonly AiAssistFieldId[]) => void;
+  /** ✦ AI 建议工具 chips (plugin/MCP); rendered by PluginConfigSection, never written directly. */
+  aiToolSuggestions?: readonly AgentAuthoringAssistToolSuggestion[];
 }
 
 interface ConfigFormValues extends Omit<AssetLocalization, 'name' | 'description'> {
@@ -254,7 +287,10 @@ export function ConversationalConfigPanel({
   onToggleDebug,
   optimize,
   sideCard,
-  releasePanel
+  releasePanel,
+  aiFieldProvenance,
+  onAiFieldEdit,
+  aiToolSuggestions
 }: ConversationalConfigPanelProps) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -305,6 +341,22 @@ export function ConversationalConfigPanel({
     spec.dependencyRequirements.filter(({ kind }) => kind === 'skill').length +
     (draftWorkflowId ? 1 : 0);
   const saveText = saveLabel ?? (consoleMode ? '保存草稿' : interfaceCopy('保存'));
+
+  /** AI-generated provenance badge shown to the right of a field label. */
+  const aiBadge = (field: AiAssistFieldId) =>
+    aiFieldProvenance?.[field] ? (
+      <span className="agent-ai-badge" aria-label="此字段由 AI 生成">
+        AI 生成
+      </span>
+    ) : null;
+  const labelWithBadge = (label: string, field: AiAssistFieldId): ReactNode => (
+    <span className="agent-field-label">
+      {interfaceCopy(label)}
+      {aiBadge(field)}
+    </span>
+  );
+  const identityAiBadge =
+    aiFieldProvenance?.name || aiFieldProvenance?.description ? aiBadge('name') : null;
 
   const previousSyncKey = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -387,6 +439,8 @@ export function ConversationalConfigPanel({
     setModelChanging(true);
     try {
       await onModelChange(modelCatalogId);
+      // A user-driven model change is manual, even when AI picked the last pin.
+      onAiFieldEdit?.(['model']);
     } catch {
       form.setFieldValue('modelCatalogId', previous);
     } finally {
@@ -498,7 +552,7 @@ export function ConversationalConfigPanel({
 
   const modelField = hideModel ? null : (
     <Form.Item
-      label={interfaceCopy(consoleMode ? '对话模型' : '默认模型')}
+      label={labelWithBadge(consoleMode ? '对话模型' : '默认模型', 'model')}
       name="modelCatalogId"
       className={consoleMode ? 'agent-config-model' : undefined}
     >
@@ -551,6 +605,8 @@ export function ConversationalConfigPanel({
             form.setFieldValue('sandbox', true);
             return;
           }
+          const edited = aiEditedFields(changed as Record<string, unknown>);
+          if (edited.length) onAiFieldEdit?.(edited);
           commit();
         }}
       >
@@ -653,6 +709,7 @@ export function ConversationalConfigPanel({
                       <ChevronDown size={14} aria-hidden />
                     </Button>
                   </h2>
+                  {identityAiBadge}
                   <AssetLocalizationFields
                     translationLabel={interfaceCopy('名称与描述的多语言')}
                     placeholderName={localizedAsset(spec.metadata, 'zh-CN').name || agentName}
@@ -718,6 +775,7 @@ export function ConversationalConfigPanel({
                   </div>
 
                   <div className="agent-studio-identity-copy">
+                    {identityAiBadge}
                     <AssetLocalizationFields
                       translationLabel={interfaceCopy('多语言设置')}
                       placeholderName={localizedAsset(spec.metadata, 'zh-CN').name || agentName}
@@ -780,7 +838,7 @@ export function ConversationalConfigPanel({
                       <Form.Item
                         className="agent-appearance-field"
                         name="greeting"
-                        label={interfaceCopy('欢迎语')}
+                        label={labelWithBadge('欢迎语', 'greeting')}
                       >
                         <TextArea
                           aria-label={interfaceCopy('欢迎语')}
@@ -789,7 +847,10 @@ export function ConversationalConfigPanel({
                         />
                       </Form.Item>
                     ) : (
-                      <Form.Item className="agent-appearance-field" label={interfaceCopy('欢迎语')}>
+                      <Form.Item
+                        className="agent-appearance-field"
+                        label={labelWithBadge('欢迎语', 'greeting')}
+                      >
                         <AssetTranslationField
                           translationPath={['conversationI18n']}
                           locale={editLocale}
@@ -807,6 +868,7 @@ export function ConversationalConfigPanel({
                               <div className="agent-appearance-question-head">
                                 <span className="agent-appearance-question-label">
                                   {interfaceCopy('推荐问题')} {field.name + 1}
+                                  {aiBadge('suggestedQuestions')}
                                 </span>
                                 <Button
                                   type="text"
@@ -871,7 +933,7 @@ export function ConversationalConfigPanel({
                   <Form.Item
                     className="agent-studio-greeting"
                     name="greeting"
-                    label={interfaceCopy('欢迎语')}
+                    label={labelWithBadge('欢迎语', 'greeting')}
                   >
                     <LocalizedTextInput
                       translationLabel={interfaceCopy('多语言设置')}
@@ -890,7 +952,7 @@ export function ConversationalConfigPanel({
                             <Form.Item
                               className="agent-studio-question-field"
                               name={field.name}
-                              label={interfaceCopy('推荐问题')}
+                              label={labelWithBadge('推荐问题', 'suggestedQuestions')}
                             >
                               <Input aria-label={interfaceCopy('推荐问题')} maxLength={200} />
                             </Form.Item>
@@ -971,7 +1033,7 @@ export function ConversationalConfigPanel({
                 ) : null}
                 {hideSystemPrompt ? null : (
                   <Form.Item
-                    label={interfaceCopy(consoleMode ? '智能体指令' : '系统提示词')}
+                    label={labelWithBadge(consoleMode ? '智能体指令' : '系统提示词', 'systemPrompt')}
                     name="systemPrompt"
                     className="agent-conversation-prompt"
                   >
@@ -1064,6 +1126,7 @@ export function ConversationalConfigPanel({
                   boundWorkflowId={boundWorkflowId}
                   draftWorkflowId={draftWorkflowId}
                   onDraftWorkflowChange={onDraftWorkflowChange}
+                  aiToolSuggestions={aiToolSuggestions}
                   plugins={plugins}
                   skills={skills}
                   pluginsLoading={pluginsLoading}

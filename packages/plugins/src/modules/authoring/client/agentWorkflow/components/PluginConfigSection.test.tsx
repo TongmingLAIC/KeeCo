@@ -1,13 +1,15 @@
 import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentAuthoringAssistToolSuggestion } from '@keeco/contracts';
 import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import { type AgentPluginView } from '@keeco/shared/api/types/agentLifecycle';
 import { type TenantSkillView } from '@keeco/shared/api';
 import { createInitialAgentSpec } from '../model/agentDraftFactory';
+import type { PluginBinding } from '@keeco/plugins/agents/client/lifecycle';
 import {
   PluginConfigSection,
   applyPluginSelection,
@@ -697,5 +699,110 @@ describe('plugin binding revision safety', () => {
     );
     fireEvent.change(screen.getByLabelText('搜索可绑定能力'), { target: { value: '不存在' } });
     expect(screen.getByText('没有匹配的能力')).toBeTruthy();
+  });
+});
+
+describe('PluginConfigSection tool permission segment', () => {
+  function selectedSpec(operations: string[]) {
+    return {
+      ...spec,
+      pluginBindings: [
+        ...spec.pluginBindings,
+        {
+          id: 'plugin-keeco-office',
+          pluginDependencyId: 'keeco-office',
+          packageSource: {
+            installationHandle: officePlugin.installationHandle,
+            componentKey: officePlugin.componentKey
+          },
+          operations
+        }
+      ],
+      dependencyRequirements: [
+        ...spec.dependencyRequirements,
+        {
+          id: 'keeco-office',
+          kind: 'plugin' as const,
+          revisionDigest: officePlugin.definitionRevisionDigest
+        }
+      ]
+    };
+  }
+
+  it('narrows an already-selected plugin behind the explicit double confirmation', async () => {
+    const narrowedSpec = selectedSpec(['create', 'inspect']);
+    const onChange = renderSection(vi.fn(), [], undefined, { spec: narrowedSpec }, [officePlugin]);
+    fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
+    const entry = await screen.findByRole('button', { name: /KeeCo-Office/ });
+    expect(within(entry).getByText('内置')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /操作权限/ }));
+    const inspectBox = await screen.findByRole('checkbox', { name: 'inspect' });
+    expect(inspectBox.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(inspectBox);
+    expect(await screen.findByText('已装实例将按收窄后操作执行，收窄立即生效。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '确认收窄' }));
+    await waitFor(() =>
+      expect(
+        onChange.mock.calls
+          .at(-1)?.[0]
+          ?.pluginBindings.find(
+            (binding: PluginBinding) => binding.pluginDependencyId === 'keeco-office'
+          )?.operations
+      ).toEqual(['create'])
+    );
+  });
+
+  it('locks widening: operations outside the binding set are disabled', async () => {
+    renderSection(vi.fn(), [], undefined, { spec: selectedSpec(['create']) }, [officePlugin]);
+    fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
+    fireEvent.click(screen.getByRole('button', { name: /操作权限/ }));
+    const createBox = await screen.findByRole('checkbox', { name: 'create' });
+    const inspectBox = await screen.findByRole('checkbox', { name: 'inspect' });
+    expect(createBox.hasAttribute('disabled')).toBe(false);
+    expect(inspectBox.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('renders AI tool suggestions as dashed chips and writes only through 加入', async () => {
+    const onChange = vi.fn();
+    const suggestions: AgentAuthoringAssistToolSuggestion[] = [
+      { kind: 'plugin', id: 'keeco-office', label: 'KeeCo-Office', sourceBadge: '内置' },
+      { kind: 'mcp', id: 'not-installed', label: '未安装能力', sourceBadge: 'MCP' }
+    ];
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter>
+          <AntApp>
+            <PluginConfigSection
+              spec={spec}
+              tenantId="tenant-1"
+              studioStorageKey="marketplace-agent"
+              plugins={[officePlugin]}
+              skills={[]}
+              aiToolSuggestions={suggestions}
+              onPluginCatalogRequest={vi.fn()}
+              onChange={onChange}
+            />
+          </AntApp>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(screen.getByText('AI 建议')).toBeTruthy();
+    expect(screen.getByText('内置')).toBeTruthy();
+
+    const joinButtons = screen.getAllByRole('button', { name: /加入|未安装/ });
+    expect(joinButtons).toHaveLength(2);
+    const join = joinButtons.find((button) => button.textContent === '加入')!;
+    fireEvent.click(join);
+    await waitFor(() =>
+      expect(
+        onChange.mock.calls
+          .at(-1)?.[0]
+          ?.pluginBindings.some(
+            (binding: PluginBinding) => binding.pluginDependencyId === 'keeco-office'
+          )
+      ).toBe(true)
+    );
   });
 });

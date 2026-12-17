@@ -16,7 +16,13 @@ import { PluginUnavailableError } from '../plugin-errors.js';
 import { feishuDirectoryAuthority } from '../web-feishu-installation.js';
 import { ExecutionPublicationService, SqlExecutionPublicationStore } from '@keeco/agent-runtime';
 import { EnterpriseCodeService, OrgSyncService } from '@keeco/identity';
-import { GatewaySecurityPolicyService, type CatalogActor } from '@keeco/model-gateway';
+import {
+  GatewaySecurityPolicyService,
+  resolveAuthorizedModelById,
+  resolveDefaultModelIdentifier,
+  type CatalogActor,
+  type ModelPrincipal
+} from '@keeco/model-gateway';
 import { pgPluginPlatformStore, type StandardActor } from '@keeco/plugin-platform';
 import { SkillImportService } from '@keeco/plugins/skills';
 import { postgresEngine } from '@keeco/storage';
@@ -27,6 +33,7 @@ import { shippedSkillOffers } from '@keeco/plugins/composition/skill-offers';
 import type { FastifyRequest } from 'fastify';
 import { registerAccountQuotaRoutes } from '../account-quotas.js';
 import { registerAgentConvRoutes } from '../agent-conversations.js';
+import { registerAgentAuthoringAssistRoutes } from '../agent-authoring-assist.js';
 import {
   AgentRuntimeSessionStore,
   AgentRuntimeTrigger,
@@ -367,6 +374,45 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
             pool,
             resolveActor: host.actor
           });
+          // Agent authoring assist (create-studio ✦ AI 自动创建): suggestions only —
+          // no persistence on this surface, save/publish stays behind the ordinary
+          // manual-creation gates. Same RBAC verb as manual creation, re-checked at
+          // every model dispatch.
+          if (agentPlatform && catalogStore && modelPolicy) {
+            registerAgentAuthoringAssistRoutes(app, {
+              ...(d.sessionModelCall ? { modelCall: d.sessionModelCall } : {}),
+              resolveActor: async (request) => {
+                const principal = request.sessionPrincipal;
+                return principal
+                  ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+                  : null;
+              },
+              authorize: (actor, permission) =>
+                hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+              resolveDefaultModel: async (actor) => {
+                const principal: ModelPrincipal = {
+                  tenantId: actor.tenantId,
+                  userId: actor.userId
+                };
+                const identifier = await resolveDefaultModelIdentifier(
+                  catalogStore,
+                  modelPolicy,
+                  principal
+                );
+                if (!identifier) return null;
+                const binding = await resolveAuthorizedModelById(
+                  catalogStore,
+                  modelPolicy,
+                  principal,
+                  identifier
+                );
+                return {
+                  modelIdentifier: binding.model.id,
+                  ingressProtocol: binding.route.protocol
+                };
+              }
+            });
+          }
           // Enterprise codes (D8 ToB entry): issue/revoke/list for
           // organization admins, public resolve, authenticated redeem.
           if (pool) {

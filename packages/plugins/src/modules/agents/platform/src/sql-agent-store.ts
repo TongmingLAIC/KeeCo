@@ -105,7 +105,12 @@ import {
   type SqlWorkflowMethods,
   type SqlWorkflowStoreOptions
 } from './sql-workflow-store.js';
-import type { AgentPlatformStore, AuthoringListOptions } from './store.js';
+import type {
+  AgentDeletionCounts,
+  AgentDeletionSummary,
+  AgentPlatformStore,
+  AuthoringListOptions
+} from './store.js';
 import {
   AgentPlatformError,
   type AgentDraftRecord,
@@ -167,6 +172,14 @@ async function run(db: Query, statement: EngineStatement) {
 
 const json = (value: EngineValue | undefined): unknown =>
   value === null || value === undefined ? null : JSON.parse(String(value));
+
+const deletionCounts = (row: Row): AgentDeletionCounts => ({
+  releases: Number(row['releases'] ?? 0),
+  installations: Number(row['installations'] ?? 0),
+  candidates: Number(row['candidates'] ?? 0),
+  constructionRuns: Number(row['construction_runs'] ?? 0),
+  revisions: Number(row['revisions'] ?? 0)
+});
 
 /** The key the earlier PostgreSQL writers hashed for the same advisory lock. */
 const nativeConstructionLock = (tenantId: string, idempotencyKey: string): string =>
@@ -628,6 +641,188 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       [tenantId, createdBy, createdBy, beforeId, beforeId, limit]
     );
     return rows.map(agentRows.agent);
+  }
+
+  async previewAgentDeletion(tenantId: string, agentId: string): Promise<AgentDeletionCounts> {
+    const row = await one(
+      this.engine,
+      `SELECT
+         (SELECT count(*) FROM agent_releases WHERE tenant_id = ? AND agent_id = ?) AS releases,
+         (SELECT count(*) FROM agent_installations WHERE tenant_id = ? AND agent_id = ?) AS installations,
+         (SELECT count(*) FROM agent_candidates WHERE tenant_id = ? AND agent_id = ?) AS candidates,
+         (SELECT count(*) FROM agent_construction_runs WHERE tenant_id = ? AND agent_id = ?) AS construction_runs,
+         (SELECT count(*) FROM agent_revisions WHERE tenant_id = ? AND agent_id = ?) AS revisions`,
+      [
+        tenantId,
+        agentId,
+        tenantId,
+        agentId,
+        tenantId,
+        agentId,
+        tenantId,
+        agentId,
+        tenantId,
+        agentId
+      ]
+    );
+    return deletionCounts(row ?? {});
+  }
+
+  async deleteAgent(
+    tenantId: string,
+    agentId: string,
+    input: { actor: string; reasonCode: string }
+  ): Promise<AgentDeletionSummary> {
+    const actor = input.actor.trim();
+    const reasonCode = input.reasonCode.trim();
+    if (actor === '' || reasonCode === '' || reasonCode.length > 128)
+      throw new AgentPlatformError('agent_invalid', 'actor and reasonCode are required');
+    const deletedAt = iso(new Date());
+    const deletionScope =
+      'SELECT count(*) FROM agent_releases WHERE tenant_id = ? AND agent_id = ?';
+    return this.engine.transact(async (tx) => {
+      const counts =
+        (await one(
+          tx,
+          `SELECT
+               (${deletionScope}) AS releases,
+               (SELECT count(*) FROM agent_installations WHERE tenant_id = ? AND agent_id = ?) AS installations,
+               (SELECT count(*) FROM agent_candidates WHERE tenant_id = ? AND agent_id = ?) AS candidates,
+               (SELECT count(*) FROM agent_construction_runs WHERE tenant_id = ? AND agent_id = ?) AS construction_runs,
+               (SELECT count(*) FROM agent_revisions WHERE tenant_id = ? AND agent_id = ?) AS revisions`,
+          [
+            tenantId,
+            agentId,
+            tenantId,
+            agentId,
+            tenantId,
+            agentId,
+            tenantId,
+            agentId,
+            tenantId,
+            agentId
+          ]
+        )) ?? {};
+      const unrevoked = Number(
+        (
+          await one(
+            tx,
+            `SELECT count(*) AS unrevoked FROM agent_releases r
+             WHERE r.tenant_id = ? AND r.agent_id = ?
+               AND NOT EXISTS (SELECT 1 FROM agent_release_revocations v
+                               WHERE v.tenant_id = r.tenant_id AND v.release_id = r.id)`,
+            [tenantId, agentId]
+          )
+        )?.['unrevoked'] ?? 0
+      );
+      // Ordinary sessions opened to review this draft lose their target first.
+      await tx.query(
+        `UPDATE sessions SET authoring_agent_id = NULL, authoring_draft_version = NULL
+         WHERE authoring_agent_id = ? AND tenant_id = ?`,
+        [agentId, tenantId]
+      );
+      // Uninstall before the installation row disappears (legacy tombstone semantics).
+      const uninstalled = await tx.query(
+        `UPDATE agent_installations
+         SET status = 'uninstalled', version = version + 1, updated_at = ?, uninstalled_at = ?
+         WHERE tenant_id = ? AND agent_id = ? AND status = 'installed'`,
+        [deletedAt, deletedAt, tenantId, agentId]
+      );
+      const runIds = 'SELECT id FROM agent_construction_runs WHERE tenant_id = ? AND agent_id = ?';
+      const installationIds =
+        'SELECT id FROM agent_installations WHERE tenant_id = ? AND agent_id = ?';
+      const deletes: [string, EngineValue[]][] = [
+        [
+          `DELETE FROM agent_installation_configurations WHERE tenant_id = ? AND installation_id IN (${installationIds})`,
+          [tenantId, agentId]
+        ],
+        ['DELETE FROM agent_evidence WHERE tenant_id = ? AND agent_id = ?', [tenantId, agentId]],
+        [
+          'DELETE FROM plugin_resolutions WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_candidate_configuration_resolutions WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_release_revocations WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_installations WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        ['DELETE FROM agent_releases WHERE tenant_id = ? AND agent_id = ?', [tenantId, agentId]],
+        [
+          'DELETE FROM agent_admission_decisions WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_candidate_artifacts WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_construction_artifacts WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_candidate_sources WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_artifact_revisions WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          `DELETE FROM agent_construction_step_evidence WHERE tenant_id = ? AND run_id IN (${runIds})`,
+          [tenantId, agentId]
+        ],
+        [
+          `DELETE FROM agent_construction_resolution_items WHERE tenant_id = ? AND run_id IN (${runIds})`,
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_construction_outputs WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_construction_inputs WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_construction_runs WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_source_snapshots WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_authoring_snapshots WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        ['DELETE FROM agent_candidates WHERE tenant_id = ? AND agent_id = ?', [tenantId, agentId]],
+        ['DELETE FROM agent_revisions WHERE tenant_id = ? AND agent_id = ?', [tenantId, agentId]],
+        ['DELETE FROM agent_drafts WHERE tenant_id = ? AND agent_id = ?', [tenantId, agentId]],
+        [
+          'DELETE FROM agent_editor_documents WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        [
+          'DELETE FROM agent_creation_evidence WHERE tenant_id = ? AND agent_id = ?',
+          [tenantId, agentId]
+        ],
+        ['DELETE FROM agents WHERE tenant_id = ? AND id = ?', [tenantId, agentId]]
+      ];
+      for (const [sql, params] of deletes) await tx.query(sql, params);
+      await this.advance(tx, tenantId);
+      return {
+        ...deletionCounts(counts),
+        revokedReleases: unrevoked,
+        uninstalledInstallations: uninstalled.changes ?? 0
+      };
+    });
   }
 
   private async readDraft(db: Query, tenantId: string, agentId: string) {

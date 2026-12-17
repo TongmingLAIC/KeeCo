@@ -37,7 +37,7 @@ it('preserves missing upstream history instead of upgrading a historical candida
   };
   await store.insertCandidate(legacy);
   const result = await h.author.createAgent(
-    { ...h.input, sourceCandidate: { id: legacy.id, digest: legacy.candidateDigest } },
+    { ...h.nextInput(), sourceCandidate: { id: legacy.id, digest: legacy.candidateDigest } },
     h.principal
   );
   const built = await h.builder.build(h.actor, {
@@ -87,7 +87,7 @@ it('refuses an additional ancestor before persisting a lineage beyond the traver
     h = await seedDerivation(store);
   let sourceCandidate = h.input.sourceCandidate;
   for (let level = 1; level <= 32; level++) {
-    const created = await h.author.createAgent({ ...h.input, sourceCandidate }, h.principal);
+    const created = await h.author.createAgent({ ...h.nextInput(), sourceCandidate }, h.principal);
     const built = await h.builder.build(h.actor, {
       agentId: created.agent.id,
       expectedDraftVersion: 1
