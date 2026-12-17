@@ -228,8 +228,8 @@ it('updates scope tabs and unavailable category names when the interface languag
   api.query.mockResolvedValue({ items: [], unavailable: ['files'], hasMore: false });
   show();
   const warning = await screen.findByText(/部分内容暂时无法搜索/);
-  expect(warning.textContent).toContain('文件');
-  expect(screen.getByRole('tab', { name: '文件' })).toBeTruthy();
+  expect(warning.textContent).toContain(applicationCatalog.files.name);
+  expect(screen.getByRole('tab', { name: applicationCatalog.files.name })).toBeTruthy();
 
   try {
     await act(() => i18n.changeLanguage('en-US'));
@@ -357,7 +357,7 @@ it('uses the native host scopes and searches available capability entries withou
     '全部',
     '会话',
     '项目',
-    '文件',
+    applicationCatalog.files.name,
     '能力'
   ]);
   fireEvent.click(screen.getByRole('tab', { name: '能力' }));
@@ -414,7 +414,7 @@ it('searches native catalog contents and opens the installed skill revision from
   expect(input().getAttribute('placeholder')).toBe('搜索能力');
   await screen.findByText('6 条');
   expect(screen.getByRole('tab', { name: '项目' })).toBeTruthy();
-  expect(screen.getByRole('tab', { name: '文件' })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: applicationCatalog.files.name })).toBeTruthy();
   expect(results().queryByRole('option', { name: /发布计划/ })).toBeNull();
   fireEvent.change(input(), { target: { value: '整理录音' } });
   expect(results().getByRole('option', { name: /周报归档/ }).textContent).toContain('已停用');
@@ -569,7 +569,7 @@ it('opens a mobile file result’s containing folder without opening the file', 
     hasMore: false
   });
   show();
-  fireEvent.click(screen.getByRole('tab', { name: '文件' }));
+  fireEvent.click(screen.getByRole('tab', { name: applicationCatalog.files.name }));
   fireEvent.click(await screen.findByRole('button', { name: /发布清单.xlsx 的更多操作/ }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '打开文件夹' }));
   expect(screen.getByLabelText('当前路径').textContent).toBe('/files?folderId=launch');

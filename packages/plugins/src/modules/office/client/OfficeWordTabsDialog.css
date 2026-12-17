@@ -1,0 +1,30 @@
+.office-word-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-3, 12px);
+  color: var(--keeco-color-text);
+  font-size: var(--keeco-font-caption);
+}
+.office-word-tabs-hint,
+.office-word-tabs-empty {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+}
+.office-word-tabs-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-2, 8px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.office-word-tabs-row {
+  display: grid;
+  grid-template-columns: minmax(0, 90px) minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-2, 8px);
+}
+.office-word-tabs-error {
+  margin: 0;
+  color: var(--keeco-color-danger);
+}
