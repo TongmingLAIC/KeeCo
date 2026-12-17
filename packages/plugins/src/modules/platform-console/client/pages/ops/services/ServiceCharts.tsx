@@ -3,39 +3,13 @@ import { ActionSurface, ContentState, theme } from '@keeco/components/basic';
 import { Activity, ChartColumn, HardDrive } from 'lucide-react';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
 import { useMemo } from 'react';
+import { formatDuration, formatMetricValue } from './service-metric';
 import type {
   MetricDefinition,
   MetricsRangePoint
 } from '@keeco/shared/hooks/platformServiceMonitor';
 
-export function formatDuration(seconds?: number): string {
-  if (seconds == null || !Number.isFinite(seconds)) return '—';
-  const total = Math.max(0, Math.floor(seconds));
-  const days = Math.floor(total / 86400);
-  const hours = Math.floor((total % 86400) / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  if (days > 0) return `${days} 天 ${hours} 小时`;
-  if (hours > 0) return `${hours} 小时 ${minutes} 分钟`;
-  if (minutes > 0) return `${minutes} 分钟`;
-  return `${total} 秒`;
-}
-
-export function formatMetricValue(value: number, unit: MetricDefinition['unit']): string {
-  switch (unit) {
-    case '%':
-      return `${value.toFixed(1)}%`;
-    case 'MB':
-      return `${value >= 1024 ? (value / 1024).toFixed(2) + ' GB' : value.toFixed(1) + ' MB'}`;
-    case 'qps':
-      return `${value.toFixed(1)} 次/秒`;
-    case 'b/s':
-      return `${(value / 1024).toFixed(1)} KB/s`;
-    case 'duration':
-      return formatDuration(value);
-    default:
-      return `${Math.round(value)}`;
-  }
-}
+export { formatDuration, formatMetricValue };
 
 /** 所选时段均值；无采样返回 null。 */
 export function windowAverage(points: MetricsRangePoint[] | undefined): number | null {
