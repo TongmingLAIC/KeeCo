@@ -171,6 +171,9 @@ export interface DisplayChart {
    *  axis, overriding the default zero (a column chart rides the category axis
    *  up to this value). */
   categoryAxisCrossesAt?: number | undefined;
+  /** c:valAx/c:crossBetween "midCat": category-axis gridlines and tick marks sit
+   *  at the category centres instead of on the boundaries. */
+  categoryAxisMidCategory?: boolean | undefined;
   /** c:catAx/c:tickLblSkip: label every nth category (2 = every other one). */
   categoryLabelSkip?: number | undefined;
   /** c:catAx/c:majorTickMark: a stub at each category boundary. */
@@ -1228,6 +1231,12 @@ export function parseChart(
   const categoryAxisCrossesAt = numberValue(
     valueAxisNode && directChildren(valueAxisNode, NS.chart, 'crossesAt')[0]
   );
+  // c:valAx/c:crossBetween "midCat" puts category gridlines/ticks at the centres.
+  const crossBetweenNode =
+    valueAxisNode && directChildren(valueAxisNode, NS.chart, 'crossBetween')[0];
+  const categoryAxisMidCategory = crossBetweenNode
+    ? attr(crossBetweenNode, 'val') === 'midCat'
+    : false;
   const majorGridlines =
     valueAxisNode && elementsByNs(valueAxisNode, NS.chart, 'majorGridlines')[0];
   const categoryGridlines =
@@ -1338,6 +1347,7 @@ export function parseChart(
     ...(valueAxisAtMax ? { valueAxisAtMax } : {}),
     ...(categoryAxisAtMax ? { categoryAxisAtMax } : {}),
     ...(categoryAxisCrossesAt !== undefined ? { categoryAxisCrossesAt } : {}),
+    ...(categoryAxisMidCategory ? { categoryAxisMidCategory } : {}),
     ...(categoryLabelAlign ? { categoryLabelAlign } : {}),
     ...(categoryLabelOffset !== undefined ? { categoryLabelOffset } : {}),
     ...(categoryAxisNode ? { categoryTickMark: tickMarkValue(categoryAxisNode) } : {}),
