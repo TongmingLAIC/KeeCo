@@ -689,15 +689,21 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const valueAxisFar = horizontal && chart.valueAxisAtMax === true;
     // Category-axis major gridlines run perpendicular to the category axis:
     // vertical on a column chart, horizontal on a bar chart. They fall on the
-    // category boundaries, including both plot edges.
+    // category boundaries (both plot edges), or on the category centres when
+    // c:crossBetween is midCat.
+    const midCategory = chart.categoryAxisMidCategory === true;
     if (chart.showCategoryGridlines) {
       const count = Math.max(1, chart.categories.length);
-      for (let index = 0; index <= count; index++) {
+      // Boundaries: 0..count fractions; midCat: count centres.
+      const fractions = midCategory
+        ? Array.from({ length: count }, (_, index) => (index + 0.5) / count)
+        : Array.from({ length: count + 1 }, (_, index) => index / count);
+      for (const fraction of fractions) {
         if (horizontal) {
-          const py = y + (index / count) * h;
+          const py = y + fraction * h;
           body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${categoryGridStroke}" stroke-width="${categoryGridStrokeWidth.toFixed(2)}"${categoryGridDash}/>`;
         } else {
-          const px = x + (index / count) * w;
+          const px = x + fraction * w;
           body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryGridStroke}" stroke-width="${categoryGridStrokeWidth.toFixed(2)}"${categoryGridDash}/>`;
         }
       }
@@ -712,21 +718,27 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const out = categoryTickMark === 'out' || categoryTickMark === 'cross';
       const into = categoryTickMark === 'in' || categoryTickMark === 'cross';
       const markSkip = chart.categoryTickMarkSkip;
-      for (let index = 0; index <= count; index++) {
+      // A tick on each category boundary (0 and the last included), or on each
+      // category centre when c:crossBetween is midCat.
+      const fractions = midCategory
+        ? Array.from({ length: count }, (_, index) => (index + 0.5) / count)
+        : Array.from({ length: count + 1 }, (_, index) => index / count);
+      fractions.forEach((fraction, index) => {
         // c:tickMarkSkip draws a tick every nth boundary (0 and the last always).
-        if (markSkip && index !== 0 && index !== count && index % markSkip !== 0) continue;
+        if (!midCategory && markSkip && index !== 0 && index !== count && index % markSkip !== 0)
+          return;
         if (horizontal) {
-          const py = y + (index / count) * h;
+          const py = y + fraction * h;
           const from = out ? x - 4 : x;
           const to = into ? x + 4 : x;
           body += `<line x1="${from.toFixed(2)}" y1="${py.toFixed(2)}" x2="${to.toFixed(2)}" y2="${py.toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
         } else {
-          const px = x + (index / count) * w;
+          const px = x + fraction * w;
           const from = out ? categoryAxisLineY + 4 : categoryAxisLineY;
           const to = into ? categoryAxisLineY - 4 : categoryAxisLineY;
           body += `<line x1="${px.toFixed(2)}" y1="${from.toFixed(2)}" x2="${px.toFixed(2)}" y2="${to.toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
         }
-      }
+      });
     }
     // A tick stub extends out from the axis line (out), into the plot (in) or
     // both ways (cross); majorTickMark=none draws none.
