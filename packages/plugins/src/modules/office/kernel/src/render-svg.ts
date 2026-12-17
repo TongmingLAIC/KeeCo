@@ -626,9 +626,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
         if (chart.valueAxis?.visible !== false) {
           // tickLblPos=none hides only the label text; the axis line and its
-          // tick stubs stay. crosses=max puts the axis on the top edge.
+          // tick stubs stay. crosses=max or tickLblPos high/low puts the axis or
+          // its labels at the top edge.
+          const far = valueAxisFar || chart.valueAxis?.labelsAtFarEnd === true;
           const axisEdgeY = valueAxisFar ? y : y + h;
-          const labelY = valueAxisFar ? y - geometry.axisPx * 0.35 : y + h + geometry.axisPx * 1.1;
+          const labelY = far ? y - geometry.axisPx * 0.35 : y + h + geometry.axisPx * 1.1;
           const label =
             chart.valueAxis?.labelsVisible !== false
               ? `<text x="${px.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
@@ -641,11 +643,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"${gridDash}/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          // crosses=max draws the value axis (and its labels) on the right edge.
+          // crosses=max draws the value axis (and its labels) on the right edge;
+          // tickLblPos high/low moves only the labels there.
+          const labelsRight = valueAxisRight || chart.valueAxis?.labelsAtFarEnd === true;
           const axisEdge = valueAxisRight ? x + w : x;
           const label =
             chart.valueAxis?.labelsVisible !== false
-              ? `<text x="${(axisEdge + (valueAxisRight ? geometry.axisGap : -geometry.axisGap)).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="${valueAxisRight ? 'start' : 'end'}" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
+              ? `<text x="${(axisEdge + (labelsRight ? geometry.axisGap : -geometry.axisGap)).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="${labelsRight ? 'start' : 'end'}" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
               : '';
           body += verticalTick(axisEdge, py) + label;
         }
