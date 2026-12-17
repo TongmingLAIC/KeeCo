@@ -25,6 +25,7 @@ import {
 } from '@keeco/session';
 import { permissionSource, type CapabilityPermissionPort } from '@keeco/plugin-permissions';
 import { postgresEngine } from '@keeco/storage';
+import { boundedWorkContent } from './work-content.js';
 import { workManagementSpecs } from './specs.js';
 import { SqlWorkManagementReader } from './reader.js';
 
@@ -492,7 +493,7 @@ export class WorkManagement {
                 itemId: i.itemId,
                 kind: i.kind,
                 throughCursor: i.throughCursor,
-                content: text.slice(0, 16000),
+                content: boundedWorkContent(text),
                 truncated: text.length > 16000
               };
             }),
