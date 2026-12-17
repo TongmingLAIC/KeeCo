@@ -30,7 +30,7 @@ import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, open, stat } from 'node:fs/promises';
 import { userInfo } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve, win32 } from 'node:path';
 import { meetsMinimumVersion } from './compatibility.js';
 
 /** Windows creates these extensions via PATHEXT; npm shims are .cmd files. */
@@ -43,6 +43,10 @@ export const SCAN_BUDGET_MS = 3_000;
 export const TOOL_TIMEOUT_MS = 5_000;
 /** Head window read from a .cmd/.bat/.sh shim to find its script target. */
 export const SHIM_PROBE_BYTES = 2048;
+
+function pathFor(platform: NodeJS.Platform) {
+  return platform === 'win32' ? win32 : { dirname, isAbsolute, join, resolve };
+}
 
 /** Everything environment-shaped a probe needs; injected, never read live in tests. */
 export interface DiscoveryPlatform {
@@ -182,6 +186,7 @@ export function parsePathDirectories(
   // Literal separators, not node:path delimiter: matrix tests inject a
   // platform that may differ from the host's.
   const separator = system.platform === 'win32' ? ';' : ':';
+  const paths = pathFor(system.platform);
   const seen = new Set<string>();
   const directories: string[] = [];
   for (const piece of raw.split(separator)) {
@@ -191,9 +196,9 @@ export function parsePathDirectories(
     if (!entry) continue;
     if (entry === '~' || entry.startsWith(`~${system.platform === 'win32' ? '\\' : '/'}`))
       entry = system.homedir + entry.slice(1);
-    if (!isAbsolute(entry)) {
+    if (!paths.isAbsolute(entry)) {
       if (!system.cwd) continue;
-      entry = resolve(system.cwd, entry);
+      entry = paths.resolve(system.cwd, entry);
     }
     if (seen.has(entry)) continue;
     seen.add(entry);
@@ -314,9 +319,10 @@ export function enumerateCandidates(
 ): string[] {
   const candidates: string[] = [];
   const seen = new Set<string>();
+  const paths = pathFor(platform);
   for (const directory of directories) {
     for (const candidateName of candidateNames(name, platform, pathExt)) {
-      const candidate = join(directory, candidateName);
+      const candidate = paths.join(directory, candidateName);
       if (seen.has(candidate)) continue;
       seen.add(candidate);
       candidates.push(candidate);
@@ -339,7 +345,7 @@ export function parseWindowsShimTarget(head: string, shimDirectory: string): str
     if (!target) continue;
     const withSlash = shimDirectory.endsWith('\\') ? shimDirectory : shimDirectory + '\\';
     const expanded = target.replace(/%~dp0\\?/gi, withSlash).replace(/%dp0%\\?/gi, withSlash);
-    return isAbsolute(expanded) ? expanded : resolve(shimDirectory, expanded);
+    return win32.isAbsolute(expanded) ? expanded : win32.resolve(shimDirectory, expanded);
   }
   return null;
 }
@@ -463,9 +469,10 @@ async function probeLocator(
   );
   if (!stdout) return [];
   const lines: string[] = [];
+  const paths = pathFor(system.platform);
   for (const line of stdout.split(/\r?\n/)) {
     const candidate = line.trim().replace(/^"(.*)"$/, '$1');
-    if (!isAbsolute(candidate)) continue;
+    if (!paths.isAbsolute(candidate)) continue;
     lines.push(candidate);
     if (lines.length >= CANDIDATE_LIMIT) break;
   }
@@ -500,21 +507,22 @@ export async function desktopSearchDirectories(options: SearchPathOptions): Prom
   const { system, io } = options;
   const home = system.homedir;
   const windows = system.platform === 'win32';
+  const paths = pathFor(system.platform);
   const standard = windows
     ? []
     : ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
   const homeConventions = windows
-    ? [join(system.env.APPDATA || join(home, 'AppData', 'Roaming'), 'npm')]
-    : [join(home, '.local', 'bin'), join(home, '.npm-global', 'bin')];
+    ? [paths.join(system.env.APPDATA || paths.join(home, 'AppData', 'Roaming'), 'npm')]
+    : [paths.join(home, '.local', 'bin'), paths.join(home, '.npm-global', 'bin')];
   const pnpmHome = windows
-    ? join(system.env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'pnpm')
-    : join(home, '.local', 'share', 'pnpm');
+    ? paths.join(system.env.LOCALAPPDATA || paths.join(home, 'AppData', 'Local'), 'pnpm')
+    : paths.join(home, '.local', 'share', 'pnpm');
   const yarnHome = windows
-    ? join(system.env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'Yarn', 'bin')
-    : join(home, '.yarn', 'bin');
+    ? paths.join(system.env.LOCALAPPDATA || paths.join(home, 'AppData', 'Local'), 'Yarn', 'bin')
+    : paths.join(home, '.yarn', 'bin');
 
   const directories = [
-    ...(options.programDir && isAbsolute(options.programDir) ? [options.programDir] : []),
+    ...(options.programDir && paths.isAbsolute(options.programDir) ? [options.programDir] : []),
     ...parsePathDirectories(system.env.PATH ?? '', system),
     // Registry user PATH complements the inherited process PATH (installers
     // update the registry without notifying long-lived processes); the process
@@ -526,7 +534,7 @@ export async function desktopSearchDirectories(options: SearchPathOptions): Prom
   if (options.probePackageManager !== false) {
     // npm is the host's own toolchain (see the security note at the top).
     const prefix = await npmPrefix(io, windows);
-    if (prefix) directories.push(windows ? prefix : join(prefix, 'bin'));
+    if (prefix) directories.push(windows ? prefix : paths.join(prefix, 'bin'));
   }
   for (const convention of [pnpmHome, yarnHome]) {
     // Existence-probed: only real package-manager homes join the search.
@@ -534,14 +542,14 @@ export async function desktopSearchDirectories(options: SearchPathOptions): Prom
   }
   const seen = new Set<string>();
   return directories.filter((directory) => {
-    if (!isAbsolute(directory) || seen.has(directory)) return false;
+    if (!paths.isAbsolute(directory) || seen.has(directory)) return false;
     seen.add(directory);
     return true;
   });
 }
 
 /** `npm config get prefix --json`; tolerant of JSON-quoted and bare output. */
-async function npmPrefix(io: DiscoveryIo, _windows: boolean): Promise<string | null> {
+async function npmPrefix(io: DiscoveryIo, windows: boolean): Promise<string | null> {
   const stdout = await io.runTool('npm', ['config', 'get', 'prefix', '--json'], TOOL_TIMEOUT_MS);
   if (!stdout) return null;
   const line = stdout
@@ -555,7 +563,11 @@ async function npmPrefix(io: DiscoveryIo, _windows: boolean): Promise<string | n
   } catch {
     prefix = line.replace(/^"(.*)"$/, '$1');
   }
-  return typeof prefix === 'string' && prefix && isAbsolute(prefix) ? prefix : null;
+  return typeof prefix === 'string' &&
+    prefix &&
+    pathFor(windows ? 'win32' : process.platform).isAbsolute(prefix)
+    ? prefix
+    : null;
 }
 
 /** One search path string shared by every consumer of the desktop conventions. */
@@ -644,7 +656,7 @@ export async function windowsDesktopAppInstallation(
       verified: meetsMinimumVersion(version, expected),
       version,
       expected,
-      resourceRoot: dirname(executable)
+      resourceRoot: win32.dirname(executable)
     };
   }
   return null;

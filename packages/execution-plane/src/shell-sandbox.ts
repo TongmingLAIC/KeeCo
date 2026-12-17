@@ -214,7 +214,7 @@ export async function runShell(
       ...parameters,
       '-p',
       rules,
-      '/bin/sh',
+      '/bin/bash',
       '-c',
       sandboxLauncher,
       'keeco-launcher',

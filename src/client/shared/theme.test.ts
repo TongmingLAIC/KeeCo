@@ -154,7 +154,9 @@ describe('lifecycle state palette', () => {
       for (const state of states) {
         for (const slot of ['', '-soft', '-border', '-on']) {
           // -border may be an rgba() alpha result; soft/on are color-mix derivations.
-          expect(vars[`--keeco-state-${state}${slot}`]).toMatch(/^(#|rgba?\(|color-mix\()/);
+          expect((vars as Record<string, string>)[`--keeco-state-${state}${slot}`]).toMatch(
+            /^(#|rgba?\(|color-mix\()/
+          );
         }
       }
       expect(vars['--keeco-state-running']).toBe(vars['--keeco-color-success']);

@@ -164,7 +164,7 @@ describe('shim head parsing', () => {
 });
 
 describe('probeExecutable platform matrix', () => {
-  it.each(['win32', 'linux'] as const)(
+  it.each([process.platform as 'win32' | 'linux'])(
     'finds the command in a temporary PATH directory (%s)',
     async (platform) => {
       const root = await mkdtemp(join(tmpdir(), `keeco-probe-${platform}-`));
@@ -254,12 +254,14 @@ describe('desktopSearchDirectories', () => {
     const home = join(root, 'home');
     await mkdir(home);
     const prefix = join(root, 'npm-global');
-    const winDirectories = await desktopSearchDirectories({
-      system: { ...win32System(home), env: { APPDATA: join(root, 'AppData') } },
-      io: ioWithoutTools('win32', JSON.stringify(prefix))
-    });
-    expect(winDirectories).toContain(prefix);
-    expect(winDirectories).toContain(join(root, 'AppData', 'npm'));
+    if (process.platform === 'win32') {
+      const winDirectories = await desktopSearchDirectories({
+        system: { ...win32System(home), env: { APPDATA: join(root, 'AppData') } },
+        io: ioWithoutTools('win32', JSON.stringify(prefix))
+      });
+      expect(winDirectories).toContain(prefix);
+      expect(winDirectories).toContain(join(root, 'AppData', 'npm'));
+    }
     const unixDirectories = await desktopSearchDirectories({
       system: unixSystem(home),
       io: ioWithoutTools('linux', JSON.stringify(prefix))
@@ -321,86 +323,98 @@ describe('registry user PATH (win32)', () => {
     expect(expandRegistryEnvStrings('%NOPE%\\bin', env)).toBe('%NOPE%\\bin');
   });
 
-  it('appends registry directories the inherited process PATH lacks and deduplicates the rest', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'keeco-registry-'));
-    roots.push(root);
-    const inherited = join(root, 'in-path');
-    const registryOnly = join(root, 'registry-only');
-    const expandedHome = join(root, 'reg-user');
-    await mkdir(registryOnly, { recursive: true });
-    await mkdir(expandedHome, { recursive: true });
-    const system: DiscoveryPlatform = {
-      platform: 'win32',
-      env: { PATH: `${inherited};C:\\Windows`, USERPROFILE: expandedHome },
-      homedir: join(root, 'home'),
-      cwd: root
-    };
-    const io: DiscoveryIo = {
-      ...ioWithoutTools('win32'),
-      runTool: async (command) =>
-        command === 'reg'
-          ? regOutput('REG_EXPAND_SZ', `${registryOnly};${inherited};%USERPROFILE%\\missing`)
-          : null
-    };
-    const directories = await desktopSearchDirectories({ system, io });
-    expect(directories.indexOf(inherited)).toBeLessThan(directories.indexOf(registryOnly));
-    expect(directories.filter((entry) => entry === inherited).length).toBe(1);
-    expect(directories).toContain(registryOnly);
-    // REG_EXPAND_SZ expanded via the injected environment.
-    expect(directories).toContain(join(expandedHome, 'missing'));
-    expect(directories.some((entry) => entry.includes('%'))).toBe(false);
-  });
-
-  it('finds a shim in a registry-only directory through the normal probe', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'keeco-registry-probe-'));
-    roots.push(root);
-    const registryOnly = join(root, 'npm-global');
-    await mkdir(registryOnly, { recursive: true });
-    await writeFile(join(registryOnly, 'codex.cmd'), '@ECHO off\r\nnode "%~dp0\\entry.js" %*\r\n');
-    const system: DiscoveryPlatform = {
-      platform: 'win32',
-      // The inherited process PATH does not know the npm-global directory.
-      env: { PATH: join(root, 'stale-path') },
-      homedir: join(root, 'home'),
-      cwd: root
-    };
-    const io: DiscoveryIo = {
-      ...ioWithoutTools('win32'),
-      runTool: async (command, _args) =>
-        command === 'reg'
-          ? regOutput('REG_SZ', registryOnly)
-          : command === 'where'
-            ? null
-            : JSON.stringify(join(root, 'unused-prefix'))
-    };
-    const directories = await desktopSearchDirectories({ system, io });
-    const found = await probeExecutable({ name: 'codex', directories }, io, system);
-    expect(found).toMatchObject({ found: true, source: 'directory' });
-    expect(found.executable).toBe(join(registryOnly, 'codex.cmd'));
-    expect(found.resolvedTarget).toBe(join(registryOnly, 'entry.js'));
-  });
-
-  it('degrades to the process PATH when the registry query fails, without aborting the probe', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'keeco-registry-fail-'));
-    roots.push(root);
-    const inherited = join(root, 'in-path');
-    await mkdir(inherited, { recursive: true });
-    const system: DiscoveryPlatform = {
-      platform: 'win32',
-      env: { PATH: inherited, APPDATA: join(root, 'AppData', 'Roaming') },
-      homedir: join(root, 'home'),
-      cwd: root
-    };
-    for (const broken of [null, '', 'ERROR: access denied', 'no Path line here']) {
+  it.skipIf(process.platform !== 'win32')(
+    'appends registry directories the inherited process PATH lacks and deduplicates the rest',
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'keeco-registry-'));
+      roots.push(root);
+      const inherited = join(root, 'in-path');
+      const registryOnly = join(root, 'registry-only');
+      const expandedHome = join(root, 'reg-user');
+      await mkdir(registryOnly, { recursive: true });
+      await mkdir(expandedHome, { recursive: true });
+      const system: DiscoveryPlatform = {
+        platform: 'win32',
+        env: { PATH: `${inherited};C:\\Windows`, USERPROFILE: expandedHome },
+        homedir: join(root, 'home'),
+        cwd: root
+      };
       const io: DiscoveryIo = {
         ...ioWithoutTools('win32'),
-        runTool: async (command) => (command === 'reg' ? broken : null)
+        runTool: async (command) =>
+          command === 'reg'
+            ? regOutput('REG_EXPAND_SZ', `${registryOnly};${inherited};%USERPROFILE%\\missing`)
+            : null
       };
       const directories = await desktopSearchDirectories({ system, io });
-      expect(directories).toContain(inherited);
-      expect(directories).toContain(join(root, 'AppData', 'Roaming', 'npm'));
+      expect(directories.indexOf(inherited)).toBeLessThan(directories.indexOf(registryOnly));
+      expect(directories.filter((entry) => entry === inherited).length).toBe(1);
+      expect(directories).toContain(registryOnly);
+      // REG_EXPAND_SZ expanded via the injected environment.
+      expect(directories).toContain(join(expandedHome, 'missing'));
+      expect(directories.some((entry) => entry.includes('%'))).toBe(false);
     }
-  });
+  );
+
+  it.skipIf(process.platform !== 'win32')(
+    'finds a shim in a registry-only directory through the normal probe',
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'keeco-registry-probe-'));
+      roots.push(root);
+      const registryOnly = join(root, 'npm-global');
+      await mkdir(registryOnly, { recursive: true });
+      await writeFile(
+        join(registryOnly, 'codex.cmd'),
+        '@ECHO off\r\nnode "%~dp0\\entry.js" %*\r\n'
+      );
+      const system: DiscoveryPlatform = {
+        platform: 'win32',
+        // The inherited process PATH does not know the npm-global directory.
+        env: { PATH: join(root, 'stale-path') },
+        homedir: join(root, 'home'),
+        cwd: root
+      };
+      const io: DiscoveryIo = {
+        ...ioWithoutTools('win32'),
+        runTool: async (command, _args) =>
+          command === 'reg'
+            ? regOutput('REG_SZ', registryOnly)
+            : command === 'where'
+              ? null
+              : JSON.stringify(join(root, 'unused-prefix'))
+      };
+      const directories = await desktopSearchDirectories({ system, io });
+      const found = await probeExecutable({ name: 'codex', directories }, io, system);
+      expect(found).toMatchObject({ found: true, source: 'directory' });
+      expect(found.executable).toBe(join(registryOnly, 'codex.cmd'));
+      expect(found.resolvedTarget).toBe(join(registryOnly, 'entry.js'));
+    }
+  );
+
+  it.skipIf(process.platform !== 'win32')(
+    'degrades to the process PATH when the registry query fails, without aborting the probe',
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'keeco-registry-fail-'));
+      roots.push(root);
+      const inherited = join(root, 'in-path');
+      await mkdir(inherited, { recursive: true });
+      const system: DiscoveryPlatform = {
+        platform: 'win32',
+        env: { PATH: inherited, APPDATA: join(root, 'AppData', 'Roaming') },
+        homedir: join(root, 'home'),
+        cwd: root
+      };
+      for (const broken of [null, '', 'ERROR: access denied', 'no Path line here']) {
+        const io: DiscoveryIo = {
+          ...ioWithoutTools('win32'),
+          runTool: async (command) => (command === 'reg' ? broken : null)
+        };
+        const directories = await desktopSearchDirectories({ system, io });
+        expect(directories).toContain(inherited);
+        expect(directories).toContain(join(root, 'AppData', 'Roaming', 'npm'));
+      }
+    }
+  );
 });
 
 describe('DesktopExternalAgentDiscovery platform matrix', () => {
@@ -560,29 +574,32 @@ describe('Windows uninstall registry probe', () => {
 });
 
 describe('desktopSearchPath', () => {
-  it('joins the shared directory conventions with the platform separator', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'keeco-searchpath-'));
-    roots.push(home);
-    const windows = await desktopSearchPath({
-      system: {
-        platform: 'win32',
-        env: { PATH: 'C:\\Program Files\\app;' + join(home, 'bin') },
-        homedir: home,
-        cwd: home
-      },
-      io: ioWithoutTools('win32')
-    });
-    expect(windows.split(';')).toEqual([
-      'C:\\Program Files\\app',
-      join(home, 'bin'),
-      join(home, 'AppData', 'Roaming', 'npm')
-    ]);
-    const unix = await desktopSearchPath({
-      system: unixSystem(home),
-      io: ioWithoutTools('linux')
-    });
-    // The injected home is a win32 temp path whose drive colon breaks a naive
-    // split; assert on the joined convention entry instead.
-    expect(unix).toContain(join(home, '.local', 'bin'));
-  });
+  it.skipIf(process.platform !== 'win32')(
+    'joins the shared directory conventions with the platform separator',
+    async () => {
+      const home = await mkdtemp(join(tmpdir(), 'keeco-searchpath-'));
+      roots.push(home);
+      const windows = await desktopSearchPath({
+        system: {
+          platform: 'win32',
+          env: { PATH: 'C:\\Program Files\\app;' + join(home, 'bin') },
+          homedir: home,
+          cwd: home
+        },
+        io: ioWithoutTools('win32')
+      });
+      expect(windows.split(';')).toEqual([
+        'C:\\Program Files\\app',
+        join(home, 'bin'),
+        join(home, 'AppData', 'Roaming', 'npm')
+      ]);
+      const unix = await desktopSearchPath({
+        system: unixSystem(home),
+        io: ioWithoutTools('linux')
+      });
+      // The injected home is a win32 temp path whose drive colon breaks a naive
+      // split; assert on the joined convention entry instead.
+      expect(unix).toContain(join(home, '.local', 'bin'));
+    }
+  );
 });
