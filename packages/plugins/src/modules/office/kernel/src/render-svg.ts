@@ -1117,7 +1117,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     rotation = chart.dataLabelRotation,
     fill = chart.dataLabelFill,
     border: string | undefined = chart.dataLabelBorder,
-    legendKey: boolean | undefined = undefined
+    legendKey: boolean | undefined = undefined,
+    borderWidth: number | undefined = undefined
   ) => {
     const size = ((style?.fontSizePt ?? 10) * 4) / 3;
     const color = style?.color ?? dataColor;
@@ -1134,7 +1135,16 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       color,
       legendKey ?? chart.showLegendKey
     );
-    const background = labelBackground(String(value), px, py, anchor, size, fill, border);
+    const background = labelBackground(
+      String(value),
+      px,
+      py,
+      anchor,
+      size,
+      fill,
+      border,
+      borderWidth
+    );
     const transform = labelRotation(px, py, rotation);
     return `${background}${swatch}<text x="${px.toFixed(2)}" y="${py.toFixed(2)}"${transform} text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
   };
@@ -1154,13 +1164,15 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     anchor: string,
     size: number,
     fill = chart.dataLabelFill,
-    border: string | undefined = chart.dataLabelBorder
+    border: string | undefined = chart.dataLabelBorder,
+    borderWidth: number | undefined = undefined
   ) => {
     if ((!fill && !border) || !text) return '';
     const width = text.length * size * 0.55 + 6;
     const left = anchor === 'middle' ? px - width / 2 : anchor === 'end' ? px - width : px;
+    const strokeWidth = borderWidth ?? chart.dataLabelBorderWidth ?? 1;
     const stroke = border
-      ? ` stroke="${border}" stroke-width="${(((chart.dataLabelBorderWidth ?? 1) * 4) / 3).toFixed(2)}"`
+      ? ` stroke="${border}" stroke-width="${((strokeWidth * 4) / 3).toFixed(2)}"`
       : '';
     return `<rect x="${left.toFixed(2)}" y="${(baseline - size).toFixed(2)}" width="${width.toFixed(2)}" height="${(size * 1.35).toFixed(2)}" fill="${fill ?? 'none'}"${stroke}/>`;
   };
@@ -1404,7 +1416,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             point?.rotation,
             point?.fill,
             point?.border,
-            point?.legendKey
+            point?.legendKey,
+            point?.borderWidth
           );
         }
       });
@@ -1545,7 +1558,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             chart.pointLabels?.[index]?.rotation,
             chart.pointLabels?.[index]?.fill,
             chart.pointLabels?.[index]?.border,
-            chart.pointLabels?.[index]?.legendKey
+            chart.pointLabels?.[index]?.legendKey,
+            chart.pointLabels?.[index]?.borderWidth
           );
         });
       }
@@ -1794,7 +1808,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           point?.rotation,
           point?.fill,
           point?.border,
-          point?.legendKey
+          point?.legendKey,
+          point?.borderWidth
         );
       }
     });
