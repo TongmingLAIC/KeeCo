@@ -425,10 +425,19 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   // default), so on a column/line chart it rides the zero line. For all-positive
   // data that is the bottom edge (unchanged); for all-negative data the zero line
   // is the top edge, so the axis and its labels move there instead of staying at
-  // the bottom. c:valAx/c:crosses=max still pins it to the top. Bar charts keep
-  // their left-hand axis; mixed-sign data keeps the bottom axis with a separate
-  // zero line.
-  const categoryAxisLineY = max <= 0 && min < 0 ? y : y + h;
+  // the bottom. c:valAx/c:crossesAt overrides the crossing value. c:crosses=max
+  // still pins it to the top. Bar charts keep their left-hand axis; mixed-sign
+  // data keeps the bottom axis with a separate zero line.
+  const crossesAt = chart.categoryAxisCrossesAt;
+  const categoryAxisLineY =
+    crossesAt !== undefined && crossesAt > min && crossesAt < max
+      ? valueY(crossesAt)
+      : max <= 0 && min < 0
+        ? y
+        : y + h;
+  // True when the category axis is not on the bottom edge (so its labels sit
+  // above it like a far-end axis).
+  const categoryAxisRaised = categoryAxisLineY < y + h - 0.5;
   const axisColor = chart.axisLabelStyle?.color ?? ink;
   const categoryColor = chart.categoryLabelStyle?.color ?? axisColor;
   const dataColor = chart.dataLabelStyle?.color ?? ink;
@@ -635,9 +644,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             ? x + w + 4
             : item.x + 4 - offsetExtra
           : x + ((slotIndex + 0.5) * w) / chart.categories.length;
-        // An all-negative column chart's category axis rides the top edge, so its
-        // labels sit above it like a far-end axis.
-        const atTop = !horizontal && max <= 0 && min < 0;
+        // A raised category axis (all-negative at the top edge, or c:crossesAt
+        // lifting it) takes its labels with it: above the axis at the top, or
+        // just below it when it crosses mid-plot.
+        const atTop = !horizontal && max <= 0 && min < 0 && crossesAt === undefined;
         // tickLblPos high/low places the labels at the far end of the axis: the
         // top of a column chart's category axis, or the right of a bar's.
         const labelY = horizontal
@@ -646,13 +656,19 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             (farEnd ? -geometry.categoryPx * 0.2 : geometry.categoryPx * 0.8) +
             lineIndex * geometry.categoryLineHeight
           : farEnd || atTop
-            ? y - geometry.categoryPx * 0.4 + lineIndex * geometry.categoryLineHeight
-            : y +
-              h +
-              geometry.categoryBaseline +
-              offsetExtra +
-              lineIndex * geometry.categoryLineHeight +
-              (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
+            ? categoryAxisLineY -
+              geometry.categoryPx * 0.4 +
+              lineIndex * geometry.categoryLineHeight
+            : categoryAxisRaised
+              ? categoryAxisLineY +
+                geometry.categoryPx * 0.9 +
+                lineIndex * geometry.categoryLineHeight
+              : y +
+                h +
+                geometry.categoryBaseline +
+                offsetExtra +
+                lineIndex * geometry.categoryLineHeight +
+                (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
         // c:catAx/c:lblAlgn: ctr (default), l (start) or r (end) within the slot.
         const anchor = horizontal
           ? 'start'
@@ -1089,8 +1105,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     return body + areaSuffix;
   }
   // A separate zero line marks where bars change sign. An all-negative column
-  // chart already has its category axis on the zero line, so skip the duplicate.
-  const zeroOnCategoryAxis = chart.kind !== 'bar' && max <= 0 && min < 0;
+  // chart (or one crossing at zero) already has its category axis on the zero
+  // line, so skip the duplicate.
+  const zeroOnCategoryAxis = chart.kind !== 'bar' && (crossesAt === 0 || (max <= 0 && min < 0));
   if (min < 0 && !zeroOnCategoryAxis) {
     body +=
       chart.kind === 'bar'
