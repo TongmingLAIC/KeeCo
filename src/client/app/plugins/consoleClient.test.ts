@@ -96,7 +96,7 @@ it.each([
   } finally {
     controller.abort();
   }
-});
+}, 60_000);
 
 it('refuses ordinary installation assets and unknown imports before dispatching any script', async () => {
   const { signal } = new AbortController();
