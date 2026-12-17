@@ -2,6 +2,7 @@ import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { checkSavedChatModel } from '@keeco/shared/modelReadiness';
 import { catalogCapabilityLabels, modelTypeLabel } from '@keeco/shared/modelConfiguration';
 import { ModelVideoJobs } from './ModelVideoJobs';
+import { formatRangeBound } from './range-bound';
 import { EnterpriseResult } from './EnterpriseResult';
 import { EnterpriseDetailBack, EnterpriseDetailHeader } from './EnterpriseDetailHeader';
 import { modelResourceConfirmation } from './modelResourceConfirmation';
@@ -1683,12 +1684,6 @@ function resolvePriceTiers(record: CatalogView): ModelPriceTier[] {
       explicitCacheCreate1hPriceCentsPer1k: record.explicitCacheCreate1hPriceCentsPer1k
     }
   ];
-}
-
-function formatRangeBound(n: number): string {
-  if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(1))}M`;
-  if (n >= 1000) return `${Math.round(n / 1000)}K`;
-  return `${n}`;
 }
 
 function formatInputTokenRange(min: number, max?: number | null) {
