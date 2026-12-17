@@ -1051,7 +1051,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     style = chart.dataLabelStyle,
     rotation = chart.dataLabelRotation,
     fill = chart.dataLabelFill,
-    border: string | undefined = undefined
+    border: string | undefined = chart.dataLabelBorder
   ) => {
     const size = ((style?.fontSizePt ?? 10) * 4) / 3;
     const color = style?.color ?? dataColor;
@@ -1080,7 +1080,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     anchor: string,
     size: number,
     fill = chart.dataLabelFill,
-    border: string | undefined = undefined
+    border: string | undefined = chart.dataLabelBorder
   ) => {
     if ((!fill && !border) || !text) return '';
     const width = text.length * size * 0.55 + 6;
