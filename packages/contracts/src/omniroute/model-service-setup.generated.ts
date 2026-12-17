@@ -54,6 +54,68 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
         protocol: 'openai.chat',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['qwen3.8-max', 'qwen3.8-flash', 'qwen3.8-27b', 'qwen3.6-flash'],
+            profile: {
+              revision: 'qwen-effort-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'none', label: '关闭' },
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'xhigh', label: '极高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: [
+              'qwen3.7-plus',
+              'qwen3.7-max',
+              'qwen3.7-flash',
+              'qwen3.6-plus',
+              'qwen3.5-plus',
+              'qwen3.5-flash',
+              'deepseek-v4-flash'
+            ],
+            profile: {
+              revision: 'dashscope-thinking-1',
+              controls: [
+                {
+                  id: 'thinking.enabled',
+                  label: '深度思考',
+                  widget: 'toggle',
+                  bindings: [{ target: 'body', path: 'enable_thinking' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['deepseek-v4-pro', 'glm-5.2'],
+            profile: {
+              revision: 'dashscope-effort-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'high', label: '高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/alibaba-cn',
           name: 'alibaba-cn',
@@ -382,6 +444,80 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.anthropic.com/v1',
         protocol: 'anthropic.messages',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: [
+              'claude-fable-5-1',
+              'claude-fable-5',
+              'claude-opus-5-5',
+              'claude-opus-5',
+              'claude-opus-4-8',
+              'claude-opus-4.8',
+              'claude-opus-4-7',
+              'claude-opus-4.7',
+              'claude-sonnet-5-5',
+              'claude-sonnet-5',
+              'claude-haiku-5-5'
+            ],
+            profile: {
+              revision: 'claude-effort-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'output_config.effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['claude-opus-4-6', 'claude-opus-4.6', 'claude-sonnet-4-6'],
+            profile: {
+              revision: 'claude-4-6-effort-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'output_config.effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['claude-opus-4-5', 'claude-opus-4-5-20251101', 'claude-opus-4.5'],
+            profile: {
+              revision: 'claude-4-5-effort-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'output_config.effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/anthropic',
           name: 'anthropic',
@@ -925,6 +1061,38 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
             'deepseek-v4-pro-0813'
           ]
         },
+        parameterProfiles: [
+          {
+            models: ['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-pro'],
+            profile: {
+              revision: 'deepseek-openai-chat-v1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'none', label: '关闭' },
+                    { value: 'low', label: '低' },
+                    { value: 'high', label: '高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ],
+              compatibilityRules: [
+                {
+                  when: 'forced_tool_choice',
+                  actions: [
+                    { target: 'body', path: 'reasoning_effort', operation: 'remove' },
+                    { target: 'body', path: 'thinking.type', value: 'disabled' }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        discoverEffort: true,
         modelService: {
           id: 'Model/keeco/deepseek',
           name: 'deepseek',
@@ -965,6 +1133,28 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.deepseek.com',
         protocol: 'openai.responses',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-pro'],
+            profile: {
+              revision: 'deepseek-openai-responses-v1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'none', label: '关闭' },
+                    { value: 'low', label: '低' },
+                    { value: 'high', label: '高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/deepseek',
           name: 'deepseek',
@@ -978,6 +1168,36 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.deepseek.com/anthropic/v1',
         protocol: 'anthropic.messages',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-pro'],
+            profile: {
+              revision: 'deepseek-anthropic-messages-v1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'high', label: '高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'output_config.effort' }]
+                }
+              ],
+              compatibilityRules: [
+                {
+                  when: 'forced_tool_choice',
+                  actions: [
+                    { target: 'body', path: 'output_config.effort', operation: 'remove' },
+                    { target: 'body', path: 'thinking.type', value: 'disabled' }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/deepseek',
           name: 'deepseek',
@@ -1287,6 +1507,95 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
         protocol: 'gemini.generate_content',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: [
+              'gemini-4-argon',
+              'gemini-3.8-flash',
+              'gemini-3.7-flash',
+              'gemini-3.1-pro-preview',
+              'gemini-3.1-flash-lite',
+              'gemini-3-flash-preview'
+            ],
+            profile: {
+              revision: 'gemini-level-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' }
+                  ],
+                  bindings: [
+                    {
+                      target: 'body',
+                      path: 'generationConfig.thinkingConfig.thinkingLevel',
+                      values: { low: 'LOW', medium: 'MEDIUM', high: 'HIGH' }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            models: ['gemini-2.5-flash'],
+            profile: {
+              revision: 'gemini-flash-budget-1',
+              controls: [
+                {
+                  id: 'thinking.budget',
+                  label: '思考预算（Token）',
+                  description: '设为 0 可关闭思考。',
+                  widget: 'integer',
+                  minimum: 0,
+                  maximum: 24576,
+                  bindings: [
+                    { target: 'body', path: 'generationConfig.thinkingConfig.thinkingBudget' }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            models: ['gemini-2.5-flash-lite'],
+            profile: {
+              revision: 'gemini-flash-lite-budget-1',
+              controls: [
+                {
+                  id: 'thinking.budget',
+                  label: '思考预算（Token）',
+                  widget: 'integer',
+                  minimum: 512,
+                  maximum: 24576,
+                  bindings: [
+                    { target: 'body', path: 'generationConfig.thinkingConfig.thinkingBudget' }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            models: ['gemini-2.5-pro'],
+            profile: {
+              revision: 'gemini-pro-budget-1',
+              controls: [
+                {
+                  id: 'thinking.budget',
+                  label: '思考预算（Token）',
+                  widget: 'integer',
+                  minimum: 128,
+                  maximum: 32768,
+                  bindings: [
+                    { target: 'body', path: 'generationConfig.thinkingConfig.thinkingBudget' }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/gemini',
           name: 'gemini',
@@ -1534,6 +1843,47 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.groq.com/openai/v1',
         protocol: 'openai.chat',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'],
+            profile: {
+              revision: 'groq-gpt-oss-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['qwen/qwen3.8-27b'],
+            profile: {
+              revision: 'groq-qwen-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'none', label: '关闭' },
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/groq',
           name: 'groq',
@@ -1818,6 +2168,47 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
   },
   {
     service: {
+      id: 'Model/keeco/keeco-gateway',
+      name: 'keeco-gateway',
+      title: 'KeeCo',
+      version: '0.1.0',
+      source: 'builtin',
+      endpoints: [
+        {
+          id: 'gateway',
+          baseUrl: 'https://keeco.tlaic.ac.cn/api/llm/v1',
+          aliases: [],
+          credentials: [{ id: 'api-key', label: 'API Key', kind: 'api-key', purpose: 'inference' }]
+        }
+      ],
+      modelQueries: [],
+      usageQueries: [],
+      digest: 'sha256:2da7d51bfe663f26c2d265b49efcc13b43f5ac188930802bebf25ac4c97e3db9'
+    },
+    routes: [
+      {
+        id: 'chat',
+        baseUrl: 'https://keeco.tlaic.ac.cn/api/llm/v1',
+        protocol: 'openai.chat',
+        operations: { 'model.language.generate': '1.0.0' },
+        wire: { chatReasoningModels: ['tlaic-infra/deepseek-v4.1-flash'] },
+        modelService: {
+          id: 'Model/keeco/keeco-gateway',
+          name: 'keeco-gateway',
+          version: '0.1.0',
+          endpoint: 'gateway',
+          discovery: {
+            mode: 'list',
+            protocol: 'openai.models',
+            endpoint: 'gateway',
+            baseUrl: 'https://keeco.tlaic.ac.cn/api/llm/v1'
+          }
+        }
+      }
+    ]
+  },
+  {
+    service: {
       id: 'Model/keeco/minimax',
       name: 'minimax',
       title: 'MiniMax（国际）',
@@ -1901,6 +2292,49 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.minimaxi.com/v1',
         protocol: 'openai.chat',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['MiniMax-M3.1-Flash'],
+            profile: {
+              revision: 'minimax-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['MiniMax-M3'],
+            profile: {
+              revision: 'minimax-thinking-1',
+              controls: [
+                {
+                  id: 'thinking.enabled',
+                  label: '深度思考',
+                  widget: 'toggle',
+                  bindings: [
+                    {
+                      target: 'body',
+                      path: 'thinking.type',
+                      values: { true: 'adaptive', false: 'disabled' }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/minimax',
           name: 'minimax',
@@ -1935,6 +2369,49 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.minimax.io/v1',
         protocol: 'openai.chat',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['MiniMax-M3.1-Flash'],
+            profile: {
+              revision: 'minimax-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['MiniMax-M3'],
+            profile: {
+              revision: 'minimax-thinking-1',
+              controls: [
+                {
+                  id: 'thinking.enabled',
+                  label: '深度思考',
+                  widget: 'toggle',
+                  bindings: [
+                    {
+                      target: 'body',
+                      path: 'thinking.type',
+                      values: { true: 'adaptive', false: 'disabled' }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/minimax',
           name: 'minimax',
@@ -1969,6 +2446,49 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.minimax.cn/v1',
         protocol: 'openai.chat',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['MiniMax-M3.1-Flash'],
+            profile: {
+              revision: 'minimax-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['MiniMax-M3'],
+            profile: {
+              revision: 'minimax-thinking-1',
+              controls: [
+                {
+                  id: 'thinking.enabled',
+                  label: '深度思考',
+                  widget: 'toggle',
+                  bindings: [
+                    {
+                      target: 'body',
+                      path: 'thinking.type',
+                      values: { true: 'adaptive', false: 'disabled' }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/minimax',
           name: 'minimax',
@@ -1982,6 +2502,29 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.minimax.cn/v1',
         protocol: 'openai.responses',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['MiniMax-M3.1-Flash'],
+            profile: {
+              revision: 'minimax-responses-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/minimax',
           name: 'minimax',
@@ -1995,6 +2538,29 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.minimax.io/v1',
         protocol: 'openai.responses',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['MiniMax-M3.1-Flash'],
+            profile: {
+              revision: 'minimax-responses-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/minimax',
           name: 'minimax',
@@ -2008,6 +2574,49 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.minimax.cn/anthropic/v1',
         protocol: 'anthropic.messages',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['MiniMax-M3.1-Flash'],
+            profile: {
+              revision: 'minimax-messages-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'output_config.effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['MiniMax-M3'],
+            profile: {
+              revision: 'minimax-thinking-1',
+              controls: [
+                {
+                  id: 'thinking.enabled',
+                  label: '深度思考',
+                  widget: 'toggle',
+                  bindings: [
+                    {
+                      target: 'body',
+                      path: 'thinking.type',
+                      values: { true: 'adaptive', false: 'disabled' }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/minimax',
           name: 'minimax',
@@ -2026,6 +2635,49 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.minimax.io/anthropic/v1',
         protocol: 'anthropic.messages',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['MiniMax-M3.1-Flash'],
+            profile: {
+              revision: 'minimax-messages-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'output_config.effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['MiniMax-M3'],
+            profile: {
+              revision: 'minimax-thinking-1',
+              controls: [
+                {
+                  id: 'thinking.enabled',
+                  label: '深度思考',
+                  widget: 'toggle',
+                  bindings: [
+                    {
+                      target: 'body',
+                      path: 'thinking.type',
+                      values: { true: 'adaptive', false: 'disabled' }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/minimax',
           name: 'minimax',
@@ -2923,6 +3575,27 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.moonshot.ai/v1',
         protocol: 'openai.chat',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed', 'kimi-k3'],
+            profile: {
+              revision: 'kimi-k3-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'high', label: '高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/moonshot',
           name: 'moonshot',
@@ -2987,6 +3660,27 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.moonshot.cn/v1',
         protocol: 'openai.chat',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed', 'kimi-k3'],
+            profile: {
+              revision: 'kimi-k3-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'high', label: '高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/moonshot',
           name: 'moonshot',
@@ -4588,6 +5282,70 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         protocol: 'openai.chat',
         operations: { 'model.language.generate': '1.0.0' },
         wire: { outputTokens: 'max_completion_tokens' },
+        parameterProfiles: [
+          {
+            models: ['gpt-5.6', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'],
+            profile: {
+              revision: 'gpt-5.6-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'none', label: '关闭' },
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano'],
+            profile: {
+              revision: 'gpt-5.4-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'none', label: '关闭' },
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['o3', 'o3-mini', 'o4-mini'],
+            profile: {
+              revision: 'o-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/openai',
           name: 'openai',
@@ -4678,6 +5436,117 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.openai.com/v1',
         protocol: 'openai.responses',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['gpt-6.1-sol', 'gpt-6-astra'],
+            profile: {
+              revision: 'gpt-6-responses-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: [
+              'gpt-6-sol',
+              'gpt-6-luna',
+              'gpt-5.6',
+              'gpt-5.6-sol',
+              'gpt-5.6-terra',
+              'gpt-5.6-luna'
+            ],
+            profile: {
+              revision: 'gpt-5.6-responses-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'none', label: '关闭' },
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano'],
+            profile: {
+              revision: 'gpt-5.4-responses-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'none', label: '关闭' },
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['gpt-5.5-pro', 'gpt-5.4-pro'],
+            profile: {
+              revision: 'gpt-pro-responses-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['o3', 'o3-mini', 'o4-mini'],
+            profile: {
+              revision: 'o-responses-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/openai',
           name: 'openai',
@@ -8127,6 +8996,47 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.x.ai/v1',
         protocol: 'openai.chat',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['grok-4.6'],
+            profile: {
+              revision: 'grok-4.6-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['grok-4.3'],
+            profile: {
+              revision: 'grok-4.3-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'none', label: '关闭' },
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/xai',
           name: 'xai',
@@ -8154,6 +9064,47 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://api.x.ai/v1',
         protocol: 'openai.responses',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['grok-4.6'],
+            profile: {
+              revision: 'grok-4.6-responses-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                    { value: 'xhigh', label: '极高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['grok-4.3'],
+            profile: {
+              revision: 'grok-4.3-responses-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'none', label: '关闭' },
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/xai',
           name: 'xai',
@@ -8448,6 +9399,66 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
         protocol: 'openai.chat',
         operations: { 'model.language.generate': '1.0.0' },
+        parameterProfiles: [
+          {
+            models: ['glm-5.3', 'glm-5.3-flash'],
+            profile: {
+              revision: 'glm-5.3-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'high', label: '高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['glm-5.2'],
+            profile: {
+              revision: 'glm-5.2-chat-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'none', label: '关闭' },
+                    { value: 'high', label: '高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                }
+              ]
+            }
+          },
+          {
+            models: ['glm-5.1', 'glm-5'],
+            profile: {
+              revision: 'glm-thinking-1',
+              controls: [
+                {
+                  id: 'thinking.enabled',
+                  label: '深度思考',
+                  widget: 'toggle',
+                  bindings: [
+                    {
+                      target: 'body',
+                      path: 'thinking.type',
+                      values: { true: 'enabled', false: 'disabled' }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/zhipu',
           name: 'zhipu',
@@ -8793,6 +9804,7 @@ export const builtinModelServiceIds = {
     endpoints: ['standard', 'deepsearch'],
     setups: ['jina-ocr', 'jina-deepsearch']
   },
+  'Model/keeco/keeco-gateway': { endpoints: ['gateway'], setups: [] },
   'Model/keeco/minimax': {
     endpoints: [
       'minimax-cn',

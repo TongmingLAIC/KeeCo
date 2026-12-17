@@ -6,11 +6,13 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import type { ProjectView } from '@keeco/contracts';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { Dropdown, Modal } from '@keeco/components/basic';
+import { Dropdown, Menu, Modal } from '@keeco/components/basic';
+import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
 import {
   ChevronRight,
   FolderInput,
   FolderMinus,
+  ListChecks,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -19,7 +21,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { ProjectMark } from './ProjectAppearance';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
 import { deleteSession, getSessionDetail, renameSession } from './sessionApi';
@@ -31,35 +33,27 @@ import {
 } from './sessionOrganization';
 import { useSidebarDragSource } from './sidebarDrag';
 
-/** One menu for project children, recent history and search results. */
-export function SessionProjectMenu({
-  session,
-  children,
-  actionIcon,
-  alwaysShowActions = false
-}: {
-  session: {
-    id: string;
-    title: string;
-    scheduledTask?: boolean;
-    projectId?: string | null;
-  };
-  children: ReactNode;
-  actionIcon?: ReactNode;
-  alwaysShowActions?: boolean;
-}) {
+type MenuSession = {
+  id: string;
+  title: string;
+  scheduledTask?: boolean | undefined;
+  projectId?: string | null | undefined;
+};
+
+type MobileActions = {
+  onClose: () => void;
+  onSelect: () => void;
+  onDelete: () => void;
+  onChanged?: (() => void) | undefined;
+};
+
+function useSessionMenu(session: MenuSession, mobile?: MobileActions) {
   useInterfaceLanguage();
-  const [menuOpen, setMenuOpen] = useState<'context' | 'button' | false>(false);
   const [action, setAction] = useState<'choose' | 'remove' | 'rename' | 'delete'>();
   const [error, setError] = useState('');
   const pins = useSessionPins();
   const pinned = pins.ids.includes(session.id);
-  const drag = useSidebarDragSource({ kind: 'session', id: session.id, identity: pins.identity });
-  const actionHeader = {
-    title: interfaceCopy('会话操作'),
-    context: sessionTitle(session),
-    onClose: () => setMenuOpen(false)
-  };
+  const unknownProject = !!mobile && session.projectId === undefined;
   const menu = {
     items: [
       {
@@ -72,7 +66,12 @@ export function SessionProjectMenu({
       { type: 'divider' as const },
       {
         key: 'choose',
-        label: session.projectId ? interfaceCopy('移动到其他项目') : interfaceCopy('添加到项目'),
+        disabled: unknownProject,
+        label: unknownProject
+          ? interfaceCopy('所属项目')
+          : session.projectId
+            ? interfaceCopy('移动到其他项目')
+            : interfaceCopy('添加到项目'),
         icon: <FolderInput size={17} aria-hidden />
       },
       ...(session.projectId
@@ -85,6 +84,16 @@ export function SessionProjectMenu({
             }
           ]
         : []),
+      ...(mobile
+        ? [
+            { type: 'divider' as const },
+            {
+              key: 'select',
+              label: interfaceCopy('多选会话'),
+              icon: <ListChecks size={17} aria-hidden />
+            }
+          ]
+        : []),
       { type: 'divider' as const },
       {
         key: 'delete',
@@ -94,24 +103,111 @@ export function SessionProjectMenu({
       }
     ],
     onClick: ({ key }: { key: string }) => {
-      setMenuOpen(false);
       setError('');
       if (key === 'pin') {
         try {
           pins.toggle(session.id);
+          mobile?.onClose();
         } catch (cause) {
           setError(projectMessage(cause));
         }
-      } else
-        setAction(
-          key === 'rename'
-            ? 'rename'
-            : key === 'remove'
-              ? 'remove'
-              : key === 'delete'
-                ? 'delete'
-                : 'choose'
-        );
+      } else if (key === 'select') mobile?.onSelect();
+      else if (key === 'delete' && mobile) mobile.onDelete();
+      else if (key === 'rename' || key === 'remove' || key === 'delete' || key === 'choose')
+        setAction(key);
+    }
+  };
+  function close() {
+    setAction(undefined);
+    mobile?.onClose();
+  }
+  const dialog =
+    action === 'rename' ? (
+      <RenameSessionDialog session={session} onClose={close} onChanged={mobile?.onChanged} />
+    ) : action === 'delete' ? (
+      <DeleteSessionDialog session={session} onClose={close} />
+    ) : action ? (
+      <SessionProjectDialog
+        session={session}
+        remove={action === 'remove'}
+        onClose={close}
+        onChanged={mobile?.onChanged}
+      />
+    ) : null;
+  return { pins, menu, error, dialog };
+}
+
+export function MobileSessionActions({
+  session,
+  ...actions
+}: MobileActions & { session: MenuSession }) {
+  const [project, setProject] = useState<{ id: string; projectId: string | null }>();
+  const [failed, setFailed] = useState('');
+  useEffect(() => {
+    if (session.projectId !== undefined) return;
+    const controller = new AbortController();
+    setFailed('');
+    void getSessionDetail(session.id, controller.signal)
+      .then(({ session: detail }) => {
+        if (controller.signal.aborted) return;
+        if (detail.id !== session.id || detail.projectId === undefined)
+          throw new Error(interfaceCopy('操作失败，请重试。'));
+        setProject({ id: detail.id, projectId: detail.projectId });
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setFailed(projectMessage(cause));
+      });
+    return () => controller.abort();
+  }, [session.id, session.projectId]);
+  const resolved =
+    session.projectId === undefined && project?.id === session.id
+      ? { ...session, projectId: project.projectId }
+      : session;
+  const { menu, dialog, error } = useSessionMenu(resolved, actions);
+  return (
+    dialog ?? (
+      <BottomSheet
+        open
+        className="keeco-dropdown-sheet keeco-sheet-actions"
+        title={interfaceCopy('{{v0}} 的更多操作', { v0: sessionTitle(session) })}
+        onClose={actions.onClose}
+      >
+        <Menu {...menu} mode="inline" selectable={false} />
+        {(error || failed) && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error || failed}
+          </StatusNotice>
+        )}
+      </BottomSheet>
+    )
+  );
+}
+
+/** One menu for project children, recent history and search results. */
+export function SessionProjectMenu({
+  session,
+  children,
+  actionIcon,
+  alwaysShowActions = false
+}: {
+  session: MenuSession;
+  children: ReactNode;
+  actionIcon?: ReactNode;
+  alwaysShowActions?: boolean;
+}) {
+  const [menuOpen, setMenuOpen] = useState<'context' | 'button' | false>(false);
+  const { pins, menu: actions, error, dialog } = useSessionMenu(session);
+  const drag = useSidebarDragSource({ kind: 'session', id: session.id, identity: pins.identity });
+  const actionHeader = {
+    title: interfaceCopy('会话操作'),
+    context: sessionTitle(session),
+    onClose: () => setMenuOpen(false)
+  };
+  const menu = {
+    items: actions.items,
+    onClick: (item: { key: string }) => {
+      setMenuOpen(false);
+      actions.onClick(item);
     }
   };
   return (
@@ -178,17 +274,7 @@ export function SessionProjectMenu({
           {error}
         </StatusNotice>
       ) : null}
-      {action === 'rename' ? (
-        <RenameSessionDialog session={session} onClose={() => setAction(undefined)} />
-      ) : action === 'delete' ? (
-        <DeleteSessionDialog session={session} onClose={() => setAction(undefined)} />
-      ) : action ? (
-        <SessionProjectDialog
-          session={session}
-          remove={action === 'remove'}
-          onClose={() => setAction(undefined)}
-        />
-      ) : null}
+      {dialog}
     </>
   );
 }
@@ -199,15 +285,10 @@ export function SessionProjectDialog({
   onClose,
   onChanged
 }: {
-  session: {
-    id: string;
-    title: string;
-    scheduledTask?: boolean;
-    projectId?: string | null;
-  };
+  session: MenuSession;
   remove: boolean;
   onClose: () => void;
-  onChanged?: () => void;
+  onChanged?: (() => void) | undefined;
 }) {
   useInterfaceLanguage();
   const catalog = useProjectsCatalog();
@@ -493,10 +574,12 @@ function DeleteSessionDialog({
 
 function RenameSessionDialog({
   session,
-  onClose
+  onClose,
+  onChanged
 }: {
   session: { id: string; title: string };
   onClose: () => void;
+  onChanged?: (() => void) | undefined;
 }) {
   useInterfaceLanguage();
   const [title, setTitle] = useState(session.title);
@@ -515,6 +598,7 @@ function RenameSessionDialog({
         expectedRevision: detail.session.revision
       });
       announceSessionMetadataChanged(session.id);
+      onChanged?.();
       onClose();
     } catch (cause) {
       setError(projectMessage(cause));

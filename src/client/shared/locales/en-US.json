@@ -403,6 +403,7 @@
       "workbench": "Home",
       "aiResources": "Models & providers",
       "agentApps": "Agents & apps",
+      "monitoring": "Monitoring & diagnostics",
       "organization": "Organization & access",
       "devices": "Devices",
       "operations": "Operations",
@@ -448,7 +449,7 @@
       "usage": "Usage analysis",
       "quotas": "Budget & quotas",
       "exchangeRates": "Exchange rates",
-      "capabilityPolicies": "Capability policies",
+      "resourceGrants": "Resource access",
       "audit": "Audit log",
       "enterpriseIntegration": "Enterprise integration",
       "tags": "Tags"

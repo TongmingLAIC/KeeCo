@@ -1,5 +1,7 @@
 import { MobileFileReader } from './MobileFileReader';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
+import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
 import { useRetainedPortal } from '../../shared/hooks/useRetainedPortal';
 import { Button } from '@keeco/components/basic/Controls';
 import { parseBrowserUrl } from '@keeco/shared/browserAddress';
@@ -200,6 +202,8 @@ export function WorkspaceTabs({
     (tab) => tab.kind === 'document' && tab.key === documentTabKey
   );
   const documentActive = documentIndex >= 0 && active === documentTabKey;
+  const readOnly = useFileReadOnlyPresentation();
+  const mobileReader = compact && readOnly;
   const panelRole = compact ? 'region' : 'tabpanel';
   useEffect(() => {
     drag.current = null;
@@ -550,19 +554,20 @@ export function WorkspaceTabs({
       {!compact && !directoryTab && renderHeader()}
       <div className="sess-tab-workspace">
         <div className="sess-tab-workspace-content">
-          <EditorActionBar
-            ref={setDocumentActions}
-            role="toolbar"
-            aria-label={interfaceCopy('文档操作')}
-            hidden={!documentActive}
-          />
+          {!mobileReader && (
+            <EditorActionBar
+              ref={setDocumentActions}
+              role="toolbar"
+              aria-label={interfaceCopy('文档操作')}
+              hidden={!documentActive}
+            />
+          )}
           {tabs
             .filter(
               (tab) =>
-                tab.kind === 'file' ||
-                tab.kind === 'artifact' ||
-                tab.kind === 'project-file' ||
-                tab.kind === 'git'
+                tab.kind === 'git' ||
+                (!mobileReader &&
+                  (tab.kind === 'file' || tab.kind === 'artifact' || tab.kind === 'project-file'))
             )
             .map((tab) => {
               if (!actionRefs.current.has(tab.key))
@@ -715,7 +720,7 @@ export function WorkspaceTabs({
         </WindowToolbar>
       )}
       {shell}
-      {retained.render(content)}
+      {retained.render(<ContentLoadingIsolation>{content}</ContentLoadingIsolation>)}
     </>
   );
 }

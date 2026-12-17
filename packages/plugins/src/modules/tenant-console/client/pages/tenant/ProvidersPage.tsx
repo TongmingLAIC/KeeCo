@@ -1,3 +1,5 @@
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { resolveProviderIdentityLogo } from '@keeco/shared/brandLogos';
 import { ProviderModelDialog } from '@keeco/components/advanced/ProviderModelDialog';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
@@ -91,7 +93,7 @@ import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons'
 import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { Activity, ChartColumn, Cloud, RefreshCw, Server } from 'lucide-react';
+import { Cloud, KeyRound, Layers, RefreshCw, Server } from 'lucide-react';
 import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
@@ -375,6 +377,11 @@ export function providerModelDraftSearchParams(
 }
 
 type ProviderDrawerTab = 'config' | 'protocols' | 'models';
+
+function ProviderMark({ provider, size }: { provider: ProviderView; size: number }) {
+  const logo = resolveProviderIdentityLogo(provider.providerKey, provider.name);
+  return logo ? <BrandLogoAvatar logo={logo} size={size} /> : <Cloud size={size} aria-hidden />;
+}
 
 export default function ProvidersPage() {
   useModelServices();
@@ -721,7 +728,13 @@ export default function ProvidersPage() {
   const detailBody = editor.open && (
     <>
       <DetailSummary
-        icon={editingProvider ? <Cloud size={22} aria-hidden /> : <Server size={20} aria-hidden />}
+        icon={
+          editingProvider ? (
+            <ProviderMark provider={editingProvider} size={26} />
+          ) : (
+            <Server size={20} aria-hidden />
+          )
+        }
         title={
           <span ref={detailHeading} tabIndex={-1} className="provider-detail-title">
             {detailTitle}
@@ -946,7 +959,7 @@ export default function ProvidersPage() {
           />
           <MetricCard
             label="凭据待处理"
-            icon={Activity}
+            icon={KeyRound}
             loading={providersQuery.isLoading}
             unavailable={!providersQuery.data}
             value={(missingCredentials + unavailableCredentials).toLocaleString(interfaceLocale())}
@@ -959,7 +972,7 @@ export default function ProvidersPage() {
           />
           <MetricCard
             label="已配置模型"
-            icon={ChartColumn}
+            icon={Layers}
             loading={catalogQuery.isLoading}
             unavailable={!catalogReady}
             value={catalog.length.toLocaleString(interfaceLocale())}
@@ -1045,7 +1058,7 @@ export default function ProvidersPage() {
                         <tr key={provider.id} onClick={(event) => openFromRow(event, provider)}>
                           <td>
                             <div className="provider-row-identity">
-                              <Cloud size={18} aria-hidden />
+                              <ProviderMark provider={provider} size={21} />
                               <div>
                                 <ListItemButton variant="row" onClick={() => openEdit(provider)}>
                                   <span className="provider-name">{provider.name}</span>

@@ -19,9 +19,9 @@ import {
 import { ApiError } from './api/errors';
 import { hostCapability } from './host/hostCapabilities';
 import { withRequestDeadline } from './api/requestDeadline';
-import brandLogoUrl from './assets/keeco-logo.png';
-import brandLogoDarkUrl from './assets/keeco-logo-dark.png';
-import logoMarkUrl from './assets/logo-mark.png';
+import { brandLogoLightUrl, brandLogoUrl, logoMarkUrl } from './productBrand';
+
+export * from './productBrand';
 
 export type BrandingAssetSlot = 'logo' | 'logo_dark' | 'logo_mark' | 'favicon' | 'login_background';
 
@@ -282,7 +282,7 @@ export function resolveBrandingAsset(
 }
 
 export function defaultBrandingAsset(slot: BrandingAssetSlot): string {
-  if (slot === 'logo_dark') return brandLogoDarkUrl;
+  if (slot === 'logo_dark') return brandLogoLightUrl;
   if (slot === 'logo_mark') return logoMarkUrl;
   if (slot === 'favicon') return import.meta.env.VITE_DEFAULT_FAVICON_URL;
   if (slot === 'login_background') return '';

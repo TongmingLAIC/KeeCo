@@ -109,6 +109,7 @@ describe('LoginDialog', () => {
       expect(readOAuthAttempt('feishu', state)).toMatchObject({ remember: true, returnTo: '/' });
       expect(screen.getByRole('dialog')).toBe(dialog);
       expect(screen.getByRole('status', { name: '正在前往飞书' })).toBeTruthy();
+      expect(screen.getByText('feishu.cn')).toBeTruthy();
       expect(screen.queryByRole('button', { name: '继续' })).toBeNull();
       expect(screen.queryByRole('textbox')).toBeNull();
       fireEvent(window, new Event('pageshow'));

@@ -291,6 +291,7 @@ it('opens a phone attachment reader with a labelled back action and Escape suppo
   );
   const dialog = screen.getByRole('dialog', { name: 'archive.zip' });
   expect(screen.getByRole('heading', { name: 'archive.zip' })).toBeTruthy();
+  expect(screen.getAllByRole('button')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: '关闭' }));
   expect(close).toHaveBeenCalledOnce();
   close.mockClear();

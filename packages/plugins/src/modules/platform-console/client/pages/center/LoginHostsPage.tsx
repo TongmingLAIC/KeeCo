@@ -18,7 +18,7 @@ import {
 } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
-import { Copy, Globe, Plus, RefreshCw } from 'lucide-react';
+import { Copy, Earth, Plus, RefreshCw } from 'lucide-react';
 import { tableShowSizeChanger } from '@keeco/components/advanced/DataTable';
 import { ApiError, type LoginHost } from '@keeco/shared/api';
 import { useCreateLoginHost, useLoginHosts } from '@keeco/shared/hooks';
@@ -148,7 +148,7 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
   };
   const emptyState = (
     <ContentState
-      icon={<Globe size={32} aria-hidden />}
+      icon={<Earth size={32} aria-hidden />}
       title={t('loginHostsPage.emptyTitle')}
       description={t('loginHostsPage.emptyDescription')}
       actions={
@@ -407,7 +407,7 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
       <Modal
         title={
           <span className="platform-detail-heading">
-            <Globe size={20} aria-hidden />
+            <Earth size={20} aria-hidden />
             <strong>{t('loginHostsPage.create')}</strong>
           </span>
         }

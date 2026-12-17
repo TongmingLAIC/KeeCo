@@ -1,6 +1,7 @@
 import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
 import { PluginMemberTags } from './PluginMemberTags';
 import { useLocation } from 'react-router-dom';
+import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { pluginMemberHref } from './capabilities/capabilityNavigation';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -54,10 +55,7 @@ export function PluginMemberList({
   const language = useInterfaceLanguage();
   const [selected, setSelected] = useState<PluginMember>();
   const location = useLocation();
-  const returnState = {
-    memberReturn: location.pathname + location.search,
-    catalogState: location.state
-  };
+  const returnState = marketDetailOrigin(location);
   return (
     <>
       <CapabilityCardGrid>

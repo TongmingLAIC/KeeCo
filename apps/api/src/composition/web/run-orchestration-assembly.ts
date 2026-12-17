@@ -125,6 +125,9 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
                 contentKind: frame.contentKind,
                 ...(frame.toolName ? { toolName: frame.toolName.slice(0, 200) } : {}),
                 ...(frame.modelRetry !== undefined ? { modelRetry: frame.modelRetry } : {}),
+                ...(frame.modelThinking !== undefined
+                  ? { modelThinking: frame.modelThinking }
+                  : {}),
                 delta: frame.delta
               });
             } catch {

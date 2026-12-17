@@ -112,6 +112,10 @@ const sdk: Record<string, () => Promise<unknown>> = {
     import('@keeco/plugins/authoring/client/workflowImport'),
   '@keeco/plugins/connections/client/EnterpriseInviteDialog': () =>
     import('@keeco/plugins/connections/client/EnterpriseInviteDialog'),
+  '@keeco/plugins/feishu/client': async () => ({
+    FeishuChannelPermissions: (await import('@keeco/plugins/feishu/client'))
+      .FeishuChannelPermissions
+  }),
   '@keeco/plugins/linkee-community/client': () => import('@keeco/plugins/linkee-community/client'),
   '@keeco/plugins/sessions/client/workflowActivityPresentation': () =>
     import('@keeco/plugins/sessions/client/workflowActivityPresentation'),

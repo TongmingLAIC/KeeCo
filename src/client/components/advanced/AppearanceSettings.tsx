@@ -1,7 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ColorInput, Input, Select, Switch } from '@keeco/components/basic';
 import { Check, ChevronDown, Monitor, Moon, Sun } from 'lucide-react';
-import { useEffect, useState, useId, type ReactNode } from 'react';
+import { useEffect, useState, useId, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   appearanceFontIds,
@@ -14,6 +14,7 @@ import {
   type AppearanceRadius
 } from '../../shared/appearanceTypography';
 import { languageOptions, type LanguageCode } from '../../shared/i18n';
+import { markUrl } from '../../shared/productBrand';
 import {
   adminThemePackages,
   defaultCustomThemeColor,
@@ -156,7 +157,10 @@ export function AppearanceSettings({
               {...appearanceSelectProps}
             />
           ) : (
-            <div className="keeco-appearance-choice-grid keeco-appearance-theme-choice-grid">
+            <div
+              className="keeco-appearance-choice-grid keeco-appearance-theme-choice-grid"
+              style={{ '--keeco-appearance-mark': `url("${markUrl}")` } as CSSProperties}
+            >
               {modes.map((option) => {
                 const Icon = modeIcons[option.value];
                 return (

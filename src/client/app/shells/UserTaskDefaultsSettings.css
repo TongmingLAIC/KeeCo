@@ -626,7 +626,7 @@
         }
         &::before {
           top: 10%;
-          background-image: url('../../shared/assets/logo-mark.svg');
+          background-image: var(--keeco-appearance-mark);
         }
         &::after {
           bottom: 7%;

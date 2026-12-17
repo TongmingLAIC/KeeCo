@@ -10,7 +10,11 @@ import { SqlWorkflowExecutionStore } from '@keeco/execution-plane';
 import { postgresEngine } from '@keeco/storage';
 import { SqlAgentPlatformStore } from '@keeco/plugins/agents';
 import type { FastifyInstance } from 'fastify';
-import { readResourceIdentity } from '@keeco/identity';
+import {
+  allowedEnterpriseResources,
+  enterpriseResourceKey,
+  readResourceIdentity
+} from '@keeco/identity';
 import { createWorkflowInstallationHost } from './workflow-installation-host.js';
 import { registerWorkflowInstallationRoutes } from './workflow-installations.js';
 
@@ -41,6 +45,24 @@ export function registerRuntimeExecRoutes(
     executions: new SqlWorkflowExecutionStore(postgresEngine(options.pool, { detached: true })),
     platform,
     resolveInstallation: installations.resolveInstallation,
+    async canRunWorkflow(actor, workflowId, createdBy) {
+      const identity = await readResourceIdentity(options.pool, {
+        user: { id: actor.userId, tenantId: actor.tenantId }
+      });
+      const member = identity?.members.find(
+        (m) => m.tenant_id === actor.tenantId && m.id === actor.userId
+      );
+      if (!member || !identity?.accountId) return false;
+      if (member.kind === 'personal') return createdBy === actor.userId;
+      const workflow = { kind: 'Workflow', id: workflowId } as const;
+      const allowed = await allowedEnterpriseResources(
+        options.pool,
+        identity.accountId,
+        actor.tenantId,
+        [workflow]
+      );
+      return allowed.has(enterpriseResourceKey(workflow));
+    },
     async pendingAttestations(actor, ids) {
       if (!ids.length) return new Map();
       const { rows } = await options.pool.query<{ id: string; count: number }>(

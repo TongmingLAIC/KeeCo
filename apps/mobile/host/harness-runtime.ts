@@ -69,6 +69,7 @@ export async function openMobileHarness(input: {
   tools: readonly BuiltinToolContribution[];
   target: PortableSessionTools;
   publish(frame: SessionPreviewFrame): void;
+  onSettled(): void;
   permissions: CapabilityPermissions;
   capabilityCatalog: SystemCapabilityCatalog;
   messages: SessionModelMessages;
@@ -206,6 +207,7 @@ export async function openMobileHarness(input: {
   });
   const router = createBridgedRunRouter({
     orchestrator,
+    onSettled: input.onSettled,
     ledger: input.ledger,
     runs: input.stores.runs,
     scanRecoverable: (limit) => input.ledger.scanBridgeRecoverableRunIds({ limit }),

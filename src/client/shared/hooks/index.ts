@@ -2020,25 +2020,22 @@ export function useSelfExecutionModels(
           provider?.status === 'active' &&
           provider.credentialStatus === 'ok' &&
           readsModelDirectoryOnSelection(provider.baseUrl, protocol);
-        const [catalog, discovery] = await Promise.allSettled([
-          selfMaasCatalogApi.list(),
-          canDiscover
-            ? selfMaasProvidersApi.discoverModels(providerId, protocol)
-            : Promise.resolve({ data: [] })
-        ]);
-        if (catalog.status === 'rejected' && (!canDiscover || discovery.status === 'rejected'))
-          throw catalog.reason;
-        return {
-          models:
-            catalog.status === 'fulfilled'
-              ? unwrap(catalog.value).filter((model) => model.providerId === providerId)
-              : [],
-          discovered: discovery.status === 'fulfilled' ? (discovery.value.data ?? []) : [],
-          warning:
-            discovery.status === 'rejected'
-              ? '供应商模型发现失败，可点击供应商重试；已添加的模型仍可使用。'
-              : undefined
-        };
+        let warning: string | undefined;
+        if (canDiscover) {
+          try {
+            await selfMaasProvidersApi.discoverModels(providerId, protocol);
+          } catch {
+            warning = '供应商模型发现失败，可点击供应商重试；已添加的模型仍可使用。';
+          }
+        }
+        // Discovery updates the service's controls. Read the enabled catalog after it commits.
+        try {
+          const catalog = unwrap(await selfMaasCatalogApi.list());
+          return { models: catalog.filter((model) => model.providerId === providerId), warning };
+        } catch (error) {
+          if (!canDiscover || warning) throw error;
+          return { models: [], warning };
+        }
       },
       enabled: enabled && Boolean(providers.data?.some((provider) => provider.id === providerId)),
       staleTime: 60_000
@@ -2046,6 +2043,7 @@ export function useSelfExecutionModels(
     combine: (results) =>
       results.map((result) => ({
         data: result.data,
+        dataUpdatedAt: result.dataUpdatedAt,
         isSuccess: result.isSuccess,
         isFetching: result.isFetching,
         isError: result.isError
@@ -2085,16 +2083,22 @@ export function useSelfExecutionModels(
         ...(catalogId ? { modelCatalogId: catalogId } : {})
       });
     }
-    for (const model of enabled ? (selectedCatalog.data ?? []) : []) {
+    const addPersonalModel = (model: SelfMaasCatalogView, catalogUpdatedAt: number) => {
       const provider = providers.data?.find((item) => item.id === model.providerId);
-      // A switched-off model is not usable and does not belong in the picker.
-      if (!provider || loadedProviders.has(provider.id) || model.status === 'disabled') continue;
+      if (!provider || model.status === 'disabled') return;
+      const execution = directory.data?.find(
+        (item) =>
+          (item.modelCatalogId ?? item.id) === model.id && !item.modelId.startsWith('connected/')
+      );
+      // Keep the protocol and its controls together when the execution directory polls again.
+      const latest = execution && directory.dataUpdatedAt > catalogUpdatedAt ? execution : model;
       merged.set(model.id, {
-        ...directory.data?.find(
-          (item) =>
-            (item.modelCatalogId ?? item.id) === model.id && !item.modelId.startsWith('connected/')
-        ),
+        ...execution,
         ...model,
+        sessionProtocol: latest.sessionProtocol,
+        sessionParameterProfile: latest.sessionParameterProfile,
+        protocolCapabilities: latest.protocolCapabilities,
+        nativeProtocols: latest.nativeProtocols,
         modelCatalogId: model.id,
         modelOrigin: model.modelOrigin ?? provider.modelOrigin,
         providerName: provider.name,
@@ -2108,46 +2112,27 @@ export function useSelfExecutionModels(
               ? '请先在个人供应商中配置有效凭据'
               : undefined
       });
-    }
+    };
     if (enabled) {
-      for (const [index, query] of personalQueries.entries()) {
-        const provider = providers.data?.find((item) => item.id === requestedProviders[index]);
-        if (!provider) continue;
-        for (const model of query.data?.models ?? []) {
-          const provider = providers.data?.find((item) => item.id === model.providerId);
-          if (!provider || model.status === 'disabled') continue;
-          merged.set(model.id, {
-            ...directory.data?.find(
-              (item) =>
-                (item.modelCatalogId ?? item.id) === model.id &&
-                !item.modelId.startsWith('connected/')
-            ),
-            ...model,
-            modelCatalogId: model.id,
-            modelOrigin: model.modelOrigin ?? provider.modelOrigin,
-            providerName: provider.name,
-            providerKey: provider.providerKey,
-            providerKind: model.providerKind || provider.providerKey || '',
-            baseUrl: provider.baseUrl,
-            unavailableReason:
-              provider.status !== 'active'
-                ? '供应商已停用'
-                : provider.credentialStatus !== 'ok'
-                  ? '请先在个人供应商中配置有效凭据'
-                  : undefined
-          });
-        }
+      for (const model of selectedCatalog.data ?? []) {
+        if (!loadedProviders.has(model.providerId))
+          addPersonalModel(model, selectedCatalog.dataUpdatedAt);
+      }
+      for (const query of personalQueries) {
+        for (const model of query.data?.models ?? []) addPersonalModel(model, query.dataUpdatedAt);
       }
     }
     return [...merged.values()].map(displayAsset);
   }, [
     directory.data,
+    directory.dataUpdatedAt,
     displayAsset,
     enabled,
     personalQueries,
     providers.data,
     requestedProviders,
-    selectedCatalog.data
+    selectedCatalog.data,
+    selectedCatalog.dataUpdatedAt
   ]);
 
   function loadProviderModels(providerId: string) {

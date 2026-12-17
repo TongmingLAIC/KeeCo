@@ -1,3 +1,4 @@
+import { settingsEntryState } from '../settings/settingsNavigation';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -167,7 +168,7 @@ export function WorkspaceAccountMenu({
             kind="menu"
             to="/settings"
             aria-current={isCurrent('/settings') ? 'page' : undefined}
-            state={{ settingsReturnTo: location.pathname + location.search + location.hash }}
+            state={settingsEntryState(location)}
             role="menuitem"
           >
             {compact ? (

@@ -609,6 +609,8 @@ export class MobileSqliteDriver implements SqliteDriverPort {
       );
     }
     const message = typeof record.message === 'string' ? record.message : String(error);
+    if (/^keeco_host: sqlite_result_too_large(?::|$)/.test(message))
+      return new SqliteOwnerError('sqlite_result_limit');
     if (isSqliteOwnerErrorCode(message)) return new SqliteOwnerError(message);
     return new SqliteOwnerError(classifySqliteFailure(error, context), message);
   }

@@ -247,13 +247,16 @@ export class LocalTrustedTarget implements ExecutionTarget {
       const receivedText: string[] = [];
       const receivedReasoning: string[] = [];
       const receivedSummary: string[] = [];
+      let toolStarted = false;
       const onDelta = runtime?.onModelDelta
         ? (delta: ModelStreamDelta) => {
             if (delta.reset) {
               receivedText.length = 0;
               receivedReasoning.length = 0;
               receivedSummary.length = 0;
+              toolStarted = false;
             }
+            if (delta.toolCall || delta.toolCallComplete) toolStarted = true;
             if (delta.text) receivedText.push(delta.text);
             if (delta.reasoning) receivedReasoning.push(delta.reasoning);
             if (delta.reasoningSummary) receivedSummary.push(delta.reasoningSummary);
@@ -266,6 +269,10 @@ export class LocalTrustedTarget implements ExecutionTarget {
         decideIntent?: ExecutionRuntimeContext['decideIntent']
       ) => {
         const request: ModelGenerateRequest = {
+          ...(command.input.acceptTruncatedOutput === true ? { acceptTruncatedOutput: true } : {}),
+          ...(typeof command.input.previousOutputTokens === 'number'
+            ? { previousOutputTokens: command.input.previousOutputTokens }
+            : {}),
           transcript: (command.input.transcript as never[]) ?? [],
           tools: (command.input.tools as ModelToolSpec[]) ?? [],
           ...((
@@ -324,23 +331,49 @@ export class LocalTrustedTarget implements ExecutionTarget {
           runtime?.onModelDelta?.({ reasoningSummary: response.reasoningSummary });
         if (!receivedText.length && response.content)
           runtime?.onModelDelta?.({ text: response.content });
-        return receipt(command, 'succeeded', {
-          output:
-            intent && 'fallback' in intent
-              ? { ...response, decision: { point: 'workflow.intent', ...intent } }
-              : (response as unknown as Record<string, unknown>)
-        });
+        if (response.termination === 'max-tokens')
+          return receipt(command, 'failed', {
+            output: {
+              termination: 'max-tokens',
+              content: response.content ?? receivedText.join(''),
+              ...(response.reasoningSummary ? { reasoningSummary: response.reasoningSummary } : {}),
+              ...(response.usage ? { usage: response.usage } : {}),
+              ...(toolStarted || response.toolCalls.length ? { truncatedToolCall: true } : {}),
+              toolCalls: [],
+              partial: true
+            },
+            error: {
+              code: 'provider_truncated',
+              message: 'model provider truncated the completion'
+            }
+          });
+        const output: Record<string, unknown> = { ...response };
+        // Only the host can link replies to a previous receipt.
+        delete output.continuedFromCallId;
+        if (intent && 'fallback' in intent)
+          output.decision = { point: 'workflow.intent', ...intent };
+        else if (
+          typeof command.input.continuedFromCallId === 'string' &&
+          response.content &&
+          !response.toolCalls.length
+        )
+          output.continuedFromCallId = command.input.continuedFromCallId;
+        return receipt(command, 'succeeded', { output });
       } catch (error) {
         const canceled = isProviderHttpError(error) && error.code === 'provider_cancelled';
         return receipt(command, canceled ? 'canceled' : 'failed', {
           // These are provider deltas already observed by this dispatch,
           // never a reconstructed answer or an executable partial tool call.
-          ...(receivedText.length || receivedReasoning.length || receivedSummary.length
+          ...(toolStarted ||
+          receivedText.length ||
+          receivedReasoning.length ||
+          receivedSummary.length
             ? {
                 output: {
                   content: receivedText.join(''),
                   reasoning: receivedReasoning.join(''),
                   ...(receivedSummary.length ? { reasoningSummary: receivedSummary.join('') } : {}),
+                  ...(toolStarted ? { truncatedToolCall: true } : {}),
                   toolCalls: [],
                   partial: true
                 }

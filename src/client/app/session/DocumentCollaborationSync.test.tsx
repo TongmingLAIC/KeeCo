@@ -53,6 +53,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function Controls() {
@@ -105,6 +106,16 @@ it('preserves conversation and file-browser state while replacing only the docum
   );
   expect(screen.getByLabelText('保留的草稿')).toBe(input);
   expect(input).toHaveProperty('value', '继续讨论');
+});
+
+it('does not fetch or save annotations for a read-only phone preview', async () => {
+  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+  mount();
+  expect(screen.getByLabelText('协作就绪').textContent).toBe('true');
+  expect(api.get).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('立即保存'));
+  await act(async () => {});
+  expect(api.request).not.toHaveBeenCalled();
 });
 
 it('restores notes and submitted snapshots and saves against the server revision', async () => {

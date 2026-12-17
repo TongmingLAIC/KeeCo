@@ -4,15 +4,7 @@ import { formatSharePercent } from './usage-share-percent';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import {
-  Activity,
-  ChartColumn,
-  ChevronRight,
-  Database,
-  Download,
-  RotateCw,
-  SquarePen
-} from 'lucide-react';
+import { ChartColumn, ChevronRight, Database, Download, RotateCw, SquarePen } from 'lucide-react';
 import { Button, ContentState, InlineTabs, Disclosure } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
@@ -20,6 +12,7 @@ import { EnterpriseUsageTable } from '@keeco/plugins/console-ui/client/pages/sha
 import { ProPageContainer } from '@keeco/components/advanced';
 import { ListToolbar, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
+import { usageMetricIcons } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
 import {
   DetailSection,
   FieldGrid,
@@ -299,7 +292,7 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
                     )}
                   </>
                 }
-                icon={ChartColumn}
+                icon={usageMetricIcons.tokens}
                 unavailable={summary.tokens === null}
                 value={
                   summary.tokens === null ? undefined : (
@@ -323,7 +316,7 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
                     )}
                   </>
                 }
-                icon={Activity}
+                icon={usageMetricIcons.cost}
                 unavailable={!mainCost && moneyLabel(summary) === '未返回'}
                 value={
                   mainCost
@@ -341,7 +334,7 @@ function TenantUsage({ tenantId }: { tenantId: string }) {
               />
               <MetricCard
                 label="请求数"
-                icon={ChartColumn}
+                icon={usageMetricIcons.requests}
                 tone="primary"
                 value={countLabel(summary.requests)}
                 unit="次"

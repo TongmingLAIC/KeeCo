@@ -46,6 +46,7 @@ export async function completeProviderTurn(input: {
     wire.body = applyOutputAllowance(input.protocol, wire.body, {
       explicit: limit,
       capacity: input.options.modelOutputCapacity,
+      defaultOutputTokens: input.request.contextBudget?.generationOutputTokens,
       outputTokens: routeWire(input.options, input.protocol)?.outputTokens
     });
   wire.body = applyProviderRequestCompatibility(

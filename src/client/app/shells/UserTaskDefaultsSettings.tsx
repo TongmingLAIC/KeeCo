@@ -1,3 +1,4 @@
+import { settingsEntryState } from '../settings/settingsNavigation';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { agentPermissionOptions } from '@keeco/plugins/permission-control/client/options';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -84,12 +85,11 @@ export function UserTaskDefaultsSettings({
   void interfaceLanguage;
   const location = useLocation();
   const active = location.pathname === '/settings';
-  const returnTo = `${location.pathname}${location.search}`;
 
   return (
     <Link
       to="/settings"
-      state={{ from: returnTo }}
+      state={settingsEntryState(location)}
       className={`app-app-sidebar-settings${active ? ' is-active' : ''}`}
       aria-label={interfaceCopy('设置')}
       aria-current={active ? 'page' : undefined}

@@ -1,6 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { House } from 'lucide-react';
+import { Building2 } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, ContentState, Skeleton, Table, Tag } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
@@ -140,7 +140,7 @@ export default function CenterLandingPage() {
         <MetricGrid label="平台概况">
           <MetricCard
             label="企业"
-            icon={House}
+            icon={Building2}
             loading={tenantsQuery.isLoading}
             unavailable={!tenants}
             value={tenants?.length.toLocaleString()}

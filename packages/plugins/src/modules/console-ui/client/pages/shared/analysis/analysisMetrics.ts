@@ -1,3 +1,5 @@
+import { consoleGlyphs } from '@keeco/shared/menu/consoleNavigation';
+import { consoleIconNames } from '../../../iconNames';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import type {
   ObservabilityCapacity,
@@ -13,6 +15,12 @@ import type { AnalysisRangeValue, AnalysisTrendInterval } from './analysisTimeRa
 
 export type AnalysisScope = 'platform' | 'tenant';
 export type AnalysisTrendMetric = 'requests' | 'tokens' | 'cost';
+export const usageMetricIcons = {
+  requests: consoleGlyphs[consoleIconNames.metric.requests],
+  tokens: consoleGlyphs[consoleIconNames.metric.tokens],
+  cost: consoleGlyphs[consoleIconNames.metric.cost]
+} satisfies Record<AnalysisTrendMetric, unknown>;
+
 export type TrendChartType = 'column' | 'area';
 export type TrendChartMode = 'column' | 'area' | 'both';
 

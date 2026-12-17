@@ -46,6 +46,8 @@ export interface ModelGenerateRequest {
   streamToolArguments?: boolean;
   /** Trusted durable harness owns continuation of a confirmed truncated response. */
   acceptTruncatedOutput?: boolean;
+  /** Host-reported completion usage of a confirmed truncated generation. */
+  previousOutputTokens?: number;
   /** Host-injected attachment reader, resolved under the already authorized principal. */
   resolveMedia?: (
     source: Extract<import('./messages.js').ModelMediaSource, { kind: 'attachment' }>,

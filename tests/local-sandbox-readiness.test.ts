@@ -235,14 +235,8 @@ it('projects readiness independently of the sealed binding and policy revocation
       ]
     }),
     settings: async () => [],
-    policies: async (ids) =>
-      ids.map((capability) => ({
-        capability,
-        tenant_id: run.tenantId,
-        allow_use: policy,
-        allow_delegation: true,
-        allow_persistent: true
-      })),
+    resourceAccess: async (ids) =>
+      policy ? ids.map((capability) => ({ capability, tenantId: run.tenantId })) : [],
     updateSettings: vi.fn(),
     executors: async () => [],
     list: async () => [],

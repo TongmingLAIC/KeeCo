@@ -139,7 +139,8 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
   async function credentialFromToken(
     app: FeishuApp,
     raw: Record<string, unknown>,
-    tokenVersion?: 'v3'
+    tokenVersion?: 'v3',
+    startedAt = now()
   ): Promise<FeishuCredential> {
     if (raw['token_type'] !== undefined && String(raw['token_type']).toLowerCase() !== 'bearer')
       throw new Error('飞书返回了不支持的令牌类型，请重新授权');
@@ -155,7 +156,11 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
     const scopes = result.scope.split(/\s+/).filter(Boolean);
     if (FEISHU_CALENDAR_SCOPES.some((scope) => !scopes.includes(scope)))
       throw new Error('未获得飞书日历读取和离线访问权限，请重新授权');
+    const expiresAt = feishuTokenExpiryMs(result.expires_in, startedAt);
+    const refreshExpiresAt = feishuTokenExpiryMs(result.refresh_token_expires_in, startedAt);
     const verified = await identity(result.access_token);
+    if (Math.min(expiresAt, refreshExpiresAt) <= now())
+      throw new Error('飞书授权已失效，请重新授权');
     return {
       clientId: app.clientId,
       clientSecret: app.clientSecret,
@@ -164,8 +169,8 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
       scopes,
       accessToken: result.access_token,
       refreshToken: result.refresh_token,
-      expiresAt: feishuTokenExpiryMs(result.expires_in, now()),
-      refreshExpiresAt: feishuTokenExpiryMs(result.refresh_token_expires_in, now())
+      expiresAt,
+      refreshExpiresAt
     };
   }
   async function token(
@@ -173,12 +178,13 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
     grant: Record<string, string>
   ): Promise<FeishuCredential> {
     const body = { client_id: app.clientId, client_secret: app.clientSecret, ...grant };
+    const startedAt = now();
     const raw =
       app.tokenVersion === 'v3'
         ? await accountsRequest('/oauth/v3/token', body)
         : await request('authen/v2/oauth/token', undefined, body);
     if (raw['error']) throw new Error('飞书授权已失效，请重新授权');
-    return credentialFromToken(app, raw, app.tokenVersion);
+    return credentialFromToken(app, raw, app.tokenVersion, startedAt);
   }
   return { request, identity, token, credentialFromToken, accountsRequest, now };
 }

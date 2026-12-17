@@ -20,7 +20,13 @@ import {
  * release catalog and filtered by each server-resolved membership.
  */
 
+export type AgentReleaseAccess = (
+  actor: { tenantId: string; userId: string },
+  releases: readonly AgentReleaseRecord[]
+) => Promise<Set<string>>;
+
 export interface AgentCenterRouteOptions {
+  grantedReleases?: AgentReleaseAccess;
   resolveActor?: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   enterpriseSource?: (tenantId: string) => Promise<boolean>;
   service: AgentAuthoringService;
@@ -42,10 +48,11 @@ export async function executableAgentConfigs(
   tenantId: string,
   checkGraph?: (spec: AgentSpec) => void,
   personalUseBy?: string,
-  mayUseRelease?: (release: AgentReleaseRecord) => Promise<boolean>
+  grantedReleases?: (releases: readonly AgentReleaseRecord[]) => Promise<Set<string>>
 ): Promise<Map<string, AgentSpec | undefined>> {
   const installations = await lifecycle.listInstallations(tenantId);
   const specs = new Map<string, AgentSpec | undefined>();
+  const releases: AgentReleaseRecord[] = [];
   for (const installation of installations) {
     if (installation.status !== 'installed') continue;
     try {
@@ -57,11 +64,15 @@ export async function executableAgentConfigs(
       });
       if (checkGraph && resolved.candidate.canonicalSpec.graph.nodes.length)
         checkGraph(resolved.candidate.canonicalSpec);
-      if (mayUseRelease && !(await mayUseRelease(resolved.release))) continue;
+      if (grantedReleases) releases.push(resolved.release);
       specs.set(installation.agentId, resolved.canonicalSpec);
     } catch (error) {
       if (!(error instanceof AgentPlatformError)) throw error;
     }
+  }
+  if (grantedReleases && releases.length) {
+    const visible = await grantedReleases(releases);
+    for (const release of releases) if (!visible.has(release.id)) specs.delete(release.agentId);
   }
   return specs;
 }
@@ -174,7 +185,8 @@ export function registerAgentCenterRoutes(
       options.lifecycle,
       tenantId,
       options.checkGraph,
-      actor.userId
+      actor.userId,
+      options.grantedReleases?.bind(null, actor)
     );
     const agents = (await options.service.listAgents(tenantId)).filter((agent) =>
       executable.has(agent.id)

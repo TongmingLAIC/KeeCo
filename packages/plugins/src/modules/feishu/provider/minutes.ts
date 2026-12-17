@@ -99,6 +99,8 @@ export function createFeishuMinutesConnector(): ConnectorDefinition {
       {
         id: 'read-transcript',
         title: '读取飞书妙记转写',
+        description:
+          '核对飞书妙记的发言原文。传入 minuteToken 或妙记链接，读取带发言人和时间戳的转写文本 content。',
         version: '1.0.0',
         effect: 'none',
         requiredScopes: [],
@@ -112,6 +114,8 @@ export function createFeishuMinutesConnector(): ConnectorDefinition {
       {
         id: 'search',
         title: '搜索飞书妙记',
+        description:
+          '查找飞书妙记中的会议纪要。可按关键词、所有者、参与者和妙记创建时间（startTime、endTime，带时区的 ISO 8601）搜索。将选中结果的 token 作为 minuteToken 传给 artifacts，引用时保留 meta_data.app_link（如有）。',
         version: '1.0.0',
         effect: 'none',
         requiredScopes: [],
@@ -125,6 +129,8 @@ export function createFeishuMinutesConnector(): ConnectorDefinition {
       {
         id: 'detail',
         title: '读取飞书妙记基础信息',
+        description:
+          '用飞书妙记搜索结果的 token 或妙记链接作为 minuteToken，核对标题 title 和关联的智能纪要标识 noteId。',
         version: '1.0.0',
         effect: 'none',
         requiredScopes: [],
@@ -138,6 +144,8 @@ export function createFeishuMinutesConnector(): ConnectorDefinition {
       {
         id: 'artifacts',
         title: '读取飞书妙记产物',
+        description:
+          '读取飞书会议纪要。将妙记链接或搜索结果的 token 传入 minuteToken，按需设 summary=true 获取总结、todo=true 获取会议待办 todos。未指定内容时还会返回章节、关键词和逐字稿。',
         version: '1.0.0',
         effect: 'none',
         requiredScopes: [],

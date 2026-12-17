@@ -1,21 +1,6 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { applicationCatalog } from '@keeco/shared/applications/catalog';
-import {
-  Activity,
-  Bot,
-  Boxes,
-  Building2,
-  ChartColumn,
-  Gauge,
-  Globe2,
-  MonitorCog,
-  Palette,
-  ScrollText,
-  Settings,
-  ShieldCheck,
-  UserRoundCog,
-  WalletCards
-} from 'lucide-react';
+import { resolveMenuGlyph } from '@keeco/shared/menu/consoleIcons';
 import type {
   ApplicationPage,
   DesktopMenuApplication,
@@ -23,8 +8,7 @@ import type {
   ManagementScope,
   ConsoleMenuApplication,
   ConsoleMenu,
-  MenuAccessContext,
-  MenuIconDescriptor
+  MenuAccessContext
 } from '@keeco/shared/menu/types';
 
 const personalApplications: DesktopMenuApplication[] = [
@@ -92,30 +76,13 @@ const personalApplications: DesktopMenuApplication[] = [
   }
 ];
 
-const glyphs: Record<string, MenuIconDescriptor['glyph']> = {
-  Activity,
-  Bot,
-  Boxes,
-  Building2,
-  ChartColumn,
-  Gauge,
-  Globe2,
-  MonitorCog,
-  Palette,
-  ScrollText,
-  Settings,
-  ShieldCheck,
-  UserRoundCog,
-  WalletCards
-};
-
 export function createMenuRegistry(menus: readonly ConsoleMenu[]) {
   const applications = new Map<string, ConsoleMenuApplication>();
   const aliases: Record<string, string> = Object.create(null);
   for (const menu of menus) {
     for (const app of menu.applications) {
       if (applications.has(app.id)) continue;
-      const glyph = Object.hasOwn(glyphs, app.icon) ? glyphs[app.icon] : Boxes;
+      const glyph = resolveMenuGlyph(app.icon);
       applications.set(app.id, { ...app, icon: { glyph } });
     }
     Object.assign(aliases, menu.aliases);

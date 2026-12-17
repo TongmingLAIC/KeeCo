@@ -1,8 +1,11 @@
-const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+import { graphemeSegments } from 'unicode-segmenter/grapheme';
 
 /** Keep title prompt excerpts on grapheme boundaries. */
 export function titlePromptExcerpt(text: string, maxRunes: number): string {
-  const graphemes = [...graphemeSegmenter.segment(text.trim())].map(({ segment }) => segment);
-  if (graphemes.length <= maxRunes) return graphemes.join('');
-  return `${graphemes.slice(0, maxRunes).join('')}…`;
+  const trimmed = text.trim();
+  let count = 0;
+  for (const { index } of graphemeSegments(trimmed)) {
+    if (count++ === maxRunes) return `${trimmed.slice(0, index)}…`;
+  }
+  return trimmed;
 }

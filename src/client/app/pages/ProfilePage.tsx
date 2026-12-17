@@ -198,7 +198,8 @@ const PROFILE_USAGE_INSIGHT_SECTIONS =
 export default function ProfilePage() {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const section = resolveProfileSection(useLocation().pathname);
+  const location = useLocation();
+  const section = resolveProfileSection(location.pathname);
   const signedIn = useSignedIn();
   const connection = useAccountConnection();
   const { user } = useAuth();
@@ -235,7 +236,7 @@ export default function ProfilePage() {
     );
   if (signedIn && (localOwner || connection.data?.mode === 'local')) {
     if (section === 'token' || section === 'billing' || section === 'insights')
-      return <Navigate to="/profile" replace />;
+      return <Navigate to="/profile" state={location.state} replace />;
     if (section === 'model-access')
       return (
         <ProfilePageLayout currentSection={section} sectionContent={<PersonalModelSettings />} />
@@ -260,7 +261,7 @@ export default function ProfilePage() {
                     )}
                   </StatusNotice>
                 </div>
-                <Link className="profile-action-link" to="/profile">
+                <Link className="profile-action-link" to="/profile" state={location.state}>
                   {interfaceCopy('查看企业与资源 ')}
                   <ChevronRight size={14} aria-hidden />
                 </Link>
@@ -622,7 +623,11 @@ function ProfileAccountPage() {
               title={interfaceCopy('Token 用量')}
               action={
                 <>
-                  <Link className="profile-action-link" to="/profile/insights">
+                  <Link
+                    className="profile-action-link"
+                    to="/profile/insights"
+                    state={location.state}
+                  >
                     <LineChart size={15} aria-hidden />
                     {interfaceCopy('用量洞察')}
                   </Link>
@@ -634,7 +639,11 @@ function ProfileAccountPage() {
                   >
                     {interfaceCopy('刷新')}
                   </Button>
-                  <Link className="profile-action-link" to="/profile/billing">
+                  <Link
+                    className="profile-action-link"
+                    to="/profile/billing"
+                    state={location.state}
+                  >
                     {interfaceCopy('费用账单')} <ChevronRight size={14} aria-hidden />
                   </Link>
                 </>
@@ -727,7 +736,7 @@ function ProfileAccountPage() {
                   >
                     {interfaceCopy('刷新')}
                   </Button>
-                  <Link className="profile-action-link" to="/profile/token">
+                  <Link className="profile-action-link" to="/profile/token" state={location.state}>
                     {interfaceCopy('Token 用量')} <ChevronRight size={14} aria-hidden />
                   </Link>
                 </>
@@ -921,7 +930,7 @@ function ProfileAccountPage() {
                   onApiKeyBreakdownRetry={callVolumeQuery.refetch}
                   fetchExportInsight={fetchExportInsight}
                   detailAction={
-                    <Link to={usageInsightDetailRoute}>
+                    <Link to={usageInsightDetailRoute} state={location.state}>
                       {interfaceCopy('查看明细 ')}
                       <ChevronRight size={14} aria-hidden />
                     </Link>
@@ -948,6 +957,7 @@ function ProfilePageLayout({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const embedded = useDesktopWindow()?.embedded === true;
+  const location = useLocation();
   const compact = useMobileForm();
   const local = useAccountConnection().data?.mode === 'local';
   const settings = useSettingsLayout();
@@ -976,6 +986,7 @@ function ProfilePageLayout({
                           }
                           key={item.key}
                           to={item.to}
+                          state={location.state}
                         >
                           <item.icon size={17} aria-hidden />
                           <span>{item.label}</span>

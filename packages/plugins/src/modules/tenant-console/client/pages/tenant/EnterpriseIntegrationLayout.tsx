@@ -1,9 +1,10 @@
-import { Plug } from 'lucide-react';
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
+import { Mail } from 'lucide-react';
 import { EnterpriseDetailBack, EnterpriseDetailHeader } from './EnterpriseDetailHeader';
-import { ViewTabs } from '@keeco/components/basic/ViewTabs';
-import { PageActionsSlot, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { PageHeader } from '@keeco/components/advanced';
-import { useId, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import './OrgAccessList.css';
 import './EnterpriseIntegration.css';
@@ -34,6 +35,7 @@ export function useIntegrationNavigation() {
 
 export function IntegrationView({
   title,
+  provider,
   meta,
   description,
   aside,
@@ -43,6 +45,7 @@ export function IntegrationView({
   children
 }: {
   title: string;
+  provider?: string;
   meta?: ReactNode;
   aside?: ReactNode;
   description?: ReactNode;
@@ -61,7 +64,13 @@ export function IntegrationView({
         >
           <PagePanel>
             <EnterpriseDetailHeader
-              icon={Plug}
+              icon={
+                provider ? (
+                  <BrandLogoAvatar logo={resolveCommunicationLogo(provider)} size={32} />
+                ) : (
+                  Mail
+                )
+              }
               title={title}
               meta={meta}
               description={description}
@@ -82,43 +91,5 @@ export function IntegrationView({
       <PageHeader title={title} meta={meta} actions={actions} primaryAction={primaryAction} />
       <div className="enterprise-integration-stack">{children}</div>
     </div>
-  );
-}
-
-export function IntegrationPanel({
-  tab,
-  filters,
-  children
-}: {
-  tab: 'access' | 'identity';
-  filters?: ReactNode;
-  children: ReactNode;
-}) {
-  const { navigate } = useIntegrationNavigation();
-  const id = useId();
-  return (
-    <PagePanel flush aria-label={tab === 'access' ? '模型授权' : '企业登录'}>
-      <div className="org-list-filters enterprise-integration-toolbar keeco-toolbar-options">
-        <ViewTabs
-          id={id}
-          panelId={id + '-panel'}
-          label="企业集成"
-          appearance="pills"
-          value={tab}
-          onChange={(key) => {
-            if (tab !== key) navigate({ section: key === 'identity' ? key : null });
-          }}
-          items={[
-            { key: 'access', label: '成员与权限' },
-            { key: 'identity', label: '登录与企业绑定' }
-          ]}
-        />
-        {filters}
-        <PageActionsSlot />
-      </div>
-      <div role="tabpanel" id={id + '-panel'} aria-labelledby={id + '-' + tab + '-tab'}>
-        {children}
-      </div>
-    </PagePanel>
   );
 }

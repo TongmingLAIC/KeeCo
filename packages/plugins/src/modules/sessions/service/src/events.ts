@@ -13,6 +13,7 @@ import { readSessionContextStatistics } from './context-statistics.js';
 
 import {
   SESSION_PREVIEW_FRAME_BYTES,
+  isSessionThinkingFrame,
   type SessionCursor,
   type SessionEvent,
   type SessionEventsPage,
@@ -56,7 +57,9 @@ export function sessionRunPreviewVisibility(
   runVisibility: Map<string, boolean>
 ) => Promise<boolean> {
   return async (scope, sessionId, frame, access, runVisibility) => {
-    if (frame.modelRetry !== undefined) {
+    if (frame.modelThinking !== undefined) {
+      if (!isSessionThinkingFrame(frame)) return false;
+    } else if (frame.modelRetry !== undefined) {
       if (
         frame.itemId !== `model-retry:${frame.runId}:${frame.attemptId}` ||
         !frame.anchorItemId?.startsWith(`native-call:${frame.runId}:`) ||
@@ -521,18 +524,19 @@ const MAX_FRAMES_PER_SESSION = 512;
 /**
  * In-process, droppable preview frames (contract §9). Nothing here is durable
  * and nothing here is authoritative. A reconnecting client can recover the
- * current model retry status; streamed text is only sent to live subscribers.
+ * current model status; streamed text is only sent to live subscribers.
  * Committed items and superseded stream epochs still take precedence.
  */
 export class SessionPreviewHub {
   private readonly frames = new Map<string, SessionPreviewFrame[]>();
   private readonly keys = new Map<string, Set<string>>();
-  private readonly retryFrames = new Map<string, Map<string, SessionPreviewFrame>>();
+  private readonly statusFrames = new Map<string, Map<string, SessionPreviewFrame>>();
   private readonly subscribers = new Map<string, Set<(frame: SessionPreviewFrame) => void>>();
 
   /** Publish one frame; duplicate frame identities are dropped. */
   publish(frame: SessionPreviewFrame): void {
     // Publishers are internal too: schema validation at HTTP is insufficient.
+    if (frame.modelThinking !== undefined && !isSessionThinkingFrame(frame)) return;
     if (utf8ByteLength(JSON.stringify(frame)) > SESSION_PREVIEW_FRAME_BYTES) return;
     const sessionKey = frame.sessionId;
     if (!this.frames.has(sessionKey) && this.frames.size >= 128)
@@ -545,14 +549,14 @@ export class SessionPreviewHub {
       this.frames.set(sessionKey, buffer);
       this.keys.set(sessionKey, seen);
     }
-    if (frame.modelRetry !== undefined) {
-      let retries = this.retryFrames.get(sessionKey);
-      if (!retries) this.retryFrames.set(sessionKey, (retries = new Map()));
-      const previous = retries.get(frame.itemId);
+    if (frame.modelRetry !== undefined || frame.modelThinking !== undefined) {
+      let statuses = this.statusFrames.get(sessionKey);
+      if (!statuses) this.statusFrames.set(sessionKey, (statuses = new Map()));
+      const previous = statuses.get(frame.itemId);
       if (previous && previous.chunkIndex >= frame.chunkIndex) return;
-      retries.delete(frame.itemId);
-      retries.set(frame.itemId, frame);
-      if (retries.size > 32) retries.delete(retries.keys().next().value!);
+      statuses.delete(frame.itemId);
+      statuses.set(frame.itemId, frame);
+      if (statuses.size > 32) statuses.delete(statuses.keys().next().value!);
     }
     const key = frameKey(frame);
     if (seen.has(key)) return;
@@ -569,7 +573,7 @@ export class SessionPreviewHub {
   /**
    * Observe live frames for one session. Returns the exact disposer; a
    * disposer after cleanup is a no-op. Late subscribers receive only the
-   * current retry status, through the same listener as subsequent frames.
+   * current model status, through the same listener as subsequent frames.
    */
   subscribe(sessionId: string, listener: (frame: SessionPreviewFrame) => void): () => void {
     let listeners = this.subscribers.get(sessionId);
@@ -578,18 +582,18 @@ export class SessionPreviewHub {
       this.subscribers.set(sessionId, listeners);
     }
     listeners.add(listener);
-    for (const frame of this.currentModelRetries(sessionId)) listener(frame);
+    for (const frame of this.currentModelStatuses(sessionId)) listener(frame);
     return () => {
       if (listeners?.delete(listener) && listeners.size === 0) {
         this.subscribers.delete(sessionId);
-        if (!this.retryFrames.has(sessionId)) this.clear(sessionId);
+        if (!this.statusFrames.has(sessionId)) this.clear(sessionId);
       }
     };
   }
 
-  currentModelRetries(sessionId: string): SessionPreviewFrame[] {
-    return Array.from(this.retryFrames.get(sessionId)?.values() ?? []).filter(
-      (frame) => frame.modelRetry
+  currentModelStatuses(sessionId: string): SessionPreviewFrame[] {
+    return Array.from(this.statusFrames.get(sessionId)?.values() ?? []).filter(
+      (frame) => frame.modelRetry || frame.modelThinking
     );
   }
 
@@ -597,6 +601,6 @@ export class SessionPreviewHub {
   clear(sessionId: string): void {
     this.frames.delete(sessionId);
     this.keys.delete(sessionId);
-    this.retryFrames.delete(sessionId);
+    this.statusFrames.delete(sessionId);
   }
 }

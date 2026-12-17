@@ -32,6 +32,7 @@ import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advan
 import type { ProColumns } from '@keeco/components/advanced/ProControls';
 import { ListToolbar, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
+import { usageMetricIcons } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
 import {
   ManagementRangePreset,
   ManagementShellButton
@@ -44,15 +45,12 @@ import dayjs from 'dayjs';
 import {
   Activity,
   ArrowRight,
-  OctagonAlert,
-  ChartColumn,
   ChevronDown,
   ChevronRight,
   CircleCheck,
   CircleDashed,
   CircleX,
-  Coins,
-  Hash,
+  OctagonAlert,
   RefreshCw,
   SlidersHorizontal,
   Timer
@@ -1425,7 +1423,7 @@ export function TraceSpanDetail({
             />
             <MetricCard
               label="Token"
-              icon={Hash}
+              icon={usageMetricIcons.tokens}
               unavailable={!span.totalTokens}
               value={span.totalTokens ? formatTokenCount(span.totalTokens) : null}
               meta={
@@ -1436,7 +1434,7 @@ export function TraceSpanDetail({
             />
             <MetricCard
               label="费用"
-              icon={Coins}
+              icon={usageMetricIcons.cost}
               unavailable={!span.costCents}
               value={span.costCents ? formatTraceCost(span.costCents, span.costCurrency) : null}
               meta={span.costCents ? '此步骤的计费金额' : '此步骤没有计费金额记录'}
@@ -1511,7 +1509,7 @@ function TraceMetricStrip({
       />
       <MetricCard
         label="Token"
-        icon={Hash}
+        icon={usageMetricIcons.tokens}
         unavailable={tokens === '未返回'}
         value={tokens === '未返回' ? null : tokens}
         meta={
@@ -1522,7 +1520,7 @@ function TraceMetricStrip({
       />
       <MetricCard
         label="费用"
-        icon={Coins}
+        icon={usageMetricIcons.cost}
         unavailable={!trace.costCents}
         value={trace.costCents ? formatTraceCost(trace.costCents, trace.costCurrency) : null}
         meta={trace.costCents ? '按请求计费记录' : NO_COST_RECORD}
@@ -3707,7 +3705,7 @@ function TraceStatisticsSummary({
     <MetricGrid label="请求统计">
       <MetricCard
         label="请求数"
-        icon={Activity}
+        icon={usageMetricIcons.requests}
         loading={loading}
         unavailable={!totals}
         value={totals ? count(totals.requestCount) : null}
@@ -3715,7 +3713,7 @@ function TraceStatisticsSummary({
       />
       <MetricCard
         label="成功率"
-        icon={Activity}
+        icon={CircleCheck}
         tone={successTone}
         loading={loading}
         unavailable={!totals || ended === 0}
@@ -3734,7 +3732,7 @@ function TraceStatisticsSummary({
       />
       <MetricCard
         label="平均耗时"
-        icon={ChartColumn}
+        icon={Timer}
         loading={loading}
         unavailable={!totals || totals.avgLatencyMs <= 0}
         value={totals ? formatMillisecondsAsSeconds(totals.avgLatencyMs) : null}

@@ -3913,9 +3913,17 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     web.reload()
     try waitFor("!window.beforeReplyReload && Array.from(document.querySelectorAll('.sess-message[data-role=agent] .sess-message-bubble')).map(e=>e.textContent).join('').includes(\(jsLiteral(reply)))")
     XCTAssertTrue(evaluate("document.querySelectorAll('.sess-message[data-role=user]').length===1"))
+    XCTAssertFalse(evaluate("document.querySelector('.mobile-page-header')"), "The session owns one mobile header")
+    let header = ".sess-conversation[data-mobile-detail] .sess-conversation-header"
+    XCTAssertTrue(evaluate("Array.from(document.querySelectorAll('\(header) button'), b => b.getAttribute('aria-label')).join() === '返回首页,新建会话'"))
+    func openNewConversation() throws {
+      _ = evaluate("(document.querySelector('\(header) [aria-label=新建会话]').click(),true)")
+      try waitFor("location.pathname === '/' && !location.search && document.querySelector('.mobile-new-conversation') && (\(input))?.value === ''")
+    }
     if !real {
       XCTAssertTrue(reply.contains("原生会话流式回复"))
       XCTAssertFalse(evaluate("document.querySelector('.mobile-recovery-inline, [role=alert]')"))
+      try openNewConversation()
       return
     }
     func capture(_ name: String) {
@@ -3932,8 +3940,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     }
     capture("phone-local-real-model-reply")
     XCTAssertEqual(evaluateJSONObject(web, "JSON.stringify({paths:window.unsupportedTestRoutes})")?["paths"] as? [String], [])
-    XCTAssertFalse(evaluate("document.querySelector('.mobile-page-header')"), "The session owns one mobile header")
-    XCTAssertTrue(evaluate("document.querySelector('.sess-conversation-actions [aria-label=打开工作区]')?.textContent.includes('工具')"))
+    try openNewConversation()
+    _ = evaluate("(history.pushState({}, '', '/session'), window.dispatchEvent(new PopStateEvent('popstate')), true)")
+    try waitFor("location.pathname === '/session' && document.querySelector('.sess-conversation-actions [aria-label=打开工作区]')")
     _ = evaluate("(document.querySelector('.sess-conversation-actions [aria-label=打开工作区]').click(),true)")
     try waitFor("document.querySelector('.workspace-reader-sheet.ant-drawer-open .sess-tab-start')")
     XCTAssertFalse(evaluate("Array.from(document.querySelectorAll('.workspace-reader-sheet button')).some(e=>e.textContent.trim()==='浏览器')"))
@@ -3942,19 +3951,20 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     XCTAssertTrue(evaluate("(()=>{const e=document.querySelector('.workspace-reader-sheet.ant-drawer-open .workspace-reader-return');if(!e)return false;const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44&&r.top>=0&&r.bottom<=innerHeight&&e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));})()"), "Return to conversation must be visibly reachable in the tools sheet")
     _ = evaluate("(document.querySelector('.workspace-reader-sheet.ant-drawer-open .workspace-reader-return').click(),true)")
     try waitFor("!document.querySelector('.workspace-reader-sheet.ant-drawer-open')")
-    XCTAssertFalse(evaluate("document.querySelector('.sess-conversation-actions [aria-label=返回首页]')"))
-    _ = evaluate("(document.querySelector('.sess-conversation-actions [aria-label=展开导航]').click(),true)")
+    _ = evaluate("(history.back(),true)")
+    try waitFor("location.pathname === '/' && document.querySelector('.home-mobile-header [aria-label=展开导航]')")
+    _ = evaluate("(document.querySelector('.home-mobile-header [aria-label=展开导航]').click(),true)")
     try waitFor("document.querySelector('.workspace-mobile-sidebar[aria-hidden=false] a[href=\"/settings\"]')")
     capture("phone-session-sidebar")
     _ = evaluate("(document.querySelector('.workspace-mobile-sidebar a[href=\"/settings\"]').click(),true)")
-    try waitFor("document.querySelector('.mobile-settings-index') && !document.querySelector('.workspace-mobile-sidebar[aria-hidden=false]')")
+    try waitFor("document.querySelector('.settings-layout-index') && !document.querySelector('.workspace-mobile-sidebar[aria-hidden=false]')")
     capture("phone-settings-index")
-    XCTAssertTrue(evaluate("(()=>{const b=document.querySelector('.mobile-page-header .mobile-navigation-trigger');return b?.querySelector('svg')&&b.textContent.trim()==='';})()"), "The navigation trigger is a single icon")
-    _ = evaluate("(document.querySelector('.mobile-settings-index a[href=\"/settings?section=general\"]').click(),true)")
+    XCTAssertTrue(evaluate("(()=>{const b=document.querySelector('.mobile-page-header [aria-label=关闭设置]');return b?.querySelector('svg')&&b.textContent.trim()==='';})()"), "The close button is a single icon")
+    _ = evaluate("(document.querySelector('.settings-layout-index a[href=\"/settings?section=general\"]').click(),true)")
     try waitFor("document.querySelector('.settings-layout .app-settings-page') && document.querySelector('button[aria-label=返回设置]')")
     capture("phone-settings-general")
     _ = evaluate("(document.querySelector('button[aria-label=关闭设置]').click(),true)")
-    try waitFor("location.pathname === '/session/\(sessionId)'")
+    try waitFor("location.pathname === '/' && document.querySelector('.home-mobile-header')")
     XCTAssertEqual(evaluateJSONObject(web, "JSON.stringify({paths:window.unsupportedTestRoutes})")?["paths"] as? [String], [])
     print("PHONE_LOCAL_REAL_MODEL_FINISHED_AND_REOPENED")
   }
@@ -4025,6 +4035,12 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
         throw PreparationError.observationTimedOut
       }
     }
+    func returnToDeviceSessions() throws {
+      let header = ".sess-conversation[data-mobile-detail] .sess-conversation-header"
+      XCTAssertTrue(ui("Array.from(document.querySelectorAll('\(header) button'), b => b.getAttribute('aria-label')).join() === '返回设备会话,新建会话'"))
+      _ = ui("document.querySelector('\(header) [aria-label=返回设备会话]').click()")
+      try waitForUI("location.pathname === '/' && new URLSearchParams(location.search).has('homeDevice') && document.querySelector('.home-mobile-header [aria-label=展开导航]')")
+    }
     let throughHome = !execution && !attachments
     let addresses = try command("interfaces")["addresses"] as? [[String: Any]] ?? []
     print("PHYSICAL_PEER_NETWORK_INTERFACES=\(addresses)")
@@ -4089,13 +4105,14 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
         let secondLink = ".mobile-device-sessions a[href^='/session/\(secondId)?']"
         try waitForUI("document.querySelector(\(jsLiteral(secondLink)))?.textContent.includes('只读')")
         _ = ui("document.querySelector(\(jsLiteral(secondLink))).click()")
-        try waitForUI("document.querySelector('.sess-conversation-name small')?.textContent.includes('tablet · 只读')")
+        try waitForUI("document.querySelector('.mobile-remote-origin span')?.textContent === 'tablet' && document.querySelector('.mobile-remote-origin small')?.textContent === '只读'")
         XCTAssertTrue(ui("location.search.includes(\(jsLiteral(secondPairId)))"), "Same-title conversations must retain the selected device's authority")
-        _ = ui("document.querySelector('.sess-conversation-actions [aria-label=展开导航]').click()")
-        try waitForUI("document.querySelector('.workspace-mobile-sidebar[aria-hidden=false] a[aria-label=返回首页]')")
+        try returnToDeviceSessions()
+        _ = ui("document.querySelector('.home-mobile-header [aria-label=展开导航]').click()")
+        try waitForUI("document.querySelector('.workspace-mobile-sidebar[aria-hidden=false] [aria-label=收起导航]')")
         XCTAssertTrue(ui("!document.querySelector('.workspace-mobile-sidebar[aria-hidden=false]').textContent.includes('远端设备')"))
-        XCTAssertTrue(ui("document.querySelector('.workspace-mobile-sidebar[aria-hidden=false] .session-device-trigger')?.textContent.includes('tablet')"))
-        _ = ui("document.querySelector('.workspace-mobile-sidebar a[aria-label=返回首页]').click()")
+        XCTAssertTrue(ui("document.querySelector('.workspace-mobile-sidebar[aria-hidden=false] .mobile-device-footer-trigger')?.textContent.includes('tablet')"))
+        _ = ui("document.querySelector('.workspace-mobile-sidebar [aria-label=收起导航]').click()")
         try waitForUI("document.querySelector(\(jsLiteral(secondLink)))")
         _ = try control("/second-offline")
         try waitForUI("document.querySelector('.mobile-device-sessions')?.textContent.includes('暂时无法连接此设备')")
@@ -4120,7 +4137,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       _ = evaluateJSONObject(web, "history.pushState({},'',\(jsLiteral(route))); window.dispatchEvent(new PopStateEvent('popstate')); document.querySelector('.ant-modal-close')?.click(); JSON.stringify({ok:true})")
     }
     guard spinMainLoop(until: { facts()["ready"] as? Bool == true }, timeout: 30) else { XCTFail("Remote page did not load"); throw PreparationError.observationTimedOut }
-    try waitForUI("document.querySelector('.sess-conversation-name small')?.textContent === 'desktop'")
+    try waitForUI("document.querySelector('.mobile-remote-origin span')?.textContent === 'desktop'")
     let task = attachments ? try control("/attachment-fixture") : execution ? try control("/execution-state") : [:]
     let prompt = execution ? try XCTUnwrap(task["taskText"] as? String) : "请写一篇约 800 字的中文短文，解释海洋潮汐的成因和影响，不要调用工具。"
     if attachments {
@@ -4237,9 +4254,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     if throughHome {
       try waitForUI("Array.from(document.querySelectorAll('.sess-message[data-role=agent] .sess-message-bubble')).some(e => e.textContent.length > 30)")
       let reply = try XCTUnwrap(evaluateJSONObject(web, "JSON.stringify({text:Array.from(document.querySelectorAll('.sess-message[data-role=agent] .sess-message-bubble')).map(e=>e.textContent).join('').slice(0,160)})")?["text"] as? String)
-      _ = ui("document.querySelector('.sess-conversation-actions [aria-label=展开导航]').click()")
-      try waitForUI("document.querySelector('.workspace-mobile-sidebar[aria-hidden=false] a[aria-label=返回首页]')")
-      _ = ui("document.querySelector('.workspace-mobile-sidebar a[aria-label=返回首页]').click()")
+      try returnToDeviceSessions()
       let link = ".mobile-device-sessions a[href^='/session/\(sessionId)?']"
       try waitForUI("document.querySelector(\(jsLiteral(link)))")
       _ = ui("document.querySelector(\(jsLiteral(link))).click()")

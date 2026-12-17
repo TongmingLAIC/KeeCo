@@ -9,7 +9,10 @@ import {
   filePreviewPresentation,
   useFilePreviewRead
 } from './FilePreviewContent';
-import { ContentLoadingBoundary } from '@keeco/components/basic/ContentLoadingBoundary';
+import {
+  ContentLoadingBoundary,
+  ContentLoadingIsolation
+} from '@keeco/components/basic/ContentLoadingBoundary';
 import type { FileEntry } from './FileEntries';
 import { FileDownloadButton } from '@keeco/plugins/documents/client/FileDownloadButton';
 import { FilePreviewFailure } from './FilePreviewTab';
@@ -44,7 +47,7 @@ export function FilePreviewDialog({
   const failed = failure?.message || (unsupported ? interfaceCopy('此文件格式目前无法渲染。') : '');
   const content = (
     <>
-      {!office && purpose === 'file' && (ready || unsupported) ? (
+      {!compact && !office && purpose === 'file' && (ready || unsupported) ? (
         <FileDownloadButton share entry={entry} download={source?.download} />
       ) : null}
       {failed ? (
@@ -112,7 +115,7 @@ export function FilePreviewDialog({
   return (
     <>
       {shell}
-      {retained.render(content)}
+      {retained.render(<ContentLoadingIsolation>{content}</ContentLoadingIsolation>)}
     </>
   );
 }

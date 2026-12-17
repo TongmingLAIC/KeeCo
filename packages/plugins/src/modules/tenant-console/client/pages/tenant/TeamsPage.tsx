@@ -584,7 +584,7 @@ function TeamDirectory() {
                   ),
                   okText: '确认停用',
                   subject: `${formatTeamPath(teams, team)} · ${team.memberCount} 人`,
-                  impact: '停用后，该团队不再出现在成员分配和模型授权的可选团队中。',
+                  impact: '停用后，该团队不再出现在成员分配和资源授权的可选团队中。',
                   recoverability: '可随时重新启用。',
                   tone: 'warning'
                 }

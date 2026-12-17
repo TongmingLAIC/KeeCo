@@ -358,6 +358,16 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         payload: 'production input',
         deliveryKey: 'http-delivery'
       };
+      const grantWorkflow = (id: string) =>
+        pool?.query(
+          `INSERT INTO enterprise_resource_grants(id,tenant_id,kind,resource_id,resource_binding,scope,subject_id,granted_by_account_id)
+          SELECT $1,$2,'Workflow',$3,$3,'tenant',$2,account_id FROM identity_account_memberships WHERE user_id=$4`,
+          [newEntityId(), tenantId, id, userId]
+        );
+      if (pool) {
+        expect((await app.inject({ method: 'POST', url: base, payload })).statusCode).toBe(404);
+        await grantWorkflow(workflow.id);
+      }
       const deliveries = await Promise.all(
         Array.from({ length: 8 }, () => app.inject({ method: 'POST', url: base, payload }))
       );
@@ -603,6 +613,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         environmentId: newEntityId(),
         actor: userId
       });
+      await grantWorkflow(approvalWorkflowId);
       const approvalExecution = await app.inject({
         method: 'POST',
         url: base,

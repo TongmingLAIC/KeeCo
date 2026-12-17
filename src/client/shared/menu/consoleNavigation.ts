@@ -2,12 +2,15 @@ import { canonicalAdminPathname } from './consoleRoutes';
 import type { ComponentType } from 'react';
 import type { Permission } from '@keeco/shared/auth';
 
+export { consoleGlyphs } from './consoleIcons';
+
 export type AdminNavigationView = 'center' | 'tenant';
 
 export type AdminNavigationGroupKey =
   | 'workbench'
   | 'ai-resources'
   | 'agent-apps'
+  | 'monitoring'
   | 'organization'
   | 'devices'
   | 'operations'

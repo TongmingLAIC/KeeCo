@@ -1155,7 +1155,7 @@ export function ConversationalConfigPanel({
               {consoleMode ? (
                 <>
                   <p className="agent-console-note">
-                    实际执行仍受发起人权限、应用授权和企业资源策略约束。已开始的运行保留原版本绑定。
+                    执行时会核对发起人的应用和资源授权。已开始的运行保留原版本绑定。
                   </p>
                 </>
               ) : null}

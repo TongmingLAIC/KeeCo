@@ -80,7 +80,19 @@ export async function listEnterpriseDeviceMcp(
       const installation = row.sessionInstallation;
       if (installation?.scopeKind !== 'tenant' || !row.sessionExecution) return [];
       const text = assetLocalization(row.product);
-      return [{ ...text, id: installation.id, name: text.name || installation.id }];
+      const selection = row.sessionExecution.selection;
+      if (!('operations' in selection)) return [];
+      const components = new Set(
+        selection.operations.flatMap((operation) => {
+          const end = operation.indexOf('#');
+          return end > 0 ? [operation.slice(0, end)] : [];
+        })
+      );
+      return [...components].map((component) => ({
+        ...text,
+        id: installation.id + '/' + component,
+        name: text.name || installation.id
+      }));
     }) ?? null
   );
 }

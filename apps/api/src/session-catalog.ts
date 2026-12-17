@@ -21,11 +21,15 @@ import type { CatalogSkillPin, InstalledSkillCatalog } from '@keeco/contracts';
 import type { AgentPinAuthority, AgentSubmissionReference } from '@keeco/agent-runtime';
 import { AgentPlatformError } from '@keeco/plugins/agents';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
-import type { AgentAuthoringService, AgentLifecycleService } from '@keeco/plugins/agents';
+import type {
+  AgentAuthoringService,
+  AgentLifecycleService,
+  AgentReleaseRecord
+} from '@keeco/plugins/agents';
 import type { LinkeeCommunity } from '@keeco/plugins/linkee-community';
 import type { CordisCatalogReader } from './cordis-plugin-views.js';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
-import { executableAgentConfigs } from './agent-center.js';
+import { executableAgentConfigs, type AgentReleaseAccess } from './agent-center.js';
 
 export type SessionCatalogActor = {
   tenantId: string;
@@ -46,7 +50,11 @@ type CatalogSources = {
   allowed(actor: Actor): Promise<boolean>;
   plugins: CordisCatalogReader;
   skills(actor: Actor): Promise<InstalledSkillCatalog>;
-  agents(): { authoring: AgentAuthoringService; lifecycle: AgentLifecycleService } | null;
+  agents(): {
+    authoring: AgentAuthoringService;
+    lifecycle: AgentLifecycleService;
+    grantedReleases?: AgentReleaseAccess;
+  } | null;
   externalAgents?(actor: Actor): Promise<readonly ExternalAgentAvailability[]>;
   store?(actor: Actor): Promise<{
     service: import('@keeco/plugin-platform/resources').AppStoreManagementService;
@@ -139,6 +147,7 @@ export function registeredSessionDelegates(
     if (owner && (!wanted || wanted.kind === 'agent'))
       parts.push(
         (async () => {
+          const releases: AgentReleaseRecord[] = [];
           const rows = await owner.lifecycle.listInstallations(actor.tenantId),
             result: Extract<CatalogDelegate, { kind: 'agent' }>[] = [];
           for (const row of rows) {
@@ -164,6 +173,7 @@ export function registeredSessionDelegates(
                 )
                   continue;
               }
+              releases.push(live.release);
               result.push({
                 kind: 'agent',
                 id: row.agentId,
@@ -184,7 +194,9 @@ export function registeredSessionDelegates(
               if (!(error instanceof AgentPlatformError)) throw error;
             }
           }
-          return result;
+          if (!owner.grantedReleases || !releases.length) return result;
+          const visible = await owner.grantedReleases(actor, releases);
+          return result.filter((_, index) => visible.has(releases[index]!.id));
         })()
       );
     if (published && (!wanted || wanted.kind === 'agent'))
@@ -522,7 +534,8 @@ export function createSessionCatalog(sources: CatalogSources): Search {
               agents.lifecycle,
               actor.tenantId,
               undefined,
-              actor.userId
+              actor.userId,
+              agents.grantedReleases?.bind(null, actor)
             );
             return (await agents.authoring.listAgents(actor.tenantId))
               .filter((agent) => configs.has(agent.id))

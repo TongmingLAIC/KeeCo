@@ -46,6 +46,7 @@
     cursor: pointer;
     background: var(--keeco-color-media-backdrop);
     pointer-events: none;
+    touch-action: none;
     opacity: 0;
     transition: opacity 200ms ease-out;
     -webkit-tap-highlight-color: transparent;
@@ -119,6 +120,8 @@
   }
   .mobile-menu-close {
     --menu-icon: url('../../shared/assets/mobile/sidebar/close.svg');
+    width: 19px;
+    height: 19px;
   }
   .mobile-menu-project {
     --menu-icon: url('../../shared/assets/mobile/sidebar/folder-plus.svg');
@@ -136,11 +139,11 @@
     min-height: 0;
     padding-top: 14px;
     overflow: hidden auto;
-    overscroll-behavior: contain;
+    overscroll-behavior: none;
+    touch-action: pan-y pinch-zoom;
     scrollbar-width: thin;
   }
   .mobile-menu-create {
-    padding-inline-end: var(--keeco-space-2);
     min-height: var(--keeco-mobile-bar-height);
     gap: var(--keeco-space-2);
     margin-bottom: var(--keeco-space-3);
@@ -194,7 +197,7 @@
     font-weight: var(--keeco-weight-medium);
   }
   .mobile-menu-history-heading > .keeco-button {
-    gap: var(--keeco-space-1);
+    gap: 6px;
     min-height: 44px;
   }
   .mobile-menu-history-heading > .mobile-menu-search {
@@ -206,14 +209,32 @@
     list-style: none;
     padding: 0;
   }
-  .mobile-menu-recent > li {
-    padding-inline-end: var(--keeco-space-3);
+  .mobile-menu-recent > li:has([aria-checked='true']) {
+    &:has(+ li [aria-checked='true']) > .mobile-history-item {
+      border-bottom-left-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+    & + li:has([aria-checked='true']) > .mobile-history-item {
+      border-top-left-radius: 0;
+      border-top-right-radius: 0;
+    }
   }
-  .mobile-menu-recent .sess-history-row {
-    min-height: 50px;
+  .mobile-menu-recent .mobile-history-front {
+    border-radius: inherit;
   }
-  .mobile-menu-recent .sess-history-row > .sess-browser-activity-row {
+  .mobile-menu-recent .sess-history-row.keeco-sidebar-row .sess-browser-activity-row {
     padding-right: 0;
+  }
+  .mobile-menu-content
+    :is(.mobile-menu-create, .mobile-menu-links, .mobile-menu-history-heading)[inert] {
+    opacity: 0.55;
+  }
+  .mobile-menu-content > .mobile-selection-actions {
+    min-height: 74px;
+    margin-top: var(--keeco-space-2);
+  }
+  .mobile-menu-recent .sess-history-row[draggable] {
+    -webkit-user-drag: none;
   }
   .mobile-menu-recent .sess-history-more.keeco-sidebar-icon.keeco-button {
     position: static;
@@ -258,6 +279,9 @@
     box-shadow: none;
     border: 0;
     background: transparent;
+  }
+  .mobile-menu-history > .sess-history.sess-history-sheet {
+    padding: 0;
   }
   .workspace-mobile-sidebar .sess-history-tools {
     display: flex;

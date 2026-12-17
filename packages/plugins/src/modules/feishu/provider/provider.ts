@@ -15,12 +15,20 @@ import { createFeishuSheetsConnector } from './sheets.js';
 import { createFeishuBaseConnector } from './base.js';
 import { createFeishuTaskConnector } from './task.js';
 import { createFeishuMinutesConnector } from './minutes.js';
+import { automaticModule, feishuMcpCatalog, catalogScopeClasses } from './catalog.js';
+import { feishuMcpModules, feishuMcpTools } from './mcp-tools.js';
+import { createFeishuMcpConnector } from './mcp.js';
 import { createFeishuWhiteboardConnector } from './whiteboard.js';
 import { createFeishuCalendarPlugin } from './calendar.js';
 import { FEISHU_TOKEN_URL, parseFeishuOAuthToken, refreshFeishuCredential } from './oauth.js';
 import { readFeishuTenant } from './app-facts.js';
 import { refreshFeishuAppCredential } from './app-refresh.js';
 import { createFeishuApplicationReadersPlugin } from './application-readers.js';
+import {
+  feishuProviderOrigins,
+  feishuMcpEndpoint,
+  injectFeishuCredential
+} from './mcp-credential.js';
 
 /** Only the original auth owner may supply this context. Optional for existing
  * user OAuth callers until the shared completion contract is fully assembled. */
@@ -91,7 +99,13 @@ function buildFeishuCredential(credential: Record<string, unknown>, info: Feishu
 export function feishuProviderDefinition(
   resolveSystemProxy?: HostNetworkResolver
 ): ProviderDefinition {
-  const origins = ['https://open.feishu.cn', 'https://accounts.feishu.cn'];
+  const origins = [...feishuProviderOrigins];
+  const network = resolveSystemProxy
+    ? { systemProxy: { origins, resolve: resolveSystemProxy } }
+    : {};
+  const api = createPublicHttpsTransport(network);
+  // fetch-file can return a 5 MiB attachment encoded as base64 in the JSON-RPC result.
+  const media = createPublicHttpsTransport({ ...network, maxResponseBytes: 8 * 1024 * 1024 });
   return {
     id: 'feishu',
     title: '飞书',
@@ -104,10 +118,135 @@ export function feishuProviderDefinition(
     },
     deviceAuthorizationClientAuth: 'basic',
     redirectPolicy: 'manual',
-    transport: createPublicHttpsTransport(
-      resolveSystemProxy ? { systemProxy: { origins, resolve: resolveSystemProxy } } : {}
-    ),
+    transport: {
+      prepare(request) {
+        const download =
+          request.url === feishuMcpEndpoint &&
+          request.headers.get('x-lark-mcp-allowed-tools') === 'fetch-file';
+        return (download ? media : api).prepare(request);
+      }
+    },
     scopes: {
+      ...Object.fromEntries(
+        Array.from(catalogScopeClasses, ([scope, classes]) => [
+          scope,
+          { title: scope, dataClasses: [...classes] }
+        ])
+      ),
+      'mail:user_mailbox.message.address:read': {
+        title: '读取邮件收发地址',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'mail:user_mailbox.message.body:read': {
+        title: '读取邮件正文',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'mail:user_mailbox.message.subject:read': {
+        title: '读取邮件主题',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'mail:user_mailbox.message:readonly': {
+        title: '读取邮件信息',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'mail:user_mailbox.folder:read': {
+        title: '读取邮箱文件夹',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'im:message.send_as_user': {
+        title: '以用户身份发送消息',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'im:message': {
+        title: '获取与发送单聊和群聊消息',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'im:message.group_msg:get_as_user': {
+        title: '以用户身份获取群聊消息',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'im:message.p2p_msg:get_as_user': {
+        title: '以用户身份获取单聊消息',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'im:message:readonly': {
+        title: '获取单聊和群聊消息',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'search:message': { title: '搜索消息', dataClasses: ['personal-read', 'enterprise-read'] },
+      'base:record:create': {
+        title: '创建多维表格记录',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'sheets:spreadsheet:create': {
+        title: '创建电子表格',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'docs:document:copy': {
+        title: '复制云文档',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'space:folder:create': {
+        title: '创建云盘文件夹',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'task:comment:writeonly': {
+        title: '添加任务评论',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'task:personnel:writeonly': {
+        title: '修改任务成员',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'task:tasklist:writeonly': {
+        title: '修改任务清单',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'calendar:calendar.event:create': {
+        title: '创建日程',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'im:chat.members:read': {
+        title: '读取群成员',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'calendar:calendar.free_busy:read': {
+        title: '查询日历忙闲',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'docs:document.comment:create': {
+        title: '添加文档评论',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'board:whiteboard:node:create': {
+        title: '创建画板节点',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'docs:document.media:upload': {
+        title: '上传文档图片和附件',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'wiki:node:create': {
+        title: '创建知识库节点',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'docs:document.comment:read': {
+        title: '读取文档评论',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'docs:document.media:download': {
+        title: '下载文档图片和附件',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'im:chat:read': { title: '查看群信息', dataClasses: ['personal-read', 'enterprise-read'] },
+      'contact:contact.base:readonly': {
+        title: '获取通讯录基本信息',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'contact:user:search': {
+        title: '搜索用户',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
       // 与旧日历连接器的 FEISHU_CALENDAR_SCOPES 对齐，保证增量授权可用。
       'calendar:calendar:read': { title: '读取日历', dataClasses: ['personal-read'] },
       'calendar:calendar.event:read': { title: '读取日历事件', dataClasses: ['personal-read'] },
@@ -187,6 +326,7 @@ export function feishuProviderDefinition(
         title: '修改文档',
         dataClasses: ['personal-write', 'enterprise-write', 'external-write']
       },
+      'search:docs:read': { title: '搜索可访问的云文档', dataClasses: ['personal-read'] },
       'space:document:retrieve': {
         title: '读取文件夹清单',
         dataClasses: ['personal-read', 'enterprise-read']
@@ -302,9 +442,20 @@ export function feishuProviderDefinition(
       origins
     },
     hooks: {
+      injectCredential: injectFeishuCredential,
       // Existing accounts may have granted docx:document to a read-only integration.
-      defaultDisabledModules: ['document-writing'],
-      permissionModule: feishuModuleOfOperation,
+      defaultDisabledModules: [
+        'document-writing',
+        automaticModule,
+        ...feishuMcpModules,
+        ...feishuMcpCatalog.map((tool) => tool.id)
+      ],
+      defaultModuleParent: (module) =>
+        module.startsWith('mcp-') && module !== automaticModule ? automaticModule : undefined,
+      permissionModule: (operation, connectorId) =>
+        connectorId === 'feishu-mcp'
+          ? feishuMcpTools.find((tool) => tool.id === operation)?.module
+          : feishuModuleOfOperation(operation, connectorId),
       credentialIdentityKind: ({ authMethod }) => {
         if (authMethod === 'client-credentials') return 'app';
         // Historical native manual-token completions ran user_info. This is
@@ -416,36 +567,25 @@ export function feishuProviderDefinition(
 export function createFeishuProviderPlugin(
   options: { api?: Parameters<typeof createFeishuCalendarConnector>[0] } = {}
 ): Plugin.Object {
-  const calendar = createFeishuCalendarConnector(options.api);
-  return {
-    name: 'keeco-feishu-provider',
-    inject: ['connections'],
-    async apply(ctx) {
-      ctx.connections.register(calendar);
-      ctx.connections.provider(feishuProviderDefinition());
-      await ctx.plugin(createFeishuCalendarPlugin());
-      ctx.connections.connector(createFeishuWorkspaceConnector());
-      ctx.connections.connector(createFeishuDriveConnector());
-      ctx.connections.connector(createFeishuSheetsConnector());
-      ctx.connections.connector(createFeishuBaseConnector());
-      ctx.connections.connector(createFeishuTaskConnector());
-      ctx.connections.connector(createFeishuMinutesConnector());
-      ctx.connections.connector(createFeishuWhiteboardConnector());
-      await ctx.plugin(createFeishuApplicationReadersPlugin());
-    }
-  };
+  return feishuHostProvider(createFeishuCalendarConnector(options.api));
 }
 
-/**
- * 桌面宿主通过飞书连接服务注册日历适配器，此处挂载提供方清单和原生日历能力。
- */
 export function createFeishuProviderManifestPlugin(
+  resolveSystemProxy?: HostNetworkResolver
+): Plugin.Object {
+  return feishuHostProvider(undefined, resolveSystemProxy);
+}
+
+function feishuHostProvider(
+  calendar?: ReturnType<typeof createFeishuCalendarConnector>,
   resolveSystemProxy?: HostNetworkResolver
 ): Plugin.Object {
   return {
     name: 'keeco-feishu-provider',
     inject: ['connections'],
     async apply(ctx) {
+      // Desktop already owns the calendar adapter through its connection service.
+      if (calendar) ctx.connections.register(calendar);
       ctx.connections.provider(feishuProviderDefinition(resolveSystemProxy));
       await ctx.plugin(createFeishuCalendarPlugin());
       ctx.connections.connector(createFeishuWorkspaceConnector());
@@ -455,6 +595,7 @@ export function createFeishuProviderManifestPlugin(
       ctx.connections.connector(createFeishuTaskConnector());
       ctx.connections.connector(createFeishuMinutesConnector());
       ctx.connections.connector(createFeishuWhiteboardConnector());
+      ctx.connections.connector(createFeishuMcpConnector(resolveSystemProxy));
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };

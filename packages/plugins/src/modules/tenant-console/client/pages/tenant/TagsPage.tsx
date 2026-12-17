@@ -53,7 +53,7 @@ import {
   useGlobalTagsTable,
   useUpdateGlobalTag
 } from '@keeco/shared/hooks';
-import { ArrowLeft, Layers } from 'lucide-react';
+import { ArrowLeft, Tag as TagIcon } from 'lucide-react';
 import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { EnterpriseDetailHeader } from './EnterpriseDetailHeader';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
@@ -1175,7 +1175,7 @@ function TagEditView({
           onFocus={revealFocusedField}
         >
           <EnterpriseDetailHeader
-            icon={Layers}
+            icon={TagIcon}
             title={pageTitle}
             meta={<Tag variant="filled">平台共享</Tag>}
             description={

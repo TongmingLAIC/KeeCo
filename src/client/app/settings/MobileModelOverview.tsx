@@ -46,7 +46,7 @@ function MobileDefaultModel() {
   const provider = model?.providerName;
   const destination = {
     to: '?tab=defaults',
-    state: { ...location.state, fromModelOverview: true }
+    state: location.state
   };
   return (
     <>
@@ -121,7 +121,11 @@ export function MobileModelOverview({
               <Link
                 key={action.tab}
                 to={'?tab=' + action.tab}
-                state={{ ...location.state, fromModelOverview: true }}
+                state={
+                  action.tab === 'services'
+                    ? { ...location.state, fromModelOverview: true }
+                    : location.state
+                }
                 aria-label={action.name}
               >
                 <span className="mobile-model-icon">

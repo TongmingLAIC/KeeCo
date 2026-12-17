@@ -85,30 +85,109 @@ function records(provider: 'DSH' | 'Codex', sessionId = 'session') {
   ];
 }
 
-it('opens a short read history directly and keeps reply options available on desktop', () => {
-  const calls = ['项目计划.md', '发布清单.md'].map((path) =>
-    record(path, 'call', {
-      runId: 'run',
-      tool: 'files.read',
+it.each([true, false])(
+  'opens short read history directly and keeps reply options (desktop=%s)',
+  (desktop) => {
+    const calls = ['项目计划.md', '发布清单.md'].map((path) =>
+      record(path, 'call', {
+        runId: 'run',
+        tool: 'files.read',
+        status: 'succeeded',
+        receipt: { parameters: { path } }
+      })
+    );
+    render(
+      <SessionConversationPane desktop={desktop} onMobileActions={desktop ? undefined : vi.fn()}>
+        <SessionTimeline {...props} state={snapshot([...calls, ...records('DSH').slice(2)])} />
+      </SessionConversationPane>
+    );
+    expect(screen.queryByText('KeeCo')).toBeNull();
+    const toggle = screen.getByRole('button', { name: '已查阅 2 项' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(hidden('项目计划.md')).toBe(false);
+    expect(hidden('发布清单.md')).toBe(false);
+    fireEvent.click(toggle);
+    expect(hidden('两份记录一致')).toBe(false);
+    expect(screen.getByRole('button', { name: '点赞' })).toBeTruthy();
+  }
+);
+
+it('keeps public summaries and failed attempts when a mobile turn cannot recover', () => {
+  const run = { runId: 'run', answeringInputSeq: 1 };
+  const steps = [
+    record('input', 'user_message', { inputSeq: 1, text: '更新演示稿' }),
+    record('summary', 'agent_message', {
+      ...run,
       status: 'succeeded',
-      receipt: { parameters: { path } }
+      reasoningSummaryLength: '核对章节顺序。'.length,
+      reasoningSummary: '核对章节顺序。',
+      lastEventType: 'agent.message.committed'
+    }),
+    ...['succeeded', 'failed', 'external-unknown'].map((status) =>
+      record(status, 'call', { ...run, tool: 'office.use', status, lastEventType: 'call.updated' })
+    ),
+    record('end', 'notice', {
+      ...run,
+      lastEventType: 'run.settled',
+      status: 'failed',
+      failure: { code: 'recovery_unavailable', message: 'internal diagnostic' }
     })
-  );
-  render(
-    <SessionConversationPane desktop>
-      <SessionTimeline {...props} state={snapshot([...calls, ...records('DSH').slice(2)])} />
+  ];
+  const { container } = render(
+    <SessionConversationPane desktop={false} onMobileActions={vi.fn()}>
+      <SessionTimeline {...props} state={snapshot(steps)} />
     </SessionConversationPane>
   );
-  expect(screen.queryByText('KeeCo')).toBeNull();
-  const toggle = screen.getByRole('button', { name: '已查阅 2 项' });
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  fireEvent.click(toggle);
-  expect(hidden('项目计划.md')).toBe(false);
-  expect(hidden('发布清单.md')).toBe(false);
-  fireEvent.click(toggle);
-  expect(hidden('两份记录一致')).toBe(false);
-  expect(screen.getByRole('button', { name: '点赞' })).toBeTruthy();
+  expect(
+    [...container.querySelectorAll('[data-process-item-id]')].map((row) =>
+      row.getAttribute('data-process-item-id')
+    )
+  ).toEqual(['summary', 'succeeded', 'failed', 'external-unknown']);
+  expect(hidden('核对章节顺序。')).toBe(false);
+  expect(hidden('执行失败')).toBe(false);
+  expect(container.textContent).not.toContain('internal diagnostic');
 });
+
+it.each([true, false])(
+  'preserves the reading choice as live operations join a group (desktop=%s)',
+  (desktop) => {
+    const calls = ['计划.md', '进度.md', '结论.md'].map((path) =>
+      record(path, 'call', {
+        runId: 'run',
+        tool: 'files.read',
+        status: 'succeeded',
+        receipt: { parameters: { path } }
+      })
+    );
+    const timeline = (count: number, settled = false) => {
+      const items = [records('DSH')[0]!, ...calls.slice(0, count)];
+      if (settled) items.push(...records('DSH').slice(2));
+      const state = snapshot(items);
+      if (!settled) state.liveRun = { runId: 'run', status: 'running' };
+      return (
+        <SessionConversationPane desktop={desktop} onMobileActions={desktop ? undefined : vi.fn()}>
+          <SessionTimeline {...props} state={state} />
+        </SessionConversationPane>
+      );
+    };
+    const view = render(timeline(1));
+    expect(hidden('计划.md')).toBe(false);
+    view.rerender(timeline(2));
+    const group = () => view.container.querySelector<HTMLButtonElement>('[data-process-activity]')!;
+    expect(group().getAttribute('aria-expanded')).toBe(String(!desktop));
+    expect(hidden('计划.md')).toBe(desktop);
+    expect(hidden('进度.md')).toBe(desktop);
+    fireEvent.click(group());
+    view.rerender(timeline(3));
+    expect(hidden('结论.md')).toBe(!desktop);
+    fireEvent.click(group());
+    view.rerender(timeline(3, true));
+    expect(hidden('进度.md')).toBe(true);
+    fireEvent.click(turnButton());
+    expect(hidden('进度.md')).toBe(desktop);
+  }
+);
 
 it('offers one reply toolbar per turn and opens Monitor at the final reply', async () => {
   function Destination() {

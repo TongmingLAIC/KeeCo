@@ -1,7 +1,8 @@
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Info, Play, Plus, RefreshCw, Trash2, Workflow } from 'lucide-react';
 import { hasPermission } from '@keeco/shared/auth/rbac';
@@ -39,6 +40,8 @@ export function WorkflowLibraryPage() {
   const mobile = useMobileForm();
   const { user } = useAuth();
   const go = useNavigate();
+  const location = useLocation();
+  const { previous, back } = useRouteReturn();
   const [params, setParams] = useSearchParams();
   const scope = [authSubjectId(user), user?.tenantId];
   const display = useAssetDisplay();
@@ -67,7 +70,8 @@ export function WorkflowLibraryPage() {
     if (key === 'q') next.delete('search');
     if (value) next.set(key, value);
     else next.delete(key);
-    setParams(next, { replace: true });
+    if (key === 'detail' && !value && previous?.pathname === location.pathname && back()) return;
+    setParams(next, { replace: key !== 'detail' || !value, state: location.state });
   };
   const search = params.get('q') ?? params.get('search') ?? '';
   const workflowScope = params.get('group') ?? '';

@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { GithubOutlined } from '@ant-design/icons';
+import { GitHubLogo } from '@keeco/shared/assets/logos/vendors';
 import { Check } from 'lucide-react';
 import { ChoiceInput } from '@keeco/components/basic';
 import {
@@ -8,24 +8,12 @@ import {
   type McpClientKind,
   type McpFramework
 } from '@keeco/contracts';
-import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
-import claudeDesktopMark from '@keeco/shared/assets/logos/llm/claude.svg';
-import geminiMark from '@keeco/shared/assets/logos/llm/gemini.svg';
-import qwenMark from '@keeco/shared/assets/logos/llm/qwen.svg';
+import { mcpClientLogoUrls } from '@keeco/shared/assets/logos/mcpClients';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 export function McpFrameworkIcon({ framework }: { framework: McpClientKind }) {
-  if (framework === 'copilot-cli')
-    return <GithubOutlined className="mcp-framework-icon" aria-hidden />;
-  const src =
-    framework === 'claude-desktop'
-      ? claudeDesktopMark
-      : framework === 'gemini-cli'
-        ? geminiMark
-        : framework === 'qwen-code'
-          ? qwenMark
-          : externalAgentIcons[framework];
-  return <img src={src} alt="" className="mcp-framework-icon" />;
+  if (framework === 'copilot-cli') return <GitHubLogo className="mcp-framework-icon" aria-hidden />;
+  return <img src={mcpClientLogoUrls[framework]} alt="" className="mcp-framework-icon" />;
 }
 
 export function McpFrameworkPicker({

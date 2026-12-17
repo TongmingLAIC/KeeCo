@@ -568,6 +568,7 @@ export {
 export { DeviceAccess, serverInstanceId } from './device-access.js';
 
 export { enterpriseModelAccessAllowed } from './enterprise-model-access.js';
+export * from './enterprise-resource-grants.js';
 export * from './peer-trust.js';
 export * from './peer-trust-store.js';
 export * from './peer-authorization-store.js';

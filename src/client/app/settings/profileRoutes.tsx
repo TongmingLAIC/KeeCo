@@ -4,9 +4,9 @@ import { SettingsProfileLayout } from './SettingsCenter';
 
 const ProfilePage = lazy(() => import('../pages/ProfilePage'));
 
-function ModelAccessRedirect() {
-  const location = useLocation();
-  return <Navigate to={`/settings/models${location.search}`} state={location.state} replace />;
+function ProfileRedirect({ to }: { to: string }) {
+  const { search, state } = useLocation();
+  return <Navigate to={to === '/settings/models' ? to + search : to} state={state} replace />;
 }
 
 export const profileRoutes: RouteObject[] = [
@@ -15,20 +15,20 @@ export const profileRoutes: RouteObject[] = [
     element: <SettingsProfileLayout />,
     children: [
       { index: true, element: <ProfilePage /> },
-      { path: 'downloads', element: <Navigate to="/settings?section=about" replace /> },
+      { path: 'downloads', element: <ProfileRedirect to="/settings?section=about" /> },
       { path: 'token', element: <ProfilePage /> },
       { path: 'billing', element: <ProfilePage /> },
-      { path: 'model-access', element: <ModelAccessRedirect /> },
+      { path: 'model-access', element: <ProfileRedirect to="/settings/models" /> },
       { path: 'memory', element: <Navigate to="/memory/personal" replace /> },
       { path: 'materials', element: <Navigate to="/memory/personal" replace /> },
       { path: 'experiences', element: <Navigate to="/memory/personal" replace /> },
       { path: 'api-keys', element: <ProfilePage /> },
-      { path: 'card', element: <Navigate to="/profile" replace /> },
+      { path: 'card', element: <ProfileRedirect to="/profile" /> },
       { path: 'insights', element: <ProfilePage /> },
       { path: 'devices', element: <ProfilePage /> },
-      { path: 'connections', element: <Navigate to="/settings/capabilities/plugins" replace /> },
-      { path: 'delegations', element: <Navigate to="/profile" replace /> },
-      { path: 'exit', element: <Navigate to="/profile" replace /> }
+      { path: 'connections', element: <ProfileRedirect to="/settings/capabilities/plugins" /> },
+      { path: 'delegations', element: <ProfileRedirect to="/profile" /> },
+      { path: 'exit', element: <ProfileRedirect to="/profile" /> }
     ]
   }
 ];

@@ -74,8 +74,8 @@ run('Feishu authorization bound to a browser and original subject', () => {
       const fetchImpl: typeof fetch = async (url, init) => {
         network++;
         if (failedExchange) return Response.json({ code: 1 }, { status: 502 });
-        if (String(url).endsWith('/token')) {
-          expect(JSON.parse(String(init?.body))).toMatchObject({
+        if (String(url) === 'https://accounts.feishu.cn/oauth/v3/token') {
+          expect(Object.fromEntries(new URLSearchParams(String(init?.body)))).toMatchObject({
             client_secret: 'test-client-secret',
             client_id: clientId,
             grant_type: 'authorization_code'
@@ -173,6 +173,13 @@ run('Feishu authorization bound to a browser and original subject', () => {
       await pool.query("UPDATE platform_oauth_settings SET client_id='test-app' WHERE host_id=$1", [
         hostId
       ]);
+      const changedScope = await start();
+      await pool.query(
+        "UPDATE platform_oauth_settings SET scope='contact:user.email:readonly' WHERE host_id=$1",
+        [hostId]
+      );
+      expect((await callback(changedScope)).statusCode).toBe(400);
+      expect(network).toBe(2);
       wrongOrg = true;
       expect((await callback(await start())).statusCode).toBe(403);
       wrongOrg = false;

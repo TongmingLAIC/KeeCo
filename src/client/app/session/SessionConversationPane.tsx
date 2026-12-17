@@ -3,7 +3,10 @@ import { InsetComposerContext } from '@keeco/components/advanced/AgentInputCompo
 import { MobileHomeComposerContext } from '@keeco/components/mobile/MobileHomeComposerContext';
 
 export const DesktopSessionContext = createContext(false);
-export const MobileSessionActionsContext = createContext<(() => void) | undefined>(undefined);
+export type OpenMobileSessionActions = (trigger: HTMLElement) => void;
+export const MobileSessionActionsContext = createContext<OpenMobileSessionActions | undefined>(
+  undefined
+);
 
 export function SessionConversationPane({
   desktop,
@@ -11,7 +14,7 @@ export function SessionConversationPane({
   ...props
 }: ComponentPropsWithRef<'div'> & {
   desktop: boolean;
-  onMobileActions?: (() => void) | undefined;
+  onMobileActions?: OpenMobileSessionActions | undefined;
 }) {
   return (
     <DesktopSessionContext value={desktop}>

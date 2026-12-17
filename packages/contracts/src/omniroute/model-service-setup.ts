@@ -13,6 +13,7 @@ import {
   type ModelServiceUsageQuery
 } from '../model-service-interfaces.js';
 import { normalizedProviderEndpoint, runtimeProviderBase } from '../provider-endpoint.js';
+import type { ModelParameterProfile } from './model-parameters.js';
 import {
   builtinModelServiceIds,
   builtinModelServiceRegistrations
@@ -110,6 +111,11 @@ export interface RegisteredModelServiceRoute {
   readonly adapter?: ModelAdapterDeclaration & { readonly digest: string };
   readonly operationSchemas?: Readonly<Record<string, ModelOperationDescription>>;
   readonly wire?: ModelRouteWire;
+  readonly parameterProfiles?: readonly {
+    readonly models: readonly string[];
+    readonly profile: ModelParameterProfile;
+  }[];
+  readonly discoverEffort?: true;
   readonly modelService: {
     readonly id: string;
     readonly name: string;

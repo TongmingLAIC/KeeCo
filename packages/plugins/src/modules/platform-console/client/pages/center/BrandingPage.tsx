@@ -19,7 +19,7 @@ import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { LoginHostPreview } from './LoginHostPreview';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, CircleCheck, Image as ImageIcon, Info } from 'lucide-react';
+import { ChevronRight, CircleCheck, Palette, Info } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBlocker, useLocation, useSearchParams } from 'react-router-dom';
@@ -376,7 +376,7 @@ function HostBrandingEditor({ host, hostSelector }: { host: LoginHost; hostSelec
                 <div className="platform-related">
                   <PagePanel className="branding-editor" flush>
                     <div className="branding-editor-heading platform-detail-heading">
-                      <ImageIcon size={22} aria-hidden />
+                      <Palette size={22} aria-hidden />
                       <div>
                         <strong>{host.displayName}</strong>
                         <small>
@@ -807,7 +807,7 @@ function BrandingLinksModal({
       overlaySize="prompt"
       title={
         <div className="platform-detail-heading">
-          <ImageIcon size={20} aria-hidden />
+          <Palette size={20} aria-hidden />
           <strong>{interfaceCopy('帮助与条款链接')}</strong>
         </div>
       }

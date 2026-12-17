@@ -210,15 +210,17 @@ export function TurnLiveStatus({
   }
   const status = liveTaskStatus(live);
   const label =
-    live.kind === 'starting'
-      ? interfaceCopy('准备开始任务')
-      : live.kind === 'connection'
-        ? interfaceCopy('等待你连接服务')
-        : live.kind === 'approval'
-          ? interfaceCopy('等待你确认操作')
-          : live.kind === 'question'
-            ? interfaceCopy('等待你回答')
-            : undefined;
+    live.kind === 'model'
+      ? interfaceCopy(live.thinking ? '正在思考' : '等待模型回复')
+      : live.kind === 'starting'
+        ? interfaceCopy('准备开始任务')
+        : live.kind === 'connection'
+          ? interfaceCopy('等待你连接服务')
+          : live.kind === 'approval'
+            ? interfaceCopy('等待你确认操作')
+            : live.kind === 'question'
+              ? interfaceCopy('等待你回答')
+              : undefined;
   if (compact && !showProgress && !label) return null;
   const { modelName, inputTokens, outputTokens } =
     runtime ??

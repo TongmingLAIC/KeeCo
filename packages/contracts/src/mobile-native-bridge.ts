@@ -142,12 +142,22 @@ export { mobileNavigationPayloads } from './mobile-navigation.js';
 
 import { sessionSubmissionRequestSchema, sessionRecoveryRequestSchema } from './session-inputs.js';
 import { productSessionIdSchema } from './session.js';
+import { replyFeedbackSchema } from './session-feedback.js';
 import {
   sessionGoalCreateRequestSchema,
   sessionGoalControlRequestSchema
 } from './session-goals.js';
 
 const sessionPath = { sessionId: productSessionIdSchema };
+const feedbackTarget = z.strictObject({ ...sessionPath, itemId: z.string().min(1).max(2048) });
+export const mobileSessionFeedbackPayloads = {
+  'session.feedback.get': feedbackTarget,
+  'session.feedback.save': feedbackTarget.extend({ input: replyFeedbackSchema })
+};
+export const mobileReplyFeedbackView = replyFeedbackSchema.safeExtend({
+  id: z.string().min(1),
+  updatedAt: z.iso.datetime()
+});
 export const mobileSessionRecoverySchema = sessionRecoveryRequestSchema.extend(sessionPath);
 export const mobileSessionGoalPayloads = {
   'session.goals.list': z.strictObject(sessionPath),
@@ -158,6 +168,11 @@ export const mobileSessionGoalPayloads = {
     ...sessionPath,
     goalId: z.uuidv7().lowercase()
   })
+};
+const mobileSessionActionPayloads = {
+  'session.recover': mobileSessionRecoverySchema,
+  ...mobileSessionFeedbackPayloads,
+  ...mobileSessionGoalPayloads
 };
 
 /**
@@ -258,7 +273,7 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * v1.23 adds native file directory and entry reads.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 31;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 32;
 
 export const mobileUpdateRequestSchema = z.strictObject({
   action: z.enum(['status', 'check', 'download', 'install'])
@@ -455,6 +470,8 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'session.detail',
   'session.planReview',
   'session.contextStatistics',
+  'session.feedback.get',
+  'session.feedback.save',
   'session.recover',
   'session.commands',
   'session.goals.list',
@@ -1257,11 +1274,9 @@ export function validateMobileNativeOperationPayload(
     }
     return { ok: true, value: payload };
   }
-  if (operation === 'session.recover' || Object.hasOwn(mobileSessionGoalPayloads, operation)) {
+  if (Object.hasOwn(mobileSessionActionPayloads, operation)) {
     const schema =
-      operation === 'session.recover'
-        ? mobileSessionRecoverySchema
-        : mobileSessionGoalPayloads[operation as keyof typeof mobileSessionGoalPayloads];
+      mobileSessionActionPayloads[operation as keyof typeof mobileSessionActionPayloads];
     const parsed = schema.safeParse(payload);
     return parsed.success
       ? { ok: true, value: parsed.data }

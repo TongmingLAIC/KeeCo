@@ -47,6 +47,7 @@
     "@keeco/contracts": "0.1.0",
     "@keeco/credentials": "0.1.0",
     "@keeco/ids": "0.1.0",
+    "@keeco/protocol-mcp": "0.1.0",
     "@keeco/plugin-metadata": "0.1.0",
     "@keeco/identity": "0.1.0"
   },

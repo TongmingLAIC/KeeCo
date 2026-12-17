@@ -4,8 +4,11 @@ import { ManagementShellButton as Button } from '@keeco/components/advanced/Mana
 import { Search } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
-import { adminNavigationGroups, type AdminNavigationItemDefinition } from '../navigation';
+import {
+  searchAdminPages,
+  type AdminNavigationGroupKey,
+  type AdminNavigationItemDefinition
+} from '../navigation';
 import { rebaseAdminHref } from '@keeco/shared/menu/consoleRoutes';
 
 const platformPages = ['tenants', 'model-specs', 'instances', 'usage', 'login-hosts', 'branding'];
@@ -14,13 +17,14 @@ const enterprisePages = ['models', 'agent-center', 'workflows', 'users', 'usage'
 export function EnterprisePageSearch({
   items,
   labels,
+  groups,
   shortcut
 }: {
   items: AdminNavigationItemDefinition[];
   labels: Map<string, string>;
+  groups: ReadonlyMap<AdminNavigationGroupKey, string>;
   shortcut: string;
 }) {
-  const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const id = useId();
@@ -30,25 +34,9 @@ export function EnterprisePageSearch({
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const term = query.trim().toLowerCase();
-  const groups = new Map(
-    adminNavigationGroups.map((group) => [
-      group.key,
-      t(group.i18nKey, { defaultValue: group.label })
-    ])
-  );
   const frequentPages = items[0]?.view === 'center' ? platformPages : enterprisePages;
-  const words = items[0]?.view === 'tenant' ? term.split(/\s+/) : [term];
   const results = term
-    ? items.filter((item) => {
-        const fields = [
-          labels.get(item.key),
-          item.fallbackLabel,
-          groups.get(item.group),
-          item.to.split('?')[0],
-          ...(item.searchAliases ?? [])
-        ];
-        return words.every((word) => fields.some((value) => value?.toLowerCase().includes(word)));
-      })
+    ? searchAdminPages(items, labels, groups, term)
     : frequentPages.flatMap((key) => items.filter((item) => item.key === key));
   const pages = !term && !results.length ? items : results;
   const selected = pages[index];
@@ -122,8 +110,9 @@ export function EnterprisePageSearch({
                 );
               }
             }}
-            onPressEnter={() => {
+            onPressEnter={(event) => {
               if (!selected) return;
+              event.preventDefault();
               changeOpen(false);
               trigger.current?.focus();
               navigate(href(selected.to));

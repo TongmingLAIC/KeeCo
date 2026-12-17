@@ -104,7 +104,10 @@ describe('providers', () => {
     if (created.outcome !== 'created') throw new Error('provider fixture was not created');
     const snapshot = {
       protocol: 'openai.chat',
-      models: { 'acme-large': ['image-input'] }
+      models: {
+        'acme-large': ['image-input'],
+        'acme-next': { capabilities: ['reasoning'], effort: { levels: ['low', 'max'] } }
+      }
     } as const;
     await store.saveProviderCapabilities(created.provider, snapshot);
     const reopened = await openSqliteModelCatalogStore(database);
