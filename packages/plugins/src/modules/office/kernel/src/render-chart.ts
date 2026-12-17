@@ -97,6 +97,8 @@ export interface DisplayChart {
   markerSymbol?: string | undefined;
   /** Line marker size in points (c:marker/c:size@val); 4px when unset. */
   markerSizePt?: number | undefined;
+  /** c:lineChart/c:marker/c:spPr fill: the default marker colour. */
+  markerColor?: string | undefined;
   background?: string | undefined;
   /** c:chartSpace/c:spPr/a:ln: the chart-area outline colour. */
   areaBorder?: string | undefined;
@@ -1136,6 +1138,13 @@ export function parseChart(
     !plotMarker || !(markerSymbol && attr(markerSymbol, 'val') === 'none');
   const markerSymbolName = markerSymbol ? attr(markerSymbol, 'val') : undefined;
   const markerSize = marker ? numberValue(directChildren(marker, NS.chart, 'size')[0]) : undefined;
+  // c:marker/c:spPr fill sets the chart-level default marker colour (plot-level
+  // marker only; a series' own marker colour stays in seriesOf).
+  const plotMarkerProps = plotMarker && directChildren(plotMarker, NS.chart, 'spPr')[0];
+  const markerColor = colorValue(
+    plotMarkerProps && directChildren(plotMarkerProps, NS.drawing, 'solidFill')[0],
+    resolveColor
+  );
   const valueAxisLine = lineStyle(
     valueAxisNode && directChildren(valueAxisNode, NS.chart, 'spPr')[0],
     resolveColor
@@ -1259,6 +1268,7 @@ export function parseChart(
     hiLowLines: kind === 'line' && !!directChildren(host, NS.chart, 'hiLowLines').length,
     upDownBars: kind === 'line' ? upDownBarsValue(host, resolveColor) : undefined,
     markerSymbol: kind === 'line' && markerSymbolName ? markerSymbolName : undefined,
+    ...(kind === 'line' && markerColor ? { markerColor } : {}),
     markerSizePt: kind === 'line' ? markerSize : undefined,
     valueAxis: valueAxisNode
       ? {

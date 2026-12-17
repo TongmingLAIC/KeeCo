@@ -1155,7 +1155,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             markerSize,
             point.x,
             point.y,
-            series.pointColors?.[index] ?? series.markerColor ?? series.color,
+            series.pointColors?.[index] ?? series.markerColor ?? chart.markerColor ?? series.color,
             series.markerOutlineColor
           );
         });
