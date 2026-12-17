@@ -4,7 +4,7 @@ apply plugin: 'kotlin-android'
 def updateOption = { String key, String fallback ->
     providers.gradleProperty(key).orElse(providers.environmentVariable(key)).getOrElse(fallback)
 }
-def updateOrigin = updateOption('KEECO_UPDATE_ORIGIN', 'https://platform.tlaic.ac.cn')
+def updateOrigin = updateOption('KEECO_UPDATE_ORIGIN', 'https://keeco.tlaic.ac.cn')
 def releaseName = updateOption('KEECO_ANDROID_VERSION_NAME', '0.7.1')
 def releaseCode = updateOption('KEECO_ANDROID_VERSION_CODE', '71')
 if (releaseName.length() > 64 || !(releaseName ==~ /\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?/) ||

@@ -329,7 +329,7 @@ export function desktopPublisher({
   if (updateConfigPath && !signed) throw new Error('An update-enabled build requires --signed');
   if (store || updateConfigPath) return null;
   return downloadPublisherSchema.parse({
-    origin: manualOrigin ?? env.KEECO_UPDATE_ORIGIN ?? 'https://platform.tlaic.ac.cn',
+    origin: manualOrigin ?? env.KEECO_UPDATE_ORIGIN ?? 'https://keeco.tlaic.ac.cn',
     channel: semver.prerelease(version) ? 'beta' : 'stable'
   });
 }
@@ -524,7 +524,7 @@ async function main() {
     : null;
   if (store) {
     const publisher = macStoreConfigSchema.parse({
-      origin: process.env.KEECO_UPDATE_ORIGIN ?? 'https://platform.tlaic.ac.cn',
+      origin: process.env.KEECO_UPDATE_ORIGIN ?? 'https://keeco.tlaic.ac.cn',
       channel: process.env.KEECO_UPDATE_CHANNEL ?? (distribution === 'mas-dev' ? 'beta' : 'stable'),
       build: Number(buildNumber)
     });

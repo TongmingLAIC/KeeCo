@@ -329,7 +329,7 @@ the trusted asset; package build outputs are excluded from those inputs.
 
 Settings → About checks the native version and build against
 `/downloads/mobile/channels/<channel>/<android-or-ios>.json`. The default
-origin is `https://platform.tlaic.ac.cn`. Use `KEECO_UPDATE_ORIGIN` and
+origin is `https://keeco.tlaic.ac.cn`. Use `KEECO_UPDATE_ORIGIN` and
 `KEECO_UPDATE_CHANNEL` at Android build time to override the origin and channel;
 the iOS packaging script takes `--update-origin` and `--update-channel`.
 Android uses beta for prerelease versions. iOS uses beta for a TestFlight

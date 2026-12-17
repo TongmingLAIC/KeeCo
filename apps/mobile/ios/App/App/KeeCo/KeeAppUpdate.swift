@@ -88,7 +88,7 @@ final class KeeAppUpdate: @unchecked Sendable {
     channel =
       setting("KeeCoUpdateChannel")
       ?? (bundle.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "beta" : "stable")
-    let origin = setting("KeeCoUpdateOrigin") ?? "https://platform.tlaic.ac.cn"
+    let origin = setting("KeeCoUpdateOrigin") ?? "https://keeco.tlaic.ac.cn"
     feed = Self.feedURL(origin: origin, channel: channel)
   }
 

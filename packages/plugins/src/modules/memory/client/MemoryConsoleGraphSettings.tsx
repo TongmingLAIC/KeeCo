@@ -21,12 +21,12 @@ interface SettingsProps {
 type Action = { action: 'authorize'; token: string } | { action: 'revoke' };
 
 function credentialCopy(endpoint: string) {
-  if (endpoint.startsWith('https://platform.tlaic.ac.cn/linkeemem-admin/api/workspaces/'))
+  if (endpoint.startsWith('https://keeco.tlaic.ac.cn/linkeemem-admin/api/workspaces/'))
     return {
       label: 'LinkeeMemAdmin 登录会话令牌',
       help: '填写管理员登录 LinkeeMemAdmin 时由登录接口返回的 token。会话过期后，请重新登录并在此更换令牌。'
     };
-  if (endpoint.startsWith('https://platform.tlaic.ac.cn/linkeemem/admin/graph?'))
+  if (endpoint.startsWith('https://keeco.tlaic.ac.cn/linkeemem/admin/graph?'))
     return {
       label: 'LinkeeMem 个人库共享令牌',
       help: '填写打开 LinkeeMem 个人控制台时使用的共享令牌。'

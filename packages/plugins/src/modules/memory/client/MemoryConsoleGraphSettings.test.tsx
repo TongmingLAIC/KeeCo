@@ -99,12 +99,12 @@ it('clears entered credentials on a stale approval or when closing the disclosur
 
 it.each([
   [
-    'https://platform.tlaic.ac.cn/linkeemem-admin/api/workspaces/team-a/view/graph?full=1',
+    'https://keeco.tlaic.ac.cn/linkeemem-admin/api/workspaces/team-a/view/graph?full=1',
     'LinkeeMemAdmin 登录会话令牌',
     '填写管理员登录 LinkeeMemAdmin 时由登录接口返回的 token。会话过期后，请重新登录并在此更换令牌。'
   ],
   [
-    'https://platform.tlaic.ac.cn/linkeemem/admin/graph?full=1&workspace=team-a',
+    'https://keeco.tlaic.ac.cn/linkeemem/admin/graph?full=1&workspace=team-a',
     'LinkeeMem 个人库共享令牌',
     '填写打开 LinkeeMem 个人控制台时使用的共享令牌。'
   ]
