@@ -1930,7 +1930,10 @@ export function PluginLibraryPage({
             ) : connection.isLoading ? (
               <CapabilityListSkeleton heading label={copy('正在读取目录')} />
             ) : (
-              <ContentState title={copy('请先在插件中心启用灵玑社区。')} />
+              <ContentState
+                title={copy('请先在插件中心启用灵玑社区。')}
+                actions={sourceEmptyAction('community')}
+              />
             )
           ) : (
             browsing &&

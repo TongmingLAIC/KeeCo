@@ -534,23 +534,28 @@ details.collaboration-task-process > .collaboration-task-process-body {
   margin: 10px 0 0;
 }
 
-.collaboration-experience-active .collaboration-activity-progress {
+/* Base styles so the bar renders (and slides) with or without the legacy
+   experience wrapper, which no host markup applies today. */
+.collaboration-activity-progress {
   height: 3px;
-  margin: 0 0 10px 28px;
   overflow: hidden;
   background: var(--event-soft);
   border-radius: 3px;
 }
 
-.collaboration-experience-active .collaboration-activity-progress > i {
+.collaboration-experience-active .collaboration-activity-progress {
+  margin: 0 0 10px 28px;
+}
+
+.collaboration-activity-progress > i {
   display: block;
   height: 100%;
   background: var(--event-color);
   border-radius: inherit;
-  transition: width 220ms ease;
+  transition: width 300ms ease-out;
 }
 
-.collaboration-experience-active .collaboration-activity-progress.is-indeterminate > i {
+.collaboration-activity-progress.is-indeterminate > i {
   width: 38%;
   animation: collaboration-activity-travel 1.7s ease-in-out infinite;
 }
@@ -565,7 +570,7 @@ details.collaboration-task-process > .collaboration-task-process-body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .collaboration-experience-active .collaboration-activity-progress > i {
+  .collaboration-activity-progress > i {
     transition: none;
     animation: none;
   }
