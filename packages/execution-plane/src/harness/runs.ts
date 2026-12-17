@@ -67,6 +67,7 @@ import {
   type NativeContextOverflow
 } from './context-overflow.js';
 import { isProviderHttpError, ModelAuthorityError } from '@keeco/agent-runtime';
+import { ContextCapacityError } from '@keeco/agent-protocol';
 import { goalRoundInstruction, taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
 import {
   currentRuntimeCatalog,
@@ -3373,7 +3374,11 @@ function attachDurableDispatch(
                   : provider?.code === 'provider_context_exceeded' &&
                       (provider.status === 400 || provider.status === 403)
                     ? provider.status
-                    : undefined;
+                    : // A locally assessed budget refusal (assessment exceeded, no
+                      // provider call) settles into the same recoverable state.
+                      cause instanceof ContextCapacityError
+                      ? 'budget'
+                      : undefined;
               const contextOverflow: NativeContextOverflow | undefined =
                 chunk.reason.kind === 'error' &&
                 modelInput &&

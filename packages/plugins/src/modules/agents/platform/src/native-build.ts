@@ -305,11 +305,25 @@ export function verifyNativeCandidate(
     requireConformance &&
     (version === NATIVE_GRAPH_BUILD_VERSION ||
       expected.artifact.inspectionChecks.some((check) => check.outcome === 'failed'))
-  )
+  ) {
+    const unsupported: string[] = [];
+    if (spec.graph.nodes.length > 0) unsupported.push('agent_graph_unsupported (graph nodes)');
+    if (
+      spec.executionRequirements.deploymentTarget !== 'platform' ||
+      spec.executionRequirements.sandboxProvider
+    )
+      unsupported.push(
+        'native_execution_target_unsupported (non-platform deployment target or sandbox provider)'
+      );
+    if (spec.stateContract.slots.length > 0)
+      unsupported.push('native_state_contract_unsupported (state contract slots)');
+    if (spec.experience.surfaces.length > 0)
+      unsupported.push('native_experience_unsupported (experience surfaces)');
     throw new AgentPlatformError(
       'native_execution_unsupported',
-      'native declaration requests runtime semantics that are not implemented'
+      `native graph plan artifacts are not executable${unsupported.length ? `: ${unsupported.join('; ')}` : ''}`
     );
+  }
 }
 
 /** Load an integrity-checked plan for a candidate. This is artifact data only;

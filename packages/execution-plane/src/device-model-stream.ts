@@ -16,6 +16,9 @@ import type { ModelStreamDelta } from '@keeco/agent-runtime/portable';
 export const DEVICE_MODEL_STREAM_TYPE = 'application/x-ndjson';
 const MAX_RESPONSE_BYTES = 16_000_000;
 const MAX_FRAME_BYTES = 4_000_000;
+/** A stream silent past this window is a stalled provider hop, not a slow
+ * answer; it terminates as provider_timeout so retry policy decides. */
+const FRAME_IDLE_TIMEOUT_MS = 30_000;
 const deltaSchema = z.strictObject({
   reset: z.boolean().optional(),
   text: z.string().optional(),
@@ -101,6 +104,19 @@ export async function readDeviceModelResponse(
     void reader.cancel().catch(() => {});
   };
   options.signal.addEventListener('abort', abort, { once: true });
+  // Per-frame idle re-arm (the provider HTTP `touch` precedent): any byte
+  // increment restarts the window; silence past it cancels the pending read.
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let idleExpired = false;
+  const armIdle = () => {
+    if (idleTimer !== undefined) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      idleExpired = true;
+      void reader.cancel().catch(() => {});
+    }, FRAME_IDLE_TIMEOUT_MS);
+    idleTimer.unref?.();
+  };
+  armIdle();
   const accept = async (line: string) => {
     if (utf8ByteLength(line) > MAX_FRAME_BYTES)
       throw new Error('connected_model_response_too_large');
@@ -134,11 +150,14 @@ export async function readDeviceModelResponse(
     for (;;) {
       const next = await reader.read().catch((cause: unknown) => {
         options.signal.throwIfAborted();
+        if (idleExpired) throw terminalModelFailure('provider_timeout');
         if (streamed) throw new Error('provider_stream_interrupted', { cause });
         throw cause;
       });
       options.signal.throwIfAborted();
+      if (idleExpired) throw terminalModelFailure('provider_timeout');
       if (next.done) break;
+      armIdle();
       received += next.value.byteLength;
       if (received > (streamed ? MAX_RESPONSE_BYTES : MAX_FRAME_BYTES))
         throw new Error('connected_model_response_too_large');
@@ -180,6 +199,7 @@ export async function readDeviceModelResponse(
     if (!completed) throw new Error('provider_stream_interrupted');
     return result;
   } finally {
+    if (idleTimer !== undefined) clearTimeout(idleTimer);
     options.signal.removeEventListener('abort', abort);
     await reader.cancel().catch(() => {});
     reader.releaseLock();
