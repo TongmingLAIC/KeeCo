@@ -1050,7 +1050,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     anchor: string,
     style = chart.dataLabelStyle,
     rotation = chart.dataLabelRotation,
-    fill = chart.dataLabelFill
+    fill = chart.dataLabelFill,
+    border: string | undefined = undefined
   ) => {
     const size = ((style?.fontSizePt ?? 10) * 4) / 3;
     const color = style?.color ?? dataColor;
@@ -1059,7 +1060,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily ?? defaultEaFont
     );
     const swatch = legendKeySwatch(String(value), px, py, anchor, size, color);
-    const background = labelBackground(String(value), px, py, anchor, size, fill);
+    const background = labelBackground(String(value), px, py, anchor, size, fill, border);
     const transform = labelRotation(px, py, rotation);
     return `${background}${swatch}<text x="${px.toFixed(2)}" y="${py.toFixed(2)}"${transform} text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
   };
@@ -1069,20 +1070,23 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     rotation !== undefined && Math.abs(rotation) >= 0.01
       ? ` transform="rotate(${rotation} ${px.toFixed(2)} ${py.toFixed(2)})"`
       : '';
-  // c:dLbls/c:spPr paints a filled box behind a data label. Text width is
-  // estimated from the glyph count, matching the swatch and layout estimates.
+  // c:dLbls/c:spPr paints a filled (and optionally outlined) box behind a data
+  // label. Text width is estimated from the glyph count, matching the swatch and
+  // layout estimates.
   const labelBackground = (
     text: string,
     px: number,
     baseline: number,
     anchor: string,
     size: number,
-    fill = chart.dataLabelFill
+    fill = chart.dataLabelFill,
+    border: string | undefined = undefined
   ) => {
-    if (!fill || !text) return '';
+    if ((!fill && !border) || !text) return '';
     const width = text.length * size * 0.55 + 6;
     const left = anchor === 'middle' ? px - width / 2 : anchor === 'end' ? px - width : px;
-    return `<rect x="${left.toFixed(2)}" y="${(baseline - size).toFixed(2)}" width="${width.toFixed(2)}" height="${(size * 1.35).toFixed(2)}" fill="${fill}"/>`;
+    const stroke = border ? ` stroke="${border}"` : '';
+    return `<rect x="${left.toFixed(2)}" y="${(baseline - size).toFixed(2)}" width="${width.toFixed(2)}" height="${(size * 1.35).toFixed(2)}" fill="${fill ?? 'none'}"${stroke}/>`;
   };
   // c:showLegendKey puts a small colour swatch before a data label. Text width
   // is estimated from the glyph count so the swatch sits just left of the label.
@@ -1201,7 +1205,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           (parts.length ? parts.join(point?.separator ?? chart.dataLabelSeparator ?? ' · ') : '');
         if (text) {
           const baseline = labelY + size * 0.35;
-          body += labelBackground(text, labelX, labelY, 'middle', size, point?.fill);
+          body += labelBackground(text, labelX, labelY, 'middle', size, point?.fill, point?.border);
           body += legendKeySwatch(text, labelX, labelY, 'middle', size, color);
           body += `<text x="${labelX.toFixed(2)}" y="${baseline.toFixed(2)}"${labelRotation(labelX, baseline, point?.rotation)} text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(text)}</text>`;
         }
@@ -1313,7 +1317,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             anchor,
             point?.style,
             point?.rotation,
-            point?.fill
+            point?.fill,
+            point?.border
           );
         }
       });
@@ -1452,7 +1457,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             anchor,
             chart.pointLabels?.[index]?.style,
             chart.pointLabels?.[index]?.rotation,
-            chart.pointLabels?.[index]?.fill
+            chart.pointLabels?.[index]?.fill,
+            chart.pointLabels?.[index]?.border
           );
         });
       }
@@ -1664,7 +1670,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           'middle',
           point?.style,
           point?.rotation,
-          point?.fill
+          point?.fill,
+          point?.border
         );
       }
     });
