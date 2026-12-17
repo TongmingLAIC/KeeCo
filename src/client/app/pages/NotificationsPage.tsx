@@ -1,4 +1,5 @@
 import { StateIcon } from '@keeco/components/basic/StatusNotice';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -101,14 +102,7 @@ function NotificationList({
   canMarkRead: boolean;
   onMarkRead: (id: string) => Promise<AppNotificationReadReceipt>;
 }) {
-  if (!signedIn)
-    return (
-      <ContentState
-        layout="fill"
-        title={interfaceCopy('登录后查看通知')}
-        actions={<Link to="/login">{interfaceCopy('前往登录')}</Link>}
-      />
-    );
+  if (!signedIn) return <GuestAccessEmpty description={interfaceCopy('登录后查看通知')} />;
   if (loading && items.length === 0)
     return <ContentState layout="fill" busy title={interfaceCopy('正在加载通知')} />;
   if (error && items.length === 0)

@@ -168,7 +168,7 @@ export function AuthProcessingPage() {
     t
   ]);
 
-  const backToLogin = () => navigate(loginIntentPath(), { replace: true });
+  const backToLogin = () => navigate(loginIntentPath(returnTo.current), { replace: true });
 
   if (flowToken)
     return (

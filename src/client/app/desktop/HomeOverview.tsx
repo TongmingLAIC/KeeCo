@@ -1,4 +1,5 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -346,7 +347,9 @@ function HomeDashboard({
               className="home-section-status"
             />
           )}
-          {!enabled && <p className="home-section-status">{interfaceCopy('登录后查看日程')}</p>}
+          {!enabled && (
+            <GuestAccessEmpty variant="rail" description={interfaceCopy('登录后查看日程')} />
+          )}
           {dated.map((group) => (
             <section className="home-day-group" aria-label={group.day} key={group.day}>
               {focusDays.length > 1 && (

@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   agents: [] as { id: string; name: string; description: string; tags: string[] }[],
   recent: vi.fn(),
   login: vi.fn(),
+  guest: false,
   searchClose: false,
   compact: false,
   unavailableFeatures: [] as string[],
@@ -109,8 +110,8 @@ vi.mock('@keeco/shared/host/useHostFeature', () => ({
 }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({
-    status: 'authenticated',
-    user: { id: 'user', accountId: 'account', name: '用户' }
+    status: mocks.guest ? 'unauthenticated' : 'authenticated',
+    user: mocks.guest ? null : { id: 'user', accountId: 'account', name: '用户' }
   })
 }));
 vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
@@ -179,6 +180,7 @@ function adapterProps() {
   return mocks.adapter.mock.lastCall![0] as ComponentProps<typeof SessionComposerAdapter>;
 }
 beforeEach(() => {
+  mocks.guest = false;
   mocks.unavailableFeatures = [];
   vi.clearAllMocks();
   mocks.whiteboardGet.mockResolvedValue({ available: true });
@@ -199,6 +201,19 @@ beforeEach(() => {
   mocks.recent.mockReturnValue({ data: { sessions: [] }, refetch: vi.fn() });
 });
 afterEach(cleanup);
+
+it.each([false, true])(
+  'offers sign-in from the home header and composer (compact: %s)',
+  (compact) => {
+    mocks.compact = compact;
+    mocks.guest = true;
+    setup();
+    expect(mocks.login).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '登录' }));
+    fireEvent.click(screen.getByRole('button', { name: '登录 KeeCo 继续' }));
+    expect(mocks.login.mock.calls).toEqual([['manual'], ['manual']]);
+  }
+);
 
 it('uses ordinary session admission for home tasks without resolving the companion', () => {
   setup();

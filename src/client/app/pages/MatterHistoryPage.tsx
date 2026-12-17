@@ -1,4 +1,5 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -57,13 +58,7 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
       />
     );
   if (status !== 'authenticated')
-    return (
-      <ContentState
-        layout="fill"
-        title={interfaceCopy('请登录后查看历史事项。')}
-        actions={<Link to="/login">{interfaceCopy('前往登录')}</Link>}
-      />
-    );
+    return <GuestAccessEmpty description={interfaceCopy('请登录后查看历史事项。')} />;
   if (record.isLoading)
     return <ContentState layout="fill" busy title={interfaceCopy('正在读取历史记录…')} />;
   if (record.error || !record.data)

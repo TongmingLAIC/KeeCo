@@ -315,6 +315,20 @@
   height: 24px;
 }
 
+.ant-modal-root .ant-modal-wrap:has(> .keeco-overlay-floating) {
+  top: calc(var(--mobile-viewport-top, 0px) + max(12px, var(--keeco-safe-top)));
+  bottom: calc(var(--keeco-keyboard-inset) + max(12px, var(--keeco-safe-bottom)));
+}
+.keeco-overlay-floating.ant-modal .ant-modal-container {
+  max-height: calc(
+    var(--keeco-viewport-height) - max(12px, var(--keeco-safe-top)) -
+      max(12px, var(--keeco-safe-bottom))
+  );
+}
+.keeco-overlay-floating .ant-modal-body {
+  scroll-padding-block: var(--keeco-space-4);
+}
+
 /* Below the mobile breakpoint a dialog opens from the bottom, as tall as its
    content up to the top bar, and stays above the on-screen keyboard. */
 .ant-modal-root .ant-modal-wrap:has(> .keeco-overlay-sheet) {

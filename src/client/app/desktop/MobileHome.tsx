@@ -6,6 +6,7 @@ import {
   LoadingLogo
 } from '@keeco/components/basic';
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
+import { GuestLoginButton } from '@keeco/components/advanced/auth/GuestAccess';
 import {
   MobileComposerDraftTarget,
   MobileHomeComposerContext
@@ -108,7 +109,7 @@ export function MobileHome({
           }
           actions={
             <>
-              {!pending && (
+              {!pending && status === 'authenticated' && (
                 <MobileHomeDevices
                   variant="header"
                   localLabel={user?.deviceName}
@@ -150,6 +151,7 @@ export function MobileHome({
                   }}
                 />
               )}
+              {status === 'unauthenticated' && <GuestLoginButton variant="home" />}
             </>
           }
         />

@@ -1,4 +1,5 @@
 import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { canRetainQueryData } from '@keeco/components/basic/QueryState';
@@ -175,6 +176,7 @@ function SessionLayoutHost({
   const mobile = useMobileForm();
   const tablet = useTabletForm();
   const { user, status } = useAuth();
+  const { requestLogin } = useAuthChallenge();
   const desktopWindow = useDesktopWindow();
   const activeId = location.pathname.startsWith('/session/')
     ? location.pathname.split('/')[2]
@@ -304,6 +306,11 @@ function SessionLayoutHost({
   const draftOwner = JSON.stringify([authSubjectId(user), user?.tenantId, location.key]);
   const openNewSession = useCallback(
     (confirmed = false) => {
+      if (status === 'unauthenticated') {
+        if (mobile) closeHistory();
+        requestLogin('manual');
+        return;
+      }
       if (mobile && navigation && hasHomeDraft.current && !confirmed) {
         setConfirmFresh(draftOwner);
         return;
@@ -315,7 +322,7 @@ function SessionLayoutHost({
         navigation ? { state: { newConversation: true } } : undefined
       );
     },
-    [mobile, closeHistory, navigate, navigation, draftOwner]
+    [mobile, closeHistory, navigate, navigation, draftOwner, status, requestLogin]
   );
   useEffect(() => {
     if (desktopWindow?.foreground === false || !historyAvailable) return;
@@ -722,8 +729,11 @@ function SessionLayoutHost({
                   to={navigation ? '/' : '/session'}
                   state={navigation ? { newConversation: true } : undefined}
                   className="sess-new-session"
-                  onClick={() => {
-                    if (mobile) closeHistory();
+                  onClick={(event) => {
+                    if (status === 'unauthenticated') {
+                      event.preventDefault();
+                      openNewSession();
+                    } else if (mobile) closeHistory();
                   }}
                 >
                   <Plus size={15} />

@@ -192,6 +192,8 @@ const baseResources = {
         passwordPlaceholder: '请输入密码',
         passwordRequired: '请输入密码',
         rememberMe: '记住我',
+        staySignedIn: '在此设备上保持登录',
+        alternative: '或',
         forgotPassword: '忘记密码？',
         forgotPasswordSubmitting: '提交中…',
         forgotPasswordAccepted: '如果账号存在，密码重置说明将发送至该邮箱',
@@ -733,6 +735,8 @@ const baseResources = {
         passwordPlaceholder: 'Enter password',
         passwordRequired: 'Enter password',
         rememberMe: 'Remember me',
+        staySignedIn: 'Stay signed in',
+        alternative: 'or',
         forgotPassword: 'Forgot password?',
         forgotPasswordSubmitting: 'Submitting…',
         forgotPasswordAccepted:

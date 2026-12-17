@@ -9,6 +9,7 @@ import MatterPage from '../../../../../../src/client/app/pages/MatterHistoryPage
 
 const mocks = vi.hoisted(() => ({
   status: 'authenticated',
+  requestLogin: vi.fn(),
   query: vi.fn(),
   refetch: vi.fn(),
   error: null as Error | null,
@@ -17,6 +18,9 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: mocks.status, user: { id: 'owner' } })
+}));
+vi.mock('@keeco/shared/auth/authChallengeContext', () => ({
+  useAuthChallenge: () => ({ requestLogin: mocks.requestLogin })
 }));
 vi.mock('@keeco/shared/hooks', () => ({
   useMatter: () => ({ data: mocks.data.data[0] }),
@@ -165,7 +169,7 @@ it('shows a retryable failure without misreporting an empty collection', () => {
 });
 
 it('does not query or display matter data for a signed-out visitor', () => {
-  mocks.status = 'guest';
+  mocks.status = 'unauthenticated';
   page();
   expect(mocks.query).toHaveBeenLastCalledWith(
     expect.anything(),
@@ -173,4 +177,14 @@ it('does not query or display matter data for a signed-out visitor', () => {
   );
   expect(screen.getByText('登录后查看你负责和参与的事项')).toBeTruthy();
   expect(screen.queryByText('质量整改')).toBeNull();
+});
+
+it('opens sign-in without discarding the historical matter link', () => {
+  mocks.status = 'unauthenticated';
+  const href = '/matter?matterId=matter-1';
+  page(href);
+  expect(screen.queryByText('保留的历史正文')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '登录 KeeCo' }));
+  expect(mocks.requestLogin).toHaveBeenCalledExactlyOnceWith('manual');
+  expect(screen.getByLabelText('当前地址').textContent).toBe(href);
 });

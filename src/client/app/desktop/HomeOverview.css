@@ -1,4 +1,5 @@
 .workspace-home {
+  position: relative;
   display: flex;
   flex: 1;
   height: 100%;
@@ -8,6 +9,23 @@
   container-name: home-overview;
   color: var(--sess-text);
   background: var(--sess-surface);
+}
+.workspace-home > .workspace-home-login {
+  position: absolute;
+  inset-block-start: var(--keeco-space-6);
+  inset-inline-end: var(--keeco-space-8);
+  min-width: 80px;
+  min-height: 36px;
+  z-index: 1;
+}
+.home-guest-composer {
+  position: relative;
+}
+.home-guest-composer > .home-guest-composer-trigger {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 .workspace-home-content {
   display: flex;
