@@ -842,25 +842,46 @@ export function PluginLibraryPage({
           ].some((value) => value.toLocaleLowerCase().includes(sourceTerm))
       )
     : [];
-  const selectedSource = selected?.startsWith('skill:')
-    ? installedSkills.find((row) => row.plugin === selected)
+  const selectedSource = selected
+    ? installedSkills.find(
+        (row) =>
+          row.plugin === selected &&
+          (row.plugin.startsWith('skill:') ||
+            (row.builtin && (!params.get('member') || row.member === params.get('member'))))
+      )
     : undefined;
+  // Builtin skills without a shipped package (resident agents, host bundles) have no plugin
+  // detail to fall back to; their record lives in this skill catalog.
   const installedSkillHref = (row: InstalledSkillRow) =>
-    row.builtin
-      ? pluginMemberHref(row.plugin, 'skill', { member: row.member })
-      : capabilityHref(
+    row.builtin && !standardPackages.some((pkg) => pkg.packageKey === row.plugin)
+      ? capabilityHref(
           params,
           {
             plugin: row.plugin,
-            installation: row.installation,
+            installation: null,
             member: row.member,
-            packageId: row.packageId,
+            packageId: null,
             tab: null,
             external: null,
             service: null
           },
           base
-        );
+        )
+      : row.builtin
+        ? pluginMemberHref(row.plugin, 'skill', { member: row.member })
+        : capabilityHref(
+            params,
+            {
+              plugin: row.plugin,
+              installation: row.installation,
+              member: row.member,
+              packageId: row.packageId,
+              tab: null,
+              external: null,
+              service: null
+            },
+            base
+          );
   const inventoryCandidates =
     category === 'mcp' || (installedOnly && !showInstalledSkills)
       ? standaloneInventory
@@ -1606,7 +1627,18 @@ export function PluginLibraryPage({
         ) : selectedSource ? (
           <InstalledSkillRecord
             key={selectedSource.key}
-            row={selectedSource}
+            row={
+              // A host-bundled builtin skill has no client-readable revision document, so the
+              // record keeps the version label without a document section.
+              selectedSource.builtin
+                ? {
+                    ...selectedSource,
+                    versions: selectedSource.versions
+                      .slice(0, 1)
+                      .map(({ label }) => ({ label, selections: [] }))
+                  }
+                : selectedSource
+            }
             busy={busy}
             onEnable={toggleInstalledSkill}
             onBack={() => go(href(null), { state })}
