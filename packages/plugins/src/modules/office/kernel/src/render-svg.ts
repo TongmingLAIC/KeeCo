@@ -1136,7 +1136,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     if ((!fill && !border) || !text) return '';
     const width = text.length * size * 0.55 + 6;
     const left = anchor === 'middle' ? px - width / 2 : anchor === 'end' ? px - width : px;
-    const stroke = border ? ` stroke="${border}"` : '';
+    const stroke = border
+      ? ` stroke="${border}" stroke-width="${(((chart.dataLabelBorderWidth ?? 1) * 4) / 3).toFixed(2)}"`
+      : '';
     return `<rect x="${left.toFixed(2)}" y="${(baseline - size).toFixed(2)}" width="${width.toFixed(2)}" height="${(size * 1.35).toFixed(2)}" fill="${fill ?? 'none'}"${stroke}/>`;
   };
   // c:showLegendKey puts a small colour swatch before a data label. Text width
