@@ -258,7 +258,6 @@ function ModelsCatalogPage() {
   const { tid: routeTenantId } = useAdminRouteQuery();
   const [searchParams, setSearchParams] = useSearchParams();
   const [tableState, setTableState] = useRemoteTableState({ defaultPageSize: 10 });
-  const [keywordDraft, setKeywordDraft] = useState(tableState.search ?? '');
   const modelFilters = {
     status: ['enabled', 'disabled'].includes(searchParams.get('status') ?? '')
       ? (searchParams.get('status') as CatalogView['status'])
@@ -404,15 +403,6 @@ function ModelsCatalogPage() {
       next.delete(key);
     setSearchParams(next, { replace: true });
   };
-
-  useEffect(() => {
-    setKeywordDraft(tableState.search ?? '');
-  }, [tableState.search]);
-  useEffect(() => {
-    if (keywordDraft.trim() === (tableState.search ?? '')) return;
-    const timer = window.setTimeout(() => applyModelQuery({ q: keywordDraft }), 300);
-    return () => window.clearTimeout(timer);
-  }, [keywordDraft]);
 
   const filtersActive =
     Boolean(tableState.search) ||

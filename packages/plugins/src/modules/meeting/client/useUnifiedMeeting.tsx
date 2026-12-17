@@ -269,8 +269,6 @@ export function useUnifiedMeeting(
   const recoveryRequest = useRef<AbortController | undefined>(undefined);
   const ref = useRef(record);
   ref.current = record;
-  const [loadedOperation, setLoadedOperation] = useState<object | null>(null);
-  const readPassRef = useRef<(throwOnError: boolean) => Promise<boolean>>(async () => false);
   const model = useRef<string | undefined>(undefined);
   const [analysisModel, setAnalysisModelState] = useState<string | undefined>(undefined);
   const setAnalysisModel = useCallback((id: string | undefined) => {
@@ -363,7 +361,7 @@ export function useUnifiedMeeting(
       await audioStatus(owner);
     }
   }
-  const accept = (value: SessionMeeting | null): boolean => {
+  const accept = (value: SessionMeeting | null) => {
     if (
       current() &&
       (!value ||
@@ -382,9 +380,7 @@ export function useUnifiedMeeting(
       }
       ref.current = value;
       setRecord(value);
-      return true;
     }
-    return false;
   };
   const incrementalQuery = () =>
     ref.current ? { afterSource: ref.current.sources.length, meetingId: ref.current.id } : {};
@@ -670,7 +666,7 @@ export function useUnifiedMeeting(
       /* Start/retry reports storage unavailability. */
     });
     let stopped = false;
-    let inFlight: Promise<boolean> | null = null;
+    let reading = false;
     let loaded = false;
     const { signal } = operation.refresh;
     async function read() {
@@ -695,32 +691,7 @@ export function useUnifiedMeeting(
       } finally {
         reading = false;
       }
-      const task = (async (): Promise<boolean> => {
-        try {
-          const value = await apiQuery<MeetingSnapshot>(path, {
-            query: loaded ? incrementalQuery() : {}
-          });
-          if (stopped || !current()) return false;
-          const meeting = mergeMeetingSnapshot(ref.current, value);
-          const changed = accept(meeting);
-          loaded = true;
-          setLoadedOperation(operation);
-          setReadError('');
-          if (!live.current) setElapsed(meeting?.durationMs ?? 0);
-          return changed;
-        } catch (cause) {
-          loaded = false;
-          if (!stopped && current())
-            setReadError(cause instanceof Error ? cause.message : '读取会议失败');
-          throw cause;
-        } finally {
-          inFlight = null;
-        }
-      })();
-      inFlight = task;
-      return throwOnError ? task : task.catch(() => false);
-    };
-    readPassRef.current = readSnapshot;
+    }
     try {
       const stored: unknown = JSON.parse(localStorage.getItem(cacheKey) ?? '[]');
       const unsaved: unknown = JSON.parse(localStorage.getItem(cacheKey + '.unsaved') ?? '[]');
@@ -799,36 +770,6 @@ export function useUnifiedMeeting(
       }
     };
   }, [sessionId, subjectId]);
-  const initialLoaded = loadedOperation === operation;
-  const meetingWorkActive = Boolean(
-    recording ||
-    record?.status === 'recording' ||
-    record?.analysis === 'running' ||
-    record?.research?.status === 'running' ||
-    record?.research?.status === 'queued'
-  );
-  useIdlePoll({
-    enabled: Boolean(sessionId && subjectId && (!initialLoaded || meetingWorkActive)),
-    immediate: !initialLoaded,
-    resetKey: operation,
-    intervalMs: 1500,
-    idleIntervalsMs: [1500, 3000, 6000],
-    maxErrorIntervalMs: 15000,
-    wakeOnFocus: true,
-    poll: async ({ signal }) => {
-      const changed = await readPassRef.current(true);
-      if (signal.aborted) return 'stop';
-      const meeting = ref.current;
-      const liveCapture = live.current || meeting?.status === 'recording';
-      const backgroundWork =
-        meeting?.analysis === 'running' ||
-        meeting?.research?.status === 'running' ||
-        meeting?.research?.status === 'queued';
-      if (!liveCapture && !backgroundWork) return 'stop';
-      if (liveCapture || changed) return 'active';
-      return 'idle';
-    }
-  });
   useEffect(() => {
     if (!recording) return;
     const timer = window.setInterval(

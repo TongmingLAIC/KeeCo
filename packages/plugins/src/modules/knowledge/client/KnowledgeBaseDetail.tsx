@@ -41,11 +41,6 @@ import {
   useUploadKnowledgeDocument
 } from '@keeco/plugins/knowledge/client/hooks';
 import { ContentState, CopyableText, QueryState } from '@keeco/components/basic';
-import {
-  isRetryablePollError,
-  keepUnchangedJson,
-  useIdlePoll
-} from '@keeco/shared/hooks/useIdlePoll';
 import { marketWorkflowEditorHref } from '@keeco/shared/menu/marketRoutes';
 import { KnowledgeChunksDrawer } from './KnowledgeChunksDrawer';
 import { KnowledgeBaseFormModal, type KnowledgeBaseFormValues } from './KnowledgeBaseFormModal';
@@ -129,8 +124,17 @@ function DocumentsTab({
   refreshRef.current = refresh.mutate;
 
   useEffect(() => {
-    failedDocIdsRef.current.clear();
-  }, [base.id]);
+    if (!hasParsing || !canManage) return undefined;
+    const tick = () => {
+      for (const doc of documentsRef.current) {
+        if (doc.status === 'parsing' || doc.status === 'uploaded')
+          refreshRef.current({ id: doc.id });
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 3000);
+    return () => window.clearInterval(timer);
+  }, [hasParsing, canManage]);
 
   async function doUpload(file: File) {
     setUploadCount((count) => count + 1);

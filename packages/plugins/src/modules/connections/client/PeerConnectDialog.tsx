@@ -104,6 +104,7 @@ export function PeerConnectDialog(props: PeerConnectDialogProps) {
 
 function HostingPeerConnectDialog({
   remoteAvailable,
+  clientOnly,
   name,
   onClose,
   onChanged,

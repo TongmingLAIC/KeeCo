@@ -27,7 +27,6 @@ import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePi
 import {
   Select as AntSelect,
   Button as TextButton,
-  Checkbox,
   Popover,
   Dropdown,
   Modal

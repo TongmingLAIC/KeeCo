@@ -5,7 +5,7 @@ import { FileEditingTab } from './FileEditingState';
 import { EditorDraftScope, EditorDraftContinuation } from './editorDraftStorage';
 import { SplitHandle } from '@keeco/components/basic';
 import type { DocumentCollaborationState } from '@keeco/contracts';
-import { Button, Modal, Popover } from '@keeco/components/basic';
+import { Button, ContentState, Modal, Popover } from '@keeco/components/basic';
 import { CircleCheck, ChevronLeft, ChevronRight, FileSearch, Sparkles } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import {
@@ -41,7 +41,11 @@ import type {
   OfficeProposalReviewActions,
   OfficeProposalReviewState
 } from './OfficeDocumentEditor';
-import { OfficeProposalChanges, officeProposalChanges } from './OfficeProposalChanges';
+import {
+  OfficeProposalChanges,
+  officeProposalChanges,
+  officeProposalSummary
+} from './OfficeProposalChanges';
 import { OfficeReferenceSettingsProvider, useOfficeDraftControls } from './OfficeReferenceSettings';
 import { OfficeProposalFeedback } from './OfficeProposalFeedback';
 import './OfficePreview.css';

@@ -84,9 +84,8 @@ import {
   OfficeProposalChanges,
   officeProposalChanges,
   officeProposalChangeTarget,
-  officeProposalSummary
+  sourceProposalPatches
 } from './OfficeProposalChanges';
-export { officeProposalSummary } from './OfficeProposalChanges';
 import { SlideShow as OfficeSlideShow } from '@keeco/components/advanced/SlideShow';
 import { EditorTabAction } from '@keeco/components/advanced/EditorTabStrip';
 import { useOverflowScroll } from '@keeco/components/advanced/useOverflowScroll';
@@ -1478,7 +1477,7 @@ function EditableOfficeDocument({
                 slides={presentable}
                 initialIndex={officePresentStart(slides, presentable, slides[index]?.slideId)}
                 renderSlide={renderSlide}
-                onClose={() => setPresenting(false)}
+                onClose={() => setPresentationStartIndex(undefined)}
               />
             );
           })()

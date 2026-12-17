@@ -975,16 +975,6 @@ async function dispatchMobileNativeRequest(
           },
           PREPARATION_DEADLINE_MS
         );
-        return jsonResponse(reply.status, reply.body);
-      };
-      if (route === 'GET /api/v1/standard-plugins/cordis')
-        return await answered('plugin.packages.list', { inventory: 'cordis' });
-      if (route === 'GET /api/v1/standard-plugins/capabilities')
-        return jsonResponse(200, { import: false, catalog: true });
-      if (route === 'GET /api/v1/standard-plugins/packages')
-        return await answered('plugin.packages.list', null, PREPARATION_DEADLINE_MS);
-      if (route === 'GET /api/v1/standard-plugins/installations')
-        return await answered('plugin.installations.list', null, PREPARATION_DEADLINE_MS);
       const control =
         /^\/api\/v1\/standard-plugins\/installations\/([^/]+)\/(enable|disable|revoke)$/u.exec(
           barePath

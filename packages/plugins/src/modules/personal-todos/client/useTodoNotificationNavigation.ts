@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiCommand } from '@keeco/shared/api';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
@@ -27,7 +28,16 @@ export function useTodoNotificationNavigation() {
       } finally {
         busy = false;
       }
-      return 'idle';
-    }
-  });
+    };
+    void open();
+    const timer = setInterval(() => void open(), 5000);
+    window.addEventListener('focus', open);
+    document.addEventListener('visibilitychange', open);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', open);
+      document.removeEventListener('visibilitychange', open);
+    };
+  }, [navigate]);
 }
