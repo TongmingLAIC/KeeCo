@@ -1568,6 +1568,22 @@ describe('AgentInputComposer', () => {
     expect(onPluginOpen).toHaveBeenCalledOnce();
   });
 
+  it('moves the agent list into an Add cascade folder; slash keeps the flat section', () => {
+    render(<ComposerHarness />);
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    const panel = screen.getByRole('listbox', { name: '添加内容' });
+    // 智能体不再平铺在 `+` 面板尾段，而是第四个级联文件夹行。
+    expect(within(panel).queryByRole('region', { name: '智能体' })).toBeNull();
+    fireEvent.click(within(panel).getByRole('button', { name: /^智能体/ }));
+    const flyout = within(panel).getByRole('listbox', { name: '智能体' });
+    const option = within(flyout).getByRole('option', { name: /财务助手/ });
+    fireEvent.click(option);
+    expect(
+      (screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value
+    ).toContain('@财务助手');
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
+  });
+
   it('keeps all skill options reachable from the Add skills folder with a count badge', () => {
     render(
       <AgentInputComposer

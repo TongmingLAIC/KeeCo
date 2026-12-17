@@ -730,9 +730,9 @@ export function AgentInputComposer({
   const [fileDropActive, setFileDropActive] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   /** `+` 面板级联：当前展开的文件夹（仅 addMenu 分支使用；其余面板恒为 null）。 */
-  const [cascadeFolder, setCascadeFolder] = useState<'plugins' | 'skills' | 'commands' | null>(
-    null
-  );
+  const [cascadeFolder, setCascadeFolder] = useState<
+    'plugins' | 'skills' | 'commands' | 'agents' | null
+  >(null);
   const [permissionOpen, setPermissionOpen] = useState(false);
   const [pluginMenuOpen, setPluginMenuOpen] = useState(false);
   const [pluginListOpen, setPluginListOpen] = useState(false);
@@ -1845,7 +1845,7 @@ export function AgentInputComposer({
   // `+` 技能文件夹用未过滤的技能组：userInvocable:false 的插件内技能仍可勾选，
   // 只在 `$` 独立面板里被 skillGroups 过滤。
   const skillCapabilityGroups = capabilities.filter((group) => group.id === 'skill');
-  // `+` 面板级联文件夹（仅 addMenu 分支消费）：插件/技能/指令各占一行，
+  // `+` 面板级联文件夹（仅 addMenu 分支消费）：插件/技能/指令/智能体各占一行，
   // 子项浮层复用各面板现成的行结构与状态文案。mention/slash/skill 面板不受影响。
   const cascadeBaseId = useId();
   const cascadeFolders: ComposerCascadeFolder[] = !addMenu
@@ -1964,13 +1964,49 @@ export function AgentInputComposer({
               {interfaceCopy('暂无可用指令')}
             </StatusNotice>
           )
-        }
+        },
+        ...(enabled.agents
+          ? [
+              {
+                id: 'agents' as const,
+                icon: Bot,
+                label: interfaceCopy('智能体'),
+                count: agentsLoading ? undefined : mentionSuggestions.length,
+                content: agentsLoading ? (
+                  <ContentState
+                    busy
+                    title={interfaceCopy('正在加载…')}
+                    className="agent-home-palette-empty"
+                  />
+                ) : mentionSuggestions.length ? (
+                  <div className="agent-home-palette-options">
+                    {mentionSuggestions.map((agent) => (
+                      <ComposerAgentOption
+                        key={agent.installationId ?? agent.id}
+                        agent={agent}
+                        selected={selectedParticipants.some(
+                          (item) => item.kind === 'agent' && sameAgentSelection(item, agent)
+                        )}
+                        onSelect={() => selectMention(agent)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
+                    {interfaceCopy('暂无可用的智能体')}
+                  </StatusNotice>
+                )
+              }
+            ]
+          : [])
       ];
 
-  // addMenu 与 slash/skill 面板共用的候选尾段：智能体、能力分组、执行机制与快捷指令。
+  // addMenu 与 slash/skill 面板共用的候选尾段：能力分组、执行机制与快捷指令；
+  // 智能体仅 slash/skill 面板平铺（addMenu 走「智能体」级联文件夹）。
   const paletteTail = (
     <>
       {enabled.agents &&
+      !addMenu &&
       (!pluginPalette || !normalizedTriggerQuery || mentionSuggestions.length > 0) ? (
         <section aria-label={interfaceCopy('智能体')}>
           <h3>{interfaceCopy('智能体')}</h3>
@@ -4543,7 +4579,7 @@ function ComposerPaletteOption({
  * 级联列表自身是定位祖先：浮层与它等高、无缝贴边；中间不得插入滚动容器，否则浮层被裁。
  */
 interface ComposerCascadeFolder {
-  id: 'plugins' | 'skills' | 'commands';
+  id: 'plugins' | 'skills' | 'commands' | 'agents';
   icon: LucideIcon;
   label: string;
   /** undefined（加载中）与 0 都不显示计数徽章。 */
@@ -4567,8 +4603,8 @@ function ComposerCascadeFolders({
 }: {
   baseId: string;
   folders: readonly ComposerCascadeFolder[];
-  openId: 'plugins' | 'skills' | 'commands' | null;
-  onOpenChange: (folder: 'plugins' | 'skills' | 'commands' | null) => void;
+  openId: 'plugins' | 'skills' | 'commands' | 'agents' | null;
+  onOpenChange: (folder: 'plugins' | 'skills' | 'commands' | 'agents' | null) => void;
 }) {
   const openTimer = useRef<number | undefined>(undefined);
   const closeTimer = useRef<number | undefined>(undefined);
