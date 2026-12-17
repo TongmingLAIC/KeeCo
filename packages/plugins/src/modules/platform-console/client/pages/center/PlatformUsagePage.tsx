@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatSuccessPercent } from './platform-success-percent';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Activity, ChartColumn, ChevronRight, CircleCheck, RotateCw } from 'lucide-react';
 import {
@@ -484,7 +485,7 @@ export default function PlatformUsagePage() {
                         [
                           '成功率',
                           counts && t.requestCount
-                            ? ((counts.successCount / t.requestCount) * 100).toFixed(1) + '%'
+                            ? formatSuccessPercent(counts.successCount, t.requestCount)
                             : '—'
                         ]
                       ]
