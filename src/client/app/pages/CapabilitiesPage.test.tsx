@@ -4274,6 +4274,353 @@ it('loads the community market one page at a time and extends it on demand', asy
   expect(screen.getByText('共 3 个插件')).toBeTruthy();
 });
 
+function communityBackend({
+  rows,
+  calls,
+  facets,
+  installedRows
+}: {
+  rows: unknown[];
+  calls?: Record<string, unknown>[];
+  facets?: unknown;
+  installedRows?: unknown[];
+}) {
+  return async (path: string, options?: { query?: Record<string, unknown> }) => {
+    if (path.endsWith('/linkee-community'))
+      return {
+        enabled: true,
+        account: linkedCommunityAccount,
+        expiresAt: communityExpiration(),
+        authorization: verifiedCommunityAuthorization,
+        credentialStorage: true
+      } as never;
+    if (path.endsWith('/markets/community/facets'))
+      return (facets ?? { platforms: [], publishers: [], tags: [] }) as never;
+    if (path.endsWith('/markets/community')) {
+      calls?.push({ ...options?.query });
+      return { configured: true, total: rows.length, plugins: rows } as never;
+    }
+    if (path === '/api/v1/skills/hub/installed')
+      return { data: installedRows ?? [] } as never;
+    throw new Error('Unexpected get: ' + path);
+  };
+}
+
+const communityFacets = {
+  platforms: [{ value: 'windows', count: 3 }],
+  publishers: [{ value: 'linkee-team', count: 4, label: '灵玑团队' }],
+  tags: [{ value: '编程', count: 12 }]
+};
+
+it('passes community directory sort and filters to the server and resets them from chips', async () => {
+  const rows = [
+    { id: id(61), name: '编程助手', summary: '写代码', tags: ['编程'], version: null, detailUrl: 'https://example.org/61' }
+  ];
+  const calls: Record<string, unknown>[] = [];
+  vi.mocked(pluginApiGet).mockImplementation(
+    communityBackend({ rows, calls, facets: communityFacets })
+  );
+  const mounted = mount('/market/plugins?view=community');
+  await screen.findByRole('link', { name: /编程助手/ });
+  expect(calls.at(-1)).toMatchObject({ sort: 'default', category: 'plugins' });
+
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '排序' }));
+  fireEvent.click(await screen.findByText('最近更新', { selector: '.ant-select-item-option-content' }));
+  await waitFor(() => expect(calls.at(-1)).toMatchObject({ sort: 'updated' }));
+
+  fireEvent.click(screen.getByRole('button', { name: '筛选' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: /编程/ }));
+  await waitFor(() => expect(calls.at(-1)).toMatchObject({ tag: ['编程'] }));
+  fireEvent.click(screen.getByRole('radio', { name: /windows/ }));
+  await waitFor(() => expect(calls.at(-1)).toMatchObject({ tag: ['编程'], system: 'windows' }));
+  expect(screen.getByText('场景分类 · 编程')).toBeTruthy();
+  expect(screen.getByText('适配系统 · windows')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: '重置筛选' }));
+  // The reset lands on the still-fresh default cache entry, so the key must
+  // lose the filter parts instead of re-fetching.
+  await waitFor(() => {
+    const keys = mounted.client
+      .getQueryCache()
+      .getAll()
+      .map((query) => JSON.stringify(query.queryKey));
+    expect(
+      keys.some((key) => key.includes('community-plugin-directory') && !key.includes('编程'))
+    ).toBe(true);
+  });
+  expect(screen.queryByText('场景分类 · 编程')).toBeNull();
+  expect(screen.queryByText('适配系统 · windows')).toBeNull();
+  expect(screen.queryByRole('button', { name: '重置筛选' })).toBeNull();
+});
+
+it('renders community directory card details and tolerates missing fields', async () => {
+  const rows = [
+    {
+      id: id(61),
+      name: '报表核对',
+      summary: '自动核对报表',
+      tags: ['编程', '写作', '办公', '教育', '财经'],
+      version: null,
+      latestVersion: 'v2',
+      iconUrl: 'https://cdn.example/icon.png',
+      heat: 1500,
+      detailUrl: 'https://example.org/61',
+      publisher: { label: '灵玑团队', logoUrl: 'https://cdn.example/logo.png', kind: 'team' }
+    },
+    {
+      id: id(62),
+      name: '极简技能',
+      summary: '字段最少的行',
+      tags: [],
+      version: null,
+      detailUrl: 'https://example.org/62'
+    }
+  ];
+  vi.mocked(pluginApiGet).mockImplementation(communityBackend({ rows, facets: communityFacets }));
+  mount('/market/plugins?view=community');
+  const rich = await screen.findByRole('link', { name: /报表核对/ });
+  expect(rich.querySelector('img[src="https://cdn.example/icon.png"]')).toBeTruthy();
+  expect(within(rich).getByText('灵玑团队')).toBeTruthy();
+  expect(within(rich).getByText('1.5k')).toBeTruthy();
+  expect(within(rich).getByText('+2')).toBeTruthy();
+  expect(within(rich).getByText('办公')).toBeTruthy();
+  const bare = screen.getByRole('link', { name: /极简技能/ });
+  expect(within(bare).queryByText(/个人发布|外部收录|灵玑团队/)).toBeNull();
+  expect(within(bare).queryByText(/^\+\d+$/)).toBeNull();
+  // The hub card keeps the version off the surface, like the community site.
+  expect(screen.queryByText('v2')).toBeNull();
+  expect(screen.getAllByRole('button', { name: '安装' }).length).toBe(2);
+});
+
+it('installs a community skill in one click and flips the card to use', async () => {
+  const row = {
+    id: id(63),
+    name: '报表核对',
+    summary: '自动核对报表',
+    tags: ['编程'],
+    version: null,
+    latestVersion: 'v2',
+    detailUrl: 'https://example.org/63',
+    publisher: { label: '个人发布', kind: 'individual' }
+  };
+  const preview = {
+    id: id(901),
+    status: 'previewed',
+    sourceKey: 'community',
+    remoteAssetId: id(63),
+    requestedVersion: 'v2',
+    actualVersion: 'v2',
+    archiveDigest: null,
+    manifestDigest: null,
+    entryContentDigest: null,
+    integrity: null,
+    findings: [],
+    failure: null,
+    installable: true,
+    localSkillId: null,
+    localRevisionId: null,
+    publicationDigest: null
+  };
+  let installed = false;
+  const installedRows = () =>
+    installed
+      ? [
+          {
+            acquisitionId: id(1901),
+            sourceKey: 'community',
+            remoteAssetId: id(63),
+            version: 'v2',
+            archiveDigest: null,
+            skill: { id: id(902), key: 'report', name: '报表核对' },
+            revisionId: id(903),
+            revision: null,
+            publicationDigest: 'digest',
+            installedAt: '2026-01-01T00:00:00.000Z'
+          }
+        ]
+      : [];
+  vi.mocked(pluginApiGet).mockImplementation(
+    communityBackend({ rows: [row], installedRows: installedRows() })
+  );
+  vi.mocked(pluginApiCommand).mockImplementation(async (path) => {
+    if (path === '/api/v1/skills/hub/acquisitions/preview')
+      return { data: { ...preview, entryHead: null, files: [], alreadyInstalled: null } } as never;
+    if (path === '/api/v1/skills/hub/acquisitions') {
+      installed = true;
+      vi.mocked(pluginApiGet).mockImplementation(
+        communityBackend({ rows: [row], installedRows: installedRows() })
+      );
+      return {
+        data: [
+          {
+            ...preview,
+            status: 'installed',
+            localSkillId: id(902),
+            localRevisionId: id(903),
+            publicationDigest: 'digest'
+          }
+        ]
+      } as never;
+    }
+    throw new Error('Unexpected command: ' + path);
+  });
+  mount('/market/plugins?view=community');
+  fireEvent.click(await screen.findByRole('button', { name: '安装' }));
+  await screen.findByRole('button', { name: '使用' });
+  expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions/preview', {
+    sourceKey: 'community',
+    remoteAssetId: id(63),
+    version: 'v2'
+  });
+  expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions', {
+    acquisitionIds: [id(901)]
+  });
+});
+
+it('reviews blocking community findings in the install dialog instead of installing', async () => {
+  const row = {
+    id: id(64),
+    name: '风险技能',
+    summary: '带阻断发现',
+    tags: [],
+    version: null,
+    latestVersion: 'v1',
+    detailUrl: 'https://example.org/64'
+  };
+  const blocked = {
+    id: id(901),
+    status: 'previewed',
+    sourceKey: 'community',
+    remoteAssetId: id(64),
+    requestedVersion: 'v1',
+    actualVersion: 'v1',
+    archiveDigest: null,
+    manifestDigest: null,
+    entryContentDigest: null,
+    integrity: null,
+    findings: [{ code: 'unsafe_entry', message: '入口包含未声明的命令', severity: 'high' }],
+    failure: null,
+    installable: false,
+    localSkillId: null,
+    localRevisionId: null,
+    publicationDigest: null
+  };
+  const backend = communityBackend({ rows: [row], installedRows: [] });
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
+    if (path.startsWith('/api/v1/skills/hub/acquisitions/')) return { data: blocked } as never;
+    return backend(path, options);
+  });
+  vi.mocked(pluginApiCommand).mockImplementation(async (path) => {
+    if (path === '/api/v1/skills/hub/acquisitions/preview')
+      return { data: { ...blocked, entryHead: null, files: [], alreadyInstalled: null } } as never;
+    throw new Error('Unexpected command: ' + path);
+  });
+  mount('/market/plugins?view=community');
+  fireEvent.click(await screen.findByRole('button', { name: '安装' }));
+  const dialog = await screen.findByRole('dialog', { name: '审核技能安装' });
+  expect(await within(dialog).findByText('入口包含未声明的命令')).toBeTruthy();
+  expect((within(dialog).getByRole('button', { name: '确认安装' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions/preview', {
+    sourceKey: 'community',
+    remoteAssetId: id(64),
+    version: 'v1'
+  });
+  expect(pluginApiCommand).not.toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions', {
+    acquisitionIds: [id(901)]
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('launches an installed community skill into a session', async () => {
+  const row = {
+    id: id(65),
+    name: '报表核对',
+    summary: '自动核对报表',
+    tags: [],
+    version: null,
+    latestVersion: 'v1',
+    detailUrl: 'https://example.org/65'
+  };
+  const installedRow = {
+    acquisitionId: id(1651),
+    sourceKey: 'community',
+    remoteAssetId: id(65),
+    version: 'v1',
+    archiveDigest: null,
+    skill: { id: id(902), key: 'report', name: '报表核对' },
+    revisionId: id(903),
+    revision: null,
+    publicationDigest: 'digest',
+    installedAt: '2026-01-01T00:00:00.000Z'
+  };
+  vi.mocked(pluginApiGet).mockImplementation(
+    communityBackend({ rows: [row], installedRows: [installedRow] })
+  );
+  mount('/market/plugins?view=community');
+  fireEvent.click(await screen.findByRole('button', { name: '使用' }));
+  expect(JSON.parse(screen.getByLabelText('navigation-state').textContent ?? 'null')).toMatchObject({
+    launchInstalledSkill: { skillId: id(902), revisionId: id(903), name: '报表核对' }
+  });
+});
+
+it('uninstalls an installed community skill from the card menu', async () => {
+  const row = {
+    id: id(65),
+    name: '报表核对',
+    summary: '自动核对报表',
+    tags: [],
+    version: null,
+    latestVersion: 'v1',
+    detailUrl: 'https://example.org/65'
+  };
+  let installed = true;
+  const installedRows = () =>
+    installed
+      ? [
+          {
+            acquisitionId: id(1651),
+            sourceKey: 'community',
+            remoteAssetId: id(65),
+            version: 'v1',
+            archiveDigest: null,
+            skill: { id: id(902), key: 'report', name: '报表核对' },
+            revisionId: id(903),
+            revision: null,
+            publicationDigest: 'digest',
+            installedAt: '2026-01-01T00:00:00.000Z'
+          }
+        ]
+      : [];
+  vi.mocked(pluginApiGet).mockImplementation(
+    communityBackend({ rows: [row], installedRows: installedRows() })
+  );
+  mount('/market/plugins?view=community');
+  await screen.findByRole('button', { name: '使用' });
+  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '卸载' }));
+  const dialog = await screen.findByRole('dialog', { name: '卸载「报表核对」？' });
+  expect(within(dialog).getByText(/采集记录/)).toBeTruthy();
+  vi.mocked(pluginApiCommand).mockImplementationOnce(async () => {
+    installed = false;
+    vi.mocked(pluginApiGet).mockImplementation(
+      communityBackend({ rows: [row], installedRows: installedRows() })
+    );
+    return { data: { uninstalled: true } } as never;
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: '卸载' }));
+  await waitFor(() =>
+    expect(pluginApiCommand).toHaveBeenCalledWith(
+      '/api/v1/skills/hub/installed/' + id(902) + '/uninstall',
+      {}
+    )
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(await screen.findByRole('button', { name: '安装' })).toBeTruthy();
+});
+
 it('opens the community source and keeps remote keywords separate from verified labels', async () => {
   let linked = false;
   vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {

@@ -19,6 +19,7 @@ export type HubKind = keyof typeof hubNames;
 export type Connection = CommunityStatus | { enabled: false };
 export const communityPath = '/api/v1/linkee-community';
 export const communityDirectoryPath = '/api/v1/plugins/markets/community';
+export const communityFacetsPath = '/api/v1/plugins/markets/community/facets';
 export const communityDirectoryPageSize = 50;
 export const communityDirectoryStaleMs = 120_000;
 export function communityDirectoryQueryKey(parts: {
@@ -28,8 +29,16 @@ export function communityDirectoryQueryKey(parts: {
   locale: string;
   category: HubKind;
   term: string;
+  sort?: string;
+  tags?: string[];
+  publishers?: string[];
+  system?: string;
+  clientType?: string;
+  contributor?: string;
 }) {
-  return [
+  // Non-default conditions join the key so any filter change restarts paging at
+  // page one; defaults stay out so the prefetch entry keeps warming the plain view.
+  const key: unknown[] = [
     'community-plugin-directory',
     parts.subjectId,
     parts.tenantId,
@@ -38,7 +47,26 @@ export function communityDirectoryQueryKey(parts: {
     parts.category,
     parts.term
   ];
+  if (parts.sort && parts.sort !== 'default') key.push(parts.sort);
+  if (parts.tags?.length) key.push(['tags', ...[...parts.tags].sort()]);
+  if (parts.publishers?.length) key.push(['publishers', ...[...parts.publishers].sort()]);
+  if (parts.system) key.push(['system', parts.system]);
+  if (parts.clientType) key.push(['clientType', parts.clientType]);
+  if (parts.contributor) key.push(['contributor', parts.contributor]);
+  return key;
 }
+export type CommunityDirectoryFacetEntry = {
+  value: string;
+  count: number;
+  label?: string;
+  image?: string | null;
+  heat?: number | null;
+};
+export type CommunityDirectoryFacets = {
+  platforms?: CommunityDirectoryFacetEntry[] | null;
+  publishers?: CommunityDirectoryFacetEntry[] | null;
+  tags?: CommunityDirectoryFacetEntry[] | null;
+};
 export type CommunityDirectoryRow = {
   id: string;
   name: string;
