@@ -220,6 +220,9 @@ export interface DisplayChart {
         /** c:dispUnits/c:builtInUnit: the divisor applied to axis labels
          *  (thousands → 1000, millions → 1e6, ...). */
         displayUnit?: number | undefined;
+        /** c:dispUnits/c:dispUnitsLbl: the unit caption drawn beside the axis
+         *  ("Thousands"), taken from its rich-text run. */
+        displayUnitLabel?: string | undefined;
       }
     | undefined;
   categories: string[];
@@ -447,6 +450,31 @@ function displayUnitValue(axis: XmlElement | undefined): number | undefined {
     default:
       return undefined;
   }
+}
+
+const BUILT_IN_UNIT_LABELS: Record<string, string> = {
+  hundreds: 'Hundreds',
+  thousands: 'Thousands',
+  tenThousands: 'Ten Thousands',
+  hundredThousands: 'Hundred Thousands',
+  millions: 'Millions',
+  tenMillions: 'Ten Millions',
+  hundredMillions: 'Hundred Millions',
+  billions: 'Billions',
+  trillions: 'Trillions'
+};
+
+/** c:dispUnits/c:dispUnitsLbl: the caption drawn beside the unit-scaled axis.
+ *  A custom c:tx run overrides the built-in English label; the block without
+ *  one still shows the default caption. */
+function displayUnitLabelValue(axis: XmlElement | undefined): string | undefined {
+  const dispUnits = axis && directChildren(axis, NS.chart, 'dispUnits')[0];
+  const label = dispUnits && directChildren(dispUnits, NS.chart, 'dispUnitsLbl')[0];
+  if (!label) return undefined;
+  const custom = titleText(directChildren(label, NS.chart, 'tx')[0]).trim();
+  if (custom) return custom;
+  const unit = directChildren(dispUnits!, NS.chart, 'builtInUnit')[0];
+  return unit ? BUILT_IN_UNIT_LABELS[attr(unit, 'val') ?? ''] : undefined;
 }
 
 /** c:valAx/c:numFmt@formatCode: the value-axis label format, when the author
@@ -1296,7 +1324,8 @@ export function parseChart(
             directChildren(axisScaling ?? valueAxisNode, NS.chart, 'logBase')[0]
           ),
           formatCode: valueAxisFormat(valueAxisNode),
-          displayUnit: displayUnitValue(valueAxisNode)
+          displayUnit: displayUnitValue(valueAxisNode),
+          displayUnitLabel: displayUnitLabelValue(valueAxisNode)
         }
       : undefined,
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),
