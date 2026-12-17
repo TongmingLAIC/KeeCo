@@ -1169,6 +1169,21 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   }
   const barW = slot / groupFactor;
   const groupWidth = barW * (stacked ? 1 : seriesCount - overlap / 100);
+  // c:serLines on a stacked bar/column joins each series boundary across
+  // categories: a line runs through the cumulative top of every series.
+  if (stacked && chart.serLines && drawable.length > 1) {
+    const boundaryStroke = drawable[0]?.color ?? '#94A3B8';
+    for (let boundary = 0; boundary < drawable.length; boundary++) {
+      const points: Array<{ x: number; y: number }> = [];
+      chart.categories.forEach((_label, index) => {
+        let cumulative = 0;
+        for (let at = 0; at <= boundary; at++) cumulative += drawable[at]?.values[index] ?? 0;
+        points.push({ x: x + slot * (categorySlot(index) + 0.5), y: valueY(cumulative) });
+      });
+      if (points.length < 2) continue;
+      body += `<polyline points="${points.map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(' ')}" fill="none" stroke="${boundaryStroke}" stroke-width="1"/>`;
+    }
+  }
   chart.categories.forEach((_label, index) => {
     const groupLeft = x + categorySlot(index) * slot + (slot - groupWidth) / 2;
     // Running baselines along the value axis (upward for positive segments,

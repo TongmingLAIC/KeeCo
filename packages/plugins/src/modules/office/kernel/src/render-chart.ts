@@ -82,6 +82,9 @@ export interface DisplayChart {
   /** c:dLbls/c:txPr/a:bodyPr@rot: data-label text rotation in degrees. */
   dataLabelRotation?: number | undefined;
   showMarkers?: boolean | undefined;
+  /** c:barChart/c:serLines: a connector line joins each stacked series
+   *  boundary across categories. */
+  serLines?: boolean | undefined;
   /** c:lineChart/c:dropLines: a vertical line from each point to the axis. */
   dropLines?: boolean | undefined;
   /** c:lineChart/c:hiLowLines: a vertical line spanning each category's
@@ -1215,6 +1218,10 @@ export function parseChart(
     dataLabelFill: dataLabels.fill,
     dataLabelRotation: dataLabels.rotation,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
+    serLines:
+      (kind === 'bar' || kind === 'column') &&
+      (groupingValue(host) === 'stacked' || groupingValue(host) === 'percentStacked') &&
+      !!directChildren(host, NS.chart, 'serLines').length,
     dropLines: kind === 'line' && !!directChildren(host, NS.chart, 'dropLines').length,
     hiLowLines: kind === 'line' && !!directChildren(host, NS.chart, 'hiLowLines').length,
     upDownBars: kind === 'line' ? upDownBarsValue(host, resolveColor) : undefined,
