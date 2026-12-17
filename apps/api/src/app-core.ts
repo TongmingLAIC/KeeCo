@@ -11,6 +11,7 @@ import { isServicePath } from './ui.js';
 import { hasLocalWebsocketRoute } from './local-websocket.js';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
 import helmet from '@fastify/helmet';
+import compress from '@fastify/compress';
 import { existsSync, createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
@@ -76,7 +77,7 @@ export interface LocalHttpAppOptions {
   readonly devUi?: { upstream: string; additionalOrigins: readonly string[] };
 }
 
-export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstance {
+export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger:
       options.loggingLevel === 'silent'
@@ -99,6 +100,18 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     routerOptions: { maxParamLength: 256 },
     requestTimeout: 15000,
     keepAliveTimeout: 5000
+  });
+  // Compress JSON/text responses only: the custom type regex replaces the
+  // plugin default, which also matched octet-stream. text/event-stream never
+  // matches and the mime-db fallback marks it non-compressible, so SSE stays
+  // unbuffered; binaries (images, archives, attachment downloads) fail both
+  // checks and pass through untouched. 206/Content-Range responses are
+  // skipped by the plugin itself. The await matters: @fastify/compress wires
+  // compression through an onRoute hook, so the registration must settle
+  // BEFORE the first route mounts. Mirrors apps/api/src/web/foundation.ts.
+  await app.register(compress, {
+    threshold: 1024,
+    customTypes: /^text\/(?!event-stream)|(?:\+|\/)json(?:;|$)/u
   });
   // The personal-local entry serves the same built SPA as the Web composition
   // root, so it carries the same defensive headers. Without this the loopback

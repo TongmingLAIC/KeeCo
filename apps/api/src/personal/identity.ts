@@ -296,7 +296,7 @@ export async function composeIdentity(d: RuntimeScope) {
   const calendarProductApps = resolveCalendarProductApps(config.calendarConnections);
   const bootstrapProofs = new LocalBootstrapProofs();
   const shutdownUpgrades = new AbortController();
-  const app = createLocalHttpApp({
+  const app = await createLocalHttpApp({
     shutdownSignal: shutdownUpgrades.signal,
     ...(config.downloadPublisher ? { downloadPublisher: config.downloadPublisher } : {}),
     bootstrapProofs,

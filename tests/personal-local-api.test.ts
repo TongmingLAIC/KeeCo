@@ -82,7 +82,7 @@ describe('personal-local HTTP base', () => {
     const staticRoot = join(directory, 'ui');
     await mkdir(staticRoot);
     await writeFile(join(staticRoot, 'index.html'), '<title>KeeCo</title>');
-    app = createLocalHttpApp({
+    app = await createLocalHttpApp({
       bootstrapProofs,
       staticRoot,
       loggingLevel: 'silent',
