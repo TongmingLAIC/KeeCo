@@ -37,6 +37,7 @@
       "properties": {
         "ref": { "$ref": "#/$defs/externalToken" },
         "role": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "href": { "type": "string", "maxLength": 2048 },
         "name": { "type": "string", "maxLength": 1000 },
         "valuePreview": { "type": "string", "maxLength": 200 },
         "actionable": { "type": "boolean" },

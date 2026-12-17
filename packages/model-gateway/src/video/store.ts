@@ -66,10 +66,11 @@ export class SqlVideoJobStore implements VideoJobStore {
     action: string,
     id: string,
     payload: string,
-    at: string
+    at: string,
+    db: Pick<StorageEngine, 'transaction'> = this.engine
   ) {
     try {
-      await this.engine.transaction([
+      await db.transaction([
         { ...change, expectRows: 1 },
         { sql: AUDIT, params: [principal.tenantId, principal.userId, action, id, payload, at] }
       ]);
@@ -94,8 +95,9 @@ export class SqlVideoJobStore implements VideoJobStore {
   }
   async create(job: VideoJob) {
     const { tenantId, userId } = job.principal;
-    await this.engine.coordinate(`video-queue:${tenantId}:${userId}`, () =>
-      this.audited(
+    await this.engine.transact(async (tx) => {
+      await tx.lock(`video-queue:${tenantId}:${userId}`);
+      return this.audited(
         {
           sql: `INSERT INTO model_video_jobs(id,tenant_id,user_id,model_identifier,idempotency_key,record,next_poll_at,state,reservation_id)
             SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM model_video_jobs WHERE tenant_id=? AND user_id=? AND next_poll_at IS NOT NULL)<20
@@ -118,9 +120,10 @@ export class SqlVideoJobStore implements VideoJobStore {
         'model.video.create',
         job.id,
         transition(job),
-        job.createdAt
-      )
-    );
+        job.createdAt,
+        tx
+      );
+    });
     const saved = await this.find(job.principal, job.idempotencyKey);
     if (!saved) throw new VideoJobError('video_queue_full', 429);
     return saved;
@@ -149,9 +152,10 @@ export class SqlVideoJobStore implements VideoJobStore {
   }
   /** The lease is taken only while the chosen job is still unleased, so two claimers never share one. */
   claim(now: number, leaseMs: number, id?: string) {
-    return this.engine.coordinate('video-jobs:claim', async () => {
+    return this.engine.transact(async (tx) => {
+      await tx.lock('video-jobs:claim');
       const row = (
-        await this.engine.query(
+        await tx.query(
           `UPDATE model_video_jobs SET lease_token=?,lease_until=?
             WHERE id=(SELECT id FROM model_video_jobs WHERE next_poll_at<=? AND lease_until<=? AND (CAST(? AS TEXT) IS NULL OR id=?) ORDER BY next_poll_at,id LIMIT 1)
               AND next_poll_at<=? AND lease_until<=? RETURNING *`,

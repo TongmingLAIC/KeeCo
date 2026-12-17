@@ -428,6 +428,7 @@
       "models": "Models",
       "modelServices": "Model services",
       "traces": "Model requests",
+      "serviceAccounts": "Service accounts",
       "gatewaySecurity": "Gateway security",
       "speechRecognition": "Speech recognition",
       "agentCenter": "Agents",
@@ -1003,7 +1004,7 @@
     "smtpUseTls": "TLS encrypted connection",
     "oauthEnable": "Enable OAuth sign-in",
     "oauthLoadError": "OAuth settings could not be loaded",
-    "oauthCallbackInvalid": "Use HTTPS with path /auth/callback and provider={{provider}}",
+    "oauthCallbackInvalid": "Use this domain’s HTTPS callback URL, such as https://{{hostname}}/auth/callback/{{provider}}",
     "oauth": {
       "feishu": {
         "title": "Feishu OAuth"

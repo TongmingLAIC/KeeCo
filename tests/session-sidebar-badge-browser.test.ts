@@ -34,6 +34,8 @@ it.each(['hover', 'focus'] as const)(
       const rows = page.locator('.sess-history-entry');
       await rows.first().waitFor();
       for (const row of await rows.all()) {
+        const label = row.locator('.sess-history-line');
+        const start = await label.evaluate((node) => node.getBoundingClientRect().left);
         if (interaction === 'hover') await row.hover();
         else await row.focus();
         const badge = row.locator('.native-agent-badge');
@@ -44,6 +46,7 @@ it.each(['hover', 'focus'] as const)(
           return text.left - badge.right;
         });
         expect(gap).toBeGreaterThanOrEqual(4);
+        expect(await label.evaluate((node) => node.getBoundingClientRect().left)).toBe(start);
         expect((await row.screenshot()).byteLength).toBeGreaterThan(0);
       }
     } finally {

@@ -50,7 +50,7 @@ export const permissionCatalogDetail: CatalogDetailProvider = ({ pkg, active, in
 };
 
 export function createPermissionRecordsUIPlugin(
-  Activity: ComponentType<SlotOwner<'permission.records'>>
+  loadActivity: () => Promise<ComponentType<SlotOwner<'permission.records'>>>
 ): Plugin.Object {
   return {
     name: 'keeco-permission-records-ui',
@@ -60,7 +60,7 @@ export function createPermissionRecordsUIPlugin(
         { name: 'permission.records', key: 'link' },
         async () => PermissionRecordLink
       );
-      ctx.slots.register({ name: 'permission.records', key: 'activity' }, async () => Activity);
+      ctx.slots.register({ name: 'permission.records', key: 'activity' }, loadActivity);
     }
   };
 }

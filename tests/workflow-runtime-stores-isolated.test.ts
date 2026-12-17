@@ -59,7 +59,8 @@ import { workflowDigest } from '../packages/execution-plane/src/harness/workflow
 import {
   boundedTestDatabase,
   dropTestSchema,
-  migrateTestSchema
+  migrateTestSchema,
+  testDatabaseConfigPath
 } from './helpers/bounded-test-database.js';
 import { baseNode, definition, edge, end, start } from './helpers/graph-driver-fixtures.js';
 import { localAdmissionRunPort, localSessionAdmission } from './helpers/local-stores.js';
@@ -67,7 +68,7 @@ import { localAdmissionRunPort, localSessionAdmission } from './helpers/local-st
 // Full shared runtime and actual identity/catalog/session/run stores. This graph contains only
 // a timer and data nodes: no model, substitute model, provider or tool response is configured.
 for (const driver of ['sqlite', 'postgres'] as const) {
-  const test = driver === 'postgres' && !existsSync('.local/test-database.yaml') ? it.skip : it;
+  const test = driver === 'postgres' && !existsSync(testDatabaseConfigPath) ? it.skip : it;
   test(`${driver}: shared runtime resumes a debug session and production HTTP enforces owner, delivery and cancellation authority`, async () => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-workflow-runtime-'));
     let db: SqliteDatabase | undefined,
@@ -78,7 +79,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
     try {
       if (driver === 'sqlite') db = await SqliteDatabase.open(join(root, 'runtime.sqlite'));
       else {
-        const config = await loadConfig('.local/test-database.yaml');
+        const config = await loadConfig(testDatabaseConfigPath);
         if (!config.database) throw new Error('TEST database required');
         schema = 'workflow_runtime_' + randomBytes(6).toString('hex');
         pool = createPool(boundedTestDatabase(config.database, schema), () => {});
@@ -612,6 +613,24 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       await runtime!.pump();
       await service!.recover();
       const task = (await runtime!.observe(tenantId, approvalId))!.humanTasks[0]!;
+      // A finished timer between an older approval and a newer timer must get a turn.
+      const timer = await queue!.create({ ...input, deliveryKey: 'first-timer' });
+      await runtime!.pump();
+      await service!.recover();
+      const newer = await queue!.create({ ...input, deliveryKey: 'second-timer' });
+      await runtime!.pump();
+      now = new Date(now.getTime() + 2000);
+      await service!.recover();
+      await runtime!.reconcileTerminal(1);
+      await runtime!.reconcileTerminal(1);
+      expect((await queue!.get(tenantId, timer.execution.id))!.status).toBe('succeeded');
+      expect((await queue!.get(tenantId, newer.execution.id))!.status).toBe('running');
+      now = new Date(now.getTime() + 2000);
+      await service!.recover();
+      await runtime!.reconcileTerminal(1);
+      await runtime!.reconcileTerminal(1);
+      expect((await queue!.get(tenantId, newer.execution.id))!.status).toBe('succeeded');
+      expect((await queue!.get(tenantId, approvalId))!.status).toBe('running');
       const decisionUrl = `/api/runtime/v1/human-tasks/decisions?humanTaskID=${task.id}`;
       const decision = {
         approved: true,

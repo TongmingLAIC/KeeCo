@@ -1,5 +1,6 @@
 /** Prepared for unified US14 verification. */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ApiError } from '@keeco/shared/api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
@@ -17,6 +18,7 @@ import SubmissionRecovery from './SubmissionRecovery';
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   window.sessionStorage.clear();
   vi.clearAllMocks();
 });
@@ -42,6 +44,107 @@ function persist(key: string, text: string, extra: Record<string, unknown> = {})
 }
 
 describe('submission recovery after reload', () => {
+  it('keeps recovery beside the editable draft and rechecks the receipt on resume', async () => {
+    persist('mobile-edit:new', '原请求');
+    mocks.status.mockRejectedValueOnce(new Error('offline'));
+    const view = (draftText: string) => (
+      <SubmissionRecovery
+        mobile
+        submissionKey="mobile-edit:new"
+        busy={false}
+        draftText={draftText}
+        onAccepted={vi.fn()}
+      />
+    );
+    const { rerender } = render(view('原请求'));
+    expect(await screen.findByText('暂未确认送达')).toBeTruthy();
+    expect(screen.queryByText('原请求')).toBeNull();
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+    rerender(view('新草稿'));
+    expect(screen.getByText('原请求')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重试原消息' })).toBeTruthy();
+    mocks.status.mockResolvedValueOnce({ status: 'accepted', sessionId: 'received' });
+    fireEvent.focus(window);
+    expect(await screen.findByRole('button', { name: '打开会话' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '重试原消息' })).toBeNull();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+  it('reads a delayed mobile receipt without sending again or waiting for app resume', async () => {
+    vi.useFakeTimers();
+    persist('late-mobile:new', '原请求');
+    mocks.status
+      .mockResolvedValueOnce({ status: 'pending' })
+      .mockResolvedValueOnce({ status: 'accepted', sessionId: 'received' });
+    render(
+      <SubmissionRecovery
+        mobile
+        submissionKey="late-mobile:new"
+        busy={false}
+        onAccepted={vi.fn()}
+      />
+    );
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(screen.getByRole('button', { name: '打开会话' })).toBeTruthy();
+    expect(mocks.status).toHaveBeenCalledTimes(2);
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+  it('does not turn a confirmed delivery back into a retry on reload', () => {
+    persist('received-mobile:new', '原请求', { recoveredSessionId: 'received' });
+    render(
+      <SubmissionRecovery
+        mobile
+        submissionKey="received-mobile:new"
+        busy={false}
+        onAccepted={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '打开会话' }));
+    expect(mocks.navigate).toHaveBeenCalledWith('/session/received');
+    expect(mocks.status).not.toHaveBeenCalled();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+  it('offers the confirmed session when the mobile retry loses its response', async () => {
+    persist('mobile-retry:new', '原请求');
+    mocks.status
+      .mockResolvedValueOnce({ status: 'pending' })
+      .mockResolvedValueOnce({ status: 'accepted', sessionId: 'received' });
+    mocks.submit.mockRejectedValueOnce(new ApiError(503, '暂时无法完成操作，请稍后重试。'));
+    render(
+      <SubmissionRecovery
+        mobile
+        submissionKey="mobile-retry:new"
+        busy={false}
+        onAccepted={vi.fn()}
+        draftText="原请求"
+      />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '重试' }));
+    fireEvent.click(await screen.findByRole('button', { name: '打开会话' }));
+    expect(mocks.navigate).toHaveBeenCalledWith('/session/received');
+    expect(mocks.submit).toHaveBeenCalledTimes(1);
+    expect(mocks.draft).not.toHaveBeenCalled();
+  });
+  it('removes the retry action when a refused input is confirmed unaccepted', async () => {
+    persist('mobile-refused:new', '原请求');
+    mocks.status
+      .mockResolvedValueOnce({ status: 'pending' })
+      .mockResolvedValueOnce({ status: 'not_accepted' });
+    mocks.submit.mockRejectedValueOnce(new ApiError(403, 'forbidden'));
+    const refused = vi.fn();
+    render(
+      <SubmissionRecovery
+        mobile
+        submissionKey="mobile-refused:new"
+        busy={false}
+        onAccepted={vi.fn()}
+        onRefused={refused}
+        draftText="原请求"
+      />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '重试' }));
+    await waitFor(() => expect(refused).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+  });
   it('keeps a send pending without offering the session while its status is unconfirmed', async () => {
     persist('pending-with-session:new', '继续之前的目标');
     mocks.status.mockResolvedValueOnce({ status: 'pending', sessionId: 'partially-created' });

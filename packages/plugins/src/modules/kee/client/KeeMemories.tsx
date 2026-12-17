@@ -1,22 +1,30 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookMarked, Pencil, Plus, Search, Undo2 } from 'lucide-react';
+import { BookMarked, Bot, ChevronRight, Pencil, Plus, Search, Undo2 } from 'lucide-react';
 import {
   memoryEntryChangeSchema,
   memoryEntryKindSchema,
-  type MemoryEntryChange,
   type PersonalMemoryEntry
 } from '@keeco/contracts';
 import { Button, Modal, QueryState, Select } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
-import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
-import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
+import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { KeeActionButton, KeeBadge, KeeFullTextButton } from './KeeCard';
+import {
+  collaborationDraft,
+  KeeCollaborationPreference,
+  preferenceText
+} from './KeeCollaborationPreference';
+import {
+  personalEntryError,
+  usePersonalEntryChange,
+  usePersonalEntries as useKeeMemoryEntries
+} from '@keeco/plugins/memory/client';
 import { KeeMarkdown } from './KeeMarkdown';
+
+export { useKeeMemoryEntries };
 
 export const memoryKindLabels: Record<PersonalMemoryEntry['kind'], string> = {
   fact: '事实',
@@ -28,22 +36,8 @@ export const memoryKindLabels: Record<PersonalMemoryEntry['kind'], string> = {
   skill: '技能'
 };
 type Selection =
-  { operation: 'create' } | { operation: 'correct' | 'revoke'; entry: PersonalMemoryEntry };
-
-function writeError(error: unknown) {
-  if (error instanceof ApiError) {
-    switch (apiProblemCode(error)) {
-      case 'memory_duplicate':
-        return copy('已有相同的记忆条目。');
-      case 'memory_conflict':
-      case 'memory_deleted':
-        return copy('这条记忆已变更。请重新打开条目后再操作。');
-      case 'memory_denied':
-        return copy('当前账号无法更改个人记忆。');
-    }
-  }
-  return copy('记忆保存失败，请重试。');
-}
+  | { operation: 'create'; collaboration?: boolean }
+  | { operation: 'correct' | 'revoke'; entry: PersonalMemoryEntry };
 
 function MemoryEntryDialog({
   selection,
@@ -56,29 +50,15 @@ function MemoryEntryDialog({
 }) {
   const entry = selection.operation === 'create' ? null : selection.entry;
   const revoke = selection.operation === 'revoke';
-  const [kind, setKind] = useState(entry?.kind ?? 'fact');
-  const [text, setText] = useState(entry?.text ?? '');
-  const textId = useId();
-  const attempt = useRef<{ change: string; id: string } | undefined>(undefined);
-  const write = useMutation({
-    mutationFn: (change: MemoryEntryChange) => {
-      const serialized = JSON.stringify(change);
-      if (attempt.current?.change !== serialized)
-        attempt.current = { change: serialized, id: createClientIdempotencyKey('memory-entry') };
-      return scopedMemoryApi.writeEntry({ commandId: attempt.current.id, change });
-    },
-    onSuccess: async () => {
-      await refresh();
-      close();
-    },
-    onError: (error) => {
-      if (
-        error instanceof ApiError &&
-        ['memory_conflict', 'memory_deleted'].includes(apiProblemCode(error) ?? '')
-      )
-        void refresh();
-    }
+  const [preference, setPreference] = useState(() => {
+    if (selection.operation === 'correct') return collaborationDraft(selection.entry);
+    if (selection.operation === 'create' && selection.collaboration) return collaborationDraft();
   });
+  const [kind, setKind] = useState(preference ? 'preference' : (entry?.kind ?? 'fact'));
+  const [body, setBody] = useState(entry?.text ?? '');
+  const text = preference ? preferenceText(preference) : body;
+  const textId = useId();
+  const write = usePersonalEntryChange(refresh, close);
   const valid = memoryEntryChangeSchema.safeParse(
     selection.operation === 'create'
       ? { operation: 'create', kind, text }
@@ -102,8 +82,10 @@ function MemoryEntryDialog({
     <Modal
       open
       overlaySize="compact"
-      title={copy(revoke ? '撤销这条记忆？' : entry ? '更正记忆' : '新增记忆')}
-      okText={copy(revoke ? '撤销记忆' : entry ? '保存更正' : '保存记忆')}
+      title={copy(
+        revoke ? '撤销这条记忆？' : preference ? '协作偏好' : entry ? '更正记忆' : '新增记忆'
+      )}
+      okText={copy(revoke ? '撤销记忆' : entry ? '保存更正' : preference ? '保存偏好' : '保存记忆')}
       cancelText={copy('取消')}
       okButtonProps={{ disabled: !valid.success || unchanged, danger: revoke }}
       cancelButtonProps={{ disabled: write.isPending }}
@@ -120,6 +102,12 @@ function MemoryEntryDialog({
           <p>{copy('撤销后，这条记忆会从列表和召回结果中移除。')}</p>
           {entry && <KeeMarkdown>{entry.text}</KeeMarkdown>}
         </div>
+      ) : preference ? (
+        <KeeCollaborationPreference
+          value={preference}
+          onChange={setPreference}
+          disabled={write.isPending}
+        />
       ) : (
         <div className="kee-memory-fields">
           <label>
@@ -142,26 +130,17 @@ function MemoryEntryDialog({
             maxLength={8000}
             disabled={write.isPending}
             autoSize={{ minRows: 4, maxRows: 10 }}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => setBody(event.target.value)}
           />
         </div>
       )}
       {write.isError && (
         <StatusNotice className="kee-memory-error" tone="error" role="alert">
-          {writeError(write.error)}
+          {personalEntryError(write.error)}
         </StatusNotice>
       )}
     </Modal>
   );
-}
-
-export function useKeeMemoryEntries(identity: readonly (string | undefined)[], enabled: boolean) {
-  return useQuery({
-    queryKey: ['personal-memory-entries', ...identity],
-    queryFn: ({ signal }) => scopedMemoryApi.entries({ signal }),
-    enabled,
-    retry: false
-  });
 }
 
 function MemoryCard({
@@ -179,6 +158,7 @@ function MemoryCard({
   return (
     <li className="kee-card kee-memory-card">
       <div className="kee-card-meta">
+        <Bot size={18} aria-hidden />
         <KeeBadge>{copy(memoryKindLabels[entry.kind])}</KeeBadge>
         <time dateTime={entry.updatedAt}>{date.format(new Date(entry.updatedAt))}</time>
       </div>
@@ -244,7 +224,12 @@ export function KeeMemories({ entries }: { entries: ReturnType<typeof useKeeMemo
         {!entries.isError && entries.data && (
           <KeeBadge>{copy('{{count}} 条记忆', { count: entries.data.length })}</KeeBadge>
         )}
-        <div className="kee-section-action">{add}</div>
+        <div className="kee-section-action kee-memory-create">
+          <Button onClick={() => setSelection({ operation: 'create', collaboration: true })}>
+            {copy('协作偏好')}
+          </Button>
+          {add}
+        </div>
       </div>
       <QueryState
         isLoading={entries.isPending}
@@ -323,6 +308,11 @@ export function KeeMemories({ entries }: { entries: ReturnType<typeof useKeeMemo
           );
         }}
       </QueryState>
+      <Link to="/memory/personal" className="kee-settings-link">
+        <span>{copy('记忆空间')}</span>
+        <span className="kee-settings-value">{copy('管理记忆')}</span>
+        <ChevronRight size={16} aria-hidden />
+      </Link>
       {selection && (
         <MemoryEntryDialog
           selection={selection}

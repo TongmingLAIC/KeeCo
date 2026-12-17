@@ -10,14 +10,14 @@ import {
   type ReactNode,
   type RefObject
 } from 'react';
-import type { SessionDocumentReference } from '@keeco/contracts';
+import { validDocumentComparison, type SessionDocumentReference } from '@keeco/contracts';
 import type { OfficeSelection } from '@keeco/shared/api/types/office';
 import { Button, IconButton, ListItemButton, Select } from '@keeco/components/basic';
 import {
   AppearanceRow,
   appearanceSelectProps
 } from '@keeco/components/advanced/AppearanceSettings';
-import { ArrowLeft, FileText, Settings2, Quote } from 'lucide-react';
+import { ArrowLeft, FileText, Files, Settings2, Quote } from 'lucide-react';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useDocumentOperationMode } from '@keeco/shared/systemAppearance/documentOperationMode';
@@ -25,6 +25,9 @@ import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { sheetCellPosition } from './officeSheetWindow';
 import { sheetReferenceRange } from './officeSheetEditing';
 import './OfficeReferenceSettings.css';
+export { OfficeComparisonTracking } from './OfficeComparisonTracking';
+export { comparisonReviewPrompt } from './comparisonTracking';
+export { comparisonOwnerKey } from './comparisonFeed';
 
 type ReferenceControls = {
   references: SessionDocumentReference[];
@@ -86,6 +89,10 @@ export function useOfficeReferencePreview() {
   return useContext(PreviewContext);
 }
 
+export function useOfficeDraftControls() {
+  return useContext(SettingsContext);
+}
+
 export function useOfficeReferenceCount(documentId?: string) {
   const controls = useContext(SettingsContext);
   return (
@@ -102,17 +109,22 @@ export function DocumentOperationSettings({
 }) {
   useInterfaceLanguage();
   const [mode, update] = useDocumentOperationMode(subjectId);
+  const comparing = useOfficeDraftControls()?.references.some((entry) => entry.comparisonRole);
   const [failed, setFailed] = useState(false);
   return (
     <div className="office-document-operation-settings keeco-appearance">
       <AppearanceRow
         title={interfaceCopy('文档操作方式')}
         description={
-          mode === 'edit'
-            ? interfaceCopy('发送后，AI 可直接修改此范围并保存。')
-            : mode === 'analyze'
-              ? interfaceCopy('AI 仅分析引用内容，不修改文档。')
-              : interfaceCopy('AI 生成修改建议，由你核对后应用。')
+          comparing && mode === 'edit'
+            ? interfaceCopy(
+                '核对期间基准只读，其他文档最多生成修改建议。退出核对后恢复这里的设置。'
+              )
+            : mode === 'edit'
+              ? interfaceCopy('发送后，AI 可直接修改此范围并保存。')
+              : mode === 'analyze'
+                ? interfaceCopy('AI 仅分析引用内容，不修改文档。')
+                : interfaceCopy('AI 生成修改建议，由你核对后应用。')
         }
       >
         <Select
@@ -132,6 +144,87 @@ export function DocumentOperationSettings({
         <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('设置未保存，请检查本机存储后重试。')}
         </StatusNotice>
+      ) : null}
+    </div>
+  );
+}
+
+export function OfficeComparisonSettings({
+  references,
+  disabled,
+  onChange
+}: {
+  references: SessionDocumentReference[];
+  disabled?: boolean;
+  onChange: (sourceId?: string) => void;
+}) {
+  useInterfaceLanguage();
+  const [open, setOpen] = useState(false);
+  const documents = new Map(references.map(({ selection }) => [selection.documentId, selection]));
+  const comparing = references.some((entry) => entry.comparisonRole);
+  const controls = useOfficeDraftControls();
+  const [mode] = useDocumentOperationMode(controls?.subjectId);
+  if (documents.size < 2 && !comparing) return null;
+  const source = references.find((entry) => entry.comparisonRole === 'source')?.selection;
+  const valid = source && validDocumentComparison(references);
+  const choose = (sourceId?: string) => {
+    setOpen(false);
+    onChange(sourceId);
+  };
+  return (
+    <div className="office-comparison">
+      <OfficeToolbarPopover
+        open={open}
+        onOpenChange={setOpen}
+        placement="topLeft"
+        trigger={(expanded) => (
+          <Button type="text" htmlType="button" aria-expanded={expanded} disabled={disabled}>
+            <Files size={14} aria-hidden />
+            {source ? interfaceCopy('更换基准') : interfaceCopy('跨文档核对')}
+          </Button>
+        )}
+      >
+        <section className="office-reference-card" aria-label={interfaceCopy('选择只读基准')}>
+          <header>{interfaceCopy('选择只读基准')}</header>
+          <p>{interfaceCopy('仅核对本次引用的范围。其他文档最多生成修改建议，不会直接保存。')}</p>
+          <ul>
+            {[...documents.values()].map((selection) => (
+              <li key={selection.documentId}>
+                <ListItemButton
+                  className="office-reference-list-item"
+                  disabled={disabled || documents.size < 2}
+                  aria-pressed={source?.documentId === selection.documentId}
+                  onClick={() => choose(selection.documentId)}
+                >
+                  <FileText size={16} aria-hidden />
+                  <span>
+                    <span>{selection.name}</span>
+                    <small>
+                      v{selection.version} · {selection.label}
+                    </small>
+                  </span>
+                </ListItemButton>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </OfficeToolbarPopover>
+      {comparing ? (
+        <>
+          <Button htmlType="button" type="text" disabled={disabled} onClick={() => choose()}>
+            {mode === 'edit' ? interfaceCopy('退出核对并恢复直接修改') : interfaceCopy('退出核对')}
+          </Button>
+          <span role="status">
+            {!valid
+              ? interfaceCopy('请补齐基准和待核对文档，或退出核对。')
+              : interfaceCopy('只读基准 · {{name}}', { name: source.name })}
+            {valid
+              ? references.some((entry) => entry.intent === 'suggest')
+                ? interfaceCopy(' · 其他文档需确认修改')
+                : interfaceCopy(' · 全部只读')
+              : null}
+          </span>
+        </>
       ) : null}
     </div>
   );

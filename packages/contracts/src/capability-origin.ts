@@ -52,7 +52,7 @@ export function capabilityOrigin(facts: {
 
 /** The connection plugins that open the enterprise and the community source. */
 export const connectionPluginKeys = {
-  enterprise: 'enterprise-link',
+  enterprise: 'starmap',
   community: 'linkee-community'
 } as const;
 export const capabilityConnectionsSchema = z.strictObject({

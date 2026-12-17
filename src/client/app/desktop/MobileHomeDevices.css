@@ -1,0 +1,94 @@
+.home-mobile-header .mobile-home-device-heading {
+  flex: 0 1 auto;
+}
+.home-mobile-header .mobile-home-device-heading .mobile-device-trigger.keeco-button {
+  max-width: 100%;
+  gap: 6px;
+  min-height: 44px;
+  height: auto;
+}
+.mobile-device-trigger .mobile-device-online {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-mobile-online);
+}
+.home-mobile-header
+  .keeco-mobile-top-bar-actions:has(.mobile-home-device-heading[data-remote-selected]) {
+  min-width: 0;
+  max-width: min(58%, 24rem);
+}
+.home-mobile-header:has(.mobile-home-device-heading[data-remote-selected])
+  .keeco-mobile-top-bar-title {
+  flex: 1 0 auto;
+}
+.home-mobile-header
+  .mobile-home-device-heading[data-remote-selected]
+  .mobile-device-trigger.keeco-button {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mobile-device-sheet .mobile-device-picker button > span.mobile-device-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-overflow: clip;
+}
+.mobile-device-sheet .mobile-device-picker button > img,
+.mobile-device-trigger .mobile-line-icon {
+  flex: none;
+}
+.mobile-device-footer {
+  min-width: 0;
+  flex: 1;
+}
+.mobile-device-footer-trigger > .mobile-device-local {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  background-color: currentColor;
+  mask: url('../../shared/assets/mobile/sidebar/smartphone.svg') center no-repeat;
+}
+.mobile-device-footer-trigger > svg {
+  flex: none;
+}
+.mobile-device-footer-trigger > span,
+.mobile-device-footer-trigger small {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mobile-device-footer-trigger small {
+  margin-top: 3px;
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
+  color: var(--keeco-mobile-secondary);
+}
+.mobile-device-sheet .mobile-device-picker button > .mobile-device-computer {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--keeco-mobile-radius);
+  background: var(--keeco-mobile-soft);
+}
+.mobile-device-sheet .mobile-device-picker small {
+  display: block;
+  margin-top: 5px;
+  line-height: 1.35;
+  color: var(--keeco-mobile-secondary);
+  font-size: var(--keeco-mobile-label);
+  font-weight: var(--keeco-weight-regular);
+}
+.mobile-device-sheet .mobile-device-picker button .mobile-device-current {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  font-size: var(--keeco-mobile-label);
+  color: var(--keeco-mobile-accent);
+}

@@ -121,14 +121,15 @@ it.each([false, true])(
       materialOnly,
       'audio'
     );
-    const original = f.store.getRun.bind(f.store);
+    const original = f.store.getRunInput.bind(f.store);
     let gets = 0;
-    const get = vi.spyOn(f.store, 'getRun').mockImplementation(async (...args) => {
+    const get = vi.spyOn(f.store, 'getRunInput').mockImplementation(async (...args) => {
       gets++;
       return original(...args);
     });
     try {
       await f.validate(f.owner, f.invocation);
+      expect(gets).toBeGreaterThan(0);
       const finalGet = gets;
       gets = 0;
       let release!: () => void, entered!: () => void;
@@ -174,9 +175,9 @@ it.each(['application', 'membership', 'association'] as const)(
       'audio',
       'external'
     );
-    const original = f.store.getRun.bind(f.store);
+    const original = f.store.getRunInput.bind(f.store);
     let reads = 0;
-    const spy = vi.spyOn(f.store, 'getRun').mockImplementation(async (...args) => {
+    const spy = vi.spyOn(f.store, 'getRunInput').mockImplementation(async (...args) => {
       reads++;
       return original(...args);
     });
@@ -184,6 +185,7 @@ it.each(['application', 'membership', 'association'] as const)(
     try {
       expect(f.audioLinks[0]!.sessionId).not.toBe(f.initial.sessionId);
       await f.validate(f.owner, f.invocation);
+      expect(reads).toBeGreaterThan(0);
       const last = reads;
       reads = 0;
       let entered!: () => void;
@@ -249,6 +251,7 @@ it('keeps the earlier audio source guarded while the later dependency metadata a
   let release = () => {};
   try {
     await f.validate(f.owner, f.invocation);
+    expect(reads).toBeGreaterThan(0);
     const last = reads;
     reads = 0;
     let entered!: () => void;
@@ -306,6 +309,7 @@ it('retains source membership through the original application final database fe
   let release = () => {};
   try {
     await f.validate(f.owner, f.invocation);
+    expect(reads).toBeGreaterThan(0);
     const last = reads;
     reads = 0;
     let entered!: () => void;
@@ -398,6 +402,7 @@ it('retains original files permission through the last meeting dependency fence'
   let release = () => {};
   try {
     await f.validate(f.owner, f.invocation);
+    expect(reads).toBeGreaterThan(0);
     const last = reads;
     reads = 0;
     let entered!: () => void;
@@ -440,6 +445,7 @@ it('retains original documents permission through the last meeting dependency fe
   let release = () => {};
   try {
     await f.validate(f.owner, f.invocation);
+    expect(reads).toBeGreaterThan(0);
     const last = reads;
     reads = 0;
     let entered!: () => void;

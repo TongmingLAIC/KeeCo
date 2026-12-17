@@ -1,0 +1,35 @@
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .unified-workspace:has(
+      :is(.workspace-account-trigger, .session-device-trigger)[aria-expanded='true']
+    )::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--keeco-color-text-heading) 72%, var(--keeco-color-tag));
+    opacity: 0.04;
+  }
+  :is(
+    .workspace-account-surface,
+    .os-search-surface,
+    .keeco-picker-popover:has(.session-device-popover)
+  ) {
+    --panel-active: color-mix(
+      in srgb,
+      var(--keeco-color-primary) 8%,
+      var(--keeco-color-bg-elevated)
+    );
+    color: var(--keeco-color-popup-text);
+  }
+  .workspace-account-surface:has(.workspace-account-menu),
+  .os-search-modal .os-search-surface {
+    border: 1px solid var(--keeco-color-popup-border);
+    border-radius: var(--keeco-radius-lg);
+    box-shadow: var(--keeco-shadow-popup);
+  }
+  .workspace-account-surface:has(.workspace-account-menu),
+  .keeco-picker-popover:has(.session-device-popover) {
+    padding: calc(var(--keeco-space-2) - 1px);
+  }
+}

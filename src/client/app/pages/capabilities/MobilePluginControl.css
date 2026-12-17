@@ -1,0 +1,6 @@
+.mobile-plugin-confirm.mobile-plugin-sheet-source {
+  margin-block: var(--keeco-space-5) var(--keeco-space-3);
+  span {
+    margin-inline-start: auto;
+  }
+}

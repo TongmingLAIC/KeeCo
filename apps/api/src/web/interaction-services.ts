@@ -1,3 +1,4 @@
+import { routeInteractionHumanPort } from '../interaction-human-port.js';
 import { createDocumentContentStore } from '@keeco/document';
 import { CapabilityPermissions } from '@keeco/execution-plane';
 import { enterpriseContextsOfAccount, pgOwnsPersonalPluginPartition } from '@keeco/identity';
@@ -26,6 +27,7 @@ import {
   defineComputerUsePlugin
 } from '@keeco/plugins/computer-use';
 import { DocumentCollaboration } from '../document-collaboration.js';
+import { PluginUnavailableError } from '../plugin-errors.js';
 import type { KeeCoComputerGrant } from '../interaction-availability.js';
 import {
   createArtifactOwnedAttachmentPort,
@@ -169,6 +171,21 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
   d.product.documentCollaboration({
     store:
       pool && documentStore ? new DocumentCollaboration(postgresEngine(pool), documentStore) : null,
+    admitComparison: (request, actor, action) => {
+      const policy = d.applicationPolicy;
+      if (!policy || !fileReadPolicy || !d.officeHost || d.officeHost.released)
+        throw new PluginUnavailableError('文档');
+      return fileReadPolicy(request, actor, 'files.read', () =>
+        policy.withResourceAccess(
+          request.sessionPrincipal?.accountAuthentication,
+          actor,
+          'documents',
+          ['documents.read'],
+          action,
+          request.method !== 'GET'
+        )
+      );
+    },
     resolveActor: (request) => {
       const principal = request.sessionPrincipal;
       if (!principal) throw new Error('Document route reached without a session principal');
@@ -705,29 +722,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
           computerUsePlugin.provider.prepareHumanAction(action, envelope)
       })
     : null;
-  const humanFor = async (resourceId: string) => {
-    const resource = await interactionStore.getResource(resourceId);
-    const port = resource?.launchSpec.kind === 'computer' ? computerHuman : browserHuman;
-    if (!port) throw new Error('Resource provider unavailable');
-    return port;
-  };
-  const interactionHuman =
-    browserHuman || computerHuman
-      ? {
-          execute: async (input: Parameters<BrowserHumanPort['execute']>[0]) =>
-            (await humanFor(input.controllerToken.resourceId)).execute(input),
-          viewFacts: async (resourceId: string, accountId: string) =>
-            (await humanFor(resourceId)).viewFacts(resourceId, accountId),
-          observeFresh: async (resourceId: string) =>
-            (await humanFor(resourceId)).observeFresh(resourceId),
-          observeLive: async (resourceId: string, modes: readonly ('dom' | 'image')[]) =>
-            (await humanFor(resourceId)).observeLive(resourceId, modes),
-          currentTransformRevision: (resourceId: string) =>
-            computerHuman?.currentTransformRevision(resourceId) ??
-            browserHuman?.currentTransformRevision(resourceId) ??
-            null
-        }
-      : null;
+  const interactionHuman = routeInteractionHumanPort(interactionStore, browserHuman, computerHuman);
   if (computerUsePlugin && interactionAttachments) {
     const stopFrames = startComputerFrames({
       store: interactionStore,

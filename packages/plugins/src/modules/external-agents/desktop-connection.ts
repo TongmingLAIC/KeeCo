@@ -5,6 +5,7 @@ import {
 import { meetsMinimumVersion } from './compatibility.js';
 import { externalModelRelay, type ExternalModelAccess } from './model-relay.js';
 import { approvedWorkspaceFileIO } from './approved-files.js';
+import { windowsDesktopAppInstallation } from './executable-discovery.js';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { access, mkdir, mkdtemp, rm, realpath, readFile } from 'node:fs/promises';
@@ -50,18 +51,24 @@ export interface DesktopAgentConnectionConfig {
 }
 export async function desktopAgentInstallation(
   provider: DesktopProvider,
-  applicationsRoot = '/Applications'
+  applicationsRoot = '/Applications',
+  options: { windowsRegistry?: boolean } = {}
 ) {
-  const resourceRoot = join(
-    applicationsRoot,
-    `${provider === 'zcode' ? 'ZCode' : 'WorkBuddy'}.app/Contents/Resources`
-  );
+  const name = provider === 'zcode' ? 'ZCode' : 'WorkBuddy';
+  const expected = provider === 'zcode' ? '3.15.3' : '5.8.3';
+  const resourceRoot = join(applicationsRoot, `${name}.app/Contents/Resources`);
+  // Windows installs register in the uninstall registry (any directory), not a
+  // .app bundle; probe the installer's own record when enabled.
+  if (process.platform === 'win32' && options.windowsRegistry !== false) {
+    const registered = await windowsDesktopAppInstallation(name, expected);
+    if (registered) return registered;
+    return { installed: false, verified: false, version: null, expected, resourceRoot };
+  }
   try {
     const info = await readFile(join(resourceRoot, '../Info.plist'), 'utf8');
     const version = info.match(
       /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/
     )?.[1];
-    const expected = provider === 'zcode' ? '3.15.3' : '5.8.3';
     return {
       installed: true,
       verified: meetsMinimumVersion(version, expected),

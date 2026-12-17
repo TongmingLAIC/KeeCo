@@ -1,3 +1,4 @@
+import { consoleFixture } from './console-plugins.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,6 +12,7 @@ import { dropTestSchema, migrateTestSchema } from './bounded-test-database.js';
 export async function cloudCredentialWorld(
   options: {
     uiUpstream?: string;
+    tenantClient?: boolean;
     executionAuthority?: string;
     maxConnections?: number;
     artifacts?: false;
@@ -62,8 +64,10 @@ export async function cloudCredentialWorld(
   };
   try {
     await migrateTestSchema(pool, schema);
+    const consoles = await consoleFixture(root, options.tenantClient ? ['tenant-console'] : []);
     const config = configSchema.parse({
-      database,
+      consolePlugins: consoles.config,
+      database: { ...database, maxConnections: options.maxConnections ?? database.maxConnections },
       ...(options.pluginCommunity ? { pluginCommunity: options.pluginCommunity } : {}),
       ...(options.executionAuthority ? { runtime: { authority: options.executionAuthority } } : {}),
       ...(options.appStoreScanner ? { appStoreScanner: options.appStoreScanner } : {}),
@@ -102,6 +106,7 @@ export async function cloudCredentialWorld(
         ({ app, runtime, runStore } = await buildApp(config, appOptions));
       },
       pool,
+      installConsole: (tenantId: string) => consoles.install(pool, tenantId),
       cookieName,
       config,
       cookieOf,

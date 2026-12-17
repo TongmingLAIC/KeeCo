@@ -378,6 +378,7 @@ type PreviewContentKind = 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
 interface PreviewCacheEntry {
   nextIndex: number;
   chunkCount: number;
+  hasContent: boolean;
   nonNegativeIntKeys: boolean;
   byKind: Record<PreviewContentKind, string>;
 }
@@ -409,6 +410,7 @@ function getOrBuildPreviewCache(preview: SessionPreviewState): PreviewCacheEntry
   const entry: PreviewCacheEntry = {
     nextIndex: 0,
     chunkCount: keys.length,
+    hasContent: Object.values(preview.chunks).some(Boolean),
     nonNegativeIntKeys: keys.every(isCanonicalNonNegativeIntKey),
     byKind: { text: '', reasoning: '', reasoning_summary: '', tool: '' }
   };
@@ -491,6 +493,7 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
         ? {
             nextIndex: previousCache.nextIndex,
             chunkCount: previousCache.chunkCount + 1,
+            hasContent: previousCache.hasContent || Boolean(frame.delta),
             nonNegativeIntKeys:
               previousCache.nonNegativeIntKeys &&
               isCanonicalNonNegativeIntKey(String(frame.chunkIndex)),
@@ -499,6 +502,7 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
         : {
             nextIndex: 0,
             chunkCount: 1,
+            hasContent: Boolean(frame.delta),
             nonNegativeIntKeys: isCanonicalNonNegativeIntKey(String(frame.chunkIndex)),
             byKind: { text: '', reasoning: '', reasoning_summary: '', tool: '' }
           };
@@ -615,8 +619,32 @@ export function visibleConversationPreviews(state: SessionViewState) {
     )
       return false;
     if (preview.tool) return toolDraftActive(state, itemId);
-    return Object.values(preview.chunks).some(Boolean);
+    return getOrBuildPreviewCache(preview).hasContent;
   });
+}
+
+const settledDraftRuns = new WeakMap<SessionViewState['items'], Set<string>>();
+
+function hasSettledRun(items: SessionViewState['items'], runId: string): boolean {
+  let settled = settledDraftRuns.get(items);
+  if (!settled) {
+    settled = new Set();
+    for (const item of Object.values(items)) {
+      const payload = item.payload as {
+        runId?: string;
+        lastEventType?: string;
+        status?: string;
+      } | null;
+      if (
+        payload?.runId &&
+        payload.lastEventType === 'run.settled' &&
+        ['succeeded', 'failed', 'canceled', 'cancelled'].includes(payload.status ?? '')
+      )
+        settled.add(payload.runId);
+    }
+    settledDraftRuns.set(items, settled);
+  }
+  return settled.has(runId);
 }
 
 /** A tool call is being written until its own call row exists or the model
@@ -624,23 +652,7 @@ export function visibleConversationPreviews(state: SessionViewState) {
 export function toolDraftActive(state: SessionViewState, itemId: string): boolean {
   const preview = state.previews[itemId];
   if (!preview?.tool || state.items[itemId]) return false;
-  if (
-    preview.runId &&
-    Object.values(state.items).some((item) => {
-      const payload = item.payload as {
-        runId?: string;
-        lastEventType?: string;
-        status?: string;
-      } | null;
-      return (
-        payload !== null &&
-        payload.runId === preview.runId &&
-        payload.lastEventType === 'run.settled' &&
-        ['succeeded', 'failed', 'canceled', 'cancelled'].includes(payload.status ?? '')
-      );
-    })
-  )
-    return false;
+  if (preview.runId && hasSettledRun(state.items, preview.runId)) return false;
   const anchor = preview.anchorItemId ? state.items[preview.anchorItemId] : undefined;
   const status = String((anchor?.payload as { status?: unknown } | null)?.status ?? '');
   return !['succeeded', 'completed', 'failed', 'cancelled', 'canceled', 'unknown'].includes(

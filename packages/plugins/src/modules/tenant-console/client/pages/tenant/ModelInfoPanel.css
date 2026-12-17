@@ -1,0 +1,83 @@
+.model-info-panel > .keeco-panel-header {
+  align-items: center;
+  padding: var(--keeco-space-6) var(--keeco-space-6) 0;
+}
+.model-info-panel .keeco-panel-extra {
+  color: var(--keeco-color-text-secondary);
+}
+.model-info-panel > .keeco-panel-body {
+  padding: var(--keeco-space-3) var(--keeco-space-6) var(--keeco-space-4);
+}
+.model-info-panel .keeco-field-grid {
+  gap: 0;
+}
+.model-info-panel .keeco-field-grid > .keeco-field {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+  gap: var(--keeco-space-2);
+  padding-block: var(--keeco-space-4);
+}
+.model-info-panel .keeco-field + .keeco-field {
+  border-top: 1px solid var(--keeco-color-split);
+}
+.model-info-panel .keeco-field dt {
+  font-size: var(--keeco-font-label);
+}
+.model-info-actions {
+  display: grid;
+  gap: var(--keeco-space-2);
+  padding-top: var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.model-info-actions .keeco-button {
+  min-height: var(--keeco-space-12);
+  justify-content: space-between;
+}
+.model-info-actions svg {
+  color: var(--keeco-color-text-secondary);
+}
+
+.model-detail-shortcuts .keeco-field-grid {
+  gap: 0;
+}
+.model-detail-shortcuts .keeco-field {
+  display: grid;
+  grid-template-columns: minmax(0, 22%) minmax(0, 1fr);
+  align-items: center;
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-5));
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-2);
+}
+.model-detail-shortcuts .keeco-field + .keeco-field {
+  border-top: 1px solid var(--keeco-color-split);
+}
+.model-detail-shortcuts .keeco-field dt {
+  font-size: var(--keeco-font-label);
+}
+@container admin-content (max-width: 479px) {
+  .gateway-trace-detail .model-detail-shortcuts .keeco-field,
+  .model-detail-panel .model-detail-shortcuts .keeco-field {
+    min-height: calc(var(--keeco-space-12) + var(--keeco-space-3));
+    grid-template-columns: minmax(0, 31%) minmax(0, 1fr);
+  }
+  .model-detail-shortcuts .keeco-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--keeco-space-1);
+  }
+}
+
+.model-detail-shortcut {
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+}
+.model-detail-shortcut svg {
+  flex-shrink: 0;
+}
+
+@media (min-width: 768px) and (max-height: 800px) {
+  .model-detail-shortcuts .keeco-field {
+    min-height: var(--keeco-space-12);
+    padding-block: var(--keeco-space-1);
+  }
+}

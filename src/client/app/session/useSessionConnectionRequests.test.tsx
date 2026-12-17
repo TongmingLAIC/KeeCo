@@ -7,7 +7,7 @@ import { ApiError, apiCommand, apiGet, apiRequest } from '@keeco/shared/api';
 import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 import { createApplicationUI } from '../plugins/runtime';
 import { createSessionApi } from './sessionApi';
-import { useSessionConnectionRequests } from './useSessionConnectionRequests';
+import { useConnectionRunId, useSessionConnectionRequests } from './useSessionConnectionRequests';
 
 const close: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -64,11 +64,74 @@ async function fixture() {
   );
   return { runtime, get, command, api, wrapper };
 }
+it('keeps watching a dispatched child after the parent finishes, until the child settles', () => {
+  const hook = renderHook<string | undefined, { root?: string; state: string }>(
+    ({ root, state }) =>
+      useConnectionRunId(root, {
+        child: {
+          sessionId: 'session',
+          itemId: 'child',
+          throughCursor: '1',
+          parentItemId: null,
+          revision: 1,
+          kind: 'call',
+          audience: 'members',
+          payload: {
+            lastEventType: 'delegation.updated',
+            delegationId: 'id',
+            childRunId: 'child',
+            delegationState: state
+          }
+        }
+      }),
+    { initialProps: { root: 'main', state: 'dispatched' } }
+  );
+  expect(hook.result.current).toBe('main');
+  hook.rerender({ state: 'dispatched' });
+  expect(hook.result.current).toBe('child');
+  hook.rerender({ state: 'settled' });
+  expect(hook.result.current).toBeUndefined();
+  hook.unmount();
+});
+it('only watches for requests during a live run and stops after a refusal', async () => {
+  const f = await fixture();
+  vi.useFakeTimers();
+  try {
+    const hook = renderHook(
+      ({ runId }: { runId?: string }) =>
+        useSessionConnectionRequests({
+          sessionId: 'session',
+          scopeKey: 'owner',
+          runId,
+          enabled: true,
+          api: f.api
+        }),
+      { wrapper: f.wrapper, initialProps: {} }
+    );
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(f.get).not.toHaveBeenCalled();
+    f.get.mockRejectedValueOnce(new ApiError(401, 'unauthorized'));
+    hook.rerender({ runId: 'main' });
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(f.get).toHaveBeenCalledOnce();
+    hook.rerender({ runId: 'next' });
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(f.get).toHaveBeenCalledTimes(2);
+    hook.rerender({});
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(hook.result.current.requests).toEqual([]);
+    expect(f.get).toHaveBeenCalledTimes(2);
+    hook.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 it('reads all Session requests, retains them on transient failure and answers the original child', async () => {
   const f = await fixture();
   const { result, rerender } = renderHook(
     () =>
       useSessionConnectionRequests({
+        runId: 'main',
         sessionId: 'session',
         scopeKey: 'owner',
         enabled: true,
@@ -119,7 +182,13 @@ it('clears inaccessible requests and does not display late reads after switching
   const f = await fixture();
   const { result, rerender } = renderHook(
     ({ sessionId, scopeKey }) =>
-      useSessionConnectionRequests({ sessionId, scopeKey, enabled: true, api: f.api }),
+      useSessionConnectionRequests({
+        runId: 'main',
+        sessionId,
+        scopeKey,
+        enabled: true,
+        api: f.api
+      }),
     {
       wrapper: f.wrapper,
       initialProps: { sessionId: 'first', scopeKey: 'owner' }
@@ -158,6 +227,7 @@ it('does not read or answer when the host connection UI owner is absent', async 
   const { result, rerender } = renderHook(
     () =>
       useSessionConnectionRequests({
+        runId: 'main',
         sessionId: 'session',
         scopeKey: 'owner',
         enabled: true,
@@ -187,6 +257,7 @@ it('drops expired connection requests at deadline even during transient poll err
     const { result } = renderHook(
       () =>
         useSessionConnectionRequests({
+          runId: 'main',
           sessionId: 'session',
           scopeKey: 'owner',
           enabled: true,
@@ -321,6 +392,7 @@ it('enforces the real 30s read deadline across body streaming, forwards aborts, 
     const { result } = renderHook(
       () =>
         useSessionConnectionRequests({
+          runId: 'main',
           sessionId: 'session',
           scopeKey: 'owner',
           enabled: true,

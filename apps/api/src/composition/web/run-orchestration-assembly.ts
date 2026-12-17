@@ -23,8 +23,10 @@ import {
 } from '@keeco/execution-plane';
 import { readResourceIdentity } from '@keeco/identity';
 import type { MonitorService } from '@keeco/monitor';
-import { HumanDecisions, PgRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
+import { PgRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import type { Composition } from '@keeco/plugins';
+import type { RuntimePluginControls } from '@keeco/plugins/composition';
+import { systemOneProjection } from '@keeco/plugins/system-one';
 import { creatorSessionOwnedTools, optimizationSessionOwnedTools } from '@keeco/plugins/authoring';
 import { authorizeOfficeUse } from '@keeco/plugins/documents';
 import { pgSessionStore } from '@keeco/plugins/sessions';
@@ -51,6 +53,7 @@ export interface RunOrchestrationAssemblyDeps {
   readonly monitor: MonitorService;
   readonly startupCleanup: ApiStartupCleanup;
   readonly runtime: PlatformRuntime;
+  readonly runtimePluginControls?: RuntimePluginControls | null;
   readonly installationLifecycle: InstallationLifecycleSurface | null;
   readonly assemblyModelCapacity: ModelCatalogCore['assemblyModelCapacity'];
   /** Late-bound plane ports, resolved per call — they are assembled after the run plane. */
@@ -83,10 +86,6 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
   const { pool, config, runStore, composition, startupCleanup, runtime, installationLifecycle } =
     deps;
   const apiRunLedger = pool ? new PgRunLedgerPort(pool, { leaseMs: 30_000 }) : null;
-  const humanDecisions = pool
-    ? new HumanDecisions(postgresEngine(pool), runStore, undefined, 'account')
-    : null;
-  if (humanDecisions) runtime.harness.registerDecisionProvider(humanDecisions.provider);
   // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
   // the ledger. The orchestrator mounts it on the bridge (the DSH loop's ask
   // gate); the run routes read/decide the same rows.
@@ -188,66 +187,59 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
       return authority.withBindingCommitGuard(sealed, task, options);
     },
     release: (close) => startupCleanup.borrow('graph-session-compositions', close),
-    durable:
-      pool && humanDecisions
-        ? {
-            sessions: pgSessionStore(pool),
-            decisions: humanDecisions,
-            orchestrator:
-              installationLifecycle && apiRunLedger
-                ? {
-                    ledger: apiRunLedger,
-                    // US06: transient preview frames for session-bound bridged runs.
-                    ...(sessionPreviewPort ? { preview: sessionPreviewPort } : {}),
-                    // P11/V94: the bridge mounts the approval service on the generation
-                    // (ask decisions persist as agent_run_tool_approvals rows and replay
-                    // across holder restarts); settlement/cancel converge pending asks.
-                    approvals: apiToolApprovals
-                      ? {
-                          port: apiToolApprovals,
-                          runs: new PgRunStore(pool),
-                          officeUse: (invocation) =>
-                            authorizeOfficeUse(
-                              postgresEngine(pool, { detached: true }),
-                              invocation
-                            ),
-                          sessionOwnedTools: () => {
-                            const optimizationServices = deps.optimizationServices();
-                            return [
-                              ...creatorSessionOwnedTools(deps.creatorRegistry()),
-                              ...(optimizationServices
-                                ? optimizationSessionOwnedTools(optimizationServices)
-                                : [])
-                            ];
-                          },
-                          permissions: (
-                            (permissions) => () =>
-                              permissions
-                          )(new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list))
-                        }
-                      : null,
-                    own: {
-                      preparation: new ConnectorToolPreparation({
-                        store: runStore,
-                        invocation: () =>
-                          preparedConnectorAuthority.current?.invocationOf() ?? null,
-                        principalOf: async (runId) =>
-                          (await preparedConnectorAuthority.current?.principalOf(runId)) ?? null
-                      }),
-                      executionSlots: executionCapacity(
-                        config.runtime.authority,
-                        config.runtime.maxConcurrentAttempts +
-                          (config.runtime.maxConcurrentDebugAttempts ?? 1)
-                      )
-                    }
+    durable: pool
+      ? {
+          sessions: pgSessionStore(pool),
+          orchestrator:
+            installationLifecycle && apiRunLedger
+              ? {
+                  ledger: apiRunLedger,
+                  // US06: transient preview frames for session-bound bridged runs.
+                  ...(sessionPreviewPort ? { preview: sessionPreviewPort } : {}),
+                  // P11/V94: the bridge mounts the approval service on the generation
+                  // (ask decisions persist as agent_run_tool_approvals rows and replay
+                  // across holder restarts); settlement/cancel converge pending asks.
+                  approvals: apiToolApprovals
+                    ? {
+                        port: apiToolApprovals,
+                        runs: new PgRunStore(pool),
+                        officeUse: (invocation) =>
+                          authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
+                        sessionOwnedTools: () => {
+                          const optimizationServices = deps.optimizationServices();
+                          return [
+                            ...creatorSessionOwnedTools(deps.creatorRegistry()),
+                            ...(optimizationServices
+                              ? optimizationSessionOwnedTools(optimizationServices)
+                              : [])
+                          ];
+                        },
+                        permissions: (
+                          (permissions) => () =>
+                            permissions
+                        )(new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list))
+                      }
+                    : null,
+                  own: {
+                    preparation: new ConnectorToolPreparation({
+                      store: runStore,
+                      invocation: () => preparedConnectorAuthority.current?.invocationOf() ?? null,
+                      principalOf: async (runId) =>
+                        (await preparedConnectorAuthority.current?.principalOf(runId)) ?? null
+                    }),
+                    executionSlots: executionCapacity(
+                      config.runtime.authority,
+                      config.runtime.maxConcurrentAttempts +
+                        (config.runtime.maxConcurrentDebugAttempts ?? 1)
+                    )
                   }
-                : null
-          }
-        : null
+                }
+              : null
+        }
+      : null
   };
   return {
     apiRunLedger,
-    humanDecisions,
     apiToolApprovals,
     sessionPreviewHub,
     apiRunBindingReader,
@@ -262,20 +254,11 @@ export type RunLedgerAssembly = ReturnType<typeof assembleRunLedger>;
 /** Routes accepted runs onto the orchestrator the runOrchestration stage built. */
 export function assembleRunRouting(
   deps: RunOrchestrationAssemblyDeps &
-    Pick<ReturnType<typeof assembleRunLedger>, 'apiRunLedger' | 'humanDecisions'> & {
+    Pick<ReturnType<typeof assembleRunLedger>, 'apiRunLedger'> & {
       readonly orchestration: RunOrchestration;
     }
 ) {
-  const {
-    pool,
-    config,
-    runStore,
-    monitor,
-    runtime,
-    assemblyModelCapacity,
-    apiRunLedger,
-    humanDecisions
-  } = deps;
+  const { pool, config, runStore, monitor, runtime, assemblyModelCapacity, apiRunLedger } = deps;
   const {
     compositions: graphSessionCompositions,
     pluginLifecycle,
@@ -289,18 +272,16 @@ export function assembleRunRouting(
           orchestrator: apiRunOrchestrator,
           ledger: apiRunLedger,
           runs: runStore,
-          scanRecoverable: async () =>
+          scanRecoverable: async (limit) =>
             (
               await scanBridgeRecoverableRuns(
                 pool,
-                runtime.harness.activeGeneration?.publicationId ?? ''
+                runtime.harness.activeGeneration?.publicationId ?? '',
+                { limit }
               )
             ).map((entry) => entry.runId),
           generation: () => runtime.harness.activeGeneration ?? null,
           sessionPersistence: () => runtime.harness.activeSessionPersistence(),
-          ...(humanDecisions
-            ? { waitingForDecision: (runId: string) => humanDecisions.waiting(runId) }
-            : {}),
           agentOptionsOf: (binding) => boundRunModelOptions(binding),
           instructions: {
             instructionsFor: async (binding, context) =>
@@ -348,7 +329,18 @@ export function assembleRunRouting(
    * bridge-sealed run never falls back to the legacy loop.
    */
   const apiRouteRun = router
-    ? (run: { readonly id: string; readonly tenantId: string }) => router.route(run.id)
+    ? async (run: { readonly id: string; readonly tenantId: string }) => {
+        await deps.runtimePluginControls?.view(systemOneProjection.key).catch(() => {
+          monitor.record({
+            layer: 'L4',
+            level: 'warn',
+            component: 'agent-runs',
+            name: 'system_one.sync_failed',
+            message: 'Unable to refresh System One. Decisions still require a live control check.'
+          });
+        });
+        return router.route(run.id);
+      }
     : undefined;
   const adoptRecoverableApiRuns = async (): Promise<void> => {
     const generation = runtime.harness.activeGeneration;

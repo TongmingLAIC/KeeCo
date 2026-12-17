@@ -3,6 +3,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { theme } from 'antd';
 import { chartTypography } from './chartTypography';
+import { formatCompactCost } from './compact-cost';
 import { Button, Empty, Spin, Typography } from '@keeco/components/basic';
 import { BarChart, LineChart } from 'echarts/charts';
 import {
@@ -1505,11 +1506,6 @@ function formatAxisValue(value: number, metric: UsageInsightMetric) {
 
 function formatCompactNumber(value: number) {
   return formatTokens(value);
-}
-
-function formatCompactCost(cents: number) {
-  if (cents >= 1000000) return `￥${(cents / 1000000).toFixed(2)}万`;
-  return `￥${Math.round(cents / 100).toLocaleString(interfaceLocale())}`;
 }
 
 function formatRequestCount(value: number) {

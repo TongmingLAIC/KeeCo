@@ -3,11 +3,12 @@ import { ApplicationGlyph as SharedApplicationGlyph } from '@keeco/components/ba
 import type { LucideIcon } from 'lucide-react';
 import type { Location } from 'react-router-dom';
 import {
-  legacyTenantSettingsTarget,
+  defaultApplicationForScope,
   normalizeManagementPathname,
-  resolveManagementRoute
-} from '../../shared/menu/resolve';
-import { menuApplications } from '../../shared/menu/registry';
+  resolveManagementRoute,
+  scopeOfPathname
+} from './menu/resolve';
+import { personalRegistry, type MenuRegistry, type DesktopMenuApplication } from './menu/registry';
 import type { ApplicationScope, MenuIconDescriptor } from '../../shared/menu/types';
 import '../../components/advanced/ApplicationIcon.css';
 import { isSettingsManagedPath } from '../settings/settingsNavigation';
@@ -50,27 +51,25 @@ export const desktopApplications: DesktopApplication[] = (
  * 平台管理 / 控制台 / 个人中心的大菜单参与全局搜索和窗口归属；
  * href 是大菜单入口（不含租户 tid，由打开方补全）。
  */
-export const managementDesktopApplications: DesktopApplication[] = menuApplications.map(
-  (application) => {
-    const firstPage = application.pages[0];
-    const href =
-      application.scope === 'tenant'
-        ? '/tenant'
-        : application.scope === 'platform'
-          ? firstPage?.path
-            ? `/center/${firstPage.path}`
-            : '/center'
-          : (firstPage?.path ?? '/profile');
-    return {
-      id: application.id,
-      name: application.name,
-      description: application.description,
-      href,
-      glyph: application.icon,
-      scope: application.scope
-    };
-  }
-);
+function managementDesktopApplication(application: DesktopMenuApplication): DesktopApplication {
+  const firstPage = application.pages[0];
+  const href =
+    application.scope === 'tenant'
+      ? '/tenant'
+      : application.scope === 'platform'
+        ? firstPage?.path
+          ? `/center/${firstPage.path}`
+          : '/center'
+        : (firstPage?.path ?? '/profile');
+  return {
+    id: application.id,
+    name: application.name,
+    description: application.description,
+    href,
+    glyph: application.icon,
+    scope: application.scope
+  };
+}
 
 export function isManagementApplication(application: DesktopApplication | undefined): boolean {
   return (
@@ -81,39 +80,24 @@ export function isManagementApplication(application: DesktopApplication | undefi
 }
 
 export function applicationForLocation(
-  location: Pick<Location, 'pathname' | 'search'>
+  location: Pick<Location, 'pathname' | 'search'>,
+  registry: MenuRegistry = personalRegistry
 ): DesktopApplication {
-  const pathname =
-    normalizeManagementPathname(location.pathname) === '/tenant/settings'
-      ? legacyTenantSettingsTarget(new URLSearchParams(location.search).get('section') ?? '').split(
-          '?'
-        )[0]
-      : location.pathname;
-  // All settings categories share one retained surface and navigation frame.
-  if (isSettingsManagedPath(pathname)) {
+  const pathname = normalizeManagementPathname(location.pathname, registry) ?? location.pathname;
+  const legacySettings =
+    pathname === '/tenant/settings' &&
+    ['appearance', 'account', 'about', 'help-feedback'].includes(
+      new URLSearchParams(location.search).get('section') ?? ''
+    );
+  if (legacySettings || isSettingsManagedPath(pathname)) {
     return desktopApplications.find((item) => item.id === 'settings')!;
   }
-  const managed = resolveManagementRoute(pathname);
-  if (managed) {
-    const application = managementDesktopApplications.find(
-      (item) => item.id === managed.applicationId
-    );
-    if (application) return application;
-  }
-  // 详情路由之外的管理端路径（如 /profile/security 重定向目标）按范围归属。
-  const fallbackScopeId =
-    pathname === '/tenant' || pathname.startsWith('/tenant/')
-      ? 'tenant.overview'
-      : pathname === '/center' ||
-          pathname.startsWith('/center/') ||
-          pathname.startsWith('/platform')
-        ? 'platform.overview'
-        : pathname === '/profile' || pathname.startsWith('/profile/')
-          ? 'personal.center'
-          : null;
-  if (fallbackScopeId) {
-    const application = managementDesktopApplications.find((item) => item.id === fallbackScopeId);
-    if (application) return application;
+  const scope = scopeOfPathname(pathname);
+  if (scope) {
+    const managed = resolveManagementRoute(pathname, registry);
+    const id = managed?.applicationId ?? defaultApplicationForScope(scope, registry);
+    const application = id && registry.menuApplicationById(id);
+    if (application) return managementDesktopApplication(application);
   }
   const materials = materialArea(pathname, location.search);
   if (materials) return desktopApplications.find((item) => item.id === materials)!;

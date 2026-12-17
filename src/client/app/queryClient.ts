@@ -1,11 +1,12 @@
 import { QueryClient } from '@tanstack/react-query';
 import { ApiError, apiProblemCode } from '../shared/api/errors';
-import { hasMobileNativeCarrier } from '../shared/api/mobileNativeTransport';
-import { refetchFailedReadsOnRecovery } from '../shared/hooks/querySupport';
+import { hostCapability } from '../shared/host/hostCapabilities';
+import { createReadCache, refetchFailedReadsOnRecovery } from '../shared/hooks/querySupport';
 
-const networkMode = hasMobileNativeCarrier() ? 'always' : 'online';
+const networkMode = hostCapability('mobileRuntime') ? 'always' : 'online';
 
 export const queryClient = new QueryClient({
+  queryCache: createReadCache(),
   defaultOptions: {
     queries: {
       networkMode,

@@ -93,7 +93,13 @@ afterEach(async () => {
 
 it('passes only current authorization facts to revalidation and retains full history for readers', async () => {
   const validate = vi.spyOn(queries, 'revalidateRecord');
+  const reads: string[] = [];
+  const stop = db.observeOperations((event) => {
+    if (event.operation === 'run') reads.push(event.label);
+  });
   expect(await runs.revalidateSessionRun(runId, sessionId)).toEqual({ ok: true });
+  stop();
+  expect(reads).toEqual(['session.revalidateRun', 'session.membershipAndInputs']);
   const facts = validate.mock.calls[0]![1];
   expect(facts.input.principal).toEqual(principal);
   expect(facts.input.sessionContext).toMatchObject({ sessionId, sourceInputSeq: 0 });
@@ -104,6 +110,85 @@ it('passes only current authorization facts to revalidation and retains full his
   expect(
     (await runs.getHistorySource(runId))!.input.sessionContext!.sections[0]!.text.length
   ).toBeGreaterThan(100000);
+});
+
+it('checks meeting evidence on the answering input and peer access on the source in its tenant', async () => {
+  await db.query(
+    `UPDATE agent_runs SET input=json_set(input,'$.sessionContext.sourceInputSeq',1,
+       '$.sessionContext.answeringInputSeq',2) WHERE id=?`,
+    [runId]
+  );
+  const insert = (seq: number, ceiling: unknown) =>
+    db.query(
+      `INSERT INTO session_inputs(id,session_id,tenant_id,input_seq,actor_type,actor_id,
+        authority_ceiling,kind,content,created_at,updated_at)
+        VALUES (?,?,?,?,'human',?,?,'advance','{}',?,?)`,
+      [
+        newEntityId(),
+        sessionId,
+        principal.tenantId,
+        seq,
+        principal.subject.id,
+        JSON.stringify(ceiling),
+        new Date().toISOString(),
+        new Date().toISOString()
+      ]
+    );
+  const check = () => runs.revalidateSessionRun(runId, sessionId);
+  await insert(1, { meetingResearch: null });
+  await insert(2, { peerAccess: null });
+  expect(await check()).toEqual({ ok: true });
+  const change = (seq: number, ceiling: unknown) =>
+    db.query('UPDATE session_inputs SET authority_ceiling=? WHERE session_id=? AND input_seq=?', [
+      JSON.stringify(ceiling),
+      sessionId,
+      seq
+    ]);
+  await change(1, { peerAccess: null });
+  expect(await check()).toMatchObject({ ok: false, reason: 'peer_session_authorization_revoked' });
+  await change(1, { peerAccess: { sessionId } });
+  expect(await check()).toMatchObject({
+    ok: false,
+    reason: 'peer_session_authorization_unavailable'
+  });
+  const judge = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+  const unbind = runs.bindPeerSessionAuthorization(judge);
+  expect(await check()).toEqual({ ok: true });
+  expect(judge).toHaveBeenCalledWith({ sessionId });
+  expect(await check()).toMatchObject({ ok: false, reason: 'peer_session_authorization_revoked' });
+  unbind();
+  await change(2, { meetingResearch: null });
+  expect(await check()).toMatchObject({ ok: false, reason: 'meeting_research_source_changed' });
+  await change(2, {});
+  const answer = (seq: number) =>
+    db.query(
+      `UPDATE agent_runs SET input=json_set(input,'$.sessionContext.answeringInputSeq',?) WHERE id=?`,
+      [seq, runId]
+    );
+  await answer(1);
+  expect(await check()).toMatchObject({
+    ok: false,
+    reason: 'peer_session_authorization_unavailable'
+  });
+  await change(1, { peerAccess: null });
+  expect(await check()).toMatchObject({ ok: false, reason: 'peer_session_authorization_revoked' });
+  await db.query('UPDATE session_inputs SET tenant_id=? WHERE session_id=? AND input_seq=1', [
+    newEntityId(),
+    sessionId
+  ]);
+  expect(await check()).toEqual({ ok: true });
+  await change(1, { meetingResearch: null, peerAccess: null });
+  expect(await check()).toMatchObject({ ok: false, reason: 'meeting_research_source_changed' });
+  await answer(2);
+  expect(await check()).toEqual({ ok: true });
+  await db.query(
+    `UPDATE session_inputs SET actor_type='service', actor_id='meeting-research'
+    WHERE session_id=? AND input_seq=2`,
+    [sessionId]
+  );
+  expect(await check()).toMatchObject({ ok: false, reason: 'meeting_research_source_changed' });
+  await db.query('DELETE FROM session_memberships WHERE session_id=?', [sessionId]);
+  expect(await check()).toMatchObject({ ok: false, reason: 'session_authorization_revoked' });
 });
 
 it.each([

@@ -4,13 +4,18 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { AgentInputComposerModelSource } from '@keeco/shared/pluginUI/composer';
 import { SpectrumIcon, spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
-import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import { SessionPluginReferenceStrip, type DraftPluginReference } from './SessionPluginReference';
 import { MobileComposerMenu, type MobileComposerMenuAction } from './MobileComposerMenu';
+import sendIcon from '../../shared/assets/mobile/composer/send.svg';
+import { MobileComposerAttachments } from '../mobile/MobileComposerAttachments';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
-import { useComposerCommandCatalog, useReservedComposerCommands } from './ComposerCommandCatalog';
+import {
+  useComposerCommandCatalog,
+  useReservedComposerCommands,
+  useCommandCatalogDemand
+} from './ComposerCommandCatalog';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { useDesktopWindow } from './DesktopWindowContext';
 import { Button, ConfirmActionButton, Modal, Popover } from '@keeco/components/basic';
@@ -22,6 +27,7 @@ import {
   AtSign,
   Bot,
   Camera,
+  ClipboardList,
   Image as ImageIcon,
   Check,
   ChevronDown,
@@ -35,10 +41,12 @@ import {
   FileJson,
   FileSpreadsheet,
   FileText,
+  FolderOpen,
   GitFork,
   ListPlus,
   ListTodo,
   LoaderCircle,
+  MessageSquare,
   Paperclip,
   Pause,
   Pencil,
@@ -49,6 +57,7 @@ import {
   RotateCcw,
   Settings2,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Square,
   TerminalSquare,
@@ -84,16 +93,22 @@ import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { resolveModelParameterProfile } from '../../shared/modelParameters';
 import { composerModelMarks } from '../../shared/composerModelCapabilities';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
+import {
+  MobileComposerPrimaryActionContext,
+  MobileHomeComposerContext
+} from '../mobile/MobileHomeComposerContext';
 import { AgentComposer, AgentComposerInput, AgentComposerToolbar } from './AgentComposer';
 import './AgentInputComposer.css';
+import '../mobile/MobileHomeComposer.css';
 import { RuntimeModeMenu, type RuntimeModeControl } from './RuntimeModeMenu';
-import type { TaskModeSelection } from './TaskModeControl';
+import { taskModeName, type TaskModeSelection } from './TaskModeControl';
 import {
   AGENT_COMPOSER_FILE_ACCEPT,
   composerAttachmentKind,
   dataTransferHasFiles,
   filesFromClipboard,
   filesFromDataTransfer,
+  formatAttachmentSize,
   isImageComposerAttachment,
   type ComposerAttachmentKind
 } from './composerAttachments';
@@ -479,13 +494,17 @@ export interface AgentInputComposerProps {
   headerActions?: ReactNode;
   headerActionsAlign?: 'start' | 'end';
   usageMeter?: ReactNode;
+  usageMeterOpen?: boolean;
   agents?: AgentInputComposerAgent[];
   agentsLoading?: boolean;
+  onCatalogViewChange?: (view: ComposerTrigger['kind'] | undefined) => void;
+  onModelMenuChange?: (open: boolean) => void;
+  folderMentions?: readonly string[];
   selectedParticipants?: AgentInputComposerParticipant[];
   onSelectedParticipantsChange?: (participants: AgentInputComposerParticipant[]) => void;
   attachments?: AgentInputComposerAttachment[];
   onFilesSelected?: (files: File[]) => void | Promise<void>;
-  onSelectFiles?: (() => void) | undefined;
+  onSelectFiles?: ((onImported?: () => void) => void) | undefined;
   onSelectPhotos?: (() => void) | undefined;
   attachmentPickerBusy?: boolean;
   onAttachmentPreview?: (attachment: AgentAttachmentView) => void;
@@ -553,6 +572,8 @@ export interface AgentInputComposerProps {
   /** Display a model owned by an enclosing editor without offering per-turn overrides. */
   modelReadOnly?: boolean;
   onModelChange?: (modelId: string) => void;
+  /** A catalog fallback is not an explicit choice to reroute an active task. */
+  onModelFallback?: (modelId: string) => void;
   thinking?: AgentInputComposerThinkingMode;
   onThinkingChange?: (thinking: AgentInputComposerThinkingMode) => void;
   speed?: AgentInputComposerSpeedMode;
@@ -581,6 +602,9 @@ export function AgentInputComposer({
   actionLayout = 'full',
   agents = [],
   agentsLoading = false,
+  onCatalogViewChange,
+  onModelMenuChange,
+  folderMentions = [],
   ariaLabel = interfaceCopy('消息输入区'),
   attachedTop,
   contextControls,
@@ -593,6 +617,7 @@ export function AgentInputComposer({
   headerActions,
   headerActionsAlign = 'end',
   usageMeter,
+  usageMeterOpen,
   connection,
   collaborationMode = 'adaptive',
   runtimeModes,
@@ -645,6 +670,7 @@ export function AgentInputComposer({
   slotDisabledReason,
   onCollaborationModeChange = () => undefined,
   onModelChange = () => undefined,
+  onModelFallback = onModelChange,
   onOpenPermissionDocs,
   onPermissionChange = () => undefined,
   permissionPending = false,
@@ -681,6 +707,7 @@ export function AgentInputComposer({
   void interfaceLanguage;
   const enabled = { ...defaultFeatures, ...features };
   const mobile = useMobileForm();
+  const mobileHome = useContext(MobileHomeComposerContext) && mobile;
   const [mobileEditing, setMobileEditing] = useState(false);
   const [dismissedAlertKey, setDismissedAlertKey] = useState<string>();
   useEffect(() => {
@@ -693,6 +720,7 @@ export function AgentInputComposer({
   const ownInputRef = useRef<HTMLTextAreaElement>(null);
   const composerInputRef = inputRef ?? ownInputRef;
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const replaceFileId = useRef<string | null>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const paletteRef = useRef<HTMLDivElement>(null);
@@ -722,8 +750,10 @@ export function AgentInputComposer({
       let disabledReason: string | undefined;
       let selected = false;
       let pending = false;
+      let commandIcon: LucideIcon = TerminalSquare;
       let execute: () => void = () => {};
       if (action.type === 'task-mode') {
+        commandIcon = { ask: MessageSquare, plan: ClipboardList, execute: Play }[action.mode];
         disabledReason = taskMode
           ? (taskMode.disabledReason ?? taskMode.unavailableModes?.[action.mode])
           : interfaceCopy('当前输入不支持切换任务方式');
@@ -733,6 +763,7 @@ export function AgentInputComposer({
           composerInputRef.current?.focus({ preventScroll: true });
         };
       } else if (action.type === 'goal') {
+        commandIcon = Target;
         disabledReason = taskMode?.goal
           ? (taskMode.disabledReason ?? taskMode.goal.disabledReason)
           : interfaceCopy('当前输入不支持目标');
@@ -745,6 +776,7 @@ export function AgentInputComposer({
         pending = Boolean(compact?.pending);
         execute = () => compact?.onExecute();
       } else if (action.type === 'permission') {
+        commandIcon = ShieldCheck;
         disabledReason = !enabled.permission
           ? interfaceCopy('当前输入不支持权限设置')
           : permissionPending
@@ -757,7 +789,8 @@ export function AgentInputComposer({
       }
       return {
         ...definition,
-        packageIcon: icon ?? capabilityMarks.plugin,
+        icon: commandIcon,
+        ...(icon ? { packageIcon: icon } : {}),
         selected,
         pending,
         pendingName: interfaceCopy('正在压缩…'),
@@ -768,11 +801,12 @@ export function AgentInputComposer({
     }),
     ...suppliedCommands.filter((command) => !catalog.some((entry) => entry.id === command.id))
   ];
+  const trimmedValue = value.trim();
   const localCommand = commands.find(
     (command) =>
-      command.onExecute && value.trim() === (command.command ?? composerCommandToken(command.id))
+      command.onExecute && trimmedValue === (command.command ?? composerCommandToken(command.id))
   );
-  const unavailableCommand = reservedCommands.includes(value.trim()) && !localCommand;
+  const unavailableCommand = reservedCommands.includes(trimmedValue) && !localCommand;
   function onSubmit() {
     if (unavailableCommand) return;
     if (localCommand) {
@@ -926,6 +960,7 @@ export function AgentInputComposer({
   useEffect(() => {
     if (
       modelReadOnly ||
+      permissionStatus === 'remote' ||
       automaticModelMode ||
       modelsLoading ||
       defaultModelPending ||
@@ -943,7 +978,7 @@ export function AgentInputComposer({
       )
     )
       return;
-    onModelChange(fallbackModelId);
+    onModelFallback(fallbackModelId);
   }, [
     automaticModelMode,
     defaultModelId,
@@ -953,8 +988,9 @@ export function AgentInputComposer({
     modelId,
     modelOptions,
     modelReadOnly,
+    permissionStatus,
     modelsLoading,
-    onModelChange,
+    onModelFallback,
     suppliedModelProviders
   ]);
   const personalModelReference = /^personal\/([^/]+)\/(.+)$/.exec(effectiveModelId);
@@ -988,7 +1024,7 @@ export function AgentInputComposer({
     (modelExpired
       ? interfaceCopy('模型')
       : modelId === 'auto'
-        ? interfaceCopy('模型')
+        ? interfaceCopy(permissionStatus === 'remote' ? '设备默认' : '模型')
         : (personalModelReference?.[2] ?? modelId));
   const automaticModelSelected = Boolean(
     automaticModelMode && !modelReadOnly && modelId === 'auto'
@@ -1133,191 +1169,10 @@ export function AgentInputComposer({
           value,
           caretRef.current || value.length,
           commands,
-          pluginControl?.palette?.operations
+          pluginControl?.palette?.operations,
+          folderMentions
         )
       : undefined;
-  const selectedInlineTokens = [
-    ...capabilities
-      .filter((group) => group.id === 'skill')
-      .flatMap((group) =>
-        group.items
-          .filter((item) => item.selected)
-          .map((item) => composerSkillToken(item.selectionGroup?.name ?? item.name))
-      ),
-    ...selectedParticipants.map((item) => composerAgentToken(item.name))
-  ];
-  const insideSelectedTag =
-    detectedComposerTrigger &&
-    selectedInlineTokens.some(
-      (token) =>
-        value.startsWith(token, detectedComposerTrigger.start) &&
-        detectedComposerTrigger.end <= detectedComposerTrigger.start + token.length
-    );
-  const composerTrigger =
-    detectedComposerTrigger?.kind === 'plus' || insideSelectedTag
-      ? undefined
-      : detectedComposerTrigger;
-  const composerPaletteKind = plusMenuOpen && enabled.extensions ? 'plus' : composerTrigger?.kind;
-  const normalizedTriggerQuery = composerTrigger?.query.trim().toLocaleLowerCase() ?? '';
-  const pluginPalette = pluginControl?.palette;
-  // `$` only picks skills, so the plugin operations stay with `@` and `/`.
-  const showsPluginPalette = composerPaletteKind === 'mention' || composerPaletteKind === 'slash';
-  const pluginPaletteRef = useRef(pluginPalette);
-  pluginPaletteRef.current = pluginPalette;
-  const browsingPlugins = Boolean(showsPluginPalette && pluginPalette);
-  useEffect(() => {
-    const onBrowse = pluginPaletteRef.current?.onBrowse;
-    onBrowse?.(browsingPlugins);
-    return () => onBrowse?.(false);
-  }, [browsingPlugins]);
-  const pluginOptions = (
-    composerPaletteKind === 'mention'
-      ? (pluginPalette?.plugins ?? [])
-      : (pluginPalette?.operations ?? [])
-  ).filter((option) =>
-    matchesComposerQuery(normalizedTriggerQuery, option.name, option.description, option.searchText)
-  );
-  const shortcutPanelOpen =
-    composerPaletteKind === 'plus' ||
-    composerPaletteKind === 'slash' ||
-    composerPaletteKind === 'skill';
-  // Desktop and Web `+` is an Add menu: attachments first, then titled groups. Touch keeps its sheet.
-  const addMenu = composerPaletteKind === 'plus' && !mobile;
-  useComposerOverlayPosition(
-    paletteRef,
-    Boolean(composerPaletteKind),
-    mobile ? composerInputRef : undefined,
-    plusMenuOpen ? 'start' : 'stretch'
-  );
-  const mentionSuggestions = enabled.agents
-    ? agents.filter((agent) =>
-        matchesComposerQuery(
-          normalizedTriggerQuery,
-          agent.name,
-          agent.description,
-          ...(agent.aliases ?? [])
-        )
-      )
-    : [];
-  // Restored/pasted leading mentions must carry a real catalog identity too.
-  // Prefer the longest complete name; duplicate names require an explicit pick.
-  const leadingMatches = enabled.agents
-    ? agents.flatMap((agent) => {
-        const lengths = [agent.name, ...(agent.aliases ?? [])]
-          .filter(
-            (name) =>
-              composerTokenIndex(
-                value.trimStart().toLocaleLowerCase(),
-                composerAgentToken(name).toLocaleLowerCase()
-              ) === 0
-          )
-          .map((name) => name.trim().length);
-        return lengths.length ? [{ agent, length: Math.max(...lengths) }] : [];
-      })
-    : [];
-  const longestMention = Math.max(0, ...leadingMatches.map((match) => match.length));
-  const leadingMentionAgents = leadingMatches
-    .filter((match) => match.length === longestMention)
-    .map((match) => match.agent);
-  const unresolvedAgentMention = Boolean(
-    onSelectedParticipantsChange &&
-    leadingMentionAgents.length &&
-    !leadingMentionAgents.some((agent) =>
-      selectedParticipants.some((item) => item.kind === 'agent' && sameAgentSelection(item, agent))
-    )
-  );
-  const loadingAgentMention = Boolean(
-    enabled.agents &&
-    agentsLoading &&
-    onSelectedParticipantsChange &&
-    !selectedParticipants.length &&
-    /^@\S/u.test(value.trimStart())
-  );
-  useEffect(() => {
-    if (
-      agentsLoading ||
-      !unresolvedAgentMention ||
-      leadingMentionAgents.length !== 1 ||
-      selectedParticipants.length
-    )
-      return;
-    const agent = leadingMentionAgents[0]!;
-    if (agent.disabled) return;
-    onSelectedParticipantsChange?.([...selectedParticipants, agentParticipant(agent)]);
-  }, [
-    agentsLoading,
-    unresolvedAgentMention,
-    leadingMentionAgents,
-    onSelectedParticipantsChange,
-    selectedParticipants
-  ]);
-  const fileOptionVisible =
-    enabled.files &&
-    Boolean(onFilesSelected) &&
-    matchesComposerQuery(
-      normalizedTriggerQuery,
-      interfaceCopy('文件'),
-      interfaceCopy('文件夹'),
-      interfaceCopy('上传'),
-      interfaceCopy('附件'),
-      'file'
-    );
-  const pluginCapability = capabilities.find(
-    (group) => group.id === pluginControl?.capabilityGroupId
-  );
-  const menuActions = [...extensionActions];
-  if (
-    composerPaletteKind === 'slash' &&
-    !mobile &&
-    actionLayout === 'single' &&
-    pluginControl &&
-    !pluginCapability &&
-    pluginControl.onOpen
-  ) {
-    menuActions.push({
-      id: 'session-plugins',
-      label: pluginControl.label ?? interfaceCopy('插件'),
-      description: interfaceCopy('已选择 {{v0}} 项', { v0: pluginControl.count }),
-      icon: spectrumIcons.plugin,
-      disabled: inputDisabled || pluginControl.disabled,
-      onSelect: pluginControl.onOpen
-    });
-  }
-  const visibleExtensionActions = menuActions.filter((action) =>
-    matchesComposerQuery(normalizedTriggerQuery, action.label, action.description)
-  );
-  const orchestrationModeSuggestions = (
-    runtimeModes || !enabled.runtimeModes ? [] : collaborationModeOptions
-  ).filter((option) =>
-    matchesComposerQuery(
-      normalizedTriggerQuery,
-      interfaceCopy('模式'),
-      interfaceCopy('执行机制'),
-      collaborationModeLabels[option],
-      collaborationModeDescriptions[option]
-    )
-  );
-  const skillCommandSuggestions = enabled.quickCommands
-    ? composerQuickCommands.filter((command) =>
-        matchesComposerQuery(
-          normalizedTriggerQuery,
-          command.name,
-          command.description,
-          interfaceCopy('技能')
-        )
-      )
-    : [];
-  const commandSuggestions = commands.filter((command) =>
-    matchesComposerQuery(
-      normalizedTriggerQuery,
-      command.id,
-      command.command,
-      command.searchText,
-      command.name,
-      command.description,
-      interfaceCopy('指令')
-    )
-  );
   const selectedCapabilities = capabilities.flatMap((group) => {
     const chips = new Map<
       string,
@@ -1351,6 +1206,213 @@ export function AgentInputComposer({
   const skillTokens = inlineSkills.map(({ item }) => composerSkillToken(item.name));
   const agentTokens = selectedParticipants.map((item) => composerAgentToken(item.name));
   const inlineTokens = [...skillTokens, ...agentTokens];
+  const insideSelectedTag =
+    detectedComposerTrigger &&
+    inlineTokens.some(
+      (token) =>
+        value.startsWith(token, detectedComposerTrigger.start) &&
+        detectedComposerTrigger.end <= detectedComposerTrigger.start + token.length
+    );
+  const composerTrigger =
+    detectedComposerTrigger?.kind === 'plus' || insideSelectedTag
+      ? undefined
+      : detectedComposerTrigger;
+  const composerPaletteKind = plusMenuOpen && enabled.extensions ? 'plus' : composerTrigger?.kind;
+  useCommandCatalogDemand(
+    permissionStatus !== 'remote' &&
+      (composerPaletteKind === 'slash' ||
+        (composerPaletteKind === 'plus' && !mobile) ||
+        value.trimStart().startsWith('/'))
+  );
+  useEffect(() => {
+    onCatalogViewChange?.(composerPaletteKind);
+    return () => onCatalogViewChange?.(undefined);
+  }, [composerPaletteKind, onCatalogViewChange]);
+  useEffect(() => {
+    onModelMenuChange?.(modelMenuOpen);
+    return () => onModelMenuChange?.(false);
+  }, [modelMenuOpen, onModelMenuChange]);
+  const normalizedTriggerQuery = composerTrigger?.query.trim().toLocaleLowerCase() ?? '';
+  const folderPalette = composerPaletteKind === 'mention' && folderMentions.length > 0;
+  const folderOptions = folderPalette
+    ? folderMentions.filter((path) => matchesComposerQuery(normalizedTriggerQuery, path))
+    : [];
+  const pluginPalette = pluginControl?.palette;
+  // `$` only picks skills, so the plugin operations stay with `@` and `/`.
+  const showsPluginPalette = composerPaletteKind === 'mention' || composerPaletteKind === 'slash';
+  const pluginPaletteRef = useRef(pluginPalette);
+  pluginPaletteRef.current = pluginPalette;
+  const browsingPlugins = Boolean(showsPluginPalette && pluginPalette);
+  useEffect(() => {
+    const onBrowse = pluginPaletteRef.current?.onBrowse;
+    onBrowse?.(browsingPlugins);
+    return () => onBrowse?.(false);
+  }, [browsingPlugins]);
+  const pluginOptions = (
+    !showsPluginPalette
+      ? []
+      : composerPaletteKind === 'mention'
+        ? (pluginPalette?.plugins ?? [])
+        : (pluginPalette?.operations ?? [])
+  ).filter((option) =>
+    matchesComposerQuery(normalizedTriggerQuery, option.name, option.description, option.searchText)
+  );
+  const showPluginSection =
+    pluginPalette !== undefined &&
+    showsPluginPalette &&
+    (!folderPalette || pluginPalette.loading || !!pluginPalette.error || pluginOptions.length > 0);
+  const shortcutPanelOpen =
+    composerPaletteKind === 'plus' ||
+    composerPaletteKind === 'slash' ||
+    composerPaletteKind === 'skill';
+  // Desktop and Web `+` is an Add menu: attachments first, then titled groups. Touch keeps its sheet.
+  const addMenu = composerPaletteKind === 'plus' && !mobile;
+  const mobilePanel = mobileHome && composerPaletteKind === 'plus';
+  useComposerOverlayPosition(
+    paletteRef,
+    Boolean(composerPaletteKind) && !mobilePanel,
+    mobile ? composerInputRef : undefined,
+    plusMenuOpen ? 'start' : 'stretch'
+  );
+  const showCommands =
+    (composerPaletteKind === 'plus' && !mobile) || composerPaletteKind === 'slash';
+  const mentionSuggestions =
+    enabled.agents && (showCommands || composerPaletteKind === 'mention')
+      ? agents.filter((agent) =>
+          matchesComposerQuery(
+            normalizedTriggerQuery,
+            agent.name,
+            agent.description,
+            ...(agent.aliases ?? [])
+          )
+        )
+      : [];
+  // Restored/pasted leading mentions must carry a real catalog identity too.
+  // Prefer the longest complete name; duplicate names require an explicit pick.
+  const leadingMention =
+    enabled.agents && /^\s*@/u.test(value) ? value.trimStart().toLocaleLowerCase() : undefined;
+  const choosingLeadingFolder =
+    folderOptions.length > 0 && composerTrigger?.start === value.search(/\S/u);
+  const leadingMatches = leadingMention
+    ? agents.flatMap((agent) => {
+        const lengths = [agent.name, ...(agent.aliases ?? [])]
+          .filter((name) => {
+            const token = composerAgentToken(name).toLocaleLowerCase();
+            return (
+              leadingMention.startsWith(token) && composerTokenIndex(leadingMention, token) === 0
+            );
+          })
+          .map((name) => name.trim().length);
+        return lengths.length ? [{ agent, length: Math.max(...lengths) }] : [];
+      })
+    : [];
+  const longestMention = Math.max(0, ...leadingMatches.map((match) => match.length));
+  const leadingMentionAgents = leadingMatches
+    .filter((match) => match.length === longestMention)
+    .map((match) => match.agent);
+  const unresolvedAgentMention = Boolean(
+    onSelectedParticipantsChange &&
+    leadingMentionAgents.length &&
+    !leadingMentionAgents.some((agent) =>
+      selectedParticipants.some((item) => item.kind === 'agent' && sameAgentSelection(item, agent))
+    )
+  );
+  const loadingAgentMention = Boolean(
+    enabled.agents &&
+    agentsLoading &&
+    onSelectedParticipantsChange &&
+    !selectedParticipants.length &&
+    /^@\S/u.test(value.trimStart())
+  );
+  useEffect(() => {
+    if (
+      agentsLoading ||
+      choosingLeadingFolder ||
+      !unresolvedAgentMention ||
+      leadingMentionAgents.length !== 1 ||
+      selectedParticipants.length
+    )
+      return;
+    const agent = leadingMentionAgents[0]!;
+    if (agent.disabled) return;
+    onSelectedParticipantsChange?.([...selectedParticipants, agentParticipant(agent)]);
+  }, [
+    agentsLoading,
+    choosingLeadingFolder,
+    unresolvedAgentMention,
+    leadingMentionAgents,
+    onSelectedParticipantsChange,
+    selectedParticipants
+  ]);
+  const fileOptionVisible =
+    showCommands &&
+    enabled.files &&
+    Boolean(onFilesSelected) &&
+    matchesComposerQuery(
+      normalizedTriggerQuery,
+      interfaceCopy('文件'),
+      interfaceCopy('文件夹'),
+      interfaceCopy('上传'),
+      interfaceCopy('附件'),
+      'file'
+    );
+  const pluginCapability = capabilities.find(
+    (group) => group.id === pluginControl?.capabilityGroupId
+  );
+  const menuActions = showCommands ? [...extensionActions] : [];
+  if (
+    composerPaletteKind === 'slash' &&
+    !mobile &&
+    actionLayout === 'single' &&
+    pluginControl &&
+    !pluginCapability &&
+    pluginControl.onOpen
+  ) {
+    menuActions.push({
+      id: 'session-plugins',
+      label: pluginControl.label ?? interfaceCopy('插件'),
+      description: interfaceCopy('已选择 {{v0}} 项', { v0: pluginControl.count }),
+      icon: spectrumIcons.plugin,
+      disabled: inputDisabled || pluginControl.disabled,
+      onSelect: pluginControl.onOpen
+    });
+  }
+  const visibleExtensionActions = menuActions.filter((action) =>
+    matchesComposerQuery(normalizedTriggerQuery, action.label, action.description)
+  );
+  const orchestrationModeSuggestions = (
+    !showCommands || runtimeModes || !enabled.runtimeModes ? [] : collaborationModeOptions
+  ).filter((option) =>
+    matchesComposerQuery(
+      normalizedTriggerQuery,
+      interfaceCopy('模式'),
+      interfaceCopy('执行机制'),
+      collaborationModeLabels[option],
+      collaborationModeDescriptions[option]
+    )
+  );
+  const skillCommandSuggestions =
+    shortcutPanelOpen && enabled.quickCommands
+      ? composerQuickCommands.filter((command) =>
+          matchesComposerQuery(
+            normalizedTriggerQuery,
+            command.name,
+            command.description,
+            interfaceCopy('技能')
+          )
+        )
+      : [];
+  const commandSuggestions = (showCommands ? commands : []).filter((command) =>
+    matchesComposerQuery(
+      normalizedTriggerQuery,
+      command.id,
+      command.command,
+      command.searchText,
+      command.name,
+      command.description,
+      interfaceCopy('指令')
+    )
+  );
   const inlineSelectionKey = JSON.stringify([
     inlineSkills.map(({ item }) => [item.id, item.name]),
     selectedParticipants.map((item) => [item.kind, item.id, item.name])
@@ -1408,8 +1470,11 @@ export function AgentInputComposer({
     composerPaletteKind === 'plus' ||
     composerPaletteKind === 'skill';
   useEffect(() => {
-    if (browsingCapabilities) for (const group of capabilitiesRef.current) group.onOpen?.();
-  }, [browsingCapabilities]);
+    if (browsingCapabilities)
+      for (const group of capabilitiesRef.current) {
+        if (composerPaletteKind !== 'skill' || group.id === 'skill') group.onOpen?.();
+      }
+  }, [browsingCapabilities, composerPaletteKind]);
 
   function pickCapability(
     group: AgentInputComposerCapabilityGroup,
@@ -1444,7 +1509,7 @@ export function AgentInputComposer({
 
   /** Enter inside an open palette picks its first match, as typing a name implies. */
   function selectFirstPaletteMatch() {
-    if (!normalizedTriggerQuery) return;
+    if (!normalizedTriggerQuery && !folderOptions.length) return;
     if (composerPaletteKind === 'mention') {
       paletteRef.current
         ?.querySelector<HTMLButtonElement>('button[role="option"]:not(:disabled)')
@@ -1483,7 +1548,8 @@ export function AgentInputComposer({
           value,
           caretRef.current || caret || value.length,
           commands,
-          pluginControl?.palette?.operations
+          pluginControl?.palette?.operations,
+          folderMentions
         );
     const next = insertComposerToken(value, caret, token, trigger);
     caretRef.current = next.caret;
@@ -1516,13 +1582,16 @@ export function AgentInputComposer({
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (paletteRef.current?.contains(target)) return;
+      if (mobilePanel && target instanceof Element && target.closest('.agent-home-composer'))
+        return;
       if (!plusMenuOpen && composerInputRef.current?.contains(target)) return;
       if (plusTriggerRef.current?.contains(target)) return;
       dismissComposerTrigger();
     }
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (
-        plusMenuOpen &&
+        (plusMenuOpen ||
+          (folderPalette && event.target === composerInputRef.current && !event.isComposing)) &&
         event.key === 'ArrowDown' &&
         !paletteRef.current?.contains(document.activeElement)
       ) {
@@ -1542,12 +1611,22 @@ export function AgentInputComposer({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [composerInputRef, composerPaletteKind, plusMenuOpen, dismissComposerTrigger]);
+  }, [
+    composerInputRef,
+    composerPaletteKind,
+    folderPalette,
+    mobilePanel,
+    plusMenuOpen,
+    dismissComposerTrigger
+  ]);
 
   useEffect(() => {
-    if (plusMenuOpen && document.activeElement !== composerInputRef.current)
-      paletteRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-  }, [plusMenuOpen, composerInputRef]);
+    if (plusMenuOpen && (mobilePanel || document.activeElement !== composerInputRef.current)) {
+      const panel = paletteRef.current;
+      const first = panel?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+      (first ?? panel)?.focus({ preventScroll: true });
+    }
+  }, [plusMenuOpen, mobilePanel, composerInputRef]);
 
   function activatePlusTrigger() {
     if (plusMenuOpen) {
@@ -1560,16 +1639,29 @@ export function AgentInputComposer({
 
   function handleAttachmentSelect() {
     dismissComposerTrigger();
+    replaceFileId.current = null;
     if (onSelectFiles) onSelectFiles();
     else fileInputRef.current?.click();
   }
 
+  function replaceAttachment(localId: string) {
+    if (onSelectFiles) {
+      onSelectFiles(() => onAttachmentRemove?.(localId));
+    } else {
+      replaceFileId.current = localId;
+      fileInputRef.current?.click();
+    }
+  }
+
   const mediaDisabled = inputDisabled || attachmentPickerBusy;
+  const needsMobileActions = mobileHome || (mobile && plusMenuOpen);
   const mobileAddActions: MobileComposerMenuAction[] = [
-    ...(enabled.files && onFilesSelected
+    ...(needsMobileActions && enabled.files && onFilesSelected
       ? [
           {
             id: 'camera',
+            source: true,
+            artwork: 'mobile' as const,
             label: interfaceCopy('相机'),
             icon: Camera,
             disabled: mediaDisabled,
@@ -1580,6 +1672,8 @@ export function AgentInputComposer({
           },
           {
             id: 'photos',
+            source: true,
+            artwork: 'file-image' as const,
             label: interfaceCopy('照片'),
             icon: ImageIcon,
             disabled: mediaDisabled,
@@ -1591,6 +1685,8 @@ export function AgentInputComposer({
           },
           {
             id: 'files',
+            source: true,
+            artwork: 'folder' as const,
             label: interfaceCopy('文件'),
             icon: Paperclip,
             disabled: mediaDisabled,
@@ -1598,30 +1694,37 @@ export function AgentInputComposer({
           }
         ]
       : []),
-    ...extensionActions.map((action) => ({
+    ...(needsMobileActions ? extensionActions : []).map((action) => ({
       ...action,
-      disabled: inputDisabled || action.disabled
+      disabled: inputDisabled || action.disabled,
+      onSelect: () => {
+        dismissComposerTrigger();
+        action.onSelect();
+      }
     })),
-    ...(taskMode
+    ...(needsMobileActions && taskMode
       ? [
-          {
-            id: 'plan',
-            label: interfaceCopy('方案模式'),
-            icon: ListTodo,
-            selected: taskMode.value === 'plan' && !taskMode.goal?.active,
-            disabled:
-              inputDisabled || Boolean(taskMode.disabledReason || taskMode.unavailableModes?.plan),
-            reason: taskMode.disabledReason || taskMode.unavailableModes?.plan,
-            onSelect: () => {
-              taskMode.onChange(
-                taskMode.value === 'plan' && !taskMode.goal?.active ? 'execute' : 'plan'
-              );
-              dismissComposerTrigger();
-              composerInputRef.current?.focus({ preventScroll: true });
-            }
-          },
+          ...(['ask', 'plan'] as const).map((mode) => {
+            const selected = taskMode.value === mode && !taskMode.goal?.active;
+            const reason = taskMode.disabledReason || taskMode.unavailableModes?.[mode];
+            return {
+              id: mode,
+              artwork: mode === 'ask' ? ('chat' as const) : ('template' as const),
+              label: interfaceCopy(mode === 'ask' ? '问答模式' : '方案模式'),
+              icon: mode === 'ask' ? MessageSquare : ListTodo,
+              selected,
+              disabled: inputDisabled || Boolean(reason),
+              reason,
+              onSelect: () => {
+                taskMode.onChange(selected ? 'execute' : mode);
+                dismissComposerTrigger();
+                composerInputRef.current?.focus({ preventScroll: true });
+              }
+            };
+          }),
           {
             id: 'goal',
+            artwork: 'task' as const,
             label: interfaceCopy('设定目标'),
             icon: Target,
             selected: Boolean(taskMode.goal?.active),
@@ -1635,7 +1738,8 @@ export function AgentInputComposer({
               (!taskMode.goal ? interfaceCopy('当前会话暂不支持') : undefined),
             onSelect: () => {
               dismissComposerTrigger();
-              taskMode.goal?.onSelect();
+              if (taskMode.goal?.active) taskMode.onChange('execute');
+              else taskMode.goal?.onSelect();
             }
           }
         ]
@@ -1677,7 +1781,7 @@ export function AgentInputComposer({
     />
   ));
   // `$` names one skill on its own, so it leaves out what only serves a plugin or a person cannot invoke.
-  const skillGroups = capabilities
+  const skillGroups = (composerPaletteKind === 'skill' ? capabilities : [])
     .filter((group) => group.id === 'skill')
     .flatMap((group) => {
       const items = group.items.filter((item) => item.userInvocable !== false);
@@ -2035,7 +2139,9 @@ export function AgentInputComposer({
   // Admission retains the submitted draft until the server accepts it. That
   // retained content must not hide cancellation while the request is pending.
   const interruptAction = Boolean(
-    execution?.busy && (execution.stop?.pending || submitPending || !hasComposerContent)
+    execution?.busy &&
+    (!mobileHome || (execution.stop && execution.stop.visible !== false)) &&
+    (execution.stop?.pending || submitPending || !hasComposerContent)
   );
   const unavailableSelectedAgent = agents.find(
     (agent) =>
@@ -2129,10 +2235,11 @@ export function AgentInputComposer({
 
   const activeTaskModeLabel = taskMode?.goal?.active
     ? interfaceCopy('目标')
-    : taskMode?.value === 'plan'
-      ? interfaceCopy('计划')
+    : taskMode && taskMode.value !== 'execute'
+      ? taskModeName(taskMode.value)
       : undefined;
   const hasMobileOptions =
+    (mobileHome && Boolean(usageMeter)) ||
     (enabled.permission && permissionStatus !== 'remote') ||
     enabled.model ||
     Boolean(
@@ -2159,32 +2266,35 @@ export function AgentInputComposer({
     requestAnimationFrame(() => composerInputRef.current?.focus());
   }
 
-  const plusControl = enabled.extensions ? (
-    <button
-      ref={plusTriggerRef}
-      className="agent-home-circle-action agent-home-extension-trigger"
-      type="button"
-      aria-label={interfaceCopy('打开扩展菜单')}
-      aria-haspopup="listbox"
-      aria-busy={attachmentPickerBusy || undefined}
-      aria-expanded={plusMenuOpen}
-      onPointerDown={(event) => {
-        if (event.button === 0 && document.activeElement === composerInputRef.current)
-          event.preventDefault();
-      }}
-      onClick={activatePlusTrigger}
-    >
-      {attachmentPickerBusy ? (
-        <LoaderCircle
-          className="agent-home-spin"
-          size={20}
-          aria-label={interfaceCopy('正在添加附件')}
-        />
-      ) : (
-        <Plus size={20} aria-hidden />
-      )}
-    </button>
-  ) : null;
+  const plusControl =
+    enabled.extensions && (!mobileHome || mobileAddActions.length) ? (
+      <button
+        ref={plusTriggerRef}
+        className="agent-home-circle-action agent-home-extension-trigger"
+        type="button"
+        aria-label={interfaceCopy('打开扩展菜单')}
+        aria-haspopup="listbox"
+        aria-busy={attachmentPickerBusy || undefined}
+        aria-expanded={plusMenuOpen}
+        onPointerDown={(event) => {
+          if (event.button === 0 && document.activeElement === composerInputRef.current)
+            event.preventDefault();
+        }}
+        onClick={activatePlusTrigger}
+      >
+        {attachmentPickerBusy ? (
+          <LoaderCircle
+            className="agent-home-spin"
+            size={20}
+            aria-label={interfaceCopy('正在添加附件')}
+          />
+        ) : mobileHome ? (
+          <span className="mobile-home-composer-plus" aria-hidden />
+        ) : (
+          <Plus size={20} aria-hidden />
+        )}
+      </button>
+    ) : null;
 
   const taskModeSelection =
     taskMode && activeTaskModeLabel ? (
@@ -2200,6 +2310,8 @@ export function AgentInputComposer({
       >
         {taskMode.goal?.active ? (
           <Target size={16} aria-hidden />
+        ) : taskMode.value === 'ask' ? (
+          <MessageSquare size={16} aria-hidden />
         ) : (
           <ListTodo size={16} aria-hidden />
         )}
@@ -2211,7 +2323,7 @@ export function AgentInputComposer({
   const composerStartControls = (
     <>
       {!mobile ? plusControl : null}
-      {enabled.permission ? (
+      {enabled.permission && !(mobile && permissionStatus === 'remote') ? (
         <SlotOutlet
           name="session.composer.permission-level"
           owner={{
@@ -2426,6 +2538,7 @@ export function AgentInputComposer({
           placement="topRight"
           arrow={false}
           classNames={{ root: 'agent-home-model-popover-shell' }}
+          align={{ overflow: { adjustX: true, adjustY: true, shiftX: true, shiftY: true } }}
           content={
             <div
               className="agent-home-model-menu"
@@ -2696,22 +2809,42 @@ export function AgentInputComposer({
                                       ? 'info'
                                       : 'neutral'
                           }
+                          actions={
+                            normalizedModelSearch && !modelsLoading && !modelsError ? (
+                              <span className="agent-home-model-recovery">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setModelSearch('');
+                                    modelMenuRef.current?.querySelector('input')?.focus();
+                                  }}
+                                >
+                                  {interfaceCopy('清除搜索')}
+                                </button>
+                              </span>
+                            ) : null
+                          }
                           className="agent-home-model-empty"
                           role="status"
                         >
-                          {modelsError
-                            ? interfaceCopy('模型列表加载失败')
-                            : modelsLoading
-                              ? interfaceCopy('正在加载模型…')
-                              : normalizedModelSearch
-                                ? interfaceCopy('没有匹配的模型')
-                                : activeModelProvider?.personal && !activeModelProvider.modelsLoaded
-                                  ? interfaceCopy('点击供应商加载模型')
-                                  : activeModelProvider?.personal && !normalizedModelSearch
-                                    ? interfaceCopy('供应商暂未返回可用模型，点击供应商可重新加载')
-                                    : activeModelProvider
-                                      ? interfaceCopy('没有匹配的模型')
-                                      : interfaceCopy('暂无可用模型')}
+                          {modelsError ? (
+                            interfaceCopy('模型列表加载失败')
+                          ) : modelsLoading ? (
+                            interfaceCopy('正在加载模型…')
+                          ) : normalizedModelSearch ? (
+                            <>
+                              <strong>{interfaceCopy('未找到模型')}</strong>
+                              {interfaceCopy('试试其他模型名，或检查服务是否已启用。')}
+                            </>
+                          ) : activeModelProvider?.personal && !activeModelProvider.modelsLoaded ? (
+                            interfaceCopy('点击供应商加载模型')
+                          ) : activeModelProvider?.personal && !normalizedModelSearch ? (
+                            interfaceCopy('供应商暂未返回可用模型，点击供应商可重新加载')
+                          ) : activeModelProvider ? (
+                            interfaceCopy('没有匹配的模型')
+                          ) : (
+                            interfaceCopy('暂无可用模型')
+                          )}
                         </StatusNotice>
                       )}
                       {normalizedModelSearch &&
@@ -2861,8 +2994,13 @@ export function AgentInputComposer({
               .filter(Boolean)
               .join(' · ')}
           >
+            {mobileHome ? (
+              <span className="mobile-home-composer-model" aria-hidden />
+            ) : (
+              <Settings2 className="agent-home-model-config-icon" size={18} aria-hidden />
+            )}
             <span className="agent-home-model-config-name">{triggerModelName}</span>
-            {modelReadOnly ? null : <ChevronDown size={14} aria-hidden />}
+            {modelReadOnly || mobileHome ? null : <ChevronDown size={14} aria-hidden />}
           </button>
         </Popover>
       ) : null}
@@ -2980,7 +3118,9 @@ export function AgentInputComposer({
         interruptAction
           ? execution?.stop?.pending
             ? (execution.stop.pendingLabel ?? interfaceCopy('正在停止'))
-            : interfaceCopy('中断执行')
+            : mobileHome
+              ? interfaceCopy('停止生成')
+              : interfaceCopy('中断执行')
           : submitLabel
       }
       disabled={singleActionDisabled}
@@ -2992,10 +3132,14 @@ export function AgentInputComposer({
     >
       {interruptAction && execution?.stop?.pending ? (
         <LoaderCircle className="agent-home-spin" size={20} aria-hidden />
+      ) : interruptAction && mobileHome ? (
+        <Pause size={19} fill="currentColor" aria-hidden />
       ) : interruptAction ? (
         <Square size={16} fill="currentColor" aria-hidden />
       ) : submitPending ? (
         <LoaderCircle className="agent-home-spin" size={20} aria-hidden />
+      ) : mobileHome ? (
+        <img src={sendIcon} width="22" height="22" alt="" />
       ) : (
         <ArrowUp size={20} aria-hidden />
       )}
@@ -3057,11 +3201,16 @@ export function AgentInputComposer({
     if (alert) return { key: `parent:${alert.message}`, ...alert };
 
     const failedAttachment = attachments.find((item) => item.state === 'error');
-    if (failedAttachment) {
+    if (failedAttachment && !mobileHome) {
       return {
         key: `attachment:${failedAttachment.localId}:${failedAttachment.error ?? ''}`,
         message:
-          failedAttachment.error || interfaceCopy('{{v0}} 上传失败', { v0: failedAttachment.name })
+          failedAttachment.error || interfaceCopy('{{v0}} 上传失败', { v0: failedAttachment.name }),
+        actionLabel: interfaceCopy('重新选择文件'),
+        onAction:
+          enabled.files && onFilesSelected && onAttachmentRemove && !onSelectFiles && !mediaDisabled
+            ? () => replaceAttachment(failedAttachment.localId)
+            : undefined
       };
     }
 
@@ -3099,7 +3248,7 @@ export function AgentInputComposer({
       };
     }
 
-    if (unresolvedAgentMention && !loadingAgentMention) {
+    if (unresolvedAgentMention && !loadingAgentMention && !choosingLeadingFolder) {
       const agent = leadingMentionAgents.length === 1 ? leadingMentionAgents[0] : undefined;
       return {
         key: 'agent-unresolved',
@@ -3118,11 +3267,12 @@ export function AgentInputComposer({
 
   const composerAlert = getComposerAlert();
   const visibleAlert = composerAlert?.key !== dismissedAlertKey ? composerAlert : undefined;
-
   const mobileExpanded =
     mobile &&
-    hasMobileOptions &&
+    (hasMobileOptions || mobileHome) &&
     Boolean(
+      (enabled.model && permissionStatus === 'remote') ||
+      (mobileHome && (attachments.length || usageMeterOpen)) ||
       mobileEditing ||
       plusMenuOpen ||
       permissionOpen ||
@@ -3364,10 +3514,13 @@ export function AgentInputComposer({
           <>
             <AgentComposerInput
               ref={composerInputRef}
-              onFocus={() => setMobileEditing(true)}
+              onFocus={() => {
+                if (mobilePanel) setPlusMenuOpen(false);
+                setMobileEditing(true);
+              }}
               inputAriaLabel={inputAriaLabel}
               disabled={inputDisabled}
-              maxRows={mobile ? 1 : 8}
+              maxRows={mobile ? (mobileHome && mobileExpanded ? 4 : 1) : 8}
               minRows={1}
               placeholder={placeholder}
               submitOnEnter={false}
@@ -3619,7 +3772,14 @@ export function AgentInputComposer({
                       {attachments.length ? (
                         <ComposerAttachmentList
                           attachments={attachments}
-                          variant={actionLayout === 'single' ? 'reference' : 'tile'}
+                          variant={
+                            mobileHome ? 'mobile' : actionLayout === 'single' ? 'reference' : 'tile'
+                          }
+                          onReplace={
+                            enabled.files && onFilesSelected && onAttachmentRemove && !mediaDisabled
+                              ? replaceAttachment
+                              : undefined
+                          }
                           onAttachmentPreview={onAttachmentPreview}
                           onAttachmentRemove={onAttachmentRemove}
                         />
@@ -3639,12 +3799,12 @@ export function AgentInputComposer({
                 onValueChange(next);
               }}
             />
-            {composerPaletteKind ? (
+            {composerPaletteKind && !mobilePanel ? (
               <ComposerPalettePortal>
                 <div
                   ref={paletteRef}
                   onKeyDown={(event) => {
-                    if (!shortcutPanelOpen || event.defaultPrevented) return;
+                    if ((!shortcutPanelOpen && !folderPalette) || event.defaultPrevented) return;
                     if (
                       event.key === 'ArrowRight' &&
                       event.target instanceof HTMLButtonElement &&
@@ -3686,13 +3846,19 @@ export function AgentInputComposer({
                     composerPaletteKind === 'plus'
                       ? interfaceCopy('添加内容')
                       : composerPaletteKind === 'mention'
-                        ? interfaceCopy(pluginPalette ? '选择插件或智能体' : '选择智能体')
+                        ? folderPalette
+                          ? interfaceCopy('引用上下文')
+                          : interfaceCopy(pluginPalette ? '选择插件或智能体' : '选择智能体')
                         : composerPaletteKind === 'skill'
                           ? interfaceCopy('选择技能')
                           : interfaceCopy('选择快捷指令')
                   }
                 >
-                  {composerPaletteKind === 'mention' ? (
+                  {folderPalette ? (
+                    <header>
+                      <strong>@ {interfaceCopy('引用上下文')}</strong>
+                    </header>
+                  ) : composerPaletteKind === 'mention' ? (
                     <header>
                       <strong>
                         {interfaceCopy(pluginPalette ? '@ 选择插件' : '@ 指定智能体')}
@@ -3711,7 +3877,29 @@ export function AgentInputComposer({
                       <strong>{interfaceCopy('添加')}</strong>
                     </header>
                   ) : null}
-                  {pluginPalette && showsPluginPalette && (
+                  {folderOptions.length > 0 && (
+                    <section
+                      className="agent-home-palette-groups"
+                      aria-label={interfaceCopy('文件夹')}
+                    >
+                      <h3>{interfaceCopy('文件夹')}</h3>
+                      <div className="agent-home-palette-options">
+                        {folderOptions.map((path) => (
+                          <ComposerPaletteOption
+                            key={path}
+                            icon={FolderOpen}
+                            name={path.split(/[/\\]/).at(-1) || path}
+                            description={path}
+                            disabled={inputDisabled}
+                            onSelect={() =>
+                              applyComposerToken(path.includes('`') ? `"${path}"` : `\`${path}\``)
+                            }
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {showPluginSection && (
                     <section
                       className="agent-home-palette-groups"
                       aria-label={interfaceCopy(
@@ -3774,7 +3962,10 @@ export function AgentInputComposer({
                     <MobileComposerMenu actions={mobileAddActions} />
                   ) : composerPaletteKind === 'mention' ? (
                     mentionSuggestions.length ? (
-                      <div className="agent-home-palette-options">
+                      <div
+                        className={`agent-home-palette-options${folderPalette ? ' agent-home-palette-groups' : ''}`}
+                      >
+                        {folderPalette && <h3>{interfaceCopy('智能体')}</h3>}
                         {mentionSuggestions.map((agent) => (
                           <ComposerAgentOption
                             key={agent.installationId ?? agent.id}
@@ -3786,9 +3977,9 @@ export function AgentInputComposer({
                           />
                         ))}
                       </div>
-                    ) : !pluginPalette ? (
+                    ) : !showPluginSection && !folderOptions.length ? (
                       <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
-                        {interfaceCopy('没有匹配的智能体')}
+                        {interfaceCopy(folderPalette ? '没有匹配的结果' : '没有匹配的智能体')}
                       </StatusNotice>
                     ) : null
                   ) : composerPaletteKind === 'skill' ? (
@@ -3959,6 +4150,7 @@ export function AgentInputComposer({
                 {composerSettingsControls}
                 {composerStartControls}
                 {mobileExecutionControls}
+                {mobileHome ? usageMeter : null}
               </div>
             ) : null}
             <AgentComposerToolbar
@@ -3990,8 +4182,18 @@ export function AgentInputComposer({
                     </Button>
                   )}
                   {mobile || settingsPlacement === 'start' ? null : composerSettingsControls}
-                  {mobile ? usageMeter : null}
-                  {composerPluginActions}
+                  {mobile && !mobileHome ? usageMeter : null}
+                  <MobileComposerPrimaryActionContext
+                    value={
+                      mobileHome &&
+                      !inputDisabled &&
+                      !hasComposerContent &&
+                      !execution?.busy &&
+                      !submitPending
+                    }
+                  >
+                    {composerPluginActions}
+                  </MobileComposerPrimaryActionContext>
                   {mobile ? mobileSubmitControl : composerSubmitControls}
                 </>
               }
@@ -4037,7 +4239,18 @@ export function AgentInputComposer({
                   tabIndex={-1}
                   onChange={(event) => {
                     const input = event.currentTarget;
-                    if (input.files) acceptComposerFiles(Array.from(input.files));
+                    const replace = replaceFileId.current;
+                    replaceFileId.current = null;
+                    if (input.files?.length) {
+                      if (
+                        replace &&
+                        attachments.some(
+                          (item) => item.localId === replace && item.state === 'error'
+                        )
+                      )
+                        onAttachmentRemove?.(replace);
+                      acceptComposerFiles(Array.from(input.files));
+                    }
                     input.value = '';
                   }}
                 />
@@ -4046,6 +4259,7 @@ export function AgentInputComposer({
           </>
         )}
       </AgentComposer>
+      {mobilePanel && <MobileComposerMenu panelRef={paletteRef} actions={mobileAddActions} />}
     </div>
   );
 }
@@ -4311,11 +4525,23 @@ function findComposerTrigger(
   value: string,
   caret = value.length,
   commands: readonly AgentInputComposerCommand[] = [],
-  pluginOptions: readonly { name: string; searchText?: string | undefined }[] = []
+  pluginOptions: readonly { name: string; searchText?: string | undefined }[] = [],
+  folderMentions: readonly string[] = []
 ): ComposerTrigger | undefined {
   const beforeCaret = value.slice(0, caret);
   const match = beforeCaret.match(/(^|\s)([@/+$])([^\s@/+]*)$/u);
   if (!match || match.index === undefined) {
+    const folder = folderMentions.length ? beforeCaret.match(/(^|\s)@([^\n@]+)$/u) : null;
+    if (
+      folder?.index !== undefined &&
+      folderMentions.some((path) => matchesComposerQuery(folder[2].toLocaleLowerCase(), path))
+    )
+      return {
+        kind: 'mention',
+        query: folder[2],
+        start: folder.index + folder[1].length,
+        end: caret
+      };
     // Command and plugin option names may contain spaces. Keep recognized names
     // open, so text following an inserted /command remains an ordinary requirement.
     const named = beforeCaret.match(/(^|\s)\/([^\n/@+]+)$/u);
@@ -4391,16 +4617,21 @@ function ComposerAttachmentList({
   attachments,
   variant = 'tile',
   onAttachmentPreview,
+  onReplace,
   onAttachmentRemove
 }: {
   attachments: AgentInputComposerAttachment[];
-  variant?: 'tile' | 'reference';
+  variant?: 'tile' | 'reference' | 'mobile';
+  onReplace?: ((localId: string) => void) | undefined;
   onAttachmentPreview?: (attachment: AgentAttachmentView) => void;
   onAttachmentRemove?: (localId: string) => void;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
+  useInterfaceLanguage();
   const [previewing, setPreviewing] = useState<AgentInputComposerAttachment | null>(null);
+  const images =
+    variant === 'reference'
+      ? attachments.filter((item) => isImageComposerAttachment(item.name, item.mediaType))
+      : [];
 
   const previewImage =
     previewing?.previewUrl && isImageComposerAttachment(previewing.name, previewing.mediaType)
@@ -4417,9 +4648,50 @@ function ComposerAttachmentList({
     }
   }
 
+  const lightbox = (
+    <Modal
+      open={Boolean(previewImage)}
+      title={previewing?.name}
+      footer={null}
+      centered
+      overlaySize="wide"
+      className="agent-home-attachment-lightbox"
+      onCancel={() => setPreviewing(null)}
+    >
+      {previewImage ? (
+        <img
+          src={previewImage}
+          alt={previewing?.name || ''}
+          className="agent-home-attachment-lightbox-image"
+        />
+      ) : null}
+    </Modal>
+  );
+  if (variant === 'mobile')
+    return (
+      <>
+        <MobileComposerAttachments
+          items={attachments}
+          onPreview={openAttachment}
+          onRemove={onAttachmentRemove}
+          onReplace={onReplace}
+        />
+        {lightbox}
+      </>
+    );
+
   return (
     <>
       <div className="agent-home-attachments" aria-label={interfaceCopy('本轮附件')}>
+        {images.length > 0 && (
+          <span className="agent-home-image-summary" role="status">
+            {images.length === 1
+              ? interfaceCopy('1 张图片')
+              : interfaceCopy('{{count}} 张图片', { count: images.length })}
+            {' · '}
+            {formatAttachmentSize(images.reduce((total, image) => total + image.sizeBytes, 0))}
+          </span>
+        )}
         {attachments.map((item) => {
           const kind = composerAttachmentKind(item.name, item.mediaType);
           const imagePreview =
@@ -4433,11 +4705,15 @@ function ComposerAttachmentList({
           const referenceLabel =
             item.state === 'uploading'
               ? interfaceCopy('{{v0}} · 正在上传', { v0: displayName })
-              : displayName;
+              : item.state === 'error'
+                ? interfaceCopy('{{v0}} 上传失败', { v0: displayName })
+                : displayName;
           const referenceAccessibleLabel =
             item.state === 'uploading'
               ? interfaceCopy('{{v0}} · 正在上传', { v0: item.name })
-              : item.name;
+              : item.state === 'error'
+                ? interfaceCopy('{{v0}} 上传失败', { v0: item.name })
+                : item.name;
           const referenceTitle = displayName !== item.name ? item.name : undefined;
           if (variant === 'reference') {
             return (
@@ -4524,23 +4800,7 @@ function ComposerAttachmentList({
           );
         })}
       </div>
-      <Modal
-        open={Boolean(previewImage)}
-        title={previewing?.name}
-        footer={null}
-        centered
-        overlaySize="wide"
-        className="agent-home-attachment-lightbox"
-        onCancel={() => setPreviewing(null)}
-      >
-        {previewImage ? (
-          <img
-            src={previewImage}
-            alt={previewing?.name || ''}
-            className="agent-home-attachment-lightbox-image"
-          />
-        ) : null}
-      </Modal>
+      {lightbox}
     </>
   );
 }

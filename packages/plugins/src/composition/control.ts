@@ -46,12 +46,14 @@ const pluginControlAliases: Record<string, readonly string[]> = {
 /**
  * A plugin key is enabled unless a runtime-control row explicitly disables it
  * or records a failed change. A missing table means this host has no control
- * rows, so nothing has been disabled.
+ * rows, so nothing has been disabled. Remote decision hosts require an
+ * affirmative, settled control record before they can act for the user.
  */
 export async function pluginKeyEnabled(
   query: (sql: string, values: readonly string[]) => Promise<readonly object[]>,
   scope: string,
-  pluginKey: string
+  pluginKey: string,
+  options?: { requireActive: boolean }
 ): Promise<boolean> {
   const keys = pluginControlAliases[pluginKey] ?? [pluginKey];
   for (const key of keys) {
@@ -62,14 +64,23 @@ export async function pluginKeyEnabled(
         [scope, key]
       );
     } catch (error) {
+      if (options?.requireActive) return false;
       const message = error instanceof Error ? error.message : String(error);
       if (/runtime_plugin_controls|no such table|42P01/i.test(message)) return true;
       return false;
     }
     const row = rows[0];
-    if (!row || !('enabled' in row)) continue;
+    if (!row || !('enabled' in row)) {
+      if (options?.requireActive) return false;
+      continue;
+    }
     const phase = 'phase' in row ? row.phase : undefined;
-    if (Number(row.enabled) !== 1 || phase === 'failed') return false;
+    if (
+      Number(row.enabled) !== 1 ||
+      phase === 'failed' ||
+      (options?.requireActive && phase !== 'idle')
+    )
+      return false;
   }
   return true;
 }
@@ -99,7 +110,10 @@ export class RuntimePluginControls {
   >();
   private tail: Promise<unknown> = Promise.resolve();
   private readonly applying = new Set<string>();
-  constructor(private readonly store: RuntimePluginControlStore) {}
+  constructor(
+    private readonly store: RuntimePluginControlStore,
+    private readonly synchronizedKeys: readonly string[] = []
+  ) {}
 
   get scopeKey(): string {
     if (!this.store.scopeKey) throw new Error('runtime_control_scope_missing');
@@ -175,9 +189,31 @@ export class RuntimePluginControls {
     return wrapper;
   }
 
-  async view(key: string) {
-    const state = await this.store.read(key);
+  async view(key: string, synchronize = this.synchronizedKeys.includes(key)) {
+    let state = await this.store.read(key);
     const owner = this.entries.get(key);
+    if (
+      synchronize &&
+      owner &&
+      state.phase === 'idle' &&
+      state.enabled !== (owner.current()?.state === 2)
+    ) {
+      // A different host settled the change. Serialize with local commands and
+      // re-read after the wait, without issuing another command or audit event.
+      const job = this.tail
+        .catch(() => {})
+        .then(async () => {
+          state = await this.store.read(key);
+          if (
+            this.entries.get(key) === owner &&
+            state.phase === 'idle' &&
+            state.enabled !== (owner.current()?.state === 2)
+          )
+            await owner.apply(state.enabled);
+        });
+      this.tail = job;
+      await job;
+    }
     const active = owner?.current()?.state === 2;
     return {
       ...state,
@@ -216,7 +252,7 @@ export class RuntimePluginControls {
         if (current.commandKey === commandKey) {
           if (current.enabled !== enabled || current.revision !== expected + 1)
             throw new RuntimePluginControlError('conflict');
-          return this.view(key);
+          return this.view(key, false);
         }
         this.applying.add(key);
         try {
@@ -237,7 +273,7 @@ export class RuntimePluginControls {
         } finally {
           this.applying.delete(key);
         }
-        return this.view(key);
+        return this.view(key, false);
       });
     this.tail = job;
     return job;

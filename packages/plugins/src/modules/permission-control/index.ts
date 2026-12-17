@@ -44,11 +44,10 @@ export const permissionControl: ToolDecisionPolicy = Object.freeze({
     const reason =
       missing || mandatoryReason
         ? [missing && authorization.reason, mandatoryReason].filter(Boolean).join(' ')
-        : rule === 'review'
-          ? (review?.reason ?? '自动审查暂不可用，请确认本次操作。')
-          : mode === 'always_ask'
+        : (review?.reason ??
+          (mode === 'always_ask'
             ? '你选择了「始终询问」，此工具操作需要你的同意。'
-            : '此操作会新建、修改数据或产生外部影响，需要你的同意。';
+            : '此操作会新建、修改数据或产生外部影响，需要你的同意。'));
     return {
       rule: basis,
       decision: {

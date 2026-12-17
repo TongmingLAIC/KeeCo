@@ -124,6 +124,7 @@ type PluginDetailLayoutProps = {
   primaryAction?: ReactNode;
   /** A compact "more" control: last in the header, or the mobile top bar. */
   more?: ReactNode;
+  metadataLead?: ReactNode;
   factsHeading?: string;
   factsRef?: Ref<HTMLElement>;
   facts?: { label: string; value: ReactNode }[];
@@ -163,6 +164,7 @@ function PluginDetailDocument({
   more,
   facts = [],
   references,
+  metadataLead,
   factsHeading,
   factsRef,
   sections = [],
@@ -303,12 +305,13 @@ function PluginDetailDocument({
             <PluginDetailSectionView key={section.key} section={section} />
           ))}
         </MobileChromeScope>
-        {(about || facts.length > 0 || !!links?.length) && (
+        {(metadataLead || about || facts.length > 0 || !!links?.length) && (
           <footer
             className="plugin-detail-metadata"
             ref={factsRef}
             tabIndex={factsRef ? -1 : undefined}
           >
+            {metadataLead}
             {(factsHeading || about || !!links?.length) && (
               <h2>{factsHeading ?? interfaceCopy('关于')}</h2>
             )}

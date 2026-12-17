@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { LightMyRequestResponse } from 'fastify';
 import { configSchema } from '@keeco/config';
 import { connectionsListSchema, readConnectionCode } from '@keeco/contracts';
@@ -10,6 +10,7 @@ import { newEntityId } from '@keeco/ids';
 import { SecretsError } from '@keeco/secrets';
 import { readResourceIdentity, readResourceAuthenticatedAccount } from '@keeco/identity';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { PeerSessionAttachments } from '../apps/api/src/peer-session-attachments.js';
 import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
@@ -125,7 +126,7 @@ async function local(
     restoreKey: () => void;
   }) => Promise<void>
 ) {
-  const root = await mkdtemp(join(tmpdir(), 'keeco-device-link-'));
+  const root = await mkdtemp(join(tmpdir(), 'keeco-starmap-'));
   const key = randomBytes(32);
   let down = false,
     lose = false,
@@ -246,15 +247,51 @@ async function local(
   }
 }
 
-it('refuses pairing through retired entry points while each plugin is stopped and can revoke the original grants after re-enable', async () => {
+it('drains first-use peer session setup before closing the local database', async () => {
+  const withdrawn = Promise.withResolvers<void>();
+  const order: string[] = [];
+  const initialize = PeerSessionAttachments.prototype.initialize;
+  const setup = vi
+    .spyOn(PeerSessionAttachments.prototype, 'initialize')
+    .mockImplementationOnce(async function (this: PeerSessionAttachments) {
+      await withdrawn.promise;
+      await initialize.call(this);
+      order.push('ready');
+    });
+  try {
+    await local(async ({ host, send }) => {
+      const ctx = host.runtime.context;
+      const connections = ctx.connections;
+      expect(connections.available).toBe(true);
+      ctx.events.on('internal/service', (name, value) => {
+        if (name === 'sqliteDatabase' && !value) withdrawn.resolve();
+      });
+      ctx.sqliteDatabase.beforeClose(async () => {
+        order.push(connections.available ? 'still polling' : 'closing');
+      });
+      expect(setup).not.toHaveBeenCalled();
+      const response = await send('/api/v1/account/connection/authorization/start', {
+        origin: cloudOrigin
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      await expect.poll(() => setup.mock.calls.length).toBe(1);
+    });
+    expect(order).toEqual(['ready', 'closing']);
+  } finally {
+    withdrawn.resolve();
+    setup.mockRestore();
+  }
+}, 60000);
+
+it('enforces the local and Web Starmap lifetimes independently and preserves the original device grants', async () => {
   await local(async ({ send, host, restart, credential }) => {
     const first = await issue();
     const linkBody = { authorizationCode: first.authorizationCode, confirmAccountId: accountId };
     expect((await send('/api/v1/account/connection/connect', linkBody)).statusCode).toBe(200);
     const original = (await send('/api/v1/account/connection')).json().connections[0];
-    const enterprise = await hostPluginBinding(host, 'enterprise-link');
+    const localStarmap = await hostPluginBinding(host, 'starmap');
     const spare = await issue();
-    await setHostPluginEnabled(host, enterprise.installationId, false);
+    await setHostPluginEnabled(host, localStarmap.installationId, false);
     for (const [path, body] of [
       ['authorization/start', { origin: cloudOrigin }],
       ['preview', { authorizationCode: spare.authorizationCode }],
@@ -276,7 +313,7 @@ it('refuses pairing through retired entry points while each plugin is stopped an
       code
     });
     expect(enrollment.statusCode, enrollment.body).toBe(503);
-    await setHostPluginEnabled(host, enterprise.installationId, true);
+    await setHostPluginEnabled(host, localStarmap.installationId, true);
     expect((await send('/api/v1/account/connection')).json().connections).toContainEqual(
       expect.objectContaining({ id: original.id, deviceId: original.deviceId, state: 'connected' })
     );
@@ -310,25 +347,25 @@ it('refuses pairing through retired entry points while each plugin is stopped an
       });
     expect((await identity(otherKey)).statusCode).toBe(200);
     const installations = (await web('standard-plugins/installations')).json();
-    const device = installations.find(
+    const webStarmap = installations.find(
       (row: { revision: { packageKey: string } }) =>
-        row.revision.packageKey === '@keeco/plugins/device-link'
+        row.revision.packageKey === '@keeco/plugins/starmap'
     ).installation;
-    const lifecycle = 'standard-plugins/installations/' + device.id;
+    const lifecycle = 'standard-plugins/installations/' + webStarmap.id;
     const authorization = await web('device-access/authorization/start', {
       deviceName: 'isolated'
     });
     expect(authorization.statusCode).toBe(200);
     const off = await web(lifecycle + '/disable', {
-      expectedControlVersion: device.controlVersion
+      expectedControlVersion: webStarmap.controlVersion
     });
     expect(off.statusCode, off.body).toBe(200);
     try {
       await world.restart();
       await world.app.listen({ host: '127.0.0.1', port: Number(new URL(cloudOrigin).port) });
-      const restoredDevice = await web(lifecycle);
-      expect(restoredDevice.json().installation).toMatchObject({
-        id: device.id,
+      const restoredStarmap = await web(lifecycle);
+      expect(restoredStarmap.json().installation).toMatchObject({
+        id: webStarmap.id,
         desiredState: 'disabled'
       });
       const before = (
@@ -371,17 +408,17 @@ it('refuses pairing through retired entry points while each plugin is stopped an
       await issue(legacyCookie);
       const legacyList = await web('standard-plugins/installations', undefined, legacyCookie);
       expect(legacyList.statusCode, legacyList.body).toBe(200);
-      const legacyDevice = legacyList
+      const legacyStarmap = legacyList
         .json()
         .find(
           (row: { revision: { packageKey: string } }) =>
-            row.revision.packageKey === '@keeco/plugins/device-link'
+            row.revision.packageKey === '@keeco/plugins/starmap'
         )?.installation;
-      expect(legacyDevice).toMatchObject({
+      expect(legacyStarmap).toMatchObject({
         owner: { kind: 'account', id: legacyAccountId },
         desiredState: 'enabled'
       });
-      expect(legacyDevice.id).not.toBe(device.id);
+      expect(legacyStarmap.id).not.toBe(webStarmap.id);
       expect((await web(lifecycle, undefined, legacyCookie)).statusCode).toBe(404);
       expect(
         (
@@ -405,7 +442,7 @@ it('refuses pairing through retired entry points while each plugin is stopped an
     ).toBe('revoked');
     expect((await identity(otherKey)).statusCode).toBe(401);
     expect((await identity(credential())).statusCode).toBe(200);
-    await setHostPluginEnabled(host, enterprise.installationId, false);
+    await setHostPluginEnabled(host, localStarmap.installationId, false);
     await restart();
     expect(
       (
@@ -414,7 +451,8 @@ it('refuses pairing through retired entry points while each plugin is stopped an
         })
       ).statusCode
     ).toBe(503);
-    const installationPath = '/api/v1/standard-plugins/installations/' + enterprise.installationId;
+    const installationPath =
+      '/api/v1/standard-plugins/installations/' + localStarmap.installationId;
     const saved = (await send(installationPath)).json().installation;
     expect(saved.desiredState).toBe('disabled');
     expect(

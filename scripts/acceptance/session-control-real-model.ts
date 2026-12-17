@@ -4,7 +4,7 @@ import {
   officeTaskPrompt,
   verifyOfficeTaskWorkflow
 } from './office-task-workflow.js';
-/** Real-model verification over isolated Session, file, approval and decision owners. */
+/** Real-model verification over isolated Session, file, approval and question owners. */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
@@ -33,7 +33,6 @@ interface ApiResponse {
   materials: { text: string; source: { revision: string }; reason: string }[];
   selection: { token: string };
   project: { id: string };
-  revision: number;
   submissionToken: string;
   sessionId: string;
   session: { mainRunId: string | null };
@@ -42,8 +41,6 @@ interface ApiResponse {
     id: string;
     itemId?: string;
     kind?: string;
-    status: string;
-    point: string;
     payload?: {
       questionId?: string;
       runId?: string;
@@ -51,7 +48,6 @@ interface ApiResponse {
       status?: string;
       answered?: boolean;
       approval?: { callId: string };
-      decision?: { id: string };
       memory?: { callItemId: string };
     };
   }[];
@@ -62,7 +58,6 @@ interface Report extends Record<string, unknown> {
   passed: boolean;
   cleaned: boolean;
   approvals: { tool: string; callId: string; visible: boolean; scoped: boolean }[];
-  decisions: { id: string; point: string; visible: boolean; answered: boolean }[];
   pageErrors: string[];
   tools?: { name: string; outcome?: string | undefined }[];
 }
@@ -114,14 +109,14 @@ const evidence = resolve(
     (memoryScenario ? '.local/session-memory-real-model' : '.local/session-control-real-model')
 );
 const memoryPreference =
-  '产品稳定性优先。未经真实运行验证，不宣称功能已完成。记忆与决策应作为会话事件按需展示，不常驻按钮。';
+  '产品稳定性优先。未经真实运行验证，不宣称功能已完成。记忆与提问应作为会话事件按需展示，不常驻按钮。';
 await mkdir(evidence, { recursive: true });
 const root = await mkdtemp(join(tmpdir(), 'keeco-real-session-control-'));
 const repository = join(root, 'project');
 await mkdir(repository);
 await writeFile(
   join(repository, 'priorities.md'),
-  `# KeeCo 本轮要求\n\n优先恢复会话稳定性。工具名称来自正式资产目录，授权通过单独卡片处理。记忆和决策只作为会话事件按需显示。聊天和会议复用同一套会话能力，桌面、Web、Android、iOS 都要验证，手机在独立仿真环境联调。验收必须使用隔离数据库及附件目录，未经真实运行验证的能力不能宣称完成。\n`
+  `# KeeCo 本轮要求\n\n优先恢复会话稳定性。工具名称来自正式资产目录，授权通过单独卡片处理。记忆和提问只作为会话事件按需显示。聊天和会议复用同一套会话能力，桌面、Web、Android、iOS 都要验证，手机在独立仿真环境联调。验收必须使用隔离数据库及附件目录，未经真实运行验证的能力不能宣称完成。\n`
 );
 const report: Report = {
   realModel: true,
@@ -129,7 +124,6 @@ const report: Report = {
   passed: false,
   cleaned: false,
   approvals: [],
-  decisions: [],
   checks: [],
   pageErrors: []
 };
@@ -244,12 +238,6 @@ try {
       commandKey: 'isolated-real-control-project'
     })
   ).project;
-  const preferences = await api('/api/v1/account/decision-preferences');
-  await api('/api/v1/account/decision-preferences', {
-    completion: 'human',
-    recovery: 'automatic',
-    revision: preferences.revision
-  });
   if (memoryScenario) {
     const scopes = (await api('/api/v1/memory/scopes')).scopes;
     const personal = scopes.find((scope) => scope.kind === 'personal');
@@ -456,6 +444,7 @@ try {
     };
     const approved = new Set<string>();
     const answeredQuestions = new Set<string>();
+    let questionRunId: string | undefined;
     let runId: string | undefined;
     const until =
       Date.now() + (allDocumentScopeScenario ? 45 : generationScenario ? 15 : 8) * 60_000;
@@ -611,6 +600,7 @@ try {
           }
           await page.keyboard.press('Enter');
           answeredQuestions.add(question.payload.questionId);
+          questionRunId = question.payload.runId ?? runId;
           report.answeredQuestions = [...answeredQuestions];
           if (productMetricsScenario) {
             await card.waitFor({ state: 'hidden' });
@@ -847,32 +837,11 @@ try {
             report.authorizationResultAfterDecision = true;
           }
         }
-        const decisions = (await api(`/api/v1/sessions/${sessionId}/human-decisions`)).items;
-        const pending = decisions.find((entry) => entry.status === 'pending');
-        if (pending) {
-          await waitForEvent((item) => item.payload?.decision?.id === pending.id);
-          await page
-            .getByRole('button', { name: '确认完成', exact: true })
-            .waitFor({ state: 'visible' });
-          await page.locator('.sess-live[data-kind="decision"]').waitFor({ state: 'visible' });
-          assert.equal(await page.locator('.sess-live-elapsed').count(), 0);
-          assert.equal(await page.locator('.sess-live-label').last().innerText(), '等你确认');
-          await page.screenshot({ path: join(evidence, 'decision-desktop.png'), fullPage: true });
-          await page.setViewportSize({ width: 390, height: 844 });
-          assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-          await page.screenshot({ path: join(evidence, 'decision-narrow.png'), fullPage: true });
-          await page.getByRole('button', { name: '确认完成', exact: true }).focus();
-          await page.keyboard.press('Enter');
-          report.decisions.push({
-            id: pending.id,
-            point: pending.point,
-            visible: true,
-            answered: true
-          });
-          console.log(JSON.stringify({ stage: 'decision-answered' }));
-        }
         const run = await host.runs!.store.getRun(runId);
-        if (run?.status === 'succeeded' && (!questionScenario || report.decisions.length > 0))
+        if (
+          run?.status === 'succeeded' &&
+          (!questionScenario || (answeredQuestions.size && runId !== questionRunId))
+        )
           break;
         if (run && ['failed', 'canceled'].includes(run.status))
           throw new Error(`run_${run.status}:${run.failure?.message ?? ''}`);
@@ -1210,7 +1179,6 @@ try {
       assert(checklist.length > 80, 'Model saved substantive content');
     }
     assert(report.approvals.length > 0, 'A real call required explicit approval');
-    assert(report.decisions.length > 0, 'Human decision was answered');
     if (questionScenario)
       assert(answeredQuestions.size > 0, 'A real blocking question was answered through the UI');
     assert(provider.calls.length > 0, 'At least one actual gateway model call occurred');
@@ -1276,9 +1244,6 @@ try {
         'question_shown',
         'question_handled',
         'question_wait_ms',
-        'decision_shown',
-        'decision_handled',
-        'decision_wait_ms',
         'attention_opened',
         'attention_handled',
         'task_succeeded',
@@ -1317,14 +1282,14 @@ try {
         (event) => event.name === 'rum.product_metric.task_succeeded'
       );
       assert.equal(terminal.length, 1, 'The actual completed run is counted once');
-      const count = approved.size + answeredQuestions.size + report.decisions.length;
+      const count = approved.size + answeredQuestions.size;
       assert(
         samples().some(
           (event) =>
             event.name === 'rum.product_metric.task_interventions' &&
             event.message === `task_interventions=${count} on app (browser observation)`
         ),
-        'The task count agrees with distinct actual approvals, questions and decisions'
+        'The task count agrees with distinct actual approvals and questions'
       );
       await page.reload();
       await page.getByRole('textbox', { name: '消息输入' }).waitFor();

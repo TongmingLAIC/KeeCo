@@ -127,8 +127,8 @@
 }
 
 .keeco-appearance-row-panel .keeco-settings-row-description {
-  margin-top: var(--keeco-space-2);
-  line-height: 1.6;
+  margin-top: var(--keeco-space-1);
+  line-height: var(--keeco-leading-caption);
 }
 
 .keeco-appearance-select,
@@ -139,6 +139,14 @@
 
 .keeco-appearance-select {
   min-height: 40px;
+}
+
+.keeco-appearance-select > .ant-select-suffix {
+  color: var(--keeco-color-text-secondary);
+}
+
+.keeco-appearance-hex {
+  text-transform: uppercase;
 }
 
 .keeco-appearance-color-controls {
@@ -173,6 +181,7 @@
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: var(--keeco-space-3);
+  align-content: center;
   min-height: 98px;
   padding: var(--keeco-space-4) var(--keeco-space-3);
   border: 1px solid var(--keeco-appearance-border);
@@ -183,6 +192,7 @@
 .keeco-appearance-theme-card-selected {
   border-color: var(--keeco-appearance-accent);
   background: var(--keeco-appearance-accent-soft);
+  color: var(--keeco-color-primary-on-soft);
 }
 
 .keeco-appearance-theme-card-selected > span:nth-child(2) {

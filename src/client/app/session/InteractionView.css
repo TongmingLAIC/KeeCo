@@ -304,6 +304,96 @@
   background: var(--sess-bg, #fff);
   padding: 0 4px;
 }
+.ix-surface-computer .ix-desktop-chrome {
+  position: static;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+}
+.ix-desktop-chrome > :last-child {
+  margin-inline-start: auto;
+}
+.ix-desktop-handoff {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1);
+}
+.ix-desktop-mode {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  color: var(--keeco-color-text-secondary);
+}
+.ix-desktop-mode::before {
+  content: '';
+  flex: none;
+  width: var(--keeco-space-2);
+  height: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-primary);
+}
+.ix-desktop-mode:is([data-mode='blocked'], [data-mode='interrupted'])::before {
+  background: var(--keeco-color-warning);
+}
+.ix-desktop-mode[data-mode='realtime']::before {
+  background: var(--keeco-color-success);
+}
+.ix-desktop-consent {
+  display: grid;
+  gap: var(--keeco-space-1);
+  max-width: min(var(--keeco-width-side), 75vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  color: var(--keeco-color-popup-muted);
+}
+.ix-desktop-consent strong {
+  color: var(--keeco-color-popup-text);
+  font-weight: var(--keeco-weight-strong);
+}
+.ix-desktop-launch {
+  container-type: inline-size;
+  margin: 18px 0;
+}
+.ix-desktop-modes {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+  margin-block: var(--keeco-space-3);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.ix-desktop-modes dt {
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+.ix-desktop-modes dd {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+}
+@container (max-width: 30rem) {
+  .ix-desktop-modes {
+    grid-template-columns: 1fr;
+    row-gap: var(--keeco-space-1);
+  }
+  .ix-desktop-modes dt + dd {
+    margin-bottom: var(--keeco-space-1);
+  }
+}
+.ix-desktop-launch p {
+  margin: 6px 0;
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
+  font-size: var(--keeco-font-label);
+}
+.ix-desktop-launch h2 {
+  margin-top: 24px;
+}
 .ix-surface-computer .ix-surface-canvas {
   align-items: center;
   padding: 16px;
@@ -504,6 +594,29 @@
 .browser-control-owner[data-mode='pending'] i {
   background: var(--ant-color-warning);
 }
+.browser-page-choices.keeco-choice-menu [role='menuitem']:has(.browser-page-choice) {
+  min-height: var(--keeco-space-8);
+}
+.browser-page-choices .browser-page-choice {
+  line-height: var(--keeco-leading-body);
+  color: var(--keeco-color-popup-text);
+}
+.browser-page-choice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--keeco-space-3);
+}
+.browser-page-choice small {
+  flex: none;
+  font-size: var(--keeco-font-caption);
+}
+.browser-unload-message {
+  color: var(--keeco-color-popup-muted);
+  margin-block: var(--keeco-space-2) 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .browser-page-menu-title {
   display: block;
   max-width: min(23rem, 70vw);
@@ -593,4 +706,23 @@
   background: var(--ant-color-bg-container);
   box-shadow: var(--ant-box-shadow-secondary);
   pointer-events: none;
+}
+
+.browser-native-dialog[data-kind='beforeunload'] {
+  gap: var(--keeco-space-4);
+  padding: var(--keeco-space-5);
+  color: var(--keeco-color-text-heading);
+  background: var(--keeco-color-bg-elevated);
+  border: 1px solid var(--keeco-color-popup-border);
+  border-radius: var(--keeco-radius-lg);
+}
+.browser-native-dialog[data-kind='beforeunload'] .browser-dialog-copy p {
+  color: var(--keeco-color-popup-muted);
+}
+.browser-native-dialog[data-kind='beforeunload'] .browser-dialog-actions {
+  margin-inline-start: auto;
+}
+.browser-native-dialog[data-kind='beforeunload'] .keeco-button {
+  min-height: 40px;
+  min-width: 88px;
 }

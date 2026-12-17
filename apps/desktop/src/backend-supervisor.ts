@@ -24,6 +24,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { finished } from 'node:stream/promises';
+import { Worker } from 'node:worker_threads';
 import { RotatingLog } from './rotating-log.js';
 import { request } from 'node:http';
 import type { BackendSnapshot, BackendPhase } from './protocol.js';
@@ -57,6 +58,7 @@ export interface BackendExitReport {
 
 const PROBE_INTERVAL_MS = 250;
 const PROBE_TIMEOUT_MS = 1000;
+const BROWSER_PROBE_TIMEOUT_MS = 3000;
 const KILL_GRACE_MS = 3000;
 /** A backend that stayed ready this long is considered healthy again. */
 const STABLE_UPTIME_MS = 60_000;
@@ -312,6 +314,30 @@ export class BackendSupervisor {
   }
 
   private async waitUntilReady(timeoutMs: number): Promise<void> {
+    const child = this.child;
+    if (!child) throw new Error(this.lastError?.code ?? 'backend_exited');
+    let notify!: () => void;
+    const hint = new Promise<void>((resolve) => {
+      notify = resolve;
+    });
+    const onMessage = (message: unknown) => {
+      if (
+        message &&
+        typeof message === 'object' &&
+        'type' in message &&
+        message.type === 'local-ready'
+      )
+        notify();
+    };
+    child.on('message', onMessage);
+    try {
+      await this.pollUntilReady(timeoutMs, hint);
+    } finally {
+      child.off('message', onMessage);
+    }
+  }
+
+  private async pollUntilReady(timeoutMs: number, hint: Promise<void> | null): Promise<void> {
     const startedAt = Date.now();
     const deadline = () => {
       const progressAt = this.options.extendStartupOnProgress
@@ -342,7 +368,11 @@ export class BackendSupervisor {
       lastCode = probe.code;
       const remaining = deadline() - Date.now();
       if (finalProbe && remaining <= 0) break;
-      await delay(Math.min(PROBE_INTERVAL_MS, Math.max(0, remaining)));
+      const wait = Math.min(PROBE_INTERVAL_MS, Math.max(0, remaining));
+      // IPC only wakes the next HTTP probe. Older or custom backends may never signal.
+      if (hint) {
+        if ((await within(hint, wait)) !== null) hint = null;
+      } else await delay(wait);
     }
     this.lastError = {
       code: 'backend_start_timeout',
@@ -466,6 +496,35 @@ export function installedBrowserEnvironment(backendEntry: string): Record<string
     // Browser Use is optional. The isolated backend can still use an install
     // in its own HOME or report that the runtime needs to be installed.
   }
+  return {};
+}
+
+/** Keep the Playwright registry's module graph out of the long-lived main process. */
+export async function probeBrowserEnvironment(
+  backendEntry: string,
+  startupTimeoutMs = BROWSER_PROBE_TIMEOUT_MS
+): Promise<Record<string, string>> {
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./browser-registry-worker.js', import.meta.url), {
+      workerData: backendEntry,
+      execArgv: []
+    });
+    const probe = new Promise<Record<string, string>>((resolve, reject) => {
+      worker.once('message', (path: unknown) => {
+        resolve(typeof path === 'string' ? { PLAYWRIGHT_BROWSERS_PATH: path } : {});
+      });
+      worker.once('error', reject);
+      worker.once('exit', () => reject(Error('browser_registry_worker_stopped')));
+    });
+    const result = await within(probe, Math.min(startupTimeoutMs, BROWSER_PROBE_TIMEOUT_MS));
+    if (result !== null) return result;
+  } catch {
+    return installedBrowserEnvironment(backendEntry);
+  }
+  // A slow filesystem can also stall termination. Never probe it again on the main thread.
+  void worker.terminate().catch(() => {});
+  worker.unref();
   return {};
 }
 

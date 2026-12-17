@@ -30,7 +30,6 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
 
   const requirePermission = async (
     request: FastifyRequest,
-    permission: string,
     reply: FastifyReply
   ): Promise<{ tenantId: string; userId: string } | null> => {
     const actor = resolveActor(request);
@@ -40,7 +39,7 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
       });
       return null;
     }
-    if (!(await authorize(actor, permission))) {
+    if (actor.tenantId !== '' || !(await authorize(actor, 'tenant.manage'))) {
       reply.code(403).send({ error: { code: 'forbidden', message: 'Permission is required.' } });
       return null;
     }
@@ -48,7 +47,7 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
   };
 
   app.get('/api/center/v1/sandboxes', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
+    await requirePermission(request, reply);
     if (reply.sent) return reply;
     const facts = lane();
     return reply.send({
@@ -70,7 +69,7 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
   });
 
   app.get('/api/center/v1/sandboxes/detail', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
+    await requirePermission(request, reply);
     if (reply.sent) return reply;
     const id = String((request.query as { sandboxId?: string }).sandboxId ?? '').trim();
     const facts = lane();
@@ -94,7 +93,7 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
   });
 
   app.post('/api/center/v1/sandboxes/diagnose', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
+    await requirePermission(request, reply);
     if (reply.sent) return reply;
     const facts = lane();
     if (!facts)
@@ -132,7 +131,7 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
   });
 
   app.post('/api/center/v1/sandboxes/fleet/dry-run', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
+    await requirePermission(request, reply);
     if (reply.sent) return reply;
     return reply.code(503).send({
       error: {
@@ -143,7 +142,7 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
   });
 
   app.post('/api/center/v1/sandboxes/repair/preview', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
+    await requirePermission(request, reply);
     if (reply.sent) return reply;
     return reply.code(503).send({
       error: {

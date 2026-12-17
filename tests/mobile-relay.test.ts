@@ -1,8 +1,9 @@
 import { createServer } from 'node:http';
-import { WebSocketServer, WebSocket } from 'ws';
+import { WebSocketServer } from 'ws';
+import { nativeSockets } from './helpers/mobile-relay-sockets.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { PeerRelayHub } from '@keeco/connections';
+import { PeerRelayClient, PeerRelayHub } from '@keeco/connections';
 import { mobileRelaySocketFactory } from '../apps/mobile/host/mobile-relay.js';
 import type { TrustedSocketFacility } from '../apps/mobile/src/trusted-socket.js';
 
@@ -67,81 +68,65 @@ it('tracks pending byte writes until native acknowledgement', async () => {
   expect(socket.bufferedAmount).toBe(0);
 });
 
-/** In-process bridge: native socket facility semantics over a real ws server.
- * Frames cross as text (JSON control) or base64 binary, as on the device. */
-function nativeSockets() {
-  const opened: Array<{ protocols: string[]; headers: Record<string, string> }> = [];
+it('reopens the phone control connection after a network change and releases it while idle', async () => {
+  vi.useFakeTimers();
+  const instanceId = newEntityId();
+  const deviceId = newEntityId();
+  const targetDeviceId = newEntityId();
   let sequence = 0;
-  const jobs = new Map<
-    number,
-    {
-      socket: WebSocket;
-      events: Array<Record<string, unknown>>;
-      writes: Map<number, () => void>;
-      terminal: boolean;
-    }
-  >();
+  let controls = 0;
+  const jobs = new Map<number, unknown[]>();
   const facility: TrustedSocketFacility = {
     call(operation, json) {
-      const payload = JSON.parse(json) as Record<string, unknown>;
+      const input = JSON.parse(json);
       if (operation === 'open') {
         const id = ++sequence;
-        const url = String(payload['url']);
-        const socket = new WebSocket(url, (payload['protocols'] as string[]) ?? [], {
-          headers: (payload['headers'] as Record<string, string>) ?? {}
-        });
-        opened.push({
-          protocols: (payload['protocols'] as string[]) ?? [],
-          headers: (payload['headers'] as Record<string, string>) ?? {}
-        });
-        const job = {
-          socket,
-          events: [] as Array<Record<string, unknown>>,
-          writes: new Map(),
-          terminal: false
-        };
-        jobs.set(id, job);
-        socket.on('open', () => job.events.push({ kind: 'ready', protocol: socket.protocol }));
-        socket.on('message', (data, binary) =>
-          job.events.push({
-            kind: 'message',
-            binary,
-            data: binary ? Buffer.from(data as Buffer).toString('base64') : data.toString()
-          })
-        );
-        socket.on('close', () => {
-          job.events.push({ kind: 'closed' });
-          job.terminal = true;
-        });
-        socket.on('error', () => job.events.push({ kind: 'error', code: 'network' }));
+        const control = input.url.endsWith('/device-relay');
+        if (control) controls++;
+        const message = control
+          ? { version: 1, type: 'ready', instanceId, deviceId }
+          : { version: 1, type: 'channel-ready' };
+        jobs.set(id, [
+          { kind: 'ready', protocol: input.protocols[0] },
+          { kind: 'message', data: JSON.stringify(message) }
+        ]);
         return JSON.stringify({ value: id });
       }
-      const id = Number(payload['id']);
-      const job = jobs.get(id);
-      if (operation === 'close') {
-        job?.socket.close();
-        return JSON.stringify({ value: null });
+      if (operation === 'poll') return JSON.stringify({ value: jobs.get(input.id)!.splice(0) });
+      if (operation === 'close') jobs.delete(input.id);
+      if (operation === 'send' && controls > 1) {
+        const { requestId } = JSON.parse(input.data);
+        const reply = { version: 1, type: 'opened', requestId, channelId: newEntityId() };
+        jobs.get(input.id)!.push({ kind: 'message', data: JSON.stringify(reply) });
       }
-      if (!job) return JSON.stringify({ error: 'closed' });
-      if (operation === 'poll') {
-        for (const acknowledge of job.writes.values()) acknowledge();
-        job.writes.clear();
-        const drained = job.events.splice(0, 16);
-        return JSON.stringify({ value: drained });
-      }
-      if (operation === 'send') {
-        const writeId = Number(payload['writeId']);
-        const binary = payload['binary'] === true;
-        const data = String(payload['data']);
-        job.socket.send(binary ? Buffer.from(data, 'base64') : data);
-        job.writes.set(writeId, () => job.events.push({ kind: 'written', writeId }));
-        return JSON.stringify({ value: null });
-      }
-      return JSON.stringify({ error: 'invalid' });
+      return '{"value":null}';
     }
   };
-  return { facility, opened };
-}
+  const client = new PeerRelayClient(
+    {
+      baseUrl: 'https://relay.example.test',
+      instanceId,
+      deviceId,
+      outboundOnly: true,
+      credential: async () => 'key'
+    },
+    async () => {},
+    mobileRelaySocketFactory(facility)
+  );
+  cleanup.push(() => client.close());
+  const started = client.start();
+  await vi.advanceTimersByTimeAsync(1);
+  await started;
+  const channel = client.connect(targetDeviceId);
+  await vi.advanceTimersByTimeAsync(5100);
+  const stream = await channel;
+  expect(controls).toBe(2);
+  await vi.advanceTimersByTimeAsync(31000);
+  expect(jobs.size).toBe(2);
+  stream.destroy();
+  await vi.advanceTimersByTimeAsync(31000);
+  expect(jobs.size).toBe(0);
+});
 
 it('runs the relay client over the facility-backed socket factory against a real hub', async () => {
   const instanceId = newEntityId();
@@ -178,7 +163,7 @@ it('runs the relay client over the facility-backed socket factory against a real
   const port = (server.address() as { port: number }).port;
   const native = nativeSockets();
   const factory = mobileRelaySocketFactory(native.facility);
-  const client = new (await import('@keeco/connections')).PeerRelayClient(
+  const client = new PeerRelayClient(
     {
       baseUrl: `http://127.0.0.1:${port}`,
       instanceId,

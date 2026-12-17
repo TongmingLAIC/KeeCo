@@ -2,11 +2,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   HarnessHost,
   ModuleResolver,
+  createDecisionProviderPlugin,
   TOOL_EXECUTION_DECISION,
   reviewToolExecution
 } from '@keeco/harness';
 import { newEntityId } from '@keeco/ids';
-import { GovernedLlmAdapter } from '@keeco/execution-plane';
+import { GovernedLlmAdapter, HarnessBootstrap } from '@keeco/execution-plane';
 import { SessionId } from '@keeco/harness/runtime/session';
 import { LlmAdapter } from '@keeco/harness/runtime/models';
 import { TOOL_RUNTIME_SCHEDULER } from '@keeco/harness/runtime/tools';
@@ -23,6 +24,69 @@ const close: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const dispose of close.splice(0).reverse()) await dispose();
 });
+
+it('keeps default, installation and candidate execution independent of disabled decision plugins', async () => {
+  const owner = { role: 'api' as const, ownerId: newEntityId() };
+  const bootstrap = new HarnessBootstrap(owner);
+  await bootstrap.setSystemOneEnabled(false);
+  close.push(() => bootstrap.close());
+  const provider = { id: 'test.provider', version: '1', kind: 'rule' as const, evaluate: vi.fn() };
+  bootstrap.registerDecisionProvider(provider);
+  const apply = vi.fn();
+  const request = {
+    ...owner,
+    publicationId: newEntityId(),
+    entries: [],
+    moduleResolver: new ModuleResolver({ mode: 'release' }),
+    spec: {
+      decision: true,
+      decisionPlugins: [{ name: 'optional-review', apply }],
+      hostServices: [createDecisionProviderPlugin(provider)]
+    }
+  };
+  const installation = { ...request, installationId: newEntityId() };
+  const generations = [
+    await bootstrap.mount(request),
+    await bootstrap.mount(installation),
+    await bootstrap.mountCandidate({ ...installation, candidateId: newEntityId() })
+  ];
+  for (const generation of generations) {
+    expect(generation.hasService('decision')).toBe(false);
+    expect(generation.hasService('agentLoop')).toBe(true);
+    expect(generation.healthIssues()).toEqual([]);
+  }
+  expect(apply).not.toHaveBeenCalled();
+  expect(provider.evaluate).not.toHaveBeenCalled();
+  const loops = generations.map((g) => g.internalContext().agentLoop);
+  for (const enabled of [true, false, true]) {
+    await bootstrap.setSystemOneEnabled(enabled);
+    for (const [index, generation] of generations.entries()) {
+      expect(generation.hasService('decision')).toBe(enabled);
+      expect(generation.internalContext().agentLoop).toBe(loops[index]);
+      expect(generation.healthIssues()).toEqual([]);
+    }
+  }
+  expect(apply).toHaveBeenCalledTimes(6);
+});
+
+it('isolates a failed decision contribution without losing the execution plugin', async () => {
+  const host = new HarnessHost();
+  close.push(() => host.close());
+  const apply = vi.fn(() => {
+    throw new Error('reviewer unavailable');
+  });
+  const generation = await host.prepare({
+    publicationId: newEntityId(),
+    entries: [],
+    moduleResolver: new ModuleResolver({ mode: 'release' }),
+    decisionPlugins: [{ name: 'unavailable-review', apply }]
+  });
+  expect(apply).toHaveBeenCalledOnce();
+  expect(generation.healthIssues()).toEqual([]);
+  expect(generation.hasService('agentLoop')).toBe(true);
+  expect(generation.hasService('decision')).toBe(true);
+});
+
 async function fixture() {
   const host = new HarnessHost();
   close.push(() => host.close());
@@ -63,18 +127,8 @@ const invocation = {
   }
 };
 
-it('retires the two loop points and defaults the execution point to the current model', async () => {
+it('reviews each exact invocation with the current model by default', async () => {
   const { ctx, agent } = await fixture();
-  for (const point of ['agent.turn.complete', 'agent.failure.recover'])
-    expect(() =>
-      ctx.decision.configure(point, {
-        version: '1',
-        provider: { id: 'unused', version: '1' },
-        mode: 'enforce',
-        timeoutMs: 100,
-        maxContinuations: 0
-      })
-    ).toThrow('decision_point_unavailable');
   const adapter = new ReviewAdapter('{"choice":"allow","reason":"Necessary project discovery."}');
   ctx.llm.registerAdapter(['fixture'], adapter);
   const first = await reviewToolExecution(agent, invocation, new AbortController().signal);
@@ -105,8 +159,7 @@ it('uses a configured provider and preserves its decision rather than silently f
     version: '2',
     provider: { id: 'specialized', version: '1' },
     mode: 'enforce',
-    timeoutMs: 500,
-    maxContinuations: 0
+    timeoutMs: 500
   });
   expect(await reviewToolExecution(agent, invocation, new AbortController().signal)).toMatchObject({
     choice: 'deny'
@@ -129,8 +182,7 @@ it('reports the actual timeout instead of a risk verdict', async () => {
     version: '2',
     provider: { id: 'timeout', version: '1' },
     mode: 'enforce',
-    timeoutMs: 10,
-    maxContinuations: 0
+    timeoutMs: 10
   });
   expect(await reviewToolExecution(agent, invocation, new AbortController().signal)).toMatchObject({
     choice: 'ask',
@@ -178,7 +230,7 @@ it('requires confirmation when no model is available', async () => {
   });
 });
 
-it('finishes an ordinary response without a completion decision', async () => {
+it('finishes an ordinary response without a tool review', async () => {
   const { ctx, agent } = await fixture();
   ctx.llm.registerAdapter(['fixture'], new ReviewAdapter('Finished.'));
   agent.followup(
@@ -262,7 +314,7 @@ it.each(['tool failures', 'identical retries', 'scheduler fault'] as const)(
       expect(requests).toHaveLength(3);
       expect(execute).toHaveBeenCalledTimes(3);
       expect(events.findLast((event) => event.type === 'turn/end')).toMatchObject({
-        data: { reason: { kind: 'blocked', reason: 'decision_blocked:tool_recovery_exhausted' } }
+        data: { reason: { kind: 'blocked', reason: 'tool_recovery_exhausted' } }
       });
       return;
     }

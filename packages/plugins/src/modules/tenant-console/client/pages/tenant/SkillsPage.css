@@ -1,0 +1,230 @@
+.keeco-skill-heading:focus {
+  outline: none;
+}
+.keeco-skill-reason,
+.keeco-skill-mobile-file {
+  display: grid;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-skill-page small {
+  display: block;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.keeco-skill-version {
+  width: calc(var(--keeco-space-12) * 4);
+}
+.keeco-skill-version-label {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.keeco-skill-revision-base {
+  margin: 0 0 var(--keeco-space-4);
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-skill-revision-base span {
+  color: var(--keeco-color-warning);
+}
+.keeco-skill-asset-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+  margin-top: var(--keeco-space-2);
+}
+.keeco-skill-revision-note {
+  margin: var(--keeco-space-4) 0 0;
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-skill-reading {
+  display: grid;
+  gap: var(--keeco-space-5);
+  min-width: 0;
+}
+@container admin-content (max-width: 1080px) {
+  .keeco-skill-reading .enterprise-detail-actions {
+    gap: var(--keeco-space-2);
+  }
+  .keeco-skill-reading .enterprise-detail-actions > .keeco-button {
+    min-width: auto;
+  }
+}
+.keeco-skill-reader {
+  display: grid;
+  grid-template-columns: min(34%, calc(var(--keeco-space-8) * 7)) minmax(0, 1fr);
+  gap: var(--keeco-space-6);
+}
+.keeco-skill-files {
+  display: grid;
+  align-content: start;
+  gap: var(--keeco-space-1);
+}
+.keeco-skill-files > h2,
+.keeco-skill-body > h2 {
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-medium);
+  line-height: var(--keeco-leading-label);
+  margin: 0;
+}
+.keeco-skill-files .keeco-list-item-button {
+  padding: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-md);
+  gap: var(--keeco-space-1);
+}
+.keeco-skill-files [aria-current] {
+  color: var(--keeco-color-primary);
+  background: color-mix(in srgb, currentColor 8%, var(--keeco-color-bg-container));
+}
+.keeco-skill-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.keeco-skill-body > h2 {
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  padding-bottom: var(--keeco-space-4);
+  margin-bottom: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.keeco-skill-mobile-file {
+  display: none;
+}
+.keeco-skill-markdown {
+  overflow: auto;
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+.keeco-skill-markdown > * {
+  margin-block: 0;
+}
+.keeco-skill-markdown > * + * {
+  margin-block-start: var(--keeco-space-4);
+}
+.keeco-skill-markdown > :first-child {
+  margin-block-start: 0;
+}
+.keeco-skill-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.keeco-skill-markdown :is(ul, ol) {
+  padding-inline-start: var(--keeco-space-6);
+}
+.keeco-skill-markdown ul {
+  list-style: disc;
+}
+.keeco-skill-markdown ol {
+  list-style: decimal;
+}
+.keeco-skill-markdown img {
+  max-width: 100%;
+}
+.keeco-skill-body pre {
+  max-width: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 767px) {
+  .keeco-skill-files {
+    display: none;
+  }
+  .keeco-skill-reader {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--keeco-space-4);
+  }
+  .keeco-skill-mobile-file {
+    display: grid;
+  }
+}
+
+.skill-create-title {
+  display: flex;
+  gap: var(--keeco-space-3);
+  align-items: center;
+  font-size: var(--keeco-font-title);
+}
+.skill-create-modal .enterprise-detail-icon {
+  inline-size: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  block-size: calc(var(--keeco-space-8) + var(--keeco-space-2));
+}
+.skill-create-modal .asset-translation-fields {
+  margin-bottom: var(--keeco-space-3);
+}
+.skill-create-modal .keeco-status-notice,
+.skill-revision-editor .keeco-skill-revision-note {
+  margin-bottom: 0;
+}
+@media (min-width: 768px) {
+  .skill-create-modal form > div:has(.skill-create-label) {
+    margin-block-end: var(--keeco-space-3);
+  }
+  .skill-create-modal.keeco-overlay-modal .skill-create-container {
+    padding: var(--keeco-space-6) calc(var(--keeco-space-6) + var(--keeco-space-1));
+  }
+  .skill-create-modal.keeco-overlay-modal .skill-create-close {
+    top: var(--keeco-space-8);
+    inset-inline-end: var(--keeco-space-5);
+  }
+  .skill-create-modal .skill-create-title {
+    padding-bottom: var(--keeco-space-6);
+    margin-bottom: var(--keeco-space-5);
+    border-bottom: 1px solid var(--keeco-color-split);
+  }
+  .skill-create-modal.keeco-overlay-modal .skill-create-footer {
+    margin-top: var(--keeco-space-6);
+    padding-top: var(--keeco-space-5);
+    border-top: 1px solid var(--keeco-color-split);
+  }
+}
+
+.keeco-skill-revoke-title {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+}
+.keeco-skill-revoke-title > svg {
+  box-sizing: content-box;
+  padding: var(--keeco-space-3);
+  background: var(--keeco-color-error-soft);
+  color: var(--keeco-color-error);
+  border-radius: var(--keeco-radius-lg);
+}
+.keeco-skill-revoke-body > p {
+  margin: var(--keeco-space-4) 0 var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+}
+.keeco-skill-revoke-body .keeco-field-grid {
+  gap: 0;
+}
+.keeco-skill-revoke-body :is(.keeco-field, .keeco-skill-reason) {
+  display: grid;
+  align-items: center;
+  min-height: 3.625rem;
+  grid-template-columns: minmax(0, 30fr) minmax(0, 70fr);
+  gap: var(--keeco-space-2);
+}
+.keeco-skill-revoke-body .keeco-field + .keeco-field {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.keeco-skill-revoke-body .keeco-skill-reason small {
+  grid-column: 2;
+}
+@media (min-width: 768px) {
+  .keeco-skill-revoke-title {
+    padding-block: var(--keeco-space-2) var(--keeco-space-5);
+    border-block-end: 1px solid var(--keeco-color-split);
+  }
+  .keeco-skill-revoke-body {
+    border-block-end: 1px solid var(--keeco-color-split);
+  }
+  .keeco-skill-revoke-body .keeco-skill-reason:last-child {
+    margin-block-end: calc(var(--keeco-space-8) - var(--keeco-space-1) / 2);
+  }
+}

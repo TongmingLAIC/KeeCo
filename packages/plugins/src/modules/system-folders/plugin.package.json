@@ -1,0 +1,39 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "文件夹",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./folders": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./folders/mobile": {
+      "keeco-source": "./mobile.ts",
+      "import": "./dist/mobile.mjs"
+    },
+    "./folders/package.json": "./package.json"
+  },
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "schemas/operations.json",
+    "dist/plugin.mjs",
+    "dist/mobile.mjs"
+  ],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["mobile"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./folders"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/plugin-metadata": "0.1.0"
+  }
+}

@@ -1,9 +1,10 @@
 /** Only this dedicated thread imports DatabaseSync. Never imported by the API. */
 import { parentPort, workerData } from 'node:worker_threads';
+import { createHash } from 'node:crypto';
 import { DatabaseSync, backup, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import { chmodSync, openSync, closeSync, statSync } from 'node:fs';
 import { classifySqliteFailure, isSqliteOwnerErrorCode } from './sqlite-errors.js';
-import { SqliteStatements } from './sqlite-statements.js';
+import { setupRevision, SqliteStatements } from './sqlite-statements.js';
 
 const port = parentPort!;
 let db: DatabaseSync | undefined, owner: DatabaseSync | undefined;
@@ -26,8 +27,15 @@ function refreshStatistics(pragma: string) {
 // prepared PRAGMA reads live connection state on each step.
 let queryOnlyProbe: StatementSync | undefined;
 try {
+  let created = true;
   for (const path of [workerData.path, `${workerData.path}.owner`]) {
-    closeSync(openSync(path, 'a', 0o600));
+    try {
+      closeSync(openSync(path, 'wx', 0o600));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      created = false;
+      closeSync(openSync(path, 'a', 0o600));
+    }
     if (statSync(path).nlink !== 1) throw new Error('sqlite_hardlink_not_supported');
     chmodSync(path, 0o600);
   }
@@ -36,7 +44,14 @@ try {
   owner = new DatabaseSync(`${workerData.path}.owner`);
   owner.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');
   db = new DatabaseSync(workerData.path);
+  db.function('keeco_text_sha256', { deterministic: true, directOnly: true }, (value) => {
+    if (value == null) return null;
+    if (typeof value !== 'string') throw new Error('expected_text');
+    return createHash('sha256').update(value).digest('hex');
+  });
   const version = Number(db.prepare('PRAGMA user_version').get()?.['user_version']);
+  const fresh =
+    created && version === 0 && db.prepare('PRAGMA page_count').get()?.['page_count'] === 0;
   if (version > 1) throw new Error('sqlite_schema_newer_than_runtime');
   db.exec(
     'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA wal_autocheckpoint=1000'
@@ -54,7 +69,7 @@ try {
   statements = new SqliteStatements((sql) => db!.prepare(sql));
   totalChangesStmt = db!.prepare('SELECT total_changes() AS changes');
   queryOnlyProbe = db.prepare('PRAGMA query_only');
-  port.postMessage({ ready: true });
+  port.postMessage({ ready: true, fresh });
 } catch (error) {
   db?.close();
   owner?.close();
@@ -111,19 +126,23 @@ port.on(
   'message',
   (request: {
     id: number;
+    measure?: boolean;
     close?: boolean;
     backupPath?: string;
     hostFacts?: { diskType?: string };
     statements: { sql: string; params?: SQLInputValue[]; expectRows?: number; script?: boolean }[];
     transaction?: boolean;
     rebuild?: boolean;
+    expectedRevision?: string;
     lifecycleFences?: Int32Array[];
-    tx?: { id: number; phase: 'begin' | 'run' | 'commit' | 'rollback' };
+    tx?: { id: number; phase: 'begin' | 'run' | 'commit' | 'rollback'; savepoint?: boolean };
   }) => {
     commandTail = commandTail.then(async () => {
+      const startedAt = request.measure ? performance.now() : 0;
       const phase = request.tx?.phase;
       // Whether a failure of this request ends a transaction that must be rolled back.
       let ends = false;
+      let savepoint: 'open' | 'released' | undefined;
       let rebuilding = false;
       try {
         // Fail closed if a command ever arrives across a transaction boundary.
@@ -133,7 +152,10 @@ port.on(
             : request.tx?.id !== openTransaction || phase === 'begin'
         )
           throw Error('sqlite_transaction_ended');
-        ends = request.transaction === true || (phase !== undefined && phase !== 'run');
+        ends =
+          request.transaction === true ||
+          (phase !== undefined && phase !== 'run') ||
+          request.tx?.savepoint === true;
         if (request.backupPath) {
           await backup(db!, request.backupPath);
           chmodSync(request.backupPath, 0o600);
@@ -219,10 +241,27 @@ port.on(
           // still rejects every write while the owner has selected read-only mode.
           const readOnly = Number(queryOnlyProbe!.get()?.['query_only']) === 1;
           db!.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
+          if (
+            request.expectedRevision !== undefined &&
+            statements!.prepare(`SELECT ${setupRevision} AS revision`).get()?.['revision'] !==
+              request.expectedRevision
+          ) {
+            // Only this reply proves no migration or caller guard ran and rollback succeeded.
+            db!.exec('ROLLBACK');
+            port.postMessage({ id: request.id, snapshotChanged: true });
+            return;
+          }
           if (phase === 'begin') openTransaction = request.tx!.id;
           if (rebuilding) db!.exec('PRAGMA legacy_alter_table=ON');
         }
         const violationsBefore = rebuilding ? foreignKeyViolations() : undefined;
+        if (phase === 'run' && request.tx?.savepoint) {
+          // A SAVEPOINT outside a transaction would commit on RELEASE.
+          if (!db!.isTransaction) throw Error('sqlite_transaction_ended');
+          db!.exec('SAVEPOINT keeco_worker_scope');
+          ends = false;
+          savepoint = 'open';
+        }
         const results = [];
         let bytes = 0;
         for (const statement of request.statements) {
@@ -298,14 +337,42 @@ port.on(
           for (const [key, count] of foreignKeyViolations())
             if (count > (violationsBefore.get(key) ?? 0))
               throw Error('sqlite_migration_foreign_key_violation');
+        if (savepoint === 'open') {
+          assertLifecycle();
+          db!.exec('RELEASE SAVEPOINT keeco_worker_scope');
+          savepoint = 'released';
+          // A failure after release must roll back the outer transaction.
+          ends = true;
+        }
         // Final atomic active check is the commit linearization point. There is
         // no await before COMMIT; a later revoke cannot undo an accepted commit.
         if (phase !== 'rollback') assertLifecycle();
         if (phase === 'rollback') db!.exec('ROLLBACK');
         else if (request.transaction || phase === 'commit') db!.exec('COMMIT');
         if (phase === 'commit' || phase === 'rollback') openTransaction = undefined;
-        port.postMessage({ id: request.id, result: results, totalChanges: totalChanges() });
+        port.postMessage({
+          id: request.id,
+          result: results,
+          totalChanges: totalChanges(),
+          ...(request.measure && { workerMs: performance.now() - startedAt })
+        });
       } catch (error) {
+        let savepointStatements = savepoint === 'released' ? 2 : 0;
+        if (savepoint === 'open') {
+          savepointStatements = 1;
+          try {
+            db!.exec('ROLLBACK TO SAVEPOINT keeco_worker_scope');
+            savepointStatements++;
+            db!.exec('RELEASE SAVEPOINT keeco_worker_scope');
+            savepointStatements++;
+            // A revoked inner scope must also invalidate the enclosing transaction.
+            if (request.lifecycleFences?.some((fence) => Atomics.load(fence, 0) !== 0)) ends = true;
+          } catch {
+            ends = true;
+          }
+        }
+        if (phase === 'run' && openTransaction === request.tx!.id && !db!.isTransaction)
+          ends = true;
         if (ends) {
           if (phase !== undefined) openTransaction = undefined;
           try {
@@ -325,6 +392,7 @@ port.on(
         port.postMessage({
           id: request.id,
           error: message,
+          ...(request.measure && { savepointStatements }),
           code: isSqliteOwnerErrorCode(message) ? message : classifySqliteFailure(error, 'query'),
           totalChanges: changes
         });

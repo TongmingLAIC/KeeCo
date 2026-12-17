@@ -1,0 +1,79 @@
+.keeco-list-toolbar.tenant-list-toolbar {
+  gap: var(--keeco-space-3);
+  margin: 0;
+  padding: var(--keeco-space-4) var(--keeco-space-5);
+}
+
+.tenant-list-toolbar:not([data-mobile-form]) > .keeco-list-filters {
+  flex: 0 1 auto;
+}
+
+.tenant-list-toolbar > .keeco-page-actions {
+  flex: 1 1 var(--keeco-width-side);
+  justify-content: flex-end;
+}
+
+.tenant-list-toolbar .keeco-page-actions-slot > .keeco-page-toolbar {
+  flex: none;
+  margin-inline-start: 0;
+}
+
+.tenant-list-status {
+  gap: var(--keeco-space-1);
+}
+
+.tenant-list-toolbar:not([data-mobile-form]) .tenant-list-search {
+  flex: 1 1 calc(var(--keeco-space-12) * 3);
+  max-width: calc(var(--keeco-space-12) * 5 + var(--keeco-space-6));
+}
+
+.tenant-more-filters:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+  padding: 0 var(--keeco-space-5) var(--keeco-space-4);
+}
+
+@container admin-content (max-width: 767px) {
+  .keeco-list-toolbar.tenant-list-toolbar {
+    padding: var(--keeco-space-3) var(--keeco-space-4);
+  }
+  .tenant-list-toolbar .tenant-list-search {
+    flex: 1 1 100%;
+  }
+}
+
+.keeco-panel .tenant-list-badge[data-tone] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--keeco-space-6);
+  margin-inline-end: 0;
+  font-weight: var(--keeco-weight-medium);
+}
+.console-page-scroll .keeco-panel .tenant-list-badge[data-tone='success'] {
+  background-color: var(--keeco-color-success-soft);
+  color: color-mix(
+    in srgb,
+    var(--keeco-color-success-on-soft) 50%,
+    var(--keeco-color-text-heading)
+  );
+}
+.console-page-scroll .keeco-panel .tenant-list-badge[data-tone='warning'] {
+  background-color: var(--keeco-color-warning-soft);
+  color: color-mix(
+    in srgb,
+    var(--keeco-color-warning-on-soft) 50%,
+    var(--keeco-color-text-heading)
+  );
+}
+.console-page-scroll .keeco-panel .tenant-list-badge[data-tone='error'] {
+  background-color: var(--keeco-color-error-soft);
+  color: color-mix(in srgb, var(--keeco-color-error-on-soft) 70%, var(--keeco-color-text-heading));
+}
+@container admin-content (min-width: 768px) {
+  .keeco-panel .tenant-list-badge[data-tone] {
+    min-width: calc(var(--keeco-space-12) + var(--keeco-space-6));
+  }
+}

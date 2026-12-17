@@ -10,12 +10,16 @@ import {
   exclusiveFileSessionPersistence
 } from '@keeco/plugin-platform';
 import {
+  DecisionService,
   HarnessHost,
   ModuleResolver,
   createDecisionProviderPlugin,
   SessionDecisionStore,
+  TOOL_EXECUTION_DECISION,
   decisionRequestDigest,
   foldInputProcessing,
+  readSessionDecisions,
+  reviewToolExecution,
   type DecisionPolicy,
   type DecisionProvider,
   type DecisionRequest
@@ -28,18 +32,16 @@ import {
   type GenerateOptions,
   type StreamChunk
 } from '@keeco/harness/runtime/types';
-const AGENT_COMPLETION_DECISION = 'test.complete';
-const AGENT_RECOVERY_DECISION = 'test.recover';
-
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function fixture(database?: SqliteDatabase) {
+async function fixture(database?: SqliteDatabase, decision = true) {
   const host = new HarnessHost();
   cleanup.push(() => host.close());
   const generation = await host.prepare({
+    decision,
     publicationId: newEntityId(),
     entries: [],
     moduleResolver: new ModuleResolver({ mode: 'release' }),
@@ -52,30 +54,24 @@ async function fixture(database?: SqliteDatabase) {
       : {})
   });
   const ctx = generation.internalContext();
-  // Generic decision-store fixtures have their own points; production no longer registers these loop choices.
-  const fallback = {
-    id: 'test.rules',
-    version: '1',
-    kind: 'rule' as const,
-    evaluate: async ({ request }: Parameters<DecisionProvider['evaluate']>[0]) => ({
-      status: 'resolved' as const,
-      choice: (request.state as { fallback: string }).fallback
-    })
-  };
-  ctx.decision.registerProvider(fallback);
-  for (const [id, choices] of [
-    [AGENT_COMPLETION_DECISION, ['complete', 'continue', 'block']],
-    [AGENT_RECOVERY_DECISION, ['retry', 'replan', 'propagate', 'block']]
-  ] as const)
-    ctx.decision.registerPoint({ id, version: '1', choices, validateState() {} }, policy(fallback));
+  if (database && decision) {
+    const rules: DecisionProvider = {
+      id: 'test.rules',
+      version: '1',
+      kind: 'rule',
+      evaluate: async () => ({ status: 'resolved', choice: 'allow' })
+    };
+    ctx.decision.registerProvider(rules);
+    ctx.decision.configure(TOOL_EXECUTION_DECISION, policy(rules));
+  }
 
-  approveFixtureTools(ctx, 'effect', 'agent.finish');
+  approveFixtureTools(ctx, 'effect');
   const create = () =>
     ctx.agents.create({
       sessionId: SessionId(newEntityId()),
       agentOptions: { provider: 'fixture', model: 'fixture' }
     });
-  return { host, ctx, create };
+  return { host, generation, ctx, create };
 }
 
 function policy(provider: DecisionProvider, extra: Partial<DecisionPolicy> = {}): DecisionPolicy {
@@ -84,19 +80,18 @@ function policy(provider: DecisionProvider, extra: Partial<DecisionPolicy> = {})
     provider: { id: provider.id, version: provider.version },
     mode: 'enforce',
     timeoutMs: 200,
-    maxContinuations: 2,
     ...extra
   };
 }
 
-function request(occurrence = 'turn:1:complete'): DecisionRequest {
+function request(occurrence = 'tool:example:1:scope'): DecisionRequest {
   return {
-    point: AGENT_COMPLETION_DECISION,
+    point: TOOL_EXECUTION_DECISION,
     turn: 1,
     step: 1,
     occurrence,
-    candidates: ['complete', 'continue', 'block'],
-    state: { fallback: 'complete', facts: { verified: true } }
+    candidates: ['allow', 'ask', 'deny'],
+    state: { facts: { tool: 'example', verified: true } }
   };
 }
 
@@ -127,7 +122,8 @@ function answer(text = 'done'): StreamChunk[] {
     { type: 'finish', reason: { kind: 'stop' } }
   ];
 }
-function tool(id = 'external-call', args = '{}', name = 'effect'): StreamChunk[] {
+function tool(id = 'external-call', args = '{}'): StreamChunk[] {
+  const name = 'effect';
   return [
     { type: 'block-start', index: 0, blockType: 'tool-call' },
     {
@@ -147,12 +143,88 @@ function tool(id = 'external-call', args = '{}', name = 'effect'): StreamChunk[]
 }
 
 describe('ctx.decision contracts, plugins and receipts', () => {
+  it('cancels pending review on service unload and keeps the same agent running', async () => {
+    const h = await fixture();
+    await h.host.activate(h.generation, { publicationId: h.generation.publicationId });
+    const started = Promise.withResolvers<AbortSignal>();
+    const late = Promise.withResolvers<{ status: 'resolved'; choice: 'allow' }>();
+    const reviewer = provider(({ signal }) => {
+      started.resolve(signal);
+      return late.promise;
+    });
+    h.ctx.decision.registerProvider(reviewer);
+    h.ctx.decision.configure(TOOL_EXECUTION_DECISION, policy(reviewer, { timeoutMs: 5000 }));
+    const a = await h.create();
+    const model = new ScriptedAdapter(() => answer());
+    h.ctx.llm.registerAdapter(['fixture'], model);
+    const ask = async () => {
+      a.agent.followup(
+        createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] })
+      );
+      await a.agent.whenIdle();
+      expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
+        type: 'turn/end',
+        data: { reason: { kind: 'completed' } }
+      });
+    };
+    await ask();
+    const events = () =>
+      a.agent.session.workingEvents().filter((e) => e.type.startsWith('decision/'));
+    expect(events().map((e) => e.type)).toEqual(['decision/bound']);
+    const pending = reviewToolExecution(
+      a.agent,
+      {
+        callId: 'write',
+        authorityDigest: 'authority',
+        approvalRevision: 1,
+        facts: { tool: 'write' }
+      },
+      new AbortController().signal
+    );
+    const active = await started.promise;
+    const [service] = [...h.ctx.registry.get(DecisionService)!.fibers];
+    await service!.dispose();
+    expect(active.aborted).toBe(true);
+    late.resolve({ status: 'resolved', choice: 'allow' });
+    expect((await pending).choice).toBe('ask');
+    expect(h.ctx.get('decision')).toBeUndefined();
+    expect(h.generation.healthIssues()).toEqual([]);
+    const history = events();
+    await ask();
+    expect(model.calls).toBe(2);
+    expect(events()).toEqual(history);
+    expect(readSessionDecisions(h.ctx, a.agent.session)).toMatchObject([
+      { outcome: { status: 'failed', reason: 'decision_provider_unloaded' } }
+    ]);
+    await a.dispose();
+  });
+
+  it('blocks execution if the active plugin cannot persist its binding before dispatch', async () => {
+    const h = await fixture();
+    const model = new ScriptedAdapter(() => answer());
+    h.ctx.llm.registerAdapter(['fixture'], model);
+    const a = await h.create();
+    const removeFailure = h.ctx.on('session/flush', (session) => {
+      if (session.workingEvents().at(-1)?.type === 'decision/bound')
+        throw new Error('storage failure');
+    });
+    a.agent.followup(
+      createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] })
+    );
+    await a.agent.whenIdle();
+    removeFailure();
+    expect(model.calls).toBe(0);
+    expect(JSON.stringify(a.agent.session.workingEvents())).toContain(
+      'decision_binding_not_durable'
+    );
+  });
+
   it('deduplicates concurrent requests, rejects changed inputs and separates sessions', async () => {
     const h = await fixture();
-    const evaluate = vi.fn(async () => ({ status: 'resolved' as const, choice: 'complete' }));
+    const evaluate = vi.fn(async () => ({ status: 'resolved' as const, choice: 'allow' }));
     const p = provider(evaluate);
     h.ctx.decision.registerProvider(p);
-    h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p));
+    h.ctx.decision.configure(TOOL_EXECUTION_DECISION, policy(p));
     const a = await h.create();
     const b = await h.create();
     const signal = new AbortController().signal;
@@ -166,7 +238,7 @@ describe('ctx.decision contracts, plugins and receipts', () => {
     await expect(
       h.ctx.decision.evaluate(
         a.agent.session,
-        { ...request(), state: { fallback: 'continue' } },
+        { ...request(), state: { facts: { tool: 'example', verified: false } } },
         signal
       )
     ).rejects.toThrow('decision_request_conflict');
@@ -176,22 +248,22 @@ describe('ctx.decision contracts, plugins and receipts', () => {
 
   it('pins versions for an existing session while new sessions adopt an updated policy', async () => {
     const h = await fixture();
-    const p1 = provider(async () => ({ status: 'resolved', choice: 'complete' }));
-    const p2 = provider(async () => ({ status: 'resolved', choice: 'continue' }), '2');
+    const p1 = provider(async () => ({ status: 'resolved', choice: 'allow' }));
+    const p2 = provider(async () => ({ status: 'resolved', choice: 'ask' }), '2');
     const remove = h.ctx.decision.registerProvider(p1);
     h.ctx.decision.registerProvider(p2);
-    h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p1));
+    h.ctx.decision.configure(TOOL_EXECUTION_DECISION, policy(p1));
     const old = await h.create();
     await h.ctx.decision.pin(old.agent.session);
-    h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p2, { version: '2' }));
+    h.ctx.decision.configure(TOOL_EXECUTION_DECISION, policy(p2, { version: '2' }));
     const fresh = await h.create();
     const signal = new AbortController().signal;
     expect(
       (await h.ctx.decision.evaluate(old.agent.session, request(), signal)).outcome
-    ).toMatchObject({ choice: 'complete' });
+    ).toMatchObject({ choice: 'allow' });
     expect(
       (await h.ctx.decision.evaluate(fresh.agent.session, request(), signal)).outcome
-    ).toMatchObject({ choice: 'continue' });
+    ).toMatchObject({ choice: 'ask' });
     remove();
     await expect(
       h.ctx.decision.evaluate(old.agent.session, request('next'), signal)
@@ -210,7 +282,7 @@ describe('ctx.decision contracts, plugins and receipts', () => {
     });
     const fiber = h.ctx.plugin(createDecisionProviderPlugin(p));
     await fiber;
-    h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p, { timeoutMs: 1000 }));
+    h.ctx.decision.configure(TOOL_EXECUTION_DECISION, policy(p, { timeoutMs: 1000 }));
     const a = await h.create();
     const pending = h.ctx.decision.evaluate(
       a.agent.session,
@@ -230,12 +302,12 @@ describe('ctx.decision contracts, plugins and receipts', () => {
 
   it('does not dispatch until intent is durable and does not resurrect a removed policy', async () => {
     const h = await fixture();
-    const evaluate = vi.fn(async () => ({ status: 'resolved' as const, choice: 'complete' }));
+    const evaluate = vi.fn(async () => ({ status: 'resolved' as const, choice: 'allow' }));
     const p = provider(evaluate);
     h.ctx.decision.registerProvider(p);
-    const removeOld = h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p));
+    const removeOld = h.ctx.decision.configure(TOOL_EXECUTION_DECISION, policy(p));
     const removeNew = h.ctx.decision.configure(
-      AGENT_COMPLETION_DECISION,
+      TOOL_EXECUTION_DECISION,
       policy(p, { version: '2' })
     );
     removeOld();
@@ -245,10 +317,10 @@ describe('ctx.decision contracts, plugins and receipts', () => {
     expect(
       new SessionDecisionStore(h.ctx, a.agent.session)
         .read()
-        .bindings.find((binding) => binding.point.id === AGENT_COMPLETION_DECISION)?.policy.provider
+        .bindings.find((binding) => binding.point.id === TOOL_EXECUTION_DECISION)?.policy.provider
         .id
-    ).toBe('test.rules');
-    h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p));
+    ).toBe('keeco.session-tool-review');
+    h.ctx.decision.configure(TOOL_EXECUTION_DECISION, policy(p));
     const b = await h.create();
     await h.ctx.decision.pin(b.agent.session);
     const removeFailure = h.ctx.on('session/flush', () => {
@@ -271,7 +343,7 @@ describe('ctx.decision contracts, plugins and receipts', () => {
     }));
     const p = provider(evaluate);
     h.ctx.decision.registerProvider(p);
-    h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p));
+    h.ctx.decision.configure(TOOL_EXECUTION_DECISION, policy(p));
     const a = await h.create();
     const signal = new AbortController().signal;
     await h.ctx.decision.evaluate(a.agent.session, request(), signal);
@@ -301,19 +373,19 @@ describe('ctx.decision contracts, plugins and receipts', () => {
           };
         return {
           status: 'resolved',
-          choice: mode === 'illegal-choice' ? 'delete-all' : 'complete',
+          choice: mode === 'illegal-choice' ? 'delete-all' : 'allow',
           ...(mode === 'bad-probabilities'
             ? {
                 uncertainty: {
                   kind: 'distribution' as const,
-                  probabilities: { complete: 0.8, continue: 0.8, block: 0 }
+                  probabilities: { allow: 0.8, ask: 0.8, deny: 0 }
                 }
               }
             : {})
         };
       });
       h.ctx.decision.registerProvider(p);
-      h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p, { timeoutMs: 10 }));
+      h.ctx.decision.configure(TOOL_EXECUTION_DECISION, policy(p, { timeoutMs: 10 }));
       const a = await h.create();
       const result = await h.ctx.decision.evaluate(
         a.agent.session,
@@ -324,7 +396,7 @@ describe('ctx.decision contracts, plugins and receipts', () => {
         mode === 'abstain' ? 'abstained' : mode === 'pending' ? 'pending' : 'failed'
       );
       await expect(
-        h.ctx.decision.markApplied(a.agent.session, result.id, 'complete', a.agent.session.seq - 1)
+        h.ctx.decision.markApplied(a.agent.session, result.id, 'allow', a.agent.session.seq - 1)
       ).rejects.toThrow('decision_not_applicable');
     }
   );
@@ -339,14 +411,14 @@ describe('ctx.decision contracts, plugins and receipts', () => {
         })
     );
     h.ctx.decision.registerProvider(p);
-    h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p, { timeoutMs: 10 }));
+    h.ctx.decision.configure(TOOL_EXECUTION_DECISION, policy(p, { timeoutMs: 10 }));
     const a = await h.create();
     const result = await h.ctx.decision.evaluate(
       a.agent.session,
       request(),
       new AbortController().signal
     );
-    reply({ status: 'resolved', choice: 'complete' });
+    reply({ status: 'resolved', choice: 'allow' });
     await Promise.resolve();
     expect(h.ctx.decision.records(a.agent.session)[0]?.outcome).toEqual({
       status: 'failed',
@@ -364,7 +436,7 @@ describe('ctx.decision contracts, plugins and receipts', () => {
   });
 });
 
-describe('real AgentLoop decision boundaries', () => {
+describe('AgentLoop execution limits', () => {
   it('replans from failed tool receipts without automatically repeating an external effect', async () => {
     const h = await fixture();
     const effects = vi.fn(async () => {
@@ -480,12 +552,8 @@ describe('real AgentLoop decision boundaries', () => {
     }
   );
 
-  it('does not ask a decision provider to recover a model failure without an authorized retry', async () => {
+  it('propagates a failed model response when no retry is authorized', async () => {
     const h = await fixture();
-    const evaluate = vi.fn(async () => ({ status: 'resolved' as const, choice: 'block' }));
-    const p = provider(evaluate);
-    h.ctx.decision.registerProvider(p);
-    h.ctx.decision.configure(AGENT_RECOVERY_DECISION, policy(p));
     const model = new ScriptedAdapter(() => [
       {
         type: 'finish',
@@ -500,15 +568,14 @@ describe('real AgentLoop decision boundaries', () => {
     await a.agent.whenIdle();
     expect(model.calls).toBe(1);
     expect(h.ctx.decision.records(a.agent.session)).toEqual([]);
-    expect(evaluate).not.toHaveBeenCalled();
+    expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
+      type: 'turn/end',
+      data: { reason: { kind: 'error', error: { code: 'RATE_LIMIT' } } }
+    });
   });
 
-  it('keeps thrown credential failures out of recovery decisions', async () => {
+  it('propagates thrown credential failures', async () => {
     const h = await fixture();
-    const evaluate = vi.fn(async () => ({ status: 'resolved' as const, choice: 'block' }));
-    const p = provider(evaluate);
-    h.ctx.decision.registerProvider(p);
-    h.ctx.decision.configure(AGENT_RECOVERY_DECISION, policy(p));
     const model = new ScriptedAdapter(() => {
       throw new Error('provider_authentication_failed');
     });
@@ -519,44 +586,9 @@ describe('real AgentLoop decision boundaries', () => {
     );
     await a.agent.whenIdle();
     expect(model.calls).toBe(1);
-    expect(evaluate).not.toHaveBeenCalled();
     expect(h.ctx.decision.records(a.agent.session)).toEqual([]);
     expect(JSON.stringify(a.agent.session.workingEvents())).toContain(
       'provider_authentication_failed'
-    );
-  });
-
-  it('does not review completion when the delivery tool concludes the turn', async () => {
-    const h = await fixture();
-    const review = vi.fn(async () => ({ status: 'resolved' as const, choice: 'complete' }));
-    const p = provider(review);
-    h.ctx.decision.registerProvider(p);
-    h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p));
-    const model = new ScriptedAdapter(() => tool('finish-call', '{}', 'agent.finish'));
-    h.ctx.llm.registerAdapter(['fixture'], model);
-    h.ctx.tools.register({
-      name: 'agent.finish',
-      description: 'deliver completed work',
-      sideEffect: 'none',
-      parameters: { type: 'object' },
-      output: { schema: { type: 'null' }, render: () => [] },
-      execute: async (_args, exec) => {
-        exec.concludeTurn();
-        return null;
-      }
-    });
-    const a = await h.create();
-    a.agent.followup(
-      createUserMessage({
-        source: { kind: 'user' },
-        content: [{ type: 'text', text: 'Deliver the completed work' }]
-      })
-    );
-    await a.agent.whenIdle();
-    expect(model.calls).toBe(1);
-    expect(review).not.toHaveBeenCalled();
-    expect(h.ctx.decision.records(a.agent.session).map((record) => record.applied?.choice)).toEqual(
-      []
     );
   });
 
@@ -602,10 +634,6 @@ describe('real AgentLoop decision boundaries', () => {
 
   it('preserves host-authorized retries and leaves concluding tools in control of their wait protocol', async () => {
     const h = await fixture();
-    const review = vi.fn(async () => ({ status: 'resolved' as const, choice: 'block' }));
-    const p = provider(review);
-    h.ctx.decision.registerProvider(p);
-    h.ctx.decision.configure(AGENT_COMPLETION_DECISION, policy(p));
     h.ctx.on('agent/request-error', async () => ({ kind: 'retry' as const }));
     const model = new ScriptedAdapter((call) =>
       call <= 3
@@ -637,15 +665,16 @@ describe('real AgentLoop decision boundaries', () => {
     );
     await a.agent.whenIdle();
     expect(model.calls).toBe(4);
-    expect(review).not.toHaveBeenCalled();
-    expect(h.ctx.decision.records(a.agent.session).map((record) => record.applied?.choice)).toEqual(
-      []
-    );
+    expect(h.ctx.decision.records(a.agent.session)).toEqual([]);
+    expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
+      type: 'turn/end',
+      data: { reason: { kind: 'completed' } }
+    });
   });
 });
 
 describe('SQLite decision durability', () => {
-  it('reopens real SQLite in a new host, replays results and refuses an unreceipted dispatch', async () => {
+  it('resumes with decisions disabled and preserves both applied and unreceipted requests when re-enabled', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'keeco-decision-'));
     cleanup.push(() => rm(dir, { recursive: true, force: true }));
     const path = join(dir, 'isolated.db');
@@ -657,7 +686,7 @@ describe('SQLite decision durability', () => {
     const id = session.id;
     const signal = new AbortController().signal;
     const record = await first.ctx.decision.evaluate(session, request(), signal);
-    await first.ctx.decision.markApplied(session, record.id, 'complete', session.seq - 1);
+    await first.ctx.decision.markApplied(session, record.id, 'allow', session.seq - 1);
     const store = new SessionDecisionStore(first.ctx, session);
     const interrupted = request('unreceipted');
     await store.request({
@@ -671,6 +700,37 @@ describe('SQLite decision durability', () => {
     await a.dispose();
     await first.host.close();
     await db.close();
+
+    db = await SqliteDatabase.open(path);
+    const single = await fixture(db, false);
+    expect(single.ctx.get('decision')).toBeUndefined();
+    const model = new ScriptedAdapter(() => answer());
+    single.ctx.llm.registerAdapter(['fixture'], model);
+    const ongoing = await single.ctx.agents.resume({
+      resumeSessionId: id,
+      agentOptions: { provider: 'fixture', model: 'fixture' }
+    });
+    const live = ongoing.agent.session;
+    const before = readSessionDecisions(single.ctx, live);
+    expect(before).toHaveLength(2);
+    const nextSeq = live.seq;
+    ongoing.agent.followup(
+      createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'continue' }] })
+    );
+    await ongoing.agent.whenIdle();
+    expect(model.calls).toBe(1);
+    expect(live.workingEvents().at(-1)).toMatchObject({
+      type: 'turn/end',
+      data: { reason: { kind: 'completed' } }
+    });
+    expect(
+      live.workingEvents().some((e) => e.seq >= nextSeq && e.type.startsWith('decision/'))
+    ).toBe(false);
+    expect(readSessionDecisions(single.ctx, live)).toEqual(before);
+    await ongoing.dispose();
+    await single.host.close();
+    await db.close();
+
     db = await SqliteDatabase.open(path);
     const second = await fixture(db);
     const resumed = await second.ctx.agents.resume({
@@ -679,7 +739,7 @@ describe('SQLite decision durability', () => {
     });
     const replay = await second.ctx.decision.evaluate(resumed.agent.session, request(), signal);
     expect(replay.id).toBe(record.id);
-    expect(replay.applied?.choice).toBe('complete');
+    expect(replay.applied?.choice).toBe('allow');
     expect(
       (await second.ctx.decision.evaluate(resumed.agent.session, interrupted, signal)).outcome
     ).toEqual({ status: 'failed', reason: 'decision_outcome_unknown' });

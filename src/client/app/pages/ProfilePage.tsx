@@ -610,7 +610,7 @@ function ProfileAccountPage() {
       if (!(await copyTextToClipboard(accountId))) throw new Error('复制失败');
       message.success('账号 ID 已复制');
     } catch {
-      message.error('复制失败，请稍后重试');
+      message.error(interfaceCopy('复制失败，请检查剪贴板权限后重试。'));
     }
   };
   const sectionContent: ReactNode = (() => {

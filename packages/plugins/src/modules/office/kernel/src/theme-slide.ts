@@ -1,6 +1,13 @@
 import { swimlaneShapes } from './swimlane.js';
 import { isRelationshipDiagram, relationshipShapes } from './relationship-diagrams.js';
 import { branchConnector } from './branch-connector.js';
+import {
+  briefingBody,
+  fitBriefingLine,
+  usesBriefingTheme,
+  wrappedLines,
+  type SlideLine
+} from './briefing.js';
 /** Fill a shipped layout. Geometry comes from the layout part, not from a generated shape. */
 import { utf8Encode } from './bytes.js';
 import type { KernelHost } from './host.js';
@@ -25,6 +32,7 @@ interface Box {
 }
 
 export interface LayoutGeometry {
+  briefing?: boolean;
   name: string;
   part: string;
   title: Box;
@@ -109,7 +117,30 @@ export function dataMediaSlot(
   share = false
 ): LayoutMediaSlot | undefined {
   const slot = slideLayoutMedia(parts, slide, kind);
-  if (!share || !slot) return slot;
+  if (!slot) return;
+  if (!share) {
+    // Use the caption area only on a title-only data slide. Existing content keeps its space.
+    const bytes = parts.get(slide);
+    if (bytes && usesBriefingTheme(parts)) {
+      const data = layoutGeometry(parts, 'data');
+      const caption = data?.bodies[0];
+      if (caption && data?.part === layoutPartForSlide(parts, slide)) {
+        const tree = elementsByNs(parseXml(bytes), NS.presentation, 'spTree')[0];
+        const shapes =
+          tree?.children.filter(
+            (node) => node.kind === 'element' && !['nvGrpSpPr', 'grpSpPr'].includes(node.localName)
+          ) ?? [];
+        const title = shapes[0];
+        if (
+          shapes.length === 1 &&
+          title?.kind === 'element' &&
+          placeholder(title)?.type === 'title'
+        )
+          return { ...slot, cy: caption.y + caption.cy - slot.y };
+      }
+    }
+    return slot;
+  }
   const other = slideLayoutMedia(parts, slide, kind === 'chart' ? 'tbl' : 'chart');
   if (
     !other ||
@@ -379,6 +410,7 @@ export function layoutGeometry(
     bodies.sort((a, b) => a.idx - b.idx);
     return {
       name: layoutName,
+      briefing: usesBriefingTheme(parts),
       part: name,
       title,
       titlePt,
@@ -436,23 +468,32 @@ function placeholderShape(
   size: number,
   spareHeight = 0,
   headingFirst = false,
-  box?: Box
+  box?: Box,
+  style?: { lines: SlideLine[]; gapPt?: number; anchor?: 'b' | 'ctr'; topPt?: number }
 ): string {
   const mark = `<p:ph type="${type}"${idx ? ` idx="${idx}"` : ''}/>`;
-  const lines = text.split('\n');
+  const lines: SlideLine[] =
+    style?.lines ??
+    text.split('\n').map((line, index) => {
+      const heading = headingFirst && text.includes('\n') && index === 0;
+      return {
+        text: line,
+        fontSizePt: heading ? size + 3 : size,
+        bold: type === 'title' || heading
+      };
+    });
   // Space separate points within the available box. Keep tight layouts and titles intact.
   const gap =
-    lines.length > 1 ? Math.floor(100 * Math.min(size * 0.4, spareHeight / (lines.length - 1))) : 0;
+    lines.length > 1
+      ? Math.floor(100 * Math.min(style?.gapPt ?? size * 0.4, spareHeight / (lines.length - 1)))
+      : 0;
   const separator = gap ? `<a:pPr><a:spcBef><a:spcPts val="${gap}"/></a:spcBef></a:pPr>` : '';
   const body = text
     ? lines
-        .map((line, index) => {
-          const heading = headingFirst && lines.length > 1 && index === 0;
-          const bold = type === 'title' || heading;
-          const sizePt = heading ? size + 3 : size;
+        .map(({ text: line, bold, fontSizePt: sizePt, accent }, index) => {
           const font = bold ? '+mj' : '+mn';
           const spacing = index ? separator : '';
-          return `<a:p>${spacing}<a:r><a:rPr lang="zh-CN" sz="${sizePt * 100}"${bold ? ' b="1"' : ''}><a:solidFill><a:schemeClr val="dk1"/></a:solidFill><a:latin typeface="${font}-lt"/><a:ea typeface="${font}-ea"/></a:rPr><a:t>${esc(line)}</a:t></a:r></a:p>`;
+          return `<a:p>${spacing}<a:r><a:rPr lang="zh-CN" sz="${sizePt * 100}"${bold ? ' b="1"' : ''}><a:solidFill><a:schemeClr val="${accent ? 'accent1' : 'dk1'}"/></a:solidFill><a:latin typeface="${font}-lt"/><a:ea typeface="${font}-ea"/></a:rPr><a:t>${esc(line)}</a:t></a:r></a:p>`;
         })
         .join('')
     : `<a:p><a:endParaRPr lang="zh-CN" sz="${size * 100}"/></a:p>`;
@@ -464,7 +505,14 @@ function placeholderShape(
   const properties = box
     ? `<p:spPr><a:xfrm><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${box.cx}" cy="${box.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${paint}</p:spPr>`
     : '<p:spPr/>';
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr/><p:nvPr>${mark}</p:nvPr></p:nvSpPr>${properties}<p:txBody><a:bodyPr wrap="square"${box && type !== 'title' ? ' anchor="ctr" lIns="146050" rIns="146050"' : ''}/><a:lstStyle/>${body}</p:txBody></p:sp>`;
+  const position = style?.anchor
+    ? ` anchor="${style.anchor}"`
+    : style?.topPt
+      ? ` tIns="${Math.round(style.topPt * 12700)}"`
+      : box && type !== 'title'
+        ? ' anchor="ctr" lIns="146050" rIns="146050"'
+        : '';
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(name)}"/><p:cNvSpPr/><p:nvPr>${mark}</p:nvPr></p:nvSpPr>${properties}<p:txBody><a:bodyPr wrap="square"${position}/><a:lstStyle/>${body}</p:txBody></p:sp>`;
 }
 
 /** Share extra lines across the body placeholders. A title-only layout cannot take a body. */
@@ -499,10 +547,22 @@ export function placeholderSlideXml(
     ) || isRelationshipDiagram(layout);
   // Keep a one-line conclusion in its title placeholder when it fits at a readable size.
   let titlePt = geometry.titlePt;
+  const cover = geometry.briefing && layout === 'cover';
+  const figure = !!geometry.briefing && layout === 'figure';
+  const titleLines = (fontSizePt: number) =>
+    wrappedLines(content.title, fontSizePt, geometry.title.cx, true).length;
+  if (cover || (geometry.briefing && layout === 'section')) {
+    titlePt = cover ? 48 : 40;
+    while (titlePt > geometry.titlePt && titleLines(titlePt) > 1) titlePt--;
+    if (cover && titleLines(titlePt) > 1) titlePt = 42;
+  }
   const minimumTitle = Math.min(titlePt, layout === 'canvas' ? 14 : 24);
   while (
     titlePt > minimumTitle &&
-    measurePlaceholder(geometry.title, content.title, titlePt).ratio > 1.02
+    (measurePlaceholder(geometry.title, content.title, titlePt).ratio > 1.02 ||
+      (geometry.briefing &&
+        layout !== 'canvas' &&
+        titleLines(titlePt) * titlePt * 1.2 > geometry.title.cy / 12700 - 8))
   )
     titlePt = Math.max(minimumTitle, titlePt - 1);
   spareHeightPt(geometry.title, content.title, titlePt, `${layout} 标题「${content.title}」`);
@@ -528,6 +588,40 @@ export function placeholderSlideXml(
     )
       bodyPt = Math.max(minimum, bodyPt - 1);
   }
+  const emphasis = slots.map((text, index) => {
+    if (!geometry.briefing) return;
+    const box = bodyBoxes[index]!;
+    const lines = briefingBody(layout, text.split('\n'), index, bodyPt)?.map((line) =>
+      fitBriefingLine(line, box.cx)
+    );
+    if (!lines) return;
+    const fit = textOccupancy({ cxEmu: box.cx, cyEmu: box.cy, fontSize: (bodyPt * 4) / 3 }, lines);
+    const available = fit.availableHeightPt - fit.estimatedHeightPt;
+    const gapPt = Math.min(
+      layout === 'bullets' ? 20 : 12,
+      Math.floor(available / Math.max(1, lines.length - 1))
+    );
+    const free = available - gapPt * (lines.length - 1);
+    if (available < 0) return;
+    return { lines, gapPt, free };
+  });
+  const minFree = Math.min(...emphasis.map((item) => item?.free ?? -1));
+  const paired = layout === 'comparison' || layout === 'columns';
+  const bodyStyle = (index: number) => {
+    const item = emphasis[index];
+    if (!item || minFree < 0) return;
+    if (layout === 'bullets')
+      return { ...item, topPt: 4 + minFree * (item.lines.length === 1 ? 0.42 : 0.32) };
+    if (paired) return { ...item, topPt: 4 + minFree * 0.4 };
+    return item;
+  };
+  const titleStyle =
+    cover || figure
+      ? {
+          anchor: figure ? ('ctr' as const) : ('b' as const),
+          lines: [{ text: content.title, fontSizePt: titlePt, bold: true, accent: figure }]
+        }
+      : undefined;
   const shapes = [
     placeholderShape(
       2,
@@ -538,7 +632,8 @@ export function placeholderSlideXml(
       titlePt,
       0,
       false,
-      layout === 'canvas' ? geometry.title : undefined
+      layout === 'canvas' ? geometry.title : undefined,
+      titleStyle
     ),
     ...(swimlane ? [swimlaneShapes(swimlane, bodies)] : []),
     ...(isRelationshipDiagram(layout) ? [relationshipShapes(layout)] : []),
@@ -563,7 +658,8 @@ export function placeholderSlideXml(
           labeledBodies
         ),
         labeledBodies,
-        branch ? geometry.bodies[index] : undefined
+        branch ? geometry.bodies[index] : undefined,
+        bodyStyle(index)
       )
     )
   ];

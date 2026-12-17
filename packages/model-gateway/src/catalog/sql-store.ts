@@ -907,56 +907,7 @@ export class SqlModelCatalogStore implements ModelCatalogStore, ModelCatalogSour
     id: string,
     ownerUserId?: string | null
   ): Promise<'deleted' | 'missing'> {
-    return this.engine.transact(async (tx) => {
-      const owner = owned(ownerUserId);
-      const now = await tx.now();
-      const deletedProvider = await tx.query(
-        `UPDATE model_providers SET deleted=?, credential_ref='', updated_at=?
-          WHERE tenant_id=? AND id=? AND NOT deleted${owner.sql}`,
-        [1, now, tenantId, id, ...owner.params]
-      );
-      if (!deletedProvider.changes) return 'missing';
-      const affectedRoutes = await tx.query(
-        `UPDATE model_routes SET deleted=?, updated_at=?
-          WHERE tenant_id=? AND provider_id=? AND NOT deleted
-          RETURNING model_catalog_id`,
-        [1, now, tenantId, id]
-      );
-      const affectedModelIds = [
-        ...new Set(
-          affectedRoutes.rows
-            .map((row) => nullableText(row['model_catalog_id']))
-            .filter((value): value is string => value !== null)
-        )
-      ];
-      await tx.query(
-        `UPDATE models SET deleted=?, updated_at=?
-          WHERE tenant_id=? AND NOT deleted AND provider_id=?
-            AND NOT EXISTS (
-              SELECT 1 FROM model_routes r
-              WHERE r.tenant_id=models.tenant_id
-                AND r.model_catalog_id=models.id
-                AND NOT r.deleted
-            )`,
-        [1, now, tenantId, id]
-      );
-      for (let i = 0; i < affectedModelIds.length; i += CHUNK) {
-        const batch = affectedModelIds.slice(i, i + CHUNK);
-        await tx.query(
-          `UPDATE models SET deleted=?, updated_at=?
-            WHERE tenant_id=? AND NOT deleted
-              AND id IN (${batch.map(() => '?').join(',')})
-              AND NOT EXISTS (
-                SELECT 1 FROM model_routes r
-                WHERE r.tenant_id=models.tenant_id
-                  AND r.model_catalog_id=models.id
-                  AND NOT r.deleted
-              )`,
-          [1, now, tenantId, ...batch]
-        );
-      }
-      return 'deleted';
-    });
+    return this.engine.transact((tx) => this.remove(tx, 'provider', tenantId, id, ownerUserId));
   }
 
   /** A deleted provider keeps no credential. */
@@ -1036,13 +987,6 @@ export class SqlModelCatalogStore implements ModelCatalogStore, ModelCatalogSour
 
   async getModel(tenantId: string, id: string): Promise<ModelRecord | null> {
     return this.readModel(this.engine, tenantId, id);
-  }
-
-  /** The record read on `db`, for a caller inside a transaction of its own. */
-  readRecord(db: Db, kind: 'model' | 'provider', tenantId: string, id: string) {
-    return kind === 'model'
-      ? this.readModel(db, tenantId, id)
-      : this.readProvider(db, tenantId, id);
   }
 
   private async readModel(db: Db, tenantId: string, id: string): Promise<ModelRecord | null> {
@@ -1169,22 +1113,7 @@ export class SqlModelCatalogStore implements ModelCatalogStore, ModelCatalogSour
     id: string,
     ownerUserId?: string | null
   ): Promise<'deleted' | 'missing'> {
-    return this.engine.transact(async (tx) => {
-      const owner = owned(ownerUserId);
-      const now = await tx.now();
-      const deletedModel = await tx.query(
-        `UPDATE models SET deleted=?, updated_at=?
-          WHERE tenant_id=? AND id=? AND NOT deleted${owner.sql}`,
-        [1, now, tenantId, id, ...owner.params]
-      );
-      if (!deletedModel.changes) return 'missing';
-      await tx.query(
-        `UPDATE model_routes SET deleted=?, updated_at=?
-          WHERE tenant_id=? AND model_catalog_id=? AND NOT deleted`,
-        [1, now, tenantId, id]
-      );
-      return 'deleted';
-    });
+    return this.engine.transact((tx) => this.remove(tx, 'model', tenantId, id, ownerUserId));
   }
 
   // ---- routes ----

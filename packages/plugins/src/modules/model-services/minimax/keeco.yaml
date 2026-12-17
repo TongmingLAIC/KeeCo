@@ -3,13 +3,17 @@ kind: Model
 metadata:
   namespace: keeco
   name: minimax
-  version: 0.1.0
+  version: 0.2.0
   title: 'MiniMax（国际）'
   i18n: { en-US: { title: MiniMax (International) } }
 spec:
   credentials:
     api-key: { label: API Key, secret: true }
   endpoints:
+    standard-cn:
+      title: MiniMax API（中国）
+      baseUrl: https://api.minimax.cn/v1
+      credentialOptions: [api-key]
     minimax-cn:
       title: 'MiniMax（中国）'
       i18n: { en-US: { title: MiniMax (China) } }
@@ -20,6 +24,36 @@ spec:
       i18n: { en-US: { title: MiniMax (International) } }
       baseUrl: https://api.minimax.io/v1
       credentialOptions: [api-key]
+    video-cn:
+      title: MiniMax H3 视频（中国）
+      baseUrl: https://api.minimax.cn/v2
+      credentialOptions:
+        - api-key
+    video-intl:
+      title: MiniMax H3 视频（国际）
+      baseUrl: https://api.minimax.io/v2
+      credentialOptions:
+        - api-key
+    speech-cn:
+      title: MiniMax 实时语音（中国）
+      baseUrl: https://api.minimax.cn/ws/v1
+      credentialOptions:
+        - api-key
+    speech-intl:
+      title: MiniMax 实时语音（国际）
+      baseUrl: https://api.minimax.io/ws/v1
+      credentialOptions:
+        - api-key
+    messages-cn:
+      title: MiniMax Messages（中国）
+      baseUrl: https://api.minimax.cn/anthropic/v1
+      credentialOptions:
+        - api-key
+    messages-intl:
+      title: MiniMax Messages（国际）
+      baseUrl: https://api.minimax.io/anthropic/v1
+      credentialOptions:
+        - api-key
   services:
     language:
       routes:
@@ -57,3 +91,278 @@ spec:
                   reasoning: true,
                   contextLength: 1000000
                 }
+        chat-cn:
+          endpoint: standard-cn
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+        responses-cn:
+          endpoint: standard-cn
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+        responses-intl:
+          endpoint: minimax
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+        messages-cn:
+          endpoint: messages-cn
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: anthropic.models }
+        messages-intl:
+          endpoint: messages-intl
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+    image:
+      routes:
+        generate-cn:
+          endpoint: standard-cn
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+        edit-cn:
+          endpoint: standard-cn
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.image
+            module: adapter.js
+            path: /images/edits
+        generate-intl:
+          endpoint: minimax
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+        edit-intl:
+          endpoint: minimax
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.image
+            module: adapter.js
+            path: /images/edits
+    audio:
+      routes:
+        tts-cn:
+          endpoint: standard-cn
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.speech
+            module: adapter.js
+            path: /t2a_v2
+        transcribe-cn:
+          endpoint: standard-cn
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.asr
+            module: adapter.js
+            path: /speech_to_text
+            requestEncoding: multipart
+        tts-intl:
+          endpoint: minimax
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.speech
+            module: adapter.js
+            path: /t2a_v2
+        transcribe-intl:
+          endpoint: minimax
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.asr
+            module: adapter.js
+            path: /speech_to_text
+            requestEncoding: multipart
+    extension:
+      routes:
+        tools-cn:
+          endpoint: standard-cn
+          protocol: model.extension
+          operations: { model.minimax.tokens: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.tools
+            module: adapter.js
+            path: /responses/input_tokens
+          operationSchemas:
+            model.minimax.tokens:
+              description: 估算 Responses 请求中一段文本的输入 token 数。
+              input:
+                type: object
+                properties:
+                  text:
+                    type: string
+                    minLength: 1
+                    maxLength: 65536
+                required:
+                  - text
+                additionalProperties: false
+              output:
+                type: object
+                properties:
+                  input_tokens:
+                    type: integer
+                    minimum: 0
+                required:
+                  - input_tokens
+                additionalProperties: false
+        tools-intl:
+          endpoint: minimax
+          protocol: model.extension
+          operations:
+            model.minimax.tokens: 1.0.0
+            model.minimax.music: 1.0.0
+            model.minimax.lyrics: 1.0.0
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.tools
+            module: adapter.js
+            path: /responses/input_tokens
+          operationSchemas:
+            model.minimax.tokens:
+              description: 估算 Responses 请求中一段文本的输入 token 数。
+              input:
+                type: object
+                properties:
+                  text:
+                    type: string
+                    minLength: 1
+                    maxLength: 65536
+                required:
+                  - text
+                additionalProperties: false
+              output:
+                type: object
+                properties:
+                  input_tokens:
+                    type: integer
+                    minimum: 0
+                required:
+                  - input_tokens
+                additionalProperties: false
+            model.minimax.music:
+              description: 由提示词和歌词生成歌曲，限已开通音乐 API 的账户。
+              path: /music_generation
+              input:
+                type: object
+                properties:
+                  prompt:
+                    type: string
+                    minLength: 1
+                    maxLength: 2000
+                  lyrics:
+                    type: string
+                    minLength: 1
+                    maxLength: 3500
+                required:
+                  - prompt
+                  - lyrics
+                additionalProperties: false
+              output:
+                type: object
+                properties:
+                  url:
+                    type: string
+                    minLength: 1
+                    maxLength: 8192
+                required:
+                  - url
+                additionalProperties: false
+            model.minimax.lyrics:
+              description: 创作完整歌词，限已开通歌词 API 的账户。
+              path: /lyrics_generation
+              input:
+                type: object
+                properties:
+                  prompt:
+                    type: string
+                    minLength: 1
+                    maxLength: 2000
+                required:
+                  - prompt
+                additionalProperties: false
+              output:
+                type: object
+                properties:
+                  song_title:
+                    type: string
+                    minLength: 1
+                    maxLength: 1024
+                  lyrics:
+                    type: string
+                    minLength: 1
+                    maxLength: 65536
+                required:
+                  - song_title
+                  - lyrics
+                additionalProperties: false
+    video:
+      routes:
+        h3-cn:
+          endpoint: video-cn
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.h3
+            module: video.js
+            path: /video_generation
+            video:
+              statusPath: /query/video_generation
+        h3-intl:
+          endpoint: video-intl
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.h3
+            module: video.js
+            path: /video_generation
+            video:
+              statusPath: /query/video_generation
+        hailuo:
+          endpoint: minimax
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.hailuo
+            module: hailuo.js
+            path: /video_generation
+            video:
+              statusPath: /query/video_generation
+              statusQuery: task_id
+              filePath: /files/retrieve
+    realtime:
+      routes:
+        live-cn:
+          endpoint: speech-cn
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.live
+            module: realtime.js
+            path: /t2a_v2
+        live-intl:
+          endpoint: speech-intl
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: minimax.live
+            module: realtime.js
+            path: /t2a_v2

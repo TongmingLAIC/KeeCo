@@ -66,7 +66,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     KeeTodoReminders.captureOpen(response); completionHandler()
   }
   func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-    completionHandler(notification.request.identifier.hasPrefix("keeco.todo.") ? [.banner,.sound] : [])
+    let identifier = notification.request.identifier
+    completionHandler(identifier.hasPrefix("keeco.todo.") || identifier.hasPrefix("keeco.device.") ? [.banner,.sound] : [])
   }
 
   func applicationWillTerminate(_ application: UIApplication) {

@@ -69,6 +69,7 @@ export const domObservationPartSchema = z.strictObject({
       z.strictObject({
         ref: externalTokenSchema,
         role: z.string().min(1).max(64),
+        href: z.string().max(2_048).optional(),
         name: z.string().max(1_000).optional(),
         valuePreview: z.string().max(200).optional(),
         valueTruncated: z.boolean().optional(),

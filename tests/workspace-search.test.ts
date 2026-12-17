@@ -6,13 +6,36 @@ import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
+import { pgProjects } from '@keeco/session';
+import { newEntityId } from '@keeco/ids';
+import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
+import { allowedSessionApplication } from './helpers/session-application.js';
 import { registerWorkspaceSearchRoutes } from '../apps/api/src/workspace-search.js';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  queryText,
+  testDatabaseConfigPath as databaseConfig
+} from './helpers/bounded-test-database.js';
 
-function appFor(actor: { tenantId: string; userId: string } | null, query = vi.fn()) {
+type Policy = NonNullable<
+  Parameters<typeof registerWorkspaceSearchRoutes>[1]['workspace']
+>['policy'];
+const allowed: Policy = {
+  forSession: () => allowedSessionApplication,
+  withResourceAccess: (_proof, _actor, _domain, _required, read) => read()
+};
+
+function appFor(
+  actor: { tenantId: string; userId: string } | null,
+  query = vi.fn(),
+  policy: Policy = allowed
+) {
   const app = Fastify({ logger: false });
+  const pool = { query } as unknown as Pool;
   registerWorkspaceSearchRoutes(app, {
-    pool: { query } as unknown as Pool,
+    pool,
+    workspace: { projects: pgProjects(pool), workspaceId: 'workspace', policy },
     resolveActor: () => actor
   });
   return { app, query };
@@ -22,7 +45,10 @@ describe('workspace search', () => {
   it('uses current owned project context for session results without exposing another owner’s project', async () => {
     const { app, query } = appFor(
       { tenantId: 'tenant-a', userId: 'user-a' },
-      vi.fn().mockResolvedValue({ rows: [] })
+      vi
+        .fn()
+        .mockResolvedValueOnce({ rows: [{ id: 'account-a' }] })
+        .mockResolvedValue({ rows: [] })
     );
     try {
       const response = await app.inject({
@@ -31,15 +57,143 @@ describe('workspace search', () => {
         payload: { query: '产品发布', category: 'sessions' }
       });
       expect(response.statusCode).toBe(200);
-      const sql = query.mock.calls[0]?.[0];
+      expect(response.json().unavailable).toEqual([]);
+      const sql = queryText(query.mock.calls[1]?.[0]);
       expect(sql).toContain('ps.session_id=s.id AND ps.tenant_id=s.tenant_id');
-      expect(sql).toContain('p.tenant_id=s.tenant_id AND p.owner_user_id=$2');
-      expect(sql).toContain("member.status='active'");
-      expect(sql).toContain("strpos(lower(COALESCE(p.name,'')), $3)>0");
+      expect(sql).toContain('p.tenant_id=s.tenant_id AND p.owner_user_id=m.principal_id');
+      expect(sql).toContain('p.owner_account_id=$2');
+      expect(query.mock.calls[1]?.[1]).toEqual([
+        'user-a',
+        'account-a',
+        'tenant-a',
+        'workspace',
+        100
+      ]);
+      expect(sql).toContain("m.status='active'");
+      expect(sql).toContain("p.lifecycle<>'deleted'");
     } finally {
       await app.close();
     }
   });
+  it('checks each server-resolved membership and falls back to session-only search before reading project names', async () => {
+    const member = { tenantId: 'team', userId: 'reader' };
+    const denied = { tenantId: 'other', userId: 'removed' };
+    const checked: string[] = [];
+    const { app, query } = appFor(
+      { tenantId: 'home', userId: 'owner' },
+      vi.fn().mockResolvedValue({
+        rows: [
+          {
+            id: 'meeting',
+            title: '例会',
+            updated_at: '2026-01-01T00:00:00.000Z',
+            role: 'viewer',
+            history_grant: 1,
+            policy_revision: 1,
+            next_input_seq: 1
+          }
+        ]
+      }),
+      {
+        forSession: () => ({
+          async withPermissions(actor, required, read) {
+            checked.push([actor.tenantId, actor.userId, ...required].join('/'));
+            if (actor.userId !== member.userId) throw new Error('session_denied');
+            return read();
+          }
+        }),
+        async withResourceAccess(_proof, actor, domain, required) {
+          checked.push([actor.tenantId, actor.userId, domain, ...required].join('/'));
+          throw new Error('projects_denied');
+        }
+      }
+    );
+    app.addHook('preHandler', async (request) => {
+      request.resourceActors = [member, denied];
+    });
+    try {
+      const search = (category: string) =>
+        app.inject({
+          method: 'POST',
+          url: '/api/v1/search/query',
+          payload: { category }
+        });
+      expect((await search('sessions')).json()).toMatchObject({
+        items: [{ id: 'meeting', title: '例会', location: '' }],
+        unavailable: ['sessions']
+      });
+      expect(checked).toEqual(
+        expect.arrayContaining([
+          'team/reader/sessions.read',
+          'other/removed/sessions.read',
+          'team/reader/projects/projects.read'
+        ])
+      );
+      expect((await search('projects')).json()).toMatchObject({
+        items: [],
+        unavailable: ['projects']
+      });
+      expect(checked).toContain('other/removed/projects/projects.read');
+      expect(query).toHaveBeenCalled();
+      for (const [statement, params] of query.mock.calls) {
+        expect(queryText(statement)).not.toContain('projects');
+        expect(params.slice(0, 3)).toEqual(['reader', 'team', 'workspace']);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each(['sessions', 'projects'])(
+    'withholds session results when %s access ends during a read',
+    async (domain) => {
+      let started = false;
+      const { app } = appFor(
+        { tenantId: 'team', userId: 'reader' },
+        vi.fn(async () => {
+          started = true;
+          return {
+            rows: [
+              {
+                id: 'meeting',
+                title: '例会',
+                updated_at: '2026-01-01T00:00:00.000Z',
+                role: 'owner',
+                history_grant: 1,
+                policy_revision: 1,
+                next_input_seq: 1
+              }
+            ]
+          };
+        }),
+        {
+          forSession: () => ({
+            async withPermissions(_actor, _required, read) {
+              if (domain === 'sessions' && started) throw new Error('session_revoked');
+              return read();
+            }
+          }),
+          async withResourceAccess(_proof, _actor, _domain, _required, read) {
+            const rows = await read();
+            if (domain === 'projects') throw new Error('projects_revoked');
+            return rows;
+          }
+        }
+      );
+      try {
+        const result = await app.inject({
+          method: 'POST',
+          url: '/api/v1/search/query',
+          payload: { category: 'sessions' }
+        });
+        expect(started).toBe(true);
+        expect(result.json()).toMatchObject({ items: [], unavailable: ['sessions'] });
+      } finally {
+        await app.close();
+      }
+    }
+  );
+
   it('requires an actor and validates the query before touching storage', async () => {
     const { app, query } = appFor(null);
     const unauthorized = await app.inject({
@@ -100,7 +254,7 @@ describe('workspace search', () => {
 
   it('marks a failed source without claiming there were no matches elsewhere', async () => {
     const query = vi.fn((sql: string) =>
-      sql.includes('FROM matters m')
+      queryText(sql).includes('FROM matters m')
         ? Promise.reject(new Error('database temporarily unavailable'))
         : Promise.resolve({ rows: [] })
     );
@@ -157,8 +311,6 @@ describe('workspace search', () => {
   });
 });
 
-const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
-
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('workspace search SQL (PostgreSQL)', () => {
@@ -168,11 +320,30 @@ describePg('workspace search SQL (PostgreSQL)', () => {
     const schema = `workspace_search_test_${Date.now()}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     const app = Fastify({ logger: false });
+    const accounts = new AccountIdentityService(pool, {
+      sessionTtlMs: 60000,
+      rememberMeTtlMs: 60000,
+      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60000 })
+    });
     try {
       await migrateTestSchema(pool, schema);
-      let actor = { tenantId: 'tenant-a', userId: 'user-a' };
+      const registered = await accounts.register({
+        email: 'workspace-search@example.test',
+        password: 'Verify-Workspace-Search-2026',
+        ip: null,
+        userAgent: null
+      });
+      const owner = await pool.query<{ owner_user_id: string }>(
+        'SELECT owner_user_id FROM identity_accounts WHERE id=$1',
+        [registered.login.principal.authentication.accountId]
+      );
+      const tenantId = registered.tenantId;
+      const userId = owner.rows[0]!.owner_user_id;
+      let actor = { tenantId, userId };
+      const projects = pgProjects(pool);
       registerWorkspaceSearchRoutes(app, {
         pool,
+        workspace: { projects, workspaceId: 'workspace', policy: allowed },
         contentStore: testDocumentContent(pool),
         resolveActor: () => actor
       });
@@ -182,11 +353,48 @@ describePg('workspace search SQL (PostgreSQL)', () => {
         payload: { query: '绝不会出现的检索词' }
       });
       expect(response.statusCode).toBe(200);
-      expect(response.json()).toEqual({ items: [], unavailable: ['capabilities'], hasMore: false });
+      expect(response.json()).toEqual({
+        items: [],
+        unavailable: ['capabilities'],
+        hasMore: false,
+        categories: [
+          'sessions',
+          'projects',
+          'files',
+          'knowledge',
+          'matters',
+          'memory',
+          'capabilities',
+          'other'
+        ]
+      });
+      const project = await projects.create(actor, {
+        name: '季度发布',
+        description: '检索项目描述',
+        commandKey: newEntityId()
+      });
+      const projectResult = await app.inject({
+        method: 'POST',
+        url: '/api/v1/search/query',
+        payload: { category: 'projects', query: '检索项目描述' }
+      });
+      expect(projectResult.json()).toMatchObject({
+        items: [
+          {
+            id: project.id,
+            title: '季度发布',
+            excerpt: '检索项目描述',
+            matchedField: 'content',
+            href: '/projects?project=' + project.id
+          }
+        ],
+        unavailable: []
+      });
       await pool.query(
         `INSERT INTO skills(id,tenant_id,key,name,description,i18n,created_by)
-         VALUES ('search-skill','tenant-a','search-skill','"搜索技能"','"原描述"',
-           '{"defaultLocale":"zh-CN","translations":{"en":{"name":"Searchable skill","description":"English description"}}}', 'user-a')`
+         VALUES ('search-skill',$1,'search-skill','"搜索技能"','"原描述"',
+           '{"defaultLocale":"zh-CN","translations":{"en":{"name":"Searchable skill","description":"English description"}}}', $2)`,
+        [tenantId, userId]
       );
       for (const [language, query, description] of [
         ['en', 'Searchable skill', 'English description'],
@@ -207,8 +415,8 @@ describePg('workspace search SQL (PostgreSQL)', () => {
           (tenant_id,owner_user_id,document_id,version,content,content_digest,format,source_name)
          VALUES ($1,$2,$3,1,$4,$5,'md','项目计划.md')`,
         [
-          'tenant-a',
-          'user-a',
+          tenantId,
+          userId,
           'doc-one',
           Buffer.from('项目目标和进度'),
           documentDigest(Buffer.from('项目目标和进度'))
@@ -249,14 +457,14 @@ describePg('workspace search SQL (PostgreSQL)', () => {
       expect(external.json().items).toMatchObject([
         { id: 'external-document', matchedField: 'content', excerpt: bytes.toString() }
       ]);
-      actor = { tenantId: 'tenant-a', userId: 'user-b' };
+      actor = { tenantId, userId: newEntityId() };
       const otherUser = await app.inject({
         method: 'POST',
         url: '/api/v1/search/query',
         payload: { query: '项目', category: 'files' }
       });
       expect(otherUser.json().items).toEqual([]);
-      actor = { tenantId: 'tenant-b', userId: 'user-a' };
+      actor = { tenantId: newEntityId(), userId };
       const otherTenant = await app.inject({
         method: 'POST',
         url: '/api/v1/search/query',
@@ -265,6 +473,7 @@ describePg('workspace search SQL (PostgreSQL)', () => {
       expect(otherTenant.json().items).toEqual([]);
     } finally {
       await app.close();
+      await accounts.close();
       await dropTestSchema(pool, schema);
       await pool.end();
     }

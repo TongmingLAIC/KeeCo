@@ -138,3 +138,37 @@ it('localizes the welcome choices and updates them without starting model setup'
     await act(() => i18n.changeLanguage('zh-CN'));
   }
 });
+
+it('keeps a mobile provider draft on back and rejects invalid organization invitations locally', () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('max-width: 767px'),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn()
+  }));
+  mount();
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('个人使用');
+  click('在本机配置模型');
+  click('DeepSeek');
+  fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'draft-not-submitted' } });
+  click('上一步');
+  click('在本机配置模型');
+  expect((screen.getByLabelText('API Key') as HTMLInputElement).value).toBe('draft-not-submitted');
+  click('上一步');
+  click('上一步');
+  click('使用企业资源');
+  fireEvent.change(screen.getByLabelText('邀请链接或连接码'), { target: { value: 'invalid' } });
+  click('继续');
+  expect(screen.getByRole('alert').textContent).toContain('连接内容无效');
+  const request = vi.spyOn(apiClient, 'apiRequest');
+  const link = 'https://workspace.example.com/device/authorize#enterprise=ABCD-EFGH-JKMN';
+  fireEvent.change(screen.getByLabelText('邀请链接或连接码'), { target: { value: link } });
+  click('继续');
+  expect(screen.getByText('workspace.example.com')).toBeTruthy();
+  expect(screen.queryByText(/ABCD-EFGH-JKMN/)).toBeNull();
+  click('取消');
+  expect((screen.getByLabelText('邀请链接或连接码') as HTMLInputElement).value).toBe(link);
+  expect(request).not.toHaveBeenCalled();
+});

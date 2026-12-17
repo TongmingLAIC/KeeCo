@@ -13,7 +13,7 @@ import {
   type ReactNode
 } from 'react';
 import { Button, Select } from '@keeco/components/basic';
-import { ApiError } from '@keeco/shared/api/errors';
+import { fileReadFailure, type FileAccessFailure } from '@keeco/shared/domain/fileAccess';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { isSourceDocumentFormat } from '@keeco/shared/domain/documentFormat';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
@@ -37,7 +37,8 @@ import {
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
   sheetFormulaTitle,
-  sheetReferenceRange
+  sheetReferenceRange,
+  sheetShrinkStyle
 } from './officeSheetEditing';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { FileDownloadButton } from './FileDownloadButton';
@@ -57,7 +58,7 @@ interface Props {
   name: string;
   documentId?: string;
   attachmentId?: string;
-  onLoadFailure?: (message: string) => void;
+  onLoadFailure?: (message: string, access?: FileAccessFailure) => void;
   /** Enabled by the document delivery/workspace flow, never by file type alone. */
   allowDelivery?: boolean;
 }
@@ -175,14 +176,9 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
       if (active) setDocument(view);
     })().catch((cause: unknown) => {
       if (!active) return;
-      const denied = cause instanceof ApiError && (cause.status === 401 || cause.status === 403);
-      const message = denied
-        ? interfaceCopy('访问权限已撤销')
-        : cause instanceof Error
-          ? cause.message
-          : interfaceCopy('文件暂时无法读取');
+      const { message, access } = fileReadFailure(cause);
       setError(message);
-      onLoadFailure?.(message);
+      onLoadFailure?.(message, access);
     });
     return () => {
       active = false;
@@ -238,9 +234,12 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
   const [previewError, setPreviewError] = useState('');
   useEffect(() => setPreviewError(''), [document, activeTarget]);
   const failed = useCallback(
-    (message: string) => {
-      setPreviewError(message);
-      onLoadFailure?.(message);
+    (message: string, access?: FileAccessFailure) => {
+      if (access) {
+        setDocument(undefined);
+        setError(message);
+      } else setPreviewError(message);
+      onLoadFailure?.(message, access);
     },
     [onLoadFailure]
   );
@@ -256,7 +255,7 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
     >
       <div className="office-readonly-actions">
         <span>{interfaceCopy('只读')}</span>
-        {allowDelivery && document ? (
+        {allowDelivery && document && !previewError ? (
           <FileDownloadButton
             share
             entry={{
@@ -266,19 +265,6 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
               mediaType: '',
               sizeBytes: 0,
               version: document.version,
-              updatedAt: ''
-            }}
-          />
-        ) : allowDelivery && attachmentId ? (
-          <FileDownloadButton
-            share
-            entry={{
-              id: attachmentId,
-              name,
-              kind: 'attachment',
-              mediaType: '',
-              sizeBytes: 0,
-              version: null,
               updatedAt: ''
             }}
           />
@@ -306,7 +292,9 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
           {error || previewError}
         </StatusNotice>
       ) : null}
-      {!document && !error ? <ContentState busy title={interfaceCopy('正在读取文件…')} /> : null}
+      {!document && !error ? (
+        <ContentState layout="fill" busy loadingSize={40} title={interfaceCopy('正在读取文件…')} />
+      ) : null}
       {document && source && typeof inspect?.text === 'string' ? (
         <>
           <FileTextPreview
@@ -404,7 +392,11 @@ export function WordReader({
         const key = `${run.note.kind}:${run.note.id}`;
         if (!(key in noteNumber)) noteNumber[key] = ++noteCount[run.note.kind]!;
       }
-  const renderBlock = (block: DocxBlock, ancestors = new Set<string>()): ReactNode => {
+  const renderBlock = (
+    block: DocxBlock,
+    ancestors = new Set<string>(),
+    followsBlock = false
+  ): ReactNode => {
     if (ancestors.has(block.blockId)) return null;
     const next = new Set([...ancestors, block.blockId]);
     if (block.type === 'table' && block.cells) {
@@ -547,6 +539,9 @@ export function WordReader({
         style={{
           ...wordTextStyle(block.format ?? {}),
           ...wordParagraphStyle(block.format ?? {}),
+          // Contextual spacing drops the space before a same-style paragraph so
+          // a run reads as one block, matching the grid and paper.
+          ...(block.format?.contextualSpacing && followsBlock ? { marginTop: 0 } : {}),
           borderBottom: wordRuleBorder(block.format ?? {}),
           // A nested list item steps in by its level, matching the grid and paper.
           ...(block.list?.level ? { paddingInlineStart: `${block.list.level * 1.5}em` } : {})
@@ -612,7 +607,7 @@ export function WordReader({
           if (restored()) setPosition((previous) => ({ ...previous, scroll }));
         }}
       >
-        {shown.map((block) => renderBlock(block))}
+        {shown.map((block, index) => renderBlock(block, undefined, index > 0))}
         {notesOnPage.length ? (
           <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
             {notesOnPage.map((entry) => (
@@ -685,7 +680,9 @@ function SheetWindowReader({ document, sheet }: { document: OfficeDocument; shee
     : undefined;
   return (
     <>
-      {window.loading ? <ContentState busy title={interfaceCopy('正在读取文件…')} /> : null}
+      {window.loading ? (
+        <ContentState layout="fill" busy title={interfaceCopy('正在读取文件…')} />
+      ) : null}
       {window.error ? (
         <StatusNotice as="p" tone="error" role="alert">
           {window.error}
@@ -788,6 +785,8 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
           .join(', ') || undefined,
       backgroundSize: fillPattern?.size,
       whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
+      // shrinkToFit scales the text down and keeps it on one line.
+      ...sheetShrinkStyle(format),
       textAlign: sheetCellTextAlign(format.align),
       // Each alignment@indent level steps the text in ~3 characters.
       paddingInlineStart: format.indent && format.indent > 0 ? `${format.indent * 3}ch` : undefined,
@@ -967,7 +966,7 @@ function RenderedPreview({
   onFailure
 }: {
   loadBlob: (signal?: AbortSignal) => Promise<Blob>;
-  onFailure: (message: string) => void;
+  onFailure: (message: string, access?: FileAccessFailure) => void;
 }) {
   const [blob, setBlob] = useState<Blob>();
   useEffect(() => {
@@ -979,7 +978,9 @@ function RenderedPreview({
         if (active) setBlob(value);
       })
       .catch((cause: unknown) => {
-        if (active) onFailure(cause instanceof Error ? cause.message : interfaceCopy('预览失败'));
+        if (!active) return;
+        const { message, access } = fileReadFailure(cause);
+        onFailure(message, access);
       });
     return () => {
       active = false;

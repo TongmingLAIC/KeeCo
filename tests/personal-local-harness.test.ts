@@ -917,7 +917,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     const failure = {
       output: null,
       forceFailure: true,
-      failureMessage: 'decision_blocked:tool_recovery_exhausted',
+      failureMessage: 'tool_recovery_exhausted',
       writerFence: ownership.writerFence
     };
     expect(await ledger.settleBridgedRun(run.id, failure)).toMatchObject({

@@ -154,8 +154,8 @@ spec:
       kind: session
       entry: keeco-personal-contacts
       version: 1.0.0
-      title: organization.people.search
-      description: organization.people.search
+      title: 查找同事
+      description: 按姓名或邮箱查询有权查看的企业成员。 Find colleagues by name or email in the company directory.
       availability: host
       permissions:
         directory:
@@ -165,8 +165,8 @@ spec:
       kind: session
       entry: keeco-personal-contacts
       version: 1.0.0
-      title: organization.teams.search
-      description: organization.teams.search
+      title: 查找团队或部门
+      description: 在有权查看的公司通讯录中按名称查询团队或部门。 Find a team or department in the company directory.
       availability: host
       permissions:
         directory:

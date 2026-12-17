@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
 import { createPool, numberedParameters, postgresIsolatedEngine } from '@keeco/storage';
 import { SqlConnectionCoreStore } from '@keeco/connections';
-import { SqlCredentialStore } from '@keeco/credentials';
+import { credentialKey, SqlCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   boundedTestDatabase,
@@ -27,12 +27,15 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
     );
     try {
       await migrateTestSchema(pool, schema);
-      await assertLegacyMigrationContract({
-        core: new SqlConnectionCoreStore(postgresIsolatedEngine(pool)),
-        credentials: new SqlCredentialStore(
-          postgresIsolatedEngine(pool),
-          new SecretsBox({ masterKey: generateMasterKey() })
-        ),
+      const engine = postgresIsolatedEngine(pool);
+      const core = new SqlConnectionCoreStore(engine);
+      const credentials = new SqlCredentialStore(
+        engine,
+        new SecretsBox({ masterKey: generateMasterKey() })
+      );
+      const { scope, connectionId } = await assertLegacyMigrationContract({
+        core,
+        credentials,
         query: (sql, params = []) => {
           return pool.query(numberedParameters(sql), params);
         },
@@ -48,18 +51,17 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
           await pool.query('DROP TRIGGER reject_migration ON connections');
         }
       });
+      const tenantId = newEntityId();
+      const prepare = vi.fn(async () => {
+        throw new Error('Preparation must not run for another tenant');
+      });
       await expect(
-        new SqlConnectionCoreStore(postgresIsolatedEngine(pool)).migrateLegacyConnection(
-          {
-            tenantId: newEntityId(),
-            userId: newEntityId(),
-            connectionId: newEntityId()
-          },
-          async () => {
-            throw new Error('Preparation must not run with a different credential database scope');
-          }
-        )
-      ).rejects.toThrow('legacy_migration_source_missing');
+        credentials.readRecord(tenantId, credentialKey('connection', connectionId))
+      ).resolves.toBeUndefined();
+      await expect(
+        core.migrateLegacyConnection({ ...scope, tenantId, connectionId }, prepare)
+      ).rejects.toThrow('legacy_migration_conflict');
+      expect(prepare).not.toHaveBeenCalled();
     } finally {
       await dropTestSchema(pool, schema);
       await pool.end();

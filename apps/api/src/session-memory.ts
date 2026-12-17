@@ -1,16 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
 import type { PeerSessionBinding } from '@keeco/connections';
 import { newEntityId } from '@keeco/ids';
-import {
-  defineTable,
-  postgresEngine,
-  sqliteEngine,
-  type EngineValue,
-  type SqliteDatabase,
-  type StorageEngine
-} from '@keeco/storage';
-import { applyDomainMigrations } from '@keeco/storage/driver';
+import { defineTable, type EngineValue, type SqliteDatabase, type StorageEngine } from '@keeco/storage';
+import { applyDomainMigrations, sqliteEngine } from '@keeco/storage/driver';
 import { z } from 'zod';
 
 type Actor = { tenantId: string; userId: string };
@@ -193,9 +185,9 @@ export function registerSessionMemoryPortRoutes(
       : reply.code(409).send({ error: { code: 'session_memory_conflict' } });
   });
 }
-export function registerSessionMemoryRoutes(app: FastifyInstance, pool: Pool) {
+export function registerSessionMemoryRoutes(app: FastifyInstance, engine: StorageEngine) {
   registerSessionMemoryPortRoutes(app, {
-    store: new SqlSessionMemoryStore(postgresEngine(pool, { detached: true })),
+    store: new SqlSessionMemoryStore(engine),
     resolveActor: (request) => {
       const user = request.sessionPrincipal?.user;
       return user ? { tenantId: user.tenantId, userId: user.id } : null;

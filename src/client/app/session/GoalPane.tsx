@@ -10,6 +10,7 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
 import type { CreateSessionGoalRequest } from './sessionApi';
@@ -308,10 +309,15 @@ function GoalPaneContent({
   };
 
   const naturalForm = bindings === null;
+  const localMobile = !remote && hostCapability('mobileRuntime');
   return (
-    <section className="sess-goal-pane" aria-label={interfaceCopy('目标')}>
+    <section
+      className="sess-goal-pane"
+      data-mobile-host={localMobile || undefined}
+      aria-label={interfaceCopy('目标')}
+    >
       <header className="sess-goal-heading">
-        <div>{heading && <h2>{interfaceCopy('目标')}</h2>}</div>
+        <div>{heading && <h2>{interfaceCopy(localMobile ? '当前目标' : '目标')}</h2>}</div>
         <ControlButton
           htmlType="button"
           disabled={busy || loading}
@@ -595,9 +601,11 @@ function GoalPaneContent({
           )}
           <p className="sess-goal-help">
             {interfaceCopy(
-              bindings !== null
-                ? '宿主运行时按间隔核对。出现冲突时由你选择，最多可委托一次改期，执行前须审批。'
-                : '目标会持续推进，直到结果达成并验证。需要你回答或缺少条件时会暂停，处理后自动继续；可随时暂停或停止。'
+              localMobile
+                ? '请保持 KeeCo 在前台运行。离开应用后，目标可能暂停。你可以随时暂停或停止目标。'
+                : bindings !== null
+                  ? '宿主运行时按间隔核对。出现冲突时由你选择，最多可委托一次改期，执行前须审批。'
+                  : '目标会持续推进，直到结果达成并验证。需要你回答或缺少条件时会暂停，处理后自动继续；可随时暂停或停止。'
             )}
           </p>
           <ControlButton

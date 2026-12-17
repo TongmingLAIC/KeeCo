@@ -6,7 +6,7 @@ import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { bundledCatalogDisplay } from '@keeco/plugins/catalog/client';
-import logoMark from '@keeco/shared/assets/logo-mark.png';
+import { KeeCoLogo } from '@keeco/components/basic/KeeCoLogo';
 import { PluginMark } from './PluginLibraryMark';
 import { pluginName, type PluginPackage } from './pluginLibraryPresentation';
 import './DeclaredPluginCapabilities.css';
@@ -48,8 +48,7 @@ function ActionList({
         {showExchange && (
           <div className="plugin-exchange-ends" aria-hidden>
             <span>
-              <img alt="" src={logoMark} />
-              KeeCo
+              <KeeCoLogo wordmark />
             </span>
             <span className="plugin-exchange-lines">
               <i />
@@ -93,10 +92,12 @@ function ActionList({
 
 export function DeclaredPluginCapabilities({
   pkg,
-  compact = false
+  compact = false,
+  mobile = false
 }: {
   pkg: PluginPackage;
   compact?: boolean;
+  mobile?: boolean;
 }) {
   const language = useInterfaceLanguage();
   const [search, setSearch] = useState('');
@@ -157,6 +158,7 @@ export function DeclaredPluginCapabilities({
           <span aria-live="polite">{copy('{{count}} 项操作', { count })}</span>
           <UnifiedSearchInput
             className="plugin-capability-search"
+            {...(mobile ? { presentation: 'mobile' as const, type: 'search' } : {})}
             value={search}
             onChange={setSearch}
             allowClear

@@ -26,6 +26,7 @@ import {
   StandardPluginRefusal,
   standardPluginControlRoutes,
   standardPluginRefusal,
+  publicPluginRevision,
   type StandardActor,
   type StandardPluginRouteContext,
   type StandardPackageSupply,
@@ -100,6 +101,7 @@ export interface StandardPluginRoutesOptions {
     actor: StandardActor
   ): Promise<import('@keeco/contracts').CordisInventoryEntry[]>;
   syncShippedRevisions?: boolean;
+  onBuiltinInstalled?(packageKey: string, installationId: string): void;
   sharedMcpPackages?: readonly string[] | undefined;
   documents?: Pick<ArtifactService, 'open'> & Partial<Pick<ArtifactService, 'get'>>;
   connections?(): import('@keeco/connections').ConnectionsHost | undefined;
@@ -120,6 +122,7 @@ export interface StandardPluginRoutesOptions {
   >;
   builtins?: readonly (({ bundle: HostBundle } | { agentPlugin: StandardPackageSupply }) & {
     key: string;
+    personalOnly?: boolean;
     managedService?: ManagedPluginService;
     scope(actor: StandardActor): Promise<'tenant' | 'user'>;
     presentation?(actor: StandardActor): Promise<{
@@ -356,7 +359,15 @@ export function registerStandardPluginRoutes(
       return { import: true, catalog: true };
     })
   );
-  const listPackages = async (actor: StandardActor) => {
+  const personalCatalog = async (actor: StandardActor, request: FastifyRequest) => {
+    const owner = personalCatalogOwner(request);
+    return !!owner && options.service.isCatalogOwner(actor, owner);
+  };
+  const listPackages = async (actor: StandardActor, request: FastifyRequest) => {
+    const personal = offers.some((offer) => offer.personalOnly)
+      ? await personalCatalog(actor, request)
+      : false;
+    const visible = offers.filter((offer) => !offer.personalOnly || personal);
     const files = await options.localFiles?.({
       tenantId: actor.tenantId,
       userId: actor.subjectId
@@ -396,7 +407,7 @@ export function registerStandardPluginRoutes(
         .map((revision) => revision.packageKey)
     );
     // An imported head keeps its own manifest and installation/upgrade path.
-    const catalogOffers = offers.filter((offer) => {
+    const catalogOffers = visible.filter((offer) => {
       if ('bundle' in offer || offer.managedService) return true;
       const head = revisions.find((revision) => revision.packageKey === offer.supply.packageKey);
       return (
@@ -408,7 +419,7 @@ export function registerStandardPluginRoutes(
     const packages = await Promise.all(
       revisions.map(async (revision) => {
         const disk = files?.get(revision.packageId);
-        const host = offers.find(
+        const host = visible.find(
           (row) =>
             row.supply.packageKey === revision.packageKey &&
             (row.supply.digest === revision.digest ||
@@ -434,7 +445,7 @@ export function registerStandardPluginRoutes(
                 ...(await host.presentation?.(actor))
               }
             : {}),
-          ...standardPluginCatalogEntry(revision, bundles, host?.supply)
+          ...standardPluginCatalogEntry(publicPluginRevision(revision), bundles, host?.supply)
         };
       })
     );
@@ -516,6 +527,9 @@ export function registerStandardPluginRoutes(
   }
   app.get(
     '/api/v1/standard-plugins/packages/:id/icons/:artifactId',
+    // Binary icon asset download: bytes stay untouched by the response
+    // compression registered in app-core.
+    { compress: false },
     handler(async (actor, request, reply) => {
       const { id, artifactId } = z
         .object({ id: z.uuid(), artifactId: z.uuid() })
@@ -626,7 +640,8 @@ export function registerStandardPluginRoutes(
       handler(async (actor, request, reply) => {
         const { key } = z.object({ key: z.string() }).parse(request.params);
         const host = offers.find((row) => row.key === key);
-        if (!host) throw new StandardPluginError('not_found', 'Unknown shipped plugin');
+        if (!host || (host.personalOnly && !(await personalCatalog(actor, request))))
+          throw new StandardPluginError('not_found', 'Unknown shipped plugin');
         const scopeKind = await host.scope(actor);
         await options.service.assertAction(actor, 'install', {
           packageKey: host.supply.packageKey,
@@ -747,6 +762,7 @@ export function registerStandardPluginRoutes(
             'conflict',
             'Installed revision differs from the shipped bundle'
           );
+        options.onBuiltinInstalled?.(state.revision.packageKey, state.installation.id);
         return result;
       })
     );
@@ -787,6 +803,7 @@ export function registerStandardPluginRoutes(
       );
       const inventoryRow = {
         ...row,
+        revision: publicPluginRevision(revision),
         ...(options.service.canRemoveLocalFiles(actor, installation, revision)
           ? { localFilesRemovable: true }
           : {}),
@@ -796,7 +813,10 @@ export function registerStandardPluginRoutes(
           : {}),
         ...(revision.components.some((part) => part.kind === 'bundle-host')
           ? {
-              revision: { ...revision, packageKey: storedBuiltinPackageName(revision.packageKey) }
+              revision: {
+                ...publicPluginRevision(revision),
+                packageKey: storedBuiltinPackageName(revision.packageKey)
+              }
             }
           : {}),
         ...(memory?.installationId === installation.id && memory.endpoint
@@ -1082,15 +1102,31 @@ export function registerStandardPluginRoutes(
           : released[0]?.digest;
       };
       const conflict = async (expectedHeadDigest: string) => {
-        const installed = checkForReplacement
+        const model = supply.components.some(({ kind }) => kind === 'model-service');
+        let installed = checkForReplacement
           ? (await options.service.listInstallations(actor)).find(
               ({ installation, revision }) =>
                 revision.packageKey === supply.packageKey &&
-                installation.scopeKind === 'user' &&
-                installation.scopeId === actor.subjectId &&
+                (model
+                  ? installation.scopeKind === 'tenant' &&
+                    revision.components.some(({ kind }) => kind === 'model-service')
+                  : installation.scopeKind === 'user' &&
+                    installation.scopeId === actor.subjectId) &&
                 installation.observedState !== 'tombstoned'
             )
           : undefined;
+        if (model && installed) {
+          try {
+            await options.service.assertAction(actor, 'upgrade', {
+              installationId: installed.installation.id,
+              scopeKind: 'tenant'
+            });
+          } catch (cause) {
+            if (!(cause instanceof StandardPluginError && cause.code === 'unauthorized'))
+              throw cause;
+            installed = undefined;
+          }
+        }
         return reply.code(409).send({
           error: {
             code: standaloneSkill ? 'skill_version_exists' : 'archive_version_exists',
@@ -1138,7 +1174,7 @@ export function registerStandardPluginRoutes(
         if (!expectedHeadDigest) throw cause;
         return conflict(expectedHeadDigest);
       }
-      return { revision, executable: false };
+      return { revision: publicPluginRevision(revision), executable: false };
     })
   );
   app.post(
@@ -1312,7 +1348,7 @@ export function registerStandardPluginRoutes(
       return {
         actor,
         service: options.service,
-        packages: () => listPackages(actor),
+        packages: () => listPackages(actor, request),
         installations: () => listInstallations(actor, request),
         cordis: inventory ? () => inventory(actor) : null
       };

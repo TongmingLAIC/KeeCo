@@ -18,6 +18,7 @@ import {
   supportsVideoTranslation
 } from '@keeco/model-adapters/providers/catalog';
 import {
+  connectionModelService,
   connectionModelServiceRoute,
   modelServiceBinding,
   type ModelServiceConnection
@@ -29,6 +30,7 @@ import { CatalogError } from './catalog/types.js';
 
 /** Who wants the model: a runtime principal is always a concrete tenant user. */
 export interface ModelPrincipal {
+  readonly serviceAccountId?: string;
   readonly accountAuthentication?: import('@keeco/agent-protocol').ExecutionPrincipal['accountAuthentication'];
   readonly tenantId: string;
   readonly userId: string;
@@ -282,10 +284,16 @@ export function protocolAllowsProvider(
   protocol: string,
   provider: ModelServiceConnection
 ): boolean {
-  return (
-    !lookupProtocol(protocol)?.registeredEndpoint ||
-    !!connectionModelServiceRoute(provider, protocol)
-  );
+  const registration = connectionModelService(provider);
+  if (provider.modelService && !registration) return false;
+  const route = connectionModelServiceRoute(provider, protocol);
+  if (route?.adapter || registration?.service.source === 'installed')
+    return (
+      !!route &&
+      !!provider.modelService &&
+      provider.modelService.digest === registration?.service.digest
+    );
+  return !lookupProtocol(protocol)?.registeredEndpoint || !!route;
 }
 
 async function firstAuthorized(

@@ -148,8 +148,20 @@
   border-bottom: 1px solid var(--keeco-color-border);
 }
 
-.office-brand-list li > span:first-child {
+.office-brand-list .office-brand-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
   font-weight: var(--keeco-weight-medium);
+  overflow-wrap: anywhere;
+}
+.office-brand-list li > span:not(.office-brand-name) {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  overflow-wrap: anywhere;
+}
+.office-brand-list li > :is(button, p):not(:is(button, p) ~ *) {
+  margin-inline-start: auto;
 }
 
 .office-brand-list p {

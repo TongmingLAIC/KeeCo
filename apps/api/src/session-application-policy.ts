@@ -1,3 +1,4 @@
+import { withSessionPermissions } from '@keeco/session';
 import { shippedPermissionDefinitions } from '@keeco/plugins/composition';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
 import type { SessionTitleSourceFact } from '@keeco/execution-plane';
@@ -74,13 +75,11 @@ export const sessionApplicationGuardOf = (
     required: readonly SessionApplicationPermission[],
     task: () => Promise<T>
   ) {
-    if (!required.length) return task();
-    const guarded = required.reduceRight(
-      (inner: () => Promise<unknown>, permission: SessionApplicationPermission) => () =>
-        permissions.withApplicationPolicy(principal.userId, permission, () => inner()),
-      async () => task()
+    return withSessionPermissions(
+      required,
+      (permission, next) => permissions.withApplicationPolicy(principal.userId, permission, next),
+      task
     );
-    return guarded() as Promise<T>;
   }
 });
 

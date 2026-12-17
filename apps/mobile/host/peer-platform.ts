@@ -5,7 +5,7 @@ import type { PeerPlatform } from '@keeco/connections/portable';
 import type { TrustedPeerFacility } from '../src/trusted-peer.js';
 
 /** No pairing, identity, authorization or session state lives in this adapter. */
-export function mobilePeerPlatform(facility: TrustedPeerFacility) {
+export function mobilePeerPlatform(facility: TrustedPeerFacility, os?: 'ios' | 'android') {
   let closed = false;
   const pending = new Map<
     number,
@@ -26,7 +26,16 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
     if (response.error) throw new PeerTrustError(response.error.code, response.error.status);
     return response.value;
   }
-  const timer = setInterval(() => {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  function startPolling() {
+    if (!closed) timer ??= setInterval(poll, 50);
+  }
+  function stopIfIdle() {
+    if (timer === undefined || pending.size || listeners.size || eventTaps.size) return;
+    clearInterval(timer);
+    timer = undefined;
+  }
+  function poll() {
     if (closed) return;
     let events: Array<{
       kind: string;
@@ -51,6 +60,7 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
     } catch (error) {
       for (const work of pending.values()) work.reject(error);
       pending.clear();
+      stopIfIdle();
       return;
     }
     for (const event of events) {
@@ -102,7 +112,8 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
         else work.resolve(event.value);
       }
     }
-  }, 50);
+    stopIfIdle();
+  }
   const ipv4 = (value: string) => {
     if (!/^(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}$/.test(value))
       throw new PeerTrustError('peer_endpoint_invalid', 400);
@@ -144,49 +155,25 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
     async request(input) {
       if (closed || input.binaryResponse)
         throw new PeerTrustError('peer_transport_unavailable', 503);
-      // TLS over a relay channel: the native facility drives SSLEngine/NSURLSession
-      // over the socket-facility job's byte flow, with pin verification during
-      // the handshake exactly like the direct-request path.
-      if (input.socket) {
-        const channel = input.socket;
-        if (
-          !('socketId' in channel) ||
-          typeof channel.socketId !== 'number' ||
-          input.signal?.aborted
-        )
-          throw new PeerTrustError('peer_transport_unavailable', 503);
-        if (pending.size >= 16) throw new PeerTrustError('peer_rate_limited', 429);
-        const { socket: _dropped, signal: _signal, ...rest } = input;
-        const id = call<number>('request-channel', {
-          ...rest,
-          socketId: channel.socketId
-        });
-        const abort = () => {
-          const work = pending.get(id);
-          pending.delete(id);
-          call('cancel', { id });
-          work?.reject(new PeerTrustError('peer_transport_cancelled', 499));
-        };
-        try {
-          return await new Promise((resolve, reject) => {
-            pending.set(id, { resolve, reject });
-            input.signal?.addEventListener('abort', abort, { once: true });
-            if (input.signal?.aborted) abort();
-          });
-        } finally {
-          input.signal?.removeEventListener('abort', abort);
-        }
-      }
       if (input.signal?.aborted) throw new PeerTrustError('peer_transport_cancelled', 499);
       if (pending.size >= 16) throw new PeerTrustError('peer_rate_limited', 429);
-      const id = call<number>('request', { ...input, socket: undefined, signal: undefined });
+      const { socket, signal: _signal, ...request } = input;
+      let id: number;
       const abort = () => {
         const work = pending.get(id);
         pending.delete(id);
-        call('cancel', { id });
         work?.reject(new PeerTrustError('peer_transport_cancelled', 499));
+        call('cancel', { id });
       };
+      startPolling();
       try {
+        if (socket) {
+          if (socket.destroyed || !('socketId' in socket) || typeof socket.socketId !== 'number')
+            throw new PeerTrustError('peer_transport_unavailable', 503);
+          id = call<number>('request-channel', { ...request, socketId: socket.socketId });
+        } else {
+          id = call<number>('request', request);
+        }
         return await new Promise((resolve, reject) => {
           pending.set(id, { resolve, reject });
           input.signal?.addEventListener('abort', abort, { once: true });
@@ -194,15 +181,19 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
         });
       } finally {
         input.signal?.removeEventListener('abort', abort);
+        stopIfIdle();
       }
     },
     async listen(input) {
       if (closed) throw new PeerTrustError('peer_service_closed', 503);
-      const value = call<{ id: number; port: number; pending?: boolean }>('listen', {
-        ...input,
-        handle: undefined
-      });
-      listeners.set(value.id, input.handle);
+      startPolling();
+      let value: { id: number; port: number; pending?: boolean };
+      try {
+        value = call('listen', { ...input, handle: undefined });
+        listeners.set(value.id, input.handle);
+      } finally {
+        stopIfIdle();
+      }
       if (value.pending) {
         try {
           const ready = await new Promise<unknown>((resolve, reject) =>
@@ -213,6 +204,7 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
             throw new PeerTrustError('peer_listener_unavailable', 503);
         } catch (error) {
           listeners.delete(value.id);
+          stopIfIdle();
           call('stop', { id: value.id });
           throw error;
         }
@@ -230,6 +222,7 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
         },
         async close() {
           listeners.delete(value.id);
+          stopIfIdle();
           call('stop', { id: value.id });
         }
       };
@@ -246,11 +239,23 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
         return false;
       }
     },
-    network: { addresses: () => call<HostNetworkAddress[]>('addresses') },
+    network: {
+      addresses: () => call<HostNetworkAddress[]>('addresses'),
+      // iOS exposes Personal Hotspot as a bridge, separate from the cellular uplink.
+      isPersonalHotspot: (address: HostNetworkAddress) =>
+        os === 'ios' &&
+        address.interfaceName === 'bridge100' &&
+        address.address === '172.20.10.1' &&
+        address.cidr === '172.20.10.1/28'
+    },
     /** Register a subscriber for non-request events (discovery candidates). */
     onEvent(tap: (event: Record<string, unknown>) => void): () => void {
+      startPolling();
       eventTaps.add(tap);
-      return () => eventTaps.delete(tap);
+      return () => {
+        eventTaps.delete(tap);
+        stopIfIdle();
+      };
     },
     /** Direct facility call for sibling adapters sharing this transport. */
     facilityCall<T>(operation: Parameters<TrustedPeerFacility['call']>[0], payload: unknown): T {
@@ -259,12 +264,12 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
     close() {
       if (closed) return;
       closed = true;
-      clearInterval(timer);
       for (const work of pending.values())
         work.reject(new PeerTrustError('peer_service_closed', 503));
       pending.clear();
       listeners.clear();
       eventTaps.clear();
+      stopIfIdle();
       call('close');
     }
   };

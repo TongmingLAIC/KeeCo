@@ -274,6 +274,22 @@ describe('SessionService admission (US03, in-memory twin)', () => {
     expect(settled).toMatchObject({ ok: false, code: 'target_settled' });
   });
 
+  it('recovers the receipt when a concurrent send consumes the draft during a status check', async () => {
+    const h = harness();
+    const token = await draft(h);
+    const status = () => h.service.submissionStatus(TENANT, actor.id, token);
+    expect(await status()).toEqual({ status: 'pending' });
+    const draftIsLive = h.admission.draftIsLive.bind(h.admission);
+    h.admission.draftIsLive = async (...args) => {
+      h.admission.draftIsLive = draftIsLive;
+      await submitText(h, token, { text: '首条消息' });
+      return draftIsLive(...args);
+    };
+    const recovered = await status();
+    expect(recovered.status).toBe('accepted');
+    expect(recovered).toEqual(await status());
+  });
+
   it('S07: one token replays the exact receipt; divergent payloads conflict', async () => {
     const h = harness();
     const token = await draft(h);

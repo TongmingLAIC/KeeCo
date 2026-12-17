@@ -32,6 +32,7 @@ export class LocalPluginAuthority {
   constructor(
     protected readonly options: {
       packageKey: string;
+      prepare?(actor: StandardActor, packageKey: string): Promise<void>;
       service(): StandardPluginService;
       store(): SqlStandardPluginStore;
       host(): HostBundleOwner;
@@ -59,7 +60,7 @@ export class LocalPluginAuthority {
         throw new StandardPluginError('owner_unavailable', 'Plugin use has expired');
     return scope;
   }
-  private async current(actor: StandardActor, id?: string) {
+  private async current(actor: StandardActor, id?: string, prepare = false) {
     const owner = await this.options.currentOwner();
     if (
       !owner ||
@@ -72,6 +73,7 @@ export class LocalPluginAuthority {
     const partition = await store.ownerOf(actor.tenantId);
     if (partition.kind !== 'local-owner' || partition.id !== owner.ownerId)
       throw new StandardPluginError('unauthorized', 'Plugin installation owner changed');
+    if (prepare && id === undefined) await this.options.prepare?.(actor, this.packageKey);
     const current = await store.resolveUserComponent(
       actor.tenantId,
       actor.subjectId,
@@ -108,8 +110,8 @@ export class LocalPluginAuthority {
       ? this.parse(binding)
       : null;
   }
-  async resolve(actor: StandardActor, id?: string) {
-    return (await this.current(actor, id))?.binding ?? null;
+  async resolve(actor: StandardActor, id?: string, mode: 'use' | 'installed' = 'use') {
+    return (await this.current(actor, id, mode === 'use'))?.binding ?? null;
   }
   async resolveHistorical(actor: StandardActor, binding: PluginComponentBinding) {
     const sealed = this.parse(binding);
@@ -154,9 +156,13 @@ export class LocalPluginAuthority {
       this.use();
     } else await this.validated(actor, binding);
   }
+  private async validatedGuards(actor: StandardActor, binding: PluginComponentBinding) {
+    const { owner, binding: sealed } = await this.validated({ ...actor }, { ...binding });
+    const guard = await this.options.store().componentUseGuard(owner.tenantId, sealed);
+    return { owner, guards: [guard] };
+  }
   async guards(actor: StandardActor, binding: PluginComponentBinding) {
-    await this.validated(actor, binding);
-    return [await this.options.store().componentUseGuard(actor.tenantId, binding)];
+    return (await this.validatedGuards(actor, binding)).guards;
   }
   async withCommit<T>(
     actor: StandardActor,
@@ -165,8 +171,13 @@ export class LocalPluginAuthority {
   ): Promise<T> {
     const parent = this.use();
     const key = this.key(actor, binding);
-    const current = parent?.key === key ? null : await this.validated(actor, binding);
+    const current = parent?.key === key ? null : await this.validatedGuards(actor, binding);
     const owner = current?.owner ?? parent!.owner;
+    const assertCurrent = async () => {
+      await this.assert(actor, binding);
+      if (this.key(actor, binding) !== key)
+        throw new StandardPluginError('conflict', 'Plugin contribution changed');
+    };
     const consume = () =>
       this.options.database.withReadConsumerGuard(async () => {
         const lifetime = this.options.lifetime();
@@ -174,9 +185,9 @@ export class LocalPluginAuthority {
         try {
           return await this.options.database.withLifecycleCommitGuard(lifetime, () =>
             this.uses.run(scope, async () => {
-              await this.assert(actor, binding);
+              await assertCurrent();
               const result = await task();
-              await this.assert(actor, binding);
+              await assertCurrent();
               return result;
             })
           );
@@ -184,9 +195,7 @@ export class LocalPluginAuthority {
           scope.active = false;
         }
       });
-    return current
-      ? this.options.database.withCommitGuard(await this.guards(actor, binding), consume)
-      : consume();
+    return current ? this.options.database.withCommitGuard(current.guards, consume) : consume();
   }
 }
 

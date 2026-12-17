@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: runway
-  version: 0.1.0
+  version: 0.2.0
   title: Runway
 spec:
   credentials:
@@ -20,3 +20,201 @@ spec:
           protocol: runway.video
           operations: { model.video.generate: 1.0.0 }
           discovery: { mode: manual }
+    image:
+      routes:
+        image-generate:
+          endpoint: standard
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: runway.image
+            module: task.js
+            path: /text_to_image
+            headers: { X-Runway-Version: '2024-11-06' }
+            poll: { path: /tasks, method: GET, intervalMs: 2000, maxAttempts: 60 }
+        image-edit:
+          endpoint: standard
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: runway.image
+            module: task.js
+            path: /text_to_image
+            headers: { X-Runway-Version: '2024-11-06' }
+            poll: { path: /tasks, method: GET, intervalMs: 2000, maxAttempts: 60 }
+    extension:
+      routes:
+        media:
+          endpoint: standard
+          protocol: model.extension
+          operations:
+            {
+              model.image.upscale: 1.0.0,
+              model.image.vectorize: 1.0.0,
+              model.mesh.from.image: 1.0.0,
+              model.mesh.from.text: 1.0.0,
+              model.video.transform: 1.0.0,
+              model.video.upscale: 1.0.0,
+              model.video.hdr: 1.0.0,
+              model.video.perform: 1.0.0,
+              model.video.avatar: 1.0.0,
+              model.audio.from.video: 1.0.0,
+              model.audio.effect: 1.0.0,
+              model.audio.music: 1.0.0,
+              model.audio.speech: 1.0.0,
+              model.audio.convert: 1.0.0,
+              model.audio.dub: 1.0.0,
+              model.audio.isolate: 1.0.0
+            }
+          discovery: { mode: manual }
+          adapter:
+            protocol: runway.media
+            module: task.js
+            path: /image_upscale
+            headers: { X-Runway-Version: '2024-11-06' }
+            poll: { path: /tasks, method: GET, intervalMs: 3000, maxAttempts: 60 }
+          operationSchemas:
+            model.image.upscale:
+              description: 放大图片。
+              input:
+                type: object
+                properties: { imageUri: { type: string, minLength: 1 } }
+                required: [imageUri]
+              output: { type: object }
+            model.image.vectorize:
+              description: 将图片转换为矢量图。
+              path: /image_to_vector
+              input:
+                type: object
+                properties: { imageUri: { type: string, minLength: 1 } }
+                required: [imageUri]
+              output: { type: object }
+            model.mesh.from.image:
+              description: 根据图片创建三维网格，按模型提供 imageUri 或 referenceImages。
+              path: /image_to_mesh
+              input:
+                type: object
+                properties:
+                  {
+                    imageUri: { type: string, minLength: 1 },
+                    referenceImages: { type: array, items: { type: object } }
+                  }
+              output: { type: object }
+            model.mesh.from.text:
+              description: 根据文本创建三维网格。
+              path: /text_to_mesh
+              input:
+                type: object
+                properties: { promptText: { type: string, minLength: 1 } }
+                required: [promptText]
+              output: { type: object }
+            model.video.transform:
+              description: 根据视频和提示词生成新视频，按模型提供 videoUri 或 promptVideo。
+              path: /video_to_video
+              input:
+                type: object
+                properties:
+                  {
+                    promptText: { type: string, minLength: 1 },
+                    videoUri: { type: string, minLength: 1 },
+                    promptVideo: { type: string, minLength: 1 }
+                  }
+              output: { type: object }
+            model.video.upscale:
+              description: 视频放大或补帧。
+              path: /video_upscale
+              input:
+                type: object
+                properties: { videoUri: { type: string, minLength: 1 } }
+                required: [videoUri]
+              output: { type: object }
+            model.video.hdr:
+              description: 把视频转换为高动态范围。
+              path: /video_to_hdr
+              input:
+                type: object
+                properties: { videoUri: { type: string, minLength: 1 } }
+                required: [videoUri]
+              output: { type: object }
+            model.video.perform:
+              description: 用参考视频驱动角色表演。
+              path: /character_performance
+              input:
+                type: object
+                properties: { character: { type: object }, reference: { type: object } }
+                required: [character, reference]
+              output: { type: object }
+            model.video.avatar:
+              description: 用语音驱动虚拟人物。
+              path: /avatar_videos
+              input:
+                type: object
+                properties: { avatar: { type: object }, speech: { type: object } }
+                required: [avatar, speech]
+              output: { type: object }
+            model.audio.from.video:
+              description: 为视频生成音效。
+              path: /video_to_audio
+              input:
+                type: object
+                properties: { videoUri: { type: string, minLength: 1 }, duration: { type: number } }
+                required: [videoUri, duration]
+              output: { type: object }
+            model.audio.effect:
+              description: 根据文字生成音效。
+              path: /sound_effect
+              input:
+                type: object
+                properties: { promptText: { type: string, minLength: 1 } }
+                required: [promptText]
+              output: { type: object }
+            model.audio.music:
+              description: 根据文字生成音乐。
+              path: /text_to_music
+              input:
+                type: object
+                properties: { promptText: { type: string, minLength: 1 } }
+                required: [promptText]
+              output: { type: object }
+            model.audio.speech:
+              description: 按指定音色合成语音或多人对话，返回任务输出链接。
+              path: /text_to_speech
+              input:
+                type: object
+                properties:
+                  {
+                    promptText: { type: string, minLength: 1 },
+                    voice: { type: object },
+                    turns: { type: array, items: { type: object } }
+                  }
+              output: { type: object }
+            model.audio.convert:
+              description: 转换音视频中的音色。
+              path: /speech_to_speech
+              input:
+                type: object
+                properties: { media: { type: object }, voice: { type: object } }
+                required: [media, voice]
+              output: { type: object }
+            model.audio.dub:
+              description: 将音频配音为指定语言。
+              path: /voice_dubbing
+              input:
+                type: object
+                properties:
+                  {
+                    audioUri: { type: string, minLength: 1 },
+                    targetLang: { type: string, minLength: 1 }
+                  }
+                required: [audioUri, targetLang]
+              output: { type: object }
+            model.audio.isolate:
+              description: 从录音中分离人声。
+              path: /voice_isolation
+              input:
+                type: object
+                properties: { audioUri: { type: string, minLength: 1 } }
+                required: [audioUri]
+              output: { type: object }

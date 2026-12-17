@@ -30,6 +30,15 @@ it('issues only when opened and shares an invitation rather than account credent
   await screen.findByText('已复制');
   expect(mocks.copy).toHaveBeenCalledWith(qr.getAttribute('data-value'));
 });
+it('identifies the enterprise and shows one expiry beside the invitation', async () => {
+  mocks.request.mockResolvedValue(invitation);
+  const view = render(<EnterpriseInviteDialog open enterpriseName="星河科技" onCancel={vi.fn()} />);
+  await screen.findByTestId('invite-qr');
+  expect(screen.getByText('星河科技')).toBeTruthy();
+  expect(screen.getByText('一次性邀请链接')).toBeTruthy();
+  expect(view.baseElement.querySelectorAll('time')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: '复制邀请链接' })).toBeTruthy();
+});
 it('keeps permission failure and retry visible without claiming success', async () => {
   mocks.request.mockRejectedValueOnce(new Error('Forbidden')).mockResolvedValueOnce(invitation);
   render(<EnterpriseInviteDialog open onCancel={vi.fn()} />);

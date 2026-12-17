@@ -1,31 +1,88 @@
-import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
+import { useContext, useId } from 'react';
+import { AccountConnectionControls } from '@keeco/shared/pluginUI/catalogDetail';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
+import { Drawer } from '@keeco/components/basic';
 import {
-  PluginConnectionMessage,
-  PluginConnectionSection
+  ConnectionActionButton,
+  ConnectionActionPlacement
 } from '@keeco/components/advanced/market/PluginAccountRow';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { LocalPeerConnections } from './LocalPeerConnections';
 
-export const connectionCatalogDetail: CatalogDetailProvider = ({
-  pkg,
-  enabledId,
-  installed,
-  localOwner,
-  hostAccountConnection
-}) => {
-  const key = pkg.hostKey ?? pkg.builtin;
-  if (key === 'enterprise-link' || key === 'device-link') {
-    const accounts =
-      !installed || pkg.declaredConnections?.length ? undefined : !enabledId ? (
-        <PluginConnectionSection title={copy(key === 'enterprise-link' ? '企业连接' : '其他设备')}>
-          <PluginConnectionMessage>{copy('启用插件后可管理连接。')}</PluginConnectionMessage>
-        </PluginConnectionSection>
-      ) : key === 'enterprise-link' || !localOwner ? (
-        hostAccountConnection
+export type ConnectionSection = 'devices' | 'enterprise';
+
+export function useConnectionManagement() {
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const section = params.get('connections');
+  const manage = (value: ConnectionSection | null) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set('connections', value);
+    else next.delete('connections');
+    setParams(next, { replace: true, state: location.state });
+  };
+  return { section, manage };
+}
+
+export function ConnectionManagement({
+  local,
+  section,
+  manage
+}: ReturnType<typeof useConnectionManagement> & { local: boolean }) {
+  const compact = useMobileForm();
+  const account = useContext(AccountConnectionControls);
+  const id = useId();
+  if (!account) return null;
+  const selected = local && section === 'enterprise' ? 'enterprise' : 'devices';
+  const open = section === 'devices' || section === 'enterprise';
+  const onClose = () => manage(null);
+  const title = copy('管理连接');
+  const content = local ? (
+    <div className="local-peer">
+      <ViewTabs
+        appearance={compact ? 'segmented' : 'line'}
+        layout={compact ? 'stretch' : 'default'}
+        id={id}
+        panelId={id + '-panel'}
+        label={copy('管理连接')}
+        value={selected}
+        onChange={manage}
+        items={[
+          { key: 'devices', label: copy('设备连接') },
+          { key: 'enterprise', label: copy('企业连接') }
+        ]}
+      />
+      <div role="tabpanel" id={id + '-panel'} aria-labelledby={id + '-' + selected + '-tab'}>
+        {selected === 'devices' ? <LocalPeerConnections showCurrentDevice /> : account}
+      </div>
+    </div>
+  ) : (
+    account
+  );
+  return (
+    <>
+      <ConnectionActionButton variant="outlined" onClick={() => manage('devices')}>
+        {title}
+      </ConnectionActionButton>
+      {compact ? (
+        <BottomSheet
+          className="keeco-sheet-actions mobile-connection-management"
+          open={open}
+          onClose={onClose}
+          title={title}
+        >
+          <ConnectionActionPlacement.Provider value={local ? 'sheet' : undefined}>
+            {content}
+          </ConnectionActionPlacement.Provider>
+        </BottomSheet>
       ) : (
-        <LocalPeerConnections showCurrentDevice />
-      );
-    return { accountLayout: true, accounts };
-  }
-  return undefined;
-};
+        <Drawer open={open} title={title} overlaySize="standard" destroyOnHidden onClose={onClose}>
+          {content}
+        </Drawer>
+      )}
+    </>
+  );
+}

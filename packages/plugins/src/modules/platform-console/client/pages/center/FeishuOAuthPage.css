@@ -1,0 +1,27 @@
+.feishu-setup-flow {
+  display: grid;
+  min-width: 0;
+}
+.feishu-setup-switch {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+}
+.feishu-setup-flow > .status-notice {
+  margin-top: var(--keeco-space-4);
+}
+.feishu-setup-field > a {
+  display: flex;
+  width: fit-content;
+  margin-inline-start: auto;
+  margin-top: calc(-1 * var(--keeco-space-4));
+}
+.feishu-setup-muted {
+  margin: 0 0 var(--keeco-space-3);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.login-oauth-tabs {
+  margin-bottom: var(--keeco-space-6);
+}

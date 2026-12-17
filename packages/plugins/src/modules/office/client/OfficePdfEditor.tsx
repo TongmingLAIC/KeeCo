@@ -3,7 +3,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
-import { Button as TextButton, Popover } from '@keeco/components/basic';
+import { Button as TextButton, ContentState, Popover } from '@keeco/components/basic';
 import {
   ChevronDown,
   ChevronUp,
@@ -1068,10 +1068,13 @@ export default function OfficePdfEditor({
         tabIndex={-1}
         aria-label={interfaceCopy('PDF 第 {{v0}} 页阅读区', { v0: currentPage })}
       >
-        {!pdf && !error ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在载入 PDF 页面…')}
-          </StatusNotice>
+        {!viewport && !error && !renderError ? (
+          <ContentState
+            layout="fill"
+            busy
+            loadingSize={40}
+            title={interfaceCopy('正在载入 PDF 页面…')}
+          />
         ) : null}
         <div
           className={`office-pdf-page${placing ? ' is-placing' : ''}${

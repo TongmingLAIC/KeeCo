@@ -9,7 +9,7 @@ export function createComponentThemeStyle(
   mode: ResolvedThemeMode
 ): ComponentThemeStyle {
   const shared = createThemeCssVars(palette, mode);
-  const aliases: Record<string, string> = {
+  const aliases = {
     'app-bg': 'bg-container',
     'app-surface': 'bg-container',
     'app-surface-soft': 'bg-fill',
@@ -45,7 +45,7 @@ export function createComponentThemeStyle(
     'aurora-accent-strong': 'primary',
     'aurora-accent-mint': 'runtime',
     'aurora-accent-soft': 'primary-soft'
-  };
+  } as const;
   const chrome: ComponentThemeStyle = { ...shared };
   for (const [alias, role] of Object.entries(aliases))
     chrome[`--${alias}`] = shared[`--keeco-color-${role}`];

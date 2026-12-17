@@ -130,6 +130,9 @@ it('loads a published meeting skill and reads the full transcript through author
       expect(response.statusCode, response.body).toBe(status);
       return response.json();
     };
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'meeting', [
+      'meeting.read'
+    ]);
     const skills = (await call('GET', '/api/v1/skill')).data;
     const skill = skills.find(
       (item: { key: string }) => item.key === 'builtin.meeting.meeting-actions'
@@ -163,9 +166,6 @@ it('loads a published meeting skill and reads the full transcript through author
       )
     ).data;
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.id });
-    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'meeting', [
-      'meeting.read'
-    ]);
     const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
     const session = await call(
       'POST',

@@ -1,4 +1,5 @@
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { formatExportAxisValue } from './export-axis-value';
 import type {
   UsageBillingPeriod,
   UsageBreakdown,
@@ -163,7 +164,10 @@ export function countUsageInsightExportHtmlSections(
   return metrics.length;
 }
 
-export function buildUsageInsightExportHtml(input: UsageInsightExportBuildInput): string {
+export function buildUsageInsightExportHtml(
+  input: UsageInsightExportBuildInput,
+  ledgerSheets?: UsageInsightExportSheet[]
+): string {
   const resolved = resolveExportBuildInput(input);
   const periodCaption = formatUsageInsightExportPeriodCaption(
     resolved.period,
@@ -174,7 +178,7 @@ export function buildUsageInsightExportHtml(input: UsageInsightExportBuildInput)
   const teamLine = formatUsageInsightSubjectTeam(resolved.subject);
   const exportTime = formatUsageInsightExportTimestamp(input.exportedAt ?? new Date());
   const sections = resolved.payload.ledger
-    ? renderPlatformLedger(resolved)
+    ? renderPlatformLedger(ledgerSheets ?? platformLedgerSheets(resolved))
     : resolved.metrics.map((metric) => renderMetricSection(metric, resolved, dimension)).join('');
 
   return `<!DOCTYPE html>
@@ -247,10 +251,10 @@ export function formatUsageInsightSubjectTeam(subject: UsageInsightSubject): str
 }
 
 export async function buildUsageInsightExportExcel(
-  input: UsageInsightExportBuildInput
+  input: UsageInsightExportBuildInput,
+  sheets = buildUsageInsightExportSheets(input)
 ): Promise<Blob> {
   const writeExcelFile = (await import('write-excel-file/browser')).default;
-  const sheets = buildUsageInsightExportSheets(input);
   if (!input.payload.ledger) return writeExcelFile(sheets).toBlob();
   return writeExcelFile(
     sheets.map((sheet) => {
@@ -419,6 +423,21 @@ function buildBreakdownSheet(
 }
 
 function platformLedgerSheets(input: UsageInsightExportBuildInput): UsageInsightExportSheet[] {
+  const ledger = preparePlatformLedger(input);
+  let step = ledger.next();
+  while (!step.done) step = ledger.next();
+  return step.value;
+}
+
+export interface UsageLedgerProgress {
+  section: string;
+  completed: number;
+  total: number;
+}
+
+export function* preparePlatformLedger(
+  input: UsageInsightExportBuildInput
+): Generator<UsageLedgerProgress, UsageInsightExportSheet[]> {
   const { summary, trend, ledger } = input.payload;
   const codes = summary.costByCurrency?.map((c) => c.currency) ?? [];
   const tokens = input.metrics.includes('tokens'),
@@ -459,6 +478,16 @@ function platformLedgerSheets(input: UsageInsightExportBuildInput): UsageInsight
       ...(requests ? [totals.requestCount] : [])
     ];
   }
+  const distributions = [
+    [input.breakdownTitle, input.payload.breakdown],
+    [input.modelBreakdownTitle, input.payload.modelBreakdown],
+    [input.apiKeyBreakdownTitle, input.payload.apiKeyBreakdown]
+  ] as const;
+  // Only data rows count. Headings and ledger metadata are not usage records.
+  const total =
+    1 +
+    trend.length +
+    distributions.reduce((sum, [title, items]) => sum + (title && items ? items.length : 0), 0);
   const sheets: UsageInsightExportSheet[] = [
     {
       sheet: '汇总',
@@ -468,37 +497,46 @@ function platformLedgerSheets(input: UsageInsightExportBuildInput): UsageInsight
         header,
         row(input.subject.name, summary)
       ]
-    },
-    {
-      sheet: '趋势',
-      data: [
-        ['时间（上海）', ...header.slice(1), ...(requests ? ['成功', '失败', '其他结果'] : [])],
-        ...trend.map((point) => [
-          ...row(point.bucket, point),
-          ...(requests
-            ? [
-                point.successCount,
-                point.failureCount,
-                point.requestCount - point.successCount - point.failureCount
-              ]
-            : [])
-        ])
-      ]
     }
   ];
-  for (const [title, items] of [
-    [input.breakdownTitle, input.payload.breakdown],
-    [input.modelBreakdownTitle, input.payload.modelBreakdown],
-    [input.apiKeyBreakdownTitle, input.payload.apiKeyBreakdown]
-  ] as const) {
-    if (title && items)
-      sheets.push({ sheet: title, data: [header, ...items.map((item) => row(item.label, item))] });
+  let completed = 1;
+  function* append<T>(
+    section: string,
+    headings: string[],
+    items: T[],
+    read: (item: T) => UsageInsightExportCell[]
+  ) {
+    const data: UsageInsightExportCell[][] = [headings];
+    sheets.push({ sheet: section, data });
+    for (const [index, item] of items.entries()) {
+      if (index % 1024 === 0) yield { section, completed, total };
+      data.push(read(item));
+      completed++;
+    }
   }
+  yield* append(
+    '趋势',
+    ['时间（上海）', ...header.slice(1), ...(requests ? ['成功', '失败', '其他结果'] : [])],
+    trend,
+    (point) => [
+      ...row(point.bucket, point),
+      ...(requests
+        ? [
+            point.successCount,
+            point.failureCount,
+            point.requestCount - point.successCount - point.failureCount
+          ]
+        : [])
+    ]
+  );
+  for (const [title, items] of distributions) {
+    if (title && items) yield* append(title, header, items, (item) => row(item.label, item));
+  }
+  yield { section: '', completed, total };
   return sheets;
 }
 
-function renderPlatformLedger(input: UsageInsightExportBuildInput): string {
-  const sheets = platformLedgerSheets(input);
+function renderPlatformLedger(sheets: UsageInsightExportSheet[]): string {
   const table = (header: UsageInsightExportCell[], rows: UsageInsightExportCell[][]) => {
     const headings = header
       .map((cell) => `<th scope="col">${escapeHtml(String(cell))}</th>`)
@@ -948,15 +986,6 @@ function niceAxisMax(value: number) {
   const normalized = value / base;
   const nice = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
   return nice * base;
-}
-
-function formatExportAxisValue(value: number, metric: UsageInsightMetric) {
-  if (metric === 'cost') {
-    if (value >= 1_000_000) return `￥${(value / 1_000_000).toFixed(1)}万`;
-    return `￥${Math.round(value / 100).toLocaleString(interfaceLocale())}`;
-  }
-  if (value >= 10000) return `${(value / 10000).toFixed(1)}万`;
-  return value.toLocaleString(interfaceLocale());
 }
 
 function exportHtmlStyles(): string {

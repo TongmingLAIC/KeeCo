@@ -1,3 +1,4 @@
+export { budgetedRunResultView } from './tool-result-preview.js';
 export * from './adapters.js';
 export * from './agent-run-plugin.js';
 export * from './connector-interactions.js';
@@ -172,6 +173,7 @@ export * from './authoring-interaction.js';
 
 export * from './authoring-plugins.js';
 export * from './memory-call-records.js';
+export * from './memory-query.js';
 export * from './memory-call-route.js';
 export { hydrateSessionItems, type HydrationSources } from './session-item-hydration.js';
 
@@ -200,6 +202,7 @@ export {
   applicationDomains,
   workspaceProjectPermission,
   applicationPolicyCapability,
+  supportsFolderWriteRecovery,
   supportsPeerProjectFileCall,
   type ApplicationDependencyParent,
   type ApplicationDependencyResolution,

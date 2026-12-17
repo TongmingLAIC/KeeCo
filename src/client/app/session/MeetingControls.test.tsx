@@ -192,3 +192,29 @@ it('shows saving as progress and offers recovery only when pending audio remains
   fireEvent.click(screen.getByRole('button', { name: '恢复保存' }));
   expect(m.retry).toHaveBeenCalledOnce();
 });
+
+it('only confirms a saved recording after all segments have been saved', async () => {
+  const record = {
+    ...emptyMeetingDraft(),
+    id: 'meeting',
+    status: 'ended',
+    audioSegments: [
+      {
+        attachmentId: 'recording',
+        captureId: 'capture',
+        sequence: 1,
+        startMs: 0,
+        endMs: 1500,
+        complete: true
+      }
+    ]
+  } as UnifiedMeeting['record'];
+  const m = meeting({ record, audioPending: 1 });
+  const view = render(<MeetingControls meeting={m} />);
+  expect(await screen.findByText('录音尚未保存')).toBeTruthy();
+  expect(screen.queryByText('录音已保存')).toBeNull();
+  view.rerender(<MeetingControls meeting={{ ...m, audioPending: 0 }} />);
+  expect(await screen.findByText('录音已保存')).toBeTruthy();
+  const status = screen.getByText('会议已结束').closest('[role="status"]');
+  expect(status?.contains(screen.getByText('录音已保存'))).toBe(true);
+});

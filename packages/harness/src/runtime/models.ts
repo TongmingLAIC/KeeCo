@@ -355,6 +355,8 @@ export function isAgentLoopRequest(request: GenerateOptions): boolean {
 
 const REQUEST_SOURCES = new WeakMap<GenerateOptions, GenerateOptions>();
 const INPUT_ENTRY_PROTOCOLS = new WeakMap<GenerateOptions, 'native-model-entry-v1'>();
+type ResponseRoute = Pick<ModelMessageSource, 'provider' | 'model'>;
+const RESPONSE_ROUTES = new WeakMap<GenerateOptions, ResponseRoute>();
 
 /** Capability captured with the exact prepared adapter generation, not caller metadata. */
 export function preparedInputEntryProtocol(
@@ -366,6 +368,20 @@ export function preparedInputEntryProtocol(
 /** Original host envelope before adapter-specific file/tool/config projection. */
 export function requestSourceOf(request: GenerateOptions): GenerateOptions {
   return REQUEST_SOURCES.get(request) ?? request;
+}
+
+/** Only the host knows which authorized retry produced this response. */
+export function setModelResponseRoute(request: GenerateOptions, route: ResponseRoute): void {
+  RESPONSE_ROUTES.set(requestSourceOf(request), { provider: route.provider, model: route.model });
+}
+
+export function modelResponseRoute(request: GenerateOptions): ResponseRoute {
+  return (
+    RESPONSE_ROUTES.get(requestSourceOf(request)) ?? {
+      provider: request.provider,
+      model: request.model
+    }
+  );
 }
 
 // ---------------------------------------------------------------------------

@@ -4,6 +4,10 @@
   gap: var(--keeco-space-4);
   min-width: 0;
 }
+.keeco-metric-grid > .keeco-action-surface:has(> .keeco-metric-card) {
+  padding: 0;
+  border-radius: var(--keeco-radius-lg);
+}
 .keeco-metric-card {
   --metric-tone: var(--keeco-color-text-secondary);
   position: relative;

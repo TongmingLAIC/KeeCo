@@ -66,6 +66,8 @@ function makeContextFixture(): string {
   write('config/local.yaml');
   write('src/client/.env'); // nested env
   write('packages/contracts/.env.production');
+  write('packages/plugins/releases/consoles/tenant-console/1.0.0/package.keeco-console');
+  write('packages/local/console.keeco-console');
   write('.local/cache/cache.bin'); // local data
   write('packages/contracts/uploads/blob.bin'); // upload data
   write('apps/api/node_modules/junk/index.js'); // dependency tree
@@ -121,6 +123,8 @@ describe('build context whitelist (.dockerignore)', () => {
         '.env',
         'src/client/.env',
         'packages/contracts/.env.production',
+        'packages/plugins/releases/consoles',
+        'packages/local/console.keeco-console',
         '.local',
         'packages/contracts/uploads',
         'packages/contracts/uploads/blob.bin',
@@ -168,6 +172,7 @@ describe('build context whitelist (.dockerignore)', () => {
     for (const [source, dest] of [
       ['scripts/build-model-services.mjs', 'scripts/'],
       ['scripts/build-plugin-bundles.mjs', 'scripts/'],
+      ['scripts/build-model-services.mjs', 'scripts/'],
       ['scripts/check-plugin-platforms.mjs', 'scripts/'],
       ['scripts/reconcile-plugin-releases.mjs', 'scripts/'],
       ['.prettierrc.json', './']

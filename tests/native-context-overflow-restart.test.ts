@@ -2,6 +2,7 @@ import { modelSemanticDigest } from '@keeco/agent-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
 import { ProviderHttpError } from '@keeco/agent-runtime';
+import { ContextCapacityError } from '@keeco/agent-protocol';
 import { DeviceModelRequestTooLargeError } from '@keeco/contracts';
 import { LlmDispatchBlockedError } from '@keeco/harness/runtime/models';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
@@ -24,8 +25,12 @@ import {
 describe('native overflow dispatch and restart', () => {
   it.each([
     'live',
+    'budget-live',
     'plan-live',
     'plan-after-summary',
+    'notices-live',
+    'notices-after-summary',
+    'notices-after-summary-intent',
     'after-summary',
     'after-receipt',
     'after-summary-intent',
@@ -34,8 +39,9 @@ describe('native overflow dispatch and restart', () => {
     'transport-refusal',
     'repeated-rejection'
   ] as const)('settles the original call without repeating tools: %s', async (variant) => {
-    const withPlan = variant.startsWith('plan-');
-    const mode = variant.replace(/^plan-/, '');
+    const notices = variant.startsWith('notices-');
+    const withPlan = variant.startsWith('plan-') || notices;
+    const mode = variant.replace(/^(?:plan|notices)-/, '');
     const failedCall = withPlan ? 3 : 2;
     const steps = [
       { text: '核对 parser.ts；保留导出名称与 {{literal}}', status: 'in_progress' },
@@ -54,6 +60,7 @@ describe('native overflow dispatch and restart', () => {
     };
     f.run.binding = {
       ...f.run.binding!,
+      ...(notices ? { sessionContinuityVersion: 1 as const } : {}),
       closureDigest: 'binding',
       model: { ...model, semanticDigest: modelSemanticDigest(model) }
     };
@@ -84,6 +91,27 @@ describe('native overflow dispatch and restart', () => {
         if (mode === 'partial-output') request.onDelta?.({ text: 'partial result' });
         if (mode === 'untyped-error') throw new Error('context_length_exceeded');
         if (mode === 'transport-refusal') throw new DeviceModelRequestTooLargeError();
+        if (mode === 'budget-live')
+          // The gateway's local assessment refuses the dispatch before any
+          // provider call: the recovery must compact first, not fail the run.
+          throw new ContextCapacityError({
+            version: 'context-budget-v1',
+            inputDigest: 'sha256:fixture-input',
+            capabilityDigest: 'sha256:fixture-capacity',
+            capacity: {
+              modelId: 'catalog',
+              routeId: 'route',
+              protocol: 'openai.chat',
+              upstreamModelId: 'model',
+              contextWindowTokens: 8,
+              maxOutputTokens: 4
+            },
+            count: null,
+            reservedOutputTokens: 4,
+            availableInputTokens: 4,
+            decision: 'exceeded',
+            reason: 'input-exceeds-capacity'
+          });
         throw new ProviderHttpError('provider_context_exceeded', 400, 'Context window exceeded');
       }
       return { content: '已完成文件检查，尚未发布。', toolCalls: [] };
@@ -261,6 +289,13 @@ describe('native overflow dispatch and restart', () => {
       expect(client.calls).toHaveLength(recoverable ? failedCall + 1 : failedCall);
       expect(summaryCall).toHaveBeenCalledTimes(recoverable ? 1 : 0);
       if (withPlan) {
+        if (notices) {
+          const second = client.calls[1]!.transcript;
+          expect(JSON.stringify(second)).not.toContain('Current run plan (data)');
+          expect(second.at(-1)?.content).toContain('Plan progress reminder');
+          expect(client.calls[2]!.transcript.slice(0, second.length)).toEqual(second);
+          expect(JSON.stringify(summaryCall.mock.calls)).not.toContain('Plan progress reminder');
+        }
         const input = JSON.stringify(client.calls.at(-1)!.transcript);
         expect(input).toContain('所有计划步骤已经完成，可以发布。');
         expect(input).toContain('Current run plan (data)');
@@ -279,7 +314,7 @@ describe('native overflow dispatch and restart', () => {
       );
       if (recoverable)
         expect(JSON.stringify(client.calls.at(-1)!.transcript)).toContain('historical-run-summary');
-      if (mode === 'live' || mode.startsWith('after-')) {
+      if (mode === 'live' || mode === 'budget-live' || mode.startsWith('after-')) {
         expect(ledger.inputState(runId, 'input').processed).toBe(true);
         expect(JSON.stringify(client.calls.at(-1)!.transcript)).toContain('不要发布');
         expect(

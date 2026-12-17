@@ -3,7 +3,7 @@ import { newEntityId } from '@keeco/ids';
 import type { RunRecord } from '@keeco/agent-runtime';
 import {
   pgProjects,
-  pgProjectMaterials,
+  SqlProjectMaterials,
   type ProjectMaterialStore,
   PgSessionDelegationStore,
   pgSessionStore,
@@ -25,6 +25,7 @@ import {
 } from '@keeco/session';
 import { permissionSource, type CapabilityPermissionPort } from '@keeco/plugin-permissions';
 import { postgresEngine } from '@keeco/storage';
+import { boundedWorkContent } from './work-content.js';
 import { workManagementSpecs } from './specs.js';
 import { SqlWorkManagementReader } from './reader.js';
 
@@ -96,8 +97,14 @@ export class WorkManagement {
   constructor(private readonly options: WorkManagementOptions) {
     const services = options.services;
     if (!services && !options.pool) throw new Error('work_management_storage_required');
-    this.projects = services?.projects ?? pgProjects(options.pool!);
-    this.materials = services ? services.materials : pgProjectMaterials(options.pool!);
+    if (services) {
+      this.projects = services.projects;
+      this.materials = services.materials;
+    } else {
+      const projects = pgProjects(options.pool!);
+      this.projects = projects;
+      this.materials = new SqlProjectMaterials(projects);
+    }
     this.sessions = services?.sessions ?? pgSessionStore(options.pool!);
     this.admission = services?.admission ?? new PgSessionAdmission(options.pool!);
     this.reader =
@@ -112,13 +119,14 @@ export class WorkManagement {
     raw: Record<string, unknown>,
     run: RunRecord,
     callId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    declared?: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     const permissions = this.options.permissions;
     const principal = run.input.principal;
     // Keep original input/principal validation and diagnostics authoritative.
     if (!principal || principal.subject.kind !== 'user')
-      return this.executeAuthorized(operation, raw, run, callId, signal);
+      return this.executeAuthorized(operation, raw, run, callId, signal, declared);
     const target =
       operation === 'project.create'
         ? 'projects.create'
@@ -149,7 +157,7 @@ export class WorkManagement {
     const task = required.reduceRight(
       (inner: () => Promise<Record<string, unknown>>, permission) => () =>
         apply!(source, permission, inner),
-      () => this.executeAuthorized(operation, raw, run, callId, signal)
+      () => this.executeAuthorized(operation, raw, run, callId, signal, declared)
     );
     const result = await task();
     // Read-only calls do not necessarily commit: their final disclosure still
@@ -163,7 +171,8 @@ export class WorkManagement {
     raw: Record<string, unknown>,
     run: RunRecord,
     callId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    declared?: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     const spec = workManagementSpecs.find((s) => s.id === operation);
     if (!spec) throw new Error('未知的项目或会话操作。');
@@ -183,7 +192,9 @@ export class WorkManagement {
     const { permissions } = this.options;
     const authorize = async () => {
       signal?.throwIfAborted();
-      const offer = await permissions.assertCall(run, operation, input, callId);
+      // The application declaration seals the arguments the model sent; schema
+      // defaults and the host-filled session are derived from them.
+      const offer = await permissions.assertCall(run, operation, declared ?? input, callId);
       if (offer.scope.kind !== 'resources') throw new Error('管理能力授权范围不正确。');
       const ids = offer.scope.contextIds;
       const current = await permissions.contexts(source, operation);
@@ -482,7 +493,7 @@ export class WorkManagement {
                 itemId: i.itemId,
                 kind: i.kind,
                 throughCursor: i.throughCursor,
-                content: text.slice(0, 16000),
+                content: boundedWorkContent(text),
                 truncated: text.length > 16000
               };
             }),

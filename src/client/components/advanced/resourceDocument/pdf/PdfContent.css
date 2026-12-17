@@ -8,6 +8,7 @@
   min-height: 0;
 }
 .pdf-content-frame {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -15,6 +16,10 @@
   min-width: 0;
   min-height: 0;
   margin: 16px;
+}
+.pdf-content-frame > .content-state--busy {
+  position: absolute;
+  inset: 0;
 }
 .pdf-content-controls {
   box-sizing: border-box;

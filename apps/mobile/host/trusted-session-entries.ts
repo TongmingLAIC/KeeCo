@@ -1,69 +1,16 @@
 import { isDeviceSetupProtocol } from '@keeco/contracts/language-protocol';
 import type { SessionItemView } from '@keeco/contracts';
 import {
+  mobileModelStatusSchema,
   mobileSessionCreateSchema,
+  mobileSessionEditSchema,
+  mobileSessionHistorySchema,
   mobileSessionListSchema
 } from '@keeco/contracts/mobile-native-bridge';
 import { hydrateSessionItems } from '@keeco/execution-plane/portable';
 import { localRunLedger } from './local-run-ledger.js';
-/**
- * Trusted-bundle session/Run/model-settings entries (phase 5b, 2026-10-23;
- * repaired round 2026-10-23 after the in-progress review).
- *
- * SAME OWNERS, no second authority: the durable conversation slice runs the
- * desktop personal-local composition's exact store classes inside the trusted
- * bundle —
- *  - `SqliteRunStore` (`@keeco/agent-runtime/portable`) — the Run ledger
- *    (`agent_runs` migrations by its own owner);
- *  - `openSqliteSessionStore` (`@keeco/session/portable`)
- *    — sessions/memberships/inputs/events/items/goals owner; opening applies
- *    its migrations;
- *  - `openSqliteModelCatalogStore`
- *    (`@keeco/model-gateway/portable`) — providers/models/routes and the
- *    owner-keyed default-model preference owner — and, OVER that store,
- *    the SAME `ModelCatalogService` the desktop gateway runs: every provider/
- *    model/preference write below goes through the service's own
- *    create/update/preference methods (actor scoping, field rules, conflict
- *    verdicts, no-dead-defaults, the auto-managed catalog_default route).
- *    The service's former Node couplings were PORTED, not duplicated: its
- *    protocol lookup is the pure `@keeco/model-adapters/providers/catalog`
- *    registry, its resolution core lives in the Node-free `resolver-core`,
- *    and its credential boundary is the structural `SealedCredentialBox`
- *    port (SecretsBox on Node; here a Keystore-backed adapter over the
- *    native secrets facility). The entries add NO catalog policy of their
- *    own — only ABI shape validation and CatalogError → typed-entry mapping.
- *
- * All of them share the ONE `MobileSqliteDriver` the identity authority
- * already owns (one SQLite file, per-domain schema versions — every store
- * migrates under its own domain key, exactly as on the desktop composition).
- * Their Node hashing/deep-equal seams are installed from the SAME native
- * crypto facility identity uses; the deep-equal seam gets
- * `@keeco/contracts/json-domain`'s VALIDATED comparator — it equals
- * `util.isDeepStrictEqual` inside the JSON domain these packages actually
- * compare and THROWS outside it instead of approximating Node semantics.
- *
- * Authorization is by construction: every entry first revalidates the live
- * session token through the identity authority and derives the actor
- * (tenantId / owner userId / ownerId) from that resolution — the entries
- * accept NO caller-supplied tenant/user/owner. A session not owned by the
- * resolved principal is `not_found`, never leaked. Provider/model rows are
- * created with `ownerUserId = actor.userId` (the personal/MaaS scope) and
- * every update/delete passes that owner to the store so foreign rows read as
- * missing — ownership is VALIDATED by the store, never granted by the caller.
- *
- * Provider API keys are WRITE-ONLY: when the payload carries `apiKey`, the
- * entry seals it through the native secrets facility (OS keystore) and only
- * the opaque sealed reference reaches the store's `credentialRef`. The
- * plaintext never crosses the ABI back to the UI and no entry reads it back.
- * Without the facility the payload is REFUSED typed.
- *
- * Honest boundaries of THIS slice: no execution yet. Runs created here stay
- * pending in the ledger until the execution milestone drives them; message
- * history reads back exactly what is durably persisted (and may be empty);
- * the agent catalog reports the one built-in agent WITHOUT claiming
- * execution availability.
- */
-import { newEntityId } from '@keeco/ids';
+import { RouteError } from '@keeco/contracts/host-route';
+import type { CapabilityPermissions } from '@keeco/execution-plane/harness-portable';
 import { SecretsError, type SecretsErrorCode } from '@keeco/secrets/portable';
 import {
   SqliteRunStore,
@@ -77,6 +24,16 @@ import {
   setDefaultAgentProtocolDeepEqual
 } from '@keeco/agent-protocol/platform-facilities';
 import {
+  sessionAccess,
+  sameSessionAccess,
+  sessionSummary,
+  createManagedSession,
+  sessionListRoute,
+  sessionCreateRoute,
+  sessionPatchRoute,
+  sessionDeleteRoute,
+  SessionEventReader,
+  type SessionManagementContext,
   openSqliteSessionStore,
   type SqlSessionStore,
   SqlSessionDelegationStore,
@@ -100,10 +57,11 @@ import {
   type SealedCredentialBox,
   type CatalogActor,
   type ModelCatalogRouteContext,
-  CatalogError,
+  invalidModelCatalogRequest,
   createOwnModelRoute,
   createOwnProviderRoute,
   discoverOwnProviderModelsRoute,
+  listModelServicesRoute,
   listOwnModelsRoute,
   listOwnProvidersRoute,
   updateOwnModelRoute,
@@ -111,7 +69,8 @@ import {
 } from '@keeco/model-gateway/portable';
 
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
-import { trustedRouteEntry } from './trusted-route-entry.js';
+import { refused, sameTrustedOwner, trustedRouteEntry } from './trusted-route-entry.js';
+import { modelCatalogRouteFailure } from '@keeco/execution-plane/portable';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 
@@ -289,23 +248,44 @@ export async function openTrustedSessionStores(
   };
 }
 
-// -- view sanitation ---------------------------------------------------------
-
-export interface TrustedSessionListItem {
-  liveRun?: { runId: string; status: string } | null;
-  projectId?: string | null;
-  sessionId: string;
-  title: string;
-  lifecycle: string;
-  /** Optimistic-concurrency revision for product edits (rename/archive). */
-  revision: number;
-  mainRunId: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface TrustedSessionDetail extends TrustedSessionListItem {
-  ownerId: string;
+export async function mobileSessionContext(
+  stores: {
+    sessions: SessionManagementContext['store'];
+    admission: SessionManagementContext['admission'];
+    projects: NonNullable<SessionManagementContext['projects']>;
+  },
+  resolve: () => Promise<TrustedLocalOwnerView | null>,
+  now: () => number,
+  permissions: () => Pick<CapabilityPermissions, 'withApplicationPolicy'> | undefined
+): Promise<SessionManagementContext> {
+  const owner = await resolve();
+  if (!owner?.scope) throw new RouteError(401, 'AUTHENTICATION_REQUIRED', '需要登录后使用会话。');
+  const { tenantId, userId } = owner.scope;
+  const check = async () => {
+    if (!sameTrustedOwner(owner, await resolve()))
+      throw new RouteError(403, 'permission_denied', '会话权限已变更。');
+  };
+  return {
+    actor: { type: 'human', id: userId },
+    tenantId,
+    workspaceId: 'personal',
+    localOwnerOnly: true,
+    store: stores.sessions,
+    admission: stores.admission,
+    projects: stores.projects,
+    now: () => new Date(now()),
+    async withPermission(permission, task) {
+      await check();
+      const authority = permissions();
+      // A storage-only host has no application registry. The live owner and
+      // membership gates remain mandatory there as well.
+      const result = authority
+        ? await authority.withApplicationPolicy(userId, permission, task)
+        : await task();
+      await check();
+      return result;
+    }
+  };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -317,31 +297,6 @@ function failInvalid(detail: string): never {
 
 function failEntry(detail: string): never {
   throw new TrustedEntryFailure('trusted_entry_failed', detail);
-}
-
-/**
- * Runs a catalog-service call, mapping the service's OWN verdicts (scope
- * violations, conflicts, dead defaults, unavailable probes) to typed entry
- * failures. Anything the service did not classify propagates unchanged —
- * the entry never invents catalog policy.
- */
-async function throughCatalog<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call();
-  } catch (error) {
-    if (error instanceof CatalogError) {
-      failEntry(error.message);
-    }
-    throw error;
-  }
-}
-
-/** null and absent mean the same thing for every optional field (3-layer rule). */
-function optionalString(payload: Record<string, unknown>, key: string): string | undefined {
-  const value = payload[key];
-  if (value === null || value === undefined) return undefined;
-  if (typeof value !== 'string') failInvalid(`${key} must be a string when present`);
-  return value;
 }
 
 // -- the entries -------------------------------------------------------------
@@ -356,7 +311,7 @@ function optionalString(payload: Record<string, unknown>, key: string): string |
 export function buildTrustedSessionEntries(
   stores: () => TrustedSessionStores,
   resolveOwner: () => Promise<TrustedLocalOwnerView | null>,
-  facilities: TrustedSessionFacilities
+  sessionContext: () => Promise<SessionManagementContext>
 ): Map<string, TrustedEntryHandler> {
   const requireOwner = async () => {
     const localOwner = await resolveOwner();
@@ -390,175 +345,81 @@ export function buildTrustedSessionEntries(
     return { base, actor: { tenantId: base.tenantId, userId: base.userId, admin: false } };
   };
 
-  const sessionList: TrustedEntryHandler = async (payload) => {
+  const sessionEntry =
+    (
+      task: (ctx: SessionManagementContext, payload: unknown) => Promise<unknown>
+    ): TrustedEntryHandler =>
+    async (payload) => {
+      try {
+        return await task(await sessionContext(), payload);
+      } catch (error) {
+        if (error instanceof RouteError) return refused(error);
+        throw error;
+      }
+    };
+
+  const sessionList = sessionEntry(async (ctx, payload) => {
     const parsed = mobileSessionListSchema.safeParse(payload ?? {});
     if (!parsed.success) failInvalid('Invalid session.list query');
-    const { cursor, limit, runningOnly } = parsed.data;
-    const actor = await requireOwner();
-    const { admission, projects, sessions } = stores();
-    const scope = { tenantId: actor.tenantId, workspaceId: 'personal' };
-    const page = await sessions.listSessions(scope, actor.userId, {
-      limit: limit ?? 50,
-      ...(cursor ? { cursor } : {}),
-      ...(runningOnly ? { runningOnly } : {})
-    });
-    const projectIds = await projects.sessionProjects(
-      actor,
-      page.sessions.map((session) => session.id)
-    );
-    const rows = await Promise.all(
-      page.sessions.map(async (session): Promise<TrustedSessionListItem> => ({
-        sessionId: session.id,
-        projectId: projectIds[session.id] ?? null,
-        title: session.title,
-        lifecycle: session.lifecycle,
-        revision: session.revision,
-        mainRunId: session.mainRunId,
-        ...(runningOnly ? { liveRun: await admission.liveRootRun(scope, session.id) } : {}),
-        createdAt: new Date(session.createdAt).toISOString(),
-        updatedAt: new Date(session.updatedAt).toISOString()
-      }))
-    );
-    return { sessions: rows, nextCursor: page.nextCursor };
-  };
-
-  const sessionCreate: TrustedEntryHandler = async (payload) => {
-    const parsed = mobileSessionCreateSchema.safeParse(payload ?? {});
-    if (!parsed.success) failInvalid('Invalid session.create request');
-    const input = parsed.data;
-    const actor = await requireOwner();
-    let record;
-    try {
-      record = await stores().sessions.createSession({
-        sessionId: newEntityId(), // UUID v7 minted by the trusted owner only
-        tenantId: actor.tenantId,
-        workspaceId: 'personal',
-        ownerType: 'human',
-        ownerId: actor.userId,
-        title: input.commandKey ? input.title!.trim() : (input.title ?? ''),
-        now: new Date(facilities.now()),
-        ...(input.commandKey
-          ? {
-              management: {
-                commandKey: `http:${input.commandKey}`,
-                ...(input.projectId ? { projectId: input.projectId } : {})
-              }
-            }
-          : {})
-      });
-    } catch (cause) {
-      const code = cause instanceof Error ? cause.message : '';
-      if (code === 'session_creation_conflict')
-        return { ok: false, status: 409, code, message: '会话创建请求已变化，请重新打开。' };
-      if (
-        [
-          'permission_denied',
-          'session_not_accessible',
-          'project_not_found',
-          'project_not_accessible',
-          'session_management_identity_denied'
-        ].includes(code)
-      )
-        return { ok: false, status: 403, code, message: '无权在该位置创建会话。' };
-      throw cause;
-    }
-    const detail: TrustedSessionDetail = {
-      sessionId: record.id,
-      title: record.title,
-      lifecycle: record.lifecycle,
-      revision: record.revision,
-      mainRunId: record.mainRunId ?? null,
-      createdAt: new Date(record.createdAt).toISOString(),
-      updatedAt: new Date(record.updatedAt).toISOString(),
-      ownerId: record.ownerId
-    };
-    return detail;
-  };
-
-  const sessionHistory: TrustedEntryHandler = async (payload) => {
-    if (!isObject(payload) || typeof payload['sessionId'] !== 'string') {
-      failInvalid('session.history requires { sessionId }');
-    }
-    const keys = Object.keys(payload);
-    if (keys.some((key) => key !== 'sessionId' && key !== 'limit')) {
-      failInvalid('session.history accepts at most { sessionId, limit }');
-    }
-    // null limit = absent (agreed with the protocol and native validators).
-    const rawLimit = payload['limit'];
-    if (
-      rawLimit !== null &&
-      rawLimit !== undefined &&
-      (!Number.isSafeInteger(rawLimit) || (rawLimit as number) < 1 || (rawLimit as number) > 200)
-    ) {
-      failInvalid('session.history limit must be an integer between 1 and 200');
-    }
-    const limit =
-      rawLimit === null || rawLimit === undefined
-        ? 50
-        : Math.min(Math.max(rawLimit as number, 1), 200);
-    const actor = await requireOwner();
-    const record = await stores().sessions.getSession(
-      { tenantId: actor.tenantId },
-      String(payload['sessionId'])
-    );
-    if (record === null || record.ownerId !== actor.userId) {
-      // Foreign or missing session: one honest verdict, no existence leak.
-      failEntry('session not found for this local owner');
-    }
-    // Durable transcript CONTENT: the items the projection folded, with their
-    // payloads — the actual persisted material the shared UI renders. The
-    // fold runs HERE exactly as every shared read path does (the run port and
-    // work-management's message read both `SessionItemProjection.advance`
-    // before listing), so a settled run's agent_message item is visible to
-    // the FIRST reader after settlement, not only after a scheduler pass —
-    // never fabricated metadata-only rows.
-    await new SessionItemProjection({ store: stores().sessions }).advance(
-      { tenantId: actor.tenantId },
-      record.id
-    );
-    const items = await stores().sessions.listItems({ tenantId: actor.tenantId }, record.id, {
-      limit
+    const page = await sessionListRoute.handler(ctx, {
+      params: {},
+      query: parsed.data,
+      body: undefined
     });
     return {
-      sessionId: record.id,
-      title: record.title,
-      lifecycle: record.lifecycle,
-      revision: record.revision,
-      mainRunId: record.mainRunId ?? null,
-      createdAt: new Date(record.createdAt).toISOString(),
-      updatedAt: new Date(record.updatedAt).toISOString(),
-      items: await stores().hydrateItems(
-        { tenantId: actor.tenantId },
-        items.map((item) => ({
-          itemId: item.itemId,
-          sessionId: item.sessionId,
-          kind: item.kind,
-          parentItemId: item.parentItemId,
-          revision: item.revision,
-          throughCursor: item.throughCursor,
-          audience: item.audience,
-          payload: item.payload
-        }))
-      )
+      ...page,
+      sessions: page.sessions.map(({ id, ...row }) => ({ sessionId: id, ...row }))
     };
-  };
+  });
+
+  const sessionCreate = sessionEntry(async (ctx, payload) => {
+    const parsed = mobileSessionCreateSchema.safeParse(payload ?? {});
+    if (!parsed.success) failInvalid('Invalid session.create request');
+    const record = await createManagedSession(ctx, parsed.data);
+    const { id, ...row } = sessionSummary(record);
+    return { sessionId: id, ...row, ownerId: record.ownerId };
+  });
+
+  const sessionEdit = sessionEntry(async (ctx, payload) => {
+    const parsed = mobileSessionEditSchema.safeParse(payload);
+    if (!parsed.success) failInvalid('Invalid session.edit request');
+    const input = { params: { sessionId: parsed.data.sessionId }, query: {} };
+    if (parsed.data.action === 'delete')
+      return sessionDeleteRoute.handler(ctx, {
+        ...input,
+        body: { expectedRevision: parsed.data.expectedRevision }
+      });
+    const { sessionId: _sessionId, action: _action, ...body } = parsed.data;
+    return sessionPatchRoute.handler(ctx, { ...input, body });
+  });
+
+  const sessionHistory = sessionEntry(async (ctx, payload) => {
+    const parsed = mobileSessionHistorySchema.safeParse(payload);
+    if (!parsed.success) failInvalid('Invalid session.history request');
+    const { sessionId, limit } = parsed.data;
+    return ctx.withPermission('sessions.read', async () => {
+      const owned = await sessionAccess(ctx, sessionId);
+      if (!owned.ok) failEntry('session not found for this local owner');
+      const { sessions, hydrateItems } = stores();
+      await new SessionItemProjection({ store: sessions }).advance(owned.scope, sessionId);
+      const page = await new SessionEventReader({ store: sessions }).items(
+        owned.scope,
+        sessionId,
+        owned.access,
+        sessions,
+        { limit: limit ?? 50 }
+      );
+      const items = await hydrateItems(owned.scope, page.items);
+      const current = await sessionAccess(ctx, sessionId);
+      if (!current.ok || !sameSessionAccess(owned, current)) failEntry('session access changed');
+      const { id, ...row } = sessionSummary(owned.record);
+      return { sessionId: id, ...row, items };
+    });
+  });
 
   const catalogMount = {
-    invalid: {
-      ok: false as const,
-      status: 400,
-      code: 'modelhub_invalid_request',
-      message: 'Request body failed validation'
-    },
-    failure(error: unknown) {
-      if (!(error instanceof CatalogError)) throw error;
-      return {
-        ok: false as const,
-        status: error.httpStatus,
-        code: error.code,
-        message: error.message
-      };
-    },
+    invalid: refused(invalidModelCatalogRequest()),
+    failure: (error: unknown) => refused(modelCatalogRouteFailure(error)),
     async context(): Promise<ModelCatalogRouteContext> {
       const { actor } = await requireCatalogActor();
       return { actor: { ...actor, managementScope: 'own' }, service: stores().catalogService };
@@ -589,51 +450,24 @@ export function buildTrustedSessionEntries(
     trustedRouteEntry(listOwnProvidersRoute, { ...catalogMount, payload: noPayload })
   );
   const listModels = trustedRouteEntry(listOwnModelsRoute, { ...catalogMount, payload: noPayload });
-  // One bridge read answers both list routes; the caller picks its route's answer.
-  const modelSettingsGet: TrustedEntryHandler = async (payload) => ({
-    providers: await listProviders(payload),
-    models: await listModels(payload)
-  });
-
-  const modelSettingsSave: TrustedEntryHandler = async (payload) => {
-    if (!isObject(payload)) failInvalid('model.settings.save requires an object payload');
-    for (const key of Object.keys(payload)) {
-      if (key !== 'defaultModelId' && key !== 'defaultModelName') {
-        // Keys belong to model.provider.save (sealed through the native
-        // secrets facility), never to the preference row.
-        if (key === 'apiKey') {
-          failInvalid(
-            'api keys are saved through model.provider.save, not the default-model preference'
-          );
-        }
-        failInvalid('model.settings.save accepts only defaultModelId/defaultModelName');
+  const listServices = trustedRouteEntry(
+    {
+      ...listModelServicesRoute,
+      async handler(ctx: ModelCatalogRouteContext) {
+        const {
+          data: { builtin, ...policy }
+        } = await listModelServicesRoute.handler(ctx);
+        // Both halves ship the same routes. Only the host selects the services and policy.
+        const builtinRefs = builtin.map(({ service: { id, digest } }) => ({ id, digest }));
+        return { data: { ...policy, builtinRefs } };
       }
-    }
-    if (typeof payload['defaultModelId'] !== 'string' || payload['defaultModelId'] === '') {
-      failInvalid('model.settings.save requires a non-empty defaultModelId');
-    }
-    // null defaultModelName = absent (agreed with the protocol and native
-    // validators); the display name is derived by the SERVICE from the
-    // resolved model, exactly as on desktop.
-    const requestedName = optionalString(payload, 'defaultModelName');
-    if (requestedName !== undefined && requestedName.length > 200) {
-      failInvalid('model.settings.save defaultModelName must be at most 200 characters');
-    }
-    const { actor } = await requireCatalogActor();
-    // The service's own no-dead-defaults policy decides: a preferred model
-    // that does not resolve for this principal is a typed refusal, 'auto'
-    // clears the row — the entry adds nothing to that rule.
-    const preference = await throughCatalog(() =>
-      stores().catalogService.savePreference(actor, {
-        modelScope: 'personal',
-        defaultModelId: payload['defaultModelId'] as string,
-        defaultModelName: requestedName ?? null
-      })
-    );
-    return {
-      defaultModelId: preference.defaultModelId,
-      defaultModelName: preference.defaultModelName
-    };
+    },
+    { ...catalogMount, payload: noPayload }
+  );
+  const modelSettingsGet: TrustedEntryHandler = async (payload) => {
+    if (isObject(payload) && payload['view'] === 'services' && Object.keys(payload).length === 1)
+      return listServices(null);
+    return { providers: await listProviders(payload), models: await listModels(payload) };
   };
 
   const createProvider = withoutKeyPreview(
@@ -655,6 +489,7 @@ export function buildTrustedSessionEntries(
   const modelPayload = {
     safeParse(raw: unknown) {
       if (!isObject(raw)) return { success: false as const };
+      if ('status' in raw) return mobileModelStatusSchema.safeParse(raw);
       const { id, displayName, upstreamModelId, protocol = 'openai.chat', ...rest } = raw;
       if (!isDeviceSetupProtocol(protocol)) return { success: false as const };
       return {
@@ -695,8 +530,9 @@ export function buildTrustedSessionEntries(
   // settings/provider/model mutation entries it owns.
 
   return new Map<string, TrustedEntryHandler>([
-    ['session.list', sessionList],
-    ['session.create', sessionCreate],
+    [sessionListRoute.operation, sessionList],
+    [sessionCreateRoute.operation, sessionCreate],
+    [sessionPatchRoute.operation, sessionEdit],
     ['session.history', sessionHistory],
     [
       discoverOwnProviderModelsRoute.operation,
@@ -706,7 +542,6 @@ export function buildTrustedSessionEntries(
       })
     ],
     ['model.settings.get', modelSettingsGet],
-    ['model.settings.save', modelSettingsSave],
     ['model.provider.save', modelProviderSave],
     ['model.model.save', modelModelSave]
   ]);

@@ -1,4 +1,5 @@
 import { PluginCapabilityMismatch, pluginContractOf } from '@keeco/contracts';
+import { startHarnessTiming } from '../timings.js';
 import { hasIntrinsicConstructor } from './values.js';
 import { declaredTool } from './plugin-capabilities.js';
 import { Validator, type Schema as InputJsonSchema } from '@cfworker/json-schema';
@@ -1411,8 +1412,18 @@ export interface CapabilityProvider {
   readonly kind: 'builtin' | 'plugin';
 }
 
+interface RegisteredInput {
+  readonly schema: Record<string, unknown>;
+  readonly validator: Validator;
+  readonly description: string;
+}
+
 /** A registered tool: its schema plus the execution function. */
 export interface ToolDefinition extends ToolSchema {
+  /** Alternate input contract selected by the owning host, never by call arguments. */
+  readonly scopedInput?: Pick<ToolSchema, 'parameters' | 'description'> & {
+    readonly applies: (scope: ScopeKey) => boolean;
+  };
   /** Scoped host presentation hint; never grants dispatch or enters model arguments. */
   readonly initiallyVisible?: true;
   readonly capabilityProvider?: CapabilityProvider;
@@ -1726,6 +1737,18 @@ export interface ToolFailure {
   info?: ToolErrorInfo;
 }
 
+// Only explicitly authored failures can supply content to the dispatch receipt.
+const failureContent = new WeakMap<object, ContentBlock[]>();
+
+export class ToolExecutionError extends HarnessError {
+  constructor(message: string, code: string, content: ContentBlock[]) {
+    super(message, code);
+    if (content.some((block) => !['text', 'image', 'file'].includes(block.type)))
+      throw new TypeError('invalid tool failure content');
+    failureContent.set(this, materializePresentation(content) as unknown as ContentBlock[]);
+  }
+}
+
 /**
  * Thrown (internally) when the model requests a tool that isn't registered.
  * Extends {@link HarnessError} (`code: 'UNKNOWN_TOOL'`) so an unknown-tool
@@ -1884,6 +1907,11 @@ export interface ToolRestriction {
  */
 export type ToolGuard = (execution: Readonly<ToolExecution>) => string | undefined;
 
+type ToolAvailabilityGuard = (
+  call: Pick<ToolExecution, 'name' | 'signal' | 'parent'>,
+  definition: ToolDefinition | undefined
+) => Promise<Extract<PreToolDecision, { kind: 'deny' }> | undefined>;
+
 // ---------------------------------------------------------------------------
 // Registry service
 // ---------------------------------------------------------------------------
@@ -1998,6 +2026,7 @@ class ToolLayer {
   readonly tools: NamedEntries<ToolDefinition>;
   readonly restrictions = new AnonymousEntries<CompiledRestriction>();
   readonly guards = new AnonymousEntries<ToolGuard>();
+  readonly availability = new AnonymousEntries<ToolAvailabilityGuard>();
   /**
    * Presentation this scope's agent declared for itself, shadowing the
    * deployment default. One cell rather than an entry table: two answers to
@@ -2022,6 +2051,7 @@ class ToolLayer {
       this.tools.isEmpty() &&
       this.restrictions.isEmpty() &&
       this.guards.isEmpty() &&
+      this.availability.isEmpty() &&
       this.mode === undefined
     );
   }
@@ -2061,8 +2091,7 @@ interface ToolView {
 }
 
 /**
- * Tool registry and execution pipeline. Scoped registrations shadow globals;
- * one visibility resolver feeds presentation, lookup, and dispatch.
+ * Tool registry and execution pipeline. Scoped registrations shadow globals.
  */
 export class ToolRuntime extends Service {
   static inject = ['systemPrompt'];
@@ -2115,13 +2144,17 @@ export class ToolRuntime extends Service {
   private readonly governedTools = new WeakSet<ToolDefinition>();
   private readonly activityByRegistration = new WeakMap<ToolDefinition, SessionActivityAction>();
   private readonly publicOwners = new Map<string, Fiber>();
-  private readonly inputValidators = new WeakMap<
+  private readonly inputValidators = new WeakMap<ToolDefinition, RegisteredInput>();
+  private readonly scopedInputs = new WeakMap<
     ToolDefinition,
-    {
-      readonly schema: Record<string, unknown>;
-      readonly validator: Validator;
-    }
+    RegisteredInput & { readonly applies: (scope: ScopeKey) => boolean }
   >();
+  private readonly pinnedInputs = new WeakMap<ToolExecutionToken, RegisteredInput>();
+
+  private inputFor(definition: ToolDefinition, scope?: ScopeKey) {
+    const alternate = this.scopedInputs.get(definition);
+    return scope && alternate?.applies(scope) ? alternate : this.inputValidators.get(definition);
+  }
 
   private readonly layers = new ScopedLayers<ToolLayer>(
     (scope) => new ToolLayer(scope),
@@ -2198,7 +2231,9 @@ export class ToolRuntime extends Service {
   } {
     const view = this.view(scope);
     return {
-      schemas: [...view.visible.values()].map((definition) => this.schemaOf(definition, false)),
+      schemas: [...view.visible.values()].map((definition) =>
+        this.schemaOf(definition, false, scope)
+      ),
       knownNames: [...view.knownNames]
     };
   }
@@ -2249,17 +2284,27 @@ export class ToolRuntime extends Service {
     // references and unions). The limited output/defineTool DSL is not their
     // wire contract. Compile once, pin it to this exact registration, and
     // validate before asking for approval or dispatching any side effect.
-    const inputSchema = snapshotJsonValue(definition.parameters);
-    if (!isPlainJsonRecord(inputSchema))
-      throw new TypeError(`tool "${name}" must declare a JSON object input schema`);
-    // The validator annotates schemas during reference resolution. Keep its
-    // private working copy separate from the pure contract exposed to callers.
-    const validator = new Validator(
-      snapshotJsonValue(inputSchema) as InputJsonSchema,
-      '2020-12',
-      false
-    );
-    this.inputValidators.set(definition, { schema: deepFreeze(inputSchema), validator });
+    const compile = ({
+      parameters,
+      description
+    }: Pick<ToolSchema, 'parameters' | 'description'>) => {
+      const inputSchema = snapshotJsonValue(parameters);
+      if (!isPlainJsonRecord(inputSchema))
+        throw new TypeError(`tool "${name}" must declare a JSON object input schema`);
+      // The validator annotates schemas during reference resolution.
+      const validator = new Validator(
+        snapshotJsonValue(inputSchema) as InputJsonSchema,
+        '2020-12',
+        false
+      );
+      return { schema: deepFreeze(inputSchema), validator, description };
+    };
+    this.inputValidators.set(definition, compile(definition));
+    if (definition.scopedInput)
+      this.scopedInputs.set(definition, {
+        ...compile(definition.scopedInput),
+        applies: definition.scopedInput.applies
+      });
     const output = definition.output;
     if (
       output === undefined ||
@@ -2380,6 +2425,16 @@ export class ToolRuntime extends Service {
     });
   }
 
+  /** A hidden tool must not expose its schema through argument errors, even
+   * when a pre-execute listener short-circuits the normal waterfall. */
+  guardAvailability(guard: ToolAvailabilityGuard): () => void {
+    if (scopeOf(this.ctx) === undefined) throw new Error('agent scope required');
+    return this.layers.effect(this.ctx, (layer) => layer.availability.append(guard), {
+      label: 'tools.guardAvailability()',
+      notify: false
+    });
+  }
+
   /** First monotonic denial from the global then the scope chain's guard layers, farthest first. */
   private guardReason(exec: Readonly<ToolExecution>): string | undefined {
     const globalReason = this.layers.global.guardReason(exec);
@@ -2437,14 +2492,6 @@ export class ToolRuntime extends Service {
     return { visible, knownNames, restrictableNames };
   }
 
-  /**
-   * Look up a tool as one scope sees it (scoped shadows global; a
-   * restricted-away global reads as absent). Presenters pass the calling agent
-   * so the rendered card matches the definition that actually executed.
-   * @param name - the tool name as registered.
-   * @param scope - the viewing scope (the agent); omitted = the global view.
-   * @returns the definition the scope resolves, or undefined when none is visible.
-   */
   /** Read the same visible definitions used by lookup and dispatch. Global
    * callers cannot enumerate agent-local or private service registries. */
   definitions(scope?: ScopeKey): readonly ToolDefinition[] {
@@ -2452,7 +2499,15 @@ export class ToolRuntime extends Service {
   }
 
   get(name: string, scope?: ScopeKey): ToolDefinition | undefined {
-    return this.view(scope).visible.get(name);
+    // Only exact-scope registrations are exempt from inherited visibility restrictions.
+    const own = this.layers.peek(scope)?.tools.get(name);
+    if (own) return own;
+    let definition = this.layers.global.tools.get(name);
+    for (const layer of this.layers.chainLayers(scope)) {
+      if (!layer.admits(name)) return undefined;
+      definition = layer.tools.get(name) ?? definition;
+    }
+    return definition;
   }
 
   /**
@@ -2504,7 +2559,7 @@ export class ToolRuntime extends Service {
   } | null {
     const definition = this.pinnedDefinitions.get(exec.token);
     if (!definition || definition.name !== exec.name) return null;
-    const input = this.inputValidators.get(definition);
+    const input = this.pinnedInputs.get(exec.token);
     if (!input) return null;
     const confirmStreamingRead = this.streamingExecutions.get(exec.token);
     const activity = this.activityOf(definition);
@@ -2547,11 +2602,12 @@ export class ToolRuntime extends Service {
    * Project visible definitions onto the allowlisted model-facing schema fields,
    * excluding execution and presentation callbacks.
    * @param scope - the viewing scope (the agent); omitted = the global view.
-   * @returns one deep-cloned schema per visible tool.
+   * @param options - borrow frozen registration parameters when projecting before detaching.
+   * @returns one schema per visible tool, detached by default.
    */
-  schemas(scope?: ScopeKey): ToolSchema[] {
+  schemas(scope?: ScopeKey, options?: { readonly shareFrozenParameters: true }): ToolSchema[] {
     return [...this.view(scope).visible.values()].map((definition) =>
-      this.schemaOf(definition, true)
+      this.schemaOf(definition, !options?.shareFrozenParameters, scope)
     );
   }
 
@@ -2559,14 +2615,18 @@ export class ToolRuntime extends Service {
   schemaEntries(scope?: ScopeKey): { definition: ToolDefinition; schema: ToolSchema }[] {
     return Array.from(this.view(scope).visible.values(), (definition) => ({
       definition,
-      schema: this.schemaOf(definition, true)
+      schema: this.schemaOf(definition, true, scope)
     }));
   }
 
   /** Project one definition onto the model-facing schema fields. */
-  private schemaOf(definition: ToolDefinition, detachParameters: boolean): ToolSchema {
-    const { name, description, deferLoading } = definition;
-    const parameters = this.inputValidators.get(definition)?.schema;
+  private schemaOf(
+    definition: ToolDefinition,
+    detachParameters: boolean,
+    scope?: ScopeKey
+  ): ToolSchema {
+    const { name, deferLoading } = definition;
+    const { schema: parameters, description } = this.inputFor(definition, scope)!;
     const detached = detachParameters ? snapshotJsonValue(parameters) : parameters;
     if (detached === undefined)
       throw new Error(`tool "${name}" parameters must be lossless JSON before schema projection`);
@@ -2668,7 +2728,7 @@ export class ToolRuntime extends Service {
   /** One half-built execution before its arguments crossed the lossless boundary. */
   private createExecution(
     exec: ToolExecutionInput,
-    pinned?: ToolDefinition
+    visible: ToolDefinition | undefined
   ):
     | { kind: 'ready'; exec: ToolRunContext }
     | { kind: 'final-result'; exec: ToolRunContext; result: ToolExecutionResult } {
@@ -2680,9 +2740,6 @@ export class ToolRuntime extends Service {
     const agent = exec.agent;
     const parent = exec.parent;
     const signal = exec.signal;
-    // A pinned call never consults live visibility: the lease captured this
-    // definition, and later stages re-read it by token.
-    const visible = pinned ?? this.get(name, agent);
     const concludingExecutions = this.concludingExecutions;
     const base = {
       token,
@@ -2711,7 +2768,7 @@ export class ToolRuntime extends Service {
       // A schema refusal still needs the exact, detached invocation in its durable receipt.
       // Otherwise a later Session cannot authenticate the failed call's history.
       rejectedArguments = deepFreeze(detached);
-      const registeredInput = visible ? this.inputValidators.get(visible) : undefined;
+      const registeredInput = visible ? this.inputFor(visible, base.agent) : undefined;
       const argumentsValue = registeredInput
         ? coerceJsonSchemaValue(registeredInput.schema, detached)
         : detached;
@@ -2733,7 +2790,10 @@ export class ToolRuntime extends Service {
       // later stage re-read by token. The call's arguments were produced
       // against the schema visible at entry; a mid-call same-name swap must
       // not execute a different contract.
-      if (visible !== undefined) this.pinnedDefinitions.set(execution.token, visible);
+      if (visible !== undefined && registeredInput) {
+        this.pinnedDefinitions.set(execution.token, visible);
+        this.pinnedInputs.set(execution.token, registeredInput);
+      }
       this.deferredContexts.set(execution, deferredContexts);
       this.contentFinalizers.set(execution, finalizerFor());
       this.contentProjectors.set(execution, capturedProjector);
@@ -2801,9 +2861,40 @@ export class ToolRuntime extends Service {
     pinned?: ToolDefinition,
     streaming?: { defer: () => R; confirm: () => Promise<boolean> }
   ): Promise<R> {
-    const created = this.createExecution(input, pinned);
-    if (created.kind !== 'ready') return await next(created);
+    const visible = pinned ?? this.get(input.name, input.agent);
+    const created = this.createExecution(input, visible);
     const exec = created.exec;
+    if (exec.agent) {
+      for (const layer of this.layers.chainLayers(exec.agent)) {
+        for (const guard of layer.availability.values()) {
+          if (exec.signal.aborted)
+            return next({ kind: 'final-result', exec, result: toolAbortedBeforeDispatchResult() });
+          let denial;
+          try {
+            denial = await guard(
+              {
+                name: exec.name,
+                signal: exec.signal,
+                ...(exec.parent ? { parent: exec.parent } : {})
+              },
+              visible
+            );
+          } catch (error) {
+            this.contentFinalizers.delete(exec);
+            return next({ kind: 'final-result', exec, result: toolErrorResult(error) });
+          }
+          if (!denial) continue;
+          if (streaming) return streaming.defer();
+          this.contentFinalizers.delete(exec);
+          return next({
+            kind: 'final-result',
+            exec,
+            result: toolDenialResult(denial.reason, denial.info)
+          });
+        }
+      }
+    }
+    if (created.kind !== 'ready') return await next(created);
     if (streaming) this.streamingExecutions.set(exec.token, streaming.confirm);
     if (this.callerCancelled(exec))
       return await next({
@@ -2867,14 +2958,7 @@ export class ToolRuntime extends Service {
         return await next({
           kind: 'post-result',
           exec,
-          result: this.materializeFinalResult({
-            content: [{ type: 'text', text: `Error: ${denialReason}` }],
-            isError: true,
-            error: {
-              message: denialReason,
-              ...(denialInfo === undefined ? {} : { info: denialInfo })
-            }
-          } as ToolExecutionFailure)
+          result: this.materializeFinalResult(toolDenialResult(denialReason, denialInfo))
         });
       if (this.callerCancelled(exec))
         return await next({
@@ -2947,7 +3031,13 @@ export class ToolRuntime extends Service {
           Object.defineProperty(exec, 'requestResource', { value: access, configurable: true });
       }
       state.bodyInvoked = true;
-      const returned = await tool.execute(exec.arguments, exec);
+      const end = startHarnessTiming('tool.execute');
+      let returned: unknown;
+      try {
+        returned = await tool.execute(exec.arguments, exec);
+      } finally {
+        end?.();
+      }
       const result = this.createSuccessResult(exec, tool, returned);
       return isAborted(signal) ? toolAbortedResult(result) : result;
     } catch (error) {
@@ -3176,7 +3266,7 @@ export class ToolRuntime extends Service {
         },
         approvalCancelled: false
       };
-    const outcome = await approval.request({
+    const request: Parameters<ApprovalService['request']>[0] = {
       agent: exec.agent,
       toolName: exec.name,
       callId: exec.callId,
@@ -3206,7 +3296,14 @@ export class ToolRuntime extends Service {
           }
         : {}),
       signal: exec.signal
-    });
+    };
+    const end = startHarnessTiming('tool.approvalWait');
+    let outcome: ApprovalOutcome;
+    try {
+      outcome = await approval.request(request);
+    } finally {
+      end?.();
+    }
     switch (outcome) {
       case 'allowed-by-policy':
       case 'allowed-once': {
@@ -3253,7 +3350,7 @@ export class ToolRuntime extends Service {
         return {
           decision: {
             kind: 'deny',
-            reason: `the user rejected tool "${exec.name}"`,
+            reason: `工具“${exec.name}”未获批准，本次未执行。请保留已完成的工作，勿重复申请或绕过审批。`,
             info: { name: 'ToolApprovalError', code: 'TOOL_APPROVAL_REJECTED' }
           },
           approvalCancelled: false
@@ -3529,11 +3626,20 @@ function createExecutionToken(): ToolExecutionToken {
   return Symbol('keeco.tool.execution') as ToolExecutionToken;
 }
 
+function toolDenialResult(message: string, info?: ToolErrorInfo): ToolExecutionFailure {
+  return {
+    content: [{ type: 'text', text: `Error: ${message}` }],
+    isError: true,
+    error: { message, ...(info ? { info } : {}) }
+  };
+}
+
 function toolErrorResult(error: unknown): ToolExecutionFailure {
   const info = errorInfo(error);
   const message = errorMessage(error);
+  const content = error && typeof error === 'object' ? failureContent.get(error) : undefined;
   return {
-    content: [{ type: 'text', text: `Error: ${message}` }],
+    content: content ?? [{ type: 'text', text: `Error: ${message}` }],
     isError: true,
     error: {
       message,

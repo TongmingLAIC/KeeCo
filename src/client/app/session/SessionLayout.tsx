@@ -1,13 +1,19 @@
+import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
+import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
+import { canRetainQueryData } from '@keeco/components/basic/QueryState';
 import { BrowserActivityProvider, BrowserActivityRow } from './BrowserActivityIndicator';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { IconButton, SplitHandle } from '@keeco/components/basic';
+import { IconButton, ListItemButton, Modal, SplitHandle } from '@keeco/components/basic';
 import { sessionTitle } from './sessionTitle';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { RemoteSessionNavigation } from './RemoteSessionNavigation';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { historyDateGroups, ScheduledHistory } from './SessionHistoryGroups';
 import {
+  SidebarDirectory,
   SidebarLink,
   SidebarIconButton,
   SidebarItemButton,
@@ -27,8 +33,6 @@ import { workspaceNavEntries } from '../workspace/workspaceNavEntries';
  */
 
 import {
-  createContext,
-  useContext,
   useCallback,
   useEffect,
   useId,
@@ -46,15 +50,23 @@ import {
   MobileShellTopBar
 } from '@keeco/components/mobile/MobileShell';
 import { useAuth } from '@keeco/shared/auth';
-import { keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ApiError } from '@keeco/shared/api';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
+import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { hasOwnedRouteBack, useNativeRouteBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { listSessions } from './sessionApi';
 import { SidebarProjects, type ProjectDisplayMode } from './ProjectNavigation';
 import { projectNavigationGroups } from './projectNavigationGroups';
 import { useProjectsCatalog } from './ProjectControls';
+import {
+  SharedSessionLayout,
+  useSharedSessionLayout,
+  type SessionLayoutContext
+} from './SessionLayoutContext';
 import './session.css';
 import type { SessionSummary } from './types';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
@@ -84,42 +96,14 @@ function isEditableShortcutTarget(target: EventTarget | null): boolean {
   return false;
 }
 
-export interface SessionLayoutContext {
-  setProjectFilesOpener?: (open: ((id: string, name: string) => void) | undefined) => void;
-  openProjectFiles?: (id: string, name: string) => void;
-  recentHistory?: {
-    sessions: SessionSummary[];
-    home?: {
-      catalog: ReturnType<typeof useProjectsCatalog>;
-      reload: number;
-      hasMore: boolean;
-      loadMore: () => void;
-      retry: () => void;
-    };
-    loading: boolean;
-    error?: string | undefined;
-  };
-  mobileSidebarHistory?: ReactNode;
-  reportWorkspaceOpen?: (open: boolean) => void;
-  toggleHistory: () => void;
-  beforeNavigate?: () => boolean;
-  historyOpen: boolean;
-  historyPanelId: string;
-  refreshHistory: () => void;
-  setDraftNavigationGuard?: (guard: (() => boolean) | undefined) => void;
-  reportActiveSession?: (session: ActiveSessionActivity | null) => void;
-}
-
-const SharedSessionLayout = createContext<SessionLayoutContext | undefined>(undefined);
 const HISTORY_WIDTH_KEY = 'keeco.session.history-width';
 const HISTORY_WIDTH_MIN = 200;
 const HISTORY_WIDTH_MAX = 520;
 const HISTORY_WIDTH_MAIN_RESERVE = 480;
 const HISTORY_WIDTH_FLOOR_UNIFIED = 260;
 const HISTORY_WIDTH_FLOOR_SESSION = 280;
-/** Share of the viewport used until the reader drags the column. */
 const HISTORY_WIDTH_RATIO = 0.22;
-const HISTORY_WIDTH_PREFERRED_CAP = 440;
+const HISTORY_WIDTH_PREFERRED_CAP = 315;
 
 function storedHistoryWidth() {
   try {
@@ -131,16 +115,6 @@ function storedHistoryWidth() {
   } catch {
     return null;
   }
-}
-
-function preferredHistoryWidth(floor: number, viewportWidth: number) {
-  const span = Number.isFinite(viewportWidth) ? Math.max(0, viewportWidth) : 0;
-  const ratioWidth = Math.min(HISTORY_WIDTH_PREFERRED_CAP, Math.round(span * HISTORY_WIDTH_RATIO));
-  return Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_MIN, floor, ratioWidth));
-}
-export function useSharedSessionLayout() {
-  useInterfaceLanguage();
-  return useContext(SharedSessionLayout);
 }
 
 interface SessionLayoutProps {
@@ -165,7 +139,7 @@ export default function SessionLayout(props: SessionLayoutProps) {
   if (shared) return <Outlet context={shared} />;
   return (
     <div
-      key={JSON.stringify([user?.tenantId, user?.id])}
+      key={JSON.stringify([authSubjectId(user), user?.tenantId, user?.id])}
       className={`sess-frame${props.navigation ? ' unified-workspace-frame' : ''}`}
     >
       <LoadFailureScope
@@ -201,7 +175,9 @@ function SessionLayoutHost({
     navigationGuard.current = guard;
   }, []);
   const mobile = useMobileForm();
+  const tablet = useTabletForm();
   const { user, status } = useAuth();
+  const { requestLogin } = useAuthChallenge();
   const desktopWindow = useDesktopWindow();
   const activeId = location.pathname.startsWith('/session/')
     ? location.pathname.split('/')[2]
@@ -217,34 +193,48 @@ function SessionLayoutHost({
   const historyPanelId = useId();
   const historyVisible = (mobile || historyAvailable) && historyOpen;
   const [sidebarPending, setSidebarPending] = useState(false);
-  const defaultHistoryWidth = navigation
-    ? HISTORY_WIDTH_FLOOR_UNIFIED
-    : HISTORY_WIDTH_FLOOR_SESSION;
   const historyPanel = useRef<HTMLElement>(null);
   const historyDrag = useRef<{ x: number; width: number } | null>(null);
-  const historyWidthCustom = useRef(storedHistoryWidth() != null);
-  const [historyWidth, setHistoryWidth] = useState(
-    () =>
-      storedHistoryWidth() ??
-      preferredHistoryWidth(
-        defaultHistoryWidth,
-        typeof window === 'undefined' ? 0 : window.innerWidth
-      )
+  const [customHistoryWidth, setCustomHistoryWidth] = useState(storedHistoryWidth);
+  const [availableWidth, setAvailableWidth] = useState(() =>
+    typeof window === 'undefined' ? 0 : window.innerWidth
   );
   const [historyResizing, setHistoryResizing] = useState(false);
-  const maxHistoryWidth = useCallback(() => {
-    const hostWidth = historyPanel.current?.parentElement?.getBoundingClientRect().width ?? 0;
-    if (hostWidth < HISTORY_WIDTH_MIN + HISTORY_WIDTH_MAIN_RESERVE) return HISTORY_WIDTH_MAX;
-    return Math.min(
-      HISTORY_WIDTH_MAX,
-      Math.max(HISTORY_WIDTH_MIN, hostWidth - HISTORY_WIDTH_MAIN_RESERVE)
-    );
-  }, []);
+  useLayoutEffect(() => {
+    const host = historyPanel.current?.parentElement;
+    if (mobile || !host) return;
+    const rail = host.querySelector<HTMLElement>(':scope > .workspace-rail');
+    const measure = () => {
+      const width = host.clientWidth || window.innerWidth;
+      setAvailableWidth(width - (rail?.offsetWidth ?? 0));
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(host);
+    if (rail) observer?.observe(rail);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [mobile, tablet]);
+  const maxHistoryWidth = Math.min(
+    HISTORY_WIDTH_MAX,
+    Math.max(HISTORY_WIDTH_MIN, availableWidth - HISTORY_WIDTH_MAIN_RESERVE)
+  );
+  const defaultHistoryWidth = Math.min(
+    HISTORY_WIDTH_PREFERRED_CAP,
+    Math.max(
+      navigation ? HISTORY_WIDTH_FLOOR_UNIFIED : HISTORY_WIDTH_FLOOR_SESSION,
+      Math.round(availableWidth * HISTORY_WIDTH_RATIO)
+    )
+  );
+  // A smaller window can constrain the column without replacing the reader's preference.
+  const historyWidth = Math.min(maxHistoryWidth, customHistoryWidth ?? defaultHistoryWidth);
   const applyHistoryWidth = useCallback(
     (value: number) => {
-      historyWidthCustom.current = true;
-      const next = Math.round(Math.min(maxHistoryWidth(), Math.max(HISTORY_WIDTH_MIN, value)));
-      setHistoryWidth(next);
+      const next = Math.round(Math.min(maxHistoryWidth, Math.max(HISTORY_WIDTH_MIN, value)));
+      setCustomHistoryWidth(next);
       try {
         localStorage.setItem(HISTORY_WIDTH_KEY, String(next));
       } catch {
@@ -254,25 +244,15 @@ function SessionLayoutHost({
     [maxHistoryWidth]
   );
   const resetHistoryWidth = useCallback(() => {
-    historyWidthCustom.current = false;
+    setCustomHistoryWidth(null);
     try {
       localStorage.removeItem(HISTORY_WIDTH_KEY);
     } catch {
-      // The column still returns to the viewport proportion for this visit.
+      // The automatic width still applies for this visit.
     }
-    setHistoryWidth(preferredHistoryWidth(defaultHistoryWidth, window.innerWidth));
-  }, [defaultHistoryWidth]);
-  useEffect(() => {
-    if (mobile) return;
-    const apply = () => {
-      if (historyWidthCustom.current) return;
-      setHistoryWidth(preferredHistoryWidth(defaultHistoryWidth, window.innerWidth));
-    };
-    apply();
-    window.addEventListener('resize', apply);
-    return () => window.removeEventListener('resize', apply);
-  }, [defaultHistoryWidth, mobile]);
-  const mobileHome = mobile && Boolean(navigation) && isDesktopHome(location);
+  }, []);
+  const home = Boolean(navigation) && isDesktopHome(location);
+  const mobileHome = mobile && home;
   const navigationSearch = mobileHome
     ? homeDeviceParams(location.search, '').toString()
     : location.search;
@@ -319,14 +299,32 @@ function SessionLayoutHost({
     setHistoryResizing(false);
     setHistoryOpen(false);
   }, []);
-  const openNewSession = useCallback(() => {
-    if (navigationGuard.current && !navigationGuard.current()) return;
-    if (mobile) closeHistory();
-    navigate(
-      navigation ? '/' : '/session',
-      navigation ? { state: { newConversation: true } } : undefined
-    );
-  }, [mobile, closeHistory, navigate, navigation]);
+  const hasHomeDraft = useRef(false);
+  const reportHomeDraft = useCallback((hasDraft: boolean) => {
+    hasHomeDraft.current = hasDraft;
+  }, []);
+  const [confirmFresh, setConfirmFresh] = useState<string>();
+  const draftOwner = JSON.stringify([authSubjectId(user), user?.tenantId, location.key]);
+  const openNewSession = useCallback(
+    (confirmed = false) => {
+      if (status === 'unauthenticated') {
+        if (mobile) closeHistory();
+        requestLogin('manual');
+        return;
+      }
+      if (mobile && navigation && hasHomeDraft.current && !confirmed) {
+        setConfirmFresh(draftOwner);
+        return;
+      }
+      if (navigationGuard.current && !navigationGuard.current()) return;
+      if (mobile) closeHistory();
+      navigate(
+        navigation ? '/' : '/session',
+        navigation ? { state: { newConversation: true } } : undefined
+      );
+    },
+    [mobile, closeHistory, navigate, navigation, draftOwner, status, requestLogin]
+  );
   useEffect(() => {
     if (desktopWindow?.foreground === false || !historyAvailable) return;
     const shortcut = (event: KeyboardEvent) => {
@@ -392,73 +390,104 @@ function SessionLayoutHost({
     document.addEventListener('keydown', dismiss);
     return () => document.removeEventListener('keydown', dismiss);
   }, [mobile, historyOpen, closeHistory]);
-  const [scheduledCollapsed, setScheduledCollapsed] = useState(false);
-  const [collapsedTasks, setCollapsedTasks] = useState<ReadonlySet<string>>(new Set());
-  const [taskLimits, setTaskLimits] = useState<Record<string, number>>({});
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [displayMode, setDisplayMode] = useState<ProjectDisplayMode>('project');
-  const catalog = useProjectsCatalog(historyVisited && status === 'authenticated');
+  const catalog = useProjectsCatalog(
+    (historyVisited || (mobile && historyVisible)) && status === 'authenticated'
+  );
   const [cursor, setCursor] = useState<string>();
-  const [loading, setLoading] = useState(false);
+  const [loadingPage, setLoadingPage] = useState<'first' | 'next' | undefined>(
+    status === 'authenticated' && historyAvailable ? 'first' : undefined
+  );
+  const loading = loadingPage !== undefined;
   const [failedPage, setFailedPage] = useState<'first' | 'next'>();
-  const error = failedPage && interfaceCopy('历史记录读取失败');
+  const error = failedPage === 'first' ? interfaceCopy('历史记录读取失败') : undefined;
   const [historyRetry, setHistoryRetry] = useState(0);
   const [reload, setReload] = useState(0);
   const historyRequest = useRef(0);
-  const historyLoaded = useRef(false);
-  const identity = `${user?.tenantId}:${user?.id}`;
+  const historyPages = useRef(0);
+  const pendingExpansion = useRef(false);
+  const identity = `${authSubjectId(user)}:${user?.tenantId}:${user?.id}`;
   const [loadedIdentity, setLoadedIdentity] = useState(identity);
   useEffect(() => {
     setSessions([]);
+    setCursor(undefined);
     setFailedPage(undefined);
-    historyLoaded.current = false;
-  }, [identity]);
+    historyPages.current = 0;
+    pendingExpansion.current = false;
+  }, [identity, status]);
 
-  useEffect(() => {
-    const request = ++historyRequest.current;
-    let cancelled = false;
-    if (status !== 'authenticated' || !historyAvailable) return;
-    // Focus-driven refreshes run silently once the list has loaded: flipping
-    // the loading state on every refocus flipped the "显示更多会话" button to
-    // "读取中…" over rendered content. Loading stays reserved for the first
-    // load and user-initiated pagination (loadMore keeps setting it itself).
-    const firstLoad = !historyLoaded.current;
-    if (firstLoad) setLoading(true);
-    setFailedPage(undefined);
-    void (async () => {
+  const readHistory = useCallback(
+    async (from?: string) => {
+      const request = ++historyRequest.current;
+      if (from) {
+        pendingExpansion.current = true;
+        setLoadingPage('next');
+      } else if (!historyPages.current) setLoadingPage('first');
+      setFailedPage(undefined);
+      let next = from;
       try {
-        const page = await listSessions({ limit: 50 });
-        if (!cancelled && request === historyRequest.current) {
-          setSessions((current) => keepUnchangedJson(current, page.sessions));
-          setCursor(page.nextCursor);
+        if (!from) {
+          const refreshed = new Map<string, SessionSummary>();
+          const depth = Math.max(1, historyPages.current);
+          let pages = 0;
+          do {
+            const page = await listSessions({
+              limit: 50,
+              historyOnly: true,
+              ...(next ? { cursor: next } : {})
+            });
+            if (request !== historyRequest.current) return;
+            for (const session of page.sessions) refreshed.set(session.id, session);
+            next = page.nextCursor;
+            pages++;
+          } while (next && pages < depth);
+          setSessions([...refreshed.values()]);
+          setCursor(next);
           setLoadedIdentity(identity);
-          historyLoaded.current = true;
+          historyPages.current = pages;
         }
+        // A refresh superseding "show more" must continue from its own fresh cursor.
+        if (!pendingExpansion.current || !next) return;
+        const page = await listSessions({ limit: 50, cursor: next, historyOnly: true });
+        if (request !== historyRequest.current) return;
+        historyPages.current++;
+        setSessions((current) => [
+          ...current,
+          ...page.sessions.filter((row) => !current.some((item) => item.id === row.id))
+        ]);
+        setCursor(page.nextCursor);
       } catch (cause) {
-        if (!cancelled && request === historyRequest.current) {
-          if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
-            setSessions([]);
-            setCursor(undefined);
-          }
-          setFailedPage('first');
+        if (request !== historyRequest.current) return;
+        const discard = cause instanceof ApiError && !canRetainQueryData(cause);
+        if (discard) {
+          setSessions([]);
+          setCursor(undefined);
+          historyPages.current = 0;
         }
+        setFailedPage(!discard && pendingExpansion.current ? 'next' : 'first');
       } finally {
-        if (!cancelled && request === historyRequest.current) setLoading(false);
+        if (request === historyRequest.current) {
+          pendingExpansion.current = false;
+          setLoadingPage(undefined);
+        }
       }
-    })();
+    },
+    [identity]
+  );
+  useEffect(() => {
+    if (status !== 'authenticated' || !historyAvailable) return;
+    void readHistory();
     return () => {
-      cancelled = true;
       historyRequest.current += 1;
     };
-  }, [activeId, identity, status, reload, historyRetry, historyAvailable]);
+  }, [activeId, status, reload, historyRetry, historyAvailable, readHistory]);
   useEffect(() => {
     const changed = () => setReload((value) => value + 1);
     window.addEventListener('keeco-projects-changed', changed);
     window.addEventListener('keeco-session-metadata-changed', changed);
-    const resumed = (event: Event) => {
-      if (status !== 'authenticated' || document.visibilityState === 'hidden') return;
-      if (event.type === 'visibilitychange' && titlePollingActiveRef.current) return;
-      changed();
+    const resumed = () => {
+      if (status === 'authenticated' && document.visibilityState !== 'hidden') changed();
     };
     window.addEventListener('focus', resumed);
     document.addEventListener('visibilitychange', resumed);
@@ -472,69 +501,18 @@ function SessionLayoutHost({
   const awaitingTitle = sessions.some(
     (entry) => entry.title === '新的会话' && entry.id !== activeSession?.id
   );
-  const titlePollingActive =
-    status === 'authenticated' && (historyVisible || mobileHome) && awaitingTitle;
-  const titlePollingActiveRef = useRef(titlePollingActive);
-  titlePollingActiveRef.current = titlePollingActive;
-  const sessionsRef = useRef(sessions);
-  sessionsRef.current = sessions;
-  // The mounted session reports title changes from its durable stream.
-  // Reconcile only placeholders whose page has released that stream.
-  useIdlePoll({
-    enabled: titlePollingActive,
-    immediate: false,
-    resetKey: identity,
-    intervalMs: 15_000,
-    idleIntervalsMs: [15_000, 30_000, 60_000],
-    maxErrorIntervalMs: 60_000,
-    onError: (cause) => {
-      if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
-        setSessions([]);
-        setCursor(undefined);
-      }
-      setFailedPage('first');
-    },
-    poll: async ({ signal }) => {
-      const request = ++historyRequest.current;
-      const page = await listSessions({ limit: 50 });
-      if (signal.aborted || request !== historyRequest.current) return 'active';
-      const previous = sessionsRef.current;
-      const next = keepUnchangedJson(previous, page.sessions);
-      if (next !== previous) {
-        sessionsRef.current = next;
-        setSessions(next);
-      }
-      setCursor(page.nextCursor);
-      setLoadedIdentity(identity);
-      historyLoaded.current = true;
-      setFailedPage(undefined);
-      return next !== previous ? 'active' : 'idle';
-    }
-  });
-  async function loadMore() {
-    if (!cursor || loading) return;
-    const request = ++historyRequest.current;
-    setLoading(true);
-    setFailedPage(undefined);
-    try {
-      const page = await listSessions({ limit: 50, cursor });
-      if (request !== historyRequest.current) return;
-      setSessions((current) => [
-        ...current,
-        ...page.sessions.filter((row) => !current.some((item) => item.id === row.id))
-      ]);
-      setCursor(page.nextCursor);
-    } catch (cause) {
-      if (request !== historyRequest.current) return;
-      const denied = cause instanceof ApiError && [401, 403].includes(cause.status);
-      if (denied) {
-        setSessions([]);
-        setCursor(undefined);
-      }
-      setFailedPage(denied ? 'first' : 'next');
-    } finally {
-      if (request === historyRequest.current) setLoading(false);
-    }
+  useEffect(() => {
+    if (status !== 'authenticated' || !(historyVisible || mobileHome) || !awaitingTitle) return;
+    // The mounted session reports title changes from its durable stream.
+    // Reconcile only placeholders whose page has released that stream.
+    return pollWhileVisible(() => setReload((value) => value + 1), 15_000);
+  }, [status, historyVisible, mobileHome, awaitingTitle, identity]);
+  function loadMore() {
+    if (cursor && !loading) return readHistory(cursor);
+  }
+  function retryHistory() {
+    setLoadingPage('first');
+    setHistoryRetry((value) => value + 1);
   }
   const visible = useMemo(
     () =>
@@ -552,50 +530,20 @@ function SessionLayoutHost({
         : [],
     [loadedIdentity, identity, sessions, displayMode]
   );
-  const scheduledTasks = useMemo(() => {
-    const tasks = new Map<string, { id: string; name: string; runs: SessionSummary[] }>();
-    for (const entry of scheduled) {
-      const id = entry.scheduledTaskId ?? entry.id;
-      const task = tasks.get(id);
-      if (task) task.runs.push(entry);
-      else
-        tasks.set(id, {
-          id,
-          name: entry.scheduledTaskName ?? sessionTitle(entry),
-          runs: [entry]
-        });
-    }
-    for (const task of tasks.values())
-      task.runs.sort((a, b) => (b.scheduledAt ?? '').localeCompare(a.scheduledAt ?? ''));
-    return [...tasks.values()];
-  }, [scheduled]);
-  const groups = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const yesterday = new Date(today);
-    yesterday.setDate(yesterday.getDate() - 1);
-    const week = new Date(today);
-    week.setDate(week.getDate() - 7);
-    const values = new Map<string, SessionSummary[]>();
-    for (const entry of visible) {
-      const time = new Date(entry.updatedAt);
-      const label =
-        time >= today
-          ? interfaceCopy('今天')
-          : time >= yesterday
-            ? interfaceCopy('昨天')
-            : time >= week
-              ? interfaceCopy('近 7 天')
-              : interfaceCopy('更早');
-      values.set(label, [...(values.get(label) ?? []), entry]);
-    }
-    return [...values.entries()];
-  }, [visible, interfaceLanguage]);
-
+  const groups = useMemo(() => historyDateGroups(visible), [visible, interfaceLanguage]);
+  const beforeNavigate = useCallback(() => {
+    if (navigationGuard.current && !navigationGuard.current()) return false;
+    if (mobile) closeHistory();
+    return true;
+  }, [mobile, closeHistory]);
   const context = useMemo<SessionLayoutContext>(
     () => ({
       setProjectFilesOpener,
       openProjectFiles: (id, name) => {
+        if (hostCapability('mobileRuntime')) {
+          if (beforeNavigate()) navigate(projectManagementHref(id) + '&tab=files');
+          return;
+        }
         projectFilesOpener.current?.(id, name);
         if (mobile) closeHistory();
       },
@@ -606,11 +554,7 @@ function SessionLayoutHost({
       historyOpen: historyVisible,
       historyPanelId,
       toggleHistory: () => (historyVisible ? closeHistory() : openHistory()),
-      beforeNavigate: () => {
-        if (navigationGuard.current && !navigationGuard.current()) return false;
-        if (mobile) closeHistory();
-        return true;
-      }
+      beforeNavigate
     }),
     [
       historyVisible,
@@ -618,6 +562,8 @@ function SessionLayoutHost({
       setDraftNavigationGuard,
       mobile,
       setProjectFilesOpener,
+      beforeNavigate,
+      navigate,
       closeHistory,
       openHistory
     ]
@@ -631,11 +577,19 @@ function SessionLayoutHost({
           catalog.projects.find((project) => project.id === projectId)?.name)
         : undefined;
   }, [catalog.projects]);
-  const historyEntry = (entry: SessionSummary, taskName?: string) => (
+  const historyEntry = (
+    entry: SessionSummary,
+    { taskName, recent = false }: { taskName?: string; recent?: boolean } = {}
+  ) => (
     <li key={entry.id}>
-      <SessionProjectMenu session={entry}>
+      <SessionProjectMenu
+        session={entry}
+        alwaysShowActions={recent}
+        actionIcon={recent ? <span className="mobile-menu-more" aria-hidden /> : undefined}
+      >
         <BrowserActivityRow sessionId={entry.id}>
           <SidebarLink
+            recent={recent}
             nested={taskName !== undefined}
             draggable={false}
             to={`/session/${encodeURIComponent(entry.id)}`}
@@ -646,7 +600,7 @@ function SessionLayoutHost({
               if (mobile) closeHistory();
             }}
           >
-            {taskName === undefined && (
+            {!recent && taskName === undefined && (
               <NativeAgentBadge
                 iconOnly
                 fallback={entry.scheduledTask ? 'automation' : 'keeco'}
@@ -655,7 +609,7 @@ function SessionLayoutHost({
             )}
             <SessionHistoryLabel
               session={entry}
-              projectName={projectNames(entry.projectId)}
+              projectName={recent ? undefined : projectNames(entry.projectId)}
               timeOnly={sessionTitle(entry) === taskName}
             />
             <SessionActivityIndicator sessionId={entry.id} />
@@ -668,137 +622,71 @@ function SessionLayoutHost({
   // Merged browsing lists recent conversations first; the project tree follows.
   const historyList = (
     <>
-      {loading && !historyLoaded.current && !historyCollapsed ? (
+      {loading && !historyPages.current && !historyCollapsed ? (
         <SidebarLoading label={interfaceCopy('读取中…')} />
       ) : null}
-      {error && (!historyCollapsed || (scheduled.length > 0 && !scheduledCollapsed)) ? (
-        <LoadFailure
-          title={error}
-          onRetry={failedPage === 'next' ? loadMore : () => setHistoryRetry((value) => value + 1)}
-          isFetching={loading}
-        />
+      {error && (!historyCollapsed || scheduled.length > 0) ? (
+        <LoadFailure title={error} onRetry={retryHistory} isFetching={loading} />
       ) : null}
-      {scheduled.length > 0 && (
+      <ScheduledHistory
+        id="scheduled-session-list"
+        entries={scheduled}
+        activeId={activeId}
+        renderEntry={(entry, taskName) => historyEntry(entry, { taskName })}
+      />
+      {(!navigation || visible.length > 0 || error) && (
         <>
           <div className="sess-project-heading">
             <h2>
               <SidebarSectionButton
                 htmlType="button"
                 className="sess-section-toggle"
-                aria-expanded={!scheduledCollapsed}
-                aria-controls="scheduled-session-list"
-                onClick={() => setScheduledCollapsed((collapsed) => !collapsed)}
+                aria-expanded={!historyCollapsed}
+                aria-controls="session-history-list"
+                onClick={() => setHistoryCollapsed((value) => !value)}
               >
-                {interfaceCopy('定时任务运行记录')}
-                {scheduledCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                {displayMode === 'recent' ? interfaceCopy('最近会话') : interfaceCopy('未归入项目')}
+                {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
               </SidebarSectionButton>
             </h2>
           </div>
-          <section
-            className="sess-history-group"
-            id="scheduled-session-list"
-            hidden={scheduledCollapsed}
-            aria-label={interfaceCopy('定时任务运行记录')}
-          >
-            {scheduledTasks.map((task) => {
-              const expanded = !collapsedTasks.has(task.id);
-              const limit = taskLimits[task.id] ?? 5;
-              return (
-                <div className="sess-project-tree-item" key={task.id}>
-                  <div className="sess-project-tree-row">
-                    <SidebarItemButton
-                      kind="disclosure"
-                      type={mobile ? 'text' : undefined}
-                      htmlType="button"
-                      className="sess-project-tree-name"
-                      aria-expanded={expanded}
-                      title={task.name}
-                      onClick={() =>
-                        setCollapsedTasks((current) => {
-                          const next = new Set(current);
-                          if (!next.delete(task.id)) next.add(task.id);
-                          return next;
-                        })
-                      }
-                    >
-                      <span className="sess-project-tree-mark">
-                        <spectrumIcons.calendar size={15} />
-                      </span>
-                      <span className="sess-project-title">{task.name}</span>
-                    </SidebarItemButton>
-                  </div>
-                  {expanded ? (
-                    <div className="sess-project-children">
-                      <ul>
-                        {task.runs
-                          .filter((entry, index) => index < limit || entry.id === activeId)
-                          .map((entry) => historyEntry(entry, task.name))}
-                      </ul>
-                      {task.runs.length > limit ? (
-                        <SidebarItemButton
-                          kind="pagination"
-                          htmlType="button"
-                          className="sess-text-button sess-history-pagination"
-                          onClick={() =>
-                            setTaskLimits((current) => ({ ...current, [task.id]: limit + 10 }))
-                          }
-                        >
-                          {interfaceCopy('显示更多')}
-                        </SidebarItemButton>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </section>
+          <div id="session-history-list" className="sess-history-list" hidden={historyCollapsed}>
+            {groups.map(([label, entries]) => (
+              <section className="sess-history-group" key={label}>
+                <h2>{label}</h2>
+                <ul>{entries.map((entry) => historyEntry(entry))}</ul>
+              </section>
+            ))}
+            {!navigation && !loading && !error && !visible.length ? (
+              <StatusNotice as="p" tone="neutral" className="sess-muted">
+                {displayMode === 'recent'
+                  ? interfaceCopy('暂无会话')
+                  : interfaceCopy('暂无未归入项目的会话')}
+              </StatusNotice>
+            ) : null}
+          </div>
         </>
       )}
-      {(!navigation || visible.length > 0 || error) && (
-        <div className="sess-project-heading">
-          <h2>
-            <SidebarSectionButton
-              htmlType="button"
-              className="sess-section-toggle"
-              aria-expanded={!historyCollapsed}
-              aria-controls="session-history-list"
-              onClick={() => setHistoryCollapsed((value) => !value)}
-            >
-              {displayMode === 'recent' ? interfaceCopy('最近会话') : interfaceCopy('未归入项目')}
-              {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-            </SidebarSectionButton>
-          </h2>
-        </div>
-      )}
-      <div id="session-history-list" hidden={historyCollapsed}>
-        {groups.map(([label, entries]) => (
-          <section className="sess-history-group" key={label}>
-            <h2>{label}</h2>
-            <ul>{entries.map((entry) => historyEntry(entry))}</ul>
-          </section>
-        ))}
-        {!navigation && !loading && !error && !visible.length ? (
-          <StatusNotice as="p" tone="neutral" className="sess-muted">
-            {displayMode === 'recent'
-              ? interfaceCopy('暂无会话')
-              : interfaceCopy('暂无未归入项目的会话')}
-          </StatusNotice>
-        ) : null}
-      </div>
-      {cursor && !historyCollapsed && !failedPage ? (
+      {cursor && !historyCollapsed && failedPage === 'next' ? (
+        <LoadFailureScope>
+          <LoadFailure title={interfaceCopy('历史记录读取失败')} onRetry={loadMore} />
+        </LoadFailureScope>
+      ) : cursor && !historyCollapsed && !failedPage ? (
         <SidebarItemButton
           kind="pagination"
           htmlType="button"
           className="sess-text-button sess-history-pagination"
           disabled={loading}
+          loading={loadingPage === 'next'}
           onClick={() => void loadMore()}
         >
-          {loading ? interfaceCopy('读取中…') : interfaceCopy('显示更多会话')}
+          {loadingPage === 'next' ? interfaceCopy('正在读取会话…') : interfaceCopy('显示更多会话')}
         </SidebarItemButton>
       ) : null}
     </>
   );
   const historyContent = (devicePicker = true) => {
+    const selectedDevice = devicePicker ? historyDevice : routeDevice;
     const deviceSwitcher =
       devicePicker && status === 'authenticated' ? (
         <MobileHomeDevices
@@ -820,19 +708,39 @@ function SessionLayoutHost({
         {mobile ? deviceSwitcher : null}
         {devicePicker && (!historyDevice || !navigation) && (
           <div className="sess-history-tools">
-            {!historyDevice && (
-              <SidebarLink
-                kind="create"
-                to={navigation ? '/' : '/session'}
-                state={navigation ? { newConversation: true } : undefined}
-                className="sess-new-session"
-                onClick={() => {
-                  if (mobile) closeHistory();
-                }}
+            {tablet && navigation ? (
+              <ListItemButton
+                variant="cell"
+                className="tablet-session-search-action"
+                onClick={() =>
+                  window.dispatchEvent(new CustomEvent('keeco:open-search', { detail: 'sessions' }))
+                }
               >
-                <Plus size={15} />
-                {interfaceCopy('新会话')}
-              </SidebarLink>
+                <span className="tablet-session-search">
+                  <strong>{interfaceCopy('本机')}</strong>
+                  <span>
+                    {interfaceCopy('搜索会话')} <ChevronRight size={16} />
+                  </span>
+                </span>
+              </ListItemButton>
+            ) : (
+              !historyDevice && (
+                <SidebarLink
+                  kind="create"
+                  to={navigation ? '/' : '/session'}
+                  state={navigation ? { newConversation: true } : undefined}
+                  className="sess-new-session"
+                  onClick={(event) => {
+                    if (status === 'unauthenticated') {
+                      event.preventDefault();
+                      openNewSession();
+                    } else if (mobile) closeHistory();
+                  }}
+                >
+                  <Plus size={15} />
+                  {interfaceCopy('新会话')}
+                </SidebarLink>
+              )
             )}
             {/* The unified workspace collapses history from the rail toggle. */}
             {!navigation && (
@@ -848,14 +756,15 @@ function SessionLayoutHost({
             )}
           </div>
         )}
-        <div
+        <SidebarDirectory
+          density={mobile ? 'touch' : navigation ? 'compact' : undefined}
           className="sess-history-scroll"
           aria-busy={!mobile && !historyDevice && sidebarPending ? true : undefined}
         >
-          {devicePicker && historyDevice ? (
+          {selectedDevice ? (
             <RemoteSessionNavigation
-              showDirectoryError={false}
-              deviceId={historyDevice}
+              showDirectoryError={!devicePicker}
+              deviceId={selectedDevice}
               refresh={reload}
               beforeNavigate={() => navigationGuard.current?.() ?? true}
             />
@@ -863,7 +772,7 @@ function SessionLayoutHost({
             <SidebarLoadingScope overlay onPendingChange={mobile ? undefined : setSidebarPending}>
               {status === 'authenticated' ? (
                 <PinnedSessions
-                  heading={mobile ? interfaceCopy('置顶') : undefined}
+                  heading={interfaceCopy('置顶')}
                   key={`pins:${identity}`}
                   activeId={activeId}
                   reload={reload}
@@ -885,6 +794,7 @@ function SessionLayoutHost({
                       : sessions.find((session) => session.id === activeId)?.projectId
                   }
                   knownSessions={sessions}
+                  refreshingHistory={loadingPage === 'first' && historyPages.current > 0}
                   reload={reload}
                   onModeChange={setDisplayMode}
                   beforeNavigate={() => navigationGuard.current?.() ?? true}
@@ -896,7 +806,7 @@ function SessionLayoutHost({
               {status !== 'authenticated' || displayMode !== 'recent' ? historyList : null}
             </SidebarLoadingScope>
           )}
-        </div>
+        </SidebarDirectory>
         {mobile ? null : deviceSwitcher}
       </div>
     );
@@ -906,21 +816,56 @@ function SessionLayoutHost({
     <SharedSessionLayout.Provider
       value={{
         ...context,
+        requestNewSession: openNewSession,
+        reportHomeDraft,
         recentHistory: {
           sessions: loadedIdentity === identity ? sessions : [],
           home: {
             catalog,
-            reload,
             hasMore: Boolean(cursor),
             loadMore,
-            retry: failedPage === 'next' ? loadMore : () => setHistoryRetry((value) => value + 1)
+            moreFailed: failedPage === 'next',
+            retry: retryHistory
           },
           loading: loading || (status === 'authenticated' && loadedIdentity !== identity && !error),
           error
         },
-        mobileSidebarHistory: mobile && historyAvailable ? historyContent() : undefined
+        mobileSidebarHistory:
+          mobile && historyAvailable && status === 'authenticated'
+            ? {
+                recent:
+                  loadedIdentity === identity && sessions.length ? (
+                    <ul className="mobile-menu-recent">
+                      {sessions.slice(0, 3).map((entry) => historyEntry(entry, { recent: true }))}
+                    </ul>
+                  ) : loading ? (
+                    <SidebarLoading label={interfaceCopy('读取中…')} />
+                  ) : !error ? (
+                    <StatusNotice as="p" tone="neutral" className="sess-muted">
+                      {interfaceCopy('暂无会话')}
+                    </StatusNotice>
+                  ) : null,
+                all: historyContent(false)
+              }
+            : undefined
       }}
     >
+      {confirmFresh && confirmFresh === draftOwner && (
+        <Modal
+          open
+          title={interfaceCopy('清空草稿并新建会话？')}
+          okText={interfaceCopy('清空并新建')}
+          okButtonProps={{ danger: true }}
+          cancelText={interfaceCopy('取消')}
+          onCancel={() => setConfirmFresh(undefined)}
+          onOk={() => {
+            setConfirmFresh(undefined);
+            openNewSession(true);
+          }}
+        >
+          {interfaceCopy('当前首页草稿中的文字和附件将被移除。')}
+        </Modal>
+      )}
       <BrowserActivityProvider
         key={identity}
         enabled={
@@ -936,6 +881,8 @@ function SessionLayoutHost({
         >
           <div
             className={`sess-root${navigation ? ' unified-workspace' : ''}`}
+            data-desktop-home={(!mobile && home) || undefined}
+            data-desktop-conversation={(!mobile && conversationHeader) || undefined}
             data-history-open={historyVisible}
             data-mobile-conversation={mobile && conversationHeader}
             onClickCapture={(event) => {
@@ -995,7 +942,7 @@ function SessionLayoutHost({
                     active={historyResizing}
                     aria-label={interfaceCopy('调整会话列表宽度')}
                     aria-valuemin={HISTORY_WIDTH_MIN}
-                    aria-valuemax={HISTORY_WIDTH_MAX}
+                    aria-valuemax={maxHistoryWidth}
                     aria-valuenow={historyWidth}
                     title={interfaceCopy('拖动调整宽度；双击恢复默认比例')}
                     onDoubleClick={resetHistoryWidth}
@@ -1009,7 +956,7 @@ function SessionLayoutHost({
                             : event.key === 'Home'
                               ? HISTORY_WIDTH_MIN
                               : event.key === 'End'
-                                ? maxHistoryWidth()
+                                ? maxHistoryWidth
                                 : undefined;
                       if (next === undefined) return;
                       event.preventDefault();
@@ -1070,11 +1017,22 @@ function SessionLayoutHost({
                   <MobileShellTopBar
                     className="mobile-page-header"
                     title={
-                      settingsSurface
-                        ? settingsPageTitle(location.pathname, location.search, location.hash)
-                        : (workspaceNavEntries.find((entry) =>
-                            entry.matches(location.pathname, location.search)
-                          )?.label ?? 'KeeCo')
+                      settingsSurface ? (
+                        settingsDetail ? (
+                          settingsPageTitle(location.pathname, location.search, location.hash)
+                        ) : (
+                          <span
+                            className="mobile-settings-title"
+                            data-android={androidPresentation() || undefined}
+                          >
+                            {interfaceCopy('设置')}
+                          </span>
+                        )
+                      ) : (
+                        (workspaceNavEntries.find((entry) =>
+                          entry.matches(location.pathname, location.search)
+                        )?.label ?? 'KeeCo')
+                      )
                     }
                     back={
                       settingsDetail
@@ -1085,21 +1043,25 @@ function SessionLayoutHost({
                                 navigate('/settings', { state: location.state });
                             }
                           }
-                        : undefined
+                        : settingsSurface
+                          ? { label: interfaceCopy('关闭设置'), onBack: closeSettings }
+                          : undefined
                     }
                     actions={
-                      <IconButton
-                        htmlType="button"
-                        label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
-                        icon={<X size={20} aria-hidden />}
-                        onClick={() => {
-                          if (settingsSurface) {
-                            closeSettings();
-                            return;
-                          }
-                          if (context.beforeNavigate?.()) navigate('/');
-                        }}
-                      />
+                      (!settingsSurface || settingsDetail) && (
+                        <IconButton
+                          htmlType="button"
+                          label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
+                          icon={<X size={20} aria-hidden />}
+                          onClick={() => {
+                            if (settingsSurface) {
+                              closeSettings();
+                              return;
+                            }
+                            if (context.beforeNavigate?.()) navigate('/');
+                          }}
+                        />
+                      )
                     }
                   />
                 )}

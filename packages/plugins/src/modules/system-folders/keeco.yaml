@@ -1,0 +1,111 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: folders
+  version: 1.0.0
+  icon: icon.svg
+  title: 文件夹
+  description: 由你在系统界面里选一个文件夹交给 KeeCo，之后智能体可以列出其中的文件，并把其中一个文件取到当前任务里。只有你选的文件夹可以访问，随时可以撤回。每次列出和取用都要你在手机上确认。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Folders
+      description: 'You pick a folder in the system interface and hand it to KeeCo; an agent can then list its files and bring one of them into the current task. Only the folders you picked are reachable, and you can withdraw one at any time. You confirm each listing and each file on the phone.'
+  tags:
+    zh-CN:
+      - 文件夹
+    en:
+      - Folders
+spec:
+  patches:
+    insert:
+      - id: keeco-system-folders
+        name: '@keeco/plugins/folders'
+  platforms: [ios, android]
+  operations:
+    folder.grant:
+      kind: application
+      entry: keeco-system-folders
+      version: 1.0.0
+      title: 选择可访问的文件夹
+
+      description: 打开系统文件夹选择器，由你选一个文件夹交给 KeeCo。
+
+      operation: folder.grant
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/folder.grant
+      permissions:
+        device:
+          resourceType: device
+          action: folder.grant
+    folders.read:
+      kind: application
+      entry: keeco-system-folders
+      version: 1.0.0
+      title: 查看已授权的文件夹
+
+      description: 列出你已经交给 KeeCo 的文件夹。
+
+      operation: folders.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/folders.read
+      permissions:
+        device:
+          resourceType: device
+          action: folders.read
+    folder.list:
+      kind: application
+      entry: keeco-system-folders
+      version: 1.0.0
+      title: 列出文件夹内容
+
+      description: 列出已授权文件夹里的文件和子文件夹，每次都由你在手机上确认。
+
+      operation: folder.list
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/folder.list
+      permissions:
+        device:
+          resourceType: device
+          action: folder.list
+    folder.fetch:
+      kind: application
+      entry: keeco-system-folders
+      version: 1.0.0
+      title: 取用文件夹里的文件
+
+      description: 把已授权文件夹里的一个文件取到当前任务里，每次都由你在手机上确认。
+
+      operation: folder.fetch
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/folder.fetch
+      permissions:
+        device:
+          resourceType: device
+          action: folder.fetch
+    folder.revoke:
+      kind: application
+      entry: keeco-system-folders
+      version: 1.0.0
+      title: 撤回文件夹授权
+
+      description: 撤回一个文件夹的授权。
+
+      operation: folder.revoke
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/folder.revoke
+      permissions:
+        device:
+          resourceType: device
+          action: folder.revoke

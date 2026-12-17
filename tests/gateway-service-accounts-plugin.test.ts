@@ -106,7 +106,7 @@ function keyRecord(id: string, token: string): GatewayApiKeyRecord {
     tenantId: TENANT,
     userId: 'owner-1',
     name: 'seeded',
-    tokenPreview: 'lkdg_…seed',
+    tokenPreview: `${token.slice(0, 13)}…${token.slice(-4)}`,
     tokenHash: hashGatewayToken(token),
     scopes: {},
     status: 'active',
@@ -116,8 +116,6 @@ function keyRecord(id: string, token: string): GatewayApiKeyRecord {
     createdAt: FIXED_NOW.toISOString(),
     updatedAt: FIXED_NOW.toISOString(),
     serviceAccountId: ACCOUNT,
-    purpose: 'general',
-    appKind: 'api_key',
     rotationDueAt: null,
     hashScheme: CURRENT_HASH_SCHEME
   };
@@ -127,7 +125,7 @@ describe('gateway key Cordis plugin (round 2)', () => {
   it('disposal waits for an admitted verification and the borrowed store survives', async () => {
     const keyStore = new BorrowedKeyStore();
     keyStore.writeGate.resolve(); // seeding writes run open; only reads gate here
-    const token = `lkdg_${randomBytes(24).toString('base64url')}`;
+    const token = `keeco-sk-${randomBytes(24).toString('hex')}`;
     await keyStore.insert(keyRecord('gk_seed', token));
     const app = new Context();
     const fiber = app.plugin(makePluginDeps(keyStore));

@@ -1,3 +1,4 @@
+import { keyAccess, keyCatalog } from '../gateway-key-models.js';
 import { PEER_RELAY_PROTOCOL } from '@keeco/connections';
 import {
   BrokerResultSink,
@@ -37,6 +38,13 @@ import { createServer } from 'node:http';
 import { sep } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { ASR_STREAM_PROTOCOL } from '../asr.js';
+import { gatewayKeyAdmission } from '../gateway.js';
+import {
+  registerRealtimeGateway,
+  MODEL_REALTIME_KEY_PATH,
+  MODEL_REALTIME_PATH,
+  MODEL_REALTIME_PROTOCOL
+} from '../gateway-realtime.js';
 import {
   SqlCompositionPublicationStore,
   compositionArtifactVerifier,
@@ -100,14 +108,18 @@ export async function mountRealtime(d: ProductRoutesScope) {
   await app.register(websocket, {
     options: {
       server: wsDispatch,
-      handleProtocols: (protocols: Set<string>) =>
-        protocols.has(ASR_STREAM_PROTOCOL)
-          ? ASR_STREAM_PROTOCOL
-          : protocols.has(INTERACTION_VIEW_PROTOCOL)
-            ? INTERACTION_VIEW_PROTOCOL
-            : protocols.has(INTERACTION_NODE_PROTOCOL)
-              ? INTERACTION_NODE_PROTOCOL
-              : false
+      handleProtocols: (protocols: Set<string>, request) =>
+        (request.url?.split('?')[0] === MODEL_REALTIME_PATH ||
+          request.url?.split('?')[0] === MODEL_REALTIME_KEY_PATH) &&
+        protocols.has(MODEL_REALTIME_PROTOCOL)
+          ? MODEL_REALTIME_PROTOCOL
+          : protocols.has(ASR_STREAM_PROTOCOL)
+            ? ASR_STREAM_PROTOCOL
+            : protocols.has(INTERACTION_VIEW_PROTOCOL)
+              ? INTERACTION_VIEW_PROTOCOL
+              : protocols.has(INTERACTION_NODE_PROTOCOL)
+                ? INTERACTION_NODE_PROTOCOL
+                : false
     },
     // A graceful WebSocket close waits for every browser to answer the close
     // handshake. During process shutdown that can hold Fastify's underlying
@@ -130,6 +142,52 @@ export async function mountRealtime(d: ProductRoutesScope) {
       });
     }
   });
+  if (d.catalogStore && d.modelPolicy && d.catalogCredentials) {
+    const resources = {
+      store: d.catalogStore,
+      policy: d.modelPolicy,
+      credentials: d.catalogCredentials,
+      quotaGuard: d.quotaGuard,
+      usageMeter: d.usageMeter,
+      traceSink: d.traceSink,
+      onError: (message: string) => app.log.warn({ component: 'model-gateway' }, message)
+    };
+    if (d.gatewayKeys && d.pool)
+      registerRealtimeGateway(app, MODEL_REALTIME_KEY_PATH, {
+        ...resources,
+        resolveActor: gatewayKeyAdmission(
+          d.gatewayKeys,
+          keyAccess(
+            d.pool,
+            keyCatalog(d.catalogStore, d.modelPolicy),
+            d.serviceAccounts?.authority ?? null
+          )
+        )
+      });
+    if (sessionGuard)
+      registerRealtimeGateway(app, MODEL_REALTIME_PATH, {
+        ...resources,
+        resolveActor: async (request) => {
+          const principal = request.raw.sessionPrincipal;
+          if (!principal?.accountId) return null;
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            accountAuthentication: principal.accountAuthentication,
+            authorizeModel: async () => {
+              const live = await sessionGuard.verifyUpgrade(request.raw);
+              if (
+                !('principal' in live) ||
+                live.principal.accountId !== principal.accountId ||
+                live.principal.user.id !== principal.user.id ||
+                live.principal.user.tenantId !== principal.user.tenantId
+              )
+                throw new Error('model_realtime_session_revoked');
+            }
+          };
+        }
+      });
+  }
   const peerRelay =
     pool && deviceTrust
       ? registerPeerRelayRoutes(
@@ -432,6 +490,14 @@ export async function mountRealtime(d: ProductRoutesScope) {
         return;
       }
       if (
+        d.gatewayKeys &&
+        request.url?.split('?')[0] === MODEL_REALTIME_KEY_PATH &&
+        request.headers['sec-websocket-protocol'] === MODEL_REALTIME_PROTOCOL
+      ) {
+        wsDispatch.emit('upgrade', request, socket, head);
+        return;
+      }
+      if (
         d.registerDeviceSpeech &&
         request.url?.split('?')[0] === '/api/v1/device-resources/speech' &&
         offeredProtocols(request.headers['sec-websocket-protocol']).includes(ASR_STREAM_PROTOCOL)
@@ -445,6 +511,10 @@ export async function mountRealtime(d: ProductRoutesScope) {
       const offered = offeredProtocols(request.headers['sec-websocket-protocol']);
       if (
         request.url?.split('?')[0] !== '/api/v1/account/devices/presence' &&
+        !(
+          request.url?.split('?')[0] === MODEL_REALTIME_PATH &&
+          offered.includes(MODEL_REALTIME_PROTOCOL)
+        ) &&
         !offered.includes(ASR_STREAM_PROTOCOL) &&
         !offered.includes(INTERACTION_VIEW_PROTOCOL)
       ) {

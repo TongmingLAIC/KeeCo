@@ -47,6 +47,7 @@ it.each(['desktop', 'mobile'] as const)(
       const get = (url: string) => host.app.inject({ url, headers });
       const post = (url: string, payload = {}) =>
         host.app.inject({ method: 'POST', url, headers, payload });
+      await expect.poll(async () => (await get('/api/v1/notifications')).statusCode).toBe(200);
       const detail = (await get('/api/v1/standard-plugins/installations'))
         .json()
         .find(
@@ -62,7 +63,6 @@ it.each(['desktop', 'mobile'] as const)(
           .capabilities.map((c: { id: string }) => c.id)
           .sort()
       ).toEqual(['notifications.markRead', 'notifications.read']);
-      await expect.poll(async () => (await get('/api/v1/notifications')).statusCode).toBe(200);
       const db = host.runtime.context.sqliteDatabase;
       await get('/api/v1/notifications');
       await get('/api/self/v1/notifications');

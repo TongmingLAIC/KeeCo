@@ -154,3 +154,80 @@
   text-align: start;
   padding-inline-start: calc(12px + var(--keeco-outline-depth, 0) * 12px);
 }
+
+.keeco-close-button-quiet.keeco-button {
+  width: calc(var(--keeco-space-8) + var(--keeco-space-1));
+  min-height: calc(var(--keeco-space-8) + var(--keeco-space-1));
+  padding: 0;
+  color: inherit;
+}
+
+.keeco-action-list > .keeco-button.ant-btn {
+  min-height: 44px;
+  font-weight: var(--keeco-weight-regular);
+  text-align: start;
+}
+.keeco-action-list > .keeco-button.ant-btn:not(.keeco-button-inline) {
+  justify-content: flex-start;
+  padding-inline: var(--keeco-space-2);
+}
+.keeco-action-list > .keeco-button.ant-btn:not(:disabled) {
+  color: var(--keeco-color-popup-text);
+}
+.keeco-action-list > .keeco-button.ant-btn:not(:disabled):hover {
+  background: var(--keeco-color-popup-fill);
+  box-shadow: none;
+}
+.keeco-action-list-divided > .keeco-button.ant-btn {
+  border: 0;
+  border-radius: 0;
+}
+.keeco-action-list-divided > .keeco-button + .keeco-button.ant-btn {
+  border-top: 1px solid var(--keeco-color-split);
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .keeco-button.ant-btn[data-mobile-action] {
+    min-height: 50px;
+    padding: var(--keeco-space-2) var(--keeco-space-3);
+    border-radius: var(--keeco-mobile-radius);
+    font-size: var(--keeco-mobile-section);
+    font-weight: var(--keeco-weight-medium);
+    overflow-wrap: anywhere;
+    &:not(.ant-btn-color-dangerous) {
+      border: none;
+      box-shadow: none;
+      color: var(--keeco-mobile-accent);
+      background: var(--keeco-mobile-selected);
+      &[data-mobile-action='primary']:not(:disabled):not(.ant-btn-disabled) {
+        color: var(--keeco-color-on-media);
+        background: var(--keeco-mobile-gradient);
+      }
+      &:is(:disabled, .ant-btn-disabled) {
+        color: var(--keeco-mobile-secondary);
+      }
+    }
+    &:active:not(:disabled):not(.ant-btn-disabled) {
+      filter: brightness(0.94);
+    }
+  }
+  [data-android] .keeco-button.ant-btn[data-mobile-action] {
+    border-radius: var(--keeco-radius-pill);
+  }
+}
+
+.keeco-icon-button.ant-btn[data-surface] {
+  width: 44px;
+  min-height: 44px;
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-mobile-soft, var(--keeco-color-bg-fill));
+  &[data-surface='canvas'] {
+    background: var(--keeco-mobile-canvas);
+  }
+  &[data-surface='paper'] {
+    background: var(--keeco-mobile-paper, var(--keeco-color-bg-container));
+  }
+  &:is([aria-pressed='true'], [aria-expanded='true']) {
+    box-shadow: var(--keeco-shadow-ring);
+  }
+}

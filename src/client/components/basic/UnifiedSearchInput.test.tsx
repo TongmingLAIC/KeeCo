@@ -24,6 +24,24 @@ describe('UnifiedSearchInput', () => {
     vi.unstubAllGlobals();
   });
 
+  it('clears a mobile query without submitting the enclosing form', () => {
+    const onChange = vi.fn();
+    const onSubmit = vi.fn();
+    render(
+      <form onSubmit={onSubmit}>
+        <UnifiedSearchInput
+          presentation="mobile"
+          placeholder="搜索项目"
+          value="项目"
+          onChange={onChange}
+        />
+      </form>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '清空 搜索项目' }));
+    expect(onChange).toHaveBeenCalledWith('');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('does not render an inert search button when no search action exists', () => {
     render(<UnifiedSearchInput searchLabel="搜索模型" />);
 

@@ -16,7 +16,7 @@ import {
   type DesktopLocalFilePage,
   type DesktopLocalFolder,
   type DesktopLocalFolderChoice
-} from '@keeco/contracts';
+} from '@keeco/contracts/desktop-host';
 
 import type { FolderDecision } from './local-folder-trust.js';
 

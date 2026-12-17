@@ -270,7 +270,6 @@ async function fixture() {
     { port: {} as never, policy: async () => ({ kind: 'allow' }) },
     undefined,
     undefined,
-    undefined,
     new ConnectorToolPreparation({
       store,
       invocation: () => lane,

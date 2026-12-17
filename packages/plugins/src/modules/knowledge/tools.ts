@@ -31,6 +31,7 @@ export function knowledgeTools(options: KnowledgeToolsOptions): BuiltinToolContr
     description: `${definition.description} 无须用户预先选择库或提供成员 ID；缺少授权时宿主会请求授权。结果中的覆盖范围和部分失败必须如实说明。`,
     schema: knowledgeToolSchema(definition.id),
     sideEffect: 'none' as const,
+    parallelRead: true as const,
     executionTimeoutMs: 90_000,
     async run(raw, run, signal, dispatch) {
       signal?.throwIfAborted();

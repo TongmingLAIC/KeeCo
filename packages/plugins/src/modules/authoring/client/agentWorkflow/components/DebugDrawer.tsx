@@ -764,6 +764,10 @@ export function DebugDrawer({
           aria-label={interfaceCopy('清空调试对话')}
           title={interfaceCopy('清空')}
           disabled={executionActive}
+          confirmationTone="danger"
+          confirmTitle={interfaceCopy('清除调试对话？')}
+          confirmContent={interfaceCopy('保留当前配置，只清除本次调试消息。')}
+          confirmLabel={interfaceCopy('清除')}
           onConfirm={clearConversation}
         />
       </>

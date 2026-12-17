@@ -11,44 +11,52 @@ type Handoff = {
   };
 };
 type Facade = { load(value: Handoff): void };
+type Channel = {
+  facade: Facade;
+  pending: WeakMap<HTMLScriptElement, (value: Handoff) => void>;
+  owners: number;
+};
+const channels = new WeakMap<Document, Channel>();
+
+// Only script dispatch is shared. Each loader keeps its own imports and active installations.
+function acquireChannel(document: Document): Channel {
+  const window = document.defaultView as (Window & { __ModuleLoader__?: Facade }) | null;
+  if (!window) throw new Error('Client document has no browser window');
+  const current = channels.get(document);
+  if (current && current.facade === window.__ModuleLoader__) {
+    current.owners++;
+    return current;
+  }
+  if (window.__ModuleLoader__ || current)
+    throw new Error('A client module loader already owns this document');
+  const pending = new WeakMap<HTMLScriptElement, (value: Handoff) => void>();
+  const facade: Facade = {
+    load(value) {
+      const script = document.currentScript as HTMLScriptElement | null;
+      if (script) pending.get(script)?.(value);
+    }
+  };
+  const channel = { pending, facade, owners: 1 };
+  channels.set(document, channel);
+  window.__ModuleLoader__ = facade;
+  return channel;
+}
 
 /** Loads only the authenticated host's approved asset manifest. SRI pins the bytes the browser executes. */
 export class ClientModuleLoader {
-  private readonly pending = new WeakMap<
-    HTMLScriptElement,
-    {
-      descriptor: ClientModuleDescriptor;
-      asset: ClientAsset;
-      accept(value: Handoff): void;
-      signal: AbortSignal;
-    }
-  >();
+  private readonly channel: Channel;
   private readonly modules = new Map<string, { generation: string; exports: unknown }>();
   private readonly inflight = new Set<string>();
   private readonly installations = new Map<string, AbortController>();
   private readonly loads = new Set<AbortController>();
   private readonly disposers = new Set<() => void>();
-  private readonly facade: Facade;
-  private readonly window: Window & { __ModuleLoader__?: Facade };
   private closed = false;
 
   constructor(
     private readonly document: Document,
     private readonly hostModules: Readonly<Record<string, unknown>>
   ) {
-    if (!document.defaultView) throw new Error('Client document has no browser window');
-    this.window = document.defaultView;
-    if (this.window.__ModuleLoader__)
-      throw new Error('A client module loader already owns this document');
-    this.facade = {
-      load: (value) => {
-        const script = document.currentScript as HTMLScriptElement | null;
-        const request = script ? this.pending.get(script) : undefined;
-        if (!request || request.signal.aborted || this.closed) return;
-        request.accept(value);
-      }
-    };
-    this.window.__ModuleLoader__ = this.facade;
+    this.channel = acquireChannel(document);
   }
 
   private assetUrl(asset: ClientAsset): string {
@@ -84,7 +92,7 @@ export class ClientModuleLoader {
         settled = true;
         clearTimeout(timeout);
         signal.removeEventListener('abort', canceled);
-        this.pending.delete(script);
+        this.channel.pending.delete(script);
         script.remove();
         if (error) reject(error);
         else if (!handoff) reject(new Error('Client script did not register its declared module'));
@@ -95,25 +103,19 @@ export class ClientModuleLoader {
         () => finish(new Error('Client module loading timed out')),
         15_000
       );
-      this.pending.set(script, {
-        descriptor,
-        asset,
-        signal,
-        accept: (value) => {
-          if (
-            handoff ||
-            !value ||
-            value.id !== descriptor.moduleId ||
-            typeof value.factory !== 'function' ||
-            (asset.path === descriptor.entry
-              ? value.chunk !== undefined
-              : value.chunk !== asset.path)
-          ) {
-            finish(new Error('Client module registration differs from the approved asset'));
-            return;
-          }
-          handoff = value;
+      this.channel.pending.set(script, (value) => {
+        if (signal.aborted || this.closed) return;
+        if (
+          handoff ||
+          !value ||
+          value.id !== descriptor.moduleId ||
+          typeof value.factory !== 'function' ||
+          (asset.path === descriptor.entry ? value.chunk !== undefined : value.chunk !== asset.path)
+        ) {
+          finish(new Error('Client module registration differs from the approved asset'));
+          return;
         }
+        handoff = value;
       });
       signal.addEventListener('abort', canceled, { once: true });
       script.onload = () => finish();
@@ -235,9 +237,14 @@ export class ClientModuleLoader {
   }
 
   dispose() {
+    if (this.closed) return;
     this.closed = true;
     for (const load of this.loads) load.abort();
     for (const dispose of [...this.disposers]) dispose();
-    if (this.window.__ModuleLoader__ === this.facade) delete this.window.__ModuleLoader__;
+    if (--this.channel.owners === 0) {
+      channels.delete(this.document);
+      const window = this.document.defaultView as (Window & { __ModuleLoader__?: Facade }) | null;
+      if (window?.__ModuleLoader__ === this.channel.facade) delete window.__ModuleLoader__;
+    }
   }
 }

@@ -13,3 +13,86 @@
   line-height: var(--keeco-leading-body);
   white-space: normal;
 }
+
+.keeco-action-menu {
+  width: min(370px, calc(100vw - 2 * var(--keeco-space-4)));
+  padding: var(--keeco-space-3) var(--keeco-space-5);
+  background: var(--keeco-color-bg-elevated);
+  color: var(--keeco-color-text-heading);
+  border: 1px solid var(--keeco-color-popup-border);
+  border-radius: var(--keeco-radius-lg);
+  box-shadow: var(--keeco-shadow-menu);
+}
+
+.keeco-action-menu > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.keeco-action-menu > header strong {
+  font-size: var(--keeco-font-content);
+  font-weight: var(--keeco-weight-strong);
+}
+
+.keeco-action-menu > p {
+  margin: 0 0 var(--keeco-space-2);
+  color: var(--keeco-color-popup-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.keeco-action-menu .ant-dropdown-menu {
+  max-height: min(32rem, 65dvh);
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: none;
+  background: transparent;
+}
+
+.keeco-action-menu .ant-dropdown-menu .ant-dropdown-menu-item {
+  min-height: 45px;
+  padding-inline: var(--keeco-space-1);
+  gap: var(--keeco-space-2);
+}
+
+.keeco-action-menu .ant-dropdown-menu .ant-dropdown-menu-item::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid var(--keeco-color-popup-muted);
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+  margin-inline: auto var(--keeco-space-1);
+}
+
+.keeco-action-menu .ant-dropdown-menu .ant-dropdown-menu-item-divider {
+  margin: 0;
+  background-color: var(--keeco-color-split);
+}
+.keeco-action-menu > header .keeco-close-button {
+  padding-inline: 0;
+  width: var(--keeco-space-8);
+  color: var(--keeco-color-popup-muted);
+  box-shadow: none;
+  border-color: transparent;
+}
+
+.keeco-choice-menu.ant-menu {
+  border: 0;
+  color: var(--keeco-color-text-body);
+}
+.keeco-choice-menu.ant-menu .ant-menu-item {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: auto;
+  min-height: calc(var(--keeco-space-12) - var(--keeco-space-1) / 2);
+  border-radius: 0;
+}
+.keeco-choice-menu.ant-menu .ant-menu-item + .ant-menu-item {
+  border-top: 1px solid var(--keeco-color-split);
+}

@@ -14,6 +14,8 @@ vi.mock('@keeco/shared/api', () => ({
 import { ApiError } from '@keeco/shared/api';
 import {
   acknowledgeRecoveredSubmission,
+  pendingSessionSubmission,
+  recoverSessionSubmission,
   sendSessionInput,
   retryPendingSessionSubmission,
   presentSessionSubmissionError
@@ -141,6 +143,44 @@ describe('shared desktop / Session admission', () => {
     ).rejects.toMatchObject({ sessionId: 'durable-session' });
     expect(api.submit.mock.calls.length).toBe(count + 1);
     acknowledgeRecoveredSubmission('receipt-user:new', 'durable-session');
+  });
+
+  it('clears a pre-dispatch mobile refusal only when no earlier send is in doubt', async () => {
+    const key = 'mobile-not-ready:new';
+    const input = { kind: 'advance' as const, text: '原请求' };
+    const unavailable = Object.assign(new ApiError(503, 'not ready'), {
+      status: 503,
+      body: { error: { code: 'mobile_native_runtime_not_ready' } }
+    });
+    api.draft.mockResolvedValue({ submissionToken: 'server-token-mobile-not-ready' });
+    api.submit.mockRejectedValueOnce(unavailable);
+    await expect(sendSessionInput(key, input)).rejects.toBe(unavailable);
+    expect(pendingSessionSubmission(key)).toBeNull();
+
+    api.submit.mockRejectedValueOnce(new Error('lost response')).mockRejectedValueOnce(unavailable);
+    await expect(sendSessionInput(key, input)).rejects.toThrow('lost response');
+    api.status.mockResolvedValueOnce({ status: 'pending' });
+    await expect(retryPendingSessionSubmission(key)).rejects.toBe(unavailable);
+    expect(pendingSessionSubmission(key)).toEqual({ text: input.text });
+  });
+
+  it('does not restore a retry already completed while a receipt check was pending', async () => {
+    const key = 'late-receipt:new';
+    api.draft.mockResolvedValueOnce({ submissionToken: 'server-token-late-receipt' });
+    api.submit.mockRejectedValueOnce(new Error('offline'));
+    await expect(sendSessionInput(key, { kind: 'advance', text: '原请求' })).rejects.toThrow();
+    let confirm!: () => void;
+    api.status.mockReturnValueOnce(
+      new Promise((resolve) => {
+        confirm = () => resolve({ status: 'accepted', sessionId: 'received' });
+      })
+    );
+    const check = recoverSessionSubmission(key);
+    api.submit.mockResolvedValueOnce({ sessionId: 'received', inputId: 'i' });
+    await retryPendingSessionSubmission(key);
+    confirm();
+    expect(await check).toBeNull();
+    expect(pendingSessionSubmission(key)).toBeNull();
   });
 
   it('serializes double clicks before requesting a second draft', async () => {

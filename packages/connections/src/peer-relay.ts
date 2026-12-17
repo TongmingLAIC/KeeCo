@@ -80,6 +80,7 @@ export interface PeerRelayConnection {
   baseUrl: string;
   instanceId: string;
   deviceId: string;
+  outboundOnly?: boolean;
   /** Must re-read live connection/credential and verify issuer before returning a key. */
   credential(): Promise<string>;
 }
@@ -121,6 +122,17 @@ export class PeerRelayClient {
   }
 
   private openingSockets = 0;
+  private idleTimer?: ReturnType<typeof setTimeout>;
+  private releaseWhenIdle() {
+    if (!this.connection.outboundOnly || this.closed) return;
+    clearTimeout(this.idleTimer);
+    if (this.sockets.size !== 1 || this.control?.readyState !== 1) return;
+    this.idleTimer = setTimeout(() => {
+      if (!this.openingSockets && !this.pending.size && this.sockets.size === 1)
+        this.control?.terminate();
+      else this.releaseWhenIdle();
+    }, 30000);
+  }
   private readonly socketFailures = new WeakMap<WebSocket, PeerTrustError>();
   private async socket(path: string): Promise<WebSocket> {
     if (this.closed) throw new PeerTrustError('peer_relay_closed', 503);
@@ -161,7 +173,10 @@ export class PeerRelayClient {
         this.socketFailures.set(socket, new PeerTrustError('peer_tls_identity_failed', 403));
       socket.terminate();
     });
-    socket.once('close', () => this.sockets.delete(socket));
+    socket.once('close', () => {
+      this.sockets.delete(socket);
+      this.releaseWhenIdle();
+    });
     return socket;
   }
 
@@ -197,7 +212,7 @@ export class PeerRelayClient {
     await new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => {
         socket.terminate();
-        reject(new Error('peer_relay_timeout'));
+        reject(new PeerTrustError('peer_relay_unavailable', 503));
       }, 5000);
       socket.once('close', () => {
         clearTimeout(timeout);
@@ -246,6 +261,7 @@ export class PeerRelayClient {
         }
       });
     });
+    this.releaseWhenIdle();
     socket.on('message', (data) => {
       try {
         const value = decode(data);
@@ -267,12 +283,15 @@ export class PeerRelayClient {
           'requestId' in value &&
           typeof value.requestId === 'string'
         )
-          this.pending.get(value.requestId)?.reject(new Error('peer_relay_unavailable'));
+          this.pending
+            .get(value.requestId)
+            ?.reject(new PeerTrustError('peer_relay_unavailable', 503));
       } catch {
         socket.terminate();
       }
     });
     socket.once('close', () => {
+      if (this.control !== socket) return;
       for (const pending of this.pending.values())
         pending.reject(
           this.socketFailures.get(socket) ?? new PeerTrustError('peer_relay_unavailable', 503)
@@ -286,7 +305,7 @@ export class PeerRelayClient {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         socket.terminate();
-        reject(new Error('peer_relay_timeout'));
+        reject(new PeerTrustError('peer_relay_unavailable', 503));
       }, 5000);
       socket.once('close', () => {
         clearTimeout(timeout);
@@ -318,17 +337,44 @@ export class PeerRelayClient {
   ): Promise<Duplex> {
     if (!isEntityId(targetDeviceId) || this.pending.size >= 8)
       throw new Error('peer_relay_invalid');
+    if (bootstrap) bootstrap = bootstrapSchema.parse(bootstrap);
+    const reused =
+      this.connection.outboundOnly && this.control?.readyState === 1 ? this.control : null;
+    let channelId: string;
+    try {
+      channelId = await this.requestChannel(targetDeviceId, bootstrap, controlOnly);
+    } catch (error) {
+      // A network change may leave the old control socket looking open until its next write.
+      // Retry only the channel allocation, before any peer request is submitted.
+      if (
+        !reused ||
+        reused.readyState === 1 ||
+        this.closed ||
+        !(error instanceof PeerTrustError && error.code === 'peer_relay_unavailable')
+      )
+        throw error;
+      channelId = await this.requestChannel(targetDeviceId, bootstrap, controlOnly);
+    }
+    return this.openChannel(channelId);
+  }
+  private async requestChannel(
+    targetDeviceId: string,
+    bootstrap: PeerBootstrapTicket | undefined,
+    controlOnly: boolean
+  ) {
     await this.start();
     if (this.closed || this.pending.size >= 8) throw new PeerTrustError('peer_rate_limited', 429);
     if (controlOnly && !this.controlSupported)
       throw new PeerTrustError('peer_remote_upgrade_required', 409);
     if (bootstrap && !this.bootstrapSupported)
       throw new PeerTrustError('peer_remote_upgrade_required', 409);
+    const control = this.control!;
     const requestId = newEntityId();
-    const channelId = await new Promise<string>((resolve, reject) => {
+    return new Promise<string>((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.pending.delete(requestId);
-        reject(new Error('peer_relay_timeout'));
+        if (this.connection.outboundOnly) control.terminate();
+        reject(new PeerTrustError('peer_relay_unavailable', 503));
       }, 5000);
       const settle = () => {
         clearTimeout(timeout);
@@ -344,19 +390,27 @@ export class PeerRelayClient {
           reject(error);
         }
       });
-      send(this.control!, {
+      const request = {
         version: 1,
         type: 'open',
         requestId,
         targetDeviceId,
-        ...(bootstrap ? { bootstrap: bootstrapSchema.parse(bootstrap) } : {}),
+        ...(bootstrap ? { bootstrap } : {}),
         ...(controlOnly ? { controlOnly: true } : {})
-      });
+      };
+      try {
+        send(control, request);
+      } catch (error) {
+        settle();
+        if (!this.connection.outboundOnly) throw error;
+        control.terminate();
+        reject(new PeerTrustError('peer_relay_unavailable', 503));
+      }
     });
-    return this.openChannel(channelId);
   }
   close(): void {
     this.closed = true;
+    clearTimeout(this.idleTimer);
     for (const socket of this.sockets) socket.terminate();
   }
 }

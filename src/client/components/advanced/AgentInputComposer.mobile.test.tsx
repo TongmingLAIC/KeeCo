@@ -8,6 +8,10 @@ import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AgentInputComposer, type AgentInputComposerProps } from './AgentInputComposer';
+import {
+  MobileComposerDraftTarget,
+  MobileHomeComposerContext
+} from '../mobile/MobileHomeComposerContext';
 
 vi.mock('../../shared/hooks/useMobileForm', () => ({ useMobileForm: () => true }));
 afterEach(() => {
@@ -15,6 +19,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 const base: AgentInputComposerProps = { value: '', onValueChange: vi.fn(), onSubmit: vi.fn() };
+const mobileSession = (props: Partial<AgentInputComposerProps>) => (
+  <MobileHomeComposerContext value>
+    {view({ actionLayout: 'single', ...props })}
+  </MobileHomeComposerContext>
+);
 const view = (props: Partial<AgentInputComposerProps> = {}) => (
   <App>
     <ComposerCommandCatalog
@@ -43,6 +52,19 @@ const view = (props: Partial<AgentInputComposerProps> = {}) => (
     </ComposerCommandCatalog>
   </App>
 );
+
+it('keeps the statistics control mounted when its dialog takes focus outside the toolbar', () => {
+  const meter = <button>上下文统计</button>;
+  const view = render(mobileSession({ usageMeter: meter }));
+  const field = screen.getByRole('textbox', { name: '消息输入' });
+  act(() => field.focus());
+  const trigger = screen.getByRole('button', { name: '上下文统计' });
+  view.rerender(mobileSession({ usageMeter: meter, usageMeterOpen: true }));
+  fireEvent.blur(field, { relatedTarget: document.body });
+  expect(screen.getByRole('button', { name: '上下文统计' })).toBe(trigger);
+  view.rerender(mobileSession({ usageMeter: meter, usageMeterOpen: false }));
+  expect(screen.queryByRole('button', { name: '上下文统计' })).toBeNull();
+});
 
 it('opens the native file selection from the shared menu without changing the draft', () => {
   const selectFiles = vi.fn();
@@ -226,6 +248,9 @@ it('uses task controls without a command catalog and exposes unavailable capabil
   fireEvent.click(screen.getByRole('option', { name: '方案模式' }));
   expect(mode).toHaveBeenCalledWith('execute');
   open();
+  fireEvent.click(screen.getByRole('option', { name: '问答模式' }));
+  expect(mode).toHaveBeenLastCalledWith('ask');
+  open();
   fireEvent.click(screen.getByRole('option', { name: '设定目标' }));
   expect(goal).toHaveBeenCalledOnce();
   rerender(
@@ -357,4 +382,106 @@ it('uses Return for a mobile line break and requires send or a hardware modifier
   expect(send).not.toHaveBeenCalled();
   fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
   expect(send).toHaveBeenCalledOnce();
+});
+
+it('moves from the keyboard to mobile content sources and back without losing the selection', () => {
+  const onChange = vi.fn();
+  render(
+    mobileSession({
+      value: '保留草稿',
+      onFilesSelected: vi.fn(),
+      taskMode: { value: 'execute', onChange }
+    })
+  );
+  const input = screen.getByRole('textbox') as HTMLTextAreaElement;
+  act(() => input.focus());
+  input.setSelectionRange(1, 3);
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  expect(document.activeElement).toBe(screen.getByRole('option', { name: '相机' }));
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+  expect(document.activeElement).toBe(screen.getByRole('option', { name: '照片' }));
+  fireEvent.click(screen.getByRole('option', { name: '方案模式' }));
+  expect(onChange).toHaveBeenCalledWith('plan');
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe('保留草稿');
+  expect([input.selectionStart, input.selectionEnd]).toEqual([1, 3]);
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('keeps the failed item and draft until a native replacement is imported', () => {
+  const remove = vi.fn();
+  const pick = vi.fn();
+  const target = document.createElement('div');
+  document.body.append(target);
+  try {
+    render(
+      <MobileComposerDraftTarget value={target}>
+        {mobileSession({
+          value: '我的草稿',
+          attachments: [
+            {
+              localId: 'video',
+              name: '视频.mp4',
+              mediaType: 'video/mp4',
+              sizeBytes: 24 * 1024 * 1024,
+              state: 'error',
+              error: '请选择不超过 16 MB 的文件。'
+            }
+          ],
+          onSelectFiles: pick,
+          onAttachmentRemove: remove,
+          onFilesSelected: vi.fn()
+        })}
+      </MobileComposerDraftTarget>
+    );
+    expect(target.textContent).toContain('视频.mp4');
+    expect(target.textContent).toContain('16 MB');
+    expect((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    fireEvent.click(screen.getByRole('button', { name: '重新选择文件' }));
+    expect(pick).toHaveBeenCalledOnce();
+    expect(remove).not.toHaveBeenCalled();
+    pick.mock.calls[0][0]();
+    expect(remove).toHaveBeenCalledWith('video');
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('我的草稿');
+  } finally {
+    target.remove();
+  }
+});
+
+it('keeps the mobile field mounted while the inline action switches between interrupt and send', () => {
+  const onAction = vi.fn();
+  const onSubmit = vi.fn();
+  const running = { busy: true, stop: { onAction } };
+  const { rerender } = render(mobileSession({}));
+  const field = screen.getByRole('textbox');
+  rerender(mobileSession({ execution: running }));
+  expect(screen.getByRole('textbox')).toBe(field);
+  expect(screen.queryByRole('button', { name: '追加' })).toBeNull();
+  const interrupt = () => screen.getByRole('button', { name: '停止生成' });
+  expect(interrupt().closest('.agent-home-composer-host')?.contains(field)).toBe(true);
+  act(() => field.focus());
+  expect(interrupt()).toBeTruthy();
+  rerender(mobileSession({ execution: running, value: '再补充一点', onSubmit }));
+  expect(document.activeElement).toBe(field);
+  fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+  expect(onSubmit).toHaveBeenCalledOnce();
+  expect(onAction).not.toHaveBeenCalled();
+  rerender(mobileSession({ execution: running }));
+  act(() => field.blur());
+  fireEvent.click(interrupt());
+  expect(onAction).toHaveBeenCalledOnce();
+  rerender(
+    mobileSession({
+      value: '保留草稿',
+      execution: { busy: true, stop: { onAction, pending: true } }
+    })
+  );
+  expect(screen.getByRole('button', { name: '正在停止' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('textbox')).toBe(field);
+  expect((field as HTMLTextAreaElement).value).toBe('保留草稿');
+  rerender(mobileSession({ execution: { busy: true, stop: { onAction, visible: false } } }));
+  expect(screen.queryByRole('button', { name: '停止生成' })).toBeNull();
+  expect(screen.getByRole('textbox')).toBe(field);
 });

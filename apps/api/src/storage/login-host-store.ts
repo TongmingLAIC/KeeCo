@@ -1,3 +1,4 @@
+import { feishuOAuthConfig } from '../feishu-login-config.js';
 import {
   defineTable,
   sqliteEngine,
@@ -51,7 +52,12 @@ export const loginHostFields = [
 ] as const;
 
 const COORDINATION = 'platform-login-hosts';
-const HOST_COLUMNS = [...loginHostFields, 'created_at', 'updated_at'].join(', ');
+const HOST_COLUMNS = [...loginHostFields, 'created_at', 'updated_at'];
+const HOST_READ = `SELECT ${HOST_COLUMNS.map((field) => 'h.' + field).join(', ')},
+  o.enabled,o.client_id,o.redirect_uri,o.auth_url,o.token_url,o.user_info_url,
+  CASE WHEN o.client_secret_sealed IS NOT NULL AND o.client_secret_sealed <> '' THEN 1 ELSE 0 END AS has_client_secret
+  FROM platform_login_hosts h
+  LEFT JOIN platform_oauth_settings o ON o.host_id=h.id AND o.provider='feishu'`;
 const HOST_FLAGS = [
   'is_default',
   'password_enabled',
@@ -115,6 +121,14 @@ const hostOf = (row: Record<string, EngineValue>): LoginHostRow =>
     ...Object.fromEntries(HOST_FLAGS.map((flag) => [flag, row[flag] === 1]))
   }) as LoginHostRow;
 
+function readHost(row: Record<string, EngineValue>): LoginHostRow {
+  const host = hostOf(Object.fromEntries(HOST_COLUMNS.map((key) => [key, row[key]!])));
+  return {
+    ...host,
+    feishu_oauth_ready: feishuOAuthConfig(host.hostname, row, row.has_client_secret === 1).ready
+  };
+}
+
 function stored(value: unknown, fallback: EngineValue): EngineValue {
   if (value === undefined) return fallback;
   if (typeof value === 'boolean') return value ? 1 : 0;
@@ -130,19 +144,12 @@ class HostTransaction implements LoginHostTransaction {
   ) {}
   async list() {
     return (
-      await this.engine.query(
-        `SELECT ${HOST_COLUMNS} FROM platform_login_hosts ORDER BY is_default DESC, hostname`
-      )
-    ).rows.map(hostOf);
+      await this.engine.query(`${HOST_READ} ORDER BY h.is_default DESC, h.hostname`)
+    ).rows.map(readHost);
   }
   private async one(column: 'id' | 'hostname', value: string) {
-    const row = (
-      await this.engine.query(
-        `SELECT ${HOST_COLUMNS} FROM platform_login_hosts WHERE ${column}=?`,
-        [value]
-      )
-    ).rows[0];
-    return row && hostOf(row);
+    const row = (await this.engine.query(`${HOST_READ} WHERE h.${column}=?`, [value])).rows[0];
+    return row && readHost(row);
   }
   get(id: string) {
     return this.one('id', id);

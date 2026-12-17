@@ -10,9 +10,28 @@
       "keeco-source": "./entry.ts",
       "import": "./dist/plugin.mjs"
     },
+    "./starmap/host": {
+      "keeco-source": "./host.ts",
+      "import": "./dist/host.mjs"
+    },
     "./starmap/package.json": "./package.json"
   },
-  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs"],
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "dist/plugin.mjs",
+    "dist/host.mjs",
+    "docs/overview.md",
+    "en/docs/overview.md"
+  ],
+  "peerDependencies": {
+    "@keeco/connections": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/ids": "0.1.0"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  },
   "keeco": {
     "runtime": {
       "schemaVersion": 1,

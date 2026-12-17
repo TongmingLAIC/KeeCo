@@ -370,3 +370,13 @@
   flex-direction: column;
   gap: var(--keeco-space-2);
 }
+
+.resources-center .knowledge-detail {
+  width: min(100%, 784px);
+  margin-inline: auto;
+}
+@container knowledge-detail (min-width: 641px) {
+  .knowledge-documents .file-system-entries[data-layout='list'] .file-system-entry {
+    min-height: 65px;
+  }
+}

@@ -1,0 +1,60 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: home
+  version: 1.0.0
+  icon: icon.svg
+  title: 家庭设备
+  description: 读取你在系统“家庭”里的灯、开关、插座等设备和它们的状态，并替你开关或调节亮度。每一次都要你在手机上确认，并且先由你在系统里允许访问家庭数据。门锁不能由它操作。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Home devices
+      description: 'Reads the lights, switches, outlets and other accessories in the system Home app with their state, and turns them on or off or dims them for you. You confirm each action on the phone, after allowing access to Home data in the system. It cannot operate locks.'
+  tags:
+    zh-CN:
+      - 家庭设备
+    en:
+      - Home devices
+spec:
+  patches:
+    insert:
+      - id: keeco-system-home
+        name: '@keeco/plugins/home'
+  platforms: [ios]
+  operations:
+    home.read:
+      kind: application
+      entry: keeco-system-home
+      version: 1.0.0
+      title: 读取家庭设备
+
+      description: 列出“家庭”里的设备和状态，每次读取都由你在手机上确认。
+
+      operation: home.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/home.read
+      permissions:
+        device:
+          resourceType: device
+          action: home.read
+    home.set:
+      kind: application
+      entry: keeco-system-home
+      version: 1.0.0
+      title: 控制家庭设备
+
+      description: 打开、关闭一个家庭设备或调节亮度，由你在手机上确认。
+
+      operation: home.set
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/home.set
+      permissions:
+        device:
+          resourceType: device
+          action: home.set

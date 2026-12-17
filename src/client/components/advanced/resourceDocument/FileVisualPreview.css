@@ -3,7 +3,7 @@
   min-height: 240px;
   overflow: auto;
 }
-.file-preview-stage > .office-document-editor {
+.file-preview-stage .content-loading-body > .office-document-editor {
   height: 100%;
 }
 .file-preview-stage .sess-artifact-frame,
@@ -138,7 +138,12 @@
   text-align: center;
 }
 .file-preview-failure > svg {
-  color: var(--keeco-color-text-tertiary);
+  box-sizing: content-box;
+  padding: var(--keeco-space-4);
+  margin-bottom: var(--keeco-space-2);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-color-text-secondary);
 }
 .file-preview-failure h2 {
   margin: 0;
@@ -152,6 +157,7 @@
   margin: 0;
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
+  overflow-wrap: anywhere;
 }
 .file-preview-failure-actions {
   display: flex;

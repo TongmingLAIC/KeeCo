@@ -1,0 +1,40 @@
+import { createContext, useContext, type ReactNode } from 'react';
+import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import type { useProjectsCatalog } from './ProjectControls';
+import type { ActiveSessionActivity } from './SessionActivityIndicator';
+import type { SessionSummary } from './types';
+
+export interface SessionLayoutContext {
+  setProjectFilesOpener?: (open: ((id: string, name: string) => void) | undefined) => void;
+  openProjectFiles?: (id: string, name: string) => void;
+  recentHistory?: {
+    sessions: SessionSummary[];
+    home?: {
+      catalog: ReturnType<typeof useProjectsCatalog>;
+      hasMore: boolean;
+      loadMore?: () => void;
+      moreFailed?: boolean;
+      retry: () => void;
+    };
+    loading: boolean;
+    error?: string | undefined;
+  };
+  reportHomeDraft?: (hasDraft: boolean) => void;
+  requestNewSession?: () => void;
+  mobileSidebarHistory?: { recent: ReactNode; all: ReactNode };
+  reportWorkspaceOpen?: (open: boolean) => void;
+  toggleHistory: () => void;
+  beforeNavigate?: () => boolean;
+  historyOpen: boolean;
+  historyPanelId: string;
+  refreshHistory: () => void;
+  setDraftNavigationGuard?: (guard: (() => boolean) | undefined) => void;
+  reportActiveSession?: (session: ActiveSessionActivity | null) => void;
+}
+
+export const SharedSessionLayout = createContext<SessionLayoutContext | undefined>(undefined);
+
+export function useSharedSessionLayout() {
+  useInterfaceLanguage();
+  return useContext(SharedSessionLayout);
+}

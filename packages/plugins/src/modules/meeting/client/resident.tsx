@@ -11,7 +11,11 @@ import {
   type ReactNode
 } from 'react';
 import { useAuth } from '@keeco/shared/auth';
-import { useUnifiedMeeting as useMeetingOwner, type UnifiedMeeting } from './useUnifiedMeeting';
+import {
+  unfinishedMeeting,
+  useUnifiedMeeting as useMeetingOwner,
+  type UnifiedMeeting
+} from './useUnifiedMeeting';
 
 type Entry = { sessionId: string; consumers: number; value?: UnifiedMeeting };
 const needsAttention = (value: UnifiedMeeting | undefined) =>
@@ -143,6 +147,16 @@ export function MeetingRuntimeProvider({
 
 const noSubscribe = () => () => {};
 const noSnapshot = () => undefined;
+
+export function useRetainedMeeting(sessionId?: string) {
+  const store = useContext(Owners)?.store;
+  return useSyncExternalStore(store?.subscribe ?? noSubscribe, () => {
+    const value = sessionId ? store?.entries.get(sessionId)?.value : undefined;
+    return Boolean(
+      value?.open || unfinishedMeeting(value?.record) || value?.blocked || needsAttention(value)
+    );
+  });
+}
 
 /** Microphone ownership is a plugin policy, never a composer-host condition. */
 export function useMeetingCaptureActive() {

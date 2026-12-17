@@ -76,9 +76,17 @@ export function readingPositionOf(
       row.principalId === principalId &&
       row.status === 'active'
   );
+  return activeReadingPosition(role, membership, session.nextInputSeq);
+}
+
+export function activeReadingPosition(
+  role: string,
+  membership: Pick<SessionMembershipRecord, 'historyGrant' | 'historyFromInputSeq'> | undefined,
+  nextInputSeq: number
+): ReadingPosition {
   const historyFromInputSeq = membership?.historyGrant
     ? 0
-    : (membership?.historyFromInputSeq ?? session.nextInputSeq);
+    : (membership?.historyFromInputSeq ?? nextInputSeq);
   return { audience: audienceOfRole(role), historyFromInputSeq };
 }
 

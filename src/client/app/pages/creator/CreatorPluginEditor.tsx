@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Alert, Button, Modal, MultilineInput } from '@keeco/components/basic';
 import { FilePicker } from '@keeco/components/basic/SpecialFields';
 import { encodeBase64Text } from '@keeco/contracts/base64';
+import { ImportVersionConfirmation } from '../ImportVersionConfirmation';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { ApiError } from '@keeco/shared/api/errors';
@@ -15,7 +16,7 @@ import {
   type LocalPluginEntry,
   type LocalPluginPreview
 } from '../localPluginPreview';
-import { installPersonalPlugin } from '../pluginInstallationActions';
+import { installImportedPlugin, modelServiceInstallNotice } from '../pluginInstallationActions';
 import { standardPluginFailure } from '../../plugins/catalog/standardFailure';
 import {
   downloadPackage,
@@ -25,7 +26,10 @@ import {
 } from './workPackages';
 import './CreatorPluginEditor.css';
 
-type Revision = { packageId: string; packageKey: string };
+type Revision = Pick<
+  import('../pluginLibraryPresentation').PluginPackage,
+  'packageId' | 'packageKey' | 'components'
+>;
 /** A picked directory. `generated` tells that its manifest was written here because it had none. */
 type Picked = { files: LocalPluginEntry[]; generated: boolean };
 /** What the last check of a manifest concluded, for the text it checked. */
@@ -191,7 +195,7 @@ export function CreatorPluginEditor({
   const current = checked?.for === manifest ? checked : null;
   const resource = current?.preview?.view;
   const anotherKind =
-    resource?.rootKind && resource.rootKind !== 'Plugin'
+    resource?.rootKind && resource.rootKind !== 'Plugin' && resource.rootKind !== 'Model'
       ? (resourceKinds[resource.rootKind] ?? resource.rootKind)
       : '';
   const canSave = !!picked && ready && !!resource && !resource.assemblyOnly && !anotherKind;
@@ -214,7 +218,7 @@ export function CreatorPluginEditor({
         }))
       });
       imported = result.revision;
-      await installPersonalPlugin(imported.packageId, key.current + ':install');
+      await installImportedPlugin(imported, key.current + ':install');
       if (mounted.current) onSaved();
     } catch (cause) {
       if (!mounted.current || request.signal.aborted) return;
@@ -270,16 +274,24 @@ export function CreatorPluginEditor({
               {copy('重新选择')}
             </Button>
           )}
-          {picked && (
-            <Button
-              type="primary"
-              loading={busy}
-              disabled={!canSave || busy}
-              onClick={() => void submit()}
-            >
-              {copy(head ? '导入新版本' : '保存')}
-            </Button>
-          )}
+          {picked &&
+            (head && resource ? (
+              <ImportVersionConfirmation
+                name={resource.name}
+                busy={busy}
+                disabled={!canSave}
+                onConfirm={submit}
+              />
+            ) : (
+              <Button
+                type="primary"
+                loading={busy}
+                disabled={!canSave || busy}
+                onClick={() => void submit()}
+              >
+                {copy('保存')}
+              </Button>
+            ))}
         </>
       }
     >
@@ -302,6 +314,9 @@ export function CreatorPluginEditor({
               <StatusNotice as="p" tone="info">
                 {copy('这个目录没有 keeco.yaml，已按模板生成一份。请补全后保存。')}
               </StatusNotice>
+            )}
+            {resource?.rootKind === 'Model' && (
+              <Alert showIcon type="info" title={copy(modelServiceInstallNotice)} />
             )}
             {anotherKind && (
               <Alert

@@ -25,6 +25,7 @@ import {
 } from './types.js';
 import { checkContent, cleanBody, parseTarget } from './security.js';
 import { DNSAddressResolver, SafeWebTransport, type NetworkObservation } from './network.js';
+import type { WebProxyOptions } from './proxy-policy.js';
 import { parseSearchResults } from './providers.js';
 
 export const searchInputSchema = z.strictObject({
@@ -36,7 +37,7 @@ export const fetchInputSchema = z.strictObject({
   maxBytes: z.number().int().optional()
 });
 
-export interface WebSearchOptions {
+export interface WebSearchOptions extends WebProxyOptions {
   store: ProviderStore | null;
   /** The deployment's search provider. */
   provider?: ProviderKind;
@@ -50,10 +51,6 @@ export interface WebSearchOptions {
   transport?: SafeWebTransport;
   /** Deployment-owned DNS servers; all resolved addresses still pass the transport ACL. */
   dnsServers?: readonly string[];
-  /** Deployment-owned HTTP(S) proxy; target DNS belongs to the proxy. */
-  proxyUrl?: string | undefined;
-  proxyMode?: 'auto' | 'direct' | 'proxy' | undefined;
-  noProxy?: string | undefined;
   maxConcurrent?: number;
   queueLimit?: number;
   timeoutMs?: number;
@@ -80,6 +77,7 @@ export class WebSearchService {
       options.transport ??
       new SafeWebTransport({
         resolver: new DNSAddressResolver(options.dnsServers),
+        ...(options.systemProxy ? { systemProxy: options.systemProxy } : {}),
         proxyUrl: options.proxyUrl,
         proxyMode: options.proxyMode,
         noProxy: options.noProxy

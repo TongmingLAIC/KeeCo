@@ -238,6 +238,7 @@ export function AgentConversationEntry({
       {modelSetupOpen && (
         <DefaultModelSetup
           firstUse={automaticModelSetup}
+          draft={value}
           onClose={() => setModelSetupOpen(false)}
         />
       )}

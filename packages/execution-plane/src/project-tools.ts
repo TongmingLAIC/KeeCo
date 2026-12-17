@@ -1,9 +1,7 @@
 import type { ProjectApplicationGuard } from '@keeco/plugins/projects';
-import type { SessionServiceOptions } from '@keeco/plugins/sessions';
-import type { Pool } from 'pg';
+import type { SessionServiceOptions, SqlProjectMaterials } from '@keeco/plugins/sessions';
 import type { DocumentStore, DocumentConsumerGuard } from '@keeco/document';
 import { DocumentError, documentTextPage } from '@keeco/document/portable';
-import { pgProjectMaterials, type SqlProjectMaterials } from '@keeco/plugins/sessions';
 
 /** Session-domain project tools: every call rechecks ownership and source state. */
 export interface ProjectToolsAccess {
@@ -31,12 +29,7 @@ const BINARY_FORMATS = new Set(['pptx', 'docx', 'xlsx', 'pdf']);
  * extracted text; the pinned document stays openable through document tools.
  */
 export function createProjectToolsAccess(
-  source:
-    | Pool
-    | {
-        materialForRead: SqlProjectMaterials['forRead'];
-        searchSessions: SqlProjectMaterials['searchSessions'];
-      },
+  storage: Pick<SqlProjectMaterials, 'forRead' | 'searchSessions'>,
   documents: Pick<DocumentStore, 'readDocument'>,
   documentAccess?: DocumentConsumerGuard,
   applications?: {
@@ -44,33 +37,15 @@ export function createProjectToolsAccess(
     sessionApplication?: SessionServiceOptions['application'];
   }
 ): ProjectToolsAccess {
-  const storage =
-    'materialForRead' in source
-      ? source
-      : (() => {
-          const materials = pgProjectMaterials(source);
-          return {
-            materialForRead: materials.forRead.bind(materials),
-            searchSessions: materials.searchSessions.bind(materials)
-          };
-        })();
   const access: ProjectToolsAccess = {
     async readMaterial(input) {
       input.signal?.throwIfAborted();
-      const resolved = await storage.materialForRead(
-        input.actor,
-        input.sessionId,
-        input.materialId
-      );
+      const resolved = await storage.forRead(input.actor, input.sessionId, input.materialId);
       if (!resolved) throw new Error('material_not_in_project');
       if ('unavailable' in resolved) throw new Error(resolved.unavailable);
       const validate = async () => {
         input.signal?.throwIfAborted();
-        const current = await storage.materialForRead(
-          input.actor,
-          input.sessionId,
-          input.materialId
-        );
+        const current = await storage.forRead(input.actor, input.sessionId, input.materialId);
         if (JSON.stringify(current) !== JSON.stringify(resolved))
           throw new Error('material_source_changed');
       };

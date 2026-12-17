@@ -496,6 +496,149 @@ describe('Session Cordis Office dispatch gate', () => {
     for (const call of query.mock.calls) expect(String(call[0])).toContain('session_memberships');
   });
 
+  it('reads each referenced worksheet independently and filters its returned cells', async () => {
+    const book = { documentId: 'book', version: 2, digest: 'a'.repeat(64), format: 'xlsx' };
+    const invoke = vi.fn(async (_context: OfficeInvocationContext, _op: string, _body: string) => ({
+      ...book,
+      metadata: {
+        sheets: [
+          { sheetId: 's1', cells: [{ cell: 'A1' }, { cell: 'C3' }] },
+          { sheetId: 's2', cells: [{ cell: 'A1' }, { cell: 'C3' }, { cell: 'D4' }] }
+        ]
+      }
+    }));
+    const target = createOfficeUseTarget({
+      authorize: async () => [
+        { ...book, sheetId: 's1', cell: 'A1' },
+        { ...book, sheetId: 's2', range: 'C3:C4' }
+      ],
+      invoke
+    });
+    const inspect = (window?: Record<string, unknown>) => {
+      const read = command();
+      read.input.operation = 'inspect';
+      read.input.arguments = { documentId: book.documentId, ...(window && { target: window }) };
+      return target.execute(read);
+    };
+    const window = { sheetId: 's2', rowStart: 3, columnStart: 3, rowCount: 2, columnCount: 1 };
+    expect(await inspect(window)).toMatchObject({
+      outcome: 'succeeded',
+      output: { metadata: { partial: true, sheets: [{ sheetId: 's2', cells: [{ cell: 'C3' }] }] } }
+    });
+    expect(JSON.parse(invoke.mock.calls[0]![2]).target).toEqual(window);
+    expect(await inspect({ sheetId: 's1', cell: 'A1' })).toMatchObject({
+      outcome: 'succeeded',
+      output: { metadata: { sheets: [{ sheetId: 's1', cells: [{ cell: 'A1' }] }] } }
+    });
+    for (const invalid of [
+      undefined,
+      { sheetId: 's3', cell: 'A1' },
+      { sheetId: 's2', cell: 'A1' },
+      { ...window, sheetId: 's1' }
+    ])
+      expect(await inspect(invalid)).toMatchObject({
+        outcome: 'failed',
+        error: { code: 'review_scope_denied' }
+      });
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves decimal order beyond float precision and skips unverifiable worksheet values', async () => {
+    const book = { documentId: 'book', version: 2, digest: 'a'.repeat(64), format: 'xlsx' };
+    const actual = '0.9499999999999999999';
+    const actualCell = { cell: 'A2', valueType: 'n', value: actual, displayValue: '0.95' };
+    const cells: Record<string, unknown>[] = [
+      { cell: 'A1', value: '本期实绩（万元）' },
+      { cell: 'B1', value: '目标(万元)' },
+      actualCell,
+      { cell: 'B2', valueType: 'n', value: '0.95' }
+    ];
+    const target = createOfficeUseTarget({
+      authorize: async () => [
+        { ...book, sheetId: 's1', range: 'A1:B2', comparisonRole: 'source', intent: 'analyze' }
+      ],
+      invoke: async () => ({ ...book, metadata: { sheets: [{ sheetId: 's1', cells }] } })
+    });
+    const read = command();
+    read.input.operation = 'inspect';
+    read.input.arguments = { documentId: 'book' };
+    expect(await target.execute(read)).toMatchObject({
+      output: {
+        comparisonEvidence: {
+          comparisons: [{ actual, target: '0.95', relation: '<', headerUnit: '万元' }]
+        }
+      }
+    });
+    for (const patch of [
+      { formula: 'A3', calculation: 'deferred' },
+      { formula: 'A3', calculation: 'calculated', calculationMismatch: true },
+      { format: { numberFormatId: 9 } },
+      { valueType: 'str' }
+    ]) {
+      cells[2] = { ...actualCell, ...patch };
+      const receipt = await target.execute(read);
+      expect(receipt.outcome).toBe('succeeded');
+      expect(receipt.output).not.toHaveProperty('comparisonEvidence');
+    }
+    cells[2] = actualCell;
+    cells[1]!.value = '目标（元）';
+    expect((await target.execute(read)).output).not.toHaveProperty('comparisonEvidence');
+    cells[0]!.value = '实际（％）';
+    cells[1]!.value = '目标(%)';
+    cells[2] = { ...actualCell, format: { numberFormatId: 9 } };
+    expect((await target.execute(read)).output).not.toHaveProperty('comparisonEvidence');
+    cells[3]!.format = { numberFormat: '0.0%' };
+    expect(await target.execute(read)).toMatchObject({
+      output: {
+        comparisonEvidence: {
+          comparisons: [{ headerUnit: '%', percentageFormat: true, relation: '<' }]
+        }
+      }
+    });
+  });
+
+  it('reads disjoint source fragments by Unicode offset and refuses gaps and end boundaries', async () => {
+    const doc = { documentId: 'text', version: 2, digest: 'b'.repeat(64), format: 'markdown' };
+    const invoke = vi.fn(async (_context: OfficeInvocationContext, _op: string, body: string) => {
+      const startCharacter = JSON.parse(body).sourceOffset;
+      return {
+        ...doc,
+        metadata: { startCharacter, text: [...'甲🌱间隔乙丙尾'].slice(startCharacter).join('') }
+      };
+    });
+    const target = createOfficeUseTarget({
+      authorize: async () => [
+        { ...doc, startCharacter: 0, endCharacter: 2 },
+        { ...doc, startCharacter: 4, endCharacter: 6 }
+      ],
+      invoke
+    });
+    const inspect = (sourceOffset?: number) => {
+      const read = command();
+      read.input.operation = 'inspect';
+      read.input.arguments = { documentId: doc.documentId, sourceOffset };
+      return target.execute(read);
+    };
+    expect(await inspect()).toMatchObject({
+      outcome: 'succeeded',
+      output: { metadata: { text: '甲🌱' } }
+    });
+    expect(await inspect(4)).toMatchObject({
+      outcome: 'succeeded',
+      output: { metadata: { text: '乙丙' } }
+    });
+    expect(await inspect(5)).toMatchObject({
+      outcome: 'succeeded',
+      output: { metadata: { text: '丙' } }
+    });
+    for (const offset of [2, 3, 6])
+      expect(await inspect(offset)).toMatchObject({
+        outcome: 'failed',
+        error: { code: 'review_scope_denied' }
+      });
+    expect(invoke).toHaveBeenCalledTimes(3);
+  });
+
   it('returns every worksheet cell to a session member and passes the read target through', async () => {
     // No cell-level scoping exists on the session surface: the member sees
     // the service's real worksheet window, and an explicit read target

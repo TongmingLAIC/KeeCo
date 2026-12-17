@@ -23,10 +23,16 @@ export interface ManifestDependency {
 export type ManifestModelDiscovery =
   { mode: 'manual' } | { mode: 'list'; protocol: string; endpoint?: string };
 export interface ManifestModelRoute {
+  wire?: import('@keeco/contracts/omniroute/model-service-setup').ModelRouteWire;
   endpoint: string;
   protocol: string;
+  adapter?: import('@keeco/contracts/model-operation-schema').ModelAdapterDeclaration;
   setup?: { order: number; suggestedModel?: string };
   operations: Record<string, string>;
+  operationSchemas?: Record<
+    string,
+    import('@keeco/contracts/model-operation-schema').ModelOperationDescription
+  >;
   discovery: ManifestModelDiscovery;
 }
 export interface ManifestModelQuery {
@@ -94,12 +100,23 @@ export interface ManifestResource {
     usageQueries?: Record<string, ManifestModelQuery>;
     services?: Partial<
       Record<
-        'language' | 'embeddings' | 'rerank' | 'image' | 'audio' | 'video',
+        | 'language'
+        | 'embeddings'
+        | 'rerank'
+        | 'image'
+        | 'audio'
+        | 'video'
+        | 'extension'
+        | 'realtime',
         { routes: Record<string, ManifestModelRoute> }
       >
     >;
   };
 }
+export function readModelAdapterModules(
+  resource: ManifestResource,
+  read: (path: string) => Uint8Array
+): Record<string, string>;
 export interface ManifestParseOptions {
   /** Accept Model service declarations; only the host build registers them. */
   modelServices?: boolean;

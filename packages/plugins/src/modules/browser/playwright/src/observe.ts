@@ -36,6 +36,7 @@ const FALLBACK_DEPTH = 6;
 /** Raw collector output (provider-internal, fixed code, never model script). */
 interface CollectedNode {
   role: string;
+  href?: string;
   name: string | null;
   valuePreview: string | null;
   sensitive: boolean;
@@ -48,7 +49,7 @@ interface CollectedNode {
   structuralPath: string | null;
 }
 
-const COLLECTOR_SOURCE = `(() => {
+const collectorSource = (includeLinks: boolean) => `(() => {
   const roleFor = (el) => {
     if (el.tagName.toLowerCase() === 'input' && el.type === 'hidden') return null;
     const explicit = el.getAttribute('role');
@@ -128,6 +129,7 @@ const COLLECTOR_SOURCE = `(() => {
       const sensitive = el.type === 'password' || /(?:^|\\s)(?:current-password|new-password|one-time-code)(?:\\s|$)/i.test(el.getAttribute('autocomplete') || '');
       nodes.push({
         role, name: nameFor(el),
+        href: ${includeLinks} && role === 'link' && typeof el.href === 'string' && el.href.length <= 2048 ? el.href : undefined,
         sensitive,
         valuePreview: !sensitive && 'value' in el ? String(el.value)
           : !sensitive && ['status', 'cell', 'columnheader', 'heading', 'paragraph', 'term', 'definition'].includes(role) && !el.querySelector('input,textarea,select') ? (el.textContent || '').trim() : null,
@@ -153,6 +155,7 @@ export interface ObserveDeps {
 
 export interface ObserveInput {
   readonly page: Page;
+  readonly includeLinks?: boolean;
   readonly registry: TargetRegistry;
   readonly request: ObserveRequest;
   readonly envelope: TrustedExecutionEnvelope;
@@ -187,7 +190,9 @@ export async function buildObservation(input: ObserveInput): Promise<Observation
     }
     let collected: CollectedNode[];
     try {
-      collected = (await surface.frame.evaluate(COLLECTOR_SOURCE)) as CollectedNode[];
+      collected = (await surface.frame.evaluate(
+        collectorSource(input.includeLinks === true)
+      )) as CollectedNode[];
     } catch {
       // Detached/crashed frame between snapshot and evaluate: skip it, the
       // revision already moved so the next observation re-walks it.
@@ -201,13 +206,14 @@ export async function buildObservation(input: ObserveInput): Promise<Observation
         budgetCut = true;
         break;
       }
-      const nameLen = node.name ? Math.min(node.name.length, NAME_MAX) : 0;
-      if (textUsed + nameLen > textBudget) {
+      const size =
+        (node.name ? Math.min(node.name.length, NAME_MAX) : 0) + (node.href?.length ?? 0);
+      if (textUsed + size > textBudget) {
         truncated = true;
         budgetCut = true;
         break;
       }
-      textUsed += nameLen;
+      textUsed += size;
       const entry = input.registry.registerElement(
         {
           frameToken: surface.frameToken,
@@ -221,6 +227,7 @@ export async function buildObservation(input: ObserveInput): Promise<Observation
       nodes.push({
         ref: entry.targetRef,
         role: node.role,
+        ...(node.href ? { href: node.href } : {}),
         ...(node.name ? { name: node.name.slice(0, NAME_MAX) } : {}),
         ...(node.name && node.name.length > NAME_MAX ? { nameTruncated: true } : {}),
         ...(node.sensitive ? { sensitive: true } : {}),

@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
-import { PrimaryActionButton } from '@keeco/components/basic';
+import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import {
   Alert,
   Button,
@@ -9,13 +9,16 @@ import {
   Flex,
   Form,
   Modal,
+  PrimaryActionButton,
+  StatusNotice,
   Result,
   Tag,
   Typography
 } from '@keeco/components/basic';
-import { Rocket } from 'lucide-react';
+import { Bot, Rocket } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AgentPublishFlowError, type AgentPublishProgress } from '../model/agentPublishFlow';
+import './PublishAgentModal.css';
 
 const { Paragraph, Text } = Typography;
 
@@ -90,11 +93,50 @@ export function PublishAgentModal({
     }
   }
 
+  const notes = (
+    <Form form={form} layout="vertical" requiredMark={false}>
+      <Form.Item
+        name="releaseNotes"
+        noStyle={enterprise}
+        label={enterprise ? undefined : interfaceCopy('发布说明（可选）')}
+      >
+        <LocalizedTextInput
+          field="releaseNotes"
+          label={interfaceCopy('版本说明')}
+          {...(enterprise ? { translationLabel: interfaceCopy('多语言设置') } : {})}
+          multiline
+        />
+      </Form.Item>
+    </Form>
+  );
+  const feedback = (
+    <>
+      {progress ? <Alert type="info" showIcon title={progress.title} /> : null}
+      {error ? (
+        <Alert type="error" showIcon title={interfaceCopy('发布没有完成')} description={error} />
+      ) : null}
+    </>
+  );
+  const notice = interfaceCopy('发布会保存当前配置。成员可见范围保持原设置。');
+  const memory = memoryEnabled ? interfaceCopy('记忆已配置') : interfaceCopy('未配置记忆');
+  const sandbox = sandboxEnabled ? interfaceCopy('沙箱已开启') : interfaceCopy('沙箱未开启');
   return (
     <Modal
       open={open}
-      title={interfaceCopy('发布智能体')}
-      overlaySize="compact"
+      className={enterprise ? 'enterprise-agent-publish' : undefined}
+      title={
+        enterprise ? (
+          <span className="record-overlay-title">
+            <span aria-hidden>
+              <Bot size={21} />
+            </span>
+            <span>{interfaceCopy('发布智能体')}</span>
+          </span>
+        ) : (
+          interfaceCopy('发布智能体')
+        )
+      }
+      overlaySize={enterprise ? 'standard' : 'compact'}
       closable={!publishing}
       mask={{ closable: !publishing }}
       keyboard={!publishing}
@@ -108,8 +150,7 @@ export function PublishAgentModal({
               </Button>,
               <PrimaryActionButton
                 key="publish"
-
-                icon={<Rocket size={15} />}
+                icon={enterprise ? undefined : <Rocket size={15} />}
                 loading={publishing}
                 disabled={publishing}
                 onClick={() => void publish()}
@@ -141,10 +182,8 @@ export function PublishAgentModal({
                     setError(undefined);
                     try {
                       await onUsePersonal();
-                    } catch {
-                      setError(
-                        '暂时无法设置自己的使用配置，请重试。已发布版本与可见范围不受影响。'
-                      );
+                    } catch (useError) {
+                      setError(presentPublishError(useError));
                     } finally {
                       setOpening(false);
                     }
@@ -158,13 +197,36 @@ export function PublishAgentModal({
             </>
           }
         />
+      ) : enterprise ? (
+        <div className="agent-publish-summary">
+          <FieldGrid
+            columns={1}
+            items={[
+              { label: interfaceCopy('智能体'), value: agentName },
+              {
+                label: interfaceCopy('发布目标'),
+                value: <span className="agent-publish-target">{interfaceCopy('正式版本')}</span>
+              },
+              {
+                label: interfaceCopy('运行插件'),
+                value: (
+                  <Flex gap="small" wrap>
+                    <span>{sandbox}</span>
+                    <span>{memory}</span>
+                  </Flex>
+                )
+              },
+              { label: interfaceCopy('发布说明'), value: notes }
+            ]}
+          />
+          <StatusNotice tone="info">{notice}</StatusNotice>
+          {feedback}
+        </div>
       ) : (
         <Flex vertical gap="middle">
           <div>
             <Text strong>{agentName}</Text>
-            <Paragraph type="secondary">
-              {interfaceCopy('发布会保存当前配置。成员可见范围保持原设置。')}
-            </Paragraph>
+            <Paragraph type="secondary">{notice}</Paragraph>
           </div>
 
           <Descriptions
@@ -181,37 +243,16 @@ export function PublishAgentModal({
                 label: interfaceCopy('运行插件'),
                 children: (
                   <Flex gap="small" wrap>
-                    <Tag color={memoryEnabled ? 'processing' : 'default'}>
-                      {memoryEnabled ? interfaceCopy('记忆已配置') : interfaceCopy('未配置记忆')}
-                    </Tag>
-                    <Tag color={sandboxEnabled ? 'processing' : 'default'}>
-                      {sandboxEnabled ? interfaceCopy('沙箱已开启') : interfaceCopy('沙箱未开启')}
-                    </Tag>
+                    <Tag color={memoryEnabled ? 'processing' : 'default'}>{memory}</Tag>
+                    <Tag color={sandboxEnabled ? 'processing' : 'default'}>{sandbox}</Tag>
                   </Flex>
                 )
               }
             ]}
           />
 
-          <Form form={form} layout="vertical" requiredMark={false}>
-            <Form.Item name="releaseNotes" label={interfaceCopy('发布说明（可选）')}>
-              <LocalizedTextInput
-                field="releaseNotes"
-                label={interfaceCopy('版本说明')}
-                multiline
-              />
-            </Form.Item>
-          </Form>
-
-          {progress ? <Alert type="info" showIcon title={progress.title} /> : null}
-          {error ? (
-            <Alert
-              type="error"
-              showIcon
-              title={interfaceCopy('发布没有完成')}
-              description={error}
-            />
-          ) : null}
+          {notes}
+          {feedback}
         </Flex>
       )}
     </Modal>
@@ -220,7 +261,36 @@ export function PublishAgentModal({
 
 function presentPublishError(error: unknown) {
   if (error instanceof AgentPublishFlowError) return error.message;
-  if (error instanceof ApiError && apiProblemCode(error) === 'agent_release_revoked')
-    return interfaceCopy('此版本已撤销，请更新配置并发布新版本。');
-  return '请稍后重试；当前已发布版本不会受到影响。';
+  if (error instanceof ApiError) {
+    if (apiProblemCode(error) === 'agent_release_revoked')
+      return interfaceCopy('此版本已撤销，请更新配置并发布新版本。');
+    // The server names the exact unsupported semantics after the prefix;
+    // surface them verbatim with the fix suggestion instead of the bare code.
+    if (apiProblemCode(error) === 'native_execution_unsupported')
+      return `${interfaceCopy('本机运行时尚不支持当前声明中的这些能力')}: ${nativeUnsupportedDetail(error)}。${interfaceCopy('请移除这些能力或改用支持的等价配置后重试；已发布版本不会受到影响。')}`;
+    // 404 = this host never mounted the publish step. A capability boundary,
+    // not a transient fault — say so instead of hinting at a retry.
+    if (error.isNotFound)
+      return interfaceCopy(
+        '当前宿主没有提供此发布步骤所需的服务能力，无法在这里完成发布；已发布版本不受影响。'
+      );
+    // Network failure or server fault: retrying may help; published releases
+    // stay untouched either way.
+    if (error.status === 0 || error.status >= 500)
+      return interfaceCopy('请稍后重试；当前已发布版本不会受到影响。');
+    // Every other failure carries a server-readable reason; show it verbatim
+    // instead of collapsing it into a generic retry hint.
+    const detail = error.message.trim();
+    if (detail) return detail;
+  }
+  return interfaceCopy('请稍后重试；当前已发布版本不会受到影响。');
+}
+
+/** Keep the named conformance failures from the enriched server message;
+ * other native_execution_unsupported variants keep their own server reason. */
+function nativeUnsupportedDetail(error: ApiError) {
+  const message = error.message.trim();
+  const prefix = 'native declaration requests runtime semantics that are not implemented:';
+  if (message.startsWith(prefix)) return message.slice(prefix.length).trim() || message;
+  return message;
 }

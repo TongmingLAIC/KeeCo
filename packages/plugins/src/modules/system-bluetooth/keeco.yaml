@@ -1,0 +1,43 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: bluetooth
+  version: 1.0.0
+  icon: icon.svg
+  title: 蓝牙设备
+  description: 读取手机已经配对的蓝牙设备的名称和类型，例如耳机、手表、车机。每次读取都要你在手机上确认，并且先由你在系统里允许访问附近的设备。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Bluetooth devices
+      description: 'Reads the name and kind of the Bluetooth devices paired with the phone, such as earbuds, a watch or a car. You confirm each read on the phone, after allowing access to nearby devices in the system.'
+  tags:
+    zh-CN:
+      - 蓝牙设备
+    en:
+      - Bluetooth devices
+spec:
+  patches:
+    insert:
+      - id: keeco-system-bluetooth
+        name: '@keeco/plugins/bluetooth'
+  platforms: [android]
+  operations:
+    bluetooth.read:
+      kind: application
+      entry: keeco-system-bluetooth
+      version: 1.0.0
+      title: 读取已配对的蓝牙设备
+
+      description: 列出手机已配对的蓝牙设备的名称和类型，每次读取都由你在手机上确认。
+
+      operation: bluetooth.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/bluetooth.read
+      permissions:
+        device:
+          resourceType: device
+          action: bluetooth.read

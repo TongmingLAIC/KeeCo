@@ -74,9 +74,42 @@ export const sessionDocumentAnnotationSchema = z
 export const sessionDocumentReferenceSchema = z.strictObject({
   selection: sessionDocumentSelectionSchema,
   intent: z.enum(['analyze', 'edit', 'suggest']).optional(),
+  comparisonRole: z.enum(['source', 'target']).optional(),
   annotations: z.array(sessionDocumentAnnotationSchema).max(100)
 });
 export type SessionDocumentReference = z.infer<typeof sessionDocumentReferenceSchema>;
+
+/** Comparison roles may only narrow an existing selection. One document has one role. */
+export function validDocumentComparison(references: readonly SessionDocumentReference[]) {
+  if (!references.some((entry) => entry.comparisonRole)) return true;
+  const source = references.find((entry) => entry.comparisonRole === 'source')?.selection
+    .documentId;
+  return (
+    source !== undefined &&
+    references.some((entry) => entry.comparisonRole === 'target') &&
+    references.every(({ selection, comparisonRole, intent }) =>
+      selection.documentId === source
+        ? comparisonRole === 'source' && intent === 'analyze'
+        : comparisonRole === 'target' && (intent === 'suggest' || intent === 'analyze')
+    )
+  );
+}
+
+export const sessionDocumentReferencesSchema = z
+  .array(sessionDocumentReferenceSchema)
+  .max(16)
+  .refine(validDocumentComparison, '请指定一份只读基准文档和至少一份待核对文档');
+
+export interface OfficeComparisonWatch {
+  id: string;
+  revision: number;
+  references: SessionDocumentReference[];
+  heads: Pick<
+    SessionDocumentReference['selection'],
+    'documentId' | 'version' | 'digest' | 'format'
+  >[];
+  unavailable?: boolean;
+}
 
 /** Revision protects another tab's review notes from silent replacement. */
 export const documentCollaborationStateSchema = z.strictObject({

@@ -6,16 +6,20 @@ import type {
 } from './application-policy.js';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { lstat, mkdir, readdir, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { ProjectError, type ProjectActor, type SqlProjects } from '../sessions/index.js';
 import type { Context, Plugin } from '@keeco/cordis';
 import {
   parseProjectGitStatus,
   projectFilePathSchema,
+  projectWorkspaceFolderSlug,
   repositoryCloneDirectorySchema,
+  workspaceRootSourceSchema,
+  type ProjectWorkspaceResolution,
+  type WorkspaceRootSource,
   type projectCreateSchema
 } from '@keeco/contracts';
 import type { z } from 'zod';
@@ -29,14 +33,50 @@ const within = (root: string, path: string) => {
 };
 const unavailable = () =>
   new ProjectError('project_unavailable', '本地目录不可用或已被替换，请检查原文件夹。');
+
+async function requireNoWorktreeConfig(gitDir: string) {
+  try {
+    await lstat(join(gitDir, 'config.worktree'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+  }
+  throw new ProjectError(
+    'project_unavailable',
+    '当前 Git 读取仅支持没有独立 config.worktree 文件的工作树。'
+  );
+}
+
 type Folder = { path: string; device: string; inode: string };
+type SelectedAuxiliary = { selectionToken: string; access: 'read' | 'write' };
+type SavedAuxiliary = { id: string; access: 'read' | 'write' };
 export type LocalCloneDirectoryReceipt = { parent: Folder; folder: Folder; gitIdentity: string };
 type Selection = {
-  purpose: 'project' | 'session';
+  purpose: 'project' | 'session' | 'auxiliary';
   actor: string;
+  ownerId: string;
   folder: Folder;
   expiresAt: number;
+  claim?: { command: string | symbol; pending: number; committed: boolean };
 };
+
+function requireSeparateFolders(main: Folder, auxiliary: readonly Folder[]) {
+  const checked = [main];
+  for (const folder of auxiliary) {
+    if (
+      checked.some(
+        (other) =>
+          (other.device === folder.device && other.inode === folder.inode) ||
+          within(other.path, folder.path) ||
+          within(folder.path, other.path)
+      )
+    )
+      throw new ProjectError(
+        'project_conflict',
+        '项目文件夹不能重复或相互包含，请选择其他文件夹。'
+      );
+    checked.push(folder);
+  }
+}
 
 /** Desktop authority: HTTP/model arguments cannot supply a filesystem root. */
 export class LocalProjectFolders {
@@ -70,7 +110,9 @@ export class LocalProjectFolders {
     private readonly dataRoot: string,
     private readonly pick: () => Promise<string | null>,
     private readonly sessions?: SessionFolders,
-    private readonly searchHome = homedir()
+    private readonly searchHome = homedir(),
+    /** Default-workspace ladder resolved by the trusted host; absent = capability off. */
+    private readonly resolveWorkspaceRoot?: () => Promise<ProjectWorkspaceResolution>
   ) {}
   private owner(actor: ProjectActor) {
     if (!this.active) throw unavailable();
@@ -123,19 +165,20 @@ export class LocalProjectFolders {
       throw unavailable();
     }
   }
-  async choose(actor: ProjectActor, purpose: 'project' | 'session' = 'project') {
+  async choose(actor: ProjectActor, purpose: Selection['purpose'] = 'project') {
     // Native dialogs can remain open while the owner or application permission
     // changes. Revalidate before opening and before issuing a selection token.
     const validate = async () => {
       this.owner(actor);
-      if (purpose === 'session') await this.projects.ownerId(actor);
-      else {
+      if (purpose !== 'session') {
         await this.projects.list(actor);
         await this.assertApplicationPermission(actor, 'projects.manage');
       }
+      const ownerId = await this.projects.ownerId(actor);
       this.owner(actor);
+      return ownerId;
     };
-    await validate();
+    const ownerId = await validate();
     if (this.choosing) throw new ProjectError('project_conflict', '文件夹选择窗口已打开。');
     this.choosing = true;
     try {
@@ -152,14 +195,19 @@ export class LocalProjectFolders {
       this.owner(actor);
       if (!path) return null;
       const folder = await this.identify(path);
-      await validate();
+      if ((await validate()) !== ownerId)
+        throw new ProjectError('project_denied', '本机所有者已变化，请重新选择文件夹。');
       // An opaque, short-lived selection capability, never an entity ID.
       const token = randomBytes(32).toString('base64url');
-      for (const [key, entry] of this.selections)
-        if (entry.actor === this.owner(actor)) this.selections.delete(key);
+      // A project form holds the main selection and multiple independent auxiliary selections.
+      if (purpose !== 'auxiliary')
+        for (const [key, entry] of this.selections)
+          if (entry.actor === this.owner(actor) && entry.purpose !== 'auxiliary')
+            this.selections.delete(key);
       this.selections.set(token, {
         purpose,
         actor: this.owner(actor),
+        ownerId,
         folder,
         expiresAt: Date.now() + 600_000
       });
@@ -168,62 +216,278 @@ export class LocalProjectFolders {
       this.choosing = false;
     }
   }
-  async create(actor: ProjectActor, input: z.infer<typeof projectCreateSchema>, token: string) {
-    return this.withApplicationPermission(actor, 'projects.create', async () => {
-      const selection = this.selections.get(token);
+  private selected(
+    actor: ProjectActor,
+    ownerId: string,
+    token: string,
+    purpose: Selection['purpose']
+  ) {
+    const selection = this.selections.get(token);
+    if (
+      !selection ||
+      selection.purpose !== purpose ||
+      selection.actor !== this.owner(actor) ||
+      selection.ownerId !== ownerId ||
+      selection.expiresAt < Date.now()
+    )
+      throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
+    return selection.folder;
+  }
+  /** A settings selection is single-use. A create selection can retry that same command only. */
+  private async commitSelections<T>(
+    choices: readonly (SelectedAuxiliary | SavedAuxiliary)[],
+    command: string | symbol,
+    commit: () => Promise<T>
+  ) {
+    const entries = choices.flatMap((choice) => {
+      if (!('selectionToken' in choice)) return [];
+      const selection = this.selections.get(choice.selectionToken);
       if (
         !selection ||
-        selection.purpose !== 'project' ||
-        selection.actor !== this.owner(actor) ||
-        selection.expiresAt < Date.now()
+        selection.expiresAt < Date.now() ||
+        (selection.claim && selection.claim.command !== command)
       )
-        throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
-      const folder = await this.validate(selection.folder);
+        throw new ProjectError('project_denied', '请重新选择要添加的辅助文件夹。');
+      return [selection];
+    });
+    const claims = entries.map((selection) => {
+      const claim = (selection.claim ??= { command, pending: 0, committed: false });
+      claim.pending++;
+      return { selection, claim };
+    });
+    try {
+      const result = await commit();
+      for (const { claim } of claims) claim.committed = true;
+      return result;
+    } finally {
+      for (const { selection, claim } of claims)
+        if (--claim.pending === 0 && !claim.committed) delete selection.claim;
+    }
+  }
+  async create(
+    actor: ProjectActor,
+    input: z.infer<typeof projectCreateSchema>,
+    token: string,
+    auxiliary: SelectedAuxiliary[] = []
+  ) {
+    return this.withApplicationPermission(actor, 'projects.create', async () => {
+      const ownerId = await this.projects.ownerId(actor);
+      const folder = await this.validate(this.selected(actor, ownerId, token, 'project'));
       // Retain the token briefly so a lost HTTP response can safely retry the command.
-      return this.projects.create(actor, input, folder);
+      if (!auxiliary.length) return this.projects.create(actor, input, folder);
+      return this.withApplicationPermission(actor, 'projects.manage', async () => {
+        const auxiliaryFolders = auxiliary.map(({ selectionToken, access }) => ({
+          ...this.selected(actor, ownerId, selectionToken, 'auxiliary'),
+          access
+        }));
+        requireSeparateFolders(folder, auxiliaryFolders);
+        await Promise.all(auxiliaryFolders.map((item) => this.validate(item)));
+        return this.commitSelections(auxiliary, input.commandKey, () =>
+          this.projects.create(actor, input, { ...folder, auxiliaryFolders })
+        );
+      });
+    });
+  }
+  /**
+   * Default workspace (feat/project-default-workspace). The client supplies a
+   * folder NAME only — never a path. The root comes from the host's trusted
+   * ladder (personal.workspaceRoot → D: with headroom → largest other volume →
+   * dataRoot/workspaces), so the only client-controlled bytes are the final
+   * segment, validated by repositoryCloneDirectorySchema and re-asserted to
+   * stay inside the root. Existing folders are never overwritten.
+   */
+  private workspaceResolution() {
+    if (!this.resolveWorkspaceRoot)
+      throw new ProjectError('project_unavailable', '此宿主不支持默认工作区，请手动选择文件夹。');
+    return this.resolveWorkspaceRoot();
+  }
+  private toSource(resolution: ProjectWorkspaceResolution): WorkspaceRootSource {
+    return workspaceRootSourceSchema.parse(resolution.source);
+  }
+  /** Ensures the root, joins the name, and re-asserts containment. */
+  private async materializeWorkspaceFolder(
+    resolution: ProjectWorkspaceResolution,
+    folderName: string
+  ): Promise<Folder> {
+    repositoryCloneDirectorySchema.parse(folderName);
+    const root = resolve(resolution.root);
+    if (!isAbsolute(root)) throw unavailable();
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    const rootReal = await realpath(root);
+    const target = join(rootReal, folderName);
+    // The schema forbids separators and reserved device names; this assertion
+    // is the defense in depth the design requires before any disk write.
+    if (!within(rootReal, target) || target === rootReal) throw unavailable();
+    const conflict = () =>
+      new ProjectError('project_conflict', '目标文件夹已经存在，请更换名称；已有内容不会被覆盖。');
+    const ensure = async () => {
+      try {
+        await mkdir(target, { mode: 0o700 });
+        return;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+      // EEXIST: an idempotent command retry (or a lost response) lands here
+      // with the folder it created itself. Adopting an EMPTY directory keeps
+      // that retry safe; any existing content still refuses, never overwrites.
+      const stat = await lstat(target);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) throw unavailable();
+      const entries = await readdir(target);
+      if (entries.length) throw conflict();
+    };
+    try {
+      await ensure();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        // The root was removed between the two mkdirs; recreate it once.
+        await mkdir(rootReal, { recursive: true, mode: 0o700 });
+        await ensure();
+      } else throw error;
+    }
+    const stat = await lstat(target);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw unavailable();
+    return { path: target, device: String(stat.dev), inode: String(stat.ino) };
+  }
+  /** Dialog preview: the ladder's choice plus the slug for the current name. */
+  async resolveDefaultWorkspace(actor: ProjectActor, projectName: string) {
+    return this.withApplicationPermission(actor, 'projects.create', async () => {
+      this.owner(actor);
+      const resolution = await this.workspaceResolution();
+      return { folderName: projectWorkspaceFolderSlug(projectName), ...resolution };
+    });
+  }
+  /** Create a project with a fresh folder under the default workspace root. */
+  async createWithDefaultWorkspace(
+    actor: ProjectActor,
+    input: z.infer<typeof projectCreateSchema>,
+    folderName: string
+  ) {
+    return this.withApplicationPermission(actor, 'projects.create', async () => {
+      this.owner(actor);
+      const resolution = await this.workspaceResolution();
+      const folder = await this.materializeWorkspaceFolder(resolution, folderName);
+      const source = this.toSource(resolution);
+      const validate = async () => {
+        this.owner(actor);
+        await this.validate(folder);
+        await this.assertApplicationPermission(actor, 'projects.create');
+      };
+      await validate();
+      const project = await this.projects.create(actor, input, folder, undefined, source);
+      await validate();
+      return project;
+    });
+  }
+  /** Empty-state guide: give an unbound project its default workspace now. */
+  async createWorkspaceForProject(actor: ProjectActor, id: string, expectedRevision: number) {
+    return this.withApplicationPermission(actor, 'projects.manage', async () => {
+      this.owner(actor);
+      const project = await this.projects.get(actor, id);
+      if (project.lifecycle !== 'active')
+        throw new ProjectError('project_archived', '项目已归档，请先恢复项目。');
+      if (project.localFolder) throw new ProjectError('project_conflict', '此项目已有工作目录。');
+      const resolution = await this.workspaceResolution();
+      const folder = await this.materializeWorkspaceFolder(
+        resolution,
+        projectWorkspaceFolderSlug(project.name)
+      );
+      const source = this.toSource(resolution);
+      const validate = async () => {
+        this.owner(actor);
+        await this.validate(folder);
+        await this.assertApplicationPermission(actor, 'projects.manage');
+      };
+      await validate();
+      return this.projects.setLocalFolder(actor, id, expectedRevision, folder, validate, source);
     });
   }
   async update(actor: ProjectActor, id: string, expectedRevision: number, token: string | null) {
     return this.withApplicationPermission(actor, 'projects.manage', async () => {
       this.owner(actor);
-      await this.projects.get(actor, id);
-      const selection = token === null ? null : this.selections.get(token);
-      if (
-        token !== null &&
-        (!selection ||
-          selection.purpose !== 'project' ||
-          selection.actor !== this.owner(actor) ||
-          selection.expiresAt < Date.now())
-      )
-        throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
+      const project = await this.projects.get(actor, id);
+      if (project.revision !== expectedRevision)
+        throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+      const selection =
+        token === null
+          ? null
+          : this.selected(actor, await this.projects.ownerId(actor), token, 'project');
+      if (selection && project.auxiliaryFolders?.length) {
+        const current = await this.projects.localFolder(actor, id);
+        if (!current || current.projectRevision !== expectedRevision)
+          throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+        requireSeparateFolders(selection, current.auxiliaryFolders);
+      }
       const validate = async () => {
         this.owner(actor);
-        if (selection) await this.validate(selection.folder);
+        if (selection) await this.validate(selection);
         await this.assertApplicationPermission(actor, 'projects.manage');
       };
-      return this.projects.setLocalFolder(
-        actor,
-        id,
-        expectedRevision,
-        selection?.folder ?? null,
-        validate
+      return this.projects.setLocalFolder(actor, id, expectedRevision, selection, validate);
+    });
+  }
+  async updateAuxiliaryFolders(
+    actor: ProjectActor,
+    id: string,
+    expectedRevision: number,
+    choices: (SelectedAuxiliary | SavedAuxiliary)[]
+  ) {
+    return this.withApplicationPermission(actor, 'projects.manage', async () => {
+      const ownerId = await this.projects.ownerId(actor);
+      const main = await this.projects.localFolder(actor, id);
+      if (!main) throw new ProjectError('project_conflict', '请先关联主文件夹。');
+      if (main.projectRevision !== expectedRevision)
+        throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+      const existing = new Map(main.auxiliaryFolders.map((item) => [item.id, item]));
+      // Removing or narrowing a grant must stay possible if a drive is offline.
+      const elevated: Folder[] = [];
+      const auxiliary = choices.map((choice) => {
+        if ('selectionToken' in choice) {
+          const folder = this.selected(actor, ownerId, choice.selectionToken, 'auxiliary');
+          elevated.push(folder);
+          return { ...folder, access: choice.access };
+        }
+        const saved = existing.get(choice.id);
+        if (!saved) throw new ProjectError('project_conflict', '辅助文件夹已变化，请刷新后重试。');
+        if (saved.access === 'read' && choice.access === 'write') elevated.push(saved);
+        return { ...saved, access: choice.access };
+      });
+      requireSeparateFolders(main, auxiliary);
+      const validate = async () => {
+        this.owner(actor);
+        if (elevated.length)
+          await Promise.all([main, ...elevated].map((folder) => this.validate(folder)));
+        await this.assertApplicationPermission(actor, 'projects.manage');
+      };
+      return this.commitSelections(choices, Symbol(), () =>
+        this.projects.setAuxiliaryFolders(actor, id, expectedRevision, auxiliary, validate)
       );
+    });
+  }
+  async projectDirectories(actor: ProjectActor, id: string, revision: number) {
+    return this.withApplicationPermission(actor, 'projects.execute', async () => {
+      this.owner(actor);
+      const main = await this.projects.localFolder(actor, id);
+      if (!main || main.revision !== revision) throw unavailable();
+      await this.validate(main);
+      const valid = await Promise.all(
+        main.auxiliaryFolders.map((folder) =>
+          this.validate(folder).then(
+            () => ({ id: folder.id, path: folder.path, access: folder.access }),
+            () => undefined
+          )
+        )
+      );
+      this.owner(actor);
+      return valid.filter((item) => item !== undefined);
     });
   }
   /** Host-only child creation capability. The API supplies a chooser token, never a path. */
   async prepareChild(actor: ProjectActor, token: string, name: string) {
     await this.assertApplicationPermission(actor, 'projects.create');
     repositoryCloneDirectorySchema.parse(name);
-    const selection = this.selections.get(token);
-    if (
-      !selection ||
-      selection.purpose !== 'project' ||
-      selection.actor !== this.owner(actor) ||
-      selection.expiresAt < Date.now()
-    )
-      throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
+    const selection = this.selected(actor, await this.projects.ownerId(actor), token, 'project');
     await this.projects.list(actor);
-    const parent = await this.validate(selection.folder);
+    const parent = await this.validate(selection);
     const path = join(parent.path, name);
     const validateParent = async () => {
       await this.projects.list(actor);
@@ -464,9 +728,9 @@ export class LocalProjectFolders {
     signal?: AbortSignal,
     permission: ProjectApplicationPermission = 'projects.files.read'
   ): Promise<T> {
-    return this.gitPort(actor, id, work, signal, permission, false);
+    return this.gitPort(actor, id, work, signal, permission, 'operation');
   }
-  async ignoredPaths(actor: ProjectActor, id: string) {
+  async ignoredPaths(actor: ProjectActor, id: string, signal?: AbortSignal) {
     return this.gitPort(
       actor,
       id,
@@ -488,9 +752,9 @@ export class LocalProjectFolders {
             .map((path) => path.replace(/\/$/u, ''))
         );
       },
-      undefined,
+      signal,
       'projects.files.read',
-      true
+      'ignore'
     );
   }
   private async gitPort<T>(
@@ -499,8 +763,9 @@ export class LocalProjectFolders {
     work: (port: import('../sessions/index.js').ProjectGitIndexPort) => Promise<T>,
     signal: AbortSignal | undefined,
     permission: ProjectApplicationPermission,
-    readSubmoduleIndex: boolean
+    purpose: 'operation' | 'inspect' | 'ignore'
   ): Promise<T> {
+    const readSubmoduleIndex = purpose === 'ignore';
     const access = await this.access(actor, id, permission);
     const metadata = await localGitMetadata(
       access.path,
@@ -509,6 +774,7 @@ export class LocalProjectFolders {
     );
     if (!metadata) throw new ProjectError('project_unavailable', '当前目录尚未初始化 Git 仓库。');
     let defaultsIdentity: string | undefined;
+    let checkWorktreeConfig = false;
     const readDefaults = async (): Promise<Record<string, string>> => {
       const defaults: Record<string, string> = {};
       // Configuration lookup only: resolve the user's conditional identity/signing settings,
@@ -564,6 +830,8 @@ export class LocalProjectFolders {
         readSubmoduleIndex
       );
       if (!current || current.identity !== metadata.identity) throw unavailable();
+      // The shared config digest does not cover an independent worktree config.
+      if (checkWorktreeConfig) await requireNoWorktreeConfig(current.gitDir);
       if (
         defaultsIdentity !== undefined &&
         JSON.stringify(await readDefaults()) !== defaultsIdentity
@@ -662,15 +930,19 @@ export class LocalProjectFolders {
     };
     // Status/add may invoke executable filters; do not load included configuration.
     const configuration = await run(['config', '--local', '--no-includes', '--null', '--list']);
+    const keys = configuration.text
+      .split('\0')
+      .map((entry) => entry.split('\n')[0]?.toLowerCase() ?? '');
+    checkWorktreeConfig = keys.includes('extensions.worktreeconfig');
     if (
       configuration.exitCode !== 0 ||
-      configuration.text
-        .split('\0')
-        .some((entry) =>
-          /^(filter\.|include\.|includeif\.|extensions\.worktreeconfig|core\.attributesfile)/i.test(
-            entry.split('\n')[0] ?? ''
-          )
-        )
+      keys.some((key) =>
+        key === 'extensions.worktreeconfig'
+          ? purpose === 'operation'
+          : /^(filter\.|include\.|includeif\.|extensions\.worktreeconfig|core\.attributesfile)/.test(
+              key
+            )
+      )
     )
       throw new ProjectError(
         'project_unavailable',
@@ -693,11 +965,35 @@ export class LocalProjectFolders {
       run
     });
   }
-  private async git(actor: ProjectActor, id: string, args: string[], signal?: AbortSignal) {
-    return this.withGit(actor, id, (port) => port.run(args), signal);
+  private async inspectGit(
+    actor: ProjectActor,
+    id: string,
+    args: ['ls-files' | 'status' | 'diff' | 'log', ...string[]],
+    signal?: AbortSignal
+  ) {
+    return this.gitPort(
+      actor,
+      id,
+      (port) => port.run(args),
+      signal,
+      'projects.files.read',
+      'inspect'
+    );
+  }
+  async isUntracked(actor: ProjectActor, id: string, path: string, signal?: AbortSignal) {
+    projectFilePathSchema.parse(path);
+    const result = await this.inspectGit(
+      actor,
+      id,
+      ['ls-files', '--others', '--exclude-standard', '-z', '--', path],
+      signal
+    );
+    if (result.exitCode !== 0 || (result.text && !result.text.endsWith('\0')))
+      throw new ProjectError('project_unavailable', '无法核对文件的 Git 跟踪状态。');
+    return result.text === path + '\0';
   }
   async status(actor: ProjectActor, id: string, signal?: AbortSignal) {
-    const result = await this.git(
+    const result = await this.inspectGit(
       actor,
       id,
       [
@@ -726,7 +1022,7 @@ export class LocalProjectFolders {
   }
   async diff(actor: ProjectActor, id: string, path?: string, staged = false, signal?: AbortSignal) {
     if (path !== undefined) projectFilePathSchema.parse(path);
-    const result = await this.git(
+    const result = await this.inspectGit(
       actor,
       id,
       [
@@ -751,7 +1047,7 @@ export class LocalProjectFolders {
     if (!Number.isInteger(limit) || limit < 1 || limit > 50)
       throw new Error('invalid_git_log_limit');
     if (path !== undefined) projectFilePathSchema.parse(path);
-    const result = await this.git(
+    const result = await this.inspectGit(
       actor,
       id,
       [
@@ -791,6 +1087,8 @@ export function createLocalProjectFoldersPlugin(options: {
   projects: SqlProjects;
   dataRoot: string;
   pick: () => Promise<string | null>;
+  /** Default-workspace ladder; supplied only by desktop hosts that support it. */
+  resolveWorkspaceRoot?: () => Promise<ProjectWorkspaceResolution>;
 }): Plugin.Object {
   return {
     name: 'keeco-local-project-folders',
@@ -802,7 +1100,8 @@ export function createLocalProjectFoldersPlugin(options: {
         options.dataRoot,
         options.pick,
         options.db ? new SessionFolders(options.db) : undefined,
-        options.searchHome
+        options.searchHome,
+        options.resolveWorkspaceRoot
       );
       ctx.effect(() => () => service.dispose());
       ctx.provide('localProjectFolders', service);

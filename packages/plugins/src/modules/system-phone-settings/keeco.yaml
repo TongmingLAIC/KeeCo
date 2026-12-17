@@ -1,0 +1,77 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: phone-settings
+  version: 1.0.0
+  icon: icon.svg
+  title: 手机设置
+  description: 读取和修改手机的系统设置：屏幕亮度、自动锁屏时间、音量、响铃模式、勿扰模式，以及 Wi-Fi、蓝牙、移动数据、飞行模式、省电模式和深色模式的开关状态。智能体只能用这份固定目录里的设置项。修改要你在手机上确认；系统不允许应用直接改的项，会打开对应的系统页面由你自己切换。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Phone settings
+      description: "Reads and changes the phone's system settings: screen brightness, screen timeout, volumes, ringer mode and Do Not Disturb, and the state of Wi-Fi, Bluetooth, mobile data, airplane mode, battery saver and dark mode. The agent can name only the settings in this fixed catalogue. You confirm each change on the phone; for a setting the system does not let an app change, the matching system page opens for you to switch it yourself."
+  tags:
+    zh-CN:
+      - 手机设置
+    en:
+      - Phone settings
+spec:
+  patches:
+    insert:
+      - id: keeco-system-phone-settings
+        name: '@keeco/plugins/phone-settings'
+  platforms: [ios, android]
+  operations:
+    settings.read:
+      kind: application
+      entry: keeco-system-phone-settings
+      version: 1.0.0
+      title: 读取系统设置
+
+      description: 读取目录里各项设置的当前值。
+
+      operation: settings.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/settings.read
+      permissions:
+        device:
+          resourceType: device
+          action: settings.read
+    settings.set:
+      kind: application
+      entry: keeco-system-phone-settings
+      version: 1.0.0
+      title: 修改系统设置
+
+      description: 修改目录里的一项设置，由你在手机上确认。
+
+      operation: settings.set
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/settings.set
+      permissions:
+        device:
+          resourceType: device
+          action: settings.set
+    settings.open:
+      kind: application
+      entry: keeco-system-phone-settings
+      version: 1.0.0
+      title: 打开系统设置页
+
+      description: 打开一项设置对应的系统页面，由你自己操作。
+
+      operation: settings.open
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/settings.open
+      permissions:
+        device:
+          resourceType: device
+          action: settings.open

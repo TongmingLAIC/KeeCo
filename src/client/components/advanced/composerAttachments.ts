@@ -204,7 +204,10 @@ export function composerAttachmentPreviewUrl(file: File): string | undefined {
 
 export function formatAttachmentSize(sizeBytes: number) {
   if (sizeBytes < 1024) return `${sizeBytes} B`;
-  if (sizeBytes < 1024 * 1024) return `${Math.round(sizeBytes / 1024)} KB`;
+  if (sizeBytes < 1024 * 1024) {
+    const kilobytes = Math.round(sizeBytes / 1024);
+    if (kilobytes < 1024) return `${kilobytes} KB`;
+  }
   return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 

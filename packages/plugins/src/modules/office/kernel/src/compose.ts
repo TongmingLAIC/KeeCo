@@ -24,6 +24,8 @@ import {
 } from './protocol.js';
 import { isDeckTheme, isSlideLayout, type DeckTheme, type SlideLayout } from './templates.js';
 import { isOfficeThemeId, type OfficeThemeId } from './theme-ids.js';
+import { isStandaloneValue } from './briefing.js';
+import { legacyThemeTarget } from './theme-variants.js';
 
 interface SlidePicture {
   assetId: string;
@@ -79,6 +81,42 @@ export interface DeckPlan {
    * explicit theme/layout request; newTheme intentionally creates new styles. */
   designMode?: 'preserveTemplate' | 'newTheme';
   slides: SlideSpec[];
+}
+
+export function isBriefingCover(spec: Partial<SlideSpec>, deckTitle: string): boolean {
+  return (
+    !!deckTitle.trim() &&
+    spec.title?.trim() === deckTitle.trim() &&
+    !spec.layout &&
+    !spec.blocks &&
+    !spec.image &&
+    !spec.images &&
+    !spec.drawing &&
+    !spec.headline &&
+    !spec.table &&
+    !spec.chart &&
+    (spec.bullets === undefined ||
+      (Array.isArray(spec.bullets) &&
+        spec.bullets.length <= 2 &&
+        spec.bullets.every(
+          (line) => typeof line === 'string' && !/[\r\n]/.test(line) && line.length <= 24
+        )))
+  );
+}
+
+function briefingLayout(spec: SlideSpec): SlideLayout {
+  if (spec.image) return spec.chart || spec.table ? 'exhibit' : 'picture';
+  if (spec.chart || spec.table) return 'data';
+  if (
+    spec.blocks?.length === 2 ||
+    (spec.bullets?.length === 2 && spec.bullets.every((line) => line.includes('\n')))
+  )
+    return 'comparison';
+  if (spec.blocks?.length === 3) return 'decision';
+  if (!spec.drawing && !spec.images && !spec.bullets?.length) return 'section';
+  if (isStandaloneValue(spec.title) && spec.bullets?.length === 1 && spec.bullets[0]!.length <= 40)
+    return 'figure';
+  return 'bullets';
 }
 
 export function composeDeck(
@@ -146,7 +184,8 @@ export function composeDeck(
   if (!preserveTemplate && plan.theme && isDeckTheme(plan.theme))
     commands.push({ type: 'applyTheme', theme: plan.theme });
   let previous = afterSlideId;
-  for (const [index, spec] of plan.slides.entries()) {
+  for (const [index, input] of plan.slides.entries()) {
+    let spec = input;
     if (
       !spec ||
       typeof spec.title !== 'string' ||
@@ -201,6 +240,15 @@ export function composeDeck(
       (!Array.isArray(spec.bullets) || spec.bullets.some((line) => typeof line !== 'string'))
     )
       throw new OfficeError('operationInvalid', 'Slide bullets must be text.');
+    if (
+      plan.designMode === 'newTheme' &&
+      (plan.theme === 'briefing' ||
+        (plan.theme && legacyThemeTarget(plan.theme)?.themeId === 'briefing')) &&
+      spec.layout === undefined
+    ) {
+      const cover = index === 0 && plan.slides.length > 1 && isBriefingCover(spec, plan.title);
+      spec = { ...spec, layout: cover ? 'cover' : briefingLayout(spec) };
+    }
     if (
       spec.headline !== undefined &&
       (preserveTemplate || spec.layout !== 'canvas' || !isCanvasHeadline(spec.headline))

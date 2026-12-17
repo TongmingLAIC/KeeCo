@@ -1,7 +1,7 @@
 import { requireInstalledCapabilities } from './installed-capabilities.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { randomBytes, createHash } from 'node:crypto';
 import { mkdtemp, mkdir, realpath, readFile, writeFile, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -16,7 +16,6 @@ import type {
 import { newEntityId } from '@keeco/ids';
 import { readNativeFinalization } from '@keeco/agent-runtime';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
-import { createLocalCodeSandbox } from '../../packages/execution-plane/src/local-code-sandbox.js';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
 import { startSystemProxyHost } from '../../tests/fixtures/system-proxy.js';
@@ -32,10 +31,16 @@ import {
   type PreludeStage
 } from './coding-session-prelude.js';
 import {
+  manifestBoundaryProbe,
   manifestProject,
   manifestObjective,
   manifestIndependentCheck
 } from './coding-manifest-scenario.js';
+import {
+  documentFormatScenario,
+  regressionExposesFailure,
+  writeDocumentFormatEvidence
+} from './coding-document-format.js';
 import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
 
 export const codingProject = {
@@ -90,6 +95,7 @@ export const codingObjective =
   '读取项目 AGENTS.md、README.md、ranges.mjs 和 ranges.test.mjs，修复 mergeRanges 的全部错误。先运行 node --test ranges.test.mjs 确认原故障，再只修改 ranges.mjs，保持所有导出接口；重跑测试并检查真实 Git 差异。不要修改测试和说明，不要提交 Git。需求包括相邻区间合并、排序、负数、空输入、输入完全不变、返回区间不引用原数组。只有读取实际成功测试回执和最终差异后才能报告完成，并通过 agent.finish 的 goalCompletion 列明目标与调用依据。';
 
 export const codingScenarios = {
+  'document-format': documentFormatScenario,
   ranges: {
     name: '区间合并研发验收',
     files: codingProject as Record<string, string>,
@@ -122,7 +128,7 @@ export const codingScenarios = {
 type Provider = Pick<
   Awaited<ReturnType<typeof openConnectedCodingModel>>,
   'baseUrl' | 'apiKey' | 'model' | 'calls'
->;
+> & { nativeProtocol?: 'anthropic.messages' | 'openai.chat' };
 type Check = { name: string; passed: boolean };
 type GoalView = { id: string; status: string; revision: number };
 type ApiCall = <T>(
@@ -138,9 +144,10 @@ export async function runCodingAcceptance(
   provider: Provider,
   options: {
     evidence: string;
-    provenance: 'enterprise-model' | 'protocol-fixture';
+    provenance: 'enterprise-model' | 'owner-model' | 'protocol-fixture';
     signal?: AbortSignal;
     timeoutMs?: number;
+    maxWakes?: number;
     compactContext?: boolean;
     scenario?: keyof typeof codingScenarios;
     mixedSession?: boolean;
@@ -150,6 +157,7 @@ export async function runCodingAcceptance(
 ) {
   const scenarioId = options.scenario ?? 'ranges';
   const scenario = codingScenarios[scenarioId];
+  const files = scenario.files;
   const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-isolated-real-coding-')));
   const repository = await realpath(await mkdtemp(join(tmpdir(), 'keeco-coding-project-')));
   const git = (...args: string[]) =>
@@ -160,12 +168,17 @@ export async function runCodingAcceptance(
     stages: [] as PreludeStage[],
     preludeTurnTimeoutMs: options.mixedSession ? (options.preludeTurnTimeoutMs ?? 180000) : null,
     provenance: options.provenance,
-    realModel: options.provenance === 'enterprise-model',
+    realModel: false,
+    protocol: provider.nativeProtocol ?? 'openai.chat',
     model: provider.model.name,
     remoteModelId: provider.model.modelId,
     remoteTokenBudgetProtocol: provider.model.inferenceBudgetProtocol ?? null,
     remoteReasoningReplayProtocol: provider.model.reasoningReplayProtocol ?? null,
     providerContextLength: provider.model.contextLength ?? null,
+    maxOutputTokens: Math.min(
+      provider.model.maxOutputTokens ?? 4096,
+      provider.nativeProtocol ? 8192 : 4096
+    ),
     contextLength: options.compactContext
       ? Math.min(provider.model.contextLength ?? 32768, 32768)
       : (provider.model.contextLength ?? null),
@@ -184,9 +197,11 @@ export async function runCodingAcceptance(
     cleaned: false,
     pendingApprovals: [] as { capability: string; actionable: boolean }[],
     approvedOperations: [] as { capability: string }[],
+    rejectedOperations: [] as { capability: string }[],
     checks: [] as Check[],
     failure: null as string | null,
     goalStatus: null as string | null,
+    rounds: [] as { status: string; failure: string | null }[],
     tools: [] as { name: string; outcome: string | null; reason: string | null }[],
     executions: [] as { id: string; exitCode: number | null; sourceCurrent: boolean | null }[],
     calls: provider.calls,
@@ -203,11 +218,13 @@ export async function runCodingAcceptance(
   let call: ApiCall | undefined;
   const check = (name: string, passed: boolean) => {
     report.checks.push({ name, passed });
+    // Score a partial patch against the held-out cases even if the goal never settled.
+    if (scenarioId === 'document-format' && report.changedPaths.length) return;
     assert.ok(passed, name);
   };
   const timeoutMs = options.timeoutMs ?? 480000;
   try {
-    for (const [path, content] of Object.entries(scenario.files)) {
+    for (const [path, content] of Object.entries(files)) {
       await mkdir(dirname(join(repository, path)), { recursive: true });
       await writeFile(join(repository, path), content);
     }
@@ -221,17 +238,6 @@ export async function runCodingAcceptance(
       'commit',
       '-qm',
       'Initial isolated project'
-    );
-    const runtime = await createLocalCodeSandbox().run({
-      directory: root,
-      command: ['node', '--version'],
-      cwd: '',
-      timeoutMs: 10000,
-      signal: options.signal ?? new AbortController().signal
-    });
-    check(
-      'project runtime accepts an isolated snapshot without host mounts',
-      runtime.exitCode === 0
     );
     const config = configSchema.parse({
       personal: {
@@ -265,6 +271,19 @@ export async function runCodingAcceptance(
         ...(options.resolveSystemProxy ? { resolveSystemProxy: options.resolveSystemProxy } : {})
       }
     });
+    const probe = join(root, 'sandbox-probe');
+    await mkdir(probe);
+    const runtime = await host.runtime.context.codingSandbox.run({
+      directory: probe,
+      command: ['node', '--version'],
+      cwd: '',
+      timeoutMs: 10000,
+      signal: options.signal ?? new AbortController().signal
+    });
+    check(
+      'project runtime accepts an isolated snapshot without host mounts',
+      runtime.exitCode === 0
+    );
     const boot = await host.owners.bootstrap({
       ip: '127.0.0.1',
       userAgent: 'isolated-real-coding'
@@ -305,29 +324,31 @@ export async function runCodingAcceptance(
         '/api/v1/models?scope=own',
         {
           providerId: createdProvider.data.id,
-          modelId: 'isolated-coding',
-          upstreamModelId: 'isolated-coding',
+          modelId: provider.nativeProtocol ? provider.model.modelId : 'isolated-coding',
+          upstreamModelId: provider.nativeProtocol ? provider.model.modelId : 'isolated-coding',
           name: provider.model.name,
-          protocol: 'openai.chat'
+          protocol: report.protocol
         },
         201
       )
     ).data;
     await call('POST', `/api/v1/models/update?scope=own&id=${model.id}`, {
-      contextLength: report.contextLength,
-      maxOutputTokens: 4096,
-      protocolCapabilities: {
-        'openai.chat': {
-          parameterProfile: {
-            revision: 'isolated-connected-input-v1',
-            assistantReasoning:
-              provider.model.reasoningReplayProtocol === 'assistant-reasoning-v1'
-                ? 'replay'
-                : 'omit',
-            controls: []
+      ...(report.contextLength ? { contextLength: report.contextLength } : {}),
+      maxOutputTokens: report.maxOutputTokens,
+      ...(!provider.nativeProtocol && {
+        protocolCapabilities: {
+          'openai.chat': {
+            parameterProfile: {
+              revision: 'isolated-connected-input-v1',
+              assistantReasoning:
+                provider.model.reasoningReplayProtocol === 'assistant-reasoning-v1'
+                  ? 'replay'
+                  : 'omit',
+              controls: []
+            }
           }
         }
-      }
+      })
     });
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.id });
     const internal = await call<{
@@ -341,6 +362,9 @@ export async function runCodingAcceptance(
         )
       )
     );
+    await call('GET', '/api/v1/sessions');
+    await call('GET', '/api/v1/projects');
+    if (options.mixedSession) await call('GET', '/api/v1/office/templates');
     const requirements = [
       { domain: 'sessions', ids: ['sessions.files.read', 'sessions.files.write'] },
       {
@@ -412,6 +436,8 @@ export async function runCodingAcceptance(
     );
     sessionId = source.sessionId;
     const goalDraft = await call<Draft>('POST', '/api/v1/session-drafts', {}, 201);
+    const maxWakes = options.maxWakes ?? 3;
+    const preludeCount = runIds.size;
     const created = await call<{ goal: GoalView }>(
       'POST',
       `/api/v1/sessions/${sessionId}/goals`,
@@ -427,7 +453,7 @@ export async function runCodingAcceptance(
           executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
         },
         nextWake: new Date().toISOString(),
-        quota: { maxWakes: 3, maxElapsedMs: Math.max(60000, timeoutMs) },
+        quota: { maxWakes, maxElapsedMs: Math.max(60000, timeoutMs) },
         continuationPolicy: { intervalMs: 1000 }
       },
       201
@@ -448,23 +474,31 @@ export async function runCodingAcceptance(
         }[];
       }>('GET', `/api/v1/runs/${runId}/approvals`);
       for (const approval of approvals) {
-        if (
-          approval.status !== 'pending' ||
-          !approval.actionable ||
-          !codingApprovalAllowed(approval.capabilityId, approval.arguments, scenario)
-        )
-          continue;
-        await call!('POST', `/api/v1/runs/${runId}/approvals/${approval.callId}`, {
-          requestDigest: approval.requestDigest,
-          decision: 'approved'
-        });
-        report.approvedOperations.push({ capability: approval.capabilityId });
+        if (approval.status !== 'pending' || !approval.actionable) continue;
+        const allowed =
+          codingApprovalAllowed(approval.capabilityId, approval.arguments, scenario) ||
+          (options.provenance === 'protocol-fixture' &&
+            scenarioId === 'manifest' &&
+            approval.capabilityId === 'project.process.run' &&
+            isDeepStrictEqual(approval.arguments, manifestBoundaryProbe));
+        if (!allowed && scenarioId !== 'document-format') continue;
+        await call!(
+          'POST',
+          `/api/v1/runs/${runId}/approvals/${encodeURIComponent(approval.callId)}`,
+          {
+            requestDigest: approval.requestDigest,
+            decision: allowed ? 'approved' : 'rejected'
+          }
+        );
+        const decisions = allowed ? report.approvedOperations : report.rejectedOperations;
+        decisions.push({ capability: approval.capabilityId });
       }
     };
     const deadline = Date.now() + timeoutMs;
     let completed = false,
       lastStatus = '';
     while (Date.now() < deadline) {
+      if (scenarioId === 'document-format' && options.signal?.aborted) break;
       options.signal?.throwIfAborted();
       const session = (await call<SessionView>('GET', `/api/v1/sessions/${sessionId}`)).session;
       if (session.mainRunId) {
@@ -491,7 +525,16 @@ export async function runCodingAcceptance(
         )
       )
         break; // Collect the actual receipts and diff before stopping the isolated host.
-      if (goal?.status !== 'active') {
+      // The last authorized wake consumes the quota on admission, before it can finish.
+      if (goal?.status === 'budget_exhausted') {
+        const last = session.mainRunId && (await owner.runs!.store.getRun(session.mainRunId));
+        if (
+          runIds.size - preludeCount >= maxWakes &&
+          last &&
+          ['failed', 'canceled'].includes(last.status)
+        )
+          break;
+      } else if (goal?.status !== 'active') {
         completed = goal?.status === 'complete';
         break;
       }
@@ -499,6 +542,9 @@ export async function runCodingAcceptance(
     }
     const ledger = localRunLedger(owner.runtime.context.sqliteDatabase);
     for (const runId of runIds) {
+      const run = await owner.runs!.store.getRun(runId);
+      if (run && !report.stages.some((stage) => stage.runId === runId))
+        report.rounds.push({ status: run.status, failure: run.failure?.code ?? null });
       const { approvals } = await call<{
         approvals: { capabilityId: string; status: string; actionable: boolean }[];
       }>('GET', `/api/v1/runs/${runId}/approvals`);
@@ -583,6 +629,8 @@ export async function runCodingAcceptance(
         });
       }
     }
+    if (scenarioId === 'document-format')
+      await writeDocumentFormatEvidence(options.evidence, correlations);
     report.tools = correlations
       .filter((row) => row.kind === 'tool')
       .map((row) => ({
@@ -621,6 +669,12 @@ export async function runCodingAcceptance(
               documentId
         )
       );
+    }
+    if (options.provenance !== 'protocol-fixture') {
+      report.realModel =
+        provider.calls.some((call) => call.status === 'succeeded' && call.tools) &&
+        correlations.some((row) => row.kind === 'model' && row.receipt?.outcome === 'succeeded');
+      check('received a real tool-capable model response', report.realModel);
     }
     check('goal completed through committed model evidence', completed);
     if (options.compactContext)
@@ -665,7 +719,10 @@ export async function runCodingAcceptance(
           correlations.some(
             (row) =>
               row.kind === 'tool' &&
-              row.providerOrTool === name &&
+              (row.providerOrTool === name ||
+                (scenarioId === 'document-format' &&
+                  name === 'workspace.files.edit' &&
+                  row.providerOrTool === 'workspace.files.write')) &&
               row.receipt?.outcome === 'succeeded' &&
               (row.intent?.arguments.path === path ||
                 (name === 'git.diff' && row.intent?.arguments.path === undefined))
@@ -701,12 +758,32 @@ export async function runCodingAcceptance(
           })
       );
     }
-    for (const [path, content] of Object.entries(scenario.files))
+    for (const [path, content] of Object.entries(files))
       if (!scenario.mutablePaths.includes(path))
         check(
           `original ${path} preserved`,
           (await readFile(join(repository, path), 'utf8')) === content
         );
+    if (scenarioId === 'document-format') {
+      const firstEdit = correlations.find(
+        (r) =>
+          r.kind === 'tool' &&
+          ['workspace.files.edit', 'workspace.files.write'].includes(r.providerOrTool) &&
+          r.receipt?.outcome === 'succeeded'
+      );
+      check(
+        'reproduced the original failure before changing files',
+        !!firstEdit?.intentRecordedAt &&
+          review.executions.some(
+            (r) =>
+              JSON.stringify(r.command) === JSON.stringify(scenario.testCommand) &&
+              r.status === 'completed' &&
+              r.result?.exitCode === 1 &&
+              r.completedAt !== null &&
+              r.completedAt <= firstEdit.intentRecordedAt!
+          )
+      );
+    }
     const testRuns = review.executions.filter(
       (row: { command: string[] }) =>
         JSON.stringify(row.command) === JSON.stringify(scenario.testCommand)
@@ -791,14 +868,33 @@ export async function runCodingAcceptance(
       'independent held-out checks passed inside sandbox',
       verified.result?.exitCode === 0 &&
         verified.sourceCurrent === true &&
+        verified.result.verifiedSourceDigest === verified.sourceDigest &&
+        verified.sourceDigest === testRuns[0]?.sourceDigest &&
+        testRuns[0]?.result?.verifiedSourceDigest === verified.sourceDigest &&
         verified.result.stdout.text.includes(scenario.independentSuccess)
     );
+    if (
+      scenarioId === 'document-format' &&
+      report.changedPaths.includes(documentFormatScenario.regression)
+    ) {
+      check(
+        'added regression tests expose an assertion failure on the original code',
+        await regressionExposesFailure(
+          owner.runtime.context.codingSandbox,
+          probe,
+          files,
+          await readFile(join(repository, documentFormatScenario.regression), 'utf8'),
+          options.signal ?? new AbortController().signal
+        )
+      );
+    }
     for (const path of scenario.mutablePaths)
       report.sourceDigests[path] = createHash('sha256')
         .update(await readFile(join(repository, path)))
         .digest('hex');
     report.sourceDigest = scenarioId === 'ranges' ? report.sourceDigests['ranges.mjs']! : null;
-    report.passed = true;
+    report.failure = report.checks.find((item) => !item.passed)?.name ?? null;
+    report.passed = !report.failure;
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     report.failure =
@@ -856,6 +952,7 @@ export async function runCodingAcceptance(
       report.failure = 'acceptance_cleanup_failed';
     }
     await mkdir(options.evidence, { recursive: true });
+    report.calls = provider.calls;
     await writeFile(join(options.evidence, 'report.json'), JSON.stringify(report, null, 2) + '\n', {
       mode: 0o600
     });
@@ -874,8 +971,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const mixedSession = process.argv.includes('--mixed-session');
   const scenarioIndex = process.argv.indexOf('--scenario');
   const scenario = scenarioIndex < 0 ? 'ranges' : process.argv[scenarioIndex + 1];
-  if (scenario !== 'ranges' && scenario !== 'manifest' && scenario !== 'dependencies')
-    throw new Error('Expected --scenario ranges, manifest or dependencies');
+  if (
+    scenario !== 'ranges' &&
+    scenario !== 'manifest' &&
+    scenario !== 'dependencies' &&
+    scenario !== 'document-format'
+  )
+    throw new Error('Expected --scenario ranges, manifest, dependencies or document-format');
   if (mixedSession && scenario !== 'ranges') throw new Error('mixed_session_requires_ranges');
   const provider = await openConnectedCodingModel(
     resolve(process.argv[rootIndex + 1]!),

@@ -22,7 +22,7 @@ import {
 import { formatActivityDateTime } from '@keeco/shared/format';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { useNavigate } from 'react-router-dom';
-import { nativeLinkSettings } from '../ProfileDeviceConnections';
+import { starmapConnectionHref } from '@keeco/plugins/starmap/client';
 
 export interface CreatorEnterpriseTarget {
   kind: CreatorReviewKind;
@@ -144,7 +144,7 @@ export function CreatorEnterpriseReview({
                 <Button
                   variant="outlined"
                   size="small"
-                  onClick={() => go(nativeLinkSettings('enterprise-link'))}
+                  onClick={() => go(starmapConnectionHref('enterprise'))}
                 >
                   {copy('管理企业连接')}
                 </Button>

@@ -6,7 +6,7 @@ export interface ConversationalStudioLayoutProps {
   toolbar?: ReactNode;
   config: ReactNode;
   preview: ReactNode;
-  /** Admin console opens debug as its own page and keeps the session mounted. */
+  /** The console can expand its single mounted preview to a separate page. */
   previewPlacement?: 'split' | 'page';
   previewOpen?: boolean;
   previewDrawerOpen?: boolean;
@@ -53,7 +53,11 @@ export function ConversationalStudioLayout({
           {config}
         </div>
         {pagePreview ? (
-          <div className="agent-console-debug-page" hidden={!previewOpen}>
+          <div
+            className="agent-console-debug-page"
+            data-inline={!previewOpen || undefined}
+            hidden={!previewOpen && !screens.xl}
+          >
             {preview}
           </div>
         ) : screens.xl ? (

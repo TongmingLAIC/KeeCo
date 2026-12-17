@@ -8,6 +8,7 @@ import {
   listThemePackagesForMode,
   themePackagePalette,
   customThemePalette,
+  platformBrandAccent,
   createThemeCssVars,
   createThemePackageCssVars,
   getCustomThemeHalf,
@@ -27,6 +28,15 @@ const semanticRoles: ThemeSemanticRole[] = [
 ];
 
 describe('admin theme packages', () => {
+  it('keeps the console accent for factory profiles and respects a saved site color', () => {
+    const defaults = { profileKey: 'platform-default', revision: 1, themeColor: '#3264D6' };
+    const initial = { ...defaults, themeColor: '#7C3AED' };
+    expect(platformBrandAccent(defaults, defaults)).toBeUndefined();
+    expect(platformBrandAccent(initial, defaults)).toBeUndefined();
+    expect(platformBrandAccent({ ...initial, revision: 2 }, defaults)).toBe(initial.themeColor);
+    expect(platformBrandAccent({ ...initial, themeColor: '#123456' }, defaults)).toBe('#123456');
+  });
+
   it('defaults to the black theme with readable solid controls in both modes', () => {
     expect(defaultThemePackageId).toBe('black');
     expect(defaultThemePalette.primary).toBe('#171717');
@@ -131,6 +141,40 @@ describe('admin theme packages', () => {
       expect(adminThemePackages[packageId].id).toBe(packageId);
       expect(adminThemePackages[packageId].light.semanticBases).toBeTruthy();
       expect(adminThemePackages[packageId].dark.semanticBases).toBeTruthy();
+    }
+  });
+});
+
+describe('lifecycle state palette', () => {
+  const states = ['running', 'idle', 'absent', 'degraded'] as const;
+
+  it('exposes the four state tokens in both modes', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const vars = createThemeCssVars(defaultThemePackageId, mode);
+      for (const state of states) {
+        for (const slot of ['', '-soft', '-border', '-on']) {
+          // -border may be an rgba() alpha result; soft/on are color-mix derivations.
+          expect((vars as Record<string, string>)[`--keeco-state-${state}${slot}`]).toMatch(
+            /^(#|rgba?\(|color-mix\()/
+          );
+        }
+      }
+      expect(vars['--keeco-state-running']).toBe(vars['--keeco-color-success']);
+      expect(vars['--keeco-state-degraded']).toBe(vars['--keeco-color-warning']);
+    }
+  });
+
+  it('keeps state badge text readable on its soft background in both modes', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const vars = createThemeCssVars(defaultThemePackageId, mode);
+      for (const state of states) {
+        const foreground = resolveColorMix(vars[`--keeco-state-${state}-on`]);
+        const background = resolveColorMix(vars[`--keeco-state-${state}-soft`]);
+        expect(
+          contrastRatio(foreground, background),
+          `${mode}.${state} should meet WCAG AA contrast`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 });

@@ -1,3 +1,5 @@
+import * as mobileDevice from '@keeco/shared/api/mobileDevice';
+import type { MobileNativeRequestEnvelope } from '@keeco/contracts/mobile-native-bridge';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -87,9 +89,78 @@ it('keeps native general preferences separate from model settings', () => {
   expect(screen.queryByRole('combobox', { name: '首页布局' })).toBeNull();
   expect(screen.queryByRole('region', { name: '语音输入' })).toBeNull();
   expect(screen.queryByRole('region', { name: '性能与存储' })).toBeNull();
-  expect(screen.queryByText('正在读取决策设置…')).toBeNull();
-  expect(screen.queryByText('决策设置暂不可用')).toBeNull();
 });
+
+it.each([true, false])(
+  'keeps version information and gates browser help, native %s',
+  async (native) => {
+    if (native) {
+      vi.stubGlobal('__keecoNativeBridge', {
+        request: async ({ operation, protocol, key }: MobileNativeRequestEnvelope) => ({
+          kind: 'result',
+          protocol,
+          key,
+          result:
+            operation === 'host.describe'
+              ? { protocol, capabilities: { verified_mobile_runtime: true } }
+              : {
+                  data: {
+                    platform: 'ios',
+                    channel: 'beta',
+                    currentVersion: '0.6.1',
+                    currentBuild: 61,
+                    phase: 'current'
+                  }
+                }
+        })
+      });
+    }
+    renderSettings(
+      <MemoryRouter initialEntries={['/settings?section=about']}>
+        <UserTaskDefaultsSettingsPage section="about" />
+      </MemoryRouter>
+    );
+    const about = within(screen.getByRole('region', { name: '关于 KeeCo' }));
+    if (native) expect(await about.findByText('当前版本 0.6.1 (61)')).toBeTruthy();
+    else expect(about.getByText(/^版本(?: |信息暂不可用)/)).toBeTruthy();
+    for (const name of ['产品文档', '更新记录'])
+      expect(Boolean(screen.queryByRole('link', { name }))).toBe(!native);
+  }
+);
+
+it.each(['opened', 'cancelled', 'failed'] as const)(
+  'handles a native documentation request that was %s',
+  async (status) => {
+    const open = vi.spyOn(mobileDevice, 'performMobileDeviceAction');
+    if (status === 'failed') open.mockRejectedValueOnce(new Error('device_busy'));
+    else open.mockResolvedValueOnce({ status });
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {}
+    }));
+    renderSettings(
+      <MemoryRouter initialEntries={['/settings?section=about']}>
+        <UserTaskDefaultsSettingsPage section="about" />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /更新记录/ }));
+    const url = 'https://keeco.ac.cn/docs/app/changelog';
+    expect(open).toHaveBeenCalledWith('browser.open', { url }, expect.any(AbortSignal));
+    open.mockRestore();
+    if (status === 'cancelled') {
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      return;
+    }
+    const help = within(await screen.findByRole('dialog'));
+    if (status === 'opened') expect(await help.findByText(/已请求在浏览器中打开/)).toBeTruthy();
+    else {
+      expect(await help.findByText(url)).toBeTruthy();
+      expect(help.getByRole('button', { name: /复制地址/ })).toBeTruthy();
+    }
+  }
+);
 
 async function choosePermission(label: string) {
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '执行权限' }));

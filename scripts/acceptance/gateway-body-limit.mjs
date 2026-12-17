@@ -104,7 +104,7 @@ try {
     },
     201
   );
-  await post(
+  const model = await post(
     '/api/v1/models?scope=own',
     {
       providerId: provider.data.id,
@@ -114,16 +114,21 @@ try {
     },
     201
   );
-  const key = await post('/api/self/v1/gateway/api-keys', { name: 'isolated-body-limit' }, 201);
+  const key = await post(
+    '/api/self/v1/gateway/api-keys',
+    { name: 'isolated-body-limit', modelScope: [model.data.id], expiresAt: null },
+    201
+  );
+  const { token } = await post('/api/self/v1/gateway/api-keys/copy?id=' + key.id, {});
   const body = {
-    model: 'body-limit',
+    model: 'body-limit/synthetic',
     messages: [{ role: 'user', content: 'context '.repeat(10_000_000) }]
   };
-  const headers = { authorization: `Bearer ${key.token}` };
-  const route = '/api/gateway/v1/chat/completions';
+  const headers = { authorization: `Bearer ${token}` };
+  const route = '/api/llm/v1/chat/completions';
   await post(route, body, 200, headers);
   assert.ok(receivedBytes > 64 * 1024 * 1024);
-  await post('/api/self/v1/gateway/chat/completions', body);
+  await post('/api/self/v1/gateway/chat/completions', { ...body, model: 'body-limit' });
   assert.equal(calls, 2);
   const actor = (
     await pool.query('SELECT id,tenant_id FROM identity_users WHERE email=$1', [

@@ -1,0 +1,140 @@
+.keeco-platform-console {
+  --platform-heading: calc(var(--keeco-font-title) - var(--keeco-space-1) / 2);
+  --platform-pad: var(--keeco-space-6);
+  --platform-toolbar: calc(var(--keeco-space-12) + var(--keeco-space-6) + var(--keeco-space-1));
+  --platform-row: calc(var(--keeco-space-12) * 2 + var(--keeco-space-1) / 2);
+}
+.keeco-platform-console :is(.keeco-panel, .keeco-metric-card) {
+  border-radius: var(--console-nav-inset);
+}
+.keeco-platform-console .keeco-panel > .keeco-panel-header {
+  align-items: center;
+  min-height: var(--platform-toolbar);
+  padding: var(--keeco-space-2) var(--platform-pad);
+}
+.keeco-platform-console .keeco-panel-titles h2 {
+  font-size: var(--platform-heading);
+  line-height: var(--keeco-leading-title);
+}
+.keeco-platform-console .keeco-panel[data-flush] > .keeco-panel-body {
+  padding-top: 0;
+}
+.keeco-platform-console .keeco-panel:has(.enterprise-usage-chart),
+.keeco-platform-console .platform-dashboard-list {
+  --platform-toolbar: calc(var(--keeco-space-12) + var(--keeco-space-2));
+}
+.keeco-platform-console .keeco-panel-body:has(> .enterprise-usage-chart) {
+  padding: 0 var(--platform-pad) var(--keeco-space-4);
+}
+.platform-table-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-2) var(--platform-pad);
+  border-top: 1px solid var(--keeco-color-split);
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.platform-detail-heading,
+.platform-detail-title {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.platform-detail-heading > svg {
+  flex: none;
+  box-sizing: content-box;
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary);
+  border-radius: var(--keeco-radius-lg);
+  padding: var(--keeco-space-3);
+}
+.platform-detail-heading strong {
+  font-size: calc(var(--keeco-font-title) - var(--keeco-space-1) / 2);
+  color: var(--keeco-color-text-heading);
+}
+.platform-detail-heading small {
+  display: block;
+  margin-top: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-regular);
+}
+.platform-fields {
+  margin: 0;
+}
+.platform-fields > div {
+  box-sizing: border-box;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-3);
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-6));
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.platform-fields dt {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.platform-fields dd {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+.platform-related {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--keeco-space-5);
+  align-items: start;
+}
+.platform-related > .keeco-panel:first-child > .keeco-panel-header {
+  min-height: calc(var(--keeco-space-12) * 2);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.platform-related > .keeco-panel + .keeco-panel {
+  margin: 0;
+}
+.platform-related > .keeco-panel + .keeco-panel .platform-fields > div {
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-2));
+}
+@container admin-content (max-width: 800px) {
+  .keeco-platform-console .admin-pro-layout-content {
+    --platform-row: calc(var(--keeco-space-12) + var(--keeco-space-4));
+    --platform-pad: var(--keeco-space-3);
+  }
+  .platform-related {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.console-frame.keeco-platform-console .keeco-metric-card {
+  padding-block: var(--console-nav-inset);
+}
+.keeco-platform-console .keeco-panel[data-flush] {
+  overflow: clip;
+}
+
+.platform-menu-user {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.platform-menu-user > span {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.platform-menu-user small,
+.platform-menu-arrow {
+  color: var(--keeco-color-text-secondary);
+}
+.platform-menu-arrow {
+  margin-inline-start: auto;
+}

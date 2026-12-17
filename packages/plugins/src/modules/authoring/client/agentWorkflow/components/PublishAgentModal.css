@@ -1,0 +1,87 @@
+.agent-publish-summary {
+  display: grid;
+  min-width: 0;
+  gap: calc(var(--keeco-space-3) + var(--keeco-space-1) / 2);
+}
+.agent-publish-summary .keeco-field-grid {
+  gap: 0;
+}
+.agent-publish-summary .keeco-field {
+  position: relative;
+  align-content: center;
+  align-items: center;
+  grid-template-columns: minmax(0, 29.12%) minmax(0, 1fr);
+  gap: calc(var(--keeco-space-2) + var(--keeco-space-1) / 2);
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-3) + var(--keeco-space-1) / 2);
+  padding-block: calc(var(--keeco-space-2) - 1px);
+}
+.agent-publish-summary .keeco-field:nth-child(-n + 2) {
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.agent-publish-summary .keeco-field dt {
+  font-size: calc(var(--keeco-font-label) - 1px);
+  color: var(--keeco-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.agent-publish-summary .keeco-field dd {
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+.agent-publish-summary .keeco-field form {
+  font-weight: var(--keeco-weight-regular);
+}
+.agent-publish-summary form textarea {
+  min-height: calc(var(--keeco-space-12) * 2 - var(--keeco-space-1) - 1px);
+}
+.agent-publish-target {
+  display: inline-block;
+  border-radius: var(--keeco-radius-sm);
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  padding: var(--keeco-space-1) calc(var(--keeco-space-3) + 1px);
+}
+.agent-publish-summary > .status-notice {
+  margin-block: 0;
+  padding-inline: calc(var(--keeco-space-3) + var(--keeco-space-1) / 2);
+  gap: var(--keeco-space-3);
+  font-size: calc(var(--keeco-font-label) - 1px);
+  background: color-mix(in srgb, var(--keeco-color-primary) 5%, var(--keeco-color-bg-container));
+}
+@media (min-width: 768px) {
+  .enterprise-agent-publish .record-overlay-title {
+    gap: calc(var(--keeco-space-3) + var(--keeco-space-1) / 2);
+  }
+  .enterprise-agent-publish .record-overlay-title > span:first-child {
+    width: calc(var(--keeco-space-8) + var(--keeco-space-2) + var(--keeco-space-1) / 2);
+    height: calc(var(--keeco-space-8) + var(--keeco-space-2) + var(--keeco-space-1) / 2);
+  }
+  .enterprise-agent-publish.keeco-overlay-modal .enterprise-modal-panel .enterprise-modal-heading {
+    padding-bottom: calc(var(--keeco-space-6) + var(--keeco-space-1) / 2);
+  }
+  .enterprise-agent-publish.keeco-overlay-modal .enterprise-modal-panel .enterprise-modal-actions {
+    padding-block: calc(var(--keeco-space-6) - var(--keeco-space-1) / 2)
+      calc(var(--keeco-space-6) + 1px);
+    gap: calc(var(--keeco-space-2) + var(--keeco-space-1) / 2);
+  }
+  .enterprise-agent-publish.keeco-overlay-modal .enterprise-modal-panel .enterprise-modal-body {
+    padding-block: var(--keeco-space-3) calc(var(--keeco-space-6) + var(--keeco-space-1) - 1px);
+  }
+  .enterprise-agent-publish.keeco-overlay-modal .enterprise-modal-actions .keeco-button:last-child {
+    min-width: calc(var(--keeco-space-12) * 2);
+  }
+  .agent-publish-summary .keeco-field:last-child {
+    align-items: start;
+  }
+  .agent-publish-summary .keeco-field:last-child dt {
+    padding-top: var(--keeco-space-4);
+  }
+  .agent-publish-summary .asset-translation-fields > summary {
+    position: absolute;
+    top: var(--keeco-space-12);
+    inset-inline-start: 0;
+    width: fit-content;
+    max-width: 29%;
+  }
+}

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { writableColumns } from './helpers/record-copy.js';
 import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
@@ -26,10 +27,9 @@ import {
   SqlOutboundStore,
   type OutboundCipher
 } from '@keeco/channels';
-import { migrateTestSchema } from './helpers/bounded-test-database.js';
-import { writableColumns } from './helpers/record-copy.js';
+import { migrateTestSchema, testDatabaseConfigPath } from './helpers/bounded-test-database.js';
 
-const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const suite = existsSync(testDatabaseConfigPath) ? describe : describe.skip;
 suite('independent APIs sharing business data', () => {
   let config: DatabaseConfig;
   let admin: Pool;
@@ -40,7 +40,7 @@ suite('independent APIs sharing business data', () => {
     open: async (text) => Buffer.from(text, 'base64')
   };
   beforeAll(async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+    const loaded = await loadConfig(testDatabaseConfigPath);
     config = { ...loaded.database!, schema: `execution_${randomBytes(6).toString('hex')}` };
     admin = createPool(config, () => {});
     await migrateTestSchema(admin, config.schema);
@@ -101,20 +101,17 @@ suite('independent APIs sharing business data', () => {
       const callColumns = (await writableColumns(a, 'agent_calls')).map((name) => `"${name}"`);
       for (const round of [1, 2])
         await a.query(
-          `WITH copy AS (
-             SELECT jsonb_populate_record(NULL::agent_calls, to_jsonb(c) || $2::jsonb) AS r
-             FROM agent_calls c WHERE c.run_id=$1 AND c.kind='model' LIMIT 1
-           )
-           INSERT INTO agent_calls (${callColumns.join(',')})
-           SELECT ${callColumns.map((name) => `(r).${name}`).join(',')} FROM copy`,
+          `INSERT INTO agent_calls
+             (id, run_id, task_id, kind, status, capability_id, capability_version, input,
+              idempotency_key, generation, attempt_count, side_effect, created_at, updated_at)
+           SELECT $2, run_id, task_id, 'tool', status, capability_id, capability_version, $3,
+                  $4, generation, attempt_count, side_effect, created_at, updated_at
+           FROM agent_calls WHERE run_id=$1 AND kind='model' LIMIT 1`,
           [
             id,
-            JSON.stringify({
-              id: `filtered-tool-${round}`,
-              idempotency_key: `filtered-key-${round}`,
-              kind: 'tool',
-              input: { round, toolCallId: `t${round}` }
-            })
+            `filtered-tool-${round}`,
+            JSON.stringify({ round, toolCallId: `t${round}` }),
+            `filtered-key-${round}`
           ]
         );
       const current = await new PgRunStore(a).listCalls(id, undefined, {

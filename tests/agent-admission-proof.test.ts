@@ -342,8 +342,7 @@ pg('admission consumption (PostgreSQL)', () => {
       if (/^\d{4}_.*\.sql$/.test(name) && name < '0100')
         await cp(join('migrations', name), join(dir, name));
     const { pool, schema } = await database(dir);
-    await addCurrentAgentColumns(pool);
-    const h = await seed(historicalAgentStore(pool));
+    const h = await seed(await historicalAgentStore(pool));
     await legacyHistory(h);
     const tables = [
       'agent_admission_decisions',

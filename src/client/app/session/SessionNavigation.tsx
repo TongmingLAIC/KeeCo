@@ -1,8 +1,7 @@
-import { LoadingLogo } from '@keeco/components/basic/LoadingLogo';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { TimelineNavigationButton } from '@keeco/components/advanced/TimelineNavigationButton';
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { ChevronUp } from 'lucide-react';
 import type { SessionItemView } from './types';
 import { firstTimelineEdgeAfter } from './sessionScrollGeometry';
@@ -15,7 +14,7 @@ export interface SessionNavigationEntry {
   item?: SessionItemView;
 }
 
-export default function SessionNavigation({
+export default memo(function SessionNavigation({
   entries,
   scrollRef,
   contentRef,
@@ -115,9 +114,10 @@ export default function SessionNavigation({
             aria-label={interfaceCopy('加载更早的对话')}
             title={interfaceCopy('加载更早的对话')}
             disabled={loadingOlder}
+            aria-busy={loadingOlder}
             onClick={() => void loadOlder()}
           >
-            {loadingOlder ? <LoadingLogo size={13} /> : <ChevronUp size={13} />}
+            <ChevronUp size={13} />
           </TimelineNavigationButton>
         ) : null}
         {markerEntries.map((entry, index) => {
@@ -161,4 +161,4 @@ export default function SessionNavigation({
       ) : null}
     </nav>
   );
-}
+});

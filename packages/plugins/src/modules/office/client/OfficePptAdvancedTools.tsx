@@ -5,7 +5,6 @@ import {
   Select as AntSelect,
   Button as TextButton,
   Checkbox,
-  ListItemButton,
   Popover,
   Tooltip
 } from '@keeco/components/basic';
@@ -664,10 +663,12 @@ export function OfficePptAdvancedTools({
               {PPT_TABLE_STYLES.map((style) => {
                 const active = element.tableStyle?.styleId === style.styleId;
                 return (
-                  <ListItemButton
+                  <TextButton
                     key={style.styleId}
-                    variant="option"
-                    className="office-ppt-table-style-swatch"
+                    htmlType="button"
+                    size="small"
+                    color={active ? 'primary' : 'default'}
+                    variant={active ? 'filled' : 'text'}
                     aria-label={interfaceCopy(style.name)}
                     aria-pressed={active}
                     disabled={locked}
@@ -686,32 +687,30 @@ export function OfficePptAdvancedTools({
                       style={{ background: style.accent }}
                       aria-hidden
                     />
-                    <span className="office-ppt-table-style-swatch-name">
-                      {interfaceCopy(style.name)}
-                    </span>
-                  </ListItemButton>
+                    {interfaceCopy(style.name)}
+                  </TextButton>
                 );
               })}
             </div>
             <div className="office-ppt-table-style-options">
               {PPT_TABLE_STYLE_OPTIONS.map(([field, label]) => (
-                <label key={field}>
-                  <Checkbox
-                    checked={element.tableStyle?.[field] ?? false}
-                    disabled={locked}
-                    aria-label={interfaceCopy(label)}
-                    onChange={(event) =>
-                      session.apply(`table-style:${element.elementId}:${field}`, [
-                        {
-                          type: 'setTableStyle',
-                          elementId: element.elementId,
-                          [field]: event.target.checked
-                        }
-                      ])
-                    }
-                  />
-                  <span>{interfaceCopy(label)}</span>
-                </label>
+                <Checkbox
+                  key={field}
+                  checked={element.tableStyle?.[field] ?? false}
+                  disabled={locked}
+                  aria-label={interfaceCopy(label)}
+                  onChange={(event) =>
+                    session.apply(`table-style:${element.elementId}:${field}`, [
+                      {
+                        type: 'setTableStyle',
+                        elementId: element.elementId,
+                        [field]: event.target.checked
+                      }
+                    ])
+                  }
+                >
+                  {interfaceCopy(label)}
+                </Checkbox>
               ))}
             </div>
           </div>

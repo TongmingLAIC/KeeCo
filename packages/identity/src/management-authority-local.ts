@@ -1,3 +1,4 @@
+import type { StorageTransaction } from '@keeco/storage/driver';
 import type { LocalOwner } from './local-owner-store.js';
 import {
   managementTenantKind,
@@ -26,6 +27,21 @@ export class LocalOwnerManagementAuthority implements ManagementAuthority<LocalM
   ) {}
   subjectKey(source: LocalManagementAuthentication) {
     return source.ownerId;
+  }
+  async holdGrant(
+    tx: StorageTransaction,
+    source: LocalManagementAuthentication,
+    scope: ManagementScope
+  ) {
+    if (!scope.kind || scope.userId !== source.userId || scope.tenantId === source.tenantId)
+      return null;
+    const { rows } = await tx.query(
+      "SELECT id FROM identity_tenants WHERE id=? AND kind=? AND status='active'",
+      [scope.tenantId, scope.kind]
+    );
+    return rows.length === 1
+      ? { ...scope, roles: ['tenant_admin'], permissions: ROLE_PERMISSION_GRANTS.tenant_admin! }
+      : null;
   }
   async scopes(source: LocalManagementAuthentication) {
     const owner = await this.currentOwner();

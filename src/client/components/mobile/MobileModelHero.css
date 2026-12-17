@@ -1,0 +1,56 @@
+.mobile-model-hero {
+  --model-wash: color-mix(in srgb, var(--keeco-mobile-soft) 58%, var(--keeco-mobile-selected));
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: start;
+  justify-content: center;
+  gap: 5px;
+  min-height: 154px;
+  padding: var(--keeco-space-4) 49% var(--keeco-space-4) 18px;
+  background-color: var(--keeco-mobile-selected);
+  border-radius: calc(var(--keeco-radius-xl) + var(--keeco-space-1) / 2);
+  overflow: hidden;
+  text-decoration: none;
+  isolation: isolate;
+  position: relative;
+  &::before {
+    position: absolute;
+    content: '';
+    z-index: -2;
+    inset-block: 0;
+    left: 25.5%;
+    width: 83%;
+    background: url('../../shared/assets/mobile/settings/maas.png') center / cover no-repeat;
+  }
+  &::after {
+    position: absolute;
+    content: '';
+    z-index: -1;
+    inset: 0;
+    background:
+      linear-gradient(to right, var(--model-wash) 28%, transparent 55%),
+      linear-gradient(to right, var(--model-wash), transparent 75%);
+  }
+  & > * {
+    max-width: 100%;
+  }
+  & > span {
+    font-size: var(--keeco-font-caption);
+    line-height: 1.5;
+    color: var(--keeco-mobile-accent);
+    font-weight: var(--keeco-weight-medium);
+  }
+  strong {
+    font-size: calc(var(--keeco-font-title) + 1px);
+    line-height: 1.3;
+    font-weight: var(--keeco-weight-bold);
+    color: var(--keeco-mobile-ink);
+  }
+  small {
+    font-size: var(--keeco-mobile-label);
+    line-height: 1.55;
+    color: var(--keeco-mobile-body);
+    white-space: pre-wrap;
+  }
+}

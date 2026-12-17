@@ -60,38 +60,54 @@ export type SerializedHostBundle = Omit<HostBundle, 'supply'> & {
 
 /** Compiled from each shipped keeco.yaml and its npm package and Cordis entries.
  * Native mobile and Node consume the same bytes and Profile output. */
-export async function readHostBundle(name: keyof typeof hostBundles): Promise<HostBundle> {
+export async function readHostBundle(
+  name: keyof typeof hostBundles,
+  options?: { deferFileDecoding?: boolean }
+): Promise<HostBundle> {
   if (!Object.hasOwn(hostBundles, name)) throw new Error('Unknown host Bundle');
-  return decodeBundle(hostBundles[name]);
+  return decodeBundle(hostBundles[name], options?.deferFileDecoding);
 }
 
-function decodeBundle(bundle: SerializedHostBundle): HostBundle {
-  const record = structuredClone(bundle);
+function decodeBundle(bundle: SerializedHostBundle, deferFileDecoding = false): HostBundle {
+  // Base64 strings are immutable. Clone the metadata and any legacy byte arrays
+  // without copying the full encoded bundle into a second string buffer.
+  const { files, ...supply } = bundle.supply;
+  const record = structuredClone({ ...bundle, supply });
   return {
     ...record,
     supply: {
       ...record.supply,
-      files: record.supply.files.map((file) => ({
-        ...file,
-        content:
-          typeof file.content === 'string'
-            ? decodeBase64Text(file.content)
-            : Uint8Array.from(file.content)
-      }))
+      files: files.map(({ content: source, ...file }) => {
+        const content = typeof source === 'string' ? source : source.slice();
+        const decode = () =>
+          typeof content === 'string' ? decodeBase64Text(content) : Uint8Array.from(content);
+        if (!deferFileDecoding) return { ...file, content: decode() };
+        // Discovery needs paths and declarations. Import and verification still
+        // read the exact bytes from this bundle's private snapshot.
+        let bytes: Uint8Array | undefined;
+        return {
+          ...file,
+          get content() {
+            return (bytes ??= decode());
+          }
+        };
+      })
     }
   };
 }
 
 /** These shipped products are mounted by the process. Account installations never own their lifecycle. */
-export const platformCatalogBundles = Object.values(hostBundles)
-  .filter(
-    ({ entries }) =>
-      entries.length > 0 &&
-      entries.every((entry) =>
-        platformProfile.some((root) => root.id === entry.id && root.name === entry.name)
-      )
-  )
-  .map(decodeBundle);
+export function readPlatformCatalogBundles() {
+  return Object.values(hostBundles)
+    .filter(
+      ({ entries }) =>
+        entries.length > 0 &&
+        entries.every((entry) =>
+          platformProfile.some((root) => root.id === entry.id && root.name === entry.name)
+        )
+    )
+    .map((bundle) => decodeBundle(bundle, true));
+}
 
 /** Project the root image from the sealed bundle without decoding its executable files. */
 const moduleIcons = new Map<string, string>();

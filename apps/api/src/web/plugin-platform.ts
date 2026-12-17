@@ -150,15 +150,18 @@ export async function composePluginPlatform(d: StorageScope) {
     nativeRunResolver: () => later.nativeRunResolver
   });
   const standardPluginStore = pool
-    ? pgPluginPlatformStore(pool, (tenantId) => pgPluginOwner(pool, tenantId))
+    ? pgPluginPlatformStore(
+        pool,
+        (tenantId) => pgPluginOwner(pool, tenantId),
+        d.resourceCoordinator!
+      )
     : null;
   const standardSkillOwner =
     pool && artifacts && skills && (config.database?.maxConnections ?? 0) >= 2
       ? new StandardSkillOwner(pool, artifacts, skills)
       : null;
-  const commandPlugins = new SessionCommandPlugins(
-    runtime.context,
-    (id) => nativeBundleOwner.lifetime('@keeco/plugins/permission-control', id).active
+  const commandPlugins = new SessionCommandPlugins(runtime.context, (_id, row) =>
+    activeSharedBundle(row)
   );
   const pluginClientAssets = artifacts
     ? new PluginClientAssets({
@@ -236,9 +239,10 @@ export async function composePluginPlatform(d: StorageScope) {
   if (webBundleHost) startupCleanup.borrow('bundle-host', () => webBundleHost.close());
   // How this host installs each shipped plugin its manifest admits on Web.
   const webBundleKinds = {
-    'device-link': 'native',
     starmap: 'native',
     'permission-control': 'native',
+    'system-one': 'platform',
+    monitor: 'native',
     'model-routing': 'native',
     sessions: 'native',
     projects: 'native',
@@ -256,12 +260,15 @@ export async function composePluginPlatform(d: StorageScope) {
     dingtalk: 'account',
     telegram: 'account',
     feishu: 'feishu'
-  } satisfies Record<(typeof hostRosters.web)[number], 'native' | 'account' | 'feishu'>;
+  } satisfies Record<
+    (typeof hostRosters.web)[number],
+    'native' | 'account' | 'feishu' | 'platform'
+  >;
   const webBundles = (kind: 'native' | 'account') =>
     Promise.all(
       (Object.keys(webBundleKinds) as (keyof typeof webBundleKinds)[])
         .filter((name) => webBundleKinds[name] === kind)
-        .map(readHostBundle)
+        .map((name) => readHostBundle(name))
     );
   const nativeBundles = await webBundles('native');
   const accountBundles = await webBundles('account');
@@ -276,6 +283,36 @@ export async function composePluginPlatform(d: StorageScope) {
       return standardPluginsRef.current;
     }
   });
+  const sharedBundleReady = (packageKey: string, digest: string) => {
+    const bundle = [...nativeBundles, ...accountBundles].find(
+      (row) => row.supply.packageKey === packageKey && row.supply.digest === digest
+    );
+    return (
+      !!bundle &&
+      nativeBundleOwner.available(digest) &&
+      !composition.healthIssues(bundle.entries.map((entry) => entry.id)).length
+    );
+  };
+  const activeSharedBundle = ({
+    installation,
+    revision,
+    control,
+    codeApproved
+  }: Awaited<ReturnType<StandardPluginService['installationContext']>>[number]) =>
+    installation.desiredState === 'enabled' &&
+    installation.observedState === 'active' &&
+    control.phase === 'idle' &&
+    codeApproved &&
+    control.acquisitions.some(
+      (row) =>
+        row.componentId === 'host' &&
+        row.packageId === revision.packageId &&
+        row.controlVersion === installation.controlVersion &&
+        !row.released &&
+        !row.failure &&
+        row.resourceId
+    ) &&
+    sharedBundleReady(revision.packageKey, revision.digest);
   const captureAccountPlugin = async (
     provider: string,
     scope: { tenantId: string; userId: string },
@@ -364,6 +401,8 @@ export async function composePluginPlatform(d: StorageScope) {
     accountBundles,
     feishuBundle,
     nativeBundleOwner,
+    sharedBundleReady,
+    activeSharedBundle,
     captureAccountPlugin,
     get resolveCommunity() {
       return resolveCommunity;

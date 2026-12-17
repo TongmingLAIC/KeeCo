@@ -47,6 +47,27 @@ export function collectPublishBlockers(input: {
     });
   }
 
+  // Declaration-only specs (no versioned graph) would fail the native build
+  // with native_execution_unsupported; name the offending semantics here so
+  // the user fixes the declaration before publishing instead of at publish.
+  const graph = input.spec.graph as { schemaVersion?: unknown };
+  if (graph.schemaVersion === undefined) {
+    const unsupported: string[] = [];
+    if (input.spec.graph.nodes.length > 0) unsupported.push('图节点');
+    if (
+      input.spec.executionRequirements.deploymentTarget ||
+      input.spec.executionRequirements.sandboxProvider
+    )
+      unsupported.push('非平台部署目标或沙箱提供方');
+    if (input.spec.stateContract.slots.length > 0) unsupported.push('状态槽');
+    if (input.spec.experience.surfaces.length > 0) unsupported.push('体验面');
+    if (unsupported.length)
+      blockers.push({
+        code: 'native_execution_unsupported',
+        message: `${beforeAction}当前声明包含本机运行时不支持的语义（${unsupported.join('、')}），请移除这些能力或改用支持的等价配置`
+      });
+  }
+
   const requiresModel = input.spec.graph.nodes.some(({ kind }) => kind === 'AgentStep');
   if (requiresModel) {
     const dependencyId = readModelDependencyId(input.spec);

@@ -1,29 +1,4 @@
-/**
- * Computer-use guidance face (WP08 follow-up, 2026-10-17 slice ①) — the
- * read-only server surface behind the admin console guidance page:
- *
- *   GET /api/v1/interactions/computer-use/status
- *
- * The page answers ONE operator question honestly: "why is computer.* not
- * usable on this machine yet, and what must I do about it?" Three layers of
- * truth, each reported separately because each has a different remedy:
- *
- *   1. driver pin — the boot-time verifyDriverInstallation verdict over the
- *      config-pinned binary (operator fixes YAML/the installation);
- *   2. composition — whether the plugin actually mounted (missing artifact /
- *      identity planes are composition facts, not user actions);
- *   3. macOS TCC — the provider's LIVE probe (check_permissions through the
- *      driver itself, read-only, 5s provider cache): Accessibility and Screen
- *      Recording granted to the driver binary. Granting is a user action in
- *      System Settings; this code never retries a pending grant in a loop.
- *
- * Authorization matches the ops-status family: the session must resolve an
- * authoritative account and the caller needs `sandbox.read`. The route is
- * registered unconditionally — an unconfigured deployment answers
- * `{ configured: false }` instead of 404, so the page can guide the operator
- * to the YAML section rather than dead-ending.
- */
-
+import type { InteractionIdentityDirectory } from './interaction-compose.js';
 import { z } from 'zod';
 import { sameOrigin } from './management-credentials.js';
 import type { FastifyInstance } from 'fastify';
@@ -52,7 +27,13 @@ export interface ComputerUseStatusPlugin {
   describeSnapshot(): Promise<{ at: number; value: ProviderCapabilities }>;
 }
 
-export interface InteractionComputerUseStatusOptions {
+export type InteractionComputerUseStatusOptions = (
+  | { localDirectory: InteractionIdentityDirectory; authorize?: never }
+  | {
+      localDirectory?: never;
+      authorize: (user: { id: string; tenantId: string }) => Promise<boolean>;
+    }
+) & {
   /** The parsed computerUse config section; null = not configured. */
   readonly computerUse: ComputerUseDriverConfig | null;
   /** Boot verification failure (already resolved in app.ts); null = verified. */
@@ -61,8 +42,6 @@ export interface InteractionComputerUseStatusOptions {
   readonly plugin: ComputerUseStatusPlugin | null;
   /** Human-readable composition blockers beyond the driver (plane absence). */
   readonly composeBlockers: readonly string[];
-  /** Directory authorization — composition binds `sandbox.read`. */
-  readonly authorize: (user: { id: string; tenantId: string }) => Promise<boolean>;
   /**
    * Account KeeCo grant for computer use. Absent or a thrown read is unknown,
    * never an implied grant.
@@ -76,19 +55,35 @@ export interface InteractionComputerUseStatusOptions {
     ): Promise<{ enabled: boolean; revision: number }>;
   };
   readonly keecoAuthorization?: (accountId: string) => Promise<KeeCoComputerGrant>;
-}
+};
 
 export function registerInteractionComputerUseStatusRoute(
   app: FastifyInstance,
   options: InteractionComputerUseStatusOptions
 ) {
+  const resolve = async (request: import('fastify').FastifyRequest) => {
+    if (options.localDirectory) {
+      const actor = request.localActor;
+      if (
+        !actor ||
+        options.localDirectory.kind !== 'local-owner' ||
+        (await options.localDirectory.subjectOfUser(actor.userId)) !== actor.ownerId
+      )
+        return null;
+      const owner = await options.localDirectory.ownerContextOfSubject(actor.ownerId);
+      if (owner?.userId !== actor.userId || owner.tenantId !== actor.tenantId) return null;
+      return { accountId: actor.ownerId, user: { id: actor.userId, tenantId: actor.tenantId } };
+    }
+    return request.sessionPrincipal;
+  };
   if (options.setting)
     app.post('/api/v1/interactions/computer-use/enabled', async (request, reply) => {
-      const principal = request.sessionPrincipal;
+      const principal = await resolve(request);
       if (
         !principal?.accountId ||
         !sameOrigin(request) ||
-        !(await options.authorize({ id: principal.user.id, tenantId: principal.user.tenantId }))
+        (options.authorize &&
+          !(await options.authorize({ id: principal.user.id, tenantId: principal.user.tenantId })))
       )
         return reply.code(403).send({ error: { code: 'computer_account_required' } });
       const input = z
@@ -107,7 +102,7 @@ export function registerInteractionComputerUseStatusRoute(
       }
     });
   app.get('/api/v1/interactions/computer-use/status', async (request, reply) => {
-    const principal = request.sessionPrincipal;
+    const principal = await resolve(request);
     if (!principal?.accountId)
       return reply.code(403).send({
         error: {
@@ -115,7 +110,10 @@ export function registerInteractionComputerUseStatusRoute(
           message: '会话未能解析到权威账号（accountId）。'
         }
       });
-    if (!(await options.authorize({ id: principal.user.id, tenantId: principal.user.tenantId })))
+    if (
+      options.authorize &&
+      !(await options.authorize({ id: principal.user.id, tenantId: principal.user.tenantId }))
+    )
       return reply.code(403).send({
         error: {
           code: 'permission_required',
@@ -155,7 +153,7 @@ export function registerInteractionComputerUseStatusRoute(
         options.computerUse === null
           ? null
           : {
-              binaryPath: options.computerUse.driverBinary,
+              binaryPath: options.localDirectory ? 'KeeCo' : options.computerUse.driverBinary,
               version: options.computerUse.driverVersion,
               sha256: options.computerUse.driverSha256,
               verified: options.driverFailure === null,
@@ -174,7 +172,6 @@ export function registerInteractionComputerUseStatusRoute(
       probeError,
       gates: {
         driver: classifyDriver({
-          ...(setting ? { setting } : {}),
           configured: options.computerUse !== null,
           verified: options.computerUse !== null && options.driverFailure === null
         }),

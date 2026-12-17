@@ -1,16 +1,10 @@
 import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 import type { GatewayApiKeyPatch, GatewayApiKeyStore } from './port.js';
-import {
-  CURRENT_HASH_SCHEME,
-  type GatewayApiKeyRecord,
-  type GatewayAppKind,
-  type GatewayHashScheme,
-  type GatewayKeyPurpose
-} from './types.js';
+import { CURRENT_HASH_SCHEME, type GatewayApiKeyRecord, type GatewayHashScheme } from './types.js';
 
 export const GATEWAY_KEY_COLUMNS = `id, tenant_id, user_id, name, token_preview, token_hash, scopes,
   status, expires_at, last_used_at, revoked_at, created_at, updated_at,
-  service_account_id, purpose, app_kind, rotation_due_at, replacement_key_id,
+  service_account_id, token_ciphertext, owner_account_id, rotation_due_at, replacement_key_id,
   hash_scheme`;
 
 const text = (value: EngineValue | undefined): string | null =>
@@ -32,8 +26,8 @@ export function gatewayKeyRecord(row: Record<string, EngineValue>): GatewayApiKe
     createdAt: String(row['created_at']),
     updatedAt: String(row['updated_at']),
     serviceAccountId: text(row['service_account_id']),
-    purpose: String(row['purpose']) as GatewayKeyPurpose,
-    appKind: String(row['app_kind']) as GatewayAppKind,
+    tokenCiphertext: text(row['token_ciphertext']),
+    ownerAccountId: text(row['owner_account_id']),
     rotationDueAt: text(row['rotation_due_at']),
     replacementKeyId: text(row['replacement_key_id']),
     hashScheme: (text(row['hash_scheme']) ?? CURRENT_HASH_SCHEME) as GatewayHashScheme
@@ -52,7 +46,7 @@ export class SqlGatewayApiKeyStore implements GatewayApiKeyStore {
     await this.engine.query(
       `INSERT INTO gateway_api_keys (id, tenant_id, user_id, name, token_preview,
          token_hash, scopes, status, expires_at, last_used_at, revoked_at,
-         created_at, updated_at, service_account_id, purpose, app_kind,
+         created_at, updated_at, service_account_id, token_ciphertext, owner_account_id,
          rotation_due_at, replacement_key_id, hash_scheme)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
@@ -70,8 +64,8 @@ export class SqlGatewayApiKeyStore implements GatewayApiKeyStore {
         record.createdAt,
         record.updatedAt,
         record.serviceAccountId ?? null,
-        record.purpose ?? 'general',
-        record.appKind ?? 'api_key',
+        record.tokenCiphertext ?? null,
+        record.ownerAccountId ?? null,
         record.rotationDueAt ?? null,
         record.replacementKeyId ?? null,
         record.hashScheme ?? CURRENT_HASH_SCHEME
@@ -112,6 +106,7 @@ export class SqlGatewayApiKeyStore implements GatewayApiKeyStore {
     };
     set('status', patch.status);
     set('token_hash', patch.tokenHash);
+    set('token_ciphertext', patch.tokenCiphertext);
     set('token_preview', patch.tokenPreview);
     set('last_used_at', patch.lastUsedAt);
     set('revoked_at', patch.revokedAt);
@@ -143,11 +138,11 @@ export class SqlGatewayApiKeyStore implements GatewayApiKeyStore {
     return changes === 1;
   }
 
-  async list(tenantId: string): Promise<GatewayApiKeyRecord[]> {
+  async list(tenantId: string, ownerAccountId?: string): Promise<GatewayApiKeyRecord[]> {
     const { rows } = await this.engine.query(
       `SELECT ${GATEWAY_KEY_COLUMNS} FROM gateway_api_keys
-        WHERE tenant_id = ? AND NOT deleted ORDER BY created_at, id`,
-      [tenantId]
+        WHERE tenant_id = ? AND NOT deleted ${ownerAccountId !== undefined ? 'AND owner_account_id = ? AND service_account_id IS NULL' : ''} ORDER BY created_at DESC, id`,
+      ownerAccountId !== undefined ? [tenantId, ownerAccountId] : [tenantId]
     );
     return rows.map(gatewayKeyRecord);
   }

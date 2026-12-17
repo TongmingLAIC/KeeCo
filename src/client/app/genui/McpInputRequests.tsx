@@ -8,6 +8,7 @@ import { Button } from '@keeco/components/basic';
 import { PluginConfigEditor } from '@keeco/components/advanced/PluginConfigEditor';
 import { apiCommand, apiRequest } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
+import './McpInputRequests.css';
 
 type Pending = {
   requestId: string;
@@ -62,7 +63,7 @@ export default function McpInputRequests({
   ) : null;
   if (!items.length) return failure;
   return (
-    <section className="human-decision-panel" aria-label={interfaceCopy('插件补充输入')}>
+    <section className="mcp-input-requests" aria-label={interfaceCopy('插件补充输入')}>
       {failure}
       {items.map((item) => (
         <RequestForm key={item.requestId} item={item} settled={() => query.refetch()} />
@@ -112,7 +113,7 @@ function RequestForm({ item, settled }: { item: Pending; settled(): Promise<unkn
           {error}
         </StatusNotice>
       )}
-      <div className="human-decision-actions">
+      <div className="mcp-input-actions">
         <Button
           type="primary"
           disabled={busy || !valid || !schema}

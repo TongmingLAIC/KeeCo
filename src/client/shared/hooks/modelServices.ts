@@ -5,6 +5,7 @@ import {
   type ModelServiceRegistration
 } from '@keeco/contracts/omniroute/model-service-setup';
 import { apiGet } from '../api/client';
+import { useHostFeature } from '../host/useHostFeature';
 import { queryKeys } from './queryKeys';
 
 export interface ModelServices {
@@ -19,7 +20,9 @@ export interface ModelServices {
  * client was built with apply.
  */
 export function useModelServices() {
+  const enabled = useHostFeature('modelServiceDirectory');
   const query = useQuery({
+    enabled,
     queryKey: queryKeys.selfMaas.modelServices,
     queryFn: async () => {
       const { data } = await apiGet<{ data: ModelServices }>('/api/self/v1/maas/model-services');

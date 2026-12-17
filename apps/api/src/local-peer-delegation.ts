@@ -24,7 +24,7 @@ import {
 } from '@keeco/contracts';
 import { PeerTrustError, type PeerCertificate, type PeerGrant } from '@keeco/identity';
 import type { PeerConnectionsService } from '@keeco/connections';
-import type { AgentRunService, RunStore } from '@keeco/agent-runtime';
+import { readRunScope, type AgentRunService, type RunStore } from '@keeco/agent-runtime';
 import {
   RemoteDelegationService,
   fenceSessionAuthority,
@@ -440,7 +440,12 @@ export class LocalPeerDelegation {
     }
   }
 
-  async materialOrder(run: import('@keeco/agent-runtime').RunRecord): Promise<string | null> {
+  async materialOrder(
+    run: Pick<
+      import('@keeco/agent-runtime').RunRecord,
+      'id' | 'tenantId' | 'idempotencyKey' | 'input'
+    >
+  ): Promise<string | null> {
     const order =
       (await this.options.inbox.findOrderByRun(run.tenantId, run.id)) ??
       (run.idempotencyKey.startsWith('peer:')
@@ -479,7 +484,7 @@ export class LocalPeerDelegation {
     const order = await this.options.inbox.findOrderByRun(tenantId, runId);
     const binding = bindingOf(order?.authorityCeiling);
     // The submit/attach crash window is covered by reading the original run key.
-    const run = order ? null : await this.options.runs.getRun(runId);
+    const run = order ? null : await readRunScope(this.options.runs, runId);
     const pending =
       !order && run?.idempotencyKey.startsWith('peer:')
         ? await this.options.inbox.getOrder(tenantId, run.idempotencyKey)

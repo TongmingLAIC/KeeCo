@@ -1,0 +1,132 @@
+.platform-usage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--console-gap, var(--keeco-space-5));
+  min-width: 0;
+}
+.platform-usage > .keeco-page-header,
+.platform-usage .keeco-panel + .keeco-panel {
+  margin-block: 0;
+}
+.platform-usage-feedback {
+  margin: 0;
+}
+.platform-usage .platform-usage-trend.keeco-panel > .keeco-panel-header {
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-4));
+}
+.platform-usage-trend .keeco-panel-extra {
+  gap: var(--keeco-space-5);
+}
+.platform-usage-trend .keeco-panel-extra > .keeco-button {
+  min-width: calc(var(--keeco-space-12) + var(--keeco-touch-target));
+}
+.platform-usage-trend .enterprise-usage-chart {
+  --keeco-chart-height: calc(
+    var(--keeco-space-12) * 4 - var(--keeco-space-4) - var(--keeco-space-1) / 2
+  );
+}
+.platform-usage-distribution {
+  --platform-toolbar: calc(var(--keeco-space-12) + var(--keeco-space-2));
+}
+.platform-usage .usage-natural-period-picker {
+  width: min(100%, calc(var(--keeco-space-12) * 4));
+}
+.platform-usage .platform-usage-filter {
+  min-width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-3));
+}
+.platform-usage-more {
+  margin-block-start: var(--keeco-space-4);
+}
+.platform-usage-leave .platform-detail-heading > svg {
+  color: var(--keeco-color-error);
+  background: color-mix(in srgb, var(--keeco-color-error) 8%, var(--keeco-color-bg-container));
+}
+.platform-usage-modal .platform-usage-modal-header {
+  padding-block: var(--keeco-space-2) var(--keeco-space-5);
+  border-bottom: 1px solid var(--keeco-color-split);
+  margin-block-end: var(--keeco-space-5);
+}
+.platform-usage-modal .platform-usage-modal-footer {
+  border-top: 1px solid var(--keeco-color-split);
+  padding-block-start: var(--keeco-space-5);
+  margin-block-start: var(--keeco-space-6);
+}
+.platform-usage-modal .usage-natural-period-picker {
+  width: 100%;
+}
+.platform-usage-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-5);
+  white-space: nowrap;
+}
+.platform-usage-progress progress {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--keeco-color-primary);
+}
+.platform-usage-modal .platform-usage-toggle {
+  margin-inline-end: var(--keeco-space-3);
+}
+.platform-usage-format.keeco-button {
+  width: 100%;
+  justify-content: space-between;
+}
+.platform-usage-note {
+  margin-block: 0 var(--keeco-space-3);
+  color: var(--keeco-color-text-secondary);
+}
+.platform-usage-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--keeco-radius-md);
+}
+.platform-usage-done .content-state {
+  min-height: min(79dvh, calc(var(--keeco-space-12) * 16));
+  gap: var(--keeco-space-5);
+  align-content: center;
+  padding-block-end: min(21dvh, calc(var(--keeco-space-12) * 4));
+}
+.platform-usage-done .content-state-symbol {
+  display: grid;
+  place-items: center;
+  width: calc(var(--keeco-space-12) + var(--keeco-space-6));
+  height: calc(var(--keeco-space-12) + var(--keeco-space-6));
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-color-success);
+  background: color-mix(in srgb, var(--keeco-color-success) 12%, transparent);
+}
+@container admin-content (max-width: 820px) {
+  .platform-usage-trend .keeco-panel-extra {
+    gap: var(--keeco-space-2);
+  }
+  .platform-usage-trend .keeco-panel-extra > .keeco-button {
+    min-width: 0;
+  }
+}
+
+.platform-usage-modal .platform-usage-facts > div {
+  box-sizing: border-box;
+  padding-block: var(--keeco-space-2);
+}
+.platform-usage-modal .status-notice {
+  font-size: var(--keeco-font-label);
+}
+.platform-usage-preview-trend {
+  padding: var(--keeco-space-5);
+  margin-block: var(--keeco-space-5);
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-color-text-secondary);
+  background: var(--keeco-color-bg-fill);
+}
+.platform-usage-preview-trend strong {
+  display: block;
+  font-size: var(--keeco-font-display);
+  color: var(--keeco-color-text-heading);
+}
+@container admin-content (min-width: 801px) {
+  .keeco-platform-console .platform-usage .keeco-metric-card {
+    padding-block: var(--console-nav-inset);
+  }
+}

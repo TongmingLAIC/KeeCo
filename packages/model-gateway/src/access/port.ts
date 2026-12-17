@@ -4,6 +4,7 @@ import type { GatewayApiKeyRecord, GatewayHashScheme, GatewayKeyStatus } from '.
 export interface GatewayApiKeyPatch {
   readonly status?: GatewayKeyStatus;
   readonly tokenHash?: string;
+  readonly tokenCiphertext?: string | null;
   readonly tokenPreview?: string;
   readonly lastUsedAt?: string;
   readonly revokedAt?: string | null;
@@ -42,7 +43,7 @@ export interface GatewayApiKeyStore {
   /** Tenant-scoped fetch by id (never cross-tenant). */
   findById(tenantId: string, id: string): Promise<GatewayApiKeyRecord | undefined>;
   update(tenantId: string, id: string, patch: GatewayApiKeyPatch): Promise<void>;
-  list(tenantId: string): Promise<GatewayApiKeyRecord[]>;
+  list(tenantId: string, ownerAccountId?: string): Promise<GatewayApiKeyRecord[]>;
   /**
    * Legacy hash upgrade: swap token_hash only when the row still holds
    * `expectedTokenHash` (any scheme) and is active. Returns false when the

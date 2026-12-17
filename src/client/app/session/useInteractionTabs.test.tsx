@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { useWorkspaceTabs } from '../workspace/useWorkspaceTabs';
-import { useInteractionTabs } from './useInteractionTabs';
+import { isInteractionTool, useInteractionTabs } from './useInteractionTabs';
+import { BrowserActivityProvider } from './BrowserActivityIndicator';
 import { interactionsApi, type InteractionResourceSummary } from '@keeco/shared/api/interactions';
 const row = (id: string): InteractionResourceSummary => ({
   resourceId: id,
@@ -17,6 +18,68 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('agent resource tabs', () => {
+  it('recognizes interactive tools and qualified operations without matching generic web searches', () => {
+    expect(isInteractionTool('browser.open')).toBe(true);
+    expect(isInteractionTool('computer.observe')).toBe(true);
+    expect(isInteractionTool('plugin.native', 'browser.act')).toBe(true);
+    expect(isInteractionTool('web.search')).toBe(false);
+    expect(isInteractionTool('external.browser.open')).toBe(false);
+  });
+
+  it('stops empty discovery, wakes on a later tool call and notifies the locator without reopening tabs', async () => {
+    vi.useFakeTimers();
+    const list = vi.spyOn(interactionsApi, 'listResources').mockResolvedValue({ resources: [] });
+    const activity = vi
+      .spyOn(interactionsApi, 'browserActivity')
+      .mockResolvedValue({ resources: [] });
+    const attach = vi.fn();
+    const isCurrent = () => true;
+    const hook = renderHook(
+      ({ activityKey, sessionId }) =>
+        useInteractionTabs({
+          sessionId,
+          enabled: !!activityKey,
+          activityKey,
+          isCurrent,
+          showBrowser: true,
+          attach
+        }),
+      {
+        initialProps: { activityKey: '', sessionId: 'one' },
+        wrapper: ({ children }) => (
+          <BrowserActivityProvider enabled>{children}</BrowserActivityProvider>
+        )
+      }
+    );
+    expect(list).not.toHaveBeenCalled();
+    hook.rerender({ activityKey: 'opening', sessionId: 'one' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    const idle = list.mock.calls.length;
+    expect(idle).toBeGreaterThan(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(list).toHaveBeenCalledTimes(idle);
+    expect(activity).not.toHaveBeenCalled();
+    list.mockResolvedValue({ resources: [row('browser')] });
+    hook.rerender({ activityKey: 'opened', sessionId: 'one' });
+    await act(async () => {});
+    expect(attach).toHaveBeenCalledOnce();
+    expect(activity).toHaveBeenCalledOnce();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    const settled = activity.mock.calls.length;
+    hook.rerender({ activityKey: 'switched-page', sessionId: 'one' });
+    await act(async () => {});
+    expect(activity).toHaveBeenCalledTimes(settled + 1);
+    expect(attach).toHaveBeenCalledOnce();
+    hook.rerender({ activityKey: 'switched-page', sessionId: 'two' });
+    await act(async () => {});
+    expect(attach).toHaveBeenCalledTimes(2);
+  });
   function useSessionResourceTabs(showBrowser = true) {
     const tabs = useWorkspaceTabs('session');
     useInteractionTabs({

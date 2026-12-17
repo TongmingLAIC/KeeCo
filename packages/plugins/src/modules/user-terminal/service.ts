@@ -634,9 +634,14 @@ async function terminateTree(live: Live, settlePendingSweep?: () => Promise<void
     if (live.info.exitCode === null && exists(live.pty.pid))
       await execute('taskkill', ['/pid', String(live.pty.pid), '/T', '/F'], { timeout: 5000 });
     if (live.info.exitCode === null) live.pty.kill();
-    await delay(100);
-    if (live.info.exitCode === null && exists(live.pty.pid))
-      throw new Error('process_cleanup_unconfirmed');
+    // ConPTY teardown is asynchronous: taskkill returns before the kernel
+    // reaps the tree and before the PTY exit event fires, so the receipts are
+    // polled with generous budgets. The previous fixed 100ms wait turned
+    // routine closes into 「结束进程尚未确认」 failures.
+    for (let waited = 0; live.info.exitCode === null && exists(live.pty.pid); waited += 100) {
+      if (waited >= 2000) throw new Error('process_cleanup_unconfirmed');
+      await delay(100);
+    }
   } else {
     // Include job-control groups, not just the shell's foreground group.
     await observeProcesses(live);
@@ -665,6 +670,9 @@ async function terminateTree(live: Live, settlePendingSweep?: () => Promise<void
   }
   if (live.processes.size) throw new Error('process_cleanup_unconfirmed');
   // A missing/reused process table entry is not an exit receipt from our PTY.
-  for (let attempt = 0; live.info.exitCode === null && attempt < 20; attempt++) await delay(25);
+  // ConPTY exit events commonly lag the kill on Windows; poll instead of the
+  // fixed 500ms budget that failed most closes.
+  for (let waited = 0; live.info.exitCode === null && waited < 4000; waited += 50)
+    await delay(50);
   if (live.info.exitCode === null) throw new Error('pty_exit_unconfirmed');
 }

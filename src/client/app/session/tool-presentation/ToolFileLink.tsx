@@ -65,7 +65,9 @@ export default function ToolFileLink({
         onKeyDown={(event) => event.stopPropagation()}
       >
         {leading}
-        <span>{text}</span>
+        <span>
+          <bdi dir="ltr">{text}</bdi>
+        </span>
       </Button>
     </Tooltip>
   );

@@ -59,6 +59,9 @@ export interface ModelGenerateRequest {
   responseFormat?: 'json_object';
   /** Trusted ad-hoc metering identity; never a provider wire parameter. */
   auditRequestId?: string;
+  /** Host diagnostics only. Never an authorization or billing input. */
+  diagnosticPurpose?: 'model' | 'session-title' | 'compaction' | 'session-summary' | 'tool-review';
+  diagnosticSessionId?: string;
   /** Host-only adoption evidence and current-source guard; never provider wire fields. */
   contextPack?: import('./context-pack.js').ContextPackManifest;
   contextBudget?: import('./context-budget.js').ContextBudgetAssessment;
@@ -71,6 +74,11 @@ export interface ModelGenerateRequest {
   /** Internal provider recovery ordinal; never supplied by the end user. Keeps
    * additional HTTP generations separately metered under one durable attempt. */
   recoveryAttempt?: number;
+  /** Host-only allowance shared by recovery, route fallback and parameter correction. */
+  inferenceRetry?: {
+    claim(): boolean;
+    readonly providerReadyAt: Map<string, number>;
+  };
   transcript: DriverTranscriptEntry[];
   tools: ModelToolSpec[];
   /**

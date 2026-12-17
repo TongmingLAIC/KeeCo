@@ -1,10 +1,15 @@
+import {
+  modelApiKeyHeaders,
+  modelProtocolAuthentication
+} from '@keeco/contracts/model-service-interfaces';
+import { routeWire } from './compatibility.js';
 import { materializeModelInput } from './content.js';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
 import { validateModelDispatch, type ModelClient } from '@keeco/agent-protocol';
 import { newEntityId } from '@keeco/ids';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError, classifyAbort } from './errors.js';
-import { classifyHttpStatus, versionedBase } from './http.js';
+import { classifyHttpFailure, versionedBase } from './http.js';
 import {
   asArray,
   asRecord,
@@ -30,6 +35,19 @@ import { resolveProviderOptions } from './types.js';
 // tool_result replays it.
 const newToolUseId = () => `toolu_${newEntityId()}`;
 
+function anthropicAuthorization(binding: {
+  baseUrl: string;
+  tenantId?: string | undefined;
+  apiKey: string;
+}) {
+  return modelApiKeyHeaders(
+    modelProtocolAuthentication(
+      'anthropic.messages',
+      routeWire(binding, 'anthropic.messages')?.authentication
+    ),
+    binding.apiKey
+  );
+}
 function parseAnthropicBody(
   body: Record<string, unknown>,
   callId: (wireId: unknown) => string
@@ -302,7 +320,7 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
       protocol: 'anthropic.messages',
       url: `${versionedBase(this.options.baseUrl)}/messages`,
       headers: {
-        'x-api-key': this.options.apiKey,
+        ...anthropicAuthorization(this.options),
         'anthropic-version': '2023-06-01'
       },
       body,
@@ -336,23 +354,22 @@ export async function fetchAnthropicOutputCapacity(
   const timeout = AbortSignal.timeout(binding.timeoutMs);
   const active = signal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
-    const response = await fetchImpl(
-      `${versionedBase(binding.baseUrl)}/models/${encodeURIComponent(binding.model)}`,
-      {
-        headers: { 'x-api-key': binding.apiKey, 'anthropic-version': '2023-06-01' },
-        signal: active,
-        redirect: 'error'
-      }
-    );
+    const url = `${versionedBase(binding.baseUrl)}/models/${encodeURIComponent(binding.model)}`;
+    const response = await fetchImpl(url, {
+      headers: { ...anthropicAuthorization(binding), 'anthropic-version': '2023-06-01' },
+      signal: active,
+      redirect: 'error'
+    });
     if (!response.ok) {
-      await response.body?.cancel();
-      if (response.status === 404 || response.status === 405)
+      if (response.status === 404 || response.status === 405) {
+        await response.body?.cancel();
         throw new ProviderHttpError(
           'provider_output_capacity_unknown',
           0,
           'Configure the model maximum output tokens for this Messages route.'
         );
-      throw classifyHttpStatus(response.status);
+      }
+      throw await classifyHttpFailure(response, url);
     }
     const body = asRecord(await response.json());
     const capacity = body?.['max_tokens'];

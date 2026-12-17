@@ -22,6 +22,7 @@ import {
   wordTemplateStructureFingerprint
 } from './template-structure.js';
 import {
+  isBriefingCover,
   paintBrandDocxChrome,
   paintBrandDocxStyles,
   paintBrandFontNames,
@@ -2136,6 +2137,13 @@ export class OfficeService {
     const args = parsed.args;
     const creating = operation === 'create' || operation === 'open';
     const current = tx.current();
+    // Imported copies and selected-range edits must not opt in to whole-sheet layout.
+    const sheetDraft = () =>
+      context.source === 'model' && !reviews.length
+        ? {
+            sheetDraft: documentDigest(officeBytes(`${context.installationId}\u0000${current.id}`))
+          }
+        : {};
     if (creating) {
       if (operation === 'open' && current.version !== 0) {
         // Access was checked before identity/receipt lookup. Reopen the saved
@@ -2264,7 +2272,7 @@ export class OfficeService {
               const composed = await compute({
                 operation: 'compose',
                 format: 'docx',
-                content: resolved.bytes,
+                content: docxEngine.prepareEditorialDraft(resolved.bytes),
                 plan: JSON.stringify({
                   kind: 'docx',
                   title,
@@ -2293,6 +2301,7 @@ export class OfficeService {
               format: requested,
               title: String(args['title'] ?? ''),
               theme: String(args['theme'] ?? ''),
+              ...(requested === 'xlsx' && !args['theme'] && !defaults?.brandId ? sheetDraft() : {}),
               ...(args['variant'] ? { variant: String(args['variant']) } : {})
             });
             content = created.document;
@@ -2931,6 +2940,7 @@ export class OfficeService {
       operation: 'apply',
       content: document.content,
       commands: JSON.stringify(commandsArray(args)),
+      ...(format === 'xlsx' ? sheetDraft() : {}),
       assets: toAssetRecord(assets)
     });
     assertDocumentResources(result.document.length, 'Office 文件处理');
@@ -3640,6 +3650,16 @@ export class OfficeService {
     if (slide['templateSlideId'] === undefined && page.templateSlideId !== undefined)
       slide['templateSlideId'] = page.templateSlideId;
     slide['title'] = page.title;
+    if (
+      designMode === 'newTheme' &&
+      (state.theme === 'briefing' ||
+        (state.theme && legacyThemeTarget(state.theme)?.themeId === 'briefing')) &&
+      state.pages.length > 1 &&
+      state.replaceExisting &&
+      index === 0 &&
+      isBriefingCover(slide, state.title)
+    )
+      slide['layout'] = 'cover';
     slide['clientRef'] = `page-${index + 1}`;
     plan['title'] = page.title;
     plan['designMode'] = state.designMode ?? 'preserveTemplate';

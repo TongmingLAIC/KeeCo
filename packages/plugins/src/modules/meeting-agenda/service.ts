@@ -4,7 +4,7 @@ import {
   publicAgendaEvent,
   type AgendaDateRange
 } from './recurrence.js';
-import { personalAgenda } from './personal.js';
+import { commandConflict, personalAgenda } from './personal.js';
 import type { Principal, AuthorizationRequest } from '@keeco/contracts';
 import type { SystemCalendarEvent } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
@@ -74,10 +74,6 @@ const sourceInput = z
   .strict();
 const fail = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode, agendaPublicMessage: message });
-const commandConflict = () =>
-  Object.assign(fail(409, '原请求已创建日程，当前修改尚未保存。'), {
-    code: 'agenda_command_conflict'
-  });
 function assertOriginalCommand(event: AgendaEvent, digest: string, legacyMatches: () => boolean) {
   if (event.commandPayloadDigest ? event.commandPayloadDigest !== digest : !legacyMatches())
     throw commandConflict();

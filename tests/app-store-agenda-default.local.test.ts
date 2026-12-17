@@ -8,7 +8,7 @@ import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
-import { hostPluginBinding, stopHostPlugin } from './helpers/host-plugin.js';
+import { hostPluginAuthority, hostPluginBinding, stopHostPlugin } from './helpers/host-plugin.js';
 
 it('prepares the current agenda Bundle automatically and preserves its owner permission policy', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-agenda-default-')),
@@ -50,6 +50,13 @@ it('prepares the current agenda Bundle automatically and preserves its owner per
       subjectId: boot.owner.userId,
       subjectKind: 'user' as const
     };
+    await get('/api/v1/meeting-agenda/project');
+    await get('/api/v1/meeting-agenda/due');
+    const authority = hostPluginAuthority(host, 'agenda');
+    expect(await authority.resolve(actor, undefined, 'installed')).toBeNull();
+    const first = await get('/api/v1/meeting-agenda/capability');
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.json().available).toBe(true);
     const installed = await hostPluginBinding(host, 'agenda');
     await expect
       .poll(async () => (await get('/api/v1/meeting-agenda')).statusCode, { timeout: 5000 })

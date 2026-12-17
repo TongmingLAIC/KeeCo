@@ -11,13 +11,16 @@ import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
 
 // The provider is a deterministic protocol fixture; session admission, permissions,
 // native dispatch and the sandbox all use the actual isolated local host.
-it.skipIf(!hasShellSandbox())(
-  'runs a command for a session without a project in its working directory and in the folders granted to it',
-  async () => {
+it.skipIf(!hasShellSandbox()).each(['session-workspace', 'project'] as const)(
+  'runs a command in its %s and enforces the folders granted to it',
+  async (kind) => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-shell-session-')));
     const granted = join(root, 'granted');
-    await mkdir(granted);
-    await writeFile(join(granted, 'in.txt'), 'shared');
+    const main = join(root, 'main');
+    const source = kind === 'project' ? join(root, 'reference') : granted;
+    for (const path of new Set([main, source, granted])) await mkdir(path);
+    await writeFile(join(source, 'in.txt'), 'shared');
+    let selected = granted;
     let context = '';
     let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
     const approvals = expectedToolApprovals(['shell.run']);
@@ -50,7 +53,9 @@ it.skipIf(!hasShellSandbox())(
               ? {
                   name: 'shell_run',
                   arguments: JSON.stringify({
-                    script: `printf kept > note.txt && cp "${granted}/in.txt" "${granted}/out.txt" && cat note.txt`,
+                    script:
+                      `printf kept > note.txt && cp "${source}/in.txt" "${granted}/out.txt" && cat note.txt` +
+                      (kind === 'project' ? ` && ! touch "${source}/blocked.txt"` : ''),
                     waitMs: 10_000
                   })
                 }
@@ -61,7 +66,7 @@ it.skipIf(!hasShellSandbox())(
             status: 'completed',
             exitCode: 0,
             stdout: { text: 'kept' },
-            scope: { kind: 'session-workspace' }
+            scope: { kind }
           });
           scope = result.scope;
         }
@@ -111,7 +116,7 @@ it.skipIf(!hasShellSandbox())(
       host = await startPersonalLocal(config, {
         admissionRuns: true,
         hostKey: {
-          chooseProjectDirectory: async () => granted,
+          chooseProjectDirectory: async () => selected,
           id: 'isolated-shell-session',
           state: async () => 'available',
           current: async () => ({ keyId: 'isolated-shell-session', key }),
@@ -162,19 +167,43 @@ it.skipIf(!hasShellSandbox())(
         201
       );
       await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
+      let projectId: string | undefined;
+      if (kind === 'project') {
+        const choose = async (path: string) => {
+          selected = path;
+          const { selection } = await call(
+            'POST',
+            '/api/v1/projects/local-folder/choose',
+            path === main ? {} : { purpose: 'auxiliary' }
+          );
+          return selection.token;
+        };
+        const { project } = await call('POST', '/api/v1/projects/local-folder/create', {
+          commandKey: 'folders-for-command',
+          name: 'Project with references',
+          selectionToken: await choose(main),
+          auxiliaryFolders: [
+            { selectionToken: await choose(source), access: 'read' },
+            { selectionToken: await choose(granted), access: 'write' }
+          ]
+        });
+        projectId = project.id;
+      }
       const { sessionId } = await call(
         'POST',
         '/api/v1/sessions',
-        { commandKey: 'granted-folder-session', title: 'Granted folder' },
+        { commandKey: 'granted-folder-session', title: 'Granted folder', projectId },
         201
       );
-      const { selection } = await call('POST', '/api/v1/session-folders/choose', {});
-      expect(
-        await call('POST', `/api/v1/sessions/${sessionId}/granted-folders`, {
-          selectionToken: selection.token,
-          access: 'write'
-        })
-      ).toMatchObject({ folders: [{ path: granted, access: 'write' }] });
+      if (kind === 'session-workspace') {
+        const { selection } = await call('POST', '/api/v1/session-folders/choose', {});
+        expect(
+          await call('POST', `/api/v1/sessions/${sessionId}/granted-folders`, {
+            selectionToken: selection.token,
+            access: 'write'
+          })
+        ).toMatchObject({ folders: [{ path: granted, access: 'write' }] });
+      }
       const draft = await call('POST', '/api/v1/session-drafts', { sessionId }, 201);
       const accepted = await call(
         'POST',
@@ -210,12 +239,19 @@ it.skipIf(!hasShellSandbox())(
       }
       expect(step).toBe(3);
       const workspaces = join(root, 'data', 'session-workspaces');
-      expect(await readdir(workspaces)).toEqual([scope!.id]);
-      expect(await readFile(join(workspaces, scope!.id, 'note.txt'), 'utf8')).toBe('kept');
+      if (kind === 'session-workspace') expect(await readdir(workspaces)).toEqual([scope!.id]);
+      const cwd = kind === 'project' ? main : join(workspaces, scope!.id);
+      expect(await readFile(join(cwd, 'note.txt'), 'utf8')).toBe('kept');
       expect(await readFile(join(granted, 'out.txt'), 'utf8')).toBe('shared');
       expect(context).toContain(granted);
       const { folders } = await call('GET', `/api/v1/sessions/${sessionId}/granted-folders`);
-      await call('POST', `/api/v1/sessions/${sessionId}/granted-folders/${folders[0].id}/delete`);
+      if (kind === 'project') {
+        expect(context).toContain(source);
+        expect(await readdir(source)).toEqual(['in.txt']);
+        expect(folders).toEqual([]);
+      } else {
+        await call('POST', `/api/v1/sessions/${sessionId}/granted-folders/${folders[0].id}/delete`);
+      }
       expect(await call('GET', `/api/v1/sessions/${sessionId}/granted-folders`)).toEqual({
         folders: []
       });
@@ -249,4 +285,36 @@ it('ends commands holding a granted folder once it is revoked or narrowed', asyn
   await expect(scope.validate()).rejects.toThrow('session_scope_changed');
   current = [];
   await expect(scope.validate()).rejects.toThrow('session_scope_changed');
+});
+
+it('checks inherited project grants independently of explicit session grants', async () => {
+  const { localSessionScopes } = await import('../apps/api/src/local-session-scope.js');
+  const actor = { tenantId: 'tenant', userId: 'owner' };
+  const path = '/resources';
+  let project: { id: string; path: string; access: 'read' | 'write' }[] = [
+    { id: 'original', path, access: 'write' }
+  ];
+  const resolve = localSessionScopes({
+    localFolders: {
+      sessionFolder: async () => null,
+      sessionDirectories: async () => [{ path, access: 'read' }],
+      projectDirectories: async () => project,
+      access: async () => ({ path: '/main', revision: 1, validate: async () => {} })
+    } as never,
+    workspaces: {} as never,
+    codingRoot: async () => 'project',
+    target: async () => ({ projectId: 'project', lifecycle: 'active' }),
+    sourceDigest: async () => ''
+  });
+  const first = await resolve(actor, 'session');
+  expect(first.directories).toEqual([{ path, access: 'write' }]);
+  await first.validate();
+  project = [{ id: 'original', path, access: 'read' }];
+  await expect(first.validate()).rejects.toThrow('session_scope_changed');
+  const second = await resolve(actor, 'session');
+  expect(second.directories).toEqual([{ path, access: 'read' }]);
+  project = [{ id: 'replacement', path, access: 'read' }];
+  await expect(second.validate()).rejects.toThrow('session_scope_changed');
+  project = [];
+  expect((await resolve(actor, 'session')).directories).toEqual([{ path, access: 'read' }]);
 });

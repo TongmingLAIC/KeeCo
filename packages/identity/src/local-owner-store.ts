@@ -191,7 +191,6 @@ export class LocalOwnerStore {
             now
           ]
         });
-        writes.push(trustFloorBump(now));
         await this.engine.transaction(writes);
         return {
           kind: 'local-owner',

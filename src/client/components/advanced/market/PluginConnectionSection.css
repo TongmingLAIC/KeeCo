@@ -3,6 +3,30 @@
   font-size: var(--keeco-font-section);
   font-weight: var(--keeco-weight-strong);
 }
+.keeco-button.ant-btn[data-connection-action='sheet'] {
+  width: 100%;
+  min-height: 46px;
+}
+.keeco-button.ant-btn[data-connection-action='toolbar'] {
+  flex: 1 1 auto;
+  min-height: 46px;
+  padding-inline: var(--keeco-space-2);
+  font-size: var(--keeco-font-body);
+}
+.keeco-button.ant-btn[data-connection-action='standalone'] {
+  width: 100%;
+  min-height: var(--keeco-touch-target);
+}
+.keeco-button.ant-btn[data-connection-action]:not([data-mobile-action]) {
+  color: var(--keeco-mobile-accent);
+  background: var(--keeco-mobile-paper);
+  border: none;
+  box-shadow: none;
+  border-radius: var(--keeco-mobile-radius);
+  &[data-connection-action='standalone'] {
+    background: var(--keeco-mobile-soft);
+  }
+}
 .plugin-account-box {
   --plugin-account-inset: var(--keeco-space-4);
   border: 1px solid var(--keeco-color-split);

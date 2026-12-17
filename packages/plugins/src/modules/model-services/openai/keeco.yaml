@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: openai
-  version: 0.1.0
+  version: 0.2.0
   title: 'OpenAI'
 spec:
   presentation: { featured: true }
@@ -14,6 +14,10 @@ spec:
     openai:
       title: 'OpenAI'
       baseUrl: https://api.openai.com/v1
+      credentialOptions: [api-key]
+    live:
+      title: OpenAI Live
+      baseUrl: https://api.openai.com/v1/live
       credentialOptions: [api-key]
     organization:
       baseUrl: https://api.openai.com/v1
@@ -144,3 +148,78 @@ spec:
           protocol: openai.audio.transcriptions
           operations: { model.audio.transcribe: 1.0.0 }
           discovery: { mode: manual }
+        translate:
+          endpoint: openai
+          protocol: openai.audio.translations
+          operations: { model.audio.translate: 1.0.0 }
+          discovery: { mode: manual }
+        asr:
+          endpoint: openai
+          protocol: dashscope.asr.realtime
+          operations: { model.audio.transcribe.realtime: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: openai.asr
+            module: realtime.js
+            path: /realtime
+            query: { intent: transcription }
+            inputSampleRate: 24000
+    realtime:
+      routes:
+        conversation:
+          endpoint: openai
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: openai.conversation
+            module: realtime.js
+            path: /realtime
+            modelQuery: model
+            sockets:
+              translation: { path: /realtime/translations, modelQuery: model }
+              responses: { path: /responses }
+        live:
+          endpoint: live
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: openai.live
+            module: live.js
+            path: /sessions
+    extension:
+      routes:
+        utilities:
+          endpoint: openai
+          protocol: model.extension
+          operations: { model.moderate: 1.0.0, model.responses.compact: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: openai.utilities
+            module: utilities.js
+            path: /moderations
+          operationSchemas:
+            model.moderate:
+              description: 以 input 提交文本、文本数组或图文内容块进行审核。
+              input:
+                type: object
+              output:
+                {
+                  type: object,
+                  properties: { results: { type: array, items: { type: object } } },
+                  required: [results]
+                }
+            model.responses.compact:
+              description: 压缩多模态对话上下文。
+              path: /responses/compact
+              input:
+                type: object
+                properties: { input: { type: array, items: { type: object } } }
+                required: [input]
+              output:
+                {
+                  type: object,
+                  properties: { output: { type: array, items: { type: object } } },
+                  required: [output]
+                }

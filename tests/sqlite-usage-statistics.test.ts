@@ -22,7 +22,7 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
     const ledger = await openSqliteUsageStore(db);
     const stats = new SqlUsageStatisticsStore(
       sqliteEngine(db),
-      localUsageStatisticsHost(budget.service, async () => new Map())
+      localUsageStatisticsHost(sqliteEngine(db), budget.service, async () => new Map())
     );
     const range = {
       tenantId: owner.tenantId,
@@ -67,6 +67,10 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
       requestId: newEntityId(),
       costDecimal: '999'
     });
+    const platform = await stats.snapshot((v) =>
+      v.read({ ...range, tenantId: null }, new Set(['by_tenant']), 'day', true)
+    );
+    expect(platform.tenantActiveUsers.get(owner.tenantId)).toBe(1);
     const data = await stats.snapshot((v) => v.read(range, wanted, 'day', false));
     expect(data.totals).toEqual(
       expect.arrayContaining([

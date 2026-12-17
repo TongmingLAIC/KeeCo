@@ -21,6 +21,7 @@ export function ProfileDevicesView({ local }: { local: boolean }) {
     <>
       <ViewTabs
         id={id}
+        appearance="segmented"
         value={view}
         label={copy('设备视图')}
         panelId={`${id}-panel`}
@@ -45,8 +46,12 @@ export function ProfileDevicesView({ local }: { local: boolean }) {
       >
         {view === 'topology' ? (
           <Suspense fallback={<ContentState busy title={copy('正在读取连接…')} />}>
-            <ApplicationSurface slot="plugin.launch" pluginPackage="@keeco/plugins/starmap" />
-            <ConnectionTopologyPage local={local} />
+            <ConnectionTopologyPage
+              local={local}
+              launch={
+                <ApplicationSurface slot="plugin.launch" pluginPackage="@keeco/plugins/starmap" />
+              }
+            />
           </Suspense>
         ) : (
           <>

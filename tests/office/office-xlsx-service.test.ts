@@ -47,6 +47,79 @@ interface WorkbookReceipt {
 }
 
 describe('XLSX through the Document-backed Office service', () => {
+  test('lays out an unstyled model workbook without moving cells or substituting values for formulas', async () => {
+    const office = setup();
+    const context = {
+      actor,
+      installationId: 'session:report',
+      callId: 'create',
+      turnId: 'report',
+      source: 'model' as const
+    };
+    const created = (await office.invokeWithContext(
+      context,
+      'create',
+      JSON.stringify({ format: 'xlsx', title: '费用核对' }),
+      'draft-create'
+    )) as WorkbookReceipt;
+    const { documentId } = created;
+    await office.invokeWithContext(
+      { ...context, callId: 'write' },
+      'transact',
+      JSON.stringify({
+        documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands: [
+          {
+            type: 'setRangeValues',
+            sheetId: 's1',
+            range: 'A2:D5',
+            parseFormulas: true,
+            values: [
+              ['项目', '预算（元）', '实际（元）', '差额（元）'],
+              ['运输', 2000, 2150, '=C3-B3'],
+              ['包装', 800, 680, '=C4-B4'],
+              ['合计', '=SUM(B3:B4)', '=SUM(C3:C4)', '=C5-B5']
+            ]
+          }
+        ]
+      }),
+      'draft-write'
+    );
+    const saved = (await office.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId }),
+      ''
+    )) as WorkbookReceipt;
+    expect(saved.metadata.sheets[0]).toMatchObject({
+      showGridLines: false,
+      frozenRows: 2,
+      pageFit: { width: 1, height: 1 },
+      pageOrientation: 'portrait',
+      cells: expect.arrayContaining([
+        expect.objectContaining({
+          cell: 'A1',
+          value: '费用核对',
+          format: expect.objectContaining({ bold: true })
+        }),
+        expect.objectContaining({
+          cell: 'A2',
+          format: expect.objectContaining({ fillColor: expect.any(String) })
+        }),
+        expect.objectContaining({ cell: 'B3', displayValue: '2,000' }),
+        expect.objectContaining({
+          cell: 'D5',
+          formula: 'C5-B5',
+          value: '30',
+          calculation: 'calculated',
+          format: expect.objectContaining({ bold: true, align: 'right' })
+        })
+      ])
+    });
+  });
+
   test('saves accumulated range clears followed by cell edits from the reported request', async () => {
     const office = setup();
     let created = (await office.invoke(
@@ -230,6 +303,106 @@ describe('XLSX through the Document-backed Office service', () => {
     )) as WorkbookReceipt;
     expect(saved.version).toBe(2);
     expect(onCommit).not.toHaveBeenCalled();
+  });
+});
+
+test('reflows single-cell writes in a fresh workbook but respects a custom layout or imported copy', () => {
+  const engine = new XlsxFormatEngine();
+  const draft = 'a'.repeat(64);
+  const { document } = engine.create('清单', '', '', draft);
+  const commands = [
+    { type: 'setTableCell', sheetId: 's1', cell: 'A1', value: '编号' },
+    { type: 'setTableCell', sheetId: 's1', cell: 'B1', value: '说明' },
+    { type: 'setTableCell', sheetId: 's1', cell: 'A2', number: 2026 },
+    { type: 'setTableCell', sheetId: 's1', cell: 'B2', value: '需核对原凭证中的日期及单位' }
+  ];
+  const custom = engine.apply(
+    document,
+    [
+      { type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 31 },
+      { type: 'setRowHeight', sheetId: 's1', row: 2, height: 41 },
+      { type: 'setCellStyle', sheetId: 's1', cell: 'B2', fillColor: '#F3DBCD' }
+    ],
+    draft
+  );
+  expect(engine.apply(custom.document, commands, draft).metadata).toMatchObject({
+    sheets: [
+      {
+        frozenRows: 1,
+        rowHeights: { 2: 41 },
+        columnWidths: { A: 31 },
+        cells: [
+          { cell: 'A1', format: { fillColor: expect.any(String) } },
+          { cell: 'B1', format: { fillColor: expect.any(String) } },
+          { cell: 'A2', displayValue: '2026' },
+          { cell: 'B2', format: { fillColor: '#F3DBCD' } }
+        ]
+      }
+    ]
+  });
+  expect(engine.apply(document, commands, 'b'.repeat(64)).document).toEqual(
+    engine.apply(document, commands).document
+  );
+});
+
+test('keeps short notes with a mixed comparison and allows more pages when rows are appended', () => {
+  const engine = new XlsxFormatEngine();
+  const draft = 'f'.repeat(64);
+  const write = (range: string, values: (string | number)[][]) => ({
+    type: 'setRangeValues',
+    sheetId: 's1',
+    parseFormulas: true,
+    range,
+    values
+  });
+  const note = '库存按入库单核对，退回货品在下月结算。';
+  const short = engine.apply(
+    engine.create('库存', '', '', draft).document,
+    [
+      write('A2:C7', [
+        ['项目', '一仓', '二仓'],
+        ['收到（件）', 80, 120],
+        ['退回（件）', 16, 60],
+        ['退回率（%）', '=B4/B3', '=C4/C3'],
+        ['已查验', '是', '否'],
+        ['运费（元）', 92.5, 100]
+      ]),
+      write('A8:A9', [['口径'], [note]])
+    ],
+    draft
+  );
+  expect(short.metadata).toMatchObject({
+    sheets: [
+      {
+        pageOrientation: 'portrait',
+        pageFit: { width: 1, height: 1 },
+        rowHeights: { 9: 23 },
+        cells: expect.arrayContaining([
+          expect.objectContaining({ cell: 'B3', displayValue: '80' }),
+          expect.objectContaining({ cell: 'B5', displayValue: '20.00%' }),
+          expect.objectContaining({ cell: 'C7', displayValue: '100.00' }),
+          expect.objectContaining({
+            cell: 'B6',
+            format: expect.objectContaining({ align: 'right' })
+          }),
+          expect.objectContaining({ cell: 'A9', value: note })
+        ])
+      }
+    ]
+  });
+  const more = write(
+    'A10:C59',
+    Array.from({ length: 50 }, (_, i) => ['批次', i, i + 1])
+  );
+  expect(engine.apply(short.document, [more], draft).metadata).toMatchObject({
+    sheets: [{ pageFit: { width: 1, height: 0 } }]
+  });
+  const manual = engine.apply(short.document, [
+    { type: 'setPageFit', sheetId: 's1', width: 2, height: 1 },
+    { type: 'setPageOrientation', sheetId: 's1', orientation: 'landscape' }
+  ]);
+  expect(engine.apply(manual.document, [more], draft).metadata).toMatchObject({
+    sheets: [{ pageOrientation: 'landscape', pageFit: { width: 2, height: 1 } }]
   });
 });
 

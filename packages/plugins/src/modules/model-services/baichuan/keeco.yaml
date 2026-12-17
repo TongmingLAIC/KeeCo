@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: baichuan
-  version: 0.1.0
+  version: 0.2.0
   title: '百川智能'
   i18n: { en-US: { title: Baichuan AI } }
 spec:
@@ -31,3 +31,10 @@ spec:
               - { id: Baichuan4-Air, contextLength: 32768 }
               - { id: Baichuan3-Turbo, contextLength: 32768 }
               - { id: Baichuan3-Turbo-128k, contextLength: 131072 }
+    embeddings:
+      routes:
+        text:
+          endpoint: baichuan
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }

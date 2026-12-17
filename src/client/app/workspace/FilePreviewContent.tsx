@@ -1,4 +1,5 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import type { FileAccessFailure } from '@keeco/shared/domain/fileAccess';
 import { OfficePreviewSurface } from '@keeco/plugins/documents/client/OfficePreview';
 import { OfficeReadOnlyPreview } from '@keeco/plugins/documents/client/OfficeReadOnlyPreview';
 import {
@@ -25,11 +26,54 @@ export function filePreviewPresentation(entry: FileEntry) {
   };
 }
 
+export function useFilePreviewRead(
+  entry: FileEntry,
+  source?: (signal: AbortSignal) => Promise<Blob>
+) {
+  const identity = useMemo(
+    () => ({}),
+    [
+      entry.kind,
+      entry.id,
+      entry.version,
+      entry.updatedAt,
+      entry.name,
+      entry.mediaType,
+      entry.sizeBytes,
+      source
+    ]
+  );
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    identity: object;
+    failure?: { message: string; access: FileAccessFailure | undefined };
+  }>();
+  const onFailure = useCallback(
+    (message: string, access?: FileAccessFailure) => {
+      setResult({ identity, failure: { message, access } });
+    },
+    [identity]
+  );
+  const onRead = useCallback(() => setResult({ identity }), [identity]);
+  return {
+    attempt,
+    onRead,
+    onFailure,
+    ready: result?.identity === identity && !result.failure,
+    failure: result?.identity === identity ? result.failure : undefined,
+    retry() {
+      setResult(undefined);
+      setAttempt((value) => value + 1);
+    }
+  };
+}
+
 /** Shared by Files dialogs and conversation tabs; hosts supply only their surrounding chrome. */
 export function FilePreviewContent({
   entry,
   onClose,
   onFailure,
+  onRead,
   registerCloseGuard,
   actionsContainer,
   readBlob,
@@ -39,7 +83,8 @@ export function FilePreviewContent({
   readBlob?: (signal: AbortSignal) => Promise<Blob>;
   entry: FileEntry;
   onClose: () => void;
-  onFailure: (message: string) => void;
+  onFailure: (message: string, access?: FileAccessFailure) => void;
+  onRead?: () => void;
   registerCloseGuard?: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
   actionsContainer?: HTMLElement | null;
 }) {
@@ -86,6 +131,7 @@ export function FilePreviewContent({
       sizeBytes={entry.sizeBytes}
       loadBlob={loadBlob}
       onFailure={onFailure}
+      onRead={onRead}
     />
   );
 }

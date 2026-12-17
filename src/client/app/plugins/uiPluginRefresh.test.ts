@@ -12,11 +12,11 @@ it('refreshes the plugin runtime and execution catalogs in every window', async 
   const stopOther = listenForUIPluginChanges(other);
   try {
     await refreshUIPlugins(editing);
-    await vi.waitFor(() => expect(remote).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(remote).toHaveBeenCalledTimes(4));
     for (const invalidation of [local, remote]) {
-      expect(invalidation).toHaveBeenCalledTimes(3);
       expect(invalidation).toHaveBeenCalledWith({ queryKey: ['ui-plugin-state'] });
       expect(invalidation).toHaveBeenCalledWith({ queryKey: ['plugin-installations'] });
+      expect(invalidation).toHaveBeenCalledWith({ queryKey: queryKeys.selfMaas.modelServices });
       expect(invalidation).toHaveBeenCalledWith({
         queryKey: queryKeys.sessionPluginCatalog.current
       });

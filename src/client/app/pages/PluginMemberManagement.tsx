@@ -11,6 +11,7 @@ import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { pluginMemberViewKey, PluginMemberViewsContext } from '@keeco/shared/pluginUI/members';
+import { usePluginClients } from '../plugins/clientActivation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useContext, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
@@ -108,6 +109,7 @@ export function PluginMemberManagement({
   const kind = panel === 'agent' || panel === 'workflow' ? panel : undefined;
   const members = kind ? pluginMembers(pkg, kind === 'agent' ? 'agents' : 'workflows') : [];
   const selectedMember = members.find((member) => member.key === memberKey);
+  usePluginClients(selectedMember && install ? [install.installation.id] : []);
   const [opened, setOpened] = useState<{ mode: 'use' | 'manage'; signal: AbortSignal }>();
   const views = useContext(PluginMemberViewsContext);
   const version = install?.installation.controlVersion;

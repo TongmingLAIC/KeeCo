@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
   ClientPortError,
@@ -83,7 +83,7 @@ class NullExecutor implements ControlExecutor {
 
 const nullTransforms: TransformLookup = { currentTransformRevision: () => 7 };
 
-async function setup() {
+async function setup(spec = makeSpec()) {
   const store: InteractionStore = new InMemoryInteractionStore();
   const provider = new DeterministicProvider();
   const resources = new ResourceManager({ store, provider });
@@ -93,7 +93,7 @@ async function setup() {
   const provisioned = await resources.provision({
     scope: testScope(),
     ownerSubjectId: ACCOUNT_A,
-    spec: makeSpec(),
+    spec,
     exclusivityKey: null
   });
   if (provisioned.status !== 'ready') throw new Error('provision failed');
@@ -166,6 +166,13 @@ it('keeps business step history beyond the ordinary resync tail and scopes it to
 });
 
 describe('WP06 ClientPortService (§3.2)', () => {
+  it('does not expose or hand over a temporary lookup page', async () => {
+    const { resource, makePort } = await setup(makeSpec({ temporary: true }));
+    const port = makePort(ACCOUNT_A);
+    expect(await port.listResources()).toEqual([]);
+    await expect(port.takeover(resource.id)).rejects.toMatchObject({ code: 'resource_not_found' });
+  });
+
   it('projects state facts with resync fields and controller identity', async () => {
     const { store, leases, resource, makePort } = await setup();
     const port = makePort(ACCOUNT_A);
@@ -391,6 +398,138 @@ describe('WP06 ClientPortService (§3.2)', () => {
     await expect(port.controllerToken(resource.id)).rejects.toMatchObject({
       code: 'not_controller'
     });
+  });
+
+  it('recovers control after a desktop controller expires without reviving its token', async () => {
+    vi.useFakeTimers();
+    try {
+      const { resource, makePort, store } = await setup(
+        makeSpec({ kind: 'computer', launchMode: 'attach' })
+      );
+      const port = makePort(ACCOUNT_A, { controllerTtlMs: 5000 });
+      await port.takeover(resource.id);
+      const first = await port.stateFacts(resource.id);
+      vi.advanceTimersByTime(5001);
+      expect(await port.stateFacts(resource.id)).toMatchObject({
+        controlMode: 'agent',
+        fence: first.fence + 1
+      });
+      expect((await store.listResourceLeases(resource.id))[0]?.status).toBe('expired');
+      await expect(port.controllerToken(resource.id)).rejects.toMatchObject({
+        code: 'not_controller'
+      });
+      await port.takeover(resource.id);
+      await expect(port.controllerToken(resource.id)).resolves.toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('commits desktop control at the new fence only after a fresh observation', async () => {
+    const { resource, makePort } = await setup(
+      makeSpec({ kind: 'computer', launchMode: 'attach' })
+    );
+    const mode = 'realtime';
+    const commit = vi.fn();
+    const prepareRealtime = vi.fn(() => commit);
+    const observeFresh = vi.fn(async () => ({ observationId: newEntityId() }));
+    const onFenceMoved = vi.fn();
+    const port = makePort(ACCOUNT_A, { prepareRealtime, observeFresh, onFenceMoved });
+    await makePort(ACCOUNT_A).takeover(resource.id);
+    const { fence } = await port.stateFacts(resource.id);
+    const result = await port.resume(resource.id, fence, undefined, mode);
+    expect(result).toMatchObject({ controlMode: 'agent', fence: fence + 1 });
+    expect(prepareRealtime).toHaveBeenCalledExactlyOnceWith(resource.id, fence);
+    expect(prepareRealtime).toHaveBeenCalledBefore(onFenceMoved);
+    expect(onFenceMoved).toHaveBeenCalledBefore(observeFresh);
+    expect(observeFresh).toHaveBeenCalledBefore(commit);
+    expect(commit).toHaveBeenCalledExactlyOnceWith(result.fence, undefined);
+  });
+
+  it('binds realtime handback to the interrupted run, and surfaces interruptions only to agent control', async () => {
+    const { resource, makePort, leases, store } = await setup(
+      makeSpec({ kind: 'computer', launchMode: 'attach' })
+    );
+    const commit = vi.fn();
+    const desktopMode = vi.fn(async () => 'interrupted');
+    const port = makePort(ACCOUNT_A, {
+      prepareRealtime: () => commit,
+      desktopMode,
+      canResumeRun: async () => true
+    });
+    await leases.acquire({ resourceId: resource.id, holder: RUN_A, ttlMs: 60_000 });
+    await port.takeover(resource.id);
+    const human = await port.stateFacts(resource.id);
+    expect(human.desktopMode).toBeUndefined();
+    expect(desktopMode).not.toHaveBeenCalled();
+    const result = await port.resume(resource.id, human.fence, undefined, 'realtime');
+    expect(commit).toHaveBeenCalledExactlyOnceWith(result.fence, RUN_A.runId);
+    const regranted = await store.getLease(result.regrantedLeaseId!);
+    expect(Date.parse(regranted!.deadlineAt)).toBeGreaterThan(Date.now() + 60_000);
+    expect(await port.stateFacts(resource.id)).toMatchObject({
+      desktop: true,
+      desktopMode: 'interrupted',
+      waitingOn: 'human_input'
+    });
+    expect(desktopMode).toHaveBeenCalledExactlyOnceWith(resource.id, result.fence, RUN_A.runId);
+  });
+
+  it('does not grant realtime to a browser', async () => {
+    const { resource, makePort } = await setup();
+    const prepareRealtime = vi.fn();
+    const port = makePort(ACCOUNT_A, { prepareRealtime });
+    await port.takeover(resource.id);
+    const { fence } = await port.stateFacts(resource.id);
+    await expect(port.resume(resource.id, fence, undefined, 'realtime')).rejects.toMatchObject({
+      code: 'not_controller'
+    });
+    expect(prepareRealtime).not.toHaveBeenCalled();
+  });
+
+  it('keeps foreground access out of ordinary, stale and unapproved desktop handbacks', async () => {
+    const { resource, makePort, observations } = await setup(
+      makeSpec({ kind: 'computer', launchMode: 'attach' })
+    );
+    const mode = 'realtime';
+    const prepareRealtime = vi.fn(() => null);
+    const port = makePort(ACCOUNT_A, { prepareRealtime });
+    await port.takeover(resource.id);
+    const first = await port.stateFacts(resource.id);
+    await port.resume(resource.id, first.fence);
+    await port.takeover(resource.id);
+    const { fence } = await port.stateFacts(resource.id);
+    await expect(port.resume(resource.id, undefined, undefined, mode)).rejects.toMatchObject({
+      code: 'not_controller'
+    });
+    await expect(port.resume(resource.id, first.fence, undefined, mode)).rejects.toMatchObject({
+      code: 'not_controller'
+    });
+    expect(prepareRealtime).not.toHaveBeenCalled();
+    await expect(port.resume(resource.id, fence, undefined, mode)).rejects.toMatchObject({
+      code: 'not_controller'
+    });
+    expect(prepareRealtime).toHaveBeenCalledExactlyOnceWith(resource.id, fence);
+    expect(await port.stateFacts(resource.id)).toMatchObject({ controlMode: 'human', fence });
+    expect(observations).toHaveLength(1);
+  });
+
+  it('does not commit foreground access when the handback observation fails', async () => {
+    const { resource, makePort } = await setup(
+      makeSpec({ kind: 'computer', launchMode: 'attach' })
+    );
+    const commit = vi.fn();
+    const port = makePort(ACCOUNT_A, {
+      prepareRealtime: () => commit,
+      observeFresh: async () => {
+        throw new Error('desktop locked');
+      }
+    });
+    await port.takeover(resource.id);
+    const { fence } = await port.stateFacts(resource.id);
+    await expect(port.resume(resource.id, fence, undefined, 'realtime')).rejects.toThrow(
+      'desktop locked'
+    );
+    expect(commit).not.toHaveBeenCalled();
   });
 
   it('drains another window’s resize before handback and fences later navigation', async () => {

@@ -98,7 +98,6 @@ class TrustedLifecycleInstrumentedTest {
     fun startupConvergesToReadyWithoutBlockingTheUi() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { }
-            // Startup may already be in flight from the application create.
             assertEquals(
                 TrustedHostHolder.Readiness.READY,
                 awaitReady()

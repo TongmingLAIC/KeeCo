@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: alibaba-cn
-  version: 0.1.0
+  version: 0.3.0
   title: '阿里云百炼（中国）'
   i18n: { en-US: { title: Alibaba Cloud Model Studio (China) } }
 spec:
@@ -16,6 +16,23 @@ spec:
       i18n: { en-US: { title: Alibaba Cloud Model Studio (China) } }
       baseUrl: https://dashscope.aliyuncs.com/compatible-mode/v1
       credentialOptions: [api-key]
+    realtime-asr:
+      title: 百炼实时语音与多模态
+      i18n: { en-US: { title: Model Studio real-time audio and vision } }
+      baseUrl: https://dashscope.aliyuncs.com/api-ws/v1
+      credentialOptions: [api-key]
+      connection:
+        modelIdPlaceholder: paraformer-realtime-v2
+    dashscope:
+      title: 百炼 DashScope（北京）
+      baseUrl: https://dashscope.aliyuncs.com/api/v1
+      credentialOptions:
+        - api-key
+    messages:
+      title: 百炼 Messages（北京）
+      baseUrl: https://dashscope.aliyuncs.com/apps/anthropic/v1
+      credentialOptions:
+        - api-key
   services:
     language:
       routes:
@@ -59,3 +76,150 @@ spec:
                   reasoning: true,
                   contextLength: 262144
                 }
+        responses:
+          endpoint: alibaba-cn
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+        messages:
+          endpoint: messages
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+    audio:
+      routes:
+        paraformer:
+          endpoint: realtime-asr
+          protocol: dashscope.asr.realtime
+          operations: { model.audio.transcribe.realtime: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: paraformer.js
+            protocol: dashscope.duplex
+            path: /inference
+        transcribe:
+          endpoint: alibaba-cn
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: dashscope.asr
+            module: adapter.js
+            path: /chat/completions
+    embeddings:
+      routes:
+        embeddings:
+          endpoint: alibaba-cn
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+        vision-embedding:
+          endpoint: dashscope
+          protocol: multimodal.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: dashscope.embedding
+            module: adapter.js
+            path: /services/embeddings/multimodal-embedding/multimodal-embedding
+    rerank:
+      routes:
+        rerank:
+          endpoint: dashscope
+          protocol: cohere.rerank
+          operations: { model.rerank: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: dashscope.rerank
+            module: adapter.js
+            path: /services/rerank/text-rerank/text-rerank
+    image:
+      routes:
+        generate:
+          endpoint: dashscope
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: dashscope.image
+            module: adapter.js
+            path: /services/aigc/multimodal-generation/generation
+        edit:
+          endpoint: dashscope
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: dashscope.image
+            module: adapter.js
+            path: /services/aigc/multimodal-generation/generation
+    extension:
+      routes:
+        tts:
+          endpoint: dashscope
+          protocol: model.extension
+          operations: { model.qwen.tts: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: dashscope.tts
+            module: adapter.js
+            path: /services/aigc/multimodal-generation/generation
+          operationSchemas:
+            model.qwen.tts:
+              description: 使用 Qwen TTS 合成语音并返回临时音频链接。
+              input:
+                type: object
+                properties:
+                  text:
+                    type: string
+                    minLength: 1
+                    maxLength: 600
+                  voice:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                  language_type:
+                    type: string
+                    minLength: 1
+                    maxLength: 64
+                required:
+                  - text
+                  - voice
+                additionalProperties: false
+              output:
+                type: object
+                properties:
+                  url:
+                    type: string
+                    minLength: 1
+                    maxLength: 8192
+                required:
+                  - url
+                additionalProperties: false
+    video:
+      routes:
+        wan:
+          endpoint: dashscope
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: dashscope.video
+            module: video.js
+            path: /services/aigc/video-generation/video-synthesis
+            headers:
+              X-DashScope-Async: enable
+            video:
+              statusPath: /tasks
+    realtime:
+      routes:
+        qwen-live:
+          endpoint: realtime-asr
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: dashscope.realtime
+            module: realtime.js
+            path: /realtime
+            modelQuery: model

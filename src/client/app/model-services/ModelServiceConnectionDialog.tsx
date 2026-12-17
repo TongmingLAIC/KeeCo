@@ -3,9 +3,11 @@ import { SlidersHorizontal } from 'lucide-react';
 import { Modal } from '@keeco/components/basic';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { ProviderMark } from '@keeco/components/advanced/ProviderConnectionFields';
-import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
+import { languageProviderChoices } from '@keeco/shared/modelConfiguration';
 import type { SelfMaasCatalogView, SelfMaasProviderView } from '@keeco/shared/api';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import sheetModel from '@keeco/shared/assets/mobile/models/sheetModel.svg';
 import { ModelSetupWizard } from '../onboarding/ModelConnectionForm';
 import type { ModelServiceRouteChoice } from './connectionUi';
 import './ModelServiceConnectionDialog.css';
@@ -34,9 +36,10 @@ export function ModelServiceConnectionDialog({
   onClose(): void;
   onConnected(defaultSaved: boolean, provider?: SelfMaasProviderView): void;
 }) {
-  const preset = setupProviders().find((entry) => entry.id === choice);
+  const preset = languageProviderChoices().find((entry) => entry.id === choice);
   const supported = Boolean(preset || route || choice === 'custom' || provider);
   const desktopWindow = useDesktopWindow();
+  const mobile = useMobileForm();
   const foreground = desktopWindow?.foreground !== false;
   const needsFrame = Boolean(desktopWindow);
   const [busy, setBusy] = useState(false);
@@ -61,6 +64,7 @@ export function ModelServiceConnectionDialog({
       className="model-settings-dialog"
       classNames={{ body: 'model-settings-dialog-body' }}
       overlaySize="form"
+      mobileFullscreen={mobile ? false : undefined}
       footer={null}
       keyboard={!busy}
       closable={!busy}
@@ -70,7 +74,9 @@ export function ModelServiceConnectionDialog({
       }}
       title={
         <span className="model-settings-dialog-title">
-          {address ? (
+          {mobile ? (
+            <img src={sheetModel} alt="" />
+          ) : address ? (
             <ProviderMark name={title} address={address} />
           ) : (
             <SlidersHorizontal size={21} aria-hidden />

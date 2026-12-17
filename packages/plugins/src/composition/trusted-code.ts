@@ -11,6 +11,12 @@ import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
 const ARCHIVE_HEADER = 'keeco-trusted-code/v1\0';
+// Incremental builds can leave old console code in dist after independent publication.
+const consoleDirectories = new Set(
+  ['platform-console', 'tenant-console', 'console-ui'].flatMap((key) =>
+    ['modules', 'releases'].map((tree) => join('packages', 'plugins', 'dist', tree, key))
+  )
+);
 
 /** Package groups contain workspaces, but are not themselves loadable packages. */
 async function packagePaths(root: string, directory = 'packages'): Promise<string[]> {
@@ -34,6 +40,7 @@ async function filesUnder(root: string, directory: string): Promise<string[]> {
   const files: string[] = [];
   for (const entry of entries) {
     const path = join(directory, entry.name);
+    if (entry.isDirectory() && consoleDirectories.has(path)) continue;
     if (entry.isDirectory()) files.push(...(await filesUnder(root, path)));
     else if (entry.isFile() && !/\.(?:d\.ts|map|tsbuildinfo)$/.test(entry.name)) files.push(path);
     else if (entry.isSymbolicLink()) throw new Error('Trusted deployment contains a symlink');

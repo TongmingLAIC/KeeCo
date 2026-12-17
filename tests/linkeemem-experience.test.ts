@@ -1,7 +1,50 @@
 import { expect, it, vi } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
 import { newEntityId } from '@keeco/ids';
 import { experienceActionSchema, experienceSkillBody } from '@keeco/plugins/memory/experience';
 import { executeExperienceAction } from '@keeco/plugins/memory/experience-workflow';
+
+it('filters stored experiences by source before paginating and returns only a bounded preview', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec('CREATE TABLE keeco_linkeemem_experiences (id TEXT, title TEXT, content TEXT)');
+    const insert = db.prepare('INSERT INTO keeco_linkeemem_experiences VALUES (?, ?, ?)');
+    const context = '灯塔交接'.repeat(60);
+    const memory = newEntityId();
+    insert.run(
+      memory,
+      '巡灯',
+      JSON.stringify({ title: '巡灯', context, procedure: '检查灯芯', sourceMemoryId: 'source-1' })
+    );
+    for (let i = 0; i < 31; i++) {
+      insert.run(
+        newEntityId(),
+        '交接',
+        JSON.stringify({ title: '交接', context: '每日', procedure: '交接记录' })
+      );
+    }
+    const call = async (name: string, args: Record<string, unknown>) => {
+      if (name === 'db_list_tables') return { tables: ['keeco_linkeemem_experiences'] };
+      if (name !== 'db_query_sql') throw new Error('unexpected tool');
+      return { rows: db.prepare(String(args.sql)).all().map(Object.values) };
+    };
+    const list = (origin: 'manual' | 'memory', before?: string) =>
+      executeExperienceAction(call, { action: 'list', origin, ...(before ? { before } : {}) });
+    await expect(list('memory')).resolves.toEqual({
+      items: [{ id: memory, title: '巡灯', excerpt: context.slice(0, 180), origin: 'memory' }],
+      next: null
+    });
+    const first = await list('manual');
+    if (!('next' in first) || !first.next) throw new Error('missing next page');
+    expect(first.items).toHaveLength(30);
+    await expect(list('manual', first.next)).resolves.toMatchObject({
+      items: [{ title: '交接', origin: 'manual' }],
+      next: null
+    });
+  } finally {
+    db.close();
+  }
+});
 
 it('can retry a saved Skill after losing its acknowledgement without overwriting another manifest', async () => {
   const id = newEntityId();

@@ -760,14 +760,22 @@ function McpApprovalForm({
         <p id={hintId}>{interfaceCopy('凭据已加密保存。可在 JSON 中填入新凭据进行更新。')}</p>
       )}
       {!locked && privateNetworkRequired && (
-        <ChoiceInput
-          className="mcp-network-toggle"
-          checked={privateNetworkConsent}
-          disabled={busy}
-          onChange={(event) => setPrivateNetworkConsent(event.target.checked)}
-        >
-          {interfaceCopy('允许访问私有网络')}
-        </ChoiceInput>
+        <>
+          <StatusNotice as="p" tone="warning" role="status">
+            {interfaceCopy(
+              '请核对「{{name}}」的服务地址。只有信任此服务时，才允许它访问私有网络。',
+              { name: component.name }
+            )}
+          </StatusNotice>
+          <ChoiceInput
+            className="mcp-network-toggle"
+            checked={privateNetworkConsent}
+            disabled={busy}
+            onChange={(event) => setPrivateNetworkConsent(event.target.checked)}
+          >
+            {interfaceCopy('允许访问私有网络')}
+          </ChoiceInput>
+        </>
       )}
       {error && (
         <StatusNotice as="p" tone="error" role="alert">

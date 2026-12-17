@@ -1,0 +1,121 @@
+.work-method-library,
+.work-method-form,
+.work-method-form > label,
+.work-method-preview {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-3);
+}
+
+.work-method-library {
+  gap: var(--keeco-space-6);
+}
+
+.work-method-preview h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+  font-weight: var(--keeco-weight-strong);
+}
+
+.work-method-form > label,
+.work-method-preview {
+  gap: var(--keeco-space-2);
+}
+
+.work-method-form p,
+p.work-method-meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+  line-height: var(--keeco-leading-content);
+}
+
+.work-method-meta {
+  color: var(--keeco-color-text-secondary);
+}
+
+.work-method-steps {
+  white-space: pre-wrap;
+}
+
+.work-method-preview [role='status'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+
+.work-method-preview [role='status']:empty {
+  display: none;
+}
+
+.work-method-badge {
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-sm);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-caption);
+  overflow-wrap: anywhere;
+}
+
+.work-writing-skills .work-method-meta,
+.work-writing-skills > .status-notice {
+  margin-block-start: var(--keeco-space-3);
+}
+
+.work-method-link,
+.work-writing-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+}
+
+.work-method-link {
+  color: var(--keeco-color-primary);
+}
+
+.work-writing-actions {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+}
+
+.work-method-form blockquote {
+  margin: 0;
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border-inline-start: 3px solid var(--keeco-color-border);
+  background: var(--keeco-color-bg-fill);
+  line-height: var(--keeco-leading-content);
+  overflow-wrap: anywhere;
+}
+
+@container (min-width: 54rem) {
+  .work-writing-skills .capability-list[data-layout='grid'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.memory-team-methods {
+  padding-bottom: var(--keeco-space-4);
+  overflow-wrap: anywhere;
+}
+.memory-team-methods article {
+  padding-top: var(--keeco-space-4);
+}
+.memory-team-methods header {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+}
+.memory-team-methods h3 {
+  margin: 0;
+  flex: 1;
+  font-size: var(--keeco-font-content);
+  color: var(--keeco-color-text-heading);
+}
+.memory-team-methods p {
+  margin: var(--keeco-space-1) 0 0;
+  white-space: pre-wrap;
+  line-height: var(--keeco-leading-body);
+}

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { permissionSource } from '@keeco/plugin-permissions';
 import {
   GenuiInteractions,
@@ -21,6 +22,8 @@ import type { MonitorService } from '@keeco/monitor';
 import type { RunEventsPage, RunEvent, RunPublic } from '@keeco/contracts';
 import {
   connectionInteractionDecisionSchema,
+  productSessionIdSchema,
+  resourceIdsSchema,
   runEventsPageSchema,
   runPublicSchema,
   runSubmitSchema,
@@ -29,6 +32,7 @@ import {
 import type {
   AgentRunService,
   EventsPage,
+  ExecutionBinding,
   ExecutionPrincipal,
   RunEventRow,
   RunRecord,
@@ -36,7 +40,18 @@ import type {
   RunStore,
   SubmissionRefusal
 } from '@keeco/agent-runtime';
-import { isDriverState, toolUserArguments, approvalDigest } from '@keeco/agent-runtime';
+import {
+  isBindingIntact,
+  isDriverState,
+  toolUserArguments,
+  approvalDigest
+} from '@keeco/agent-runtime';
+
+const retryModelSchema = z.strictObject({
+  sessionId: productSessionIdSchema,
+  attemptId: resourceIdsSchema.shape.attemptId,
+  modelId: z.string().trim().min(1).max(200)
+});
 
 export interface RunRoutesOptions {
   connectionInteractions?: GenuiConnectionInteractionsPort;
@@ -46,7 +61,9 @@ export interface RunRoutesOptions {
   genui?: GenuiService;
   /** Shared interaction owner when this host does not mount the full Genui surface service. */
   interactionOwner?: GenuiInteractions;
-  service: Pick<AgentRunService, 'submit' | 'cancel' | 'rewind'>;
+  service: Pick<AgentRunService, 'submit' | 'cancel' | 'rewind'> &
+    Partial<Pick<AgentRunService, 'prepareModelSelection'>>;
+  retryModel?: (runId: string, attemptId: string, binding: ExecutionBinding) => boolean;
   store: RunStore;
   scope: RunScope;
   monitor: MonitorService;
@@ -108,6 +125,30 @@ export interface RunRoutesOptions {
 }
 
 export type { BridgedApprovalRecordView };
+
+function sameRetryOwner(owner: ExecutionPrincipal, principal: ExecutionPrincipal): boolean {
+  if (owner.delegatedBy || principal.delegatedBy || owner.peerAccess || principal.peerAccess)
+    return false;
+  if (owner.source === 'trusted-local') {
+    // Session admission records a host proof, while an HTTP request carries a loopback proof.
+    const local = owner.localOwnerAuthentication;
+    const caller = principal.localOwnerAuthentication;
+    return (
+      principal.source === 'trusted-local' &&
+      local?.kind === 'local-owner' &&
+      caller?.kind === 'local-owner' &&
+      local.ownerId === caller.ownerId &&
+      local.deviceId === caller.deviceId
+    );
+  }
+  return (
+    (owner.source === 'http-session' || owner.source === 'ws-session') &&
+    principal.source === 'http-session' &&
+    owner.accountAuthentication?.kind === 'account-session' &&
+    principal.accountAuthentication?.kind === 'account-session' &&
+    owner.accountAuthentication.accountId === principal.accountAuthentication.accountId
+  );
+}
 
 /**
  * E01 refusal → HTTP status. Authority degradations are retryable (503);
@@ -551,6 +592,85 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     failure(error) {
       throw error;
     }
+  });
+
+  app.post('/api/v1/runs/:runId/retry-model', async (request, reply) => {
+    const parsed = retryModelSchema.safeParse(request.body);
+    if (!parsed.success)
+      return reply
+        .code(400)
+        .send({ error: { code: 'INVALID_MODEL_RETRY', message: '切换模型请求无效。' } });
+    const { sessionId, attemptId, modelId } = parsed.data;
+    const { runId } = request.params as { runId: string };
+    const principal = principalOf?.(request);
+    const run = await store.getRun(runId);
+    const context = run?.input.sessionContext;
+    if (
+      !run ||
+      principal?.subject.kind !== 'user' ||
+      !visible(request, run) ||
+      run.sessionId !== sessionId ||
+      context?.sessionId !== sessionId ||
+      !run.input.principal ||
+      !sameRetryOwner(run.input.principal, principal)
+    )
+      return reply
+        .code(404)
+        .send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问。' } });
+    const binding = run.binding;
+    if (
+      !service.prepareModelSelection ||
+      !options.retryModel ||
+      run.executionKind !== 'harness' ||
+      run.status !== 'running' ||
+      run.barrier.active ||
+      (run.runRole !== 'root' && run.runRole !== 'continuation') ||
+      run.parentRunId ||
+      context.parentRunId ||
+      context.externalAgent ||
+      context.goalContinuation ||
+      context.discussionReview ||
+      !binding?.model ||
+      binding.agent ||
+      binding.agentDebug ||
+      binding.graph ||
+      binding.goalOperation ||
+      binding.catalogConsultation ||
+      !isBindingIntact(binding) ||
+      !isDeepStrictEqual(binding.principal, run.input.principal)
+    )
+      return reply
+        .code(409)
+        .send({ error: { code: 'MODEL_RETRY_UNAVAILABLE', message: '当前任务无法切换模型。' } });
+    if (!(await store.revalidateSessionRun?.(runId, sessionId))?.ok)
+      return reply.code(403).send({
+        error: { code: 'SESSION_ACCESS_DENIED', message: '会话权限已变更，请刷新后重试。' }
+      });
+    const selection = await service.prepareModelSelection(
+      {
+        idempotencyKey: `retry-model:${attemptId}`,
+        prompt: run.input.prompt,
+        tools: [],
+        modelPreference: modelId
+      },
+      { principal, includeConnectionTools: false }
+    );
+    if (selection.outcome === 'refused')
+      return reply.code(refusalStatus(selection.reason)).send({
+        error: { code: 'MODEL_SELECTION_REFUSED', message: '所选模型不可用，请选择其他模型。' }
+      });
+    const current = await store.getRun(runId);
+    if (
+      current?.status !== 'running' ||
+      current.barrier.active ||
+      current.leaseGeneration !== run.leaseGeneration ||
+      current.binding?.closureDigest !== binding.closureDigest ||
+      !options.retryModel(runId, attemptId, selection.binding)
+    )
+      return reply.code(409).send({
+        error: { code: 'MODEL_RETRY_INACTIVE', message: '重试已结束或不在当前服务上，请刷新会话。' }
+      });
+    return { modelId };
   });
 
   app.post('/api/v1/runs/:runId/cancel', async (request, reply) => {

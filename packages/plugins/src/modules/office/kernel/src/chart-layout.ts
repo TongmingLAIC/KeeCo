@@ -1,6 +1,6 @@
 import { OfficeError, type OfficeChartSeries } from './protocol.js';
 import { wrapParagraph } from './render-tree.js';
-import type { ChartKind, ChartTextStyle } from './render-chart.js';
+import type { ChartKind, ChartLegendPosition, ChartTextStyle } from './render-chart.js';
 
 export function compactBarLabels(kind: ChartKind, series: OfficeChartSeries[]): boolean {
   const values = series.length === 1 ? series[0]!.values : [];
@@ -39,8 +39,16 @@ function niceStepAtLeast(value: number): number {
 
 export function chartAxisScale(
   values: number[],
-  axis?: { min?: number | undefined; max?: number | undefined; majorUnit?: number | undefined }
+  axis?: {
+    min?: number | undefined;
+    max?: number | undefined;
+    majorUnit?: number | undefined;
+    logBase?: number | undefined;
+  }
 ): ChartAxisScale {
+  if (axis?.logBase !== undefined && axis.logBase >= 2) {
+    return logAxisScale(values, axis.logBase, axis.min, axis.max);
+  }
   let dataMin = 0;
   let dataMax = 0;
   for (const value of values) {
@@ -87,8 +95,65 @@ export function chartAxisScale(
   return { min, max, ticks };
 }
 
-export function formatChartAxisValue(value: number): string {
-  return String(Number(value.toFixed(6)));
+/** c:scaling/c:logBase: the value axis runs on a logarithmic scale. Equal
+ *  ratios take equal space, so the major ticks are the powers of the base. A
+ *  log axis needs positive bounds; a non-positive min/max falls back to the
+ *  data's positive range (or a decade above 1 when there is none). */
+function logAxisScale(
+  values: number[],
+  base: number,
+  axisMin?: number,
+  axisMax?: number
+): ChartAxisScale {
+  const positive = values.filter((value) => value > 0);
+  let min =
+    axisMin !== undefined && axisMin > 0 ? axisMin : positive.length ? Math.min(...positive) : 1;
+  let max =
+    axisMax !== undefined && axisMax > 0 ? axisMax : positive.length ? Math.max(...positive) : 10;
+  if (!Number.isFinite(min) || min <= 0) min = 1;
+  if (!Number.isFinite(max) || max <= 0) max = min * base;
+  if (max <= min) max = min * base;
+  // Ticks at each power of the base spanning [min, max], plus the exact bounds
+  // so the axis ends align with the data.
+  const ticks: number[] = [];
+  const firstPower = Math.floor(Math.log(min) / Math.log(base));
+  const lastPower = Math.ceil(Math.log(max) / Math.log(base));
+  for (let power = firstPower; power <= lastPower && ticks.length < 200; power++) {
+    const value = Number((base ** power).toPrecision(12));
+    if (value >= min - 1e-9 && value <= max + 1e-9) ticks.push(value);
+  }
+  if (!ticks.length) ticks.push(min, max);
+  return { min, max, ticks };
+}
+
+/** Decimal places the first numeric section of a format code asks for, or
+ *  undefined when the code declares no decimal point. */
+function axisDecimals(formatCode: string): number | undefined {
+  const section = formatCode.split(';')[0] ?? '';
+  const dot = section.indexOf('.');
+  if (dot < 0) return section ? 0 : undefined;
+  return (section.slice(dot + 1).match(/[0#]/g) ?? []).length;
+}
+
+/** c:numFmt@formatCode for value-axis labels. Supports the percent and grouped
+ *  thousands forms; anything else falls back to the plain number. c:dispUnits
+ *  divides the raw value before formatting (thousands → 12000 reads 12). */
+export function formatChartAxisValue(
+  value: number,
+  formatCode?: string,
+  displayUnit?: number
+): string {
+  const scaled = displayUnit && displayUnit > 0 ? value / displayUnit : value;
+  const rounded = Number(scaled.toFixed(6));
+  if (!formatCode || formatCode === 'General') return String(rounded);
+  const decimals = axisDecimals(formatCode) ?? 0;
+  if (formatCode.includes('%')) return `${(rounded * 100).toFixed(decimals)}%`;
+  if (formatCode.includes(','))
+    return rounded.toLocaleString('en-US', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
+    });
+  return decimals > 0 ? rounded.toFixed(decimals) : String(rounded);
 }
 
 export interface ChartTextStyles {
@@ -111,7 +176,15 @@ export function chartLayout(
   showValues = compactBarLabels(kind, series),
   showLegend = series.length > 1 || kind === 'pie' || kind === 'doughnut',
   axisScale?: ChartAxisScale,
-  text: ChartTextStyles = {}
+  text: ChartTextStyles = {},
+  legendPosition: ChartLegendPosition = 'bottom',
+  axisFormat?: string | undefined,
+  categoryAxisTitle?: string | undefined,
+  valueAxisTitle?: string | undefined,
+  hiddenLegendSeries: number[] = [],
+  legendOverlay = false,
+  axisDisplayUnit?: number | undefined,
+  titleOverlay = false
 ) {
   const axisPt = text.axis?.fontSizePt ?? 10;
   const categoryPt = text.category?.fontSizePt ?? 10;
@@ -140,12 +213,21 @@ export function chartLayout(
       'operationUnsupported',
       `${kind} 图表当前只能绘制一个数据系列；请使用柱形、折线图或拆为多个图表。全部数据已保留，原文件未修改。`
     );
+  const legendNames = circular
+    ? categories
+    : series.filter((_item, index) => !hiddenLegendSeries.includes(index)).map((item) => item.name);
+  // c:legendPos l/r reserves a horizontal band beside the plot; the legend then
+  // stacks one entry per line in that band instead of a bottom/top row. Circular
+  // charts keep their single-line band, and an overlay floats over the plot.
+  const legendSide = legendPosition === 'left' || legendPosition === 'right';
+  const sideBandActive = legendSide && !legendOverlay && !circular;
+  const sideLegendBand = sideBandActive
+    ? legendNames.reduce((max, name) => Math.max(max, name.length * legendPx * 0.56), 0) + 12
+    : 0;
   const legends = showLegend
-    ? wrap(
-        (circular ? categories : series.map((item) => item.name)).join(' · '),
-        width - 16,
-        legendPt
-      )
+    ? sideBandActive
+      ? legendNames.flatMap((name) => wrap(name, sideLegendBand - 12, legendPt))
+      : wrap(legendNames.join(' · '), width - 16, legendPt)
     : [];
   // Keep end labels inside the chart even when an extreme value touches a plot edge.
   const values = showValues ? series.flatMap((item) => item.values) : [];
@@ -156,17 +238,28 @@ export function chartLayout(
       0
     );
   const categoryGutter = kind === 'bar' ? Math.min(width * 0.35, 140) : 28;
-  const axisLabels = circular ? [] : (axisScale?.ticks.map(formatChartAxisValue) ?? []);
+  const axisLabels = circular
+    ? []
+    : (axisScale?.ticks.map((tick) => formatChartAxisValue(tick, axisFormat, axisDisplayUnit)) ??
+      []);
   const axisLabelWidth = axisLabels.reduce(
     (max, label) => Math.max(max, label.length * axisPx * 0.56),
     0
   );
   const axisGap = axisPx * 0.8;
+  // An axis caption reserves a band on its side: the value-axis title sits left
+  // of the tick labels (column) or below them (bar); the category-axis title
+  // sits under the category labels (column) or left of them (bar).
+  const axisTitleLine = axisPx * 1.4;
+  const valueTitleSpace = valueAxisTitle && !circular ? axisTitleLine : 0;
+  const categoryTitleSpace = categoryAxisTitle && !circular ? axisTitleLine : 0;
   const left =
-    kind === 'bar'
-      ? categoryGutter + labelSpace(false)
-      : Math.max(categoryGutter, axisLabelWidth + axisGap);
-  const right = 8 + (kind === 'bar' ? labelSpace(true) : 0);
+    (kind === 'bar'
+      ? categoryGutter + labelSpace(false) + categoryTitleSpace + valueTitleSpace
+      : Math.max(categoryGutter, axisLabelWidth + axisGap) + valueTitleSpace) +
+    (legendPosition === 'left' ? sideLegendBand : 0);
+  const right =
+    8 + (kind === 'bar' ? labelSpace(true) : 0) + (legendPosition === 'right' ? sideLegendBand : 0);
   const categoryWidth =
     kind === 'bar' ? categoryGutter - 8 : (width - left - right) / Math.max(1, categories.length);
   const labels = circular ? [] : categories.map((label) => wrap(label, categoryWidth, categoryPt));
@@ -174,17 +267,41 @@ export function chartLayout(
     (max, lines) => Math.max(max, lines.length * categoryLineHeight),
     0
   );
-  const top =
+  // An overlaid title floats over the plot, so it reserves no top band.
+  const titleBand = titleOverlay ? 0 : titles.length * titleLineHeight;
+  const topBase =
     (circular || kind === 'bar' ? 8 : 8 + axisPx / 2) +
-    titles.length * titleLineHeight +
+    titleBand +
     (kind === 'column' && labelSpace(true) ? dataPx + 4 : 0);
+  // The legend band reserves room below the plot (its default) or above it,
+  // never both. Circular charts keep their single-line band as before.
+  const legendLineTotal = legends.length * legendLineHeight;
+  // An overlaid legend floats over the plot, so it reserves no band.
+  const legendReserve =
+    legendOverlay || legendSide ? 0 : circular ? legendLineTotal : legendLineTotal * 2;
+  const legendOnTop = legendPosition === 'top' || legendPosition === 'topRight';
+  const top = topBase + (legendOnTop ? legendReserve : 0);
   let bottom = 0;
   if (circular) bottom += 8;
   else if (kind === 'bar') bottom += 8 + (axisLabels.length ? 16 : 0);
   else bottom += categoryBaseline + Math.max(0, labelHeight - categoryLineHeight) + 4;
   if (kind === 'column' && labelSpace(false)) bottom += dataPx + 4;
-  bottom += legends.length * legendLineHeight;
-  if (legends.length && !circular) bottom += legends.length * legendLineHeight;
+  // The category-axis caption sits under the category labels on a column chart
+  // and left of them on a bar chart; only the column band adds to the bottom.
+  if (kind === 'column') bottom += categoryTitleSpace;
+  bottom += legendOnTop ? 0 : legendReserve;
+  // An overlaid legend still sits at its band position but does not shift the
+  // plot: it is drawn just inside the plot's bottom edge.
+  const legendTop = legendOnTop
+    ? topBase + legendLineHeight
+    : legendOverlay
+      ? height - legendLineTotal + legendLineHeight
+      : height - legendReserve + (circular ? 0 : legendLineHeight);
+  // A side legend stacks its entries down the band it reserved beside the plot;
+  // text is left-aligned so the entries line up in the column.
+  const sideLegendX =
+    legendPosition === 'left' ? left - sideLegendBand + 6 : width - sideLegendBand + 6;
+  const sideLegendTop = sideBandActive ? top + legendLineHeight : legendTop;
   const plotHeight = height - top - bottom,
     plotWidth = width - left - right;
   const groupSize = (kind === 'bar' ? plotHeight : plotWidth) / Math.max(1, categories.length);
@@ -217,6 +334,14 @@ export function chartLayout(
     categoryBaseline,
     categoryLineHeight,
     titleLineHeight,
-    legendLineHeight
+    legendLineHeight,
+    legendTop,
+    sideLegendBand,
+    sideLegendActive: sideBandActive,
+    sideLegendX,
+    sideLegendTop,
+    axisTitleLine,
+    valueTitleSpace,
+    categoryTitleSpace
   };
 }

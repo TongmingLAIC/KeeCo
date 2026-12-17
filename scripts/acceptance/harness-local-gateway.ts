@@ -141,16 +141,18 @@ export async function openLocalHarnessGateway(path: string): Promise<HarnessQual
     );
     const key = await post('/api/self/v1/gateway/api-keys', {
       name: 'Harness qualification',
+      modelScope: [model.id],
       expiresAt: new Date(Date.now() + 60 * 60_000).toISOString()
     });
-    cleanup.push(() => post('/api/self/v1/gateway/api-keys/delete', { id: key.id }));
+    cleanup.push(() => post('/api/self/v1/gateway/api-keys/delete?id=' + key.id, {}));
+    const { token } = await post('/api/self/v1/gateway/api-keys/copy?id=' + key.id, {});
     const address = await app.listen({ port: 0, host: '127.0.0.1' });
     const calls: HarnessQualificationProvider['calls'] = [];
     return {
-      model: { modelId: config.modelId },
+      model: { modelId: `local-inference/${config.modelId}` },
       calls,
-      baseUrl: address + '/api/gateway/v1',
-      apiKey: key.token,
+      baseUrl: address + '/api/llm/v1',
+      apiKey: token,
       close,
       async refreshCalls() {
         const read = () =>

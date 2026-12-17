@@ -6,7 +6,7 @@ import {
   CapabilityListSkeleton
 } from '@keeco/components/advanced/market/CapabilityList';
 import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
-import { Button, ContentState, Disclosure, IconButton } from '@keeco/components/basic';
+import { App, Button, ContentState, Disclosure, IconButton } from '@keeco/components/basic';
 import type {
   DiscoveredMcpService,
   LocalMcpInventory,
@@ -96,6 +96,7 @@ export function McpRegistry({
   onRegister(service: DiscoveredMcpService): void;
 }) {
   const language = useInterfaceLanguage();
+  const { message } = App.useApp();
   const location = useLocation();
   const { user } = useAuth();
   const ownerKey = JSON.stringify([authSubjectId(user), user?.tenantId]);
@@ -152,7 +153,19 @@ export function McpRegistry({
           local={registry.data.local}
           outbound={registry.data.outbound ?? []}
           serverNames={serverNames}
-          refresh={() => void registry.refetch()}
+          refresh={async () => {
+            const result = await registry.refetch();
+            if (result.isSuccess)
+              void message.success(
+                copy(
+                  group === 'in'
+                    ? '入站调用已更新'
+                    : group === 'out'
+                      ? '出站调用已更新'
+                      : '调用记录已更新'
+                )
+              );
+          }}
           refreshing={registry.isFetching}
         />
       </div>
@@ -309,9 +322,13 @@ export function McpRegistry({
                     <ServiceRoles role={entry.role} />
                     {entry.kind === 'connection' ? (
                       <>
-                        <PluginCatalogStatus
-                          state={entry.connected ? 'connected' : 'not-connected'}
-                        />
+                        <span className="mcp-service-origin">
+                          {(standalone &&
+                            entry.serverOrigin &&
+                            URL.parse(entry.serverOrigin)?.host) ||
+                            entry.serverOrigin ||
+                            'stdio'}
+                        </span>
                         <PluginMemberTags tags={entry.localizedTags} />
                       </>
                     ) : (
@@ -329,7 +346,14 @@ export function McpRegistry({
                         onClick={() => onRegister(entry)}
                       />
                     )}
-                    {entry.kind === 'connection' && manageAction(entry)}
+                    {entry.kind === 'connection' && (
+                      <>
+                        <PluginCatalogStatus
+                          state={entry.connected ? 'connected' : 'not-connected'}
+                        />
+                        {manageAction(entry)}
+                      </>
+                    )}
                   </>
                 }
               >
@@ -343,13 +367,6 @@ export function McpRegistry({
                       ]
                         .filter(Boolean)
                         .join(' · ')}
-                    </small>
-                  )}
-                  {entry.kind === 'connection' && (
-                    <small>
-                      {(standalone && entry.serverOrigin && URL.parse(entry.serverOrigin)?.host) ||
-                        entry.serverOrigin ||
-                        'stdio'}
                     </small>
                   )}
                   {!standalone && 'packageSource' in entry && entry.packageSource && (

@@ -1,6 +1,9 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
-import { useOfficeReferencePreview } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
+import {
+  OfficeComparisonSettings,
+  useOfficeReferencePreview
+} from '@keeco/plugins/documents/client/OfficeReferenceSettings';
 import { Button, IconButton, Popover } from '@keeco/components/basic';
 import { DisclosureChevron } from '@keeco/components/advanced/conversation/dsh/process-icons';
 import { FileText, Presentation, Sheet, X } from 'lucide-react';
@@ -29,12 +32,14 @@ export function SessionDocumentReferences({
   disabled,
   activeSelection,
   onFocus,
+  onCompare,
   onRemove
 }: {
   references: SessionDocumentReference[];
   disabled?: boolean;
   activeSelection?: OfficeSelection;
   onFocus: (selection: OfficeSelection) => void;
+  onCompare?: (sourceId?: string) => void;
   onRemove: (reference: SessionDocumentReference) => void;
 }) {
   useInterfaceLanguage();
@@ -94,6 +99,13 @@ export function SessionDocumentReferences({
             </Button>
           ) : null}
         </div>
+      ) : null}
+      {onCompare ? (
+        <OfficeComparisonSettings
+          references={references}
+          disabled={disabled}
+          onChange={onCompare}
+        />
       ) : null}
       {groupNotes.map((annotation) => (
         <div className="sess-document-reference-group-note" key={annotation.id}>

@@ -69,6 +69,7 @@ export { PersonalSkillOwner } from './personal-owner.js';
 export {
   upsertInstructionSkill,
   instructionSkillDisplay,
+  instructionSkillManifest,
   type InstructionSkillArtifacts,
   type InstructionSkillFile
 } from './builtin.js';

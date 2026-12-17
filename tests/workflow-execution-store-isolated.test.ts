@@ -13,6 +13,7 @@ import {
   sqliteEngine
 } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
+import { WorkflowRunReconciler } from '../packages/execution-plane/src/harness/workflow-run-reconciler.js';
 import { PgRunStore } from '@keeco/agent-runtime';
 import {
   PgWorkflowRuntime,
@@ -25,13 +26,14 @@ import {
 import {
   boundedTestDatabase,
   dropTestSchema,
-  migrateTestSchema
+  migrateTestSchema,
+  testDatabaseConfigPath
 } from './helpers/bounded-test-database.js';
 import { SqlModelCatalogStore } from '@keeco/model-gateway';
 
 // Queue persistence and CAS fixtures only. No model substitute and no claimed workflow execution success.
 for (const driver of ['sqlite', 'postgres'] as const) {
-  const test = driver === 'postgres' && !existsSync('.local/test-database.yaml') ? it.skip : it;
+  const test = driver === 'postgres' && !existsSync(testDatabaseConfigPath) ? it.skip : it;
   test(`${driver}: execution delivery convergence, concurrent claims, fencing, cancellation and recovery`, async () => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-workflow-queue-'));
     const cleanup: (() => Promise<unknown>)[] = [() => rm(root, { recursive: true, force: true })];
@@ -46,7 +48,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         store = sqlite;
         second = await openSqliteWorkflowExecutionStore(db);
       } else {
-        const config = await loadConfig('.local/test-database.yaml');
+        const config = await loadConfig(testDatabaseConfigPath);
         if (!config.database) throw new Error('Isolated TEST database required');
         const schema = `workflow_queue_${randomBytes(6).toString('hex')}`;
         pool = createPool(boundedTestDatabase(config.database, schema), () => {});
@@ -177,6 +179,39 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           status: 'succeeded'
         })
       ).toBe(false);
+      for (let i = 0; i < 3; i++) await store.create({ ...input, deliveryKey: 'cancel-' + i });
+      const waiting = await store.claimPending({
+        workerId: 'cancel',
+        now: time,
+        staleClaimMs: 1000,
+        limit: 3
+      });
+      expect(waiting).toHaveLength(3);
+      for (const claim of waiting) {
+        expect(await store.attachRun(claim, newEntityId())).toBe(true);
+        await store.requestCancel(tenantId, claim.id);
+      }
+      const ordered = await store.listCancellationRequests(3);
+      const cancelledRuns: string[] = [];
+      const reconciler = new WorkflowRunReconciler(
+        store,
+        { getRun: async () => null },
+        async (id) => cancelledRuns.push(id)
+      );
+      await reconciler.propagateCancels(2);
+      await reconciler.propagateCancels(2);
+      expect(cancelledRuns).toEqual(ordered.map((row) => row.agentRunId));
+      await reconciler.propagateCancels(1);
+      expect(cancelledRuns[3]).toBe(ordered[0]!.agentRunId);
+      for (const row of ordered)
+        expect(
+          await store.settle({
+            tenantId,
+            id: row.id,
+            expectedVersion: row.version,
+            status: 'cancelled'
+          })
+        ).toBe(true);
       if (db) {
         await db.close();
         db = await SqliteDatabase.open(join(root, 'queue.sqlite'));
@@ -225,7 +260,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
 // Per-workflow execution tallies for the workflow list (`usage`). Active counts
 // non-terminal rows (pending/running); failed counts terminal failures.
 for (const driver of ['sqlite', 'postgres'] as const) {
-  const test = driver === 'postgres' && !existsSync('.local/test-database.yaml') ? it.skip : it;
+  const test = driver === 'postgres' && !existsSync(testDatabaseConfigPath) ? it.skip : it;
   test(`${driver}: tallies executions per workflow`, async () => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-workflow-usage-'));
     const cleanup: (() => Promise<unknown>)[] = [() => rm(root, { recursive: true, force: true })];
@@ -239,7 +274,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         const sqlite = await openSqliteWorkflowExecutionStore(db);
         store = sqlite;
       } else {
-        const config = await loadConfig('.local/test-database.yaml');
+        const config = await loadConfig(testDatabaseConfigPath);
         if (!config.database) throw new Error('Isolated TEST database required');
         const schema = `workflow_usage_${randomBytes(6).toString('hex')}`;
         pool = createPool(boundedTestDatabase(config.database, schema), () => {});

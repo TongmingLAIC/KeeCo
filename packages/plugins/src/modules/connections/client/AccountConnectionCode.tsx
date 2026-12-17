@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { ConnectionActionButton } from '@keeco/components/advanced/market/PluginAccountRow';
 import { ConnectionInvitation } from './ConnectionInvitation';
 import { useEffect, useRef, useState } from 'react';
 import { Copy, QrCode } from 'lucide-react';
@@ -104,7 +105,7 @@ export function AccountConnectionCode({
   const active = expired || retired ? null : issued;
   return (
     <>
-      <Button
+      <ConnectionActionButton
         {...(label ? { type: 'primary' } : { variant: 'outlined' })}
         icon={<QrCode size={16} />}
         onClick={() => {
@@ -113,7 +114,7 @@ export function AccountConnectionCode({
         }}
       >
         {label ?? interfaceCopy('扫码连接其他设备')}
-      </Button>
+      </ConnectionActionButton>
       <Modal
         title={<span className="connection-flow-title">{interfaceCopy('扫码连接其他设备')}</span>}
         open={open}

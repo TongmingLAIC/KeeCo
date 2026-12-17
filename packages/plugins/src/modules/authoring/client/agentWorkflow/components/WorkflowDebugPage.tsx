@@ -1,8 +1,15 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button, IconButton, InlineTabs, Input } from '@keeco/components/basic';
-import { ChevronLeft } from 'lucide-react';
+import {
+  Button,
+  IconButton,
+  InlineTabs,
+  Input,
+  ListItemButton,
+  Tag
+} from '@keeco/components/basic';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type {
@@ -103,7 +110,13 @@ export function WorkflowDebugPage({
   );
   const failed = trail.find((node) => node.failed);
   const [selectedId, setSelectedId] = useState<string>();
-  const selected = trail.find((node) => node.nodeId === selectedId) ?? failed ?? trail[0];
+  const resultNodeId =
+    outputs.find((output) => output.nodeKind === 'End')?.nodeId ?? outputs[0]?.nodeId;
+  const selected =
+    trail.find((node) => node.nodeId === selectedId) ??
+    failed ??
+    trail.find((node) => node.nodeId === resultNodeId) ??
+    trail[0];
   const failedRun = failed && runs.find((run) => run.id === failed.runId);
   const reason = failedRun?.failureCode || failureCode;
   const failureTitle = failed
@@ -138,7 +151,7 @@ export function WorkflowDebugPage({
             disabled={executionActive || rerunPending}
             onClick={() => setHistoryOpen((open) => !open)}
           >
-            {interfaceCopy('调试历史')}
+            {historyOpen ? interfaceCopy('返回调试') : interfaceCopy('调试历史')}
           </Button>
           <Button
             variant="outlined"
@@ -153,16 +166,6 @@ export function WorkflowDebugPage({
         </div>
       </div>
       <p className="workflow-console-editor-meta">{summary}</p>
-      {historyOpen ? (
-        <DebugHistory
-          workflowId={workflowId}
-          disabled={executionActive || rerunPending}
-          onSelect={(executionId) => {
-            setHistoryOpen(false);
-            onResume(executionId);
-          }}
-        />
-      ) : null}
       <div className="workflow-console-debug-body">
         <div className="workflow-console-debug-nodes" aria-label={interfaceCopy('本轮执行')}>
           <h2>{interfaceCopy('本轮执行')}</h2>
@@ -184,7 +187,17 @@ export function WorkflowDebugPage({
             {interfaceCopy('在画布中定位')}
           </Button>
         </div>
-        <div className="workflow-console-debug-evidence">
+        {historyOpen ? (
+          <DebugHistory
+            workflowId={workflowId}
+            disabled={executionActive || rerunPending}
+            onSelect={(executionId) => {
+              setHistoryOpen(false);
+              onResume(executionId);
+            }}
+          />
+        ) : null}
+        <div className="workflow-console-debug-evidence" hidden={historyOpen}>
           <InlineTabs
             activeKey={section}
             onChange={(key) => setSection(key === 'trace' ? 'trace' : 'io')}
@@ -281,7 +294,11 @@ export function WorkflowDebugPage({
           </div>
         </div>
       </div>
-      <StatusNotice as="p" tone="error" className="workflow-console-note">
+      <StatusNotice
+        as="p"
+        tone={failed || failureCode ? 'error' : 'info'}
+        className="workflow-console-note"
+      >
         {interfaceCopy('调试失败后，已发生的工具写入仍然保留。')}
       </StatusNotice>
     </section>
@@ -305,12 +322,24 @@ function DebugHistory({
   if (query.isLoading) return <ContentState busy title={interfaceCopy('正在读取调试历史')} />;
   return (
     <div className="workflow-console-debug-history" aria-label={interfaceCopy('调试历史')}>
-      {items.map((item) => (
-        <Button key={item.id} type="text" disabled={disabled} onClick={() => onSelect(item.id)}>
-          {formatActivityDateTime(item.updatedAt)} ·{' '}
-          {workflowExecutionStatusPresentation(item.status).label}
-        </Button>
-      ))}
+      <h2>{interfaceCopy('调试历史')}</h2>
+      {items.map((item) => {
+        const status = workflowExecutionStatusPresentation(item.status);
+        return (
+          <ListItemButton
+            key={item.id}
+            variant="row"
+            disabled={disabled}
+            onClick={() => onSelect(item.id)}
+          >
+            <span>{formatActivityDateTime(item.updatedAt)}</span>
+            <Tag color={status.color} bordered={false}>
+              {status.label}
+            </Tag>
+            <ChevronRight size={16} aria-hidden />
+          </ListItemButton>
+        );
+      })}
       {query.isError ? (
         <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('调试历史读取失败')}

@@ -8,7 +8,6 @@ const api = vi.hoisted(() => ({
   decide: vi.fn(),
   get: vi.fn(),
   answer: vi.fn(),
-  command: vi.fn(),
   detail: vi.fn(),
   send: vi.fn(),
   connection: vi.fn()
@@ -22,8 +21,7 @@ vi.mock('../session/sessionApi', () => ({
 vi.mock('../session/submission', () => ({ sendSessionInput: api.send }));
 vi.mock('@keeco/shared/api', async (original) => ({
   ...(await original<typeof import('@keeco/shared/api')>()),
-  apiGet: api.get,
-  apiCommand: api.command
+  apiGet: api.get
 }));
 beforeEach(() => api.get.mockResolvedValue({ offer: null, offerDigest: '' }));
 afterEach(() => {
@@ -180,27 +178,6 @@ it('submits a real question identity through the shared answer form and keeps in
     ])
   );
 });
-it('only retries a failure through an offered authoritative choice', async () => {
-  api.command.mockResolvedValue({});
-  const decision = {
-    id: 'decision',
-    runId: 'run',
-    point: 'agent.failure.recover',
-    digest: 'sha256:failure',
-    candidates: ['retry'],
-    status: 'pending',
-    context: '连接超时'
-  } as NonNullable<HomeTodo['decision']>;
-  setup({ ...base, kind: 'failure', approval: undefined, decision, description: decision.context });
-  fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  await waitFor(() =>
-    expect(api.command).toHaveBeenCalledWith(
-      '/api/v1/sessions/session/human-decisions/decision/answer',
-      { digest: 'sha256:failure', choice: 'retry' }
-    )
-  );
-});
-
 it('submits bounded task approval from the shared home approval card', async () => {
   api.get.mockResolvedValue({
     offerDigest: 'sha256:offer',

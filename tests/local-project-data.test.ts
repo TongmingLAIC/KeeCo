@@ -7,11 +7,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { ComputeHost } from '@keeco/office';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import {
-  sqliteProjectFiles,
-  sqliteProjects,
-  sqliteProjectMaterials
-} from '@keeco/plugins/sessions';
+import { sqliteProjectFiles, sqliteProjects, SqlProjectMaterials } from '@keeco/plugins/sessions';
 import { pptxEngine, type OfficeHost } from '@keeco/plugins/documents';
 import { projectContextContributor } from '@keeco/execution-plane';
 import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
@@ -125,10 +121,11 @@ afterAll(async () => {
 
 it('supplies project context without inlining or reading the folder and keeps shared participants out', async () => {
   const db = runtime.runtime.context.sqliteDatabase;
+  const projects = sqliteProjects(db);
   const source = localProjectContextSource({
-    projects: sqliteProjects(db),
+    projects,
     files: sqliteProjectFiles(db),
-    materials: sqliteProjectMaterials(db)
+    materials: new SqlProjectMaterials(projects)
   });
   const context = await source(actor, sessionId);
   expect(context).toMatchObject({

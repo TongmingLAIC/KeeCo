@@ -1,9 +1,11 @@
+import { keyAccess, keyCatalog } from '../gateway-key-models.js';
 import { messagingApplications } from '@keeco/plugins/composition/messaging-applications';
 import { starmapPackage } from '@keeco/plugins/starmap';
+import { monitorPackage } from '@keeco/plugins/monitor';
 import type { Principal } from '@keeco/contracts';
 import { localizedAsset } from '@keeco/contracts';
 import { enterpriseAgentGraphCheck } from '../enterprise-member-agents.js';
-import { pgAccountPluginContext, pgPluginOwner } from '@keeco/identity';
+import { pgAccountPluginContext, pgPluginOwner, readResourceIdentity } from '@keeco/identity';
 import { modelCheckRequest } from '@keeco/model-gateway';
 import { CommunityError } from '@keeco/plugins/linkee-community';
 import { unavailableHostFeatures } from '../host-feature-availability.js';
@@ -14,16 +16,24 @@ import { PluginUnavailableError } from '../plugin-errors.js';
 import { feishuDirectoryAuthority } from '../web-feishu-installation.js';
 import { ExecutionPublicationService, SqlExecutionPublicationStore } from '@keeco/agent-runtime';
 import { EnterpriseCodeService, OrgSyncService } from '@keeco/identity';
-import { GatewaySecurityPolicyService, type CatalogActor } from '@keeco/model-gateway';
+import {
+  GatewaySecurityPolicyService,
+  resolveAuthorizedModelById,
+  resolveDefaultModelIdentifier,
+  type CatalogActor,
+  type ModelPrincipal
+} from '@keeco/model-gateway';
 import { pgPluginPlatformStore, type StandardActor } from '@keeco/plugin-platform';
 import { SkillImportService } from '@keeco/plugins/skills';
 import { postgresEngine } from '@keeco/storage';
 import { orgSyncSourceAuthority } from '../org-sync-source-authority.js';
 import { orgSnapshotLoader } from '../org-sync-source.js';
 import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
+import { shippedSkillOffers } from '@keeco/plugins/composition/skill-offers';
 import type { FastifyRequest } from 'fastify';
 import { registerAccountQuotaRoutes } from '../account-quotas.js';
 import { registerAgentConvRoutes } from '../agent-conversations.js';
+import { registerAgentAuthoringAssistRoutes } from '../agent-authoring-assist.js';
 import {
   AgentRuntimeSessionStore,
   AgentRuntimeTrigger,
@@ -42,6 +52,7 @@ import { registerResidualRoutes } from '../residual.js';
 import { registerRuntimeExecRoutes } from '../runtime-executions.js';
 import { nativeRuntimeModeReadiness } from '../runtime-modes.js';
 import { registerSandboxRoutes } from '../sandboxes.js';
+import { platformManagementAuthorizer } from '../management-application.js';
 import { registerSelfGatewayRoutes } from '../self-gateway.js';
 import { mountCloudSync } from '../cloud-sync.js';
 import { StarmapAgentGroups } from '@keeco/plugins/starmap/store';
@@ -141,7 +152,9 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
   if (pool) {
     // Self-service MaaS gateway: session-authenticated API key management,
     // model listing, and inference proxying through the dispatch client.
+    const catalog = keyCatalog(catalogStore, modelPolicy);
     registerSelfGatewayRoutes(app, {
+      keyCatalog: catalog,
       pool: pool!,
       keys: gatewayKeys,
       ...(pool ? { securityPolicies: new GatewaySecurityPolicyService(pool) } : {}),
@@ -193,6 +206,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
     // call with a Bearer gateway key. Same verified resolution underneath
     // as the self gateway; uncomposed protocol variants answer honest 503.
     registerGatewayRoutes(app, {
+      keyAccess: keyAccess(pool, catalog, d.serviceAccounts?.authority ?? null),
       keys: gatewayKeys,
       securityPolicies: new GatewaySecurityPolicyService(pool),
       modelCall: d.sessionModelCall,
@@ -347,22 +361,58 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
             hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
           resolveActor: host.actor
         });
-        // Sandbox fleet operations: honest lane reporting when the sandbox
-        // execution lane is composed, honest empty fleet otherwise.
         registerSandboxRoutes(app, {
-          authorize: async (actor, permission) =>
-            hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-          resolveActor: host.actor,
+          authorize: platformManagementAuthorizer(d.management?.tenants.authorizePlatform),
+          resolveActor: host.manager,
           lane: sandboxLane,
           laneTools: () => sandbox?.capabilityIds ?? []
         });
         // Agent conversations + model specs.
         if (pool) {
-          d.product.communityModelHub(communityModelHub);
+          if (communityModelHub) d.product.communityModelHub(communityModelHub);
           registerAgentConvRoutes(app, {
             pool,
             resolveActor: host.actor
           });
+          // Agent authoring assist (create-studio ✦ AI 自动创建): suggestions only —
+          // no persistence on this surface, save/publish stays behind the ordinary
+          // manual-creation gates. Same RBAC verb as manual creation, re-checked at
+          // every model dispatch.
+          if (agentPlatform && catalogStore && modelPolicy) {
+            registerAgentAuthoringAssistRoutes(app, {
+              ...(d.sessionModelCall ? { modelCall: d.sessionModelCall } : {}),
+              resolveActor: async (request) => {
+                const principal = request.sessionPrincipal;
+                return principal
+                  ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+                  : null;
+              },
+              authorize: (actor, permission) =>
+                hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+              resolveDefaultModel: async (actor) => {
+                const principal: ModelPrincipal = {
+                  tenantId: actor.tenantId,
+                  userId: actor.userId
+                };
+                const identifier = await resolveDefaultModelIdentifier(
+                  catalogStore,
+                  modelPolicy,
+                  principal
+                );
+                if (!identifier) return null;
+                const binding = await resolveAuthorizedModelById(
+                  catalogStore,
+                  modelPolicy,
+                  principal,
+                  identifier
+                );
+                return {
+                  modelIdentifier: binding.model.id,
+                  ingressProtocol: binding.route.protocol
+                };
+              }
+            });
+          }
           // Enterprise codes (D8 ToB entry): issue/revoke/list for
           // organization admins, public resolve, authenticated redeem.
           if (pool) {
@@ -427,7 +477,6 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
     }
   }
   registerAuthRoutes(app, {
-    initializeAccount: async (owner) => d.residentAgents?.initialize(owner),
     unavailableFeatures: () => unavailableHostFeatures(app),
     // §6 GET /api/v1/me 附带统一主体视图（PrincipalView）。
     unifiedPrincipalView: async (request: FastifyRequest) => {
@@ -591,12 +640,44 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
         d.standardMcpSession,
         pluginActor,
         'http-session',
-        await openExperienceIds(pool)
+        await openExperienceIds(pool),
+        async (request, actor) => {
+          const principal = request.sessionPrincipal;
+          const proof = principal?.accountAuthentication;
+          if (
+            !principal ||
+            proof?.kind !== 'account-session' ||
+            actor.subjectId !== principal.user.id
+          )
+            return null;
+          const identity = await readResourceIdentity(pool, {
+            account: proof,
+            user: principal.user
+          });
+          if (!identity?.accountId) return null;
+          if (actor.tenantId === principal.user.tenantId) return identity.accountId;
+          const owner = await pgAccountPluginContext(pool, proof.accountId);
+          return owner?.tenantId === actor.tenantId && owner.userId === actor.subjectId
+            ? proof.accountId
+            : null;
+        }
       );
-    d.resolveCommunity = async (request) => {
+    d.resolveCommunity = async (request, mode) => {
       const actor = await pluginActor(request);
       if (!actor) throw new CommunityError(401, '请先登录 KeeCo。');
       try {
+        const proof = request.sessionPrincipal?.accountAuthentication;
+        if (
+          mode !== 'installed' &&
+          proof?.kind === 'account-session' &&
+          request.headers['x-keeco-credential-audience'] !== 'management' &&
+          !managementRequestContext.getStore()?.scope &&
+          d.nativePluginAdmission
+        ) {
+          const owner = await pgAccountPluginContext(pool!, proof.accountId);
+          if (owner?.tenantId === actor.tenantId && owner.userId === actor.subjectId)
+            await d.nativePluginAdmission.resolve(proof, 'linkee-community');
+        }
         await captureAccountPlugin('linkee-community', {
           tenantId: actor.tenantId,
           userId: actor.subjectId
@@ -616,6 +697,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
       resolveActor: pluginActor
     });
     d.product.standardPlugins({
+      ...(runtimePluginControls ? { runtimeControls: runtimePluginControls } : {}),
       platformEntries: (actor) =>
         actor.tenantId === config.runtime.tenantId ? composition.snapshot() : [],
       connections: () => runtime.context.connections,
@@ -665,16 +747,16 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
       service: standardPlugins,
       builtins: [
         linkeeMemOffer,
-        ...[
-          ...accountBundles,
-          ...nativeBundles.filter(
-            (bundle) =>
-              bundle.supply.packageKey === '@keeco/plugins/device-link' ||
-              bundle.supply.packageKey === starmapPackage ||
-              bundle.supply.packageKey === '@keeco/plugins/permission-control' ||
-              bundle.supply.packageKey === '@keeco/plugins/model-routing'
-          )
-        ].map((bundle) => ({
+        ...shippedSkillOffers,
+        ...[...accountBundles, ...nativeBundles].map((bundle) => ({
+          personalOnly:
+            nativeBundles.includes(bundle) &&
+            ![
+              starmapPackage,
+              monitorPackage,
+              '@keeco/plugins/permission-control',
+              '@keeco/plugins/model-routing'
+            ].includes(bundle.supply.packageKey),
           key: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
           bundle,
           presentation: async (actor: StandardActor) =>

@@ -1,23 +1,5 @@
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
-/**
- * F01.5: the startup adoption scan's SELECT semantics on REAL
- * PostgreSQL. WRITTEN, NOT RUN — executed in the unified verification phase
- * (§28.10) against `.local/test-database.yaml` (skips silently without it).
- *
- * What this proves, at the durable rows:
- * - A run is adoptable exactly when its code and session history are
- *   recoverable from the database alone, per its ORIGINAL publication:
- *   `pending` + dsh + (NULL-sealed or sealed to the scanning process's
- *   active publication), and `running` + dsh + a mapping whose writer lease
- *   is dead or released.
- * - A LIVE mapping lease is somebody's active hold — excluded, and any race
- *   between scan and route collapses into claimQueuedRun's atomic refusal.
- * - Legacy runs, foreign-publication seals, mapping-less advancing runs and
- *   terminal runs are never adopted. The scan itself starts nothing.
- */
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
@@ -31,8 +13,11 @@ import {
   type ExecutionBinding
 } from '@keeco/agent-runtime';
 import { scanBridgeRecoverableRuns } from '@keeco/execution-plane';
-
-const configPath = resolve('.local/test-database.yaml');
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath as configPath
+} from './helpers/bounded-test-database.js';
 
 const PUBLICATION = 'sha256:' + 'a'.repeat(64);
 const OTHER_PUBLICATION = 'sha256:' + 'b'.repeat(64);

@@ -67,6 +67,22 @@
 .community-actions:empty {
   display: none;
 }
+.community-review .community-actions {
+  margin-block-start: var(--keeco-space-2);
+}
+.community-review-fallback {
+  display: grid;
+  gap: var(--keeco-space-1);
+  justify-items: start;
+  margin-block-start: var(--keeco-space-2);
+}
+.community-review-fallback p {
+  margin: 0;
+}
+.community-review-url {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .community-identity {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

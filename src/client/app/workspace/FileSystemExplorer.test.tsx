@@ -20,7 +20,13 @@ describe('shared filesystem interactions', () => {
       removeEventListener: vi.fn()
     }));
     const navigate = vi.fn();
-    const refresh = vi.fn();
+    let finish!: () => void;
+    const refresh = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
     render(
       <FileSystemExplorer
         appearance="workbench"
@@ -42,6 +48,11 @@ describe('shared filesystem interactions', () => {
     fireEvent.click(tools.getByRole('menuitem', { name: '刷新' }));
     expect(refresh).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const trigger = screen.getByRole('button', { name: '目录工具' });
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    expect(trigger.querySelector('.loading-logo')).toBeTruthy();
+    finish();
+    await waitFor(() => expect(trigger.querySelector('.loading-logo')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: '产物' }));
     expect(navigate).toHaveBeenCalledWith('');
   });

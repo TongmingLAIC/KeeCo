@@ -392,7 +392,11 @@ export interface InteractionStore {
    * and sets quiescent-pending on desktop-class resources so the same surface
    * is not re-granted until the old instance is confirmed quiescent.
    */
-  expireLease(input: { leaseId: string; now: Date }): Promise<LeaseRecord | null>;
+  expireLease(input: {
+    leaseId: string;
+    now: Date;
+    expectedDeadlineAt?: string;
+  }): Promise<LeaseRecord | null>;
   /** Pause keeps the lease but stops input (mode→paused); does not raise fence. */
   pauseLease(input: { leaseId: string; now: Date }): Promise<LeaseRecord | null>;
   getLease(leaseId: string): Promise<LeaseRecord | null>;

@@ -17,6 +17,7 @@ import type { EntryOptions } from '@keeco/cordis-plugin-loader/config-data';
 import { parseBundlePatch } from '@keeco/harness/bundle-patch';
 import {
   parseManifest,
+  readModelAdapterModules,
   manifestMemberKey,
   type ManifestResource,
   type ManifestDependency,
@@ -134,7 +135,10 @@ function resourceAsset(resource: ManifestResource, pkg: ReturnType<typeof invent
   const path = resource.spec.path!;
   switch (resource.kind) {
     case 'Model':
-      return { kind: 'Model' as const };
+      return {
+        kind: 'Model' as const,
+        adapterModules: readModelAdapterModules(resource, pkg.read)
+      };
     case 'Plugin':
       return { kind: 'Plugin' as const, contract: manifestContract(resource, pkg.json) };
     case 'Agent':

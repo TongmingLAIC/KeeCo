@@ -1,17 +1,28 @@
+import {
+  BookOpen,
+  Database,
+  Files,
+  FolderOpen,
+  LayoutGrid,
+  Monitor,
+  Star,
+  Users
+} from 'lucide-react';
+
 export const localFilesHref = '/files?section=local';
 
 export const fileSections = [
-  { key: 'self', label: '产物', href: '/files?section=self', icon: 'session-output' },
-  { key: 'local', label: '此电脑', href: localFilesHref, icon: 'local-files' },
-  { key: 'templates', label: '模板', href: '/files?section=templates', icon: 'templates' }
+  { key: 'self', label: '产物', href: '/files?section=self', icon: Files },
+  { key: 'local', label: '此电脑', href: localFilesHref, icon: Monitor },
+  { key: 'templates', label: '模板', href: '/files?section=templates', icon: LayoutGrid }
 ] as const;
 
 export const knowledgeSections = [
-  { key: 'knowledge', label: '知识库', href: '/knowledge', icon: 'knowledge' },
-  { key: 'memory', label: '记忆', href: '/memory/personal', icon: 'memory' },
-  { key: 'highlights', label: '收藏夹', href: '/highlights', icon: 'favorites' },
-  { key: 'tenant', label: '共享资料', href: '/files?section=tenant', icon: 'shared-materials' },
-  { key: 'sources', label: '已接入资料', href: '/files/sources', icon: 'connected-materials' }
+  { key: 'knowledge', label: '知识库', href: '/knowledge', icon: BookOpen },
+  { key: 'memory', label: '记忆', href: '/memory/personal', icon: Database },
+  { key: 'highlights', label: '收藏夹', href: '/highlights', icon: Star },
+  { key: 'tenant', label: '共享资料', href: '/files?section=tenant', icon: Users },
+  { key: 'sources', label: '已接入资料', href: '/files/sources', icon: FolderOpen }
 ] as const;
 
 export type MaterialArea = 'files' | 'knowledge';

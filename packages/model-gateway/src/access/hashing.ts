@@ -1,5 +1,8 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { CURRENT_HASH_SCHEME, LEGACY_TOKEN_PREFIX, type GatewayHashScheme } from './types.js';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { CURRENT_HASH_SCHEME, type GatewayHashScheme } from './types.js';
+
+const TOKEN_PREFIX = 'keeco-sk-';
+const TOKEN_BYTES = 24;
 
 /**
  * Hash-scheme registry. One function per scheme, each an exact port:
@@ -22,6 +25,24 @@ const B64RAWSTD = (bytes: Buffer): string => bytes.toString('base64').replace(/=
 /** The current scheme's digest — identical to the pre-P01c format. */
 export function hashGatewayToken(token: string): string {
   return `v2:${B64URL(createHash('sha256').update(token, 'utf8').digest())}`;
+}
+
+export function generateGatewayToken() {
+  const secret = randomBytes(TOKEN_BYTES).toString('hex');
+  const token = TOKEN_PREFIX + secret;
+  return {
+    token,
+    tokenPreview: `${TOKEN_PREFIX}${secret.slice(0, 4)}…${secret.slice(-4)}`,
+    tokenHash: hashGatewayToken(token)
+  };
+}
+
+export function isPlausibleToken(token: string): boolean {
+  return (
+    token.length === TOKEN_PREFIX.length + TOKEN_BYTES * 2 &&
+    token.startsWith(TOKEN_PREFIX) &&
+    /^[0-9a-f]+$/.test(token.slice(TOKEN_PREFIX.length))
+  );
 }
 
 /** Legacy v1: plain SHA-256, hex, no prefix (verification-only). */
@@ -94,12 +115,4 @@ export function schemeMatches(
   const a = Buffer.from(digest, 'utf8');
   const b = Buffer.from(storedHash, 'utf8');
   return a.length === b.length && timingSafeEqual(a, b);
-}
-
-/** Accepted token shapes: this repo's prefix or the legacy one. */
-export function isPlausibleToken(token: string): boolean {
-  if (token.startsWith('lkdg_') || token.startsWith(LEGACY_TOKEN_PREFIX)) return true;
-  // Bare legacy imports had no stable prefix shape; a 20+ char secret is the
-  // floor. Anything shorter cannot be one of our 192/256-bit tokens.
-  return token.length >= 20;
 }

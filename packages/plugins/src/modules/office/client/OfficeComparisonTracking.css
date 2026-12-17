@@ -1,0 +1,61 @@
+.office-watch {
+  padding-inline: var(--keeco-space-2);
+}
+.office-watch-panel,
+.office-watch-panel > section,
+.office-watch-locations {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-2);
+}
+.office-watch-panel > section {
+  padding-block: var(--keeco-space-3);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.office-watch-panel > section > button {
+  justify-self: start;
+}
+.office-watch-locations,
+.office-watch-panel p {
+  padding: 0;
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.office-watch-locations li {
+  display: grid;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.office-watch-locations li > button {
+  height: auto;
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.office-watch-locations strong {
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
+}
+.office-watch-locations [data-changed] strong {
+  color: var(--keeco-color-primary);
+  font-weight: 600;
+}
+.office-watch-intro,
+.office-watch-actions {
+  display: flex;
+  gap: var(--keeco-space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+.office-watch-intro > button {
+  flex: none;
+  white-space: nowrap;
+}
+.office-watch-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}

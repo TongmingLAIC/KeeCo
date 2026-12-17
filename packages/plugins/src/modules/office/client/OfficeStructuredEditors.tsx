@@ -137,6 +137,7 @@ import {
   sheetCellInputValue,
   sheetCellTextAlign,
   sheetColumnName,
+  sheetFillPatternImage,
   sheetFormatPatch,
   sheetFindCell,
   sheetFindMatches,
@@ -147,7 +148,8 @@ import {
   stepDecimalPlaces,
   sheetPaste,
   sheetRange,
-  sheetReferenceRange
+  sheetReferenceRange,
+  sheetShrinkStyle
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetConditionalFormatDialog } from './OfficeSheetConditionalFormatDialog';
@@ -2445,10 +2447,18 @@ export function OfficeTextEditor({
         </div>
         {draftBlock.checkbox ? (
           <Checkbox
-            aria-label={interfaceCopy('待办事项')}
             checked={draftBlock.checkbox.checked}
-            className="office-word-todo-check"
-            onChange={() => toggleTodoCheck(block)}
+            aria-checked={draftBlock.checkbox.checked}
+            aria-label={interfaceCopy('待办事项')}
+            disabled={formatLocked || block.editable === false || block.truncated}
+            className="office-word-todo-box"
+            onChange={() => toggleTodoCheck(draftBlock)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                toggleTodoCheck(draftBlock);
+              }
+            }}
           />
         ) : null}
         <OfficeWordText
@@ -5914,6 +5924,29 @@ export function OfficeSheetEditor({
   const visibleRows = Array.from({ length: rows }, (_, index) => start + index + 1).filter(
     (row) => !hiddenRows.has(row)
   );
+  // Column width and cumulative left edge, shared by the colgroup and the frozen
+  // column offsets so both agree on each column's position.
+  const columnWidth = (column: number) =>
+    Math.max(
+      40,
+      (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ??
+        sheetWindow.sheet?.defaultColumnWidth ??
+        sheet?.defaultColumnWidth ??
+        8.54) *
+        7 +
+        5
+    );
+  const columnLeft = new Map<number, number>();
+  let leftCursor = hideHeaders ? 0 : 44;
+  for (const column of visibleColumns) {
+    columnLeft.set(column, leftCursor);
+    leftCursor += columnWidth(column);
+  }
+  // pane@xSplit freezes the first N columns; a column sticks once its 1-based
+  // index is within that count.
+  const frozenColumns = sheetWindow.sheet?.frozenColumns ?? sheet?.frozenColumns ?? 0;
+  const frozenColumnLeft = (column: number) =>
+    columnStart + column + 1 <= frozenColumns ? columnLeft.get(column) : undefined;
   const sheetScrollRestored = useOfficeScrollRestore(
     gridScroll,
     viewport.scroll,
@@ -7523,20 +7556,7 @@ export function OfficeSheetEditor({
         >
           <table
             style={{
-              width:
-                (hideHeaders ? 0 : 44) +
-                visibleColumns.reduce(
-                  (total, column) =>
-                    total +
-                    Math.max(
-                      40,
-                      (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ??
-                        8.54) *
-                        7 +
-                        5
-                    ),
-                  0
-                ),
+              width: leftCursor,
               // sheetView@rightToLeft lays the sheet out right-to-left, so
               // column A sits at the right and the header column at the edge.
               direction: sheet.rightToLeft ? 'rtl' : undefined
@@ -7549,18 +7569,7 @@ export function OfficeSheetEditor({
             <colgroup>
               {hideHeaders ? null : <col style={{ width: 44 }} />}
               {visibleColumns.map((column) => (
-                <col
-                  key={column}
-                  style={{
-                    width: Math.max(
-                      40,
-                      (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ??
-                        8.54) *
-                        7 +
-                        5
-                    )
-                  }}
-                />
+                <col key={column} style={{ width: columnWidth(column) }} />
               ))}
             </colgroup>
             {hideHeaders ? null : (
@@ -7599,14 +7608,21 @@ export function OfficeSheetEditor({
                         (item) => item.colId === oneBased - filterBounds!.left
                       )?.values;
                       return (
-                        <th key={column} scope="col">
+                        <th
+                          key={column}
+                          scope="col"
+                          style={
+                            frozenColumnLeft(column) !== undefined
+                              ? { left: frozenColumnLeft(column), zIndex: 3 }
+                              : undefined
+                          }
+                        >
                           <span className="office-grid-column-head">
                             {columnName(columnStart + column)}
                             {showFilter && activeSheet ? (
                               <OfficeSheetFilterMenu
                                 sheet={activeSheet}
                                 column={oneBased}
-                                bounds={{ top: filterBounds!.top }}
                                 current={filterCurrent}
                                 disabled={filterLocked}
                                 onApply={(values) =>
@@ -7673,9 +7689,11 @@ export function OfficeSheetEditor({
                       if (fullMerge && (row !== merge.top || column !== mergeColumns[0]))
                         return null;
                       const multiline = Boolean(
-                        style.wrapText ||
-                        /[\r\n]/.test(valueOf(cell)) ||
-                        (editingCell?.cell === cell && /[\r\n]/.test(editingCell.before))
+                        // shrinkToFit keeps the cell on one line; wrap is off.
+                        !style.shrinkToFit &&
+                        (style.wrapText ||
+                          /[\r\n]/.test(valueOf(cell)) ||
+                          (editingCell?.cell === cell && /[\r\n]/.test(editingCell.before)))
                       );
                       const rotating = Boolean(style.textRotation && editingCell?.cell !== cell);
                       const editing =
@@ -7723,6 +7741,8 @@ export function OfficeSheetEditor({
                             .join(' ') || undefined,
                         fontFamily: style.fontName,
                         fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
+                        // shrinkToFit scales the text down and keeps it on one line.
+                        ...sheetShrinkStyle(style),
                         color: invertCellColor(style.textColor, smartInvert),
                         textAlign: sheetCellTextAlign(style.align),
                         // Each alignment@indent level pads the text ~3 characters
@@ -7744,11 +7764,22 @@ export function OfficeSheetEditor({
                               ? 'sub'
                               : undefined
                       };
-                      const fillPattern = cellFillPatternImage(style.fillPattern);
+                      const fillPattern = sheetFillPatternImage(style.fillPattern);
                       return (
                         <td
                           key={cell}
                           style={{
+                            // pane@xSplit freezes the leading columns; each sticks
+                            // to its left edge so it stays visible while scrolling
+                            // sideways. The frozen rows keep their own vertical
+                            // sticky, so a frozen cell sticks on both axes.
+                            ...(frozenColumnLeft(column) !== undefined
+                              ? {
+                                  position: 'sticky' as const,
+                                  left: frozenColumnLeft(column),
+                                  zIndex: 2
+                                }
+                              : {}),
                             backgroundColor: invertCellColor(style.fillColor, smartInvert),
                             // A diagonal cell rule draws corner-to-corner; the
                             // gradient stops sit just either side of the line

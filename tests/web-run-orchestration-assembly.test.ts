@@ -34,7 +34,6 @@ const testConfig: AppConfig = configSchema.parse({ logging: { level: 'silent' } 
 
 async function assemble(overrides: { pool: Pool | null; installationLifecycle?: boolean }) {
   const pool = overrides.pool ?? null;
-  const decisionProviders: unknown[] = [];
   const borrowed: string[] = [];
   const records: Array<{ name: string }> = [];
   const getterCalls: string[] = [];
@@ -46,9 +45,6 @@ async function assemble(overrides: { pool: Pool | null; installationLifecycle?: 
   };
   const runtime = {
     harness: {
-      registerDecisionProvider: (provider: unknown) => {
-        decisionProviders.push(provider);
-      },
       capabilityCatalog: { list: () => [] },
       activeGeneration: undefined,
       activeSessionPersistence: () => false
@@ -99,14 +95,13 @@ async function assemble(overrides: { pool: Pool | null; installationLifecycle?: 
   });
   const routing = assembleRunRouting({ ...deps, ...ledger, orchestration: runOrchestration! });
   const assembly = { ...ledger, ...routing };
-  return { assembly, decisionProviders, borrowed, records, getterCalls };
+  return { assembly, borrowed, records, getterCalls };
 }
 
 describe('Web run orchestration assembly', () => {
   it('stays ledger-less without a database but still mounts the graph compositions', async () => {
-    const { assembly, decisionProviders, borrowed, getterCalls } = await assemble({ pool: null });
+    const { assembly, borrowed, getterCalls } = await assemble({ pool: null });
     expect(assembly.apiRunLedger).toBeNull();
-    expect(assembly.humanDecisions).toBeNull();
     expect(assembly.apiToolApprovals).toBeNull();
     // Gated on the run store (always present), not on the pool.
     expect(assembly.apiRunBindingReader).not.toBeNull();
@@ -114,7 +109,6 @@ describe('Web run orchestration assembly', () => {
     expect(assembly.apiRunOrchestrator).toBeNull();
     expect(assembly.apiRouteRun).toBeUndefined();
     expect(assembly.sessionPreviewHub).toBeDefined();
-    expect(decisionProviders).toHaveLength(0);
     expect(borrowed).toEqual(['graph-session-compositions']);
     expect(getterCalls).toHaveLength(0);
     await assembly.graphSessionCompositions.close();
@@ -133,18 +127,16 @@ describe('Web run orchestration assembly', () => {
 
   it('assembles the ledger plane but no orchestrator without an installation lifecycle', async () => {
     const { pool } = fakePool();
-    const { assembly, decisionProviders, borrowed, getterCalls } = await assemble({
+    const { assembly, borrowed, getterCalls } = await assemble({
       pool,
       installationLifecycle: false
     });
     expect(assembly.apiRunLedger).not.toBeNull();
-    expect(assembly.humanDecisions).not.toBeNull();
     expect(assembly.apiToolApprovals).not.toBeNull();
     expect(assembly.apiRunBindingReader).not.toBeNull();
     expect(assembly.pluginLifecycle).toBeDefined();
     expect(assembly.apiRunOrchestrator).toBeNull();
     expect(assembly.apiRouteRun).toBeUndefined();
-    expect(decisionProviders).toHaveLength(1);
     expect(borrowed).toEqual(['graph-session-compositions']);
     expect(getterCalls).toHaveLength(0);
     await assembly.graphSessionCompositions.close();
@@ -152,14 +144,13 @@ describe('Web run orchestration assembly', () => {
 
   it('assembles the orchestrator and routing callback with the lifecycle surface', async () => {
     const { pool } = fakePool();
-    const { assembly, decisionProviders, getterCalls } = await assemble({
+    const { assembly, getterCalls } = await assemble({
       pool,
       installationLifecycle: true
     });
     expect(assembly.apiRunOrchestrator).not.toBeNull();
     expect(assembly.apiRouteRun).toBeDefined();
     expect(assembly.preparedConnectorAuthority.current).toBeUndefined();
-    expect(decisionProviders).toHaveLength(1);
     expect(getterCalls).toHaveLength(0);
     await assembly.graphSessionCompositions.close();
   });

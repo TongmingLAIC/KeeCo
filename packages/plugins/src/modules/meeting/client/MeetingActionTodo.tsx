@@ -1,11 +1,17 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
-import { Button } from '@keeco/components/basic/Controls';
+import { Button, DateTimePicker, Input, Modal, StatusNotice } from '@keeco/components/basic';
 import { listLinkedPersonalTodos } from '@keeco/plugins/todos/client/api/personalTodoLinks';
 import { apiCommand } from '@keeco/shared/api';
 import { todoDate } from '@keeco/contracts';
-import type { PersonalTodo, SessionMeeting } from '@keeco/contracts';
+import type {
+  MeetingActionSelection,
+  MeetingDigest,
+  PersonalTodo,
+  SessionMeeting
+} from '@keeco/contracts';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import './MeetingActionTodo.css';
 
 /** One authorized backlink read per visible meeting, shared by all its action rows. */
 export function useMeetingTodos(sessionId?: string) {
@@ -62,9 +68,8 @@ export function MeetingActionTodo({
   confirmed: (todo: PersonalTodo) => void;
   refresh: () => void;
 }) {
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
+  useInterfaceLanguage();
+  const [preview, setPreview] = useState(false);
   const origins = meeting.actionOrigins?.[index] ?? [{ revision: meeting.revision, index }];
   const todos = (linked ?? []).filter((todo) => {
     const source = todo.meetingAction;
@@ -107,23 +112,74 @@ export function MeetingActionTodo({
   // The current native todo.create bridge only accepts a personalTodoCreateSchema payload.
   if (!hostCapability('meetingTodos')) return null;
   if (origins.length > 1) return <span>已合并多项承诺，请核对原待办</span>;
+  const point = meeting.digest?.actions[index];
+  if (!point) return null;
+  return (
+    <div>
+      <Button type="text" onClick={() => setPreview(true)}>
+        {interfaceCopy('加入我的待办')}
+      </Button>
+      {preview && (
+        <MeetingTodoPreview
+          point={point}
+          fromMeeting={{
+            sessionId: meeting.sessionId,
+            meetingId: meeting.id,
+            revision: meeting.revision,
+            index
+          }}
+          confirmed={confirmed}
+          refresh={refresh}
+          close={() => setPreview(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function MeetingTodoPreview({
+  point,
+  fromMeeting,
+  confirmed,
+  refresh,
+  close
+}: {
+  point: MeetingDigest['actions'][number];
+  fromMeeting: MeetingActionSelection;
+  confirmed: (todo: PersonalTodo) => void;
+  refresh: () => void;
+  close: () => void;
+}) {
+  const initialTitle = point.text
+    .trim()
+    .slice(0, 500)
+    .replace(/[\uD800-\uDBFF]$/, '');
+  const [title, setTitle] = useState(initialTitle);
+  const [acceptance, setAcceptance] = useState('');
+  const [date, setDate] = useState('');
+  const [validDate, setValidDate] = useState(true);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const ready = !!title.trim() && validDate;
   async function create() {
-    if (pending.current) return;
+    if (!ready || pending.current) return;
     pending.current = true;
     setBusy(true);
     setError('');
     try {
       const { todo } = await apiCommand<{ todo: PersonalTodo }>('/api/v1/personal-todos', {
-        fromMeeting: {
-          sessionId: meeting.sessionId,
-          meetingId: meeting.id,
-          revision: meeting.revision,
-          index
-        }
+        fromMeeting,
+        ...(title.trim() !== initialTitle && { title: title.trim() }),
+        ...(acceptance.trim() && { acceptance: acceptance.trim() }),
+        ...(date && {
+          confirmedDue: { date, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+        })
       });
       confirmed(todo);
+      close();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '创建失败，请重试。');
+      setError(cause instanceof Error ? cause.message : interfaceCopy('创建失败，请重试。'));
       refresh();
     } finally {
       pending.current = false;
@@ -131,15 +187,77 @@ export function MeetingActionTodo({
     }
   }
   return (
-    <div>
-      <Button type="text" disabled={busy} onClick={() => void create()}>
-        {busy ? '正在创建' : '加入我的待办'}
-      </Button>
-      {error && (
-        <StatusNotice as="span" tone="error" role="alert">
-          {error}
-        </StatusNotice>
-      )}
-    </div>
+    <Modal
+      open
+      title={interfaceCopy('加入我的待办')}
+      overlaySize="form"
+      mask={{ closable: false }}
+      onCancel={() => !busy && close()}
+      onOk={() => void create()}
+      confirmLoading={busy}
+      okText={interfaceCopy('确认加入')}
+      okButtonProps={{ disabled: !ready || busy }}
+      cancelButtonProps={{ disabled: busy }}
+    >
+      <div className="meeting-todo-preview">
+        <section>
+          <strong>
+            {interfaceCopy('会议行动项 · 转写 {{sources}}', { sources: point.sources.join('、') })}
+          </strong>
+          <p>{point.text}</p>
+          <div>
+            <span>
+              {interfaceCopy('负责人')} · {point.owner || interfaceCopy('待确认')}
+            </span>
+            <span>
+              {interfaceCopy('会议期限')} · {point.due || interfaceCopy('待确认')}
+            </span>
+          </div>
+        </section>
+        <label>
+          {interfaceCopy('待办名称')}
+          <Input
+            autoFocus
+            required
+            maxLength={500}
+            value={title}
+            disabled={busy}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </label>
+        <label>
+          {interfaceCopy('我的截止日期（可选）')}
+          <DateTimePicker
+            aria-label={interfaceCopy('我的截止日期（可选）')}
+            dateOnly
+            value={date}
+            onValidityChange={setValidDate}
+            onChange={setDate}
+            disabled={busy}
+          />
+        </label>
+        <label>
+          {interfaceCopy('验收目标（可选）')}
+          <Input.TextArea
+            rows={2}
+            maxLength={500}
+            value={acceptance}
+            onChange={(e) => setAcceptance(e.target.value)}
+            disabled={busy}
+            placeholder={interfaceCopy('填写后将作为一条可勾选的子待办保存。')}
+          />
+        </label>
+        <p>
+          {interfaceCopy(
+            '会议记录的负责人和期限仅供参考。加入后仅自己可见，不会通知他人或替他人承诺。'
+          )}
+        </p>
+        {error && (
+          <StatusNotice as="div" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
+      </div>
+    </Modal>
   );
 }

@@ -2,7 +2,9 @@ import { accountWorld } from './helpers/account-world.js';
 
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { tmpdir } from 'node:os';
+import { newEntityId } from '@keeco/ids';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * P19 batch 30 contract: all 44 residual.ts endpoints that were still
@@ -15,6 +17,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
@@ -320,7 +323,18 @@ const contracts: ContractCase[] = [
 
 describePg('batch 30 residual honest-boundary contracts (PostgreSQL + identity)', () => {
   it(`serves all ${contracts.length} residual endpoints with their exact wire shape`, async () => {
-    const { built, config, identity, accounts } = await accountWorld(cleanup, 'residual_contracts');
+    const upstream = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Hub unavailable'));
+    const { built, config, identity, accounts } = await accountWorld(
+      cleanup,
+      'residual_contracts',
+      {
+        modelHub: {
+          origin: 'https://community.test',
+          publicUrl: 'https://community.test/hub/models',
+          cacheFile: resolve(tmpdir(), `keeco-hub-${newEntityId()}.json`)
+        }
+      }
+    );
     const email = 'member@example.test';
     await identity.createUser({ email, displayName: 'Member', password: 'member-password-1' });
     const login = await accounts.login({
@@ -355,6 +369,7 @@ describePg('batch 30 residual honest-boundary contracts (PostgreSQL + identity)'
       }
     }
 
+    expect(upstream).toHaveBeenCalledOnce();
     for (const anonymous of [
       '/api/self/v1/quota',
       '/api/v1/gateway/security-policy',

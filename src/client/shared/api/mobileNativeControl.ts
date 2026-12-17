@@ -14,7 +14,7 @@ const invalidInput: Partial<Record<string, { code: string; message: string }>> =
     message: 'A decision and exact request digest are required'
   },
   'run.approval.mode.set': { code: 'INVALID_APPROVAL_MODE', message: '权限设置不合法' },
-  'decision.answer': { code: 'decision_invalid_request', message: '请选择当前决策提供的选项。' },
+
   ...Object.fromEntries(
     Object.keys(mobileMemoryPayloads)
       .filter((operation) => operation !== 'memory.call')
@@ -28,7 +28,7 @@ const payloadSchemas = {
   ...mobileMemoryPayloads
 };
 
-/** Keep the shared permission/decision cards on their existing HTTP contract. */
+/** Keep the shared permission cards on their existing HTTP contract. */
 export async function mobileNativeControlResponse(
   bridge: MobileNativeBridge,
   method: string,
@@ -44,9 +44,6 @@ export async function mobileNativeControlResponse(
     body && typeof body === 'object' && !Array.isArray(body)
       ? (body as Record<string, unknown>)
       : {};
-  const session = /^\/api\/v1\/sessions\/([^/]+)\/human-decisions(?:\/([^/]+)\/answer)?$/u.exec(
-    path
-  );
   const mode = /^\/api\/v1\/runs\/([^/]+)\/approval-mode$/u.exec(path);
   const approval = /^\/api\/v1\/runs\/([^/]+)\/approvals(?:\/([^/]+))?$/u.exec(path);
   const permission = /^\/api\/v1\/genui\/runs\/([^/]+)\/permissions\/([^/]+)$/u.exec(path);
@@ -117,12 +114,6 @@ export async function mobileNativeControlResponse(
     const executorKey = query?.get('executorKey');
     const scope = query?.get('scope');
     payload = { ...(executorKey ? { executorKey } : {}), ...(scope ? { scope } : {}) };
-  } else if (session) {
-    payload = { ...(method === 'POST' ? object : {}), sessionId: decodeURIComponent(session[1]!) };
-    if (session[2] && method === 'POST') {
-      operation = 'decision.answer';
-      payload.decisionId = decodeURIComponent(session[2]);
-    } else if (!session[2] && method === 'GET') operation = 'decision.list';
   } else if (mode && (method === 'GET' || method === 'POST')) {
     operation = method === 'GET' ? 'run.approval.mode.get' : 'run.approval.mode.set';
     payload = { ...(method === 'POST' ? object : {}), runId: decodeURIComponent(mode[1]!) };

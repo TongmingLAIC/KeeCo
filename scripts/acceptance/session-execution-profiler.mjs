@@ -5,6 +5,7 @@ import { performance } from 'node:perf_hooks';
 import { ExecutionCapacity, ExecutionBindingAuthority } from '@keeco/agent-runtime';
 import { SessionDelegation, SessionService } from '@keeco/session';
 import { RunExecutionSlot } from '../../packages/execution-plane/dist/harness/run-execution-slot.js';
+import { summarizeMeasurements } from './harness-efficiency-meter.mjs';
 
 export function profileSessionExecution(host) {
   const events = [],
@@ -205,22 +206,7 @@ export function profileSessionExecution(host) {
 }
 
 export function summarizeSamples(samples) {
-  const summary = {};
-  for (const key of new Set(samples.flatMap((s) => Object.keys(s.phases ?? {})))) {
-    const values = samples
-      .map((s) => s.phases?.[key])
-      .filter(Number.isFinite)
-      .sort((a, b) => a - b);
-    if (values.length)
-      summary[key] = {
-        n: values.length,
-        mean: Math.round(values.reduce((a, b) => a + b, 0) / values.length),
-        p50: values[Math.ceil(0.5 * values.length) - 1],
-        p95: values[Math.ceil(0.95 * values.length) - 1],
-        max: values.at(-1)
-      };
-  }
-  return summary;
+  return summarizeMeasurements(samples.map((sample) => sample.phases ?? {}));
 }
 
 export function measureSample(sample, events, requests) {

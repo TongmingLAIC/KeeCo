@@ -8,23 +8,38 @@ import {
   type MobileDeviceResult
 } from '@keeco/contracts/mobile-device';
 
+/** What the device can do now, and whether another app has shared something that is waiting. */
+async function describeMobileDevice(
+  signal?: AbortSignal
+): Promise<{ actions: MobileDeviceAction[]; shared: boolean }> {
+  const carrier = readNativeBridgeCarrier(globalThis);
+  if (!carrier) return { actions: [], shared: false };
+  const bridge = createMobileNativeBridge({ carrier });
+  const { description } = await bridge.describe(signal ? { signal } : {});
+  if (!description.capabilities.verified_mobile_runtime) return { actions: [], shared: false };
+  const result = (await bridge.request('device.describe', {}, signal ? { signal } : {})) as {
+    actions?: unknown;
+    shared?: unknown;
+  };
+  return {
+    actions: Array.isArray(result?.actions)
+      ? result.actions.filter(
+          (name): name is MobileDeviceAction =>
+            typeof name === 'string' && Object.hasOwn(mobileDeviceActions, name)
+        )
+      : [],
+    shared: result?.shared === true
+  };
+}
+
 export async function mobileDeviceCapabilities(
   signal?: AbortSignal
 ): Promise<MobileDeviceAction[]> {
-  const carrier = readNativeBridgeCarrier(globalThis);
-  if (!carrier) return [];
-  const bridge = createMobileNativeBridge({ carrier });
-  const { description } = await bridge.describe(signal ? { signal } : {});
-  if (!description.capabilities.verified_mobile_runtime) return [];
-  const result = (await bridge.request('device.describe', {}, signal ? { signal } : {})) as {
-    actions?: unknown;
-  };
-  return Array.isArray(result?.actions)
-    ? result.actions.filter(
-        (name): name is MobileDeviceAction =>
-          typeof name === 'string' && Object.hasOwn(mobileDeviceActions, name)
-      )
-    : [];
+  return (await describeMobileDevice(signal)).actions;
+}
+
+export async function mobileShareWaiting(signal?: AbortSignal): Promise<boolean> {
+  return (await describeMobileDevice(signal)).shared;
 }
 
 export async function performMobileDeviceAction(
@@ -81,6 +96,18 @@ export function deviceErrorMessage(code?: string): string {
       return '无法读取文件，请选择不超过 16 MB 的文件。';
     case 'sms_unavailable':
       return '此设备无法发送短信。';
+    case 'folder_unavailable':
+      return '这个文件夹已经不能访问，请重新选择。';
+    case 'share_unavailable':
+      return '分享的内容已经不在了，请重新分享。';
+    case 'code_unavailable':
+      return '这条消息里没有找到验证码。';
+    case 'weather_unavailable':
+      return '现在取不到天气，请稍后重试。';
+    case 'home_unsupported':
+      return '这个家庭设备不能由 KeeCo 操作。';
+    case 'home_unreachable':
+      return '这个家庭设备现在不在线。';
     case 'unsupported_os':
       return '当前系统版本不支持此操作。';
     default:

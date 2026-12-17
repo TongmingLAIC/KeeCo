@@ -8,17 +8,39 @@ import {
   useSyncExternalStore
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryFocus } from '@keeco/shared/hooks/useQueryFocus';
 import type { ConnectionInteractionResponse, ConnectionInteractionView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { RegistryContext, UIAvailabilityContext } from '@keeco/shared/pluginUI/index';
 import type { SessionClient } from './SessionAccess';
 import { CONNECTION_REQUESTS_CLOCK_ANCHORS } from './sessionApi';
+import { collaborationActivities } from './collaborationTasks';
+import type { SessionItemView } from './types';
+
+// A delegated run may still need a connection after its parent has finished.
+export function useConnectionRunId(
+  root: string | undefined,
+  items: Record<string, SessionItemView> | undefined
+) {
+  return useMemo(
+    () =>
+      root ??
+      (items &&
+        collaborationActivities(Object.values(items)).find(
+          (task) => task.state === 'dispatched' && task.runId
+        )?.runId),
+    [items, root]
+  );
+}
 
 const emptySnapshot = [] as const;
 const empty = () => emptySnapshot;
 const noSubscribe = () => () => {};
 const EMPTY_REQUESTS: ConnectionInteractionView[] = [];
+function accessDenied(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
+}
 
 function effectiveNowMs(data: { serverNow?: string } | undefined): number {
   if (!data) return Date.now();
@@ -35,11 +57,13 @@ function effectiveNowMs(data: { serverNow?: string } | undefined): number {
 }
 export function useSessionConnectionRequests({
   sessionId,
+  runId,
   scopeKey,
   enabled,
   api
 }: {
   sessionId: string | null | undefined;
+  runId: string | undefined;
   scopeKey: string | undefined;
   enabled: boolean;
   api: Pick<SessionClient, 'getSessionConnectionRequests' | 'respondConnectionRequest'>;
@@ -54,10 +78,12 @@ export function useSessionConnectionRequests({
     enabled &&
     !!scopeKey &&
     !!sessionId &&
+    !!runId &&
     availability?.ready !== false &&
     entries.some((entry) => entry.id === 'connections.required');
   const client = useQueryClient();
-  const key = ['session-connection-requests', scopeKey, sessionId];
+  const focused = useQueryFocus();
+  const key = ['session-connection-requests', scopeKey, sessionId, runId];
   const token = JSON.stringify(key);
   const live = useRef({ token, active });
   live.current = { token, active };
@@ -74,10 +100,10 @@ export function useSessionConnectionRequests({
     retry: false,
     staleTime: 0,
     gcTime: 0,
-    refetchInterval: 2000,
-    refetchOnWindowFocus: 'always'
+    refetchInterval: ({ state }) => (focused && !accessDenied(state.error) ? 2000 : false),
+    refetchOnWindowFocus: ({ state }) => !accessDenied(state.error)
   });
-  const denied = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
+  const denied = accessDenied(query.error);
   const [expiryTick, setExpiryTick] = useState(0);
   const requests = useMemo(() => {
     void expiryTick;

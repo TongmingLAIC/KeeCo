@@ -6,7 +6,7 @@ import {
   Suspense,
   lazy,
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode
@@ -25,6 +25,15 @@ declare module '@keeco/cordis' {
     whiteboardUI: WhiteboardUIRegistry;
   }
 }
+const drawingCommands = [
+  {
+    id: 'whiteboard',
+    command: '/whiteboard',
+    name: '白板',
+    description: '绘制草图'
+  }
+] as const;
+
 export class WhiteboardUIRegistry extends Service {
   commands: readonly {
     id: string;
@@ -46,14 +55,7 @@ export async function createWhiteboardUI() {
     apply(ctx: Context) {
       ctx.effect(() => {
         registry.load = () => import('./Editor');
-        registry.commands = [
-          {
-            id: 'whiteboard',
-            command: '/whiteboard',
-            name: '白板',
-            description: '绘制草图'
-          }
-        ];
+        registry.commands = drawingCommands;
         return () => {
           registry.load = undefined;
           registry.commands = [];
@@ -169,65 +171,59 @@ export function useWhiteboardCommands({
   onError: (message: string) => void;
 }) {
   const enabled = useHostFeature('whiteboards') && requestedEnabled;
-  const [registry, setRegistry] = useState<WhiteboardUIRegistry>();
-  const [available, setAvailable] = useState(false);
   const [pending, setPending] = useState(false);
-  const creating = useRef(false);
-  const currentScope = useRef(scope);
-  currentScope.current = scope;
-  useEffect(() => {
-    let active = true;
-    setAvailable(false);
-    if (!enabled) return;
-    const controller = new AbortController();
-    void Promise.all([
-      (runtime ??= createWhiteboardUI()),
-      apiGet<{ available: boolean }>('/api/v1/whiteboards/capabilities', {
-        signal: controller.signal
-      })
-    ])
-      .then(([host, capability]) => {
-        if (active) {
-          setRegistry(host.registry);
-          setAvailable(capability.available);
-        }
-      })
-      .catch(() => {
-        /* Unsupported backends contribute no drawing entry. */
-      });
+  const creating = useRef<AbortController | undefined>(undefined);
+  const currentScope = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    currentScope.current = enabled ? scope : undefined;
+    setPending(false);
     return () => {
-      active = false;
-      controller.abort();
+      currentScope.current = undefined;
+      creating.current?.abort();
+      creating.current = undefined;
     };
   }, [enabled, scope]);
-  const open = () => {
-    if (!enabled || !available || !registry?.load || creating.current) return;
-    creating.current = true;
+  const open = async () => {
+    if (!enabled || currentScope.current !== scope || creating.current) return;
+    const controller = new AbortController();
+    creating.current = controller;
+    const { signal } = controller;
     setPending(true);
-    const startedIn = scope;
-    void apiCommand<{ id: string; title: string }>('/api/v1/whiteboards', { title: '未命名白板' })
-      .then((board) => {
-        if (currentScope.current === startedIn) onOpen(board);
-      })
-      .catch((error) => {
-        if (currentScope.current === startedIn)
-          onError(error instanceof Error ? error.message : '白板创建失败，请重试。');
-      })
-      .finally(() => {
-        creating.current = false;
-        setPending(false);
+    try {
+      const capability = await apiGet<{ available: boolean }>('/api/v1/whiteboards/capabilities', {
+        signal
       });
+      if (signal.aborted) return;
+      if (capability.available !== true)
+        throw new Error('白板插件暂不可用，请在插件设置中检查后重试。');
+      const { registry } = await (runtime ??= createWhiteboardUI());
+      if (signal.aborted) return;
+      if (!registry.load) throw new Error('白板插件暂不可用，请重新打开白板。');
+      const board = await apiCommand<{ id: string; title: string }>(
+        '/api/v1/whiteboards',
+        { title: '未命名白板' },
+        { signal }
+      );
+      if (!signal.aborted) onOpen(board);
+    } catch (error) {
+      if (!signal.aborted)
+        onError(error instanceof Error ? error.message : '白板创建失败，请重试。');
+    } finally {
+      if (creating.current === controller) {
+        creating.current = undefined;
+        setPending(false);
+      }
+    }
   };
-  const commands: AgentInputComposerCommand[] =
-    enabled && available
-      ? (registry?.commands ?? []).map((definition) => ({
-          ...definition,
-          icon: Pencil,
-          pending,
-          pendingName: '正在打开…',
-          disabled: pending,
-          onExecute: open
-        }))
-      : [];
-  return { available: enabled && available && Boolean(registry?.load), commands, open };
+  const commands: AgentInputComposerCommand[] = enabled
+    ? drawingCommands.map((definition) => ({
+        ...definition,
+        icon: Pencil,
+        pending,
+        pendingName: '正在打开…',
+        disabled: pending,
+        onExecute: open
+      }))
+    : [];
+  return { available: enabled, commands, open };
 }

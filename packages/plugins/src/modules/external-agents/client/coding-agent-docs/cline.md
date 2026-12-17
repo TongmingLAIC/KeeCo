@@ -4,13 +4,13 @@ Cline 是 VS Code 里的智能编程代理。它能读取文件、编辑文件�
 
 ## 准备平台 Key
 
-在 [**个人中心 → API Keys**](/profile/api-keys)创建专用 Key。
+在 [**个人中心 → API Keys**](/profile/api-keys)创建 API Key 并选择模型。
 
-准备：
+从「接入信息」复制密钥和 `provider/model` 格式的模型调用标识。
 
 ```text
-Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-API Key: <your-coding-agent-api-key>
+Base URL: {{PLATFORM_ORIGIN}}/api/llm/v1
+API Key: <your-api-key>
 Model ID: <authorized-model-id>
 ```
 
@@ -36,8 +36,8 @@ Extensions → 搜索 Cline → Install
 
 ```text
 API Provider: OpenAI Compatible
-Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
-API Key: <your-coding-agent-api-key>
+Base URL: {{PLATFORM_ORIGIN}}/api/llm/v1
+API Key: <your-api-key>
 Model ID: <authorized-model-id>
 Supports streaming: true
 ```
@@ -81,13 +81,13 @@ Base URL 不带 `/chat/completions`。Cline 会自己拼接接口路径。
 正确：
 
 ```text
-{{PLATFORM_ORIGIN}}/api/gateway/v1
+{{PLATFORM_ORIGIN}}/api/llm/v1
 ```
 
 错误：
 
 ```text
-{{PLATFORM_ORIGIN}}/api/gateway/v1/chat/completions
+{{PLATFORM_ORIGIN}}/api/llm/v1/chat/completions
 ```
 
 ### 请求一直重试

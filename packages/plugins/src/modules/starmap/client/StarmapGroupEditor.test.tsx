@@ -37,8 +37,8 @@ it('keeps selections while searching and allows reviewing only the chosen member
   fixture(candidates);
   const search = screen.getByRole('textbox', { name: '搜索智能体' });
   fireEvent.change(search, { target: { value: '智能体 11' } });
-  expect(screen.getAllByRole('checkbox')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('checkbox', { name: '智能体 11' }));
+  expect(screen.getAllByRole('switch')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('switch', { name: '智能体 11' }));
   fireEvent.change(search, { target: { value: 'absent' } });
   expect(screen.getByText('没有匹配的智能体')).toBeTruthy();
   expect(screen.getByText('已选 1 位')).toBeTruthy();
@@ -46,11 +46,11 @@ it('keeps selections while searching and allows reviewing only the chosen member
   const selected = screen.getByRole('button', { name: '仅看已选' });
   fireEvent.click(selected);
   expect(selected.getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getAllByRole('checkbox')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('checkbox', { name: '智能体 11' }));
+  expect(screen.getAllByRole('switch')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('switch', { name: '智能体 11' }));
   expect(screen.getByText('尚未选择成员。')).toBeTruthy();
   fireEvent.click(selected);
-  expect(screen.getAllByRole('checkbox')).toHaveLength(12);
+  expect(screen.getAllByRole('switch')).toHaveLength(12);
 });
 
 it('allows a named empty group when there are no authorized candidates', async () => {
@@ -83,8 +83,8 @@ it('merges local membership edits with intervening changes and saves only after 
   vi.mocked(apiRequest).mockRejectedValueOnce(
     new ApiError(409, 'Conflict', { error: { code: 'starmap_group_changed' } })
   );
-  fireEvent.click(screen.getByRole('checkbox', { name: remove.name }));
-  fireEvent.click(screen.getByRole('checkbox', { name: add.name }));
+  fireEvent.click(screen.getByRole('switch', { name: remove.name }));
+  fireEvent.click(screen.getByRole('switch', { name: add.name }));
   const save = screen.getByRole('button', { name: '保存' });
   fireEvent.click(save);
   const merge = await screen.findByRole('button', { name: '合并最新更改' });
@@ -94,9 +94,9 @@ it('merges local membership edits with intervening changes and saves only after 
   expect((screen.getByRole('textbox', { name: '群名称' }) as HTMLInputElement).value).toBe(
     latest.name
   );
-  expect(screen.getAllByRole('checkbox', { checked: true })).toEqual([
-    screen.getByRole('checkbox', { name: add.name }),
-    screen.getByRole('checkbox', { name: remote.name })
+  expect(screen.getAllByRole('switch', { checked: true })).toEqual([
+    screen.getByRole('switch', { name: add.name }),
+    screen.getByRole('switch', { name: remote.name })
   ]);
   expect(actions.onSaved).not.toHaveBeenCalled();
   const saved = { ...latest, members: [remote, add], version: 3 };
@@ -134,11 +134,11 @@ it('keeps a local rename and shows the intervening remote name for review', asyn
 it('searches the whole directory while mounting candidate rows in batches', () => {
   const many = Array.from({ length: 123 }, (_, i) => ({ id: String(i), name: 'Researcher ' + i }));
   fixture(many);
-  expect(screen.getAllByRole('checkbox')).toHaveLength(50);
+  expect(screen.getAllByRole('switch')).toHaveLength(50);
   fireEvent.click(screen.getByRole('button', { name: '加载更多结果' }));
-  expect(screen.getAllByRole('checkbox')).toHaveLength(100);
+  expect(screen.getAllByRole('switch')).toHaveLength(100);
   const search = screen.getByRole('textbox', { name: '搜索智能体' });
   fireEvent.change(search, { target: { value: 'researcher 122' } });
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Researcher 122' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Researcher 122' }));
   expect(screen.getByText('已选 1 位')).toBeTruthy();
 });

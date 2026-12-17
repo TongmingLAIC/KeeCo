@@ -13,6 +13,13 @@ import {
   type OfficeCatalogHistoryReader
 } from './preference-history.js';
 import type { OfficeHistoryAuthority } from './history-authority.js';
+import { committedOfficeReceipt, isOfficeCommittedTool } from './history-tools.js';
+export {
+  OFFICE_COMMITTED_RECEIPT_OPERATIONS,
+  type OfficeCommittedReceiptOperation,
+  isOfficeCommittedReceiptOperation,
+  isOfficeCommittedTool
+} from './history-tools.js';
 
 export type OfficeHistoryEntry = Pick<SessionToolEvidence, 'tool' | 'arguments' | 'content'> &
   Partial<Pick<SessionToolEvidence, 'runId' | 'callId'>>;
@@ -21,119 +28,16 @@ export type OfficeHistoryLedger = Pick<RunStore, 'getHistorySource' | 'readToolE
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export const OFFICE_COMMITTED_RECEIPT_OPERATIONS = [
-  'create',
-  'open',
-  'inspect',
-  'transact',
-  'compose',
-  'export',
-  'undo',
-  'redo',
-  'render',
-  'startgeneration',
-  'generatepage',
-  'updateoutline',
-  'applybrand'
-] as const;
-export type OfficeCommittedReceiptOperation = (typeof OFFICE_COMMITTED_RECEIPT_OPERATIONS)[number];
-export const isOfficeCommittedReceiptOperation = (
-  value: unknown
-): value is OfficeCommittedReceiptOperation =>
-  typeof value === 'string' &&
-  (OFFICE_COMMITTED_RECEIPT_OPERATIONS as readonly string[]).includes(value);
-
-export const isOfficeCommittedTool = (tool: string): boolean =>
-  isRecordedOfficeUseTool(tool) ||
-  (tool.startsWith('office.') && isOfficeCommittedReceiptOperation(tool.slice(7)));
-
 export function officeReceipt(
   evidence: Pick<SessionToolEvidence, 'tool' | 'content' | 'arguments'>
 ) {
   if (!isOfficeCommittedTool(evidence.tool)) return null;
   try {
-    const body: unknown = JSON.parse(evidence.content);
-    const recordedInvocation: unknown = JSON.parse(evidence.arguments);
-    if (!record(recordedInvocation)) return null;
-    if (
-      !isRecordedOfficeUseTool(evidence.tool) &&
-      Object.keys(recordedInvocation).some((key) => key !== 'arguments')
-    )
-      return null;
-    const invocation = isRecordedOfficeUseTool(evidence.tool)
-      ? recordedInvocation
-      : { operation: evidence.tool.slice(7), arguments: recordedInvocation.arguments };
-    if (
-      !record(body) ||
-      body.outcome !== 'succeeded' ||
-      !record(body.result) ||
-      !record(invocation) ||
-      !record(invocation.arguments)
-    )
-      return null;
-    if ('isError' in body.result && body.result.isError !== false) return null;
-    // Native Session traces persist the ledger result envelope. Retain that
-    // envelope in projections; only the domain receipt inside value is interpreted.
-    const resultWrapper =
-      !('documentId' in body.result) && 'value' in body.result ? body.result : null;
-    const result = resultWrapper ? resultWrapper.value : body.result;
-    if (!record(result)) return null;
-    if (
-      typeof result.documentId !== 'string' ||
-      !isOfficeCommittedReceiptOperation(invocation.operation) ||
-      (!['create', 'open'].includes(String(invocation.operation)) &&
-        result.documentId !== invocation.arguments.documentId) ||
-      !Number.isSafeInteger(result.version) ||
-      Number(result.version) < 1 ||
-      typeof result.digest !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(result.digest) ||
-      'proposalId' in result ||
-      'candidate' in result ||
-      'reviewScopes' in result ||
-      'status' in result
-    )
-      return null;
-    if (invocation.operation === 'undo') {
-      const args = invocation.arguments;
-      const baseVersion = Number(result.version) - 1;
-      const hasBase = 'baseDigest' in args || 'baseVersion' in args;
-      if (
-        typeof result.format !== 'string' ||
-        !isOfficeFormat(result.format) ||
-        !Number.isSafeInteger(result.restoredVersion) ||
-        Number(result.restoredVersion) < 1 ||
-        Number(result.restoredVersion) >= baseVersion ||
-        result.restoredVersion !==
-          (args.targetVersion === undefined ? baseVersion - 1 : args.targetVersion) ||
-        ((hasBase || ['docx', 'xlsx', 'pptx', 'pdf'].includes(result.format)) &&
-          (args.baseVersion !== baseVersion ||
-            typeof args.baseDigest !== 'string' ||
-            !/^[a-f0-9]{64}$/.test(args.baseDigest)))
-      )
-        return null;
-    }
-    if (
-      invocation.operation === 'open' &&
-      (typeof invocation.arguments.attachmentId !== 'string' ||
-        !invocation.arguments.attachmentId ||
-        (invocation.arguments.documentId !== undefined && invocation.arguments.documentId !== ''))
-    )
-      return null;
-    if (
-      invocation.operation === 'export' &&
-      (typeof result.attachmentId !== 'string' ||
-        !result.attachmentId ||
-        typeof result.name !== 'string' ||
-        !result.name ||
-        typeof result.mediaType !== 'string' ||
-        !result.mediaType ||
-        !Number.isSafeInteger(result.sizeBytes) ||
-        Number(result.sizeBytes) < 1 ||
-        typeof result.contentDigest !== 'string' ||
-        !/^sha256:[a-f0-9]{64}$/.test(result.contentDigest))
-    )
-      return null;
-    return { body, result, invocation, resultWrapper };
+    return committedOfficeReceipt(
+      evidence.tool,
+      JSON.parse(evidence.arguments),
+      JSON.parse(evidence.content)
+    );
   } catch {
     return null;
   }
@@ -283,7 +187,11 @@ export function createOfficeEvidenceAuthorizer(
     const verifySources: (() => Promise<void>)[] = [];
     const preferences = new Set<number>();
     for (let index = 0; index < evidence.length; index++) {
-      if (selected[index]) continue;
+      if (selected[index]) {
+        // A selection cannot grant unscoped current-Run document readback.
+        if (scopes.length && evidence[index]!.runId === run.id) selected[index] = null;
+        continue;
+      }
       const proof = await officePreferenceHistoryProof(
         run,
         evidence[index]!,
@@ -297,6 +205,7 @@ export function createOfficeEvidenceAuthorizer(
         verifySources.push(proof);
       }
     }
+    if (!preferences.size && !selected.some(Boolean)) return evidence.map(() => 'unsupported');
     const actor = { tenantId: run.tenantId, userId: principal.subject.id };
     for (const parsed of selected)
       if (parsed && ['open', 'export', 'render'].includes(String(parsed.invocation.operation)))

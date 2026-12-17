@@ -10,7 +10,7 @@ import {
 } from '@keeco/shared/domain/fileMetadata';
 import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
 import { FileSystemToolbarSelect } from '@keeco/components/advanced/fileExplorer/FileSystemToolbarSelect';
-import { FolderOpen, FolderPlus, ShieldCheck, ShieldOff, X } from 'lucide-react';
+import { FolderOpen, FolderPlus, Monitor, ShieldCheck, ShieldOff, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileSystemCreateMenu } from './FileSystemExplorer';
 import { FileVisualPreview } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
@@ -52,6 +52,7 @@ export function LocalFilesBrowser() {
     error?: string;
   }>();
   const [revision, setRevision] = useState(0);
+  const [reading, setReading] = useState(false);
   const [limit, setLimit] = useState(200);
   const [sort, setSort] = useState<FileOrder>('name');
   const [fileType, setFileType] = useState<'all' | 'document' | 'file'>('all');
@@ -83,6 +84,7 @@ export function LocalFilesBrowser() {
     [host, visiblePreview]
   );
   const [creating, setCreating] = useState<{ token: string; parts: string[]; origin: string[] }>();
+  const [trustRequest, setTrustRequest] = useState<string>();
   const [folderName, setFolderName] = useState('');
   const readPage = useCallback(
     async (
@@ -112,15 +114,23 @@ export function LocalFilesBrowser() {
   useEffect(() => {
     if (!host || !token || !parts) return;
     let active = true;
-    setDirectory(undefined);
-    setLimit(200);
+    setTrustRequest(undefined);
+    setReading(true);
+    setDirectory((current) =>
+      current?.token === token && current.parts === parts && !current.error ? current : undefined
+    );
     setMessage(undefined);
     void readPage(parts)
       .then((page) => {
-        if (active) setDirectory({ token, parts, ...page });
+        if (!active) return;
+        setLimit(200);
+        setDirectory({ token, parts, ...page });
       })
       .catch((reason) => {
         if (active) setDirectory({ token, parts, entries: [], error: failure(reason) });
+      })
+      .finally(() => {
+        if (active) setReading(false);
       });
     return () => {
       active = false;
@@ -159,6 +169,9 @@ export function LocalFilesBrowser() {
       <DocumentBrowser
         presentation="workbench"
         label={rootLabel}
+        root={{ name: rootLabel, icon: Monitor }}
+        columns={['modified', 'type', 'size']}
+        columnLabels={{ modified: interfaceCopy('修改时间') }}
         locationPicker
         items={shortcuts.map((root) => ({
           id: root.token,
@@ -298,6 +311,12 @@ export function LocalFilesBrowser() {
         )
       });
     });
+  const changeTrust = (trusted: boolean) =>
+    void run(async () => {
+      const result = await host.setTrust(folder.token, trusted);
+      workspace.update(result.token, { trusted: result.trusted });
+      setTrustRequest(undefined);
+    });
   const previewFile = (name: string) =>
     setPreview({ token: folder.token, parts: folder.parts, name });
   const startCreate = (target: string[]) => {
@@ -343,11 +362,11 @@ export function LocalFilesBrowser() {
             label: interfaceCopy(folder.trusted ? '撤销信任' : '信任此文件夹'),
             icon: folder.trusted ? <ShieldOff size={16} /> : <ShieldCheck size={16} />,
             disabled: busy,
-            onClick: () =>
-              void run(async () => {
-                const result = await host.setTrust(folder.token, !folder.trusted);
-                workspace.update(result.token, { trusted: result.trusted });
-              })
+            onClick: () => {
+              if (folder.trusted) return changeTrust(false);
+              setMessage(undefined);
+              setTrustRequest(folder.token);
+            }
           }
         ]
       : []),
@@ -373,6 +392,9 @@ export function LocalFilesBrowser() {
         presentation="workbench"
         key={folder.token}
         label={rootLabel}
+        root={{ name: rootLabel, icon: Monitor }}
+        columns={['modified', 'type', 'size']}
+        columnLabels={{ modified: interfaceCopy('修改时间') }}
         addressValue={currentAddress}
         onNavigateAddress={navigateAddress}
         preview={
@@ -513,15 +535,16 @@ export function LocalFilesBrowser() {
           ];
         }}
         loading={!listing}
+        refreshing={reading && Boolean(listing)}
         error={listing?.error}
-        notice={resultNotice}
+        notice={creatingHere || trustRequest === folder.token ? undefined : resultNotice}
         onRefresh={() => setRevision((value) => value + 1)}
         rememberScroll={false}
         emptyText={interfaceCopy('此文件夹为空')}
         footer={
           ((!host.listPage && limit < visibleEntries.length) || listing?.next) && (
             <Button
-              disabled={busy}
+              disabled={busy || reading}
               onClick={() => {
                 if (!listing?.next || !host.listPage) {
                   setLimit(limit + 200);
@@ -548,8 +571,31 @@ export function LocalFilesBrowser() {
         }
       />
       <Modal
+        open={trustRequest === folder.token && !folder.trusted}
+        confirmationTone="warning"
+        overlaySize="compact"
+        title={interfaceCopy('是否信任此文件夹？')}
+        okText={interfaceCopy('信任此文件夹')}
+        cancelText={interfaceCopy('仅浏览')}
+        confirmLoading={pending}
+        onCancel={() => !busy && setTrustRequest(undefined)}
+        onOk={() => {
+          if (!busy && trustRequest === folder.token && !folder.trusted) changeTrust(true);
+        }}
+      >
+        <p>{interfaceCopy('仅浏览可查看文件名和定位文件。信任后可打开原文件。')}</p>
+        <p>
+          {interfaceCopy('所选目录')}{' '}
+          <strong>{[folder.parentName, folder.name].filter(Boolean).join(' / ')}</strong>
+        </p>
+        <StatusNotice tone="info">{interfaceCopy('此决定适用于当前目录及其子目录。')}</StatusNotice>
+        {text?.error && resultNotice}
+      </Modal>
+      <Modal
         open={creatingHere}
-        title={interfaceCopy('新建文件夹')}
+        overlaySize="compact"
+        confirmationTone="warning"
+        title={interfaceCopy('在此位置新建文件夹？')}
         okText={interfaceCopy('创建')}
         cancelText={interfaceCopy('取消')}
         confirmLoading={pending}
@@ -559,7 +605,11 @@ export function LocalFilesBrowser() {
             /[/\\]/.test(folderName) ||
             ['.', '..'].includes(folderName.trim())
         }}
-        onCancel={() => !busy && setCreating(undefined)}
+        onCancel={() => {
+          if (busy) return;
+          setCreating(undefined);
+          setMessage(undefined);
+        }}
         onOk={() =>
           void run(async () => {
             if (
@@ -572,13 +622,24 @@ export function LocalFilesBrowser() {
           })
         }
       >
-        {creatingHere && <p>{[folder.name, ...creating.parts].join(' / ')}</p>}
+        <p>{interfaceCopy('新目录会写入本机。')}</p>
+        {creatingHere && (
+          <p>
+            {interfaceCopy('位置')}{' '}
+            <strong>
+              {[folder.parentName, folder.name, ...creating.parts].filter(Boolean).join(' / ')}
+            </strong>
+          </p>
+        )}
         <Input
           autoFocus
           aria-label={interfaceCopy('文件夹名称')}
           value={folderName}
           maxLength={255}
-          onChange={(e) => setFolderName(e.target.value)}
+          onChange={(event) => {
+            setFolderName(event.target.value);
+            setMessage(undefined);
+          }}
         />
         {text?.error && (
           <StatusNotice as="p" tone="error" role="alert">

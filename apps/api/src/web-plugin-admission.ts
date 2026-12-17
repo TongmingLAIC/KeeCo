@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { readResourceIdentity, type ResourceAuthentication } from '@keeco/identity';
 import type { PluginComponentBinding } from '@keeco/contracts';
+import { starmapPackage } from '@keeco/plugins/starmap';
 import {
   pgAccountPluginComponentIsCurrent,
   StandardPluginError,
@@ -19,13 +20,14 @@ export interface WebPluginUse {
 /** Account-scoped admission to a real shared Cordis service. Business repositories
  * retain their own identity and resource authorization; this owns no content. */
 export class WebPluginAdmission {
-  private readonly preparing = new Map<string, Promise<void>>();
+  private readonly preparing = new Map<string, ReturnType<typeof initializeHostBundle>>();
   constructor(
     private readonly options: {
       pool: Pool;
       service: StandardPluginService;
       host: HostBundleOwner;
       bundles: readonly HostBundle[];
+      sharedReady?(packageKey: string, digest: string): boolean;
       ownerContext(accountId: string): Promise<{ tenantId: string; userId: string } | null>;
     }
   ) {}
@@ -42,35 +44,30 @@ export class WebPluginAdmission {
     return { tenantId: context.tenantId, subjectId: context.userId, subjectKind: 'user' as const };
   }
 
-  async provision(proof: ResourceAuthentication): Promise<void> {
-    const actor = await this.actor(proof);
-    let preparing = this.preparing.get(proof.accountId);
+  private prepare(actor: StandardActor, accountId: string, bundle: HostBundle) {
+    const key = JSON.stringify([
+      accountId,
+      actor.tenantId,
+      actor.subjectId,
+      bundle.supply.packageKey
+    ]);
+    let preparing = this.preparing.get(key);
     if (!preparing) {
-      preparing = (async () => {
-        for (const bundle of this.options.bundles)
-          await initializeHostBundle(this.options.service, actor, bundle, {
-            enabled: this.options.host.available(bundle.supply.digest)
-          });
-      })().catch((error) => {
-        this.preparing.delete(proof.accountId);
-        throw error;
-      });
-      this.preparing.set(proof.accountId, preparing);
-      if (this.preparing.size > 256) this.preparing.delete(this.preparing.keys().next().value!);
+      preparing = initializeHostBundle(this.options.service, actor, bundle, {
+        enabled: this.options.host.available(bundle.supply.digest)
+      }).finally(() => this.preparing.delete(key));
+      this.preparing.set(key, preparing);
     }
-    await preparing;
+    return preparing;
   }
 
   async installation(proof: ResourceAuthentication, domain: string) {
-    if (proof.kind !== 'device-resource') await this.provision(proof);
     const actor = await this.actor(proof);
     const bundle = this.options.bundles.find(
       (row) => row.supply.packageKey === `@keeco/plugins/${domain}`
     );
     if (!bundle) throw new PluginUnavailableError();
-    const installation = await initializeHostBundle(this.options.service, actor, bundle, {
-      enabled: this.options.host.available(bundle.supply.digest)
-    });
+    const installation = await this.prepare(actor, proof.accountId, bundle);
     if (installation.owner?.kind !== 'account' || installation.owner.id !== proof.accountId)
       throw Object.assign(new Error('plugin_owner_changed'), { statusCode: 403 });
     return { actor, installation };
@@ -85,13 +82,9 @@ export class WebPluginAdmission {
    * A joining device has only its one-use code, not the issuing account's login session. */
   async devicePairing(accountId: string) {
     const actor = await this.ownerActor(accountId);
-    const bundle = this.options.bundles.find(
-      (row) => row.supply.packageKey === '@keeco/plugins/device-link'
-    );
+    const bundle = this.options.bundles.find((row) => row.supply.packageKey === starmapPackage);
     if (!bundle) throw new PluginUnavailableError();
-    const installation = await initializeHostBundle(this.options.service, actor, bundle, {
-      enabled: this.options.host.available(bundle.supply.digest)
-    });
+    const installation = await this.prepare(actor, accountId, bundle);
     if (installation.owner?.kind !== 'account' || installation.owner.id !== accountId)
       throw new PluginUnavailableError();
     const use = await this.activeBinding(actor, installation, accountId);
@@ -119,18 +112,25 @@ export class WebPluginAdmission {
           throw new PluginUnavailableError();
         throw error;
       });
+    const use = { actor, accountId, binding };
+    // A different live replica can own the acquisition. Its exact receipt must still be current.
     if (!this.options.host.ready(binding.installationId, binding.resourceId))
-      throw new PluginUnavailableError();
-    return { actor, accountId, binding };
+      await this.check(this.options.pool, use, false);
+    return use;
   }
 
   /** Run inside the original business transaction. The tenant lock is the same
    * lock used by StandardPluginStore, so stop/trust changes cannot pass a write.
    * No service calls here: their independent mutation transaction would deadlock. */
   async check(db: Pool | PoolClient, use: WebPluginUse, lock: boolean): Promise<void> {
+    const { binding } = use;
     if (
       !(await pgAccountPluginComponentIsCurrent(db, use, lock)) ||
-      !this.options.host.ready(use.binding.installationId, use.binding.resourceId)
+      (!this.options.host.ready(binding.installationId, binding.resourceId) &&
+        !(
+          binding.componentId === 'host' &&
+          this.options.sharedReady?.(binding.packageKey, binding.packageDigest)
+        ))
     )
       throw new PluginUnavailableError();
   }

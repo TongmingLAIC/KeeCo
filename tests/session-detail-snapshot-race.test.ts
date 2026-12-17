@@ -154,6 +154,52 @@ const mountDetail = (
   return app;
 };
 
+it('keeps task metadata on owner reads but omits it for a grant to one session', async () => {
+  const parts = await detailComposition();
+  const pairingId = newEntityId();
+  const deviceId = newEntityId();
+  let grantId: string | undefined;
+  const run = {
+    scheduledTask: true as const,
+    scheduledTaskId: newEntityId(),
+    scheduledTaskName: '定时简报',
+    scheduledAt: '2026-12-14T01:00:00.000Z'
+  };
+  const automationSessions = vi.fn(async () => ({ [parts.sessionId]: run }));
+  const app = Fastify();
+  registerSessionRoutes(app, {
+    ...parts,
+    application: allowedSessionApplication,
+    workspaceId: 'default',
+    resolveActor: () => ({ tenantId: parts.tenantId, userId: parts.userId }),
+    requestEvidence: () =>
+      grantId
+        ? {
+            peerAccess: { pairingId, grantId, deviceId, revision: 1, sessionId: parts.sessionId }
+          }
+        : {},
+    automationSessions
+  });
+  const read = async () => {
+    const response = await app.inject({ url: `/api/v1/sessions/${parts.sessionId}` });
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json().session;
+  };
+  try {
+    const local = await read();
+    expect(local).toMatchObject({ ...run, title: '边界验收会话' });
+    grantId = pairingId;
+    expect(await read()).toEqual(local);
+    grantId = newEntityId();
+    const shared = await read();
+    for (const key of Object.keys(run)) expect(shared).not.toHaveProperty(key);
+    expect({ ...shared, ...run }).toEqual(local);
+    expect(automationSessions).toHaveBeenCalledTimes(2);
+  } finally {
+    await app.close();
+  }
+});
+
 it('finishes route admission before entering a potentially long compaction command', async () => {
   const parts = await detailComposition();
   let guarded = false;

@@ -1,4 +1,5 @@
 import { LocalPeerConnections } from '@keeco/plugins/connections/client/LocalPeerConnections';
+import { starmapConnectionHref } from '@keeco/plugins/starmap/client';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Building2, ChevronRight, MonitorSmartphone } from 'lucide-react';
@@ -7,21 +8,17 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import './ProfileConnectionsSection.css';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
 
-export function nativeLinkSettings(key: 'enterprise-link' | 'device-link') {
-  return '/settings/capabilities/plugins?plugin=' + encodeURIComponent('@keeco/plugins/' + key);
-}
-
 function ConnectionShortcut({
-  plugin,
+  section,
   label,
   icon
 }: {
-  plugin: 'enterprise-link' | 'device-link';
+  section: 'devices' | 'enterprise';
   label: string;
   icon: ReactNode;
 }) {
   return (
-    <Link className="native-link-shortcut" to={nativeLinkSettings(plugin)}>
+    <Link className="native-link-shortcut" to={starmapConnectionHref(section)}>
       <span className="native-link-icon" aria-hidden>
         {icon}
       </span>
@@ -37,10 +34,12 @@ export default function ProfileDeviceConnections() {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const [connectOnOpen] = useState(() => params.get('connect') === '1');
+  const [detailOnOpen] = useState(() => params.get('peer'));
   useEffect(() => {
-    if (!params.has('connect')) return;
+    if (!params.has('connect') && !params.has('peer')) return;
     const next = new URLSearchParams(params);
     next.delete('connect');
+    next.delete('peer');
     if (next.get('view') === 'topology') next.delete('view');
     setParams(next, { replace: true, state: location.state });
   }, [params, setParams, location.state]);
@@ -52,26 +51,27 @@ export default function ProfileDeviceConnections() {
       {isLocalOwner(user) ? (
         <LocalPeerConnections
           connectOnOpen={connectOnOpen}
+          detailOnOpen={detailOnOpen}
           showCurrentDevice
           unavailableAction={
             <ConnectionShortcut
-              plugin="device-link"
-              label={copy('启用设备连接')}
+              section="devices"
+              label={copy('启用织星')}
               icon={<MonitorSmartphone size={20} />}
             />
           }
         />
       ) : (
         <ConnectionShortcut
-          plugin="device-link"
-          label={copy('KeeCo 设备连接')}
+          section="devices"
+          label={copy('管理设备连接')}
           icon={<MonitorSmartphone size={20} />}
         />
       )}
       {isLocalOwner(user) && (
         <ConnectionShortcut
-          plugin="enterprise-link"
-          label={copy('KeeCo 企业连接')}
+          section="enterprise"
+          label={copy('管理企业连接')}
           icon={<Building2 size={20} />}
         />
       )}

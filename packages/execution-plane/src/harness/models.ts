@@ -31,6 +31,7 @@
  */
 
 import type {} from '@keeco/harness/runtime/agent-loop';
+import { startHarnessTiming } from '@keeco/harness/core';
 import {
   LlmAdapter,
   type PreparedAdapterCall,
@@ -64,7 +65,8 @@ import {
   assertNativeModelInput,
   enterNativeModelInput,
   dispatchCallId,
-  publishNativeModelRetry,
+  nativeModelRetry,
+  publishNativeTiming,
   publishNativeModelContext
 } from './runs.js';
 
@@ -207,10 +209,10 @@ export class GovernedLlmAdapter extends LlmAdapter {
     return this.dispatch(client, options);
   }
 
-  private async *dispatch(
+  private async prepareDispatch(
     client: ModelClient,
     options: GenerateOptions
-  ): AsyncIterable<StreamChunk> {
+  ): Promise<{ client: ModelClient; request: ModelGenerateRequest }> {
     assertNativeModelInput(options, !!this.boundNamespace);
     // R03.1/R03.2: a registered resolver is the ONLY source of identity. A
     // call it cannot bind — unmapped session, sessionless request, run
@@ -220,6 +222,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     // carry an explicit controlled principal policy at the entry instead.)
     let invocation: InvocationContext | null = null;
     if (this.resolveInvocation) {
+      const routingStarted = Date.now();
       invocation = await this.resolveInvocation({
         sessionId: options.sessionId ?? null,
         callId: dispatchCallId(options),
@@ -234,10 +237,20 @@ export class GovernedLlmAdapter extends LlmAdapter {
         throw new Error(
           `governed dispatch refused: route ${options.provider}/${options.model} disagrees with the sealed binding model ${invocation.modelIdentifier}; the DSH model id is a routing request, never a re-selection (R03.2)`
         );
+      publishNativeTiming(options, 'routing', routingStarted);
     }
-    const mapped = mapNativeModelParts(options);
+    const retry = nativeModelRetry(options);
+    const selected = retry?.selection?.resolve(invocation);
+    if (selected && retry) {
+      invocation = selected.invocation;
+      client = this.clientFactory(selected.route.provider);
+      retry.recordRoute(selected.route);
+    }
+    const contextStarted = Date.now();
+    const mapped = mapNativeModelParts(selected ? { ...options, ...selected.route } : options);
     const request: ModelGenerateRequest = {
       acceptTruncatedOutput: true,
+      diagnosticPurpose: options.purpose ?? 'model',
       transcript: mapped.transcript,
       tools: mapped.tools,
       ...(mapped.instructions.length ? { instructions: mapped.instructions } : {}),
@@ -311,13 +324,32 @@ export class GovernedLlmAdapter extends LlmAdapter {
       ...(references ? { references } : {})
     });
     const manifest = request.contextPack;
+    publishNativeTiming(options, 'context', contextStarted, {
+      strategyVersion: manifest.strategyVersion
+    });
     request.beforeDispatch = async (current, signal) => {
-      assertNativeModelInput(options, !!this.boundNamespace);
-      assertContextPackInput(current, manifest);
-      await options.beforeDispatch?.(signal);
-      await projected?.validate(signal);
+      const end = startHarnessTiming('model.authorize');
+      try {
+        assertNativeModelInput(options, !!this.boundNamespace);
+        assertContextPackInput(current, manifest);
+        await options.beforeDispatch?.(signal);
+        await projected?.validate(signal);
+      } finally {
+        end?.();
+      }
       publishNativeModelContext(options, current);
     };
+    return { client, request };
+  }
+
+  private async *dispatch(
+    client: ModelClient,
+    options: GenerateOptions
+  ): AsyncIterable<StreamChunk> {
+    const initial = await this.prepareDispatch(client, options);
+    const { request } = initial;
+    const retry = nativeModelRetry(options);
+    const selection = retry?.selection;
 
     // R03.4: the consumer aborts upstream work when IT stops consuming
     // (early return/break), and the upstream signal aborts the governed
@@ -332,18 +364,40 @@ export class GovernedLlmAdapter extends LlmAdapter {
 
     const queue = new AsyncStreamQueue();
     const blocks = new StreamingBlocks();
-    request.onDelta = (delta) => {
+    const onDelta = (delta: ModelStreamDelta) => {
       if (fusedSignal.aborted) return;
       for (const chunk of blocks.onDelta(delta)) queue.push(chunk);
     };
+    request.onDelta = onDelta;
     void validateModelDispatch(request)
       .then(async () => {
         await enterNativeModelInput(options);
         assertNativeModelInput(options, !!this.boundNamespace);
         request.signal?.throwIfAborted();
-        return dispatchWithModelRetry(client, request, (progress) =>
-          publishNativeModelRetry(options, progress)
-        );
+        return dispatchWithModelRetry(
+          initial.client,
+          request,
+          (progress) => {
+            if (!progress && retry) selection?.close(retry.attemptId);
+            retry?.publish(progress);
+          },
+          (startedAt, reason) =>
+            publishNativeTiming(options, 'retry', startedAt, { errorCode: reason }),
+          retry && selection
+            ? {
+                open: () => selection.open(retry.attemptId),
+                refresh: async () => {
+                  const next = await this.prepareDispatch(client, options);
+                  next.request.signal = fusedSignal;
+                  next.request.onDelta = onDelta;
+                  await validateModelDispatch(next.request);
+                  return next;
+                }
+              }
+            : undefined
+        ).finally(() => {
+          if (retry) selection?.close(retry.attemptId);
+        });
       })
       .then((response) => {
         // R03.4: settle under the same stable block ids the deltas used —

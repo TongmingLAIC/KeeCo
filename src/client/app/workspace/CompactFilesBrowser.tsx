@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import type { ReactNode } from 'react';
 import { PersonalFilesBrowser } from './PersonalFilesBrowser';
 import './CompactFilesBrowser.css';
@@ -22,7 +23,10 @@ export function CompactFilesBrowser({
       {navigation}
       <div className="os-files-section-content compact-files-content">
         {!signedIn ? (
-          <p>{interfaceCopy('登录后查看你的文件与资料')}</p>
+          <GuestAccessEmpty
+            variant="rail"
+            description={interfaceCopy('登录后查看你的文件与资料')}
+          />
         ) : section === 'self' ? (
           <PersonalFilesBrowser compact onLocationChange={onLocationChange} />
         ) : (

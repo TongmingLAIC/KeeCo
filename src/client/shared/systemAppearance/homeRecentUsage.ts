@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { z } from 'zod';
 import { linkeeMemConnection } from '@keeco/plugins/memory/public';
 import type { AuthUser } from '../auth/AuthContext';
@@ -6,7 +6,9 @@ import { authSubjectId } from '../auth/subject';
 
 const identity = z.string().min(1);
 const named = { name: identity };
+const workspaceId = z.enum(['kee', 'meeting-records']);
 const entrySchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('workspace'), id: workspaceId }),
   z.object({
     kind: z.literal('plugin'),
     packageKey: identity,
@@ -45,11 +47,24 @@ export function homeRecentScope(user: AuthUser | null | undefined) {
 
 export function homeRecentKey(entry: HomeRecentEntry) {
   switch (entry.kind) {
+    case 'workspace':
+      return JSON.stringify([entry.kind, entry.id]);
     case 'plugin':
       return JSON.stringify([entry.kind, entry.packageKey]);
     case 'agent':
       return JSON.stringify([entry.kind, entry.id, entry.installationId, entry.entry]);
   }
+}
+
+export function useRecordHomeWorkspace(
+  user: AuthUser | null | undefined,
+  id: z.infer<typeof workspaceId>,
+  ready: boolean
+) {
+  const scope = ready ? homeRecentScope(user) : undefined;
+  useEffect(() => {
+    if (scope) recordHomeUsage(scope, [{ kind: 'workspace', id }]);
+  }, [id, scope]);
 }
 
 function readSnapshot(scope?: string) {

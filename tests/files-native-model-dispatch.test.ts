@@ -8,6 +8,7 @@ import {
   type DecisionRequest
 } from '@keeco/harness';
 import { newEntityId } from '@keeco/ids';
+import { nativeFinalizationRefusal } from '../packages/execution-plane/dist/harness/plan-progress.js';
 import { checkStreamedReadTakeover } from './helpers/streamed-read-takeover.js';
 import { filesNativeModelFixture } from './helpers/files-native-model.js';
 
@@ -35,8 +36,7 @@ it('binds an internal review to the pending SQLite decision and rechecks its ori
         provider: { id: 'keeco.session-tool-review', version: '1' },
         version: '1',
         mode: 'enforce',
-        timeoutMs: 60000,
-        maxContinuations: 0
+        timeoutMs: 60000
       }
     };
     const original = f.session.workingEvents().find((event) => event.type === 'user/message')!;
@@ -139,15 +139,55 @@ it('reads each live native proof once per state fence and reuses only its immuta
     async () => {}
   );
   const runReads = vi.spyOn(f.store, 'getRun');
+  const inputReads = vi.spyOn(f.store, 'getRunInput');
   const nativeReads = vi.spyOn(f.ledger, 'readModelDispatch');
   try {
     await f.validate(f.owner, f.invocation);
     expect(nativeReads.mock.calls.length).toBeGreaterThan(5);
-    expect(nativeReads.mock.calls.length).toBe(runReads.mock.calls.length);
+    expect(runReads).not.toHaveBeenCalled();
+    expect(nativeReads.mock.calls.length).toBe(inputReads.mock.calls.length);
+    const proofs = await Promise.all(nativeReads.mock.results.map((read) => read.value));
+    const first = proofs[0]!.correlation.modelInput!.request;
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(proofs.every((proof) => proof?.correlation.modelInput?.request === first)).toBe(true);
+    expect(nativeReads.mock.calls[0]![2]).toBeUndefined();
+    expect(nativeReads.mock.calls.slice(1).every((call) => call[2] === first)).toBe(true);
+    const recorded = proofs[0]!.correlation.modelInput!;
+    const replace = (intent: unknown) =>
+      f.db.query('UPDATE agent_call_correlations SET intent = ? WHERE run_id = ? AND call_id = ?', [
+        JSON.stringify(intent),
+        f.invocation.runId,
+        f.invocation.callId
+      ]);
+    for (const changed of [
+      { ...recorded, request: { ...first, system: 'tampered' } },
+      { ...recorded, entry: { ...recorded.entry, attempts: 0 } }
+    ]) {
+      await replace(changed);
+      expect(await f.ledger.readModelDispatch(f.ownership, f.invocation.callId, first)).toBeNull();
+    }
+    await replace(recorded);
+    await expect(f.validate(f.owner, f.invocation)).resolves.toBeUndefined();
+    const run = (await f.store.getRun(f.invocation.runId))!;
+    const scope = await f.store.getRunScope(run.id);
+    expect(scope).toMatchObject({
+      id: run.id,
+      tenantId: run.tenantId,
+      status: run.status,
+      input: { principal: run.input.principal, sessionContext: run.input.sessionContext }
+    });
+    expect(scope).not.toHaveProperty('binding');
+    expect(scope?.input).not.toHaveProperty('tools');
+    const input = await f.store.getRunInput(run.id);
+    expect(input?.binding).toEqual({ closureDigest: run.binding!.closureDigest });
+    expect(input?.parentRunId).toBe(run.parentRunId);
+    inputReads.mockResolvedValueOnce(null);
+    await expect(f.validate(f.owner, f.invocation)).rejects.toThrow('file_model_dispatch_invalid');
     await f.stop();
     await expect(f.validate(f.owner, f.invocation)).rejects.toThrow('file_model_dispatch_invalid');
   } finally {
     runReads.mockRestore();
+    inputReads.mockRestore();
     nativeReads.mockRestore();
     await f.cleanup();
   }
@@ -166,7 +206,10 @@ it('revalidates original tool sources using only the sealed native request befor
     undefined,
     undefined,
     false,
-    async (_run, messages) => {
+    async (source, messages) => {
+      const run = await source.read();
+      expect(run.id).toBe(source.id);
+      expect(run.binding?.tools).toBeDefined();
       observed.push([...messages]);
       if (denied) throw new Error('original_data_source_revoked');
       await during?.();
@@ -299,6 +342,45 @@ it('refuses a sealed non-user message claiming the initial user receipt', async 
     await expect(f.validate(f.owner, f.invocation)).rejects.toThrow(
       'file_model_initial_input_invalid'
     );
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('rejects finish before an undispatched write in the same model receipt across takeover', async () => {
+  const f = await filesNativeModelFixture('none');
+  try {
+    const { ownership, ledger, invocation, modelInput } = f;
+    const { runId, callId, attemptId } = invocation;
+    expect(
+      await ledger.enterModelDispatch({
+        ownership,
+        callId,
+        attemptId,
+        requestDigest: modelInput.requestDigest
+      })
+    ).toBe(true);
+    const [call] = await ledger.loadCorrelations(runId, [callId]);
+    await ledger.recordReceipt(
+      { ...call!, writerFence: ownership.writerFence },
+      {
+        outcome: 'succeeded',
+        result: {
+          toolCalls: [
+            { id: 'finish', name: 'agent.finish', arguments: '{}' },
+            { id: 'late', name: 'workspace.files.write', arguments: '{}' }
+          ],
+          finish: { kind: 'tool-calls' }
+        }
+      }
+    );
+    const refusal = async () =>
+      nativeFinalizationRefusal(runId, await ledger.loadProgressCorrelations(runId), 'finish');
+    expect(await refusal()).toMatch(/Observe work/);
+    await ledger.releaseWriter(ownership);
+    const claim = await ledger.claimQueuedRun(ownership);
+    expect(claim.claimed && claim.fence !== ownership.writerFence).toBe(true);
+    expect(await refusal()).toMatch(/Observe work/);
   } finally {
     await f.cleanup();
   }

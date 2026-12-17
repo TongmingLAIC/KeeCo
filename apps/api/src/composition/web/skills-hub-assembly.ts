@@ -1,6 +1,7 @@
 import type { SkillUseRecorder } from '@keeco/agent-runtime';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { AppConfig } from '@keeco/config';
+import { currentHostPlatform } from '@keeco/connections';
 import { SkillPublicationSource } from '@keeco/plugins/composition';
 import { communitySkillSource } from '@keeco/plugins/linkee-community';
 import {
@@ -16,7 +17,6 @@ import type { StandardPluginService } from '@keeco/plugin-platform';
 import type { SecretsBox } from '@keeco/secrets';
 import { postgresEngine, postgresIsolatedEngine, type createPool } from '@keeco/storage';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
-import { currentHostPlatform } from '@keeco/connections';
 import type { FastifyInstance } from 'fastify';
 import { installedMemoryGuide } from '../../memory-guide.js';
 import { publicSkillSource } from '../../public-skill-network.js';
@@ -101,12 +101,8 @@ export function assembleSkillsHub(deps: SkillsHubAssemblyDeps): SkillsHubAssembl
     runtime.context.pluginResources.attachSkillSource(skillStoreSource);
   }
   const skillHubStore = pool ? new SqlSkillHubStore(postgresIsolatedEngine(pool)) : null;
-  const skillHubPlatform = currentHostPlatform();
   const skillHubTarget = {
-    operatingSystem:
-      skillHubPlatform === 'darwin' || skillHubPlatform === 'win32'
-        ? skillHubPlatform
-        : ('linux' as const),
+    operatingSystem: currentHostPlatform(),
     clientType: 'web' as const
   };
   const skillHubSources: HubSourceConfig[] = config.skillHub

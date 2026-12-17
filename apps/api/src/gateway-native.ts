@@ -17,11 +17,14 @@ export interface NativeGatewayOptions {
 
 export interface NativeGatewayActor {
   gatewayKeyId?: string;
+  serviceAccountId?: string;
+  resolveModel?: (model: string) => string;
+  publicModelId?: (id: string) => string;
   remoteAddress?: string | null;
   tenantId: string;
   userId: string;
   accountAuthentication?: import('@keeco/identity').ResourceAuthentication;
-  authorizeModel?: (model: string, protocol: string) => Promise<void>;
+  authorizeModel?: (id: string, protocol: string) => Promise<void>;
 }
 
 export async function nativeGatewayInference(
@@ -141,7 +144,8 @@ export async function nativeGatewayInference(
   };
   try {
     const headers: Record<string, string> = {};
-    await actor.authorizeModel?.(model.trim(), protocol);
+    const resolved = actor.resolveModel?.(model.trim()) ?? model.trim();
+    await actor.authorizeModel?.(resolved, protocol);
     for (const key of [
       'anthropic-version',
       'anthropic-beta',
@@ -152,7 +156,8 @@ export async function nativeGatewayInference(
       if (typeof request.headers[key] === 'string') headers[key] = request.headers[key];
     const result = await options.nativeCall({
       ...actor,
-      modelIdentifier: model.trim(),
+      modelIdentifier: resolved,
+      ...(actor.resolveModel && { responseModelId: model.trim() }),
       request: {
         protocol,
         operation,
@@ -161,7 +166,7 @@ export async function nativeGatewayInference(
         signal: cancellation.signal,
         ...(actor.authorizeModel
           ? {
-              validateInput: async () => actor.authorizeModel!(model.trim(), protocol)
+              validateInput: async () => actor.authorizeModel!(resolved, protocol)
             }
           : {})
       }
@@ -234,6 +239,12 @@ export async function nativeGatewayInference(
       provider_budget_pricing_unavailable:
         'The provider has a spending budget, but verified model pricing is unavailable.',
       provider_http_error: 'The upstream model provider rejected the request.',
+      provider_adapter_busy: 'Model adapters are busy. Retry later.',
+      provider_adapter_unavailable: 'This host cannot run the model adapter.',
+      provider_request_too_large: 'This request exceeds the model adapter input limit.',
+      provider_unsupported_protocol:
+        'Check the model protocol, operation, version and input schema.',
+      provider_invalid_response: 'The model provider returned an invalid response.',
       provider_timeout: 'The upstream model provider timed out.',
       provider_unreachable: 'The upstream model provider could not be reached.'
     };
@@ -274,6 +285,7 @@ export function registerNativeMediaRoutes(
     );
   registerNativeVideoRoutes(app, prefix, requireActor, options);
   for (const [path, protocol] of [
+    ['/operations', 'model.extension'],
     ['/multimodal-embeddings', 'multimodal.embeddings'],
     ['/images/generations', 'openai.images.generations'],
     ['/images/edits', 'openai.images.edits'],

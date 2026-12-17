@@ -19,6 +19,13 @@
           "actionable": false
         },
         {
+          "ref": "dom:help",
+          "role": "link",
+          "name": "帮助",
+          "href": "https://example.test/help",
+          "actionable": true
+        },
+        {
           "ref": "dom:input-name",
           "role": "textbox",
           "name": "姓名",

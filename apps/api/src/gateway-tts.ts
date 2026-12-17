@@ -5,23 +5,23 @@
  * itself, …); Volcengine Doubao speaks its own HTTPS protocol. Credentials stay
  * inside this trusted boundary; the host speech port never sees them.
  */
+import { connectionModelServiceRoute } from '@keeco/contracts/omniroute/model-service-setup';
+import { createGovernedNativeModelCall, type GovernedNativeOptions } from '@keeco/execution-plane';
+import { readResponseLimited } from '@keeco/model-adapters/providers/http';
 import { Buffer } from 'node:buffer';
 import { lookupProtocol, type SpeechCueStyle } from '@keeco/model-adapters';
 import {
   PersonalLocalModelAccessPolicy,
-  ProviderCredentialResolver,
   modelCandidates,
   resolveAuthorizedModel,
   type GatewayTraceRecord,
   type ModelCatalogStore,
   type ModelPrincipal,
   type ProviderRecord,
-  type RouteRecord,
-  type TraceSink
+  type RouteRecord
 } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
-import { QuotaExceededError, type QuotaGuard } from '@keeco/quota';
-import type { UsageMeter } from '@keeco/usage';
+import { QuotaExceededError } from '@keeco/quota';
 import { versionedSpeechBase } from './gateway-tts-base.js';
 import {
   VOLCENGINE_TTS_PROTOCOL,
@@ -128,15 +128,15 @@ export async function readBounded(body: ReadableStream<Uint8Array> | null, limit
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export interface GatewayTtsOptions {
-  store: ModelCatalogStore;
-  credentials: ProviderCredentialResolver;
+export type GatewayTtsOptions = Pick<
+  GovernedNativeOptions,
+  'store' | 'credentials' | 'traceSink' | 'usageMeter' | 'quotaGuard' | 'fetchImpl'
+> & {
   principal: ModelPrincipal;
-  /** Governance, shaped like the realtime-transcription port's. Absent: no admission, trace or billing. */
-  quotaGuard?: Pick<QuotaGuard, 'enforceRequest' | 'peekRequest'>;
-  traceSink?: TraceSink;
-  usageMeter?: UsageMeter | null;
-}
+  assertCurrent?: () => Promise<void>;
+};
+
+type SpeechCatalog = Pick<GatewayTtsOptions, 'store' | 'credentials' | 'principal'>;
 
 /**
  * Operator-facing facts about one failed synthesis. Carried on the error so the
@@ -235,6 +235,7 @@ export async function resolveGatewayTts(
       modelId,
       protocol
     );
+    if (!binding.provider.baseUrl.startsWith('https://')) return null;
     return { binding, speechCues };
   } catch {
     /* not found, not authorized, or no usable route: none of these is a synthesis voice */
@@ -287,7 +288,7 @@ function speechRouteChanged(userGuidance: string): Error {
  * reads in the model's details and so the name they are likely to type.
  */
 async function speechModelsForProtocol(
-  options: GatewayTtsOptions,
+  options: SpeechCatalog,
   protocol: string
 ): Promise<Array<{ id: string; modelId: string; upstreamModelIds: string[] }>> {
   const policy = new PersonalLocalModelAccessPolicy(options.store, async (actor) => [actor]);
@@ -354,7 +355,7 @@ async function speechProtocolsOfNamed(
  * lets the transport answer for it, so its own errors stay as they were.
  */
 export async function resolveSpeechModelByName(
-  options: GatewayTtsOptions,
+  options: SpeechCatalog,
   input: { modelIdentifier: string; protocol: string }
 ): Promise<string | null> {
   const wanted = input.modelIdentifier.trim().toLowerCase();
@@ -501,20 +502,19 @@ export async function gatewayTtsMediaSynthesis(
   return audio;
 }
 
-/** Re-reads the resolved route and refuses it when it no longer matches what was authorized. */
-async function currentRoute(
-  options: GatewayTtsOptions,
-  binding: Awaited<ReturnType<typeof resolveAuthorizedModel>>,
-  protocol: GatewayTtsProtocol
+function matchesSpeechRoute(
+  binding: ResolvedGatewayTts['binding'],
+  candidate: ResolvedGatewayTts['binding']
 ) {
-  const [provider, route] = await Promise.all([
-    options.store.getProvider(binding.model.tenantId, binding.provider.id),
-    options.store.getRoute(binding.model.tenantId, binding.route.id)
-  ]);
-  if (!provider || provider.status !== 'active' || provider.baseUrl !== binding.provider.baseUrl)
-    throw new Error('app_host_speech_route_changed');
-  if (!route || route.protocol !== protocol) throw new Error('app_host_speech_route_changed');
-  return { provider, route, apiKey: options.credentials.resolve(provider) };
+  return (
+    candidate.model.id === binding.model.id &&
+    candidate.route.id === binding.route.id &&
+    candidate.route.protocol === binding.route.protocol &&
+    candidate.route.upstreamModelId === binding.route.upstreamModelId &&
+    candidate.provider.id === binding.provider.id &&
+    candidate.provider.baseUrl === binding.provider.baseUrl &&
+    candidate.provider.modelService?.digest === binding.provider.modelService?.digest
+  );
 }
 
 /** What one synthesis asks of the provider and what it got back. */
@@ -528,15 +528,7 @@ interface GovernedSynthesis {
   voice: string;
 }
 
-/**
- * Admits, traces and bills one upstream synthesis. Every protocol goes through
- * here, so the OpenAI-compatible and both Volcengine protocols are accounted
- * alike. Without governance injected this only runs the synthesis, which is
- * what the narration port did before governance existed.
- *
- * A refusal here is a billing or quota outcome, not a provider failure: the
- * person is told what to change, and the existing failure guidance is left alone.
- */
+/** Volcengine reports its own billed character count in the final frame. */
 async function governed<T extends object>(
   options: GatewayTtsOptions,
   request: GovernedSynthesis,
@@ -688,72 +680,76 @@ async function peekGate(
 
 /** Builds the one-shot synthesizer for a resolved `segment-duration` binding. */
 export function gatewayTtsSynthesize(
-  options: GatewayTtsOptions,
+  settings: GatewayTtsOptions,
   binding: Awaited<ReturnType<typeof resolveAuthorizedModel>>
 ): GatewayTtsVoice['synthesize'] {
+  const protocol = 'openai.audio.speech';
+  const { principal, assertCurrent, ...options } = settings;
+  const policy = new PersonalLocalModelAccessPolicy(options.store, async (actor) => [actor]);
+  const { provider, route } = binding;
+  const adapter = connectionModelServiceRoute(provider, protocol)?.adapter;
+  const url = adapter
+    ? provider.baseUrl.replace(/\/+$/, '') + adapter.path
+    : versionedSpeechBase(provider.baseUrl) + '/audio/speech';
+  const call = createGovernedNativeModelCall({
+    ...options,
+    policy,
+    acceptsRoute: (candidate) => !('kind' in candidate) && matchesSpeechRoute(binding, candidate)
+  });
   return async ({ text, model, voice, signal }) => {
-    const { provider, route, apiKey } = await currentRoute(options, binding, 'openai.audio.speech');
-    const url = new URL(`${versionedSpeechBase(provider.baseUrl)}/audio/speech`);
-    if (url.protocol !== 'https:') throw new Error('app_host_speech_endpoint_invalid');
-    // Request facts for diagnostics. Never the credential, never the narration.
-    const request = { url: url.toString(), model, voice, inputChars: Array.from(text).length };
-    const failure = (code: string, detail: Record<string, unknown>, cause?: unknown) =>
-      Object.assign(new Error(code, cause === undefined ? undefined : { cause }), {
-        speechDiagnostic: { ...request, ...detail }
-      });
-    const { audio } = await governed(
-      options,
-      { binding, provider, route, protocol: 'openai.audio.speech', text, voice },
-      async () => {
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            model,
-            input: text,
-            voice,
-            response_format: 'mp3'
-          }),
-          signal
-        }).catch((cause: unknown) => {
-          // The transport failed before any status line existed: this is not a
-          // provider refusal and changing the voice cannot fix it.
-          if (signal.aborted) throw cause;
-          throw failure(
-            'app_host_speech_upstream_unreachable',
-            { reason: transportReason(cause) },
-            cause
-          );
-        });
-        if (!response.ok) {
-          // Bounded, classified excerpt of the provider's own answer. The full
-          // body may echo request data or be arbitrarily large, so at most a few
-          // kilobytes are read and only a short sanitized head is retained.
-          const rejected = await readBounded(response.body, 4096);
-          await response.body?.cancel().catch(() => undefined);
-          throw failure(`app_host_speech_upstream_rejected_${response.status}`, {
-            status: response.status,
-            reason: rejectionReason(rejected),
-            upstreamMessage: upstreamExcerpt(rejected, [apiKey, text])
-          });
+    signal.throwIfAborted();
+    if (model !== route.upstreamModelId) throw new Error('app_host_speech_route_changed');
+    const failure = (code: string, reason: string, status?: number) =>
+      Object.assign(new Error(code), {
+        speechDiagnostic: {
+          url,
+          model,
+          voice,
+          inputChars: Array.from(text).length,
+          reason,
+          status
         }
-        const audio = new Uint8Array(
-          await response.arrayBuffer().catch((cause: unknown) => {
-            if (signal.aborted) throw cause;
-            throw failure(
-              'app_host_speech_upstream_interrupted',
-              { status: response.status },
-              cause
-            );
-          })
-        );
-        // This protocol reports no billed count, so the estimate stands.
-        return { audio };
+      });
+    const result = await call({
+      tenantId: principal.tenantId,
+      userId: principal.userId,
+      ...(principal.accountAuthentication && {
+        accountAuthentication: principal.accountAuthentication
+      }),
+      modelIdentifier: binding.model.id,
+      request: {
+        protocol,
+        body: { input: text, voice, ...(!adapter && { response_format: 'mp3' }) },
+        signal,
+        ...(assertCurrent && { validateInput: assertCurrent })
       }
-    );
+    }).catch((cause: unknown) => {
+      signal.throwIfAborted();
+      const error = cause as { code?: unknown; status?: number; httpStatus?: number } | null;
+      const reason =
+        typeof error?.code === 'string' && /^[a-z_]{1,64}$/.test(error.code)
+          ? error.code
+          : 'model_dispatch_failed';
+      const status = error?.status ?? error?.httpStatus;
+      if (reason === 'provider_unreachable' || reason === 'provider_timeout')
+        throw failure('app_host_speech_upstream_unreachable', reason);
+      if (reason === 'model_revision_drift' || reason === 'model_route_unavailable')
+        throw failure('app_host_speech_route_changed', reason, status);
+      if (typeof status === 'number' && status >= 400 && status < 600)
+        throw failure(`app_host_speech_upstream_rejected_${status}`, reason, status);
+      throw failure('app_host_speech_upstream_invalid', reason);
+    });
+    const type = result.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
+    if (!type?.startsWith('audio/') && type !== 'application/octet-stream') {
+      await result.body.cancel().catch(() => {});
+      throw failure('app_host_speech_upstream_invalid', 'invalid_audio_type', result.status);
+    }
+    const audio = await readResponseLimited(new Response(result.body), 8_000_000).catch(() => {
+      signal.throwIfAborted();
+      throw failure('app_host_speech_upstream_interrupted', 'audio_read_failed', result.status);
+    });
+    if (!audio.length)
+      throw failure('app_host_speech_upstream_invalid', 'empty_audio', result.status);
     return audio;
   };
 }
@@ -768,25 +764,45 @@ export function gatewayTtsSynthesizeTimeline(
   options: GatewayTtsOptions,
   binding: Awaited<ReturnType<typeof resolveAuthorizedModel>>
 ): GatewayTtsTimelineVoice['synthesizeTimeline'] {
-  return async ({ text, voice, signal }) => {
-    const route = await options.store.getRoute(binding.model.tenantId, binding.route.id);
-    const protocol = route?.protocol;
-    if (!route || (protocol !== VOLCENGINE_TTS_PROTOCOL && protocol !== VOLCENGINE_TTS_3_PROTOCOL))
+  return async ({ text, model, voice, signal }) => {
+    signal.throwIfAborted();
+    const current = await resolveGatewayTts(options, binding.model.id);
+    if (
+      !current ||
+      !matchesSpeechRoute(binding, current.binding) ||
+      model !== binding.route.upstreamModelId
+    )
       throw new Error('app_host_speech_route_changed');
-    const { provider, apiKey } = await currentRoute(options, binding, protocol);
-    const upstream = { baseUrl: provider.baseUrl, apiKey };
-    return governed(options, { binding, provider, route, protocol, text, voice }, () =>
-      protocol === VOLCENGINE_TTS_PROTOCOL
-        ? synthesizeVolcengineTts(
-            {
-              text,
-              resource: route.upstreamModelId as VolcengineTtsResource,
-              speaker: voice,
-              signal
-            },
-            upstream
-          )
-        : synthesizeVolcengineTts3({ text, model: route.upstreamModelId, voice, signal }, upstream)
+    const { route, provider } = current.binding;
+    const protocol = route.protocol;
+    if (protocol !== VOLCENGINE_TTS_PROTOCOL && protocol !== VOLCENGINE_TTS_3_PROTOCOL)
+      throw new Error('app_host_speech_route_changed');
+    return governed(
+      options,
+      { binding: current.binding, provider, route, protocol, text, voice },
+      async () => {
+        await options.assertCurrent?.();
+        signal.throwIfAborted();
+        const upstream = {
+          baseUrl: provider.baseUrl,
+          apiKey: options.credentials.resolve(provider),
+          ...(options.fetchImpl && { fetchImpl: options.fetchImpl })
+        };
+        return protocol === VOLCENGINE_TTS_PROTOCOL
+          ? synthesizeVolcengineTts(
+              {
+                text,
+                resource: route.upstreamModelId as VolcengineTtsResource,
+                speaker: voice,
+                signal
+              },
+              upstream
+            )
+          : synthesizeVolcengineTts3(
+              { text, model: route.upstreamModelId, voice, signal },
+              upstream
+            );
+      }
     );
   };
 }

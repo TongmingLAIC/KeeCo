@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Bot, ChevronRight, Folder } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -6,7 +7,13 @@ import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/inter
 import { KeeBadge, KeeCard, KeeLoadFailure } from './KeeCard';
 import { pendingCount, type KeeActivityPage, type WaitingSession } from './workspace';
 
-export function KeeWaitingList({ sessions }: { sessions: WaitingSession[] }) {
+export function KeeWaitingList({
+  sessions,
+  detailed
+}: {
+  sessions: WaitingSession[];
+  detailed?: boolean;
+}) {
   if (!sessions.length) return <p className="kee-card-state">{copy('暂无待处理事项')}</p>;
   return (
     <ul className="kee-card-list">
@@ -16,8 +23,10 @@ export function KeeWaitingList({ sessions }: { sessions: WaitingSession[] }) {
             className="kee-row-link"
             to={'/session/' + encodeURIComponent(record.detail.session.id)}
           >
+            {detailed && <Folder size={18} aria-hidden />}
             <span>{record.detail.session.title || copy('会话')}</span>
             <small>{copy('{{v0}} 项待处理', { v0: pendingCount(record) })}</small>
+            {detailed && <ChevronRight size={16} aria-hidden />}
           </Link>
         </li>
       ))}
@@ -69,7 +78,7 @@ export function KeeFollowUp({
           {waitingFailed ? (
             <KeeLoadFailure title={copy('待处理事项暂时无法加载')} retry={retryWaiting} />
           ) : sessions ? (
-            <KeeWaitingList sessions={sessions} />
+            <KeeWaitingList sessions={sessions} detailed />
           ) : (
             <p role="status" className="kee-card-state">
               {copy('正在读取跟进事项')}
@@ -111,7 +120,9 @@ export function KeeFollowUp({
                   className="kee-goal-link"
                   to={'/session/' + encodeURIComponent(goal.sessionId)}
                 >
-                  {goal.objective}
+                  <Bot size={18} aria-hidden />
+                  <span>{goal.objective}</span>
+                  <ChevronRight size={16} aria-hidden />
                 </Link>
                 <small>{goal.title || copy('会话')}</small>
               </li>

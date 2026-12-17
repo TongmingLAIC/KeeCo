@@ -310,15 +310,21 @@ describePg('production API and worker execution composition', () => {
           method: 'POST',
           url: '/api/self/v1/gateway/api-keys',
           headers,
-          payload: { name: 'policy-test' }
+          payload: { name: 'policy-test', modelScope: [model.json().data.id], expiresAt: null }
         });
         expect(key.statusCode, key.body).toBe(201);
+        const copied = await built.app.inject({
+          method: 'POST',
+          headers,
+          url: '/api/self/v1/gateway/api-keys/copy?id=' + key.json().id
+        });
+        expect(copied.statusCode).toBe(200);
         const keyDenied = await built.app.inject({
           method: 'POST',
-          url: '/api/gateway/v1/chat/completions',
-          headers: { authorization: `Bearer ${key.json().token}` },
+          url: '/api/llm/v1/chat/completions',
+          headers: { authorization: `Bearer ${copied.json().token}` },
           payload: {
-            model: 'wire-model',
+            model: 'wire/fixture',
             messages: [{ role: 'user', content: 'blocked' }],
             tools: [{}]
           }

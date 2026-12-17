@@ -1,0 +1,23 @@
+.platform-home-more {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--keeco-space-4);
+}
+.keeco-platform-console .console-home {
+  gap: var(--console-gap);
+}
+.keeco-platform-console .console-home > .platform-tenant-ranking {
+  margin-top: calc(var(--keeco-space-1) / 2);
+}
+.keeco-platform-console .console-home .platform-dashboard-list a {
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-platform-console .console-home .platform-dashboard-list a:is(:focus-visible, :hover) {
+  color: var(--keeco-color-primary);
+  text-decoration: underline;
+}
+.keeco-platform-console .platform-tenant-ranking .keeco-panel-extra > * {
+  min-width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-3));
+}

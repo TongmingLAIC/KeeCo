@@ -174,16 +174,10 @@ describe('replaceable Office history strategy', () => {
       readRevisionMetadata
     });
     expect(await authorize(f.run, [f.evidence])).toEqual([true]);
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('WITH RECURSIVE lineage'), [
-      'current',
-      'tenant',
-      'tenant',
-      'owner',
-      'current',
-      'tenant',
-      'workspace',
-      'owner'
-    ]);
+    expect(query).toHaveBeenCalledWith(
+      expect.objectContaining({ text: expect.stringContaining('WITH RECURSIVE lineage') }),
+      ['current', 'tenant', 'tenant', 'owner', 'current', 'tenant', 'workspace', 'owner']
+    );
     expect(readRevisionMetadata).toHaveBeenCalledWith(
       { tenantId: 'tenant', userId: 'owner' },
       'document',

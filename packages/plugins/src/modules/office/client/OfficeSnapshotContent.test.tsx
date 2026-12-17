@@ -120,6 +120,49 @@ it('applies a snapshot cell strike, vertical alignment and wrap', async () => {
   expect(text.style.whiteSpace).toBe('pre-wrap');
 });
 
+it('shrinks a snapshot shrinkToFit cell onto one line', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            cells: [
+              {
+                cell: 'A1',
+                value: '一段很长的文字',
+                format: { shrinkToFit: true, fontSizePt: 20 }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const cell = (await screen.findByText('一段很长的文字')).closest('td') as HTMLTableCellElement;
+  const text = cell.querySelector('span') as HTMLSpanElement;
+  expect(text.style.whiteSpace).toBe('nowrap');
+  expect(text.style.fontSize).toBe('17pt');
+});
+
 it('aligns an unformatted snapshot cell to the bottom like Excel', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',
@@ -238,6 +281,44 @@ it('sizes snapshot columns and rows by their stored widths and heights', async (
   expect((bodyRows[0] as HTMLElement).style.height).toBe('30pt');
   // A zero height is a collapsed row, not a missing one, so it stays 0pt.
   expect((bodyRows[1] as HTMLElement).style.height).toBe('0pt');
+});
+
+it('sizes snapshot columns by sheetFormatPr@defaultColWidth when they have no stored width', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            defaultColumnWidth: 12,
+            cells: [{ cell: 'A1', value: 'A1-值' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('A1-值');
+  const cols = document.querySelectorAll('colgroup col');
+  // 12 * 7 + 5 = 89px; A is the first data column after the row-number gutter.
+  expect((cols[1] as HTMLElement).style.width).toBe('89px');
 });
 
 it('shows a snapshot sheet chart below the value grid', async () => {
@@ -644,8 +725,8 @@ it('omits a hidden worksheet from the snapshot tab strip', async () => {
       inspect: {
         kind: 'xlsx',
         sheets: [
-          { sheetId: 's1', name: '隐藏表', rowCount: 0, visibility: 'hidden', cells: [] },
-          { sheetId: 's2', name: '可见表', rowCount: 0, cells: [] }
+          { sheetId: 's1', name: '隐藏表', visibility: 'hidden', rowCount: 1, cells: [] },
+          { sheetId: 's2', name: '可见表', rowCount: 1, cells: [] }
         ]
       }
     }
@@ -656,12 +737,7 @@ it('omits a hidden worksheet from the snapshot tab strip', async () => {
       inspect: {
         kind: 'xlsx',
         sheets: [
-          {
-            sheetId: 's2',
-            name: '可见表',
-            rowCount: 1,
-            cells: [{ cell: 'A1', value: 'A1-值' }]
-          }
+          { sheetId: 's2', name: '可见表', rowCount: 1, cells: [{ cell: 'A1', value: 'A1-值' }] }
         ]
       }
     }
@@ -825,8 +901,8 @@ it('shows a colored dot on a snapshot sheet tab that sets a tab color', async ()
       inspect: {
         kind: 'xlsx',
         sheets: [
-          { sheetId: 's1', name: '红色表', rowCount: 0, tabColor: '#ff0000', cells: [] },
-          { sheetId: 's2', name: '普通表', rowCount: 0, cells: [] }
+          { sheetId: 's1', name: '红色表', tabColor: '#ff0000', rowCount: 1, cells: [] },
+          { sheetId: 's2', name: '普通表', rowCount: 1, cells: [] }
         ]
       }
     }
@@ -836,7 +912,7 @@ it('shows a colored dot on a snapshot sheet tab that sets a tab color', async ()
     result: {
       inspect: {
         kind: 'xlsx',
-        sheets: [{ sheetId: 's1', name: '红色表', rowCount: 0, tabColor: '#ff0000', cells: [] }]
+        sheets: [{ sheetId: 's1', name: '红色表', tabColor: '#ff0000', rowCount: 1, cells: [] }]
       }
     }
   }));
@@ -1314,4 +1390,41 @@ it('vertically centers a snapshot page body when the section sets vAlign', async
   expect(body.style.justifyContent).toBe('center');
   // jsdom expands the flex shorthand.
   expect(body.style.flexGrow).toBe('1');
+});
+
+it('drops the space before a contextual-spacing snapshot paragraph after the first', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '第一段',
+            format: { spaceBeforePt: 12, contextualSpacing: true },
+            runs: [{ text: '第一段' }]
+          },
+          {
+            blockId: 'p2',
+            type: 'paragraph',
+            text: '第二段',
+            format: { spaceBeforePt: 12, contextualSpacing: true },
+            runs: [{ text: '第二段' }]
+          }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('第二段');
+  const first = screen.getByText('第一段').closest('p') as HTMLParagraphElement;
+  const second = screen.getByText('第二段').closest('p') as HTMLParagraphElement;
+  expect(first.style.marginTop).toBe('12pt');
+  expect(second.style.marginTop).toBe('0px');
 });

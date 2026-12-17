@@ -1,11 +1,52 @@
 import { RouteError, RouteReply, type HostRoute } from '@keeco/contracts/host-route';
 import { z } from 'zod';
-import type { SessionActorRef } from './admission.js';
-import type { SessionService } from './service.js';
+import {
+  sessionRecoveryRequestSchema,
+  type SessionSubmissionRequest
+} from '@keeco/contracts/session-inputs';
+import { SessionError, type SessionRecord } from './domain.js';
+import type { SessionAdmissionStore, SessionActorRef } from './admission.js';
+import type { SessionService, SubmitBody } from './service.js';
+
+export function prepareSessionSubmission(body: SessionSubmissionRequest): SubmitBody | RouteError {
+  const blocks = Array.isArray(body.content) ? body.content : [];
+  if (blocks.some((block) => block.type === 'interaction_response'))
+    return new RouteError(400, 'interaction_response_requires_owner', '请在对应问题中提交回答。');
+  const structured = Array.isArray(body.content) ? undefined : body.content;
+  const text =
+    body.text ??
+    structured?.text ??
+    blocks
+      .filter((block) => block.type === 'text')
+      .map((block) => block.text)
+      .join('\n');
+  const annotations = structured?.annotations;
+  if (!text.trim() && !(body.kind === 'steer' && annotations?.length))
+    return new RouteError(400, 'invalid_request', '输入内容不能为空。');
+  return {
+    ...body,
+    text,
+    // A discussion review only admits plain text. Retain explicit structured input for refusal.
+    content:
+      body.discussionReference?.kind === 'review' && body.content === undefined
+        ? undefined
+        : {
+            text,
+            ...(annotations?.length ? { annotations } : {})
+          },
+    attachmentVersionIds: [
+      ...new Set([
+        ...body.attachmentVersionIds,
+        ...blocks.filter((block) => block.type === 'attachment').map((block) => block.versionId)
+      ])
+    ]
+  };
+}
 
 export interface SessionInputRouteContext {
   tenantId: string;
   actor: SessionActorRef;
+  recover: SessionAdmissionStore['recoverConversation'];
   service: Pick<SessionService, 'createDraft' | 'submissionStatus' | 'control'>;
   /** Runs a control that sends new visible work under the host's Sessions application policy. */
   sending<T>(task: () => Promise<T>): Promise<T>;
@@ -108,7 +149,51 @@ export const sessionControlRoute: HostRoute<SessionInputRouteContext> = {
   }
 };
 
+export function sessionRecoveryView(
+  session: SessionRecord,
+  actorId: string,
+  owner: boolean,
+  historyFromInputSeq: number
+) {
+  const latest = session.conversationRecovery?.latest;
+  if (
+    !owner ||
+    historyFromInputSeq > 1 ||
+    latest?.actorId !== actorId ||
+    session.nextInputSeq - 1 !== latest.throughInputSeq
+  )
+    return {};
+  return { recovery: { id: latest.id, inputSeq: latest.inputSeq, draft: latest.draft } };
+}
+
+export const sessionRecoveryRoute: HostRoute<SessionInputRouteContext> = {
+  method: 'POST',
+  path: '/api/v1/sessions/:sessionId/recovery',
+  operation: 'session.recover',
+  async handler(ctx, { params, body }) {
+    const parsed = sessionRecoveryRequestSchema.safeParse(body);
+    if (!parsed.success) throw new RouteError(400, 'invalid_request', '检查点请求不合法。');
+    try {
+      const { id, inputSeq, draft } = await ctx.recover({
+        ...parsed.data,
+        tenantId: ctx.tenantId,
+        actorId: ctx.actor.id,
+        sessionId: (params as { sessionId: string }).sessionId
+      });
+      return { id, inputSeq, draft };
+    } catch (error) {
+      if (!(error instanceof SessionError)) throw error;
+      throw new RouteError(
+        error.code === 'permission_denied' ? 403 : error.code === 'session_not_found' ? 404 : 409,
+        error.code,
+        error.message
+      );
+    }
+  }
+};
+
 export const sessionInputRoutes = [
+  sessionRecoveryRoute,
   createSessionDraftRoute,
   sessionSubmissionStatusRoute,
   sessionControlRoute

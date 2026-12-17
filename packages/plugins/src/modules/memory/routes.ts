@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import {
-  MEMORY_DOCUMENT_BODY_LIMIT,
   deleteScopedMemorySchema,
   memoryRecallPreviewSchema,
   memoryScopeRefSchema,
@@ -83,7 +82,6 @@ export const saveMemoryDocumentRoute = {
   method: 'POST',
   path: '/api/v1/memory/document',
   operation: 'memory.document.save' as const,
-  bodyLimit: MEMORY_DOCUMENT_BODY_LIMIT,
   handler: guarded((ctx, { body }) => ctx.memory.saveDocument(saveMemoryDocumentSchema.parse(body)))
 } satisfies Route;
 

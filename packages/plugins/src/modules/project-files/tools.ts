@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   projectExecutionQuerySchema,
   projectFilePathSchema,
+  projectSourcePathsSchema,
   type ProjectExecutionQuery
 } from '@keeco/contracts';
 import { sessionToolContext } from '../tool-context.js';
@@ -23,7 +24,13 @@ export interface ProjectProcessToolsPort {
     input: ProjectFileCall & ProjectExecutionQuery
   ): Promise<import('@keeco/contracts').ProjectExecutionReview>;
   run(
-    input: ProjectProcessCall & { command: string[]; cwd?: string; timeoutMs?: number }
+    input: ProjectProcessCall & {
+      command: string[];
+      cwd?: string;
+      sourcePaths?: string[];
+      verifyBehavior?: string;
+      timeoutMs?: number;
+    }
   ): Promise<unknown>;
 }
 
@@ -44,7 +51,7 @@ export function projectProcessNativeTools(
       id: 'project.process.review',
       sideEffect: 'none',
       description:
-        'Read durable command execution records for this session project without starting or replaying a command. With no arguments, return the newest 20 records. Pass nextCursor as before to read older pages, or pass a recorded executionId to retrieve that one receipt; do not combine them. A null nextCursor marks the end. Inspect status, actual exit code, cancellation, timeout, truncated output, sourceCurrent and workspace sync conflicts. running/interrupted or a missing result is not success. sourceCurrent compares the recorded source snapshot, not semantic correctness. Recheck current files and authorization before continuing work.',
+        'Read saved command records without running a command. Defaults to the latest 20. Pass nextCursor as before for older records until null, or supply only executionId for one receipt. Check status, exit code, cancellation, timeout, truncated output and workspace conflicts. Running, interrupted or missing results cannot prove success. sourceCurrent compares only the recorded inputs (sourcePaths when present). Recheck files and authorization before continuing.',
       schema: projectExecutionQuerySchema,
       async run(input, run, signal, dispatch) {
         const query = projectExecutionQuerySchema.parse(input);
@@ -67,10 +74,24 @@ export function projectProcessNativeTools(
       activity: 'command',
       executionTimeoutMs: 660_000,
       description:
-        "Run a command in this session's isolated copy of the current working folder. Omit cwd for the project root; otherwise use a project-relative directory such as src, never /workspace or a host path. command is an argv array using installed runtime executables (such as node and npm), not host paths. For temporary files use the runtime temp directory (TMPDIR or os.tmpdir()). Network is disabled. For local folder projects, a bounded source snapshot excludes credentials, Git metadata and host dependency caches; generated files are discarded and source edits must use workspace.files tools. If project.environment tools are available, review and explicitly prepare locked npm dependencies first. Matching prepared archives are installed offline with lifecycle scripts disabled before this command; stale, damaged or incomplete environments fail instead of downloading. Use git.status and git.diff for repository status and diffs. The durable receipt records source digest, image, dependency binding when used, exit code, cancellation, timeout and bounded output. A zero exit code proves only this command's result. Other dependencies must already exist in the image or included project files.",
+        "Run argv with installed executables (e.g. node, npm) in this session's isolated workspace. Network is disabled. Use TMPDIR or os.tmpdir() for temporary files. Local snapshots exclude credentials, Git metadata and host caches. Generated files are discarded. Edit via workspace.files and inspect the repository via git.status or git.diff. Use project.environment tools when available to review and prepare locked npm dependencies. Matching archives install offline without lifecycle scripts. Other dependencies must exist in the image or snapshot. Check the saved source digest, image, dependency binding, exit code, cancellation, timeout and bounded output. A pass covers only this command and its inputs.",
       sideEffect: 'external-unknown',
       schema: z.strictObject({
         command: z.array(z.string().min(1).max(2_000)).min(1).max(64),
+        verifyBehavior: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe(
+            'Local folders only. For a requirement the suite misses, name the behavior checked by this assertion command. Fail with nonzero exit on mismatch. This additional check must pass on current inputs. Omit for exploration.'
+          ),
+        sourcePaths: projectSourcePathsSchema
+          .optional()
+          .describe(
+            'Local folders only. Snapshot just these root-relative files and recursive directories, without globs. Include tests, config, shared code and dependency manifests as needed. cwd never selects inputs. Omit for the full snapshot.'
+          ),
         cwd: projectFilePathSchema
           .optional()
           .describe(
@@ -90,6 +111,12 @@ export function projectProcessNativeTools(
             runId: run.id,
             callId: ctx.callId,
             command: input['command'] as string[],
+            ...(input['verifyBehavior']
+              ? { verifyBehavior: input['verifyBehavior'] as string }
+              : {}),
+            ...(input['sourcePaths'] !== undefined
+              ? { sourcePaths: projectSourcePathsSchema.parse(input['sourcePaths']) }
+              : {}),
             ...(input['cwd'] ? { cwd: input['cwd'] as string } : {}),
             ...(input['timeoutMs'] !== undefined
               ? { timeoutMs: input['timeoutMs'] as number }

@@ -4,14 +4,23 @@ import { retainedNativeMedia } from './local-file-native-media.js';
 import { retainedLegacyMedia } from './local-file-legacy-media.js';
 import type { DocumentConsumerGuard } from '@keeco/document';
 import type { ModelContentPart } from '@keeco/agent-runtime';
-import type { ModelDispatchInput, RunLedgerPort } from '@keeco/harness';
+import {
+  sealModelDispatchInput,
+  type ModelDispatchInput,
+  type RunLedgerPort
+} from '@keeco/harness';
 import { isDriverState } from '@keeco/agent-runtime';
 import {
   GRAPH_DRIVER_VERSION,
   graphModelInputCurrent,
   type GraphDriverState
 } from '@keeco/agent-runtime/graph';
-import type { ModelGenerateRequest, RunRecord, RunStore } from '@keeco/agent-runtime';
+import type {
+  ModelGenerateRequest,
+  RunInputSnapshot,
+  RunRecord,
+  RunStore
+} from '@keeco/agent-runtime';
 import type { localFilesAuthority } from './local-files-authority.js';
 import type {
   LocalFileMetadataBatch,
@@ -29,20 +38,23 @@ export function createLocalFileModelInputValidator(options: {
   >;
 
   store():
-    | Pick<RunStore, 'getRun' | 'isDispatchCurrent' | 'revalidateSessionRun' | 'listCalls'>
+    | Pick<
+        RunStore,
+        'getRun' | 'getRunInput' | 'isDispatchCurrent' | 'revalidateSessionRun' | 'listCalls'
+      >
     | undefined;
   owner(actor: Actor): Promise<void>;
-  getInput(run: RunRecord, inputId: string): Promise<Input | null>;
+  getInput(run: RunInputSnapshot, inputId: string): Promise<Input | null>;
   input: ReturnType<typeof localFilesAuthority>['input'];
   /** Trusted local compositions provide both; explicit legacy test/Web ports retain their original gates. */
   document?: DocumentConsumerGuard;
   /** Independent meeting dependency validation after original dispatch proof. */
-  meeting?(run: RunRecord): Promise<void>;
+  meeting?(run: Pick<RunRecord, 'tenantId' | 'input'>): Promise<void>;
   /** Short validation interval, including awaited source-policy finalizers. */
-  session?<T>(run: RunRecord, task: () => Promise<T>): Promise<T>;
+  session?<T>(run: RunInputSnapshot, task: () => Promise<T>): Promise<T>;
   /** Original native ledger request only; caller-supplied messages confer no provenance. */
   nativeToolSources?(
-    run: RunRecord,
+    run: { id: string; read(): Promise<RunRecord> },
     messages: readonly unknown[],
     signal?: AbortSignal
   ): Promise<void>;
@@ -54,7 +66,9 @@ export function createLocalFileModelInputValidator(options: {
   ): Promise<void>;
   /** Trusted owner guard for all proven attachments, independent of notice or MIME. */
   attachments?<T>(actor: Actor, ids: readonly string[], action: () => Promise<T>): Promise<T>;
-  materialOrder?(run: RunRecord): Promise<string | null>;
+  materialOrder?(
+    run: Pick<RunRecord, 'id' | 'tenantId' | 'idempotencyKey' | 'input'>
+  ): Promise<string | null>;
   /** Complete fresh owner facts under one guarded interval; never unguarded raw metadata. */
   metadataMany?: LocalFileMetadataBatch;
   metadata?(
@@ -126,7 +140,11 @@ export function createLocalFileModelInputValidator(options: {
         ownership.writerFence !== ref.writerFence
       )
         throw new Error('file_model_dispatch_invalid');
-      const proof = await ledger.readModelDispatch?.(ownership, invocation.callId);
+      const proof = await ledger.readModelDispatch?.(
+        ownership,
+        invocation.callId,
+        sealedInput?.request
+      );
       if (
         !proof ||
         proof.generation !== invocation.generation ||
@@ -135,21 +153,28 @@ export function createLocalFileModelInputValidator(options: {
         proof.correlation.modelInput?.requestDigest !== ref.requestDigest
       )
         throw new Error('file_model_dispatch_invalid');
-      if (proof.correlation.modelInput.request.purpose === 'tool-review') {
+      const currentInput = sealModelDispatchInput(
+        proof.correlation.modelInput.request,
+        sealedInput?.request
+      );
+      if (currentInput.requestDigest !== ref.requestDigest)
+        throw new Error('file_model_dispatch_invalid');
+      if (currentInput.request.purpose === 'tool-review') {
         if (!proof.reviewEvidence || mediaSource) throw new Error('file_model_dispatch_invalid');
         reviewEvidence ??= structuredClone(proof.reviewEvidence);
       }
-      sealedInput ??= structuredClone({
-        request: proof.correlation.modelInput.request,
-        requestDigest: proof.correlation.modelInput.requestDigest
-      });
+      sealedInput ??= currentInput;
       return proof.correlation.modelInput;
     };
-    const current = async () => {
+    const checked = async <T extends RunInputSnapshot>(
+      read: (id: string) => Promise<T | null>,
+      prove: (run: T) => Promise<unknown>
+    ) => {
       signal?.throwIfAborted();
-      const run = await store.getRun(invocation.runId);
+      const run = await read(invocation.runId);
       if (
         !run?.binding ||
+        run.id !== invocation.runId ||
         run.status !== 'running' ||
         run.barrier.active ||
         run.binding.closureDigest !== invocation.bindingDigest ||
@@ -158,24 +183,36 @@ export function createLocalFileModelInputValidator(options: {
         run.tenantId !== actor.tenantId ||
         invocation.principal.subjectId !== actor.userId ||
         invocation.principal.tenantId !== actor.tenantId ||
-        !(options.nativeLedger
-          ? await nativeProof()
-          : !invocation.nativeModelDispatch &&
-            (await store.isDispatchCurrent({
-              runId: run.id,
-              callId: invocation.callId,
-              attemptId: invocation.attemptId,
-              generation: invocation.generation,
-              bindingDigest: invocation.bindingDigest!
-            })) &&
-            (!options.legacyToolSources || (await legacyProof(run)))) ||
+        !(await prove(run)) ||
         (run.input.sessionContext && !(await store.revalidateSessionRun?.(run.id))?.ok)
       )
         throw new Error('file_model_dispatch_invalid');
       await options.owner(actor);
       return run;
     };
-    const run = await current();
+    const current = () =>
+      checked(
+        (id) => store.getRun(id),
+        async (run) =>
+          options.nativeLedger
+            ? await nativeProof()
+            : !invocation.nativeModelDispatch &&
+              (await store.isDispatchCurrent({
+                runId: run.id,
+                callId: invocation.callId,
+                attemptId: invocation.attemptId,
+                generation: invocation.generation,
+                bindingDigest: invocation.bindingDigest!
+              })) &&
+              (!options.legacyToolSources || (await legacyProof(run)))
+      );
+    // Legacy graph validation needs driver state. Native admission needs the
+    // current digest, fence, parent linkage and admitted input.
+    const currentInput = () =>
+      options.nativeLedger && store.getRunInput
+        ? checked((id) => store.getRunInput!(id), nativeProof)
+        : current();
+    const run = await currentInput();
     let retainedMediaRead = false;
     const verifyToolSources = async () => {
       // User media consumes only its admitted attachment; retained history media
@@ -192,14 +229,17 @@ export function createLocalFileModelInputValidator(options: {
       if (!options.nativeToolSources || !options.nativeLedger) return;
       if (!sealedInput || !Array.isArray(sealedInput.request.messages))
         throw new Error('file_model_native_input_invalid');
+      const live = await currentInput();
+      // Only the receipt owner can tell whether this pass needs the full binding.
+      let snapshot: Promise<RunRecord> | undefined;
       await options.nativeToolSources(
-        await current(),
+        { id: live.id, read: () => (snapshot ??= current()) },
         structuredClone(reviewEvidence?.messages ?? sealedInput.request.messages),
         signal
       );
       // Source authorization may await owners. Preserve the original dispatch
       // fence after those awaits, including stop and writer-generation changes.
-      await current();
+      await currentInput();
     };
     const validateSources = async () => {
       const context = run.input.sessionContext;
@@ -210,7 +250,7 @@ export function createLocalFileModelInputValidator(options: {
         !materialOrder
       )
         throw new Error('file_model_material_admission_required');
-      const admitted = async (live: RunRecord) => {
+      const admitted = async (live: RunRecord | RunInputSnapshot) => {
         const sections =
           live.input.sessionContext?.sections
             .map((section) => section.inputId)
@@ -284,7 +324,7 @@ export function createLocalFileModelInputValidator(options: {
             ...(initial ? { initial } : {})
           };
         }
-        const state = live.driverState;
+        const state = 'driverState' in live ? live.driverState : undefined;
         let steers: readonly { inputId: string; text: string; parts?: unknown }[] = [];
         if (isDriverState(state)) steers = state.adoptedSteers ?? [];
         else if (
@@ -301,6 +341,7 @@ export function createLocalFileModelInputValidator(options: {
             !call ||
             call.runId !== live.id ||
             call.kind !== 'model' ||
+            !('driverState' in live) ||
             !graphModelInputCurrent(live, call)
           )
             throw new Error('file_model_graph_input_changed');
@@ -361,7 +402,7 @@ export function createLocalFileModelInputValidator(options: {
           return { documents: false, facts: [], attachmentIds: [] as string[] };
         if (!options.metadata && !options.metadataMany)
           throw new Error('file_model_attachment_provenance_unavailable');
-        const live = await current();
+        const live = await currentInput();
         const state = await admitted(live);
         const grouped = new Map<string, readonly ModelContentPart[]>();
         for (const section of live.input.sessionContext?.sections ?? []) {
@@ -386,7 +427,7 @@ export function createLocalFileModelInputValidator(options: {
         const batch = async (ids: readonly string[]) => {
           const requested = [...new Set(ids)];
           const rows = await options.metadataMany!(actor, requested, async () => {
-            await current();
+            await currentInput();
           });
           if (!Array.isArray(rows) || rows.length !== requested.length)
             throw new Error('file_model_attachment_provenance_invalid');
@@ -576,7 +617,7 @@ export function createLocalFileModelInputValidator(options: {
         ])
       ];
       const verify = async () => {
-        const live = await current();
+        const live = await currentInput();
         if (
           JSON.stringify(await admitted(live)) !== admittedDigest ||
           JSON.stringify(await evidence()) !== original ||
@@ -585,13 +626,13 @@ export function createLocalFileModelInputValidator(options: {
           throw new Error('file_model_input_changed');
         // Awaited material checks may change current access. Re-prove the original dispatch
         // and the meeting dependency at the last validation boundary before consumption.
-        if (options.meeting) await options.meeting(await current());
+        if (options.meeting) await options.meeting(await currentInput());
       };
       // These callbacks only validate; they do not disclose bytes or send a model
       // request. Retain all dispatch/owner fences, then compare the source snapshot
       // once after every awaited authority finalizer has returned.
       const verifyDispatch = async () => {
-        await current();
+        await currentInput();
       };
       const consume = async () => {
         if (prepared.documents)

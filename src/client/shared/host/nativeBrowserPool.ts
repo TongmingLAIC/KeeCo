@@ -11,9 +11,11 @@ type Resource = {
   overlay: HTMLDivElement;
   guests: Map<string, HTMLElement>;
   binding?: Binding;
+  painted?: { rect: DOMRect; insetLeft: number; width: number; height: number };
 };
 const resources = new Map<string, Resource>();
 let root: HTMLElement | undefined;
+let animation: number | undefined;
 let pages: NativeBrowserPage[] = [];
 
 function resource(id: string): Resource {
@@ -43,27 +45,23 @@ function resource(id: string): Resource {
 }
 
 function paint() {
+  let tracking = false;
+  const now = Date.now();
   for (const [id, entry] of resources) {
     const selected = pages.find(
-      (page) => page.resourceId === id && page.presented && page.expiresAt > Date.now()
+      (page) => page.resourceId === id && page.presented && page.expiresAt > now
     );
     const binding = entry.binding;
-    const bounds = binding?.surface.getBoundingClientRect();
-    const visible =
-      !!selected &&
-      !!bounds &&
-      bounds.width > 0 &&
-      bounds.height > 0 &&
-      !document.hidden &&
-      !binding!.surface.closest('[hidden], [aria-hidden="true"]');
+    const active = binding && selected && !document.hidden;
+    if (active) tracking = true;
+    const bounds =
+      active && !binding.surface.closest('[hidden], [aria-hidden="true"]')
+        ? binding.surface.getBoundingClientRect()
+        : undefined;
+    const visible = !!bounds && bounds.width > 0 && bounds.height > 0;
     const style = entry.root.style;
     if (visible) {
-      const rect = bounds!;
-      style.left = rect.left + 'px';
-      style.top = rect.top + 'px';
-      style.width = rect.width + 'px';
-      style.height = rect.height + 'px';
-      style.opacity = '1';
+      const rect = bounds;
       // Keep the existing splitter's hit area above the page without changing
       // its appearance or treating it as a reason to replace the native page.
       let insetLeft = Math.max(0, -rect.left);
@@ -78,8 +76,27 @@ function paint() {
         )
           insetLeft = Math.max(insetLeft, box.right - rect.left);
       }
+      const last = entry.painted;
+      if (
+        last &&
+        last.rect.left === rect.left &&
+        last.rect.top === rect.top &&
+        last.rect.width === rect.width &&
+        last.rect.height === rect.height &&
+        last.insetLeft === insetLeft &&
+        last.width === innerWidth &&
+        last.height === innerHeight
+      )
+        continue;
+      entry.painted = { rect, insetLeft, width: innerWidth, height: innerHeight };
+      style.left = rect.left + 'px';
+      style.top = rect.top + 'px';
+      style.width = rect.width + 'px';
+      style.height = rect.height + 'px';
+      style.opacity = '1';
       style.clipPath = `inset(${Math.max(0, -rect.top)}px ${Math.max(0, rect.right - innerWidth)}px ${Math.max(0, rect.bottom - innerHeight)}px ${insetLeft}px)`;
     } else {
+      delete entry.painted;
       style.opacity = '0';
       style.left = '0px';
     }
@@ -106,12 +123,22 @@ function paint() {
       resources.delete(id);
     }
   }
+  if (root && tracking) {
+    animation ??= requestAnimationFrame(() => {
+      animation = undefined;
+      paint();
+    });
+  } else if (animation !== undefined) {
+    cancelAnimationFrame(animation);
+    animation = undefined;
+  }
 }
 
 function receive(next: NativeBrowserPage[]) {
   pages = next;
   const live = new Set(next.map((page) => page.id));
   for (const entry of resources.values()) {
+    delete entry.painted;
     for (const [id, guest] of entry.guests) {
       if (!live.has(id)) {
         guest.remove();
@@ -166,16 +193,14 @@ export function mountNativeBrowserPool(container: HTMLElement): () => void {
     })
     // Presentation reports a failed host connection in the existing pane.
     .catch(() => {});
-  let animation = 0;
-  const tick = () => {
-    paint();
-    animation = requestAnimationFrame(tick);
-  };
-  tick();
+  document.addEventListener('visibilitychange', paint);
+  paint();
   return () => {
     disposed = true;
     unsubscribe();
-    cancelAnimationFrame(animation);
+    document.removeEventListener('visibilitychange', paint);
+    if (animation !== undefined) cancelAnimationFrame(animation);
+    animation = undefined;
     for (const entry of resources.values()) entry.root.remove();
     resources.clear();
     pages = [];
@@ -192,6 +217,7 @@ export function bindNativeBrowser(
   const entry = resource(resourceId);
   const binding = { surface, update, originalSize };
   entry.binding = binding;
+  delete entry.painted;
   paint();
   return {
     overlay: entry.overlay,

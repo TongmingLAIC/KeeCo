@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { selfMaasProvidersApi } from '@keeco/shared/api';
+import * as gateway from '@keeco/shared/api/client';
 import { PersonalModelSettings } from './PersonalModelSettings';
 const state = vi.hoisted(() => ({
   providers: {} as Record<string, unknown>,
@@ -18,8 +19,6 @@ const state = vi.hoisted(() => ({
   check: vi.fn(),
   retry: vi.fn()
 }));
-// Only catalog and settings reads/writes are substituted. Model inference is verified by
-// scripts/acceptance/device-model-settings-real.mjs through the actual authorized gateway.
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { accountId: 'account-owner' } })
 }));
@@ -89,6 +88,59 @@ it('offers one connection entry without disabled selectors, duplicate empty card
   expect(container.querySelectorAll('input,select,textarea').length).toBe(0);
   expect(screen.queryByText('已连接的服务')).toBeNull();
   expect(container.textContent).not.toContain('unresolved-platform-default');
+});
+
+it('reads authorized extension schemas before sending an explicitly requested operation', async () => {
+  state.providers.data = [service];
+  state.models.data = [
+    {
+      id: 'extension-id',
+      providerId: service.id,
+      displayName: 'Score',
+      nativeProtocols: ['model.extension'],
+      status: 'enabled',
+      upstreamModelId: 'score-v1'
+    }
+  ];
+  const command = vi
+    .spyOn(gateway, 'apiCommand')
+    .mockResolvedValueOnce({
+      operations: { 'model.score': '1.2.0' },
+      operationSchemas: {
+        'model.score': {
+          description: '给文本评分',
+          input: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+          output: { type: 'object' }
+        }
+      }
+    })
+    .mockResolvedValueOnce({ score: 5 });
+  onTestFinished(() => command.mockRestore());
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: /我的服务/ }));
+  expect(command).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '查看操作' }));
+  await screen.findByText('给文本评分');
+  expect(command).toHaveBeenCalledWith(
+    '/api/self/v1/gateway/operations',
+    { model: 'extension-id', describe: true },
+    expect.any(Object)
+  );
+  const invoke = screen.getByRole('button', { name: '执行操作' });
+  fireEvent.click(invoke);
+  await screen.findByText(/输入与操作要求不符/);
+  expect(command).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText('输入参数（JSON）'), {
+    target: { value: '{"text":"test"}' }
+  });
+  fireEvent.click(invoke);
+  await screen.findByText(/"score": 5/);
+  expect(command).toHaveBeenLastCalledWith('/api/self/v1/gateway/operations', {
+    model: 'extension-id',
+    operation: 'model.score',
+    version: '1.2.0',
+    input: { text: 'test' }
+  });
 });
 it('keeps provider details scoped to the chosen service and saves a name without replacing its secret', async () => {
   state.providers.data = [service];
@@ -237,6 +289,25 @@ it('keeps the default model view focused on choosing a model', () => {
   expect(screen.queryByText('我的服务')).toBeNull();
 });
 
+it('shows an available default without an alert and one retry if its refresh fails', () => {
+  state.defaults.data = {
+    available: true,
+    displayName: '当前默认',
+    modelAccessSource: 'enterprise'
+  };
+  const view = mount();
+  expect(screen.getByText('当前默认')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  view.unmount();
+  state.defaults.isError = true;
+  mount();
+  expect(screen.getByText('默认模型读取失败')).toBeTruthy();
+  expect(screen.queryByText('当前默认')).toBeNull();
+  expect(screen.queryByText('读取失败')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(state.retry).toHaveBeenCalledOnce();
+});
+
 it('opens a connected service in the connection panel and keeps the service list', async () => {
   vi.stubGlobal(
     'matchMedia',
@@ -257,6 +328,14 @@ it('opens a connected service in the connection panel and keeps the service list
       upstreamModelId: 'qwen-plus',
       status: 'enabled',
       nativeProtocols: ['openai.chat']
+    },
+    {
+      id: 'extension-id',
+      providerId: service.id,
+      displayName: 'Score',
+      upstreamModelId: 'score-id',
+      status: 'enabled',
+      nativeProtocols: ['model.extension']
     }
   ];
   render(
@@ -279,12 +358,14 @@ it('opens a connected service in the connection panel and keeps the service list
   expect(screen.getByRole('switch', { name: '启用 qwen-plus' }).getAttribute('aria-checked')).toBe(
     'true'
   );
+  expect(screen.getByRole('button', { name: '查看操作' })).toBeTruthy();
+  expect(screen.queryByRole('switch', { name: '启用 score-id' })).toBeNull();
   const deleteService = screen.getByRole('button', { name: '删除服务' }) as HTMLButtonElement;
   await waitFor(() => expect(deleteService.disabled).toBe(false));
   fireEvent.click(deleteService);
   expect(state.remove).not.toHaveBeenCalled();
   expect(screen.getByRole('dialog', { name: '删除服务' })).toBeTruthy();
-  expect(screen.getByText(/删除“我的服务”及其 1 个模型后/)).toBeTruthy();
+  expect(screen.getByText(/删除“我的服务”及其 2 个模型后/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '取消' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '删除服务' })).toBeNull());
   expect(state.remove).not.toHaveBeenCalled();

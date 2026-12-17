@@ -8,6 +8,8 @@ import { FilesWorkbench } from '../workspace/FilesWorkbench';
 import { MaterialsLibrary } from '../workspace/MaterialsLibrary';
 import { fileSections, materialSection } from '../workspace/materialSections';
 import { useAuth } from '@keeco/shared/auth';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { TemplateUnavailable } from './TemplateUnavailable';
 import { LocalFilesBrowser } from '../workspace/LocalFilesBrowser';
 import './FilesPage.css';
 
@@ -25,6 +27,8 @@ export default function FilesPage() {
     >
       {!signedIn ? (
         <GuestAccessEmpty description={interfaceCopy('登录后查看你的文件与资料')} />
+      ) : section === 'templates' && hostCapability('mobileRuntime') ? (
+        <TemplateUnavailable />
       ) : section === 'tenant' ? (
         <section className="files-main files-directory-content">
           <FilesScopeResources key={section} section={section} expanded />
@@ -35,7 +39,7 @@ export default function FilesPage() {
         >
           <section className="files-main files-directory-content">
             {section === 'self' ? (
-              <PersonalFilesBrowser />
+              <PersonalFilesBrowser catalog />
             ) : section === 'local' ? (
               <LocalFilesBrowser />
             ) : section === 'templates' ? (

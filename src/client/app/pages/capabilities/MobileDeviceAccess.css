@@ -1,0 +1,44 @@
+.mobile-device-access {
+  .mobile-directory-facts > div {
+    flex-wrap: wrap;
+    padding-block: var(--keeco-space-2);
+  }
+  .mobile-directory-facts > div > span:first-child {
+    flex: 1 1 8em;
+    min-width: 0;
+  }
+  .mobile-directory-facts > a > small {
+    margin-inline-start: auto;
+    text-align: end;
+  }
+  .mobile-directory-facts small[data-state='granted'],
+  .mobile-directory-facts small[data-state='limited'] {
+    color: var(--keeco-color-success);
+  }
+  [role='alert'] {
+    flex-basis: 100%;
+  }
+}
+.mobile-device-access-note {
+  margin: var(--keeco-space-2) var(--keeco-space-1) 0;
+  font-size: var(--keeco-mobile-label);
+  color: var(--keeco-mobile-secondary);
+}
+.mobile-device-calendars {
+  display: grid;
+  label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--keeco-space-3);
+    min-height: 56px;
+  }
+  label + label {
+    border-top: 1px solid var(--keeco-color-split);
+  }
+  small {
+    display: block;
+    font-size: var(--keeco-mobile-label);
+    color: var(--keeco-mobile-secondary);
+  }
+}

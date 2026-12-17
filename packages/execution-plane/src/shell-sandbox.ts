@@ -12,6 +12,15 @@ const linux = process.platform === 'linux';
 export const hasShellSandbox = () =>
   linux ? hasBubblewrap() : probePlatformIsolation().osIsolation;
 
+/** Surface the platform gate as capability availability instead of silently dropping the tool family. */
+export const shellSandboxAvailability = (id: string) =>
+  id.startsWith('shell.') && !hasShellSandbox()
+    ? {
+        registered: false as const,
+        unavailableReason: '本平台暂不支持本机 shell 执行，请使用 project.process.run。'
+      }
+    : {};
+
 export interface ShellExit {
   exitCode: number | null;
   signal: string | null;
@@ -25,7 +34,7 @@ export interface ShellExit {
 // kills this launcher first and then leaves the process group can outlive the run, still
 // confined by the sandbox; the network proxy and scratch directory end with the run.
 export const sandboxLauncher = `trap 'kill -9 -1' TERM
-[ -n "$KEECO_PROCESS_LIMIT" ] && { ulimit -u "$KEECO_PROCESS_LIMIT" 2>/dev/null || [ -n "\${BASH_VERSION:-}" ] || ulimit -p "$KEECO_PROCESS_LIMIT" 2>/dev/null || :; }
+[ -n "$KEECO_PROCESS_LIMIT" ] && { ulimit -u "$KEECO_PROCESS_LIMIT" 2>/dev/null || :; }
 unset KEECO_PROCESS_LIMIT
 "$@" 3>&- &
 wait $!
@@ -205,7 +214,7 @@ export async function runShell(
       ...parameters,
       '-p',
       rules,
-      '/bin/sh',
+      '/bin/bash',
       '-c',
       sandboxLauncher,
       'keeco-launcher',

@@ -1,0 +1,23 @@
+.keeco-mobile-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  padding: var(--keeco-space-1);
+  background: var(--keeco-mobile-selected);
+  border-radius: var(--keeco-mobile-radius);
+}
+.keeco-mobile-filter-group > .keeco-button.ant-btn {
+  flex: 1 0 auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-height: 44px;
+  padding-inline: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-mobile-secondary);
+  background: transparent;
+  &[aria-pressed='true'] {
+    background: var(--keeco-mobile-paper);
+    color: var(--keeco-mobile-ink);
+    box-shadow: var(--keeco-shadow-selected);
+    font-weight: var(--keeco-weight-medium);
+  }
+}

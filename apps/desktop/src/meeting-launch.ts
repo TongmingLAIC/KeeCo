@@ -1,4 +1,8 @@
-import { meetingClientUrl, meetingJoinUrl, type MeetingLaunchReceipt } from '@keeco/contracts';
+import {
+  meetingClientUrl,
+  meetingJoinUrl,
+  type MeetingLaunchReceipt
+} from '@keeco/contracts/desktop-host';
 
 export function createMeetingLauncher(host: {
   applicationForProtocol: (url: string) => string;

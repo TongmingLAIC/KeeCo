@@ -104,7 +104,12 @@ export async function managementStorage(
       ),
       usage: new SqlUsageStatisticsStore(
         postgresEngine(database.pool, { detached: true }),
-        webUsageStatisticsHost(database.pool, budget, usageLabels)
+        webUsageStatisticsHost(
+          database.pool,
+          postgresEngine(database.pool, { detached: true }),
+          budget,
+          usageLabels
+        )
       ),
       enterpriseAuth: new SqlEnterpriseAuthStore(postgresEngine(database.pool)),
       tags: tagsDeps(
@@ -145,7 +150,7 @@ export async function managementStorage(
     ),
     usage: new SqlUsageStatisticsStore(
       sqliteEngine(database.database),
-      localUsageStatisticsHost(budget.service, usageLabels)
+      localUsageStatisticsHost(sqliteEngine(database.database), budget.service, usageLabels)
     ),
     enterpriseAuth: await openSqliteEnterpriseAuthStore(database.database),
     tags: tagsDeps(tags),

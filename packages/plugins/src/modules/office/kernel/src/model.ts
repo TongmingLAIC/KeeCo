@@ -140,6 +140,11 @@ export function stableId(host: KernelHost, kind: string, material: string): stri
   return uuidFrom(host, kind, material);
 }
 
+/** ST_OnOff: "1"/"true"/"on" are on; "0"/"false"/"off" are off. */
+function onOff(value: string): boolean {
+  return value === '1' || value === 'true' || value === 'on';
+}
+
 function scalars(text: string): string[] {
   return [...text];
 }
@@ -447,10 +452,10 @@ function paragraphsFrom(
             ? { fontSizePt: size }
             : {}),
           ...(properties && attr(properties, 'b') !== undefined
-            ? { bold: attr(properties, 'b') === '1' }
+            ? { bold: onOff(attr(properties, 'b')!) }
             : {}),
           ...(properties && attr(properties, 'i') !== undefined
-            ? { italic: attr(properties, 'i') === '1' }
+            ? { italic: onOff(attr(properties, 'i')!) }
             : {}),
           ...(underline !== undefined ? { underline: underline !== 'none' } : {}),
           ...(strike !== undefined ? { strike: strike !== 'noStrike' } : {}),
@@ -654,8 +659,8 @@ export function projectSlide(
       ...softEdgeStyle(shapeProperties),
       textColor: solidColor(runProperties, scheme),
       fontSize: fontSize > 0 && fontSize <= 5334 ? fontSize : undefined,
-      bold: runProperties ? attr(runProperties, 'b') === '1' : undefined,
-      italic: runProperties ? attr(runProperties, 'i') === '1' : undefined,
+      bold: runProperties ? onOff(attr(runProperties, 'b') ?? '0') : undefined,
+      italic: runProperties ? onOff(attr(runProperties, 'i') ?? '0') : undefined,
       underline: underlineValue !== undefined ? underlineValue !== 'none' : undefined,
       highlightColor: highlightColor(runProperties, scheme) ?? highlightColor(defaults, scheme),
       characterSpacingPt:

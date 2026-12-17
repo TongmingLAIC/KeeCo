@@ -7,6 +7,7 @@ import {
 import {
   ConnectedPeerSessions,
   PeerConnectionsCore,
+  PeerRelayTransport,
   PeerSessions
 } from '@keeco/connections/portable';
 import { verifyConnectionInstance } from '@keeco/execution-plane/portable';
@@ -18,7 +19,7 @@ import {
 import type { TrustedChatServices } from './trusted-chat-entries.js';
 import { mobilePeerPlatform } from './peer-platform.js';
 import { mobileDiscovery } from './mobile-discovery.js';
-import { MobileRelayTransport } from './mobile-relay.js';
+import { mobileRelaySocketFactory } from './mobile-relay.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
@@ -59,7 +60,7 @@ export async function openTrustedPeers(deps: {
     () => new Date(deps.facilities.clock.now()),
     deps.facilities.crypto
   );
-  const transport = mobilePeerPlatform(deps.facilities.peer);
+  const transport = mobilePeerPlatform(deps.facilities.peer, deps.facilities.platform);
   // Scan-only mDNS via the same trusted facility; enables both the
   // discovery-scan command and the core's automatic endpoint rediscovery.
   const discovery = mobileDiscovery(transport);
@@ -71,25 +72,23 @@ export async function openTrustedPeers(deps: {
     discovery,
     { clientOnly: true }
   );
-  // Maintain already configured outbound relay routes when native TLS can use them.
-  let relay: MobileRelayTransport | undefined;
-  if (deps.sockets && deps.connections && transport.relayAvailable()) {
-    relay = new MobileRelayTransport({
-      peer: {
-        trust,
-        resolveInvitationCode: (token, code, connectionId) =>
-          peer.resolveInvitationCode(token, code, connectionId),
-        sync: (token, pairingId) => peer.sync(token, pairingId)
-      },
-      sockets: deps.sockets,
-      links: deps.connections.links,
-      credentials: deps.connections.credentials,
-      resolve: async () => {
-        const account = await deps.resolve();
-        return account ? { ownerId: account.ownerId, scope: account.scope } : null;
-      }
-    });
-    peer.attachTransport(relay);
+  const connections = deps.connections;
+  if (deps.sockets && connections && transport.relayAvailable()) {
+    peer.attachTransport(
+      new PeerRelayTransport({
+        peer,
+        socketFactory: mobileRelaySocketFactory(deps.sockets),
+        verifyInstance: verifyConnectionInstance,
+        credentials: connections.credentials,
+        links: {
+          async list(ownerId) {
+            const current = await deps.resolve();
+            if (current?.ownerId !== ownerId || current.scope.status !== 'active') return [];
+            return connections.links.list(ownerId);
+          }
+        }
+      })
+    );
   }
   const sessions = new PeerSessions(
     peer,
@@ -110,6 +109,7 @@ export async function openTrustedPeers(deps: {
     await peer.restore();
   } catch (error) {
     unbind();
+    await peer.close();
     transport.close();
     throw error;
   }
@@ -169,7 +169,6 @@ export async function openTrustedPeers(deps: {
     releaseAuthorization: unbind,
     async close(options?: { preserveAuthorization?: boolean }) {
       try {
-        await relay?.close();
         await peer.close();
       } finally {
         if (!options?.preserveAuthorization) unbind();

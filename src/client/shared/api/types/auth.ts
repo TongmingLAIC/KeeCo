@@ -269,35 +269,28 @@ export interface AccountContextsResponse {
   contexts: AccountWorkContext[];
 }
 
-export type GatewayAPIKeyPurpose = 'general' | 'coding_agent';
-
-export type GatewayAPIKeyAppKind = 'api_key' | 'coding_agent';
-
 export type GatewayAPIKeyStatus = 'active' | 'revoked';
-
+export interface GatewayKeyModel {
+  id: string;
+  modelId: string;
+  name: string;
+  provider: string;
+}
 export interface GatewayAPIKeyView {
   id: string;
-  tenantId: string;
-  userId: string;
   name: string;
-  purpose: GatewayAPIKeyPurpose;
-  appKind: GatewayAPIKeyAppKind;
   tokenPreview: string;
-  /** Full token for the owning user when recoverable ciphertext exists. */
-  token?: string;
   status: GatewayAPIKeyStatus;
+  modelScope: string[];
+  recoverable?: boolean;
   lastUsedAt?: string | null;
   expiresAt?: string | null;
+  rotationDueAt?: string | null;
   createdAt: string;
-  updatedAt: string;
 }
-
 export interface CreateGatewayAPIKeyRequest {
   name: string;
-  purpose: GatewayAPIKeyPurpose;
-  expiresAt?: string | null;
+  modelScope: string[];
+  expiresAt: string | null;
 }
-
-export interface CreateGatewayAPIKeyResponse extends GatewayAPIKeyView {
-  token: string;
-}
+export type CreateGatewayAPIKeyResponse = GatewayAPIKeyView;

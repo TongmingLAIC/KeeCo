@@ -58,6 +58,34 @@ function sources() {
 }
 
 describe('Session item fact hydration', () => {
+  it('batches only this page’s bound receipts and keeps tool reviews private', async () => {
+    const reads = sources();
+    const loadProgressCorrelations = vi.fn(async () => [
+      call('reply', 'visible'),
+      { ...call('review', 'private review'), requestPurpose: 'tool-review' }
+    ]);
+    const items = await hydrateSessionItems(
+      scope,
+      [
+        item('reply'),
+        item('review'),
+        { ...item('foreign'), sessionId: 'other' },
+        { ...item('mismatch'), itemId: 'message:other:mismatch' },
+        {
+          ...item('delivery'),
+          payload: { runId: 'run', callId: 'delivery', lastEventType: 'plugin.delivery' }
+        }
+      ],
+      { ...reads, ledger: { ...reads.ledger, loadProgressCorrelations } }
+    );
+    expect(loadProgressCorrelations).toHaveBeenCalledExactlyOnceWith('run', ['reply', 'review']);
+    expect(reads.ledger.loadCorrelations).not.toHaveBeenCalled();
+    expect(reads.runs.listCalls).not.toHaveBeenCalled();
+    expect(items[0]?.payload).toMatchObject({ text: 'visible' });
+    expect(items[1]?.payload).toMatchObject({ text: '', status: 'unknown' });
+    expect(JSON.stringify(items)).not.toContain('private review');
+  });
+
   it('recovers the title of an older scheduler handoff only from its admitted input', async () => {
     const text = '定时任务「到期跟进」已触发。现在执行这一次任务，按下列要求交付本期结果。';
     const input = {
@@ -124,14 +152,15 @@ describe('Session item fact hydration', () => {
         applicationDeclaration: declaration
       }
     };
-    reads.ledger.loadCorrelations.mockResolvedValue([
+    const records: CallCorrelationRecord[] = [
       correlation,
       {
         ...correlation,
         callId: 'refused',
         intent: { ...correlation.intent, notDispatched: true }
       }
-    ]);
+    ];
+    reads.ledger.loadCorrelations.mockResolvedValue(records);
     const oldDetail = JSON.stringify({
       applicationDeclaration: declaration,
       output: '记录的输出'
@@ -143,17 +172,26 @@ describe('Session item fact hydration', () => {
       payload: { runId: 'run', callId, kind: 'tool', detail: oldDetail }
     });
     const read = oldCall('read');
-    const [admitted, refused, waiting, foreign, unbound] = await hydrateSessionItems(
-      scope,
-      [
-        read,
-        oldCall('refused'),
-        oldCall('waiting'),
-        { ...read, sessionId: 'other' },
-        { ...read, itemId: 'native-call:run:another' }
-      ],
-      reads
-    );
+    const page = [
+      read,
+      oldCall('refused'),
+      oldCall('waiting'),
+      { ...read, sessionId: 'other' },
+      { ...read, itemId: 'native-call:run:another' }
+    ];
+    const full = await hydrateSessionItems(scope, page, reads);
+    const loadProgressCorrelations = vi.fn(async () => records);
+    const projected = await hydrateSessionItems(scope, page, {
+      ...reads,
+      ledger: { ...reads.ledger, loadProgressCorrelations }
+    });
+    expect(loadProgressCorrelations).toHaveBeenCalledExactlyOnceWith('run', [
+      'read',
+      'refused',
+      'waiting'
+    ]);
+    expect(projected).toEqual(full);
+    const [admitted, refused, waiting, foreign, unbound] = projected;
     expect(admitted?.payload).toMatchObject({
       detail: JSON.stringify({
         applicationDeclaration: declaration,
@@ -170,7 +208,7 @@ describe('Session item fact hydration', () => {
   it('opens only the authorized child call’s public reply in its member timeline', async () => {
     const reads = sources();
     reads.runs.getRun.mockResolvedValue({ ...run(), runRole: 'child' });
-    reads.ledger.loadCorrelations.mockResolvedValue([call('price', '净价 107')]);
+    const loadProgressCorrelations = vi.fn(async () => [call('price', '净价 107')]);
     const located: SessionItemView = {
       ...item('price'),
       kind: 'call',
@@ -185,8 +223,9 @@ describe('Session item fact hydration', () => {
         { ...located, sessionId: 'other' },
         { ...located, itemId: 'native-call:another:price' }
       ],
-      reads
+      { ...reads, ledger: { ...reads.ledger, loadProgressCorrelations } }
     );
+    expect(loadProgressCorrelations).toHaveBeenCalledExactlyOnceWith('run', ['price']);
     expect(valid?.payload).toMatchObject({ memberMessage: '净价 107' });
     expect(foreign?.payload).not.toHaveProperty('memberMessage');
     expect(wrongCall?.payload).not.toHaveProperty('memberMessage');

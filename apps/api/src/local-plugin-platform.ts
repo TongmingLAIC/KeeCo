@@ -14,6 +14,7 @@ import {
 } from '@keeco/plugin-platform';
 import type { Composition } from '@keeco/plugins/composition';
 import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
+import { shippedSkillOffers } from '@keeco/plugins/composition/skill-offers';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { KeyObject } from 'node:crypto';
@@ -51,7 +52,9 @@ export async function openLocalPluginHost(options: {
   database: SqliteDatabase;
   directory?: { root: string; owner(): Promise<LocalActor | null> };
   artifacts(references: ArtifactReferenceRetainer): ArtifactService;
-  authority: StandardAuthority;
+  authority:
+    | StandardAuthority
+    | ((store: Awaited<ReturnType<typeof openSqliteStandardPluginStore>>) => StandardAuthority);
   resolveActor(request: FastifyRequest): Promise<StandardActor | null>;
   publisher(key: string): KeyObject | null;
   authorizeRun(actor: StandardActor, runId: string): Promise<boolean>;
@@ -60,6 +63,8 @@ export async function openLocalPluginHost(options: {
   owners?: ConstructorParameters<typeof StandardPluginService>[1]['owners'];
   browsableMemoryLibraries?: NonNullable<StandardPluginRoutesOptions['browsableMemoryLibraries']>;
   customMcpPrograms?(): readonly string[];
+  prepareLocalBundle?(actor: StandardActor, packageKey: string): Promise<void>;
+  onBuiltinInstalled?: StandardPluginRoutesOptions['onBuiltinInstalled'];
   onService?(service: StandardPluginService): void;
   feishuCalendarSource?(actor: StandardActor): Promise<string | undefined>;
   hostBundles?: { bundles: readonly HostBundle[]; composition: Composition; platform: string };
@@ -172,7 +177,8 @@ export async function openLocalPluginHost(options: {
       await bundleHost?.deleteLocalPackageFiles(revisions);
       for (const id of artifactIds) await artifacts.remove(tenantId, id);
     },
-    authority: options.authority,
+    authority:
+      typeof options.authority === 'function' ? options.authority(store) : options.authority,
     ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
     owners: {
       ...options.owners,
@@ -219,23 +225,13 @@ export async function openLocalPluginHost(options: {
     ...(options.customMcpPrograms ? { customMcpPrograms: options.customMcpPrograms } : {}),
     hostBundles: options.hostBundles?.bundles,
     syncShippedRevisions: true,
+    ...(options.onBuiltinInstalled ? { onBuiltinInstalled: options.onBuiltinInstalled } : {}),
     builtins: [
       linkeeMemOffer,
+      ...shippedSkillOffers,
       ...(options.managedOffers ?? []),
       ...(options.hostBundles?.bundles ?? [])
-        .filter((bundle) =>
-          [
-            'github',
-            'gitee',
-            'linkee-community',
-            'tencent-meeting',
-            'enterprise-link',
-            'device-link',
-            'starmap',
-            'permission-control',
-            'model-routing'
-          ].some((key) => bundle.supply.packageKey === '@keeco/plugins/' + key)
-        )
+        .filter((bundle) => bundle !== feishu)
         .map((bundle) => ({
           key: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
           bundle,
@@ -266,10 +262,13 @@ export async function openLocalPluginHost(options: {
     hostPeers: options.native?.hostPeers ?? []
   });
   const sweep = async () => {
-    const tables = await options.database.query(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='agent_runs'"
+    // The partial index on open runs is empty on an idle host. Only a live
+    // service run needs the optional agent ledger and its terminal-state join.
+    const pending = await options.database.query(
+      `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_runs') AS has_ledger
+       FROM trusted_service_runs WHERE closed=0 LIMIT 1`
     );
-    if (tables.rows.length) {
+    if (pending.rows[0]?.['has_ledger']) {
       const rows = (
         await options.database.query(
           "SELECT s.run_id,s.pin FROM trusted_service_runs s LEFT JOIN agent_runs r ON r.id=s.run_id WHERE s.closed=0 AND (r.id IS NULL OR r.status IN ('succeeded','failed','canceled')) LIMIT 100"
@@ -298,5 +297,13 @@ export async function openLocalPluginHost(options: {
     await owner.close();
   });
   if (bundleHost) options.app.addHook('onClose', () => bundleHost.close());
-  return { store, service, owner, clientAssets, bundleHost, hostBundles };
+  return {
+    store,
+    service,
+    owner,
+    clientAssets,
+    bundleHost,
+    hostBundles,
+    prepareLocalBundle: options.prepareLocalBundle
+  };
 }

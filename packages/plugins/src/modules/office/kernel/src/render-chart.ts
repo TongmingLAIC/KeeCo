@@ -1,6 +1,7 @@
 import { attr, directChildren, elementsByNs, NS, type XmlElement } from './xml.js';
 
 export type ChartKind = 'bar' | 'column' | 'line' | 'pie' | 'area' | 'doughnut';
+export type ChartLegendPosition = 'bottom' | 'top' | 'left' | 'right' | 'topRight';
 
 export interface ChartTextStyle {
   fontSizePt?: number | undefined;
@@ -11,11 +12,25 @@ export interface ChartTextStyle {
   eaFontFamily?: string | undefined;
 }
 
+/** c:dLblPos: where a bar/column data label sits relative to its mark. */
+export type ChartDataLabelPosition =
+  'outEnd' | 'inEnd' | 'inBase' | 'ctr' | 'bestFit' | 'top' | 'bottom' | 'left' | 'right';
+
 export interface ChartPointLabel {
+  /** c:dLbl/c:delete val="1": suppress this point's label entirely. */
+  deleted?: boolean | undefined;
   showValues?: boolean | undefined;
   showPercent?: boolean | undefined;
   showCategoryName?: boolean | undefined;
   showSeriesName?: boolean | undefined;
+  /** Separator between label parts (c:separator); " · " when unset. */
+  separator?: string | undefined;
+  /** c:dLblPos on this point, overriding the block-level position. */
+  position?: ChartDataLabelPosition | undefined;
+  /** c:dLbl/c:numFmt@formatCode, overriding the block-level number format. */
+  format?: string | undefined;
+  /** c:dLbl/c:tx: custom label text that replaces the computed value. */
+  text?: string | undefined;
   style?: ChartTextStyle | undefined;
 }
 
@@ -24,52 +39,267 @@ export interface DisplayChart {
   title?: string | undefined;
   titleSourceDeleted?: boolean | undefined;
   titleStyle?: ChartTextStyle | undefined;
+  /** c:title/c:overlay val="1": the title floats over the plot, reserving no
+   *  top band. */
+  titleOverlay?: boolean | undefined;
+  /** c:title/c:txPr/a:bodyPr@rot: chart title rotation in degrees. */
+  titleRotation?: number | undefined;
+  /** c:title/c:spPr fill: the title's background box colour. */
+  titleFill?: string | undefined;
+  /** c:title/c:spPr/a:ln: the title box outline colour. */
+  titleBorder?: string | undefined;
+  /** c:title/c:spPr/a:ln@w: the title box outline width in points. */
+  titleBorderWidth?: number | undefined;
+  /** c:title/c:spPr/a:ln/a:prstDash: the title box outline dash pattern. */
+  titleBorderDash?: string | undefined;
   highlightCategory?: string | undefined;
+  /** c:varyColors: colour each point from the palette instead of the series.
+   *  Absent keeps each chart kind's default (bar/column no, pie/doughnut yes). */
+  varyColors?: boolean | undefined;
+  /** c:grouping: clustered (default) bars sit side by side, stacked bars share
+   *  one column per category, percentStacked normalises each category to 100. */
+  grouping?: 'clustered' | 'stacked' | 'percentStacked' | 'standard' | undefined;
+  /** c:invertIfNegative: a negative bar draws in its inverted fill. */
+  invertIfNegative?: boolean | undefined;
   showValues?: boolean | undefined;
   showPercent?: boolean | undefined;
   showCategoryName?: boolean | undefined;
   showSeriesName?: boolean | undefined;
+  /** Separator between data-label parts (c:dLbls/c:separator); " · " when unset. */
+  dataLabelSeparator?: string | undefined;
+  /** c:dLbls/c:numFmt@formatCode: the data-label number format. */
+  dataLabelFormat?: string | undefined;
+  /** c:dLbls/c:dLblPos: where bar/column data labels sit relative to their mark. */
+  dataLabelPosition?: ChartDataLabelPosition | undefined;
+  /** c:dLbls/c:showLeaderLines: an outside pie/doughnut label is joined to its
+   *  slice by a connector line. Defaults on (c:showLeaderLines val="0" turns it
+   *  off). */
+  showLeaderLines?: boolean | undefined;
+  /** c:dLbls/c:showLegendKey: a small colour swatch precedes each data label. */
+  showLegendKey?: boolean | undefined;
+  /** c:dLbls/c:spPr fill: a background box behind each data label. */
+  dataLabelFill?: string | undefined;
+  /** c:dLbls/c:txPr/a:bodyPr@rot: data-label text rotation in degrees. */
+  dataLabelRotation?: number | undefined;
   showMarkers?: boolean | undefined;
+  /** c:barChart/c:serLines: a connector line joins each stacked series
+   *  boundary across categories. */
+  serLines?: boolean | undefined;
+  /** c:lineChart/c:dropLines: a vertical line from each point to the axis. */
+  dropLines?: boolean | undefined;
+  /** c:lineChart/c:hiLowLines: a vertical line spanning each category's
+   *  highest and lowest series values. */
+  hiLowLines?: boolean | undefined;
+  /** c:lineChart/c:upDownBars: a filled bar between two series per category.
+   *  upBars/upColor colour a rising bar, downBars/downColor a falling one. */
+  upDownBars?: { upColor: string; downColor: string; gapWidth?: number | undefined } | undefined;
+  /** Line marker symbol (c:marker/c:symbol@val); 'circle' when unset. */
+  markerSymbol?: string | undefined;
+  /** Line marker size in points (c:marker/c:size@val); 4px when unset. */
+  markerSizePt?: number | undefined;
+  /** c:lineChart/c:marker/c:spPr fill: the default marker colour. */
+  markerColor?: string | undefined;
   background?: string | undefined;
+  /** c:chartSpace/c:spPr/a:ln: the chart-area outline colour. */
+  areaBorder?: string | undefined;
+  /** c:chartSpace/c:spPr/a:ln@w: the chart-area outline width in points. */
+  areaBorderWidth?: number | undefined;
   ink?: string | undefined;
   pointColors?: Record<number, string>;
+  /** c:explosion on a pie/doughnut slice (c:dPt/c:explosion), as a percent of
+   *  the radius pushed outward. A series-wide c:explosion lives in
+   *  explosionPercent and applies to slices without their own value. */
+  pointExplosion?: Record<number, number> | undefined;
+  explosionPercent?: number | undefined;
   showLegend?: boolean;
+  /** Series indices hidden from the legend by c:legendEntry/c:delete. */
+  hiddenLegendSeries?: number[] | undefined;
+  /** c:legend/c:overlay val="1": the legend floats over the plot instead of
+   *  reserving a band, so the plot keeps its full height. */
+  legendOverlay?: boolean | undefined;
+  /** c:legendPos: where the legend band sits. The renderer lays out the top and
+   *  bottom bands; left/right and the absent default keep the bottom band. */
+  legendPosition?: ChartLegendPosition | undefined;
   legendStyle?: ChartTextStyle | undefined;
+  /** c:legend/c:spPr fill: the legend box background. */
+  legendFill?: string | undefined;
+  /** c:legend/c:spPr/a:ln: the legend box outline colour. */
+  legendBorder?: string | undefined;
+  /** c:legend/c:spPr/a:ln@w: the legend box outline width in points. */
+  legendBorderWidth?: number | undefined;
+  /** c:legend/c:spPr/a:ln/a:prstDash: the legend box outline dash pattern. */
+  legendBorderDash?: string | undefined;
   axisLabelStyle?: ChartTextStyle | undefined;
   categoryLabelStyle?: ChartTextStyle | undefined;
   dataLabelStyle?: ChartTextStyle | undefined;
   pointLabels?: Record<number, ChartPointLabel> | undefined;
   axisLineColor?: string | undefined;
   axisLineWidth?: number | undefined;
+  axisLineDash?: string | undefined;
   gridlineColor?: string | undefined;
   gridlineWidth?: number | undefined;
+  gridlineDash?: string | undefined;
+  /** Category-axis major gridlines (vertical lines on a column chart). */
+  showCategoryGridlines?: boolean | undefined;
+  categoryGridlineColor?: string | undefined;
+  categoryGridlineWidth?: number | undefined;
+  categoryGridlineDash?: string | undefined;
   categoryAxisLineColor?: string | undefined;
   categoryAxisLineWidth?: number | undefined;
+  categoryAxisLineDash?: string | undefined;
+  /** False when c:catAx is deleted (c:delete), hiding the axis and its labels. */
+  categoryAxisVisible?: boolean | undefined;
+  /** False when c:catAx/c:tickLblPos is "none", hiding only its labels. */
+  categoryAxisLabelsVisible?: boolean | undefined;
+  /** c:catAx/c:tickLblPos "high" / "low": draw the labels at the far end of the
+   *  axis instead of next to it. */
+  categoryLabelAtFarEnd?: boolean | undefined;
+  /** c:catAx/c:lblAlgn: category-label alignment within its slot (ctr default). */
+  categoryLabelAlign?: 'ctr' | 'l' | 'r' | undefined;
+  /** c:catAx/c:lblOffset: distance of the category labels from the axis as a
+   *  percentage of the default (100 = default). */
+  categoryLabelOffset?: number | undefined;
+  /** c:catAx/c:crosses val="max": the value axis crosses the category axis at
+   *  its maximum, so on a column chart the value axis moves to the right edge. */
+  valueAxisAtMax?: boolean | undefined;
+  /** c:valAx/c:crosses val="max": the category axis crosses the value axis at
+   *  its maximum, so on a column chart the category axis moves to the top edge. */
+  categoryAxisAtMax?: boolean | undefined;
+  /** c:catAx/c:tickLblSkip: label every nth category (2 = every other one). */
+  categoryLabelSkip?: number | undefined;
+  /** c:catAx/c:majorTickMark: a stub at each category boundary. */
+  categoryTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
+  /** c:catAx/c:tickMarkSkip: draw a tick mark every nth category (2 = every other). */
+  categoryTickMarkSkip?: number | undefined;
   roundedCorners?: boolean | undefined;
+  /** c:plotArea/c:spPr fill: the inner plotting rectangle's background. */
+  plotAreaFill?: string | undefined;
+  /** c:plotArea/c:spPr/a:ln: the plotting rectangle's outline colour. */
+  plotAreaBorder?: string | undefined;
+  /** c:plotArea/c:spPr/a:ln@w: the plot-area outline width in points. */
+  plotAreaBorderWidth?: number | undefined;
+  /** c:plotArea/c:spPr/a:ln/a:prstDash: the plot-area outline dash pattern. */
+  plotAreaBorderDash?: string | undefined;
   gapWidth?: number | undefined;
   overlap?: number | undefined;
   borderColor?: string | undefined;
   borderWidth?: number | undefined;
+  /** c:ser/c:spPr/a:ln/a:prstDash: a pie/doughnut slice border dash pattern. */
+  borderDash?: string | undefined;
+  /** Doughnut inner radius as a percent of the outer (c:holeSize); 50 when unset. */
+  holeSizePercent?: number | undefined;
+  /** Pie/doughnut first slice angle in degrees clockwise from 12 o'clock
+   *  (c:firstSliceAng); 0 when unset. */
+  firstSliceAngle?: number | undefined;
   valueAxis?:
     | {
         min?: number | undefined;
         max?: number | undefined;
         majorUnit?: number | undefined;
         visible: boolean;
+        /** False when c:valAx/c:tickLblPos is "none", hiding only its labels. */
+        labelsVisible?: boolean | undefined;
+        /** c:valAx/c:tickLblPos "high"/"low": draw the value labels at the far
+         *  end of the category axis instead of next to the value axis. */
+        labelsAtFarEnd?: boolean | undefined;
         showGridlines: boolean;
+        /** c:valAx/c:minorUnit: the step for faint minor gridlines. */
+        minorUnit?: number | undefined;
+        /** True when c:valAx/c:minorGridlines draws gridlines between majors. */
+        showMinorGridlines?: boolean | undefined;
+        /** c:valAx/c:minorTickMark: a small stub at each minor unit. */
+        minorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
+        /** c:majorTickMark: 'none' | 'out' | 'in' | 'cross'. */
+        majorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
+        /** c:scaling/c:orientation val="maxMin" runs the axis top to bottom. */
+        reversed?: boolean | undefined;
+        /** c:scaling/c:logBase: the axis runs on a logarithmic scale. */
+        logBase?: number | undefined;
+        /** c:numFmt@formatCode: the value-axis label format (percent/grouped). */
+        formatCode?: string | undefined;
+        /** c:dispUnits/c:builtInUnit: the divisor applied to axis labels
+         *  (thousands → 1000, millions → 1e6, ...). */
+        displayUnit?: number | undefined;
+        /** c:dispUnits/c:dispUnitsLbl: the unit caption drawn beside the axis
+         *  ("Thousands"), taken from its rich-text run. */
+        displayUnitLabel?: string | undefined;
       }
     | undefined;
   categories: string[];
+  /** c:catAx/c:scaling/c:orientation val="maxMin" runs categories right to left. */
+  categoriesReversed?: boolean | undefined;
+  /** c:catAx/c:title: the category-axis caption, when present. */
+  categoryAxisTitle?: string | undefined;
+  /** c:catAx/c:title/c:txPr/a:bodyPr@rot: caption rotation in degrees. */
+  categoryAxisTitleRotation?: number | undefined;
+  /** c:valAx/c:title: the value-axis caption, when present. */
+  valueAxisTitle?: string | undefined;
+  /** c:valAx/c:title/c:txPr/a:bodyPr@rot: caption rotation in degrees. */
+  valueAxisTitleRotation?: number | undefined;
   /** Names of the series whose value or category references broke (`#REF!`).
    * Their cached values are a historical snapshot only: the renderer skips
    * them and shows a data-source-deleted notice instead. */
   deletedSources?: string[] | undefined;
+  /** c:dispBlanksAs: how a blank cell (a cache gap) is plotted; 'gap' (the
+   *  default) breaks the line, 'span' connects across it, 'zero' plots at 0. */
+  blankMode?: 'gap' | 'span' | 'zero' | undefined;
   series: Array<{
     name: string;
     values: number[];
+    /** Indices whose cache value was a gap (a blank cell), not a real zero. */
+    blanks?: number[] | undefined;
     broken?: boolean | undefined;
     color: string;
     width?: number | undefined;
+    /** Line dash pattern from a:ln/a:prstDash, when the series is dashed. */
+    dash?: string | undefined;
+    /** c:ser/c:spPr/a:ln outline: a bar/column border, distinct from the line
+     *  series stroke which uses `color`/`width`. */
+    outlineColor?: string | undefined;
+    outlineWidth?: number | undefined;
+    /** c:marker/c:spPr fill: the marker's own colour, distinct from the line. */
+    markerColor?: string | undefined;
+    /** c:marker/c:spPr/a:ln outline colour, distinct from the marker fill. */
+    markerOutlineColor?: string | undefined;
+    /** c:invertIfNegative/c:spPr fill: the explicit colour a negative bar takes. */
+    negativeColor?: string | undefined;
+    /** c:invertIfNegative on this series: its negative bars draw inverted. */
+    invertNegative?: boolean | undefined;
+    /** c:ser/c:spPr/a:noFill: the series draws outline only, with no fill. */
+    noFill?: boolean | undefined;
+    /** c:ser/c:dPt fills: per-point colours on this series, keyed by index. */
+    pointColors?: Record<number, string> | undefined;
+    /** c:marker/c:symbol@val on this series; falls back to the chart-level symbol. */
+    markerSymbol?: string | undefined;
+    /** c:marker/c:size@val on this series, in points. */
+    markerSizePt?: number | undefined;
+    /** c:marker val="0" or symbol val="none" hides this series' markers. */
+    hideMarkers?: boolean | undefined;
+    /** c:smooth: draw the line as a smooth curve through its points. Absent
+     *  and false keep straight segments. */
+    smooth?: boolean | undefined;
+    /** Fill opacity (0–1) from a:solidFill/a:srgbClr/a:alpha; absent uses the
+     *  renderer's area default. */
+    alpha?: number | undefined;
+    /** c:errBars: how the whisker half-length is derived. fixedVal reads
+     *  c:val as absolute units, stdErr uses the series standard error, stdDev
+     *  scales the sample deviation by c:val, percentage scales each point by
+     *  c:val percent. */
+    errorBar?:
+      | {
+          type: 'fixedVal' | 'stdDev' | 'stdErr' | 'percentage';
+          value?: number | undefined;
+        }
+      | undefined;
+    /** c:trendline: the fit line's type, plus c:order (polynomial) or c:period
+     *  (moving average). */
+    trendline?:
+      | {
+          type: 'linear' | 'exp' | 'log' | 'poly' | 'power' | 'movingAvg';
+          order?: number | undefined;
+          period?: number | undefined;
+        }
+      | undefined;
   }>;
 }
 
@@ -78,6 +308,34 @@ export interface DisplaySmartArt {
 }
 
 const PALETTE = ['#4F81BD', '#C0504D', '#9BBB59', '#8064A2', '#4BACC6', '#F79646'];
+
+/** Per-point palette colour for varyColors, or undefined to keep the series
+ *  colour. A chart kind's own default applies when c:varyColors is absent:
+ *  bar/column paint one series colour, pie/doughnut vary their slices (the
+ *  first slice keeps the series colour, matching the renderer's baseline). */
+export function chartPointColor(chart: DisplayChart, index: number): string | undefined {
+  const palette = PALETTE[index % PALETTE.length];
+  if (chart.kind === 'pie' || chart.kind === 'doughnut') {
+    if (chart.varyColors === false) return chart.series[0]?.color;
+    if (chart.varyColors === true) return palette;
+    return index === 0 ? chart.series[0]?.color : palette;
+  }
+  return chart.varyColors ? palette : undefined;
+}
+
+/** a:prstDash presets mapped to an SVG stroke-dasharray, matching the shape
+ *  renderer's fixed gap sequences. */
+const CHART_DASH: Record<string, string> = {
+  dash: '4 3',
+  dot: '1 3',
+  sysDash: '3 1',
+  sysDot: '1 1',
+  sysDashDot: '3 1 1 1',
+  sysDashDotDot: '3 1 1 1 1 1',
+  lgDash: '8 3',
+  lgDashDot: '8 3 1 3',
+  lgDashDotDot: '8 3 1 3 1 3'
+};
 
 function xmlText(node: XmlElement | undefined): string {
   if (!node) return '';
@@ -89,11 +347,63 @@ function xmlText(node: XmlElement | undefined): string {
   return out;
 }
 
+/** A rich title's a:p paragraphs are separate lines. Joining every a:t with no
+ *  separator would fuse them; keep each paragraph on its own line. */
+function titleText(node: XmlElement | undefined): string {
+  if (!node) return '';
+  const paragraphs = elementsByNs(node, NS.drawing, 'p');
+  if (!paragraphs.length) return xmlText(node);
+  return paragraphs
+    .map((paragraph) => xmlText(paragraph).trim())
+    .filter((line) => line.length > 0)
+    .join('\n');
+}
+
+/** c:lineChart/c:upDownBars: a filled bar between two series per category. The
+ *  up/down bars carry their own fills via c:upBars/c:spPr and c:downBars/c:spPr,
+ *  defaulting to PowerPoint's green/red. */
+function upDownBarsValue(
+  host: XmlElement,
+  resolveColor?: ResolveColor
+): { upColor: string; downColor: string; gapWidth?: number | undefined } | undefined {
+  const node = directChildren(host, NS.chart, 'upDownBars')[0];
+  if (!node) return undefined;
+  const barFill = (name: string, fallback: string) => {
+    const bars = directChildren(node, NS.chart, name)[0];
+    const fill = bars && elementsByNs(bars, NS.drawing, 'solidFill')[0];
+    return colorValue(fill, resolveColor) ?? fallback;
+  };
+  const gap = numberValue(directChildren(node, NS.chart, 'gapWidth')[0]);
+  return {
+    upColor: barFill('upBars', '#4F81BD'),
+    downColor: barFill('downBars', '#C0504D'),
+    ...(gap !== undefined ? { gapWidth: gap } : {})
+  };
+}
+
+/** A cache omits the points for blank cells but keeps each surviving point's
+ *  `idx`; reading the list positionally would shift later values onto the wrong
+ *  category. Place every point at its idx and pad the gaps with an empty value. */
 function cacheValues(host: XmlElement | undefined, tag: 'v'): string[] {
   if (!host) return [];
-  return elementsByNs(host, NS.chart, 'pt').map((point) =>
-    xmlText(directChildren(point, NS.chart, tag)[0])
-  );
+  const points = elementsByNs(host, NS.chart, 'pt');
+  const indexed = points.map((point) => {
+    const raw = attr(point, 'idx');
+    const index = raw === undefined ? NaN : Number(raw);
+    return { index: Number.isInteger(index) && index >= 0 ? index : undefined, point };
+  });
+  const countNode = directChildren(host, NS.chart, 'ptCount')[0];
+  const declared = Number(countNode && attr(countNode, 'val'));
+  const declaredSize = Number.isInteger(declared) && declared >= 0 ? declared : 0;
+  const highest = indexed.reduce((max, item) => Math.max(max, (item.index ?? 0) + 1), 0);
+  const size = Math.min(10000, Math.max(declaredSize, highest));
+  if (size === 0) return [];
+  const values = new Array<string>(size).fill('');
+  indexed.forEach((item, position) => {
+    const index = item.index ?? position;
+    if (index < size) values[index] = xmlText(directChildren(item.point, NS.chart, tag)[0]);
+  });
+  return values;
 }
 
 function numberValue(node: XmlElement | undefined): number | undefined {
@@ -104,6 +414,152 @@ function numberValue(node: XmlElement | undefined): number | undefined {
 }
 
 type ResolveColor = (fill: XmlElement | undefined) => string | undefined;
+
+/** c:varyColors, an on/off element on the plot kind; absent means the chart
+ *  kind's own default (bar/column single colour, pie/doughnut per slice). */
+function varyColorsValue(host: XmlElement): boolean | undefined {
+  const node = directChildren(host, NS.chart, 'varyColors')[0];
+  if (!node) return undefined;
+  return !['0', 'false'].includes(attr(node, 'val') ?? '1');
+}
+
+/** c:invertIfNegative on a bar/column series: a negative bar draws inverted.
+ *  Absent leaves it undefined so a series without the element inherits the
+ *  chart-level default instead of forcing it off. */
+function invertIfNegativeValue(series: XmlElement | undefined): boolean | undefined {
+  const node = series && directChildren(series, NS.chart, 'invertIfNegative')[0];
+  return node ? !['0', 'false'].includes(attr(node, 'val') ?? '1') : undefined;
+}
+
+/** c:dispBlanksAs: 'gap' (default) breaks the line at a blank, 'span' connects
+ *  across it, 'zero' plots it at zero. */
+function blankModeValue(chartRoot: XmlElement): 'gap' | 'span' | 'zero' {
+  const node = elementsByNs(chartRoot, NS.chart, 'dispBlanksAs')[0];
+  const value = node ? attr(node, 'val') : undefined;
+  return value === 'span' || value === 'zero' ? value : 'gap';
+}
+
+/** c:valAx/c:dispUnits/c:builtInUnit@val: the divisor shown on axis labels. */
+function displayUnitValue(axis: XmlElement | undefined): number | undefined {
+  const dispUnits = axis && directChildren(axis, NS.chart, 'dispUnits')[0];
+  const unit = dispUnits && directChildren(dispUnits, NS.chart, 'builtInUnit')[0];
+  switch (unit ? attr(unit, 'val') : undefined) {
+    case 'hundreds':
+      return 100;
+    case 'thousands':
+      return 1000;
+    case 'tenThousands':
+      return 10000;
+    case 'hundredThousands':
+      return 100000;
+    case 'millions':
+      return 1_000_000;
+    case 'tenMillions':
+      return 10_000_000;
+    case 'hundredMillions':
+      return 100_000_000;
+    case 'billions':
+      return 1_000_000_000;
+    case 'trillions':
+      return 1_000_000_000_000;
+    default:
+      return undefined;
+  }
+}
+
+const BUILT_IN_UNIT_LABELS: Record<string, string> = {
+  hundreds: 'Hundreds',
+  thousands: 'Thousands',
+  tenThousands: 'Ten Thousands',
+  hundredThousands: 'Hundred Thousands',
+  millions: 'Millions',
+  tenMillions: 'Ten Millions',
+  hundredMillions: 'Hundred Millions',
+  billions: 'Billions',
+  trillions: 'Trillions'
+};
+
+/** c:dispUnits/c:dispUnitsLbl: the caption drawn beside the unit-scaled axis.
+ *  A custom c:tx run overrides the built-in English label; the block without
+ *  one still shows the default caption. */
+function displayUnitLabelValue(axis: XmlElement | undefined): string | undefined {
+  const dispUnits = axis && directChildren(axis, NS.chart, 'dispUnits')[0];
+  const label = dispUnits && directChildren(dispUnits, NS.chart, 'dispUnitsLbl')[0];
+  if (!label) return undefined;
+  const custom = titleText(directChildren(label, NS.chart, 'tx')[0]).trim();
+  if (custom) return custom;
+  const unit = directChildren(dispUnits!, NS.chart, 'builtInUnit')[0];
+  return unit ? BUILT_IN_UNIT_LABELS[attr(unit, 'val') ?? ''] : undefined;
+}
+
+/** c:valAx/c:numFmt@formatCode: the value-axis label format, when the author
+ *  overrode the linked source format. */
+function valueAxisFormat(axis: XmlElement | undefined): string | undefined {
+  const node = axis && directChildren(axis, NS.chart, 'numFmt')[0];
+  return node ? attr(node, 'formatCode') : undefined;
+}
+
+/** c:scaling/c:orientation val="maxMin" reverses an axis; minMax (the default)
+ *  keeps it ascending. */
+function axisReversed(scaling: XmlElement | undefined): boolean {
+  const node = scaling && directChildren(scaling, NS.chart, 'orientation')[0];
+  return node ? attr(node, 'val') === 'maxMin' : false;
+}
+
+/** c:legend/c:overlay val="1" floats the legend over the plot. */
+function legendOverlayValue(legend: XmlElement | undefined): boolean | undefined {
+  const node = legend && directChildren(legend, NS.chart, 'overlay')[0];
+  return node ? !['0', 'false'].includes(attr(node, 'val') ?? '1') : undefined;
+}
+
+/** c:legend/c:legendEntry/c:delete val="1" hides that series from the legend;
+ *  returns the hidden series indices. */
+function hiddenLegendEntries(legend: XmlElement | undefined): number[] | undefined {
+  if (!legend) return undefined;
+  const hidden: number[] = [];
+  for (const entry of directChildren(legend, NS.chart, 'legendEntry')) {
+    const idxNode = directChildren(entry, NS.chart, 'idx')[0];
+    const index = idxNode ? Number(attr(idxNode, 'val')) : NaN;
+    if (!Number.isInteger(index) || index < 0) continue;
+    const del = directChildren(entry, NS.chart, 'delete')[0];
+    if (del && !['0', 'false'].includes(attr(del, 'val') ?? '1')) hidden.push(index);
+  }
+  return hidden.length ? hidden : undefined;
+}
+
+/** c:legend/c:legendPos: the legend band position; PowerPoint's default is
+ *  bottom. l/r/tr keep the bottom band in this renderer (left/right bands are
+ *  not laid out), so only t and b move the legend. */
+function legendPositionValue(legend: XmlElement): ChartLegendPosition {
+  const node = directChildren(legend, NS.chart, 'legendPos')[0];
+  const value = node ? attr(node, 'val') : undefined;
+  switch (value) {
+    case 't':
+      return 'top';
+    case 'l':
+      return 'left';
+    case 'r':
+      return 'right';
+    case 'tr':
+      return 'topRight';
+    default:
+      return 'bottom';
+  }
+}
+
+/** c:grouping, the series arrangement for bar/column/line/area charts. */
+function groupingValue(
+  host: XmlElement
+): 'clustered' | 'stacked' | 'percentStacked' | 'standard' | undefined {
+  const node = directChildren(host, NS.chart, 'grouping')[0];
+  if (!node) return undefined;
+  const value = attr(node, 'val');
+  return value === 'clustered' || value === 'stacked' || value === 'percentStacked'
+    ? value
+    : value === 'standard'
+      ? 'standard'
+      : undefined;
+}
 
 function colorValue(node: XmlElement | undefined, resolveColor?: ResolveColor): string | undefined {
   if (!node) return undefined;
@@ -142,15 +598,34 @@ function textStyle(
 function lineStyle(
   node: XmlElement | undefined,
   resolveColor?: ResolveColor
-): { color?: string | undefined; width?: number | undefined } {
+): { color?: string | undefined; width?: number | undefined; dash?: string | undefined } {
   const line = node && directChildren(node, NS.drawing, 'ln')[0];
   if (!line) return {};
   const color = colorValue(directChildren(line, NS.drawing, 'solidFill')[0], resolveColor);
   const width = attr(line, 'w');
+  const dashNode = directChildren(line, NS.drawing, 'prstDash')[0];
+  const dash = dashNode ? CHART_DASH[attr(dashNode, 'val') ?? ''] : undefined;
   return {
     ...(color ? { color } : {}),
-    ...(width ? { width: Number(width) / 12700 } : {})
+    ...(width ? { width: Number(width) / 12700 } : {}),
+    ...(dash ? { dash } : {})
   };
+}
+
+/** c:majorTickMark@val, defaulting to 'out' (PowerPoint's default). */
+function tickMarkValue(axis: XmlElement | undefined): 'none' | 'out' | 'in' | 'cross' {
+  const node = axis && directChildren(axis, NS.chart, 'majorTickMark')[0];
+  const val = node ? attr(node, 'val') : undefined;
+  return val === 'none' || val === 'in' || val === 'cross' ? val : 'out';
+}
+
+/** c:minorTickMark@val, defaulting to 'none' (PowerPoint's default). */
+function minorTickMarkValue(
+  axis: XmlElement | undefined
+): 'none' | 'out' | 'in' | 'cross' | undefined {
+  const node = axis && directChildren(axis, NS.chart, 'minorTickMark')[0];
+  const val = node ? attr(node, 'val') : undefined;
+  return val === 'out' || val === 'in' || val === 'cross' ? val : undefined;
 }
 
 function hasLabelFlag(node: XmlElement | undefined, name: string): boolean {
@@ -162,6 +637,31 @@ function labelFlag(node: XmlElement | undefined, name: string): boolean {
   return !!child && ['1', 'true'].includes(attr(child, 'val') ?? '1');
 }
 
+/** c:separator@val: the text between label parts, or undefined when unset. */
+function labelSeparator(node: XmlElement | undefined): string | undefined {
+  const child = node && directChildren(node, NS.chart, 'separator')[0];
+  return child ? (attr(child, 'val') ?? '') : undefined;
+}
+
+const DATA_LABEL_POSITIONS = new Set<string>([
+  'outEnd',
+  'inEnd',
+  'inBase',
+  'ctr',
+  'bestFit',
+  'top',
+  'bottom',
+  'left',
+  'right'
+]);
+
+/** c:dLblPos@val: the data label's position, or undefined when unset. */
+function labelPosition(node: XmlElement | undefined): ChartDataLabelPosition | undefined {
+  const child = node && directChildren(node, NS.chart, 'dLblPos')[0];
+  const val = child ? attr(child, 'val') : undefined;
+  return val && DATA_LABEL_POSITIONS.has(val) ? (val as ChartDataLabelPosition) : undefined;
+}
+
 function parseDataLabels(
   host: XmlElement,
   firstSeries: XmlElement | undefined,
@@ -171,7 +671,14 @@ function parseDataLabels(
   showPercent: boolean;
   showCategoryName: boolean;
   showSeriesName: boolean;
+  separator: string | undefined;
+  format: string | undefined;
+  position: ChartDataLabelPosition | undefined;
   style: ChartTextStyle | undefined;
+  leaderLines: boolean | undefined;
+  legendKey: boolean;
+  fill: string | undefined;
+  rotation: number | undefined;
   points: Record<number, ChartPointLabel>;
 } {
   const blocks = [
@@ -182,42 +689,95 @@ function parseDataLabels(
     showValues: false,
     showPercent: false,
     showCategoryName: false,
-    showSeriesName: false
+    showSeriesName: false,
+    legendKey: false
   };
+  let separator: string | undefined;
+  let format: string | undefined;
+  let position: ChartDataLabelPosition | undefined;
   let style: ChartTextStyle | undefined;
+  let leaderLines: boolean | undefined;
+  let fill: string | undefined;
+  let rotation: number | undefined;
   const points: Record<number, ChartPointLabel> = {};
   for (const block of blocks) {
+    // c:dLbls/c:delete val="1" turns every label off for the series, overriding
+    // any show* flags still present.
+    const blockDeleted = labelFlag(block, 'delete') === true;
     const defaults = {
-      showValues: labelFlag(block, 'showVal'),
-      showPercent: labelFlag(block, 'showPercent'),
-      showCategoryName: labelFlag(block, 'showCatName'),
-      showSeriesName: labelFlag(block, 'showSerName')
+      showValues: !blockDeleted && labelFlag(block, 'showVal'),
+      showPercent: !blockDeleted && labelFlag(block, 'showPercent'),
+      showCategoryName: !blockDeleted && labelFlag(block, 'showCatName'),
+      showSeriesName: !blockDeleted && labelFlag(block, 'showSerName')
     };
+    const blockSeparator = labelSeparator(block) ?? separator;
+    const numFmt = directChildren(block, NS.chart, 'numFmt')[0];
+    const blockFormat = (numFmt && attr(numFmt, 'formatCode')) ?? format;
+    const blockPosition = labelPosition(block) ?? position;
     const blockStyle = textStyle(directChildren(block, NS.chart, 'txPr')[0], resolveColor) ?? style;
+    const blockLeaderLines = hasLabelFlag(block, 'showLeaderLines')
+      ? labelFlag(block, 'showLeaderLines')
+      : leaderLines;
     const entries = directChildren(block, NS.chart, 'dLbl');
     if (!entries.length) {
       global.showValues ||= defaults.showValues;
       global.showPercent ||= defaults.showPercent;
       global.showCategoryName ||= defaults.showCategoryName;
       global.showSeriesName ||= defaults.showSeriesName;
+      global.legendKey ||= labelFlag(block, 'showLegendKey');
+      separator = blockSeparator;
+      format = blockFormat;
+      position = blockPosition;
       style = blockStyle;
+      leaderLines = blockLeaderLines;
+      const blockSpPr = directChildren(block, NS.chart, 'spPr')[0];
+      const blockFill = blockSpPr && elementsByNs(blockSpPr, NS.drawing, 'solidFill')[0];
+      fill = colorValue(blockFill, resolveColor) ?? fill;
+      // c:txPr/a:bodyPr@rot rotates the data-label text (1/60000 degree).
+      const blockTxPr = directChildren(block, NS.chart, 'txPr')[0];
+      const blockBodyPr = blockTxPr && elementsByNs(blockTxPr, NS.drawing, 'bodyPr')[0];
+      const blockRotRaw = blockBodyPr && attr(blockBodyPr, 'rot');
+      const blockRot = blockRotRaw !== undefined ? Number(blockRotRaw) : NaN;
+      if (Number.isFinite(blockRot)) rotation = blockRot / 60000;
     }
     for (const entry of entries) {
       const index = Number(attr(directChildren(entry, NS.chart, 'idx')[0] ?? entry, 'val'));
       if (!Number.isInteger(index) || index < 0) continue;
+      const entrySeparator = labelSeparator(entry) ?? blockSeparator;
+      const entryPosition = labelPosition(entry) ?? blockPosition;
+      const entryNumFmt = directChildren(entry, NS.chart, 'numFmt')[0];
+      const entryFormat = entryNumFmt ? attr(entryNumFmt, 'formatCode') : undefined;
+      // c:dLbl/c:tx carries custom label text (a rich run) for this point.
+      const entryTx = directChildren(entry, NS.chart, 'tx')[0];
+      const entryText = entryTx ? titleText(entryTx).trim() : '';
+      // c:delete val="1" on the entry turns that point's label off outright.
+      const deleted = labelFlag(entry, 'delete') === true;
       points[index] = {
-        showValues: hasLabelFlag(entry, 'showVal')
-          ? labelFlag(entry, 'showVal')
-          : defaults.showValues,
-        showPercent: hasLabelFlag(entry, 'showPercent')
-          ? labelFlag(entry, 'showPercent')
-          : defaults.showPercent,
-        showCategoryName: hasLabelFlag(entry, 'showCatName')
-          ? labelFlag(entry, 'showCatName')
-          : defaults.showCategoryName,
-        showSeriesName: hasLabelFlag(entry, 'showSerName')
-          ? labelFlag(entry, 'showSerName')
-          : defaults.showSeriesName,
+        ...(deleted ? { deleted: true } : {}),
+        showValues: deleted
+          ? false
+          : hasLabelFlag(entry, 'showVal')
+            ? labelFlag(entry, 'showVal')
+            : defaults.showValues,
+        showPercent: deleted
+          ? false
+          : hasLabelFlag(entry, 'showPercent')
+            ? labelFlag(entry, 'showPercent')
+            : defaults.showPercent,
+        showCategoryName: deleted
+          ? false
+          : hasLabelFlag(entry, 'showCatName')
+            ? labelFlag(entry, 'showCatName')
+            : defaults.showCategoryName,
+        showSeriesName: deleted
+          ? false
+          : hasLabelFlag(entry, 'showSerName')
+            ? labelFlag(entry, 'showSerName')
+            : defaults.showSeriesName,
+        ...(entrySeparator !== undefined ? { separator: entrySeparator } : {}),
+        ...(entryPosition !== undefined ? { position: entryPosition } : {}),
+        ...(entryFormat !== undefined ? { format: entryFormat } : {}),
+        ...(entryText ? { text: entryText } : {}),
         style: textStyle(directChildren(entry, NS.chart, 'txPr')[0], resolveColor) ?? blockStyle
       };
     }
@@ -227,11 +787,17 @@ function parseDataLabels(
     global.showPercent ||= point.showPercent === true;
     global.showCategoryName ||= point.showCategoryName === true;
     global.showSeriesName ||= point.showSeriesName === true;
+    separator ??= point.separator;
+    position ??= point.position;
   }
-  return { ...global, style, points };
+  return { ...global, separator, format, position, style, leaderLines, fill, rotation, points };
 }
 
-function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
+function seriesOf(
+  plot: XmlElement,
+  kind: ChartKind,
+  resolveColor?: ResolveColor
+): DisplayChart['series'] {
   return elementsByNs(plot, NS.chart, 'ser')
     .map((series, index) => {
       const tx = elementsByNs(series, NS.chart, 'tx')[0];
@@ -248,36 +814,167 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const broken =
         brokenReference(elementsByNs(series, NS.chart, 'val')[0]) ||
         brokenReference(elementsByNs(series, NS.chart, 'cat')[0]);
-      const values = broken
+      // cacheValues pads a blank cell with an empty string; keep those indices
+      // so dispBlanksAs can decide whether the blank breaks, spans or zeros.
+      const rawValues = broken
         ? []
         : cacheValues(
             elementsByNs(series, NS.chart, 'numCache')[0] ??
               elementsByNs(series, NS.chart, 'val')[0],
             'v'
-          )
-            .map((item) => Number(item))
-            .map((item) => (Number.isFinite(item) ? item : 0));
+          );
+      const blanks: number[] = [];
+      const values = rawValues.map((item, at) => {
+        if (item === '') {
+          blanks.push(at);
+          return 0;
+        }
+        const value = Number(item);
+        return Number.isFinite(value) ? value : 0;
+      });
       const properties = directChildren(series, NS.chart, 'spPr')[0];
       const fill = properties && directChildren(properties, NS.drawing, 'solidFill')[0];
       const line = properties && directChildren(properties, NS.drawing, 'ln')[0];
       const lineFill = line && directChildren(line, NS.drawing, 'solidFill')[0];
+      // c:ser/c:spPr/a:noFill: a bar/column with no fill draws outline only.
+      const noFill = !!properties && directChildren(properties, NS.drawing, 'noFill').length > 0;
       const marker = directChildren(series, NS.chart, 'marker')[0];
       const markerProps = marker && directChildren(marker, NS.chart, 'spPr')[0];
       const markerFill = markerProps && directChildren(markerProps, NS.drawing, 'solidFill')[0];
-      const colorNode = fill ?? lineFill ?? markerFill;
+      // c:marker/c:spPr/a:ln is the marker's own outline, distinct from its fill.
+      const markerLine = markerProps && directChildren(markerProps, NS.drawing, 'ln')[0];
+      const markerLineFill = markerLine && directChildren(markerLine, NS.drawing, 'solidFill')[0];
+      const seriesMarkerSymbol = marker && directChildren(marker, NS.chart, 'symbol')[0];
+      const seriesMarkerSymbolName = seriesMarkerSymbol
+        ? attr(seriesMarkerSymbol, 'val')
+        : undefined;
+      const seriesMarkerSize = marker
+        ? numberValue(directChildren(marker, NS.chart, 'size')[0])
+        : undefined;
+      // c:marker val="0" or symbol val="none" hides this series' markers only.
+      const seriesMarkerHidden =
+        !!marker &&
+        (['0', 'false'].includes(attr(marker, 'val') ?? '') ||
+          (seriesMarkerSymbolName !== undefined && seriesMarkerSymbolName === 'none'));
+      // A line series draws its stroke from a:ln; the spPr solidFill is the
+      // unused area fill. Other kinds fill from spPr and outline from a:ln.
+      const lineKind = kind === 'line';
+      const colorNode = (lineKind ? lineFill : fill) ?? lineFill ?? fill ?? markerFill;
       const color =
         colorNode && attr(elementsByNs(colorNode, NS.drawing, 'srgbClr')[0] ?? colorNode, 'val');
       const width = line && attr(line, 'w');
+      const dashNode = line && directChildren(line, NS.drawing, 'prstDash')[0];
+      const dash = dashNode ? CHART_DASH[attr(dashNode, 'val') ?? ''] : undefined;
+      // The a:ln outline of a bar/column: its fill is the border colour, its w
+      // the border width. A line series reuses the same a:ln as its stroke, so
+      // this only reaches the bar/column renderer.
+      const outlineColor = colorValue(lineFill, resolveColor);
+      const markerColor = colorValue(markerFill, resolveColor);
+      const markerOutline = colorValue(markerLineFill, resolveColor);
+      // c:invertIfNegative/c:spPr names the explicit fill a negative bar takes.
+      const invertNode = directChildren(series, NS.chart, 'invertIfNegative')[0];
+      const invertProps = invertNode && directChildren(invertNode, NS.chart, 'spPr')[0];
+      const negativeColor = colorValue(
+        invertProps && directChildren(invertProps, NS.drawing, 'solidFill')[0],
+        resolveColor
+      );
+      const invertNegative = invertIfNegativeValue(series);
+      // a:solidFill/a:srgbClr/a:alpha@val is the remaining opacity in 1/100000.
+      const alphaNode = colorNode && elementsByNs(colorNode, NS.drawing, 'alpha')[0];
+      const alphaVal = alphaNode ? Number(attr(alphaNode, 'val')) : NaN;
+      const alpha = Number.isFinite(alphaVal)
+        ? Math.min(1, Math.max(0, alphaVal / 100000))
+        : undefined;
+      // c:smooth draws the line as a curve; an explicit 0 keeps straight
+      // segments, and absent leaves it undefined so the default (straight)
+      // applies. PowerPoint's own line charts write smooth val="0".
+      const smoothNode = directChildren(series, NS.chart, 'smooth')[0];
+      const smooth = smoothNode
+        ? !['0', 'false'].includes(attr(smoothNode, 'val') ?? '1')
+        : undefined;
+      // c:errBars draws a whisker with caps at each point. c:errValType picks
+      // how the half-length derives; c:val is the fixed amount, the deviation
+      // multiplier or the percentage, depending on the type.
+      const errBarsNode = directChildren(series, NS.chart, 'errBars')[0];
+      const errBarsTypeNode = errBarsNode && directChildren(errBarsNode, NS.chart, 'errValType')[0];
+      const errBarsType = errBarsTypeNode ? attr(errBarsTypeNode, 'val') : undefined;
+      const errorBarValue = errBarsNode
+        ? numberValue(directChildren(errBarsNode, NS.chart, 'val')[0])
+        : undefined;
+      const errorBarType: 'fixedVal' | 'stdDev' | 'stdErr' | 'percentage' | undefined =
+        errBarsType === 'fixedVal' ||
+        errBarsType === 'stdDev' ||
+        errBarsType === 'stdErr' ||
+        errBarsType === 'percentage'
+          ? errBarsType
+          : undefined;
+      const errorBar = errorBarType ? { type: errorBarType, value: errorBarValue } : undefined;
+      // c:trendline/c:trendlineType picks the fit: linear, exp, log, poly,
+      // power or movingAvg. c:order is the polynomial degree, c:period the
+      // moving-average window.
+      const trendlineNode = directChildren(series, NS.chart, 'trendline')[0];
+      const trendlineTypeNode =
+        trendlineNode && directChildren(trendlineNode, NS.chart, 'trendlineType')[0];
+      const trendlineType = trendlineTypeNode ? attr(trendlineTypeNode, 'val') : undefined;
+      const trendlineKind: 'linear' | 'exp' | 'log' | 'poly' | 'power' | 'movingAvg' | undefined =
+        trendlineType === 'linear' ||
+        trendlineType === 'exp' ||
+        trendlineType === 'log' ||
+        trendlineType === 'poly' ||
+        trendlineType === 'power' ||
+        trendlineType === 'movingAvg'
+          ? trendlineType
+          : undefined;
+      const trendline = trendlineKind
+        ? {
+            type: trendlineKind,
+            order: numberValue(
+              trendlineNode && directChildren(trendlineNode, NS.chart, 'order')[0]
+            ),
+            period: numberValue(
+              trendlineNode && directChildren(trendlineNode, NS.chart, 'period')[0]
+            )
+          }
+        : undefined;
+      // c:dPt on this series colours individual points (keyed by idx). Reading
+      // only the first series' dPt dropped later series' point overrides.
+      const seriesPointColors: Record<number, string> = {};
+      for (const point of directChildren(series, NS.chart, 'dPt')) {
+        const pointIndex = directChildren(point, NS.chart, 'idx')[0];
+        const pointColor = colorValue(
+          elementsByNs(point, NS.drawing, 'solidFill')[0],
+          resolveColor
+        );
+        if (pointIndex && pointColor)
+          seriesPointColors[Number(attr(pointIndex, 'val'))] = pointColor;
+      }
       return {
         name: name.trim() || `系列 ${index + 1}`,
         values,
+        ...(blanks.length ? { blanks } : {}),
         broken,
         color:
           colorValue(colorNode, resolveColor) ??
           (color && /^[0-9A-Fa-f]{6}$/.test(color)
             ? `#${color}`
             : PALETTE[index % PALETTE.length]!),
-        ...(width ? { width: Number(width) / 12700 } : {})
+        ...(width ? { width: Number(width) / 12700 } : {}),
+        ...(dash ? { dash } : {}),
+        ...(outlineColor ? { outlineColor } : {}),
+        ...(width ? { outlineWidth: Number(width) / 12700 } : {}),
+        ...(markerColor ? { markerColor } : {}),
+        ...(markerOutline ? { markerOutlineColor: markerOutline } : {}),
+        ...(negativeColor ? { negativeColor } : {}),
+        ...(invertNegative !== undefined ? { invertNegative } : {}),
+        ...(noFill ? { noFill: true } : {}),
+        ...(Object.keys(seriesPointColors).length ? { pointColors: seriesPointColors } : {}),
+        ...(seriesMarkerSymbolName ? { markerSymbol: seriesMarkerSymbolName } : {}),
+        ...(seriesMarkerSize !== undefined ? { markerSizePt: seriesMarkerSize } : {}),
+        ...(seriesMarkerHidden ? { hideMarkers: true } : {}),
+        ...(alpha !== undefined ? { alpha } : {}),
+        ...(errorBar !== undefined ? { errorBar } : {}),
+        ...(trendline ? { trendline } : {}),
+        ...(smooth !== undefined ? { smooth } : {})
       };
     })
     .filter((series) => series.values.length > 0 || series.broken === true);
@@ -337,7 +1034,7 @@ export function parseChart(
     const dir = attr(directChildren(host, NS.chart, 'barDir')[0] ?? host, 'val');
     if (dir === 'col') kind = 'column';
   }
-  const series = seriesOf(host, resolveColor);
+  const series = seriesOf(host, kind, resolveColor);
   if (!series.length) return undefined;
   const firstSeries = elementsByNs(host, NS.chart, 'ser')[0];
   const categoryHost = firstSeries && elementsByNs(firstSeries, NS.chart, 'cat')[0];
@@ -348,13 +1045,40 @@ export function parseChart(
         'v'
       );
   const width = Math.max(...series.map((item) => item.values.length), categories.length);
-  const titleNode = elementsByNs(chartRoot, NS.chart, 'title')[0];
+  // c:chart/c:title is the chart title. Axis captions are c:catAx/c:title and
+  // c:valAx/c:title, which are nested deeper; searching descendants would pick
+  // an axis caption up as the chart title and draw it twice.
+  const chartNode = elementsByNs(chartRoot, NS.chart, 'chart')[0];
+  const titleNode = chartNode && directChildren(chartNode, NS.chart, 'title')[0];
+  // c:autoTitleDeleted val="1" means the auto title is gone; a stale <c:title>
+  // left behind must not be drawn as the current title.
+  const autoTitleDeleted = chartNode && directChildren(chartNode, NS.chart, 'autoTitleDeleted')[0];
+  const titleDeleted =
+    !!autoTitleDeleted && !['0', 'false'].includes(attr(autoTitleDeleted, 'val') ?? '1');
   // A title that read the deleted range keeps only its cached text; drawing
   // that text as the current title would present stale data, so a broken
   // title reference drops the title and the chart keeps the notice instead.
   const titleBroken = brokenReference(titleNode);
-  const title = (titleBroken ? undefined : xmlText(titleNode).trim()) || undefined;
+  const title = titleDeleted || titleBroken ? undefined : titleText(titleNode).trim() || undefined;
   const titleStyle = textStyle(titleNode, resolveColor);
+  // c:title/c:txPr/a:bodyPr@rot rotates the whole title (1/60000 degree).
+  const titleBodyPr = titleNode && elementsByNs(titleNode, NS.drawing, 'bodyPr')[0];
+  const titleRotRaw = titleBodyPr && attr(titleBodyPr, 'rot');
+  const titleRotNum = titleRotRaw !== undefined ? Number(titleRotRaw) : NaN;
+  const titleRotation = Number.isFinite(titleRotNum) ? titleRotNum / 60000 : undefined;
+  // c:title/c:overlay val="1" floats the title over the plot.
+  const titleOverlayNode = titleNode && directChildren(titleNode, NS.chart, 'overlay')[0];
+  const titleOverlay = titleOverlayNode
+    ? !['0', 'false'].includes(attr(titleOverlayNode, 'val') ?? '1')
+    : undefined;
+  // c:title/c:spPr fills/outlines the title text box.
+  const titleProps = titleNode && directChildren(titleNode, NS.chart, 'spPr')[0];
+  const titleFill = colorValue(
+    titleProps && directChildren(titleProps, NS.drawing, 'solidFill')[0],
+    resolveColor
+  );
+  const titleLine = lineStyle(titleProps, resolveColor);
+  const titleBorder = titleLine.color;
   const dataLabels = parseDataLabels(host, firstSeries, resolveColor);
   const hasLabels =
     directChildren(host, NS.chart, 'dLbls').length > 0 ||
@@ -375,35 +1099,140 @@ export function parseChart(
       ? directChildren(overrides[0]!, NS.chart, 'idx')[0]
       : undefined;
   const pointColors: Record<number, string> = {};
+  const pointExplosion: Record<number, number> = {};
+  const seriesExplosion =
+    kind === 'pie' || kind === 'doughnut'
+      ? numberValue(directChildren(firstSeries ?? host, NS.chart, 'explosion')[0])
+      : undefined;
   for (const point of overrides) {
     const index = directChildren(point, NS.chart, 'idx')[0];
     const fill = elementsByNs(point, NS.drawing, 'solidFill')[0];
     const color = resolveColor?.(fill);
     if (index && color) pointColors[Number(attr(index, 'val'))] = color;
+    const explosion = numberValue(directChildren(point, NS.chart, 'explosion')[0]);
+    if (index && explosion !== undefined) pointExplosion[Number(attr(index, 'val'))] = explosion;
   }
   const props = directChildren(chartRoot, NS.chart, 'spPr')[0];
+  // c:chartSpace/c:spPr/a:ln outlines the whole chart area.
+  const areaLine = lineStyle(props, resolveColor);
   const textProps = directChildren(chartRoot, NS.chart, 'txPr')[0];
+  // c:plotArea/c:spPr fills/outlines the inner plotting rectangle, distinct from
+  // the chart-area fill on c:chartSpace/c:spPr.
+  const plotProps = directChildren(plot, NS.chart, 'spPr')[0];
+  const plotFill = plotProps
+    ? colorValue(directChildren(plotProps, NS.drawing, 'solidFill')[0], resolveColor)
+    : undefined;
+  const plotLine = lineStyle(plotProps, resolveColor);
   const chartTextStyle = textStyle(textProps, resolveColor);
   const legendNode = elementsByNs(chartRoot, NS.chart, 'legend')[0];
   const legendStyle = textStyle(
     legendNode && directChildren(legendNode, NS.chart, 'txPr')[0],
     resolveColor
   );
+  // c:legend/c:spPr fills/outlines the legend box.
+  const legendProps = legendNode && directChildren(legendNode, NS.chart, 'spPr')[0];
+  const legendFill = colorValue(
+    legendProps && directChildren(legendProps, NS.drawing, 'solidFill')[0],
+    resolveColor
+  );
+  const legendLine = lineStyle(legendProps, resolveColor);
+  const legendBorder = legendLine.color;
   const valueAxisNode = elementsByNs(plot, NS.chart, 'valAx')[0];
   const categoryAxisNode = elementsByNs(plot, NS.chart, 'catAx')[0];
+  const categoryDelete =
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'delete')[0];
+  const categoryTick =
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'tickLblPos')[0];
+  const categoryAxisVisible = categoryAxisNode
+    ? !(categoryDelete && ['1', 'true'].includes(attr(categoryDelete, 'val') ?? ''))
+    : true;
+  const categoryTickValue = categoryTick ? attr(categoryTick, 'val') : undefined;
+  const categoryAxisLabelsVisible = categoryTickValue !== 'none';
+  // tickLblPos "high"/"low" draws the category labels at the far end of the axis.
+  const categoryLabelAtFarEnd = categoryTickValue === 'high' || categoryTickValue === 'low';
+  // c:catAx/c:lblAlgn aligns the category label within its slot.
+  const categoryLblAlgnNode =
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'lblAlgn')[0];
+  // c:catAx/c:crosses val="max" puts the value axis at the category axis's far
+  // end (the right edge of a column chart) instead of its start.
+  const categoryCrossesNode =
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'crosses')[0];
+  const valueAxisAtMax = categoryCrossesNode ? attr(categoryCrossesNode, 'val') === 'max' : false;
+  const categoryLblAlgn = categoryLblAlgnNode ? attr(categoryLblAlgnNode, 'val') : undefined;
+  // c:catAx/c:lblOffset: label distance from the axis, 100 = default.
+  const categoryLabelOffset = numberValue(
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'lblOffset')[0]
+  );
+  const categoryLabelAlign: 'ctr' | 'l' | 'r' | undefined =
+    categoryLblAlgn === 'l' || categoryLblAlgn === 'r' || categoryLblAlgn === 'ctr'
+      ? categoryLblAlgn
+      : undefined;
+  // c:catAx/c:tickLblSkip val="n" labels every nth category (n=1 labels all).
+  const categoryLabelSkipRaw = numberValue(
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'tickLblSkip')[0]
+  );
+  const categoryLabelSkip =
+    categoryLabelSkipRaw !== undefined && categoryLabelSkipRaw >= 2
+      ? Math.floor(categoryLabelSkipRaw)
+      : undefined;
+  const categoryTickMarkSkipRaw = numberValue(
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'tickMarkSkip')[0]
+  );
+  const categoryTickMarkSkip =
+    categoryTickMarkSkipRaw !== undefined && categoryTickMarkSkipRaw >= 2
+      ? Math.floor(categoryTickMarkSkipRaw)
+      : undefined;
+  // c:catAx/c:title and c:valAx/c:title are the axis captions.
+  const axisTitle = (axis: XmlElement | undefined) => {
+    const node = axis && directChildren(axis, NS.chart, 'title')[0];
+    return node ? titleText(node).trim() || undefined : undefined;
+  };
+  // c:title/c:txPr/a:bodyPr@rot rotates a caption (1/60000 degree, clockwise).
+  const axisTitleRotation = (axis: XmlElement | undefined): number | undefined => {
+    const title = axis && directChildren(axis, NS.chart, 'title')[0];
+    const bodyPr = title && elementsByNs(title, NS.drawing, 'bodyPr')[0];
+    const rot = bodyPr && attr(bodyPr, 'rot');
+    const value = rot !== undefined ? Number(rot) : NaN;
+    return Number.isFinite(value) ? value / 60000 : undefined;
+  };
   const axisScaling = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'scaling')[0];
+  const categoryScaling =
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'scaling')[0];
   const axisDelete = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'delete')[0];
   const axisTick = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'tickLblPos')[0];
   const axisDeleted = axisDelete ? !['0', 'false'].includes(attr(axisDelete, 'val') ?? '') : false;
-  const tickLabelsVisible = !axisTick || attr(axisTick, 'val') !== 'none';
+  const axisTickValue = axisTick ? attr(axisTick, 'val') : undefined;
+  const tickLabelsVisible = axisTickValue !== 'none';
+  // tickLblPos "high"/"low" on the value axis draws its labels at the far end.
+  const valueLabelsAtFarEnd = axisTickValue === 'high' || axisTickValue === 'low';
+  // c:valAx/c:crosses val="max" puts the category axis at the value axis's far
+  // end (the top edge of a column chart).
+  const valueCrossesNode = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'crosses')[0];
+  const categoryAxisAtMax = valueCrossesNode ? attr(valueCrossesNode, 'val') === 'max' : false;
   const majorGridlines =
     valueAxisNode && elementsByNs(valueAxisNode, NS.chart, 'majorGridlines')[0];
-  const marker =
-    directChildren(host, NS.chart, 'marker')[0] ??
-    (firstSeries && directChildren(firstSeries, NS.chart, 'marker')[0]);
+  const categoryGridlines =
+    categoryAxisNode && elementsByNs(categoryAxisNode, NS.chart, 'majorGridlines')[0];
+  // The plot-kind marker is the chart-wide default; each series' own c:marker
+  // (symbol/size/hidden) is read in seriesOf so a mixed chart keeps them apart.
+  // A lone series' marker also feeds the chart-level default for its tests.
+  const plotMarker = directChildren(host, NS.chart, 'marker')[0];
+  const marker = plotMarker ?? (firstSeries && directChildren(firstSeries, NS.chart, 'marker')[0]);
   const markerSymbol = marker && directChildren(marker, NS.chart, 'symbol')[0];
-  const markerEnabled = !marker || !['0', 'false'].includes(attr(marker, 'val') ?? '');
-  const markerSymbolEnabled = !markerSymbol || attr(markerSymbol, 'val') !== 'none';
+  // Only an explicit plot-level marker disables all markers; a series-level
+  // "none" hides just that series (via hideMarkers in seriesOf).
+  const markerEnabled = !plotMarker || !['0', 'false'].includes(attr(plotMarker, 'val') ?? '');
+  const markerSymbolEnabled =
+    !plotMarker || !(markerSymbol && attr(markerSymbol, 'val') === 'none');
+  const markerSymbolName = markerSymbol ? attr(markerSymbol, 'val') : undefined;
+  const markerSize = marker ? numberValue(directChildren(marker, NS.chart, 'size')[0]) : undefined;
+  // c:marker/c:spPr fill sets the chart-level default marker colour (plot-level
+  // marker only; a series' own marker colour stays in seriesOf).
+  const plotMarkerProps = plotMarker && directChildren(plotMarker, NS.chart, 'spPr')[0];
+  const markerColor = colorValue(
+    plotMarkerProps && directChildren(plotMarkerProps, NS.drawing, 'solidFill')[0],
+    resolveColor
+  );
   const valueAxisLine = lineStyle(
     valueAxisNode && directChildren(valueAxisNode, NS.chart, 'spPr')[0],
     resolveColor
@@ -414,6 +1243,10 @@ export function parseChart(
   );
   const gridline = lineStyle(
     majorGridlines && directChildren(majorGridlines, NS.chart, 'spPr')[0],
+    resolveColor
+  );
+  const categoryGridline = lineStyle(
+    categoryGridlines && directChildren(categoryGridlines, NS.chart, 'spPr')[0],
     resolveColor
   );
   const axisLabelStyle = textStyle(
@@ -433,42 +1266,134 @@ export function parseChart(
     kind,
     title,
     titleStyle,
+    ...(titleOverlay !== undefined ? { titleOverlay } : {}),
+    ...(titleRotation !== undefined ? { titleRotation } : {}),
+    ...(titleFill ? { titleFill } : {}),
+    ...(titleBorder ? { titleBorder } : {}),
+    ...(titleLine.width ? { titleBorderWidth: titleLine.width } : {}),
+    ...(titleLine.dash ? { titleBorderDash: titleLine.dash } : {}),
+    blankMode: blankModeValue(chartRoot),
+    invertIfNegative:
+      kind === 'bar' || kind === 'column' ? invertIfNegativeValue(firstSeries) : undefined,
     pointColors,
+    pointExplosion: Object.keys(pointExplosion).length ? pointExplosion : undefined,
+    explosionPercent: seriesExplosion,
     highlightCategory: emphasis ? categories[Number(attr(emphasis, 'val'))] : undefined,
     showLegend: elementsByNs(chartRoot, NS.chart, 'legend').length > 0,
-    background: props && resolveColor?.(directChildren(props, NS.drawing, 'solidFill')[0]),
+    hiddenLegendSeries: hiddenLegendEntries(legendNode),
+    legendOverlay: legendOverlayValue(legendNode),
+    legendPosition: legendNode ? legendPositionValue(legendNode) : undefined,
+    background: colorValue(
+      props && directChildren(props, NS.drawing, 'solidFill')[0],
+      resolveColor
+    ),
+    ...(areaLine.color ? { areaBorder: areaLine.color } : {}),
+    ...(areaLine.width ? { areaBorderWidth: areaLine.width } : {}),
     ink: chartTextStyle?.color,
     legendStyle,
+    ...(legendFill ? { legendFill } : {}),
+    ...(legendBorder ? { legendBorder } : {}),
+    ...(legendLine.width ? { legendBorderWidth: legendLine.width } : {}),
+    ...(legendLine.dash ? { legendBorderDash: legendLine.dash } : {}),
     axisLabelStyle,
     categoryLabelStyle,
     dataLabelStyle: dataLabels.style,
     pointLabels: Object.keys(dataLabels.points).length ? dataLabels.points : undefined,
     axisLineColor: valueAxisLine.color,
     axisLineWidth: valueAxisLine.width,
+    axisLineDash: valueAxisLine.dash,
     gridlineColor: gridline.color,
     gridlineWidth: gridline.width,
+    gridlineDash: gridline.dash,
+    showCategoryGridlines: !!categoryGridlines,
+    categoryGridlineColor: categoryGridline.color,
+    categoryGridlineWidth: categoryGridline.width,
+    categoryGridlineDash: categoryGridline.dash,
     categoryAxisLineColor: categoryAxisLine.color,
     categoryAxisLineWidth: categoryAxisLine.width,
+    categoryAxisLineDash: categoryAxisLine.dash,
+    categoryAxisVisible,
+    categoryAxisLabelsVisible,
+    ...(categoryLabelAtFarEnd ? { categoryLabelAtFarEnd } : {}),
+    ...(valueAxisAtMax ? { valueAxisAtMax } : {}),
+    ...(categoryAxisAtMax ? { categoryAxisAtMax } : {}),
+    ...(categoryLabelAlign ? { categoryLabelAlign } : {}),
+    ...(categoryLabelOffset !== undefined ? { categoryLabelOffset } : {}),
+    ...(categoryAxisNode ? { categoryTickMark: tickMarkValue(categoryAxisNode) } : {}),
+    ...(categoryLabelSkip !== undefined ? { categoryLabelSkip } : {}),
+    ...(categoryTickMarkSkip !== undefined ? { categoryTickMarkSkip } : {}),
     roundedCorners,
+    plotAreaFill: plotFill,
+    plotAreaBorder: plotLine.color,
+    ...(plotLine.width ? { plotAreaBorderWidth: plotLine.width } : {}),
+    ...(plotLine.dash ? { plotAreaBorderDash: plotLine.dash } : {}),
+    varyColors: varyColorsValue(host),
+    grouping: groupingValue(host),
     gapWidth: numberValue(directChildren(host, NS.chart, 'gapWidth')[0]),
     overlap: numberValue(directChildren(host, NS.chart, 'overlap')[0]),
     borderColor: kind === 'pie' || kind === 'doughnut' ? border.color : undefined,
     borderWidth: kind === 'pie' || kind === 'doughnut' ? border.width : undefined,
+    borderDash: kind === 'pie' || kind === 'doughnut' ? border.dash : undefined,
+    holeSizePercent:
+      kind === 'doughnut' ? numberValue(directChildren(host, NS.chart, 'holeSize')[0]) : undefined,
+    firstSliceAngle:
+      kind === 'pie' || kind === 'doughnut'
+        ? numberValue(directChildren(host, NS.chart, 'firstSliceAng')[0])
+        : undefined,
     showValues: dataLabels.showValues,
     showPercent,
     showCategoryName: dataLabels.showCategoryName,
     showSeriesName: dataLabels.showSeriesName,
+    dataLabelSeparator: dataLabels.separator,
+    dataLabelFormat: dataLabels.format,
+    dataLabelPosition: dataLabels.position,
+    showLeaderLines: dataLabels.leaderLines,
+    showLegendKey: dataLabels.legendKey,
+    dataLabelFill: dataLabels.fill,
+    dataLabelRotation: dataLabels.rotation,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
+    serLines:
+      (kind === 'bar' || kind === 'column') &&
+      (groupingValue(host) === 'stacked' || groupingValue(host) === 'percentStacked') &&
+      !!directChildren(host, NS.chart, 'serLines').length,
+    dropLines: kind === 'line' && !!directChildren(host, NS.chart, 'dropLines').length,
+    hiLowLines: kind === 'line' && !!directChildren(host, NS.chart, 'hiLowLines').length,
+    upDownBars: kind === 'line' ? upDownBarsValue(host, resolveColor) : undefined,
+    markerSymbol: kind === 'line' && markerSymbolName ? markerSymbolName : undefined,
+    ...(kind === 'line' && markerColor ? { markerColor } : {}),
+    markerSizePt: kind === 'line' ? markerSize : undefined,
     valueAxis: valueAxisNode
       ? {
           min: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'min')[0]),
           max: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'max')[0]),
           majorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'majorUnit')[0]),
-          visible: !axisDeleted && tickLabelsVisible,
-          showGridlines: !!majorGridlines
+          visible: !axisDeleted,
+          labelsVisible: !axisDeleted && tickLabelsVisible,
+          ...(valueLabelsAtFarEnd ? { labelsAtFarEnd: true } : {}),
+          showGridlines: !!majorGridlines,
+          minorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'minorUnit')[0]),
+          showMinorGridlines: elementsByNs(valueAxisNode, NS.chart, 'minorGridlines').length > 0,
+          minorTickMark: minorTickMarkValue(valueAxisNode),
+          majorTickMark: tickMarkValue(valueAxisNode),
+          reversed: axisReversed(axisScaling),
+          logBase: numberValue(
+            directChildren(axisScaling ?? valueAxisNode, NS.chart, 'logBase')[0]
+          ),
+          formatCode: valueAxisFormat(valueAxisNode),
+          displayUnit: displayUnitValue(valueAxisNode),
+          displayUnitLabel: displayUnitLabelValue(valueAxisNode)
         }
       : undefined,
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),
+    categoriesReversed: axisReversed(categoryScaling) || undefined,
+    categoryAxisTitle: axisTitle(categoryAxisNode),
+    ...(axisTitleRotation(categoryAxisNode) !== undefined
+      ? { categoryAxisTitleRotation: axisTitleRotation(categoryAxisNode) }
+      : {}),
+    valueAxisTitle: axisTitle(valueAxisNode),
+    ...(axisTitleRotation(valueAxisNode) !== undefined
+      ? { valueAxisTitleRotation: axisTitleRotation(valueAxisNode) }
+      : {}),
     titleSourceDeleted: titleBroken || undefined,
     deletedSources: series.some((item) => item.broken)
       ? series.filter((item) => item.broken).map((item) => item.name)

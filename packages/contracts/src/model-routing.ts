@@ -1,5 +1,15 @@
 import { z } from 'zod';
+const decisionModelId = z.string().trim().min(1).max(256).optional();
 export const modelRoutingSettingsSchema = z.strictObject({
+  readSourceModel: decisionModelId,
+  strategyModels: z
+    .strictObject({
+      capabilities: decisionModelId,
+      context: decisionModelId,
+      workflow: decisionModelId,
+      delegation: decisionModelId
+    })
+    .optional(),
   mode: z.enum(['off', 'observe', 'auto']).default('off'),
   strategy: z.enum(['priority', 'cost']).optional(),
   candidates: z

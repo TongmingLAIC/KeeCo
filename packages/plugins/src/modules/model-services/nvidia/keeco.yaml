@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: nvidia
-  version: 0.1.0
+  version: 0.2.0
   title: 'NVIDIA NIM'
 spec:
   credentials:
@@ -12,6 +12,18 @@ spec:
     nvidia:
       title: 'NVIDIA NIM'
       baseUrl: https://integrate.api.nvidia.com/v1
+      credentialOptions: [api-key]
+    retrieval:
+      title: NVIDIA NeMo Retriever
+      baseUrl: https://ai.api.nvidia.com/v1
+      credentialOptions: [api-key]
+    flux:
+      title: NVIDIA FLUX
+      baseUrl: https://ai.api.nvidia.com/v1/genai/black-forest-labs
+      credentialOptions: [api-key]
+    diffusion:
+      title: NVIDIA Stable Diffusion
+      baseUrl: https://ai.api.nvidia.com/v1/genai/stabilityai
       credentialOptions: [api-key]
   services:
     language:
@@ -26,5 +38,48 @@ spec:
             suggestedModel: 'google/gemma-4-31b-it'
             models:
               - { id: nvidia/nemotron-3.5-super-vl-120b-a12b, vision: true }
-              - { id: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning, vision: true, reasoning: true }
+              - {
+                  id: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,
+                  vision: true,
+                  audio: true,
+                  video: true,
+                  reasoning: true
+                }
               - { id: openai/gpt-oss-20b, tools: true, reasoning: true }
+    embeddings:
+      routes:
+        text:
+          endpoint: nvidia
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: retrieval.js, protocol: nvidia.embed, path: /embeddings }
+        multimodal:
+          endpoint: nvidia
+          protocol: multimodal.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: retrieval.js, protocol: nvidia.embed, path: /embeddings }
+    rerank:
+      routes:
+        rerank:
+          endpoint: retrieval
+          protocol: cohere.rerank
+          operations: { model.rerank: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            { module: retrieval.js, protocol: nvidia.rerank, path: /retrieval/nvidia/reranking }
+    image:
+      routes:
+        flux:
+          endpoint: flux
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: flux.js, protocol: nvidia.flux, path: '/{model}' }
+        sdxl:
+          endpoint: diffusion
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: sdxl.js, protocol: nvidia.sdxl, path: /stable-diffusion-xl }

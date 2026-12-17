@@ -4,8 +4,8 @@ Claude Code 不是普通 OpenAI-compatible 客户端。当前接入方式使用 
 
 你要记住两点：
 
-- Claude Code 使用 `{{PLATFORM_ORIGIN}}/api/gateway/anthropic`
-- API Key 仍然使用你在 Coding Agent 配置页创建的专用 Key
+- Claude Code 使用 `{{PLATFORM_ORIGIN}}/api/llm/anthropic`
+- 在个人中心创建 API Key，从「接入信息」复制 `provider/model` 格式的模型调用标识。
 
 ## 适合的使用场景
 
@@ -45,10 +45,10 @@ Claude Code 会读取 Anthropic 相关环境变量。把平台 Key 同时写入 
 macOS / Linux：
 
 ```bash
-export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+export KEECO_MAAS_API_KEY="<your-api-key>"
 export ANTHROPIC_API_KEY="$KEECO_MAAS_API_KEY"
 export ANTHROPIC_AUTH_TOKEN="$KEECO_MAAS_API_KEY"
-export ANTHROPIC_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/anthropic"
+export ANTHROPIC_BASE_URL="{{PLATFORM_ORIGIN}}/api/llm/anthropic"
 export ANTHROPIC_MODEL="<authorized-model-id>"
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="<authorized-model-id>"
 export ANTHROPIC_DEFAULT_SONNET_MODEL="<authorized-model-id>"
@@ -58,10 +58,10 @@ export ANTHROPIC_DEFAULT_OPUS_MODEL="<authorized-model-id>"
 Windows PowerShell：
 
 ```powershell
-$env:KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"
+$env:KEECO_MAAS_API_KEY="<your-api-key>"
 $env:ANTHROPIC_API_KEY=$env:KEECO_MAAS_API_KEY
 $env:ANTHROPIC_AUTH_TOKEN=$env:KEECO_MAAS_API_KEY
-$env:ANTHROPIC_BASE_URL="{{PLATFORM_ORIGIN}}/api/gateway/anthropic"
+$env:ANTHROPIC_BASE_URL="{{PLATFORM_ORIGIN}}/api/llm/anthropic"
 $env:ANTHROPIC_MODEL="<authorized-model-id>"
 $env:ANTHROPIC_DEFAULT_HAIKU_MODEL="<authorized-model-id>"
 $env:ANTHROPIC_DEFAULT_SONNET_MODEL="<authorized-model-id>"
@@ -74,7 +74,7 @@ $env:ANTHROPIC_DEFAULT_OPUS_MODEL="<authorized-model-id>"
 
 ```bash
 mkdir -p ~/.config/tongming
-printf '%s\n' 'export KEECO_MAAS_API_KEY="<your-coding-agent-api-key>"' > ~/.config/tongming/claude-code.env
+printf '%s\n' 'export KEECO_MAAS_API_KEY="<your-api-key>"' > ~/.config/tongming/claude-code.env
 printf '%s\n' 'export ANTHROPIC_API_KEY="$KEECO_MAAS_API_KEY"' >> ~/.config/tongming/claude-code.env
 printf '%s\n' 'export ANTHROPIC_AUTH_TOKEN="$KEECO_MAAS_API_KEY"' >> ~/.config/tongming/claude-code.env
 chmod 600 ~/.config/tongming/claude-code.env
@@ -87,7 +87,7 @@ source ~/.zshrc
 ```json
 {
   "env": {
-    "ANTHROPIC_BASE_URL": "{{PLATFORM_ORIGIN}}/api/gateway/anthropic",
+    "ANTHROPIC_BASE_URL": "{{PLATFORM_ORIGIN}}/api/llm/anthropic",
     "ANTHROPIC_MODEL": "<authorized-model-id>",
     "ANTHROPIC_DEFAULT_HAIKU_MODEL": "<authorized-model-id>",
     "ANTHROPIC_DEFAULT_SONNET_MODEL": "<authorized-model-id>",
@@ -103,7 +103,7 @@ source ~/.zshrc
 注意：`~/.claude/settings.json` 中 `env` 配置的 Base URL 和模型会在 Claude Code 启动时再次加载，并优先于当前终端临时设置的同名环境变量。平时应删除旧网关配置或把它们更新为同一套平台值。需要临时切换测试网关时，可显式覆盖：
 
 ```bash
-claude --settings '{"env":{"ANTHROPIC_BASE_URL":"{{PLATFORM_ORIGIN}}/api/gateway/anthropic","ANTHROPIC_MODEL":"<authorized-model-id>","ANTHROPIC_DEFAULT_HAIKU_MODEL":"<authorized-model-id>","ANTHROPIC_DEFAULT_SONNET_MODEL":"<authorized-model-id>","ANTHROPIC_DEFAULT_OPUS_MODEL":"<authorized-model-id>"}}' --model "<authorized-model-id>"
+claude --settings '{"env":{"ANTHROPIC_BASE_URL":"{{PLATFORM_ORIGIN}}/api/llm/anthropic","ANTHROPIC_MODEL":"<authorized-model-id>","ANTHROPIC_DEFAULT_HAIKU_MODEL":"<authorized-model-id>","ANTHROPIC_DEFAULT_SONNET_MODEL":"<authorized-model-id>","ANTHROPIC_DEFAULT_OPUS_MODEL":"<authorized-model-id>"}}' --model "<authorized-model-id>"
 ```
 
 ## 启动并指定模型
@@ -150,8 +150,8 @@ CI 应使用独立 Key，并通过密钥管理系统注入环境变量。不要�
 平台兼容入口会接收这些请求：
 
 ```text
-{{PLATFORM_ORIGIN}}/api/gateway/anthropic/v1/messages
-{{PLATFORM_ORIGIN}}/api/gateway/anthropic/v1/messages/count_tokens
+{{PLATFORM_ORIGIN}}/api/llm/anthropic/v1/messages
+{{PLATFORM_ORIGIN}}/api/llm/anthropic/v1/messages/count_tokens
 ```
 
 `count_tokens` 只用于预估，不产生真实费用。真正的 Token 和费用以 `/v1/messages` 的上游响应为准。
@@ -160,7 +160,7 @@ CI 应使用独立 Key，并通过密钥管理系统注入环境变量。不要�
 
 ### Provider 不可选
 
-有些 Claude Code 版本没有显式的 OpenAI-compatible Provider 设置。不要把 `/api/gateway/v1` 填给 Claude Code，应该用 `ANTHROPIC_BASE_URL` 指向 Anthropic Messages 兼容入口。
+有些 Claude Code 版本没有显式的 OpenAI-compatible Provider 设置。不要把 `/api/llm/v1` 填给 Claude Code，应该用 `ANTHROPIC_BASE_URL` 指向 Anthropic Messages 兼容入口。
 
 ### 后台标题请求 403
 
@@ -172,15 +172,15 @@ CI 应使用独立 Key，并通过密钥管理系统注入环境变量。不要�
 
 ### 模型名报错
 
-使用平台模型目录里的模型 ID，不使用上游 display name，也不要使用 Claude 官方模型名。
+核对 `ANTHROPIC_MODEL` 是否与该密钥「接入信息」中的模型调用标识一致。
 
 ### `API Error: 401 missing/invalid gateway credential`
 
-通常是 Key 没有进入 Claude Code 进程、复制了普通 MaaS Key、Key 已删除，或旧 Base URL 把测试 Key 发到了另一套环境。检查当前 shell 和 `~/.claude/settings.json`，并重新从 [**个人中心 → API Keys**](/profile/api-keys)创建 Coding Agent 专用 Key。
+通常是 Key 没有进入 Claude Code 进程、模型未授权、Key 已撤销，或旧 Base URL 把测试 Key 发到了另一套环境。检查当前 shell 和 `~/.claude/settings.json`，并从 [**个人中心 → API Keys**](/profile/api-keys)核对模型授权，重新复制密钥。
 
 ### `API Error: 403 model not authorized`
 
-当前 Key 没有该模型权限，或后台标题请求仍在使用旧的默认模型。到模型目录复制完整模型调用名称，并同步更新 `ANTHROPIC_MODEL` 与三个 `ANTHROPIC_DEFAULT_*`。
+当前 Key 没有该模型权限，或后台标题请求仍在使用旧的默认模型。到该密钥的「接入信息」复制完整模型调用标识，并同步更新 `ANTHROPIC_MODEL` 与三个 `ANTHROPIC_DEFAULT_*`。
 
 ### `messages.1.tool_calls: Extra inputs are not permitted`
 

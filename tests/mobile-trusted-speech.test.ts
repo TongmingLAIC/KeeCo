@@ -137,6 +137,33 @@ it('preserves final speech events after finish and prevents another account from
   }
 });
 
+it('arms expiry only for live or recently ended speech and honors the last audio frame', async () => {
+  vi.useFakeTimers();
+  const f = await fixture();
+  try {
+    expect(vi.getTimerCount()).toBe(0);
+    const { streamId } = (await f.call('speech.open', { modelId: 'connected/test' })) as {
+      streamId: string;
+    };
+    await vi.advanceTimersByTimeAsync(290_000);
+    await f.call('speech.send', { streamId, pcmBase64: 'AQACAA==' });
+    await vi.advanceTimersByTimeAsync(299_999);
+    expect(f.client.close).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(f.client.close).toHaveBeenCalledOnce();
+    expect(await f.call('speech.poll', { streamId })).toMatchObject({
+      events: [{ type: 'error' }]
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await f.call('speech.poll', { streamId })).toMatchObject({ ok: false, status: 503 });
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    await f.host.dispose();
+    await f.driver.close();
+    vi.useRealTimers();
+  }
+});
+
 it('does not report unsupported personal providers as successfully saved', async () => {
   const f = await fixture();
   try {

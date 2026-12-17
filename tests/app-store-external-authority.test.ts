@@ -6,6 +6,7 @@ import { postgresEngine } from '@keeco/storage';
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
+import { managementPlugins } from '../apps/api/src/management-plugins.js';
 import { externalPackage, externalStatus } from './helpers/app-store-external.js';
 
 it('checks exact current management references and holds asynchronous enterprise publication after revocation; another current admin can resume', async () => {
@@ -50,6 +51,7 @@ it('checks exact current management references and holds asynchronous enterprise
       });
       expect(login.statusCode, login.body).toBe(200);
       const cookie = world.cookieOf(login);
+      await world.installConsole(tenantId);
       const management = await world.app.inject({
         method: 'POST',
         url: '/api/v1/auth/management-session',
@@ -111,7 +113,11 @@ it('checks exact current management references and holds asynchronous enterprise
         managementReference: string;
       };
     const engine = postgresEngine(world.pool, { detached: true });
-    const management = createAccountManagementSessions(engine, new SqlRoleDirectoryStore(engine));
+    const management = createAccountManagementSessions(
+      engine,
+      new SqlRoleDirectoryStore(engine),
+      managementPlugins(engine, world.config.consolePlugins).consoles
+    );
     expect(
       await management.resolveReference(proof.managementReference, proof.authentication)
     ).toMatchObject({ tenantId, userId: creator.userId });

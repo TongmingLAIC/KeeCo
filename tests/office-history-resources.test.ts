@@ -52,6 +52,27 @@ async function fixture() {
 }
 
 describe('cross-Run Office resource restoration', () => {
+  it('checks the live history scope before loading tools for sealed notices', async () => {
+    const f = await fixture();
+    const run = workingRunIdentity(f.run);
+    const empty = structuredClone(f.run);
+    empty.input.sessionContext = { ...empty.input.sessionContext!, sections: [] };
+    const getRunHistoryScope = vi.fn(async () => empty);
+    const source = sessionOfficeWorkingResourceSource(
+      f.current,
+      { ...f.runs, getRunHistoryScope },
+      f.reader
+    );
+    expect(await source.read(run)).toEqual(f.live);
+    expect(f.runs.getHistorySource).not.toHaveBeenCalled();
+    getRunHistoryScope.mockResolvedValueOnce({ ...empty, workspaceId: 'another' });
+    await expect(source.read(run)).rejects.toThrow('office_history_resources_context_changed');
+    expect(f.runs.getHistorySource).not.toHaveBeenCalled();
+    getRunHistoryScope.mockResolvedValueOnce(f.run);
+    await source.read(run);
+    expect(f.runs.getHistorySource).toHaveBeenCalledWith(run.id);
+  });
+
   it.each([
     'open',
     'export',

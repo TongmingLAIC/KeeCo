@@ -26,6 +26,7 @@
  */
 
 import type { Pool } from 'pg';
+import { numberedParameters } from '@keeco/storage';
 
 /** One adoptable run as durable facts present it (the router re-loads all). */
 export interface BridgeRecoverableRun {
@@ -50,11 +51,11 @@ export async function scanBridgeRecoverableRuns(
 ): Promise<readonly BridgeRecoverableRun[]> {
   const limit = options.limit ?? 100;
   const result = await pool.query<{ id: string; tenant_id: string }>(
-    `SELECT r.id, r.tenant_id
+    numberedParameters(`SELECT r.id, r.tenant_id
      FROM agent_runs r
      LEFT JOIN resource_run_dispatch_fairness fair ON fair.actor=COALESCE(r.binding#>>'{principal,subject,id}',r.input#>>'{principal,subject,id}',r.tenant_id)
      WHERE keeco_owns_execution(r.execution_scope) AND r.execution_kind = 'harness'
-       AND (r.composition_publication_id IS NULL OR r.composition_publication_id = $1)
+       AND (r.composition_publication_id IS NULL OR r.composition_publication_id = ?)
        -- A dead parent needs no worker while its already-submitted graph runs.
        -- Missing children remain eligible: recovery resubmits the same command key.
        AND NOT EXISTS (
@@ -85,8 +86,8 @@ export async function scanBridgeRecoverableRuns(
            )
          )
        )
-     ORDER BY fair.served_at NULLS FIRST, r.created_at
-     LIMIT $2`,
+     ORDER BY fair.served_at NULLS FIRST, r.created_at, r.id
+     LIMIT ?`),
     [publicationId, limit]
   );
   return result.rows.map((row) => ({ runId: row.id, tenantId: row.tenant_id }));

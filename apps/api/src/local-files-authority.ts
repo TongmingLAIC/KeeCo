@@ -1,5 +1,5 @@
 import { StandardPluginError } from '@keeco/plugin-platform';
-import type { FileAdmission } from '@keeco/files';
+import { withFileReadPolicy, type FileAdmission } from '@keeco/files';
 import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -109,7 +109,6 @@ export function localFilesAuthority(options: {
         const needsRead =
           (capability !== 'files.read' &&
             applicationPolicyCapability(capability) === 'files.read') ||
-          capability === 'files.list' ||
           (capability === 'files.manage' &&
             (args.operation as { action?: string } | undefined)?.action === 'copy') ||
           args.requiresRead === true;
@@ -118,12 +117,15 @@ export function localFilesAuthority(options: {
           await options.fence();
           return result;
         };
-        const execute = () =>
-          options.policy(owner.ownerId, capability, () =>
-            invocation.kind === 'agent'
-              ? invocation.withCommitGuard(guardedAction)
-              : guardedAction()
+        const invoke = () =>
+          invocation.kind === 'agent' ? invocation.withCommitGuard(guardedAction) : guardedAction();
+        if (capability === 'files.list' || capability === 'files.read')
+          return withFileReadPolicy(
+            capability,
+            (permission, task) => options.policy(owner.ownerId, permission, task),
+            invoke
           );
+        const execute = () => options.policy(owner.ownerId, capability, invoke);
         return needsRead ? options.policy(owner.ownerId, 'files.read', execute) : execute();
       } catch (error) {
         if (

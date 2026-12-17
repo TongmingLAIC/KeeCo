@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: anthropic
-  version: 0.1.0
+  version: 0.2.0
   title: 'Anthropic'
 spec:
   credentials:
@@ -87,4 +87,53 @@ spec:
                   tools: true,
                   reasoning: true,
                   contextLength: 1000000
+                }
+    extension:
+      routes:
+        media:
+          endpoint: anthropic
+          protocol: model.extension
+          operations: { model.document.analyze: 1.0.0, model.image.analyze: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: anthropic.media
+            module: media.js
+            path: /messages
+            authentication: x-api-key
+            headers: { anthropic-version: '2023-06-01' }
+          operationSchemas:
+            model.document.analyze:
+              description: 向 Claude 提交 PDF 文档及问题，文档用 Base64 编码。
+              input:
+                type: object
+                properties:
+                  {
+                    prompt: { type: string, minLength: 1 },
+                    data: { type: string, minLength: 1 },
+                    max_tokens: { type: integer }
+                  }
+                required: [prompt, data]
+              output:
+                {
+                  type: object,
+                  properties: { content: { type: array, items: { type: object } } },
+                  required: [content]
+                }
+            model.image.analyze:
+              description: 向 Claude 提交 Base64 图片、媒体类型及问题。
+              input:
+                type: object
+                properties:
+                  {
+                    prompt: { type: string, minLength: 1 },
+                    data: { type: string, minLength: 1 },
+                    mediaType: { type: string, minLength: 1 },
+                    max_tokens: { type: integer }
+                  }
+                required: [prompt, data, mediaType]
+              output:
+                {
+                  type: object,
+                  properties: { content: { type: array, items: { type: object } } },
+                  required: [content]
                 }

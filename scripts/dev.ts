@@ -15,7 +15,7 @@ import { checkoutProfile } from './checkout-profile.js';
 import { configPath, loadConfig, selectApplicationStorage } from '@keeco/config';
 import { DevelopmentBuildGate } from './dev-build-gate.js';
 import { developmentAssetChange } from './dev-asset-change.js';
-import { prepareDevDesktopRuntime, prepareDevSystemCalendar } from './dev-desktop-runtime.js';
+import { prepareDevDesktopRuntime, prepareDevNativeHelpers } from './dev-desktop-runtime.js';
 import {
   assertDevelopmentPortAvailable,
   stopDevelopmentProcess,
@@ -117,7 +117,7 @@ const buildGate = new DevelopmentBuildGate(() => {
 function startApi() {
   if (stopping || !buildGate.canStart) return;
   if (desktopLocal) {
-    prepareDevSystemCalendar();
+    prepareDevNativeHelpers();
     copyFileSync('apps/desktop/src/preload.cjs', 'apps/desktop/dist/preload.cjs');
   }
   const localBrowser = desktopLocal && browserRequested;
@@ -247,8 +247,9 @@ assetWatchers.push(
 if (desktopLocal) {
   for (const path of [
     'apps/desktop/src/preload.cjs',
-    'apps/desktop/native',
-    'scripts/release/build-system-calendar.mjs'
+    ...(process.platform === 'win32'
+      ? ['apps/desktop/native/computer-use-windows', 'scripts/release/build-computer-windows.mjs']
+      : ['apps/desktop/native', 'scripts/release/build-system-calendar.mjs'])
   ]) {
     assetWatchers.push(
       watch(

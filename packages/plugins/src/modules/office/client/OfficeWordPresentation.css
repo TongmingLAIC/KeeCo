@@ -60,6 +60,7 @@
   padding: 8px 12px;
   border-radius: 999px;
   background: var(--keeco-color-bg-elevated);
+  color: var(--keeco-color-text-body);
   box-shadow: var(--keeco-shadow-modal);
 }
 /* Only the equal-width paging affordance is a layout concern of this bar; the

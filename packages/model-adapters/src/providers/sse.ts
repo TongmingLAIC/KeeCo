@@ -43,10 +43,15 @@ export async function* iterateSse(
   let buffer = '';
   let previousChunkEndedInCr = false;
   let total = 0;
+  const cancel = () => {
+    void reader.cancel().catch(() => {});
+  };
+  caller?.addEventListener('abort', cancel, { once: true });
   try {
     for (;;) {
       if (caller?.aborted) throw classifyAbort(caller, timeoutMs);
       const { done, value } = await reader.read();
+      if (caller?.aborted) throw classifyAbort(caller, timeoutMs);
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) {
@@ -81,6 +86,7 @@ export async function* iterateSse(
       'model provider stream interrupted'
     );
   } finally {
+    caller?.removeEventListener('abort', cancel);
     // A downstream converter can reject a frame or the caller can close early.
     // Release the upstream body and its accounting lifecycle in both cases.
     await reader.cancel().catch(() => {});

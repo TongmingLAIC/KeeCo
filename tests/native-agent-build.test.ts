@@ -271,8 +271,7 @@ describePg('native Agent build (PostgreSQL)', () => {
         await cp(join('migrations', name), join(directory, name));
     }
     const db = await database(directory);
-    await addCurrentAgentColumns(db.pool);
-    const h = await seed(historicalAgentStore(db.pool));
+    const h = await seed(await historicalAgentStore(db.pool));
     // Historical metadata fixture only; it is not an executable OCI proof.
     const digest = `sha256:${'a'.repeat(64)}`;
     await db.pool.query(

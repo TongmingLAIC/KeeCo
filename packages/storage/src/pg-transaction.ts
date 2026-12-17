@@ -12,6 +12,11 @@ const openBodies = new AsyncLocalStorage<
   ReadonlyMap<Pool, { active: boolean; joined: PgCommitCheck[] }>
 >();
 
+/** Detached engines occupy a connection without installing an ambient pgExecutor. */
+export function pgHasOpenTransaction(pool: Pool): boolean {
+  return openBodies.getStore()?.get(pool)?.active === true;
+}
+
 /**
  * `StorageEngine.withCommitCheck` for a host check written against the
  * client: every transaction on `pool` that `work` causes to commit runs

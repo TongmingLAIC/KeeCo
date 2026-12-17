@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: stepfun
-  version: 0.1.0
+  version: 0.2.0
   title: '阶跃星辰 StepFun'
   i18n: { en-US: { title: StepFun } }
 spec:
@@ -15,6 +15,18 @@ spec:
       i18n: { en-US: { title: StepFun } }
       baseUrl: https://api.stepfun.com/v1
       credentialOptions: [api-key]
+    creative:
+      {
+        title: StepAudio 3 · Gen / Music,
+        baseUrl: https://api.stepfun.com/v1/audio,
+        credentialOptions: [api-key]
+      }
+    streaming:
+      {
+        title: StepAudio · WebSocket TTS,
+        baseUrl: https://api.stepfun.com/v1/realtime,
+        credentialOptions: [api-key]
+      }
   services:
     language:
       routes:
@@ -25,8 +37,9 @@ spec:
           discovery: { mode: list, protocol: openai.models }
           setup:
             order: 12
-            suggestedModel: 'step-5-preview'
+            suggestedModel: 'step-5'
             models:
+              - { id: step-5, vision: true, video: true, tools: true, contextLength: 1000000 }
               - {
                   id: step-5-preview,
                   vision: true,
@@ -37,4 +50,198 @@ spec:
               - { id: step-3.7-flash, contextLength: 262144 }
               - { id: step-3.5-flash, contextLength: 262144 }
               - { id: step-3.5-flash-2603, contextLength: 262144 }
-              - { id: step-1o-turbo-vision, contextLength: 32768 }
+              - { id: step-1o-turbo-vision, vision: true, contextLength: 32768 }
+        messages:
+          endpoint: stepfun
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+          wire: { authentication: bearer }
+        responses:
+          endpoint: stepfun
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+    audio:
+      routes:
+        transcribe:
+          endpoint: stepfun
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            {
+              module: stepfun.js,
+              protocol: stepfun.transcribe,
+              path: /audio/transcriptions,
+              requestEncoding: multipart
+            }
+        speech:
+          endpoint: stepfun
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+        generate:
+          endpoint: creative
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            { module: stepfun.js, protocol: stepfun.generate, path: /generate, binary: audio }
+        recognize:
+          endpoint: stepfun
+          protocol: dashscope.asr.realtime
+          operations: { model.audio.transcribe.realtime: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: stepfun.js, protocol: stepfun.recognize, path: /realtime/asr/stream }
+    realtime:
+      routes:
+        conversation:
+          endpoint: stepfun
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            { module: stepfun.js, protocol: stepfun.live, path: /realtime, modelQuery: model }
+        tts-stream:
+          endpoint: streaming
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: stepfun.js, protocol: stepfun.stream, path: /audio, modelQuery: model }
+    extension:
+      routes:
+        tools:
+          endpoint: stepfun
+          protocol: model.extension
+          operations: { model.stepfun.estimate: 1.0.0, model.stepfun.asr: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: stepfun.js
+            protocol: stepfun.tools
+            path: /token/count
+            poll: { path: /audio/asr/file/query, intervalMs: 2000, maxAttempts: 60 }
+          operationSchemas:
+            model.stepfun.estimate:
+              description: 估算消息输入的 Token 数量。
+              path: /token/count
+              input:
+                type: object
+                additionalProperties: false
+                required: [messages]
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [role, content]
+                      properties:
+                        role: { type: string, enum: [user, assistant, system] }
+                        content: { type: string, minLength: 1, maxLength: 1000000 }
+                    minItems: 1
+                    maxItems: 256
+              output:
+                type: object
+                additionalProperties: false
+                required: [tokens]
+                properties:
+                  tokens: { type: integer, minimum: 0, maximum: 2147483647 }
+            model.stepfun.asr:
+              description: 异步识别公网音频，可选说话人和分句时间戳。
+              path: /audio/asr/file/submit
+              input:
+                type: object
+                additionalProperties: false
+                required: [url, format]
+                properties:
+                  url: { type: string, minLength: 1, maxLength: 8192 }
+                  format: { type: string, enum: [wav, mp3, ogg, m4a, raw] }
+                  codec: { type: string, enum: [raw, opus] }
+                  rate: { type: integer, minimum: 8000, maximum: 48000 }
+                  channel: { type: integer, minimum: 1, maximum: 2 }
+                  enable_channel_split: { type: boolean }
+                  enable_speaker_info: { type: boolean }
+              output:
+                type: object
+                additionalProperties: false
+                required: [duration, channels]
+                properties:
+                  duration: { type: number, minimum: 0, maximum: 86400 }
+                  channels:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [text]
+                      properties:
+                        text: { type: string, maxLength: 1000000 }
+                        utterances:
+                          type: array
+                          items:
+                            type: object
+                            additionalProperties: false
+                            required: [text, start_time, end_time]
+                            properties:
+                              text: { type: string, maxLength: 65536 }
+                              start_time: { type: integer, minimum: 0, maximum: 2147483647 }
+                              end_time: { type: integer, minimum: 0, maximum: 2147483647 }
+                              speaker: { type: string, minLength: 1, maxLength: 128 }
+                          minItems: 0
+                          maxItems: 20000
+                    minItems: 1
+                    maxItems: 2
+        music:
+          endpoint: creative
+          protocol: model.extension
+          operations: { model.stepfun.music: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: stepfun.js
+            protocol: stepfun.music
+            path: /music/submit
+            poll: { path: /music/query, intervalMs: 3000, maxAttempts: 60 }
+          operationSchemas:
+            model.stepfun.music:
+              description: 生成歌曲或纯器乐。翻唱使用 reference_audio，干声配乐使用 separate_audio。返回 Base64 音频。
+              path: /music/submit
+              input:
+                type: object
+                additionalProperties: false
+                required: [task, caption]
+                properties:
+                  task: { type: string, enum: [text_to_music, music_cover, vocal_to_music] }
+                  caption: { type: string, minLength: 1, maxLength: 1000 }
+                  lyrics: { type: string, minLength: 1, maxLength: 10000 }
+                  instrumental: { type: boolean }
+                  reference_audio:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+                  separate_audio:
+                    type: object
+                    additionalProperties: false
+                    required: [data, mediaType]
+                    properties:
+                      data: { type: string, minLength: 1, maxLength: 16000000 }
+                      mediaType: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string, minLength: 1, maxLength: 200 }
+                  response_format: { type: string, enum: [mp3, wav, flac, opus, pcm] }
+                  sample_rate: { type: integer, minimum: 8000, maximum: 48000 }
+                  bit_rate: { type: integer, minimum: 8, maximum: 512 }
+                  lyrics_rewrite: { type: boolean }
+                  disable_caption_rewrite: { type: boolean }
+                  max_tokens: { type: integer, minimum: 1, maximum: 16000 }
+              output:
+                type: object
+                additionalProperties: false
+                required: [data, format]
+                properties:
+                  data: { type: string, minLength: 1, maxLength: 16000000 }
+                  format: { type: string, minLength: 1, maxLength: 16 }
+                  lyrics: { type: string, maxLength: 20000 }
+                  caption: { type: string, maxLength: 10000 }

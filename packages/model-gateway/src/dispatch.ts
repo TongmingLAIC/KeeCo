@@ -59,15 +59,7 @@ export interface DispatchModelClientDeps {
   readonly nativeCall?: (
     request: ModelGenerateRequest,
     principal: ModelPrincipal,
-    facade: Pick<
-      NativeModelCallDeps,
-      | 'deferSuccess'
-      | 'acceptsRoute'
-      | 'wireOptions'
-      | 'onAttempt'
-      | 'reuseOutputLimits'
-      | 'structuredGeneration'
-    >
+    facade: ReturnType<typeof facadeOptions>
   ) => NativeModelCall;
   /** Records an admission refusal only when no inference lifecycle was started. */
   readonly onRefused?: (
@@ -178,8 +170,10 @@ function facadeOptions(
   | 'acceptsRoute'
   | 'wireOptions'
   | 'onAttempt'
+  | 'inferenceRetry'
   | 'reuseOutputLimits'
   | 'structuredGeneration'
+  | 'firstDeltaAt'
 > {
   const scopedMedia = request.transcript.some((entry) =>
     entry.contentParts?.some(
@@ -194,6 +188,8 @@ function facadeOptions(
       if (!counting) settlement.markAttempt();
     },
     reuseOutputLimits: !counting,
+    ...(!counting && request.inferenceRetry ? { inferenceRetry: request.inferenceRetry } : {}),
+    ...(!counting ? { firstDeltaAt: settlement.firstDeltaAt } : {}),
     structuredGeneration: !counting,
     wireOptions: wire,
     deferSuccess: settlement.deferSuccess,
@@ -208,6 +204,7 @@ function facadeOptions(
 /** One collector per generation; never shared between concurrent Agent calls. */
 function structuredSettlement() {
   let attemptStarted = false;
+  const firstDeltaAt: NonNullable<NativeModelCallDeps['firstDeltaAt']> = {};
   const held: Array<{
     receipt: Parameters<NonNullable<NativeModelCallDeps['deferSuccess']>>[0];
     commit: Parameters<NonNullable<NativeModelCallDeps['deferSuccess']>>[1];
@@ -217,7 +214,14 @@ function structuredSettlement() {
   };
   return {
     deferSuccess,
+    firstDeltaAt,
     markAttempt: () => {
+      if (attemptStarted) {
+        delete firstDeltaAt.chunk;
+        delete firstDeltaAt.text;
+        delete firstDeltaAt.reasoning;
+        delete firstDeltaAt.tool;
+      }
       attemptStarted = true;
     },
     async run<T>(
@@ -346,6 +350,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
         }
         const settlement = structuredSettlement();
         const bound = createBoundModelClient({
+          firstDeltaAt: settlement.firstDeltaAt,
           ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
           ingressProtocol,
           dispatch: async (native, current, wire) => {
@@ -496,6 +501,8 @@ export function createAdHocModelCall(deps: {
     readonly responseFormat?: ModelGenerateRequest['responseFormat'];
     readonly acceptTruncatedOutput?: ModelGenerateRequest['acceptTruncatedOutput'];
     readonly auditRequestId?: string;
+    readonly diagnosticPurpose?: ModelGenerateRequest['diagnosticPurpose'];
+    readonly diagnosticSessionId?: string;
     readonly beforeDispatch?: ModelGenerateRequest['beforeDispatch'];
     readonly beforeInferenceDispatch?: ModelGenerateRequest['beforeInferenceDispatch'];
   };
@@ -570,6 +577,7 @@ export function createAdHocModelCall(deps: {
       throw new Error('model_ad_hoc_binding_changed');
     const settlement = structuredSettlement();
     const client = createBoundModelClient({
+      firstDeltaAt: settlement.firstDeltaAt,
       ...(input.requestedOutputTokens === undefined
         ? {}
         : { requestedOutputTokens: input.requestedOutputTokens }),

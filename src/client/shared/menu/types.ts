@@ -24,6 +24,7 @@ export interface MenuIconDescriptor {
 export interface ApplicationPage {
   /** Cloud account billing pages are unavailable to a local-only identity. */
   accountOnly?: boolean;
+  requiresOrganization?: boolean;
   /** 页面稳定 ID，同一应用内唯一，如 `models`。 */
   id: string;
   /** 应用内左侧小菜单名称。 */
@@ -64,6 +65,18 @@ export interface DesktopMenuApplication {
   entrancePermissions?: string[];
   /** tenant 应用需要租户上下文（当前工作区）。 */
   requiresTenant?: boolean;
+  requiresOrganization?: boolean;
+}
+
+export interface ConsoleMenuApplication extends DesktopMenuApplication {
+  group: 'overview' | 'organization' | 'ai' | 'cost' | 'operations' | 'site';
+  order: number;
+}
+
+export type ConsoleMenuRecord = Omit<ConsoleMenuApplication, 'icon'> & { icon: string };
+export interface ConsoleMenu {
+  applications: ConsoleMenuRecord[];
+  aliases: Record<string, string>;
 }
 
 export interface DesktopMenuGroup {
@@ -82,6 +95,7 @@ export interface MenuAccessContext {
   localOwner?: boolean;
   /** Server-verified grants used by launchers before entering a management scope. */
   managementScopes?: {
+    menu?: ConsoleMenu;
     tenantId: string;
     roles: string[];
     kind?: 'personal' | 'team' | 'organization';

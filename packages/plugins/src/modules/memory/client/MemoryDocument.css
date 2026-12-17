@@ -169,3 +169,20 @@
     min-height: 44px;
   }
 }
+
+.memory-document-version {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-6);
+  padding-block: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-text-secondary);
+}
+.memory-document-version > span {
+  color: var(--keeco-color-text-heading);
+}
+.memory-workspace .memory-document.is-standalone {
+  width: min(100%, 824px);
+  margin-inline: auto;
+}

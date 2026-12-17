@@ -20,7 +20,12 @@ export function CommunityAccount({
   const [publisherId, setPublisherId] = useState<string>();
   const now = useCommunityTime();
   const allowed = canContribute(status, category, now);
-  const remaining = status.expiresAt ? Date.parse(status.expiresAt) - now : Infinity;
+  // A permanent grant keeps the far-future sentinel out of the expiry notice.
+  const remaining = status.permanent
+    ? Infinity
+    : status.expiresAt
+      ? Date.parse(status.expiresAt) - now
+      : Infinity;
   const expiry = status.expiresAt ? new Date(status.expiresAt).toLocaleDateString() : null;
   return (
     <Space wrap>

@@ -256,6 +256,33 @@ describe('auth API (legacy frontend contract)', () => {
     expect(after.statusCode).toBe(401);
   });
 
+  it('revokes only the submitted session without expiring a newer cookie in another tab', async () => {
+    const server = await appWithIdentity();
+    const login = async () =>
+      sessionCookie(
+        await server.inject({
+          method: 'POST',
+          url: '/api/v1/auth/login',
+          payload: { email: 'user@example.com', password: 'user-password-1' }
+        })
+      ).split(';')[0]!;
+    const me = (cookie: string) => server.inject({ url: '/api/center/v1/me', headers: { cookie } });
+    const original = await login();
+    const replacement = await login();
+    expect((await me(original)).statusCode).toBe(200);
+    for (const cookie of [original, undefined]) {
+      const logout = await server.inject({
+        method: 'POST',
+        url: '/api/center/v1/auth/logout',
+        headers: { 'x-keeco-logout': 'revoke-only', ...(cookie ? { cookie } : {}) }
+      });
+      expect(logout.statusCode).toBe(200);
+      expect(logout.headers['set-cookie']).toBeUndefined();
+      expect((await me(original)).statusCode).toBe(401);
+      expect((await me(replacement)).statusCode).toBe(200);
+    }
+  });
+
   it('changes password with the current one and keeps the session alive', async () => {
     const server = await appWithIdentity();
     const login = await server.inject({

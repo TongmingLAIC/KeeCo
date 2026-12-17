@@ -5,8 +5,10 @@ import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { historicalAgentStore } from './helpers/historical-agent-store.js';
-import { addCurrentAgentColumns, dropCurrentAgentColumns } from './helpers/legacy-agent-schema.js';
+import {
+  historicalAgentStore,
+  restoreHistoricalAgentSchema
+} from './helpers/historical-agent-store.js';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import {
   AgentAdmissionService,
@@ -15,6 +17,8 @@ import {
   CandidateConfigurationService,
   InMemoryAgentPlatformStore,
   NativeAgentBuildService,
+  AGENT_API_VERSION,
+  AGENT_KIND,
   NATIVE_BUILD_VERSION,
   NATIVE_GRAPH_BUILD_VERSION,
   NATIVE_GRAPH_BUNDLE_MAX_BYTES,
@@ -155,10 +159,42 @@ describe('versioned native graph artifacts', () => {
         details: { staticPlan: 'passed', runtimeSupport: 'not-asserted' }
       });
       expect(() => verifyNativeCandidate(built.candidate, built.artifact, true)).toThrowError(
-        expect.objectContaining({ code: 'native_execution_unsupported' })
+        expect.objectContaining({
+          code: 'native_execution_unsupported',
+          message: expect.stringContaining('native graph plan artifacts are not executable')
+        })
       );
     }
   );
+
+  it('names the failed conformance checks when a declaration requests unimplemented semantics', () => {
+    const source = parseAgentSpec({
+      apiVersion: AGENT_API_VERSION,
+      kind: AGENT_KIND,
+      metadata: { key: 'legacy', name: 'Legacy declaration' },
+      stateContract: { slots: [{ id: 'memo' }] },
+      experience: { surfaces: [{ id: 'api', kind: 'api', title: 'API' }] }
+    });
+    const built = compile(source);
+    const failure = (() => {
+      try {
+        verifyNativeCandidate(built.candidate, built.artifact, true);
+        return undefined as unknown as { code: string; message: string };
+      } catch (error) {
+        return error as { code: string; message: string };
+      }
+    })();
+    expect(failure).toMatchObject({ code: 'native_execution_unsupported' });
+    for (const named of [
+      'native_execution_target_unsupported',
+      'native_state_contract_unsupported',
+      'native_experience_unsupported',
+      'non-platform deployment target or sandbox provider',
+      'state contract slots',
+      'experience surfaces'
+    ])
+      expect(failure.message).toContain(named);
+  });
 
   it('retains exact historical v1 bytes and rejection, while new graph builds have distinct identities', () => {
     const legacy = historic('declaration');
@@ -409,13 +445,12 @@ describePg('native graph construction (isolated PostgreSQL)', () => {
       if (/^\d{4}_.*\.sql$/.test(name) && name < '0105')
         await cp(join('migrations', name), join(directory, name));
     const { pool, config } = await database(directory);
-    await addCurrentAgentColumns(pool);
-    const store = historicalAgentStore(pool);
+    const store = await historicalAgentStore(pool);
     const h = await seed(store, sourceOf(historic('declaration')));
     const old = await h.builder.build(actor, h.input);
     const before = (await pool.query('SELECT * FROM agent_artifact_revisions')).rows;
     // This test owns a disposable schema and intentionally rehearses a data-rewriting upgrade.
-    await dropCurrentAgentColumns(pool);
+    await restoreHistoricalAgentSchema(pool);
     await migrate(pool, resolve('migrations'), config.schema, {
       allowUuidV7DataRewrite: true,
       allowRuntimeIdentityRename: true

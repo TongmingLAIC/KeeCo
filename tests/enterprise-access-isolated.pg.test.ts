@@ -145,6 +145,7 @@ async function connectDesktop() {
 
 beforeAll(async () => {
   world = await cloudCredentialWorld({
+    tenantClient: process.env.KEECO_ENTERPRISE_BROWSER === '1',
     modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
   });
   origin = await world.app.listen({ host: '127.0.0.1', port: 0 });
@@ -184,6 +185,7 @@ beforeAll(async () => {
     role: 'tenant_admin',
     state: 'active'
   });
+  await world.installConsole(tenantId);
   const issued = await web('/api/v1/auth/management-session', {
     tenantId,
     password: 'isolated-enterprise-password-123'
@@ -515,7 +517,7 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.goto(`${origin}/tenant/enterprise-integration?tid=${tenantId}`);
+      await page.goto(`${origin}/console/enterprise-integration?tid=${tenantId}`);
       const accessTab = page.getByRole('tab', { name: '成员与权限', exact: true });
       await accessTab.waitFor({ timeout: 30000 });
       await page.getByRole('button', { name: '分配权限', exact: true }).click();
@@ -662,22 +664,21 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       const webPage = await context.newPage();
       webPage.setDefaultTimeout(15000);
       webPage.on('pageerror', (error) => errors.push(error.message));
-      const commandsReady = () =>
-        webPage.waitForResponse(
-          (response) => new URL(response.url()).pathname === '/api/v1/session-commands/standard'
-        );
-      const expiredPageCommands = commandsReady();
+      const commandRequests: string[] = [];
+      webPage.on('request', (request) => {
+        if (new URL(request.url()).pathname === '/api/v1/session-commands/standard')
+          commandRequests.push(request.url());
+      });
       await webPage.goto(first.url);
       await webPage
         .getByText('设备授权请求无效、已使用或已过期，请回到 KeeCo 应用重新发起。', { exact: true })
         .waitFor();
       expect(await webPage.getByRole('textbox').count()).toBe(0);
       await webPage.screenshot({ path: join(evidence, 'device-expired.png'), fullPage: true });
-      await (await expiredPageCommands).finished();
+      expect(commandRequests).toEqual([]);
       const second = await start();
       expect(second.userCode).not.toBe(first.userCode);
       await webPage.goto('about:blank');
-      const activePageCommands = commandsReady();
       await webPage.goto(second.url);
       await webPage.getByRole('button', { name: '确认授权此设备' }).waitFor();
       expect(new URL(webPage.url()).hash).toBe('');
@@ -712,7 +713,7 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       await webPage.getByRole('heading', { name: '授权已完成' }).waitFor();
       const completed = await localSend('/api/v1/account/connection/authorization/status', {});
       expect(completed.json().state, completed.body).toBe('connected');
-      await (await activePageCommands).finished();
+      expect(commandRequests).toEqual([]);
       expect(errors).toEqual([]);
     } catch (error) {
       for (const [index, page] of browser

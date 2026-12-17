@@ -203,6 +203,8 @@ const WorkflowCanvasSchemaRegistryContext = createContext<FlowgramSchemaRegistry
 );
 
 interface WorkflowCanvasNodeActions {
+  inspectorTarget?: HTMLElement | null;
+  inspectorNodeId?: string;
   readOnly: boolean;
   endNodeCount: number;
   nodeLabels: ReadonlyMap<string, string>;
@@ -247,6 +249,8 @@ function useWorkflowRuntimeNode(nodeId: string) {
 }
 
 interface WorkflowCanvasProps {
+  inspectorTarget?: HTMLElement | null;
+  inspectorNodeId?: string;
   spec: WorkflowSpec;
   editor: EditorDocument;
   issues: WorkflowValidationIssue[];
@@ -261,8 +265,8 @@ interface WorkflowCanvasProps {
   overlay?: ReactNode;
   /** Page-level actions rendered in the floating canvas toolbar. */
   toolbar?: ReactNode;
-  /** Text actions above the canvas. Rendered inside the editor so fit-view can use it. */
   commandBar?: ReactNode;
+  commandPanel?: ReactNode;
   /** Reports the floating toolbar element so the page can collapse what does not fit. */
   onToolbarElement?: (element: HTMLElement | null) => void;
   /** Keep the material rail on canvas when the viewport can afford it. */
@@ -326,6 +330,7 @@ function NodeCard(props: WorkflowNodeProps) {
         id,
         displayName: nodeData.displayName,
         i18n: nodeData.i18n,
+        inspectorTarget: nodeActions.inspectorNodeId === id ? nodeActions.inspectorTarget : null,
         readOnly: nodeActions.readOnly,
         selected,
         expanded,
@@ -995,6 +1000,8 @@ function CanvasToolbar({
 }
 
 export function WorkflowCanvas({
+  inspectorTarget,
+  inspectorNodeId,
   spec,
   editor,
   issues,
@@ -1006,6 +1013,7 @@ export function WorkflowCanvas({
   overlay,
   toolbar,
   commandBar,
+  commandPanel,
   onToolbarElement,
   showCatalog = true,
   showCatalogLauncher = true,
@@ -1295,6 +1303,8 @@ export function WorkflowCanvas({
   );
   const nodeActions = useMemo<WorkflowCanvasNodeActions>(
     () => ({
+      inspectorTarget,
+      inspectorNodeId,
       readOnly,
       endNodeCount,
       nodeLabels,
@@ -1332,7 +1342,7 @@ export function WorkflowCanvas({
         : (port, pointer, targetPort) =>
             openConnectionInsertion(port, pointer.clientX, pointer.clientY, ref.current, targetPort)
     }),
-    [endNodeCount, readOnly, nodeLabels]
+    [endNodeCount, readOnly, nodeLabels, inspectorTarget, inspectorNodeId]
   );
   const nodeActionsRef = useRef(nodeActions);
   nodeActionsRef.current = nodeActions;
@@ -1705,7 +1715,7 @@ export function WorkflowCanvas({
         void context.playground.scrollToView({
           entities: [duplicatedNode],
           scrollToCenter: true,
-          ...canvasScrollAnimation()
+          ...canvasScrollOptions(context.playground.config.zoom)
         });
       }
       window.setTimeout(() => {
@@ -2013,7 +2023,7 @@ export function WorkflowCanvas({
         void context.playground.scrollToView({
           entities: pastedEntities,
           scrollToCenter: true,
-          ...canvasScrollAnimation()
+          ...canvasScrollOptions(context.playground.config.zoom)
         });
       }
       window.setTimeout(() => {
@@ -2381,7 +2391,7 @@ export function WorkflowCanvas({
         void ctx.playground.scrollToView({
           entities: [node],
           scrollToCenter: true,
-          ...canvasScrollAnimation()
+          ...canvasScrollOptions(ctx.playground.config.zoom)
         });
         if (prefersCompactFormSurface()) {
           for (const entry of latestRef.current.spec.graph.nodes) {
@@ -2428,12 +2438,15 @@ export function WorkflowCanvas({
                               <FreeLayoutEditorProvider ref={ref} {...editorProps}>
                                 <div className="workflow-console-canvas-frame">
                                   {commandBar ? (
-                                    <div
-                                      className="workflow-console-canvas-commands"
-                                      role="group"
-                                      aria-label={interfaceCopy('编辑')}
-                                    >
-                                      {commandBar}
+                                    <div className="workflow-canvas-command-stack">
+                                      <div
+                                        className="workflow-console-canvas-commands"
+                                        role="group"
+                                        aria-label={interfaceCopy('编辑')}
+                                      >
+                                        {commandBar}
+                                      </div>
+                                      {commandPanel}
                                     </div>
                                   ) : null}
                                   <div
@@ -2812,12 +2825,14 @@ function filterVisible(spec: WorkflowSpec, visibleNodeIds?: ReadonlySet<string>)
   };
 }
 
-function canvasScrollAnimation() {
+function canvasScrollOptions(zoom: number) {
   const reduceMotion =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   return {
+    // A non-animated FlowGram scroll writes an omitted zoom back as undefined.
+    zoom,
     easing: !reduceMotion,
     easingDuration: reduceMotion ? 0 : 240
   };

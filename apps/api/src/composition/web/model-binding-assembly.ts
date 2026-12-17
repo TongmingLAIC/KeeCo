@@ -1,3 +1,4 @@
+import { keyAccess, keyCatalog } from '../../gateway-key-models.js';
 import type { ArtifactService } from '@keeco/artifacts';
 import {
   AnthropicMessagesModelAdapter,
@@ -20,6 +21,7 @@ import {
 } from '@keeco/execution-plane';
 import {
   SqlProtocolRouteGraphReader,
+  createWebModelProviderTransport,
   resolveDefaultModelIdentifier,
   startVideoGatewayPump,
   type ContextBudgetPolicy,
@@ -121,10 +123,15 @@ export async function assembleModelBinding(
     return identifier;
   };
   const contextBudget = { ...config.modelGateway?.contextBudget, ...options.contextBudget };
+  const providerTransport = createWebModelProviderTransport(
+    catalogStore,
+    config.modelGateway?.privateProviders,
+    options.modelProviderFetch
+  );
   const databaseModelClient: ModelClient | null =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedDispatchModelClient({
-          ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
+          ...providerTransport,
           ...(documentAttachments
             ? {
                 readMedia: documentModelMediaReader(documentAttachments),
@@ -159,7 +166,7 @@ export async function assembleModelBinding(
   const sessionModelCall =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedAdHocModelCall({
-          ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
+          ...providerTransport,
           ...(pool
             ? {
                 goalBudget: createGoalModelBudgetResolver({
@@ -188,7 +195,7 @@ export async function assembleModelBinding(
   const nativeModelCall =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedNativeModelCall({
-          ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
+          ...providerTransport,
           ...(pool
             ? { graphs: new SqlProtocolRouteGraphReader(postgresEngine(pool, { detached: true })) }
             : {}),
@@ -213,7 +220,7 @@ export async function assembleModelBinding(
           quotaGuard,
           usageMeter,
           traceSink,
-          ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
+          ...providerTransport,
           authorizeDeferred: async (job) => {
             if (!job.gatewayKeyId) return;
             if (!gatewayKeys) throw new Error('video_key_authority_unavailable');
@@ -221,24 +228,20 @@ export async function assembleModelBinding(
             if ((key.serviceAccountId ?? key.userId) !== job.principal.userId)
               throw new Error('video_key_identity_changed');
             assertGatewayKeyAddress(key.scopes, job.remoteAddress ?? null);
-            if (key.serviceAccountId) {
-              const account = await serviceAccounts?.authority.read({
-                tenantId: job.principal.tenantId,
-                subjectId: key.serviceAccountId
-              });
-              if (!account || account.status !== 'active' || account.workspaceScope.length)
-                throw new Error('video_key_scope_unverifiable');
-              assertGatewayKeyAddress(
-                { ipAllowlist: account.ipAllowlist },
-                job.remoteAddress ?? null
-              );
-              assertGatewayKeyScope(
-                { models: account.modelScope, endpoints: account.endpointScope },
-                'video.generations',
-                job.input.model
-              );
-            }
-            assertGatewayKeyScope(key.scopes ?? {}, 'video.generations', job.input.model);
+            assertGatewayKeyScope(key.scopes, 'video.generations', job.input.model);
+            const access = keyAccess(
+              pool,
+              keyCatalog(catalogStore, modelPolicy),
+              serviceAccounts?.authority ?? null
+            );
+            const allowed = await access(
+              key,
+              job.remoteAddress ?? null,
+              'video.generations',
+              job.input.model
+            );
+            if (!allowed.some((model) => model.id === job.input.model))
+              throw new Error('video_key_scope_unverifiable');
           },
           onError: (message) => app.log.warn({ component: 'model-gateway' }, message)
         })

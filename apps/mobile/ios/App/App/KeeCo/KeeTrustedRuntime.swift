@@ -238,6 +238,7 @@ public final class KeeTrustedRuntime {
     case suspending
     case draining
     case suspended
+    case interrupted(String)
     case resuming
   }
   private var sharedSuspendState: SharedSuspendState = .idle
@@ -326,6 +327,7 @@ public final class KeeTrustedRuntime {
       case .suspending: phaseName = "suspending"
       case .draining: phaseName = "draining"
       case .suspended: phaseName = "suspended"
+      case .interrupted: phaseName = "interrupted"
       case .resuming: phaseName = "resuming"
       }
     }
@@ -1597,6 +1599,16 @@ public final class KeeTrustedRuntime {
           resolveDrainWaiters(.drained)
         }
       }
+    case .interrupted(let code):
+      if intent == .active {
+        if generation != resumeAttemptGeneration {
+          recoverSharedLifecycle(generation: generation)
+        }
+      } else if generation != suspendAttemptGeneration {
+        beginSharedSuspend(generation: generation)
+      } else {
+        resolveDrainWaiters(.failed(code))
+      }
     case .suspended:
       if intent == .active {
         // One attempt per foreground generation; a failed resume keeps the
@@ -1634,12 +1646,9 @@ public final class KeeTrustedRuntime {
       self.queue.async {
         switch result {
         case .failure(let failure):
-          if self.sharedSuspendState == .suspending {
-            self.sharedSuspendState = .idle // retryable on the next background
-          }
-          self.recordLifecycleFailure(failure.code)
+          guard case .suspending = self.sharedSuspendState else { return }
           self.resolveDrainWaiters(.failed(failure.code))
-          self.reconcileSharedLifecycle()
+          self.interruptSharedLifecycle(failure.code)
         case .success:
           // Suspend settled; the DRAIN is still an unresolved shared
           // Promise — stay busy (`.draining`) so no second caller can claim
@@ -1671,6 +1680,43 @@ public final class KeeTrustedRuntime {
     }
   }
 
+  private func interruptSharedLifecycle(_ code: String) {
+    sharedSuspendState = .interrupted(code)
+    recordLifecycleFailure(code)
+    reconcileSharedLifecycle()
+  }
+
+  // A rejected suspend may already have closed JS admission. A native timeout
+  // may also precede the JS transition. Drain the serialized host before
+  // querying its gate, then require fresh identity proof on either path.
+  private func recoverSharedLifecycle(generation: Int) {
+    guard let engine else { return }
+    resumeAttemptGeneration = generation
+    sharedSuspendState = .resuming
+    engine.drain { result in
+      self.queue.async {
+        guard self.engine === engine, case .resuming = self.sharedSuspendState else { return }
+        if case .failure(let failure) = result {
+          self.interruptSharedLifecycle(failure.code)
+          return
+        }
+        engine.state { state in
+          self.queue.async {
+            guard self.engine === engine, case .resuming = self.sharedSuspendState else { return }
+            switch state {
+            case "suspended":
+              self.beginSharedResume(generation: generation)
+            case "ready":
+              self.revalidateIdentityAfterResume()
+            default:
+              self.interruptSharedLifecycle("trusted_state_invalid")
+            }
+          }
+        }
+      }
+    }
+  }
+
   /** On-queue: start the ACTUAL shared resume. `.resuming` is held through
    *  the owner.current revalidation (phase 4C1R2 finding 1): until that
    *  settlement publishes FRESH readiness, no reconciler can reopen
@@ -1687,11 +1733,8 @@ public final class KeeTrustedRuntime {
       self.queue.async {
         switch result {
         case .failure(let failure):
-          if self.sharedSuspendState == .resuming {
-            self.sharedSuspendState = .suspended // retryable, stays closed
-          }
-          self.recordLifecycleFailure(failure.code)
-          self.reconcileSharedLifecycle()
+          guard case .resuming = self.sharedSuspendState else { return }
+          self.interruptSharedLifecycle(failure.code)
         case .success:
           // Resume can renew the same owner or find no usable session.
           // Keep admission closed until owner.current proves readiness.

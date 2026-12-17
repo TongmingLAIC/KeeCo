@@ -1,4 +1,6 @@
-import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
+import { createDecisionSupervisor } from '@keeco/monitor';
+import { followSystemOneControl } from './system-one.js';
+import { executionCapacity } from '@keeco/agent-runtime';
 import { authorizeOfficeUse } from '@keeco/plugins/documents';
 import type { AppConfig } from '@keeco/config';
 import {
@@ -8,7 +10,6 @@ import {
   IsolatedProcessTarget,
   OpenAIChatModelAdapter,
   PgRunStore,
-  routeBeforeHarness,
   runMatchesComposition,
   STDIO_PROFILE_ID,
   STDIO_PROFILE_VERSION,
@@ -30,14 +31,13 @@ import {
   createRunToolApprovalPolicy,
   sessionOwnershipPolicy,
   HarnessBootstrap,
-  QueuedRunClaimError,
+  createBridgedRunRouter,
   boundRunModelOptions,
   catalogInvocationResolver,
   boundCatalogRouteRegistration,
   createBudgetPlugin,
   createGovernedDispatchModelClient,
   resolveDefaultIdentifier,
-  adoptBridgeRecoverableRuns,
   scanBridgeRecoverableRuns,
   type BudgetHost
 } from '@keeco/execution-plane';
@@ -314,6 +314,7 @@ export async function createAcpCliRuntime(
   // nothing to attach: bridged runs then refuse.
   const context = new Context();
   const harness = new HarnessBootstrap({
+    decisionSupervisor: createDecisionSupervisor(),
     role: 'acp',
     lifecycleOwner: context,
     ownerId: config.runtime.workerId,
@@ -326,6 +327,9 @@ export async function createAcpCliRuntime(
         }
       : {})
   });
+  const refreshSystemOne = stores.pool
+    ? await followSystemOneControl(harness, stores.pool, config.runtime.workspaceId)
+    : undefined;
   // B08 pilot: the single decision point for this entry's runs. Pool-backed
   // deployments get the durable ledger (intents/receipts in
   // agent_call_correlations, fenced writer leases in agent_session_mappings);
@@ -561,205 +565,44 @@ export async function createAcpCliRuntime(
           }
         : {})
   });
-  /**
-   * B08 session routing: the run's OWN sealed
-   * composition is the authority. A run sealed with a publication joins the
-   * bridge only on a generation running exactly that publication — the
-   * current active publication is never written as the run's sealed one —
-   * and when this process cannot serve it, the run is refused or left to a
-   * legitimate recovery wait, never silently handed to the legacy loop.
-   * Only explicitly null-sealed (legacy marker, R09.4) runs may fall back.
-   */
-  const routeRun =
+  const router =
     orchestrator && acpLedger && stores.pool
-      ? async (run: {
-          readonly id: string;
-          readonly tenantId: string;
-        }): Promise<'bridge' | 'legacy' | 'unrouted'> => {
-          const row = await stores.pool!.query<{
-            tenant_id: string;
-            input: { prompt?: string } | null;
-            binding: import('@keeco/agent-runtime').ExecutionBinding | null;
-            composition_publication_id: string | null;
-            execution_kind: string | null;
-          }>(
-            'SELECT tenant_id, input, binding, composition_publication_id, execution_kind FROM agent_runs WHERE id = $1',
-            [run.id]
-          );
-          const facts = row.rows[0];
-          if (!facts)
-            throw new Error(`route_run_facts_missing: run ${run.id} has no ledger row to route`);
-          const sealed = facts.composition_publication_id;
-          // F02.1: a bridge-sealed run may NEVER fall back to the legacy
-          // loop — the old loop excludes it at the SQL level, so a 'legacy'
-          // answer here would orphan it. Bridged, terminally refused, or
-          // pending for a matching owner (the adoption scan, F01).
-          const bridgeSealed = facts.execution_kind === 'harness';
-          const generation = harness.activeGeneration;
-          const warnRoute = (reason: string): void => {
-            diagnostics(`route: acp run ${run.id}: ${reason}`);
-          };
-          if (sealed !== null && (!generation || generation.publicationId !== sealed)) {
-            warnRoute(
-              `sealed to publication ${sealed} with no matching generation on this process (active: ${generation?.publicationId ?? 'none'}); awaiting a matching execution owner`
-            );
-            return 'unrouted';
-          }
-          const driverRoute = routeBeforeHarness(facts.execution_kind, facts.binding);
-          if (driverRoute) return driverRoute;
-          if (bridgeSealed && !harness.activeSessionPersistence()) return 'unrouted';
-          const agentOptions = boundRunModelOptions(facts.binding);
-          if (!agentOptions) {
-            if (sealed !== null || bridgeSealed) {
-              const refusal = await stores.runStore.refuseQueuedRun(run.id, new Date(), {
-                code: 'model_unavailable',
-                message: `acp run ${run.id} has a sealed composition but no resolvable model binding; refused at routing (R09.2)`
-              });
-              warnRoute(
-                `sealed model binding resolves to nothing; refused (${refusal.refused ? 'terminal' : 'no longer pending'})`
-              );
-              return 'unrouted';
-            }
-            return 'legacy';
-          }
-          // A bridge-sealed run without a generation waits for an owner
-          // (F02.1); a legacy-identity run without one stays legacy.
-          if (!generation) return bridgeSealed ? 'unrouted' : 'legacy';
-          // R09.5 parity: this entry's run service composes no binding
-          // resolver, so its own submissions seal no Skills pins. A binding
-          // that nonetheless carries pins was sealed by another entry and can
-          // never be verified here — fail the queued run terminally instead
-          // of bridging or falling back to legacy (fail closed).
-          const pinnedSkills = facts.binding?.skills ?? [];
-          if (pinnedSkills.length > 0) {
-            const refusal = await stores.runStore.refuseQueuedRun(run.id, new Date(), {
-              code: 'model_unavailable',
-              message: `acp run ${run.id} carries sealed skill pins but this entry has no binding authority; refused at routing (R09.5)`
-            });
-            warnRoute(
-              `sealed skill pins with no instruction authority; refused (${refusal.refused ? 'terminal' : 'no longer pending'})`
-            );
-            return 'unrouted';
-          }
-          let selection: Awaited<ReturnType<typeof orchestrator.selectOrCreate>>;
-          try {
-            selection = await orchestrator.selectOrCreate(
-              {
-                agentOptions: { provider: agentOptions.provider, model: agentOptions.model },
-                resume: false,
-                ownership: {
-                  tenantId: facts.tenant_id,
-                  conversationId: `acp:${run.id}`,
-                  runId: run.id,
-                  runtimeSessionId: `acp-${run.id}`,
-                  // The run's OWN sealed publication when it has one — never
-                  // the process's current active publication.
-                  publicationId: sealed ?? generation.publicationId,
-                  generationId: generation.id,
-                  createdAt: new Date().toISOString()
-                }
-              },
-              async (runId, settlement) => {
-                // F02.6/F03: under the holder's immutable claim-time fence; a
-                // blocked verdict (an unsettled intent or a lost hold) throws
-                // so the orchestrator retries with backoff, never swallows.
-                // P11/V94 exception: `run-not-running` means the row is
-                // already terminal (a user cancel settled it) — return and
-                // let the orchestrator release cleanly.
-                const verdict = await acpLedger!.settleBridgedRun(runId, {
-                  output: null,
-                  failureCode: 'bridge_settled_failed',
-                  writerFence: settlement.writerFence
-                });
-                if (!verdict.settled) {
-                  if (verdict.blocked === 'run-not-running') return;
-                  throw new Error(
-                    `run ${runId} settlement blocked (${verdict.blocked}); awaiting durable convergence`
-                  );
-                }
-              }
-            );
-          } catch (error) {
-            // F02.1 typed refusals: the atomic claim already decided
-            // ownership durably — branch on the reason, never message text.
-            if (error instanceof ExecutionCapacityExceededError) return 'unrouted';
-            if (error instanceof QueuedRunClaimError) {
-              if (error.detail.reason === 'writer-conflict') {
-                warnRoute(
-                  `held by live fence ${error.detail.currentFence ?? '(unknown)'} on another holder; that loop settles it`
-                );
-                return 'bridge';
-              }
-              if (error.detail.reason === 'already-advancing') {
-                warnRoute('advancing without a session mapping; the ledger loop continues it');
-                return bridgeSealed ? 'unrouted' : 'legacy';
-              }
-              if (error.detail.reason === 'wrong-publication') {
-                warnRoute(
-                  `sealed to publication ${error.detail.sealedPublicationId ?? '(unknown)'} cannot be claimed by a ${error.detail.publicationId} generation; awaiting a matching execution owner`
-                );
-                return 'unrouted';
-              }
-              if (error.detail.reason === 'terminal') {
-                warnRoute('reached a terminal state before bridge routing');
-                return 'unrouted';
-              }
-              // 'not-found': ledger integrity problem, never a routing decision.
-              throw error;
-            }
-            throw error;
-          }
-          if (selection.path === 'bridge') {
-            // F02.3: the first successful delivery arms settlement; a
-            // refused delivery (writer lease lost) reconciles at the next
-            // holder's claim — visible, never swallowed.
-            const prompt = facts.input?.prompt ?? '';
-            if (prompt !== '') {
-              const delivered = await orchestrator.deliver(run.id, 'initial', prompt);
-              if (!delivered)
-                warnRoute(
-                  "initial input persisted but not delivered (writer lease lost); the next holder's claim reconciles it"
-                );
-            }
-            return 'bridge';
-          }
-          if (sealed !== null || bridgeSealed) {
-            warnRoute(
-              `sealed to publication ${sealed} but lost its matching generation mid-routing`
-            );
-            return 'unrouted';
-          }
-          return 'legacy';
-        }
+      ? createBridgedRunRouter({
+          prefix: 'acp',
+          orchestrator,
+          ledger: acpLedger,
+          runs: stores.runStore,
+          generation: () => harness.activeGeneration ?? null,
+          sessionPersistence: () => harness.activeSessionPersistence(),
+          canServe: ({ tenantId, workspaceId, binding, input }) =>
+            tenantId === config.runtime.tenantId &&
+            workspaceId === config.runtime.workspaceId &&
+            (binding?.principal ?? input.principal)?.source === 'acp-stdio' &&
+            !input.sessionContext &&
+            !binding?.skills.length &&
+            !binding?.agent &&
+            !binding?.applicationInstructions?.length,
+          agentOptionsOf: boundRunModelOptions,
+          scanRecoverable: async (limit) => {
+            const generation = harness.activeGeneration;
+            if (!generation || !harness.activeSessionPersistence()) return [];
+            return (
+              await scanBridgeRecoverableRuns(stores.pool!, generation.publicationId, { limit })
+            ).map((entry) => entry.runId);
+          },
+          onRoute: (runId, outcome, note) =>
+            diagnostics(`acp run ${runId}: ${outcome} ${note ?? ''}`)
+        })
       : null;
-  // F01.5: this entry's startup adoption scan — a no-op until a
-  // default-key generation is live, then the same one-shot re-entry every
-  // entry runs: recoverable bridged runs re-enter routeRun, which re-loads
-  // every durable fact and re-validates the claim atomically. The scan never
-  // starts anything itself; a failure is a diagnostic line, never fatal (it
-  // runs as a floating promise so assembly never blocks on recovery).
-  if (routeRun && stores.pool) {
-    const generation = harness.activeGeneration;
-    if (generation) {
-      void (async () => {
-        try {
-          await adoptBridgeRecoverableRuns({
-            scan: () => scanBridgeRecoverableRuns(stores.pool!, generation.publicationId),
-            route: async (entry) => {
-              const outcome = await routeRun({ id: entry.runId, tenantId: entry.tenantId });
-              diagnostics(`adoption: acp run ${entry.runId} (${entry.tenantId}): ${outcome}`);
-            },
-            onFailed: (entry, error) =>
-              diagnostics(
-                `adoption failed for acp run ${entry.runId} (${entry.tenantId}); the remaining runs are still adopted: ${String(error)}`
-              )
-          });
-        } catch (error) {
-          diagnostics(`startup run adoption did not complete: ${String(error)}`);
-        }
-      })();
-    }
-  }
+  const routeRun: AcpCliRuntime['routeRun'] = router
+    ? async (run) => {
+        await refreshSystemOne?.();
+        return router.route(run.id);
+      }
+    : null;
+  void router?.adopt().catch((error: unknown) => {
+    diagnostics(`startup run adoption did not complete: ${String(error)}`);
+  });
   // US11 (migration map §2, ACP half): inbound ACP editor turns project
   // into the unified Session for their conversation — pool-gated like every
   // other unified-session surface; no database = protocol facts only.

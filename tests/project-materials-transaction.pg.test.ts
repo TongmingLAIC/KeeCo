@@ -8,11 +8,12 @@ import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, pgTransaction, postgresEngine } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
-import { pgProjects, pgProjectMaterials } from '@keeco/session';
+import { pgProjects, SqlProjectMaterials } from '@keeco/session';
 import {
   boundedTestDatabase,
   dropTestSchema,
-  migrateTestSchema
+  migrateTestSchema,
+  testDatabaseConfigPath
 } from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -21,7 +22,7 @@ afterEach(async () => {
 });
 
 async function world(maxConnections: number) {
-  const config = await loadConfig('.local/test-database.yaml');
+  const config = await loadConfig(testDatabaseConfigPath);
   if (!config.database) throw new Error('Independent test PostgreSQL is required');
   const schema = `materials_transaction_${randomBytes(8).toString('hex')}`;
   const pool = createPool(
@@ -88,7 +89,7 @@ async function world(maxConnections: number) {
     documentId,
     commit,
     documents,
-    materials: pgProjectMaterials(pool),
+    materials: new SqlProjectMaterials(projects),
     resolveDocument: (id: string) => documents.readDocument(actor, id, 0)
   };
 }

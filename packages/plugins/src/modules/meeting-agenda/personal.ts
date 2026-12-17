@@ -22,6 +22,10 @@ export { personalAgendaInput } from '@keeco/contracts';
 export { agendaEventMutationSchema } from './mutations.js';
 const fail = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode, agendaPublicMessage: message });
+export const commandConflict = () =>
+  Object.assign(fail(409, '原请求已创建日程，当前修改尚未保存。'), {
+    code: 'agenda_command_conflict'
+  });
 /** Personal calendar writes share the original source/event store and compare-and-swap authority. Caller supplies admission and coordination. */
 export function personalAgenda(store: AgendaStore, now = () => new Date().toISOString()) {
   return {
@@ -68,7 +72,7 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
               (input.location?.name ?? null) !== (previous.location?.name ?? null) ||
               (input.location?.address ?? null) !== (previous.location?.address ?? null)
         )
-          throw fail(409, '原请求已创建日程，当前修改尚未保存。');
+          throw commandConflict();
         return publicAgendaEvent(previous);
       }
       let event: AgendaRow = {

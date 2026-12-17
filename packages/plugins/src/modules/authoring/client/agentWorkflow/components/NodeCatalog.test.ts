@@ -90,6 +90,7 @@ describe('canvasCatalogMaterials', () => {
       '基础',
       '智能',
       '流程',
+      '人工协作',
       '数据',
       '安全',
       '插件',
@@ -107,11 +108,13 @@ describe('canvasCatalogMaterials', () => {
         nativeNodeMaterials.filter(({ kind }) => kind === 'Checkpoint').map(({ group }) => group)
       )
     ).toEqual(new Set(['状态']));
-    expect(
-      new Set(
-        nativeNodeMaterials.filter(({ kind }) => kind === 'MessageReply').map(({ group }) => group)
-      )
-    ).toEqual(new Set(['智能']));
+    expect(selectCanvasCatalogMaterials('人工协作').map(({ kind }) => kind)).toEqual([
+      'HumanApproval',
+      'Question',
+      'MessageReply',
+      'SendMessage',
+      'SendEmail'
+    ]);
     expect(
       new Set(
         nativeNodeMaterials

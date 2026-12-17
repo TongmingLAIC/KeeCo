@@ -12,7 +12,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function world() {
+async function world(kind = 'team') {
   const root = await mkdtemp(join(tmpdir(), 'keeco-memory-scope-authority-'));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
@@ -46,24 +46,13 @@ async function world() {
     accountId,
     userId
   ]);
-  // A name is the JSON scalar 0306 stores, not a bare text.
-  await db.query('INSERT INTO agents VALUES(?,?,? ,?)', [
-    ownAgent,
-    tenantId,
-    JSON.stringify('Own'),
-    userId
-  ]);
-  await db.query('INSERT INTO agents VALUES(?,?,?,?)', [
-    otherAgent,
-    tenantId,
-    JSON.stringify('Other'),
-    otherUser
-  ]);
+  await db.query("INSERT INTO agents VALUES(?,?,'Own',?)", [ownAgent, tenantId, userId]);
+  await db.query("INSERT INTO agents VALUES(?,?,'Other',?)", [otherAgent, tenantId, otherUser]);
   await db.query("INSERT INTO identity_roles VALUES(?,'tenant_admin',0)", [adminRole]);
   const identity: ResourceIdentity = {
     accountId,
     personal: true,
-    members: [{ id: userId, tenant_id: tenantId, kind: 'team', name: 'Team' }]
+    members: [{ id: userId, tenant_id: tenantId, kind, name: 'Team' }]
   };
   let current: ResourceIdentity | null = identity;
   const engine = sqliteEngine(db);
@@ -79,29 +68,32 @@ async function world() {
   };
 }
 
-it('grants a member only its own projects and agents, and an administrator its tenant', async () => {
-  const { db, authority, actor, ids } = await world();
-  const member = await authority.scopes(actor);
-  expect(member.map((scope) => [scope.kind, scope.id, scope.writable])).toEqual([
-    ['agent', ids.ownAgent, true],
-    ['global', 'public', false],
-    ['personal', ids.accountId, true],
-    ['project', ids.projectId, true],
-    ['team', ids.tenantId, false]
-  ]);
-  await db.query('INSERT INTO identity_user_roles VALUES(?,?)', [ids.userId, ids.adminRole]);
-  const admin = await authority.scopes(actor);
-  expect(admin.filter((scope) => scope.kind === 'agent').map((scope) => scope.id)).toEqual(
-    [ids.ownAgent, ids.otherAgent].sort()
-  );
-  expect(admin.find((scope) => scope.kind === 'team')?.writable).toBe(true);
-});
+it.each(['team', 'organization'])(
+  'limits %s shared methods to member reads and admin edits',
+  async (kind) => {
+    const { db, authority, actor, ids } = await world(kind);
+    const member = await authority.scopes(actor);
+    expect(member.map((scope) => [scope.kind, scope.id, scope.writable])).toEqual([
+      ['agent', ids.ownAgent, true],
+      ['global', 'public', false],
+      ['personal', ids.accountId, true],
+      ['project', ids.projectId, true],
+      ['team', ids.tenantId, false]
+    ]);
+    await db.query('INSERT INTO identity_user_roles VALUES(?,?)', [ids.userId, ids.adminRole]);
+    const admin = await authority.scopes(actor);
+    expect(admin.filter((scope) => scope.kind === 'agent').map((scope) => scope.id)).toEqual(
+      [ids.ownAgent, ids.otherAgent].sort()
+    );
+    expect(admin.find((scope) => scope.kind === 'team')?.writable).toBe(true);
+  }
+);
 
 it.each([
   ['the membership leaves', "UPDATE identity_account_memberships SET status='left'"],
   ['the account is suspended', "UPDATE identity_accounts SET status='suspended'"],
   ['the project is archived', "UPDATE projects SET lifecycle='archived'"],
-  ['the agent is renamed', 'UPDATE agents SET name=\'"Renamed"\'']
+  ['the agent is renamed', "UPDATE agents SET name='Renamed'"]
 ])('refuses a held decision once %s', async (_case, change) => {
   const { db, engine, authority, actor } = await world();
   const decided = await authority.scopes(actor);

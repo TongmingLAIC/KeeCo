@@ -1,5 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { constants, linkSync, lstatSync, renameSync, unlinkSync, rmdirSync } from 'node:fs';
+import {
+  constants,
+  linkSync,
+  lstatSync,
+  renameSync,
+  unlinkSync,
+  rmdirSync,
+  type BigIntStats
+} from 'node:fs';
 import { isUtf8 } from 'node:buffer';
 import { mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -9,8 +17,15 @@ import type {
   ProjectFileView
 } from '@keeco/contracts';
 import type { SqliteDatabase } from '@keeco/storage/local';
-import { unconfirmedEffect } from '@keeco/session/portable';
-import { ProjectError, lineChangeStat, type ProjectActor } from '../sessions/index.js';
+import { executionValueDigest } from '@keeco/agent-runtime';
+import { ProjectFilePreconditionError, unconfirmedEffect } from '@keeco/session/portable';
+import {
+  ProjectError,
+  lineChangeStat,
+  type FileWrite,
+  type ProjectActor
+} from '../sessions/index.js';
+import type { FileEditArguments } from '../workspace-files/index.js';
 
 const conflict = () =>
   new ProjectError('project_file_version_conflict', '文件或写入凭据已变化，请核对项目文件。');
@@ -18,7 +33,10 @@ const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex
 
 function stat(path: string) {
   const entry = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-  if (!entry) return null;
+  return entry ? fileIdentity(entry) : null;
+}
+
+function fileIdentity(entry: BigIntStats) {
   // Require a filesystem with stable file numbers and birth times. Persist as
   // decimal strings: inode numbers and nanosecond times exceed JS safe integers.
   if (!entry.ino || entry.birthtimeNs <= 0n || entry.isSymbolicLink()) throw conflict();
@@ -36,10 +54,14 @@ export interface LocalWriteDispatch {
   native: NativeToolDispatchReference;
   sessionId: string;
   validate(): Promise<void>;
+  assertOverwrite(file: ProjectFileView, folderRevision: number, text: string): Promise<void>;
 }
+
+type FileResult = { file: ProjectFileChange; replacements?: number; note?: string };
 
 type Evidence = {
   scope: string;
+  folderRevision?: number;
   prepared: boolean;
   mode: number;
   parent: string;
@@ -48,6 +70,7 @@ type Evidence = {
   stage: string;
   stageDirectory: string;
   staged: NonNullable<ReturnType<typeof stat>>;
+  edit?: { beforeDigest: string; replacements: number; cancelled?: true };
   /** Lines the first execution added and removed; a replay returns the same figure. */
   changes?: ReturnType<typeof lineChangeStat>;
 };
@@ -149,45 +172,70 @@ export async function writeLocalFileOnce(input: {
   db: SqliteDatabase;
   dispatch: LocalWriteDispatch;
   projectId: string;
+  folderRevision: number;
   actor: ProjectActor;
-  path: string;
-  content: string;
-  expectedVersion: number;
+  mutation: FileWrite | FileEditArguments;
+  applyEdit(text: string, edit: FileEditArguments): { next: string; replacements: number };
   absolute: string;
   read(): Promise<{ bytes: Buffer; mode: number } | null>;
   observe(bytes: Buffer | null): Promise<ProjectFileView>;
   validate(): Promise<void>;
-}): Promise<ProjectFileChange> {
-  const { db, dispatch, absolute, content, expectedVersion } = input;
+}): Promise<FileResult> {
+  const { db, dispatch, absolute, mutation } = input;
+  const { path, expectedVersion } = mutation;
+  const edit = 'oldString' in mutation ? mutation : undefined;
   const ref = dispatch.native;
   const keys = [ref.runId, ref.callId];
-  const next = Buffer.from(content);
-  const scope = JSON.stringify([
-    input.actor.tenantId,
-    input.actor.userId,
-    dispatch.sessionId,
-    input.projectId,
-    input.path,
-    expectedVersion,
-    digest(next)
-  ]);
+  let next = 'content' in mutation ? Buffer.from(mutation.content) : undefined;
+  const scope = (hash: string) =>
+    JSON.stringify([
+      input.actor.tenantId,
+      input.actor.userId,
+      dispatch.sessionId,
+      input.projectId,
+      path,
+      expectedVersion,
+      hash,
+      ...(edit ? [executionValueDigest(edit), input.folderRevision] : [])
+    ]);
   const row = (
     await db.query('SELECT * FROM local_folder_write_evidence WHERE run_id=? AND call_id=?', keys)
   ).rows[0];
-  // Once an evidence record exists, the run ledger accepts only a success or an
-  // unknown effect for this call. Every later failure is therefore unconfirmed.
+  // After staging begins only a proven pre-rename cancellation is a known failure.
   let recorded = !!row;
-  const write = async (): Promise<ProjectFileChange> => {
+  const write = async (): Promise<FileResult> => {
     let evidence: Evidence;
+    let candidate: string;
+    const result = (file: ProjectFileChange): FileResult =>
+      evidence.edit
+        ? {
+            file,
+            replacements: evidence.edit.replacements,
+            ...(row
+              ? { note: '已核对原调用的保存结果，未重复替换。继续修改前请重读当前版本。' }
+              : {})
+          }
+        : { file };
     const directory = dirname(absolute);
     if (row) {
       evidence = JSON.parse(String(row.evidence));
+      candidate = next ? digest(next) : JSON.parse(evidence.scope)[6];
       if (
         row.active_fence !== ref.writerFence ||
         row.attempt_id !== ref.attemptId ||
         row.binding_digest !== ref.bindingDigest ||
         row.runtime_session_id !== ref.runtimeSessionId ||
-        evidence.scope !== scope ||
+        (evidence.folderRevision !== undefined &&
+          evidence.folderRevision !== input.folderRevision) ||
+        Boolean(evidence.edit) !== Boolean(edit) ||
+        (evidence.edit &&
+          (!evidence.before ||
+            evidence.directory !== directory ||
+            !evidence.stageDirectory ||
+            !Number.isSafeInteger(evidence.edit.replacements) ||
+            evidence.edit.replacements < 1 ||
+            (!edit?.replaceAll && evidence.edit.replacements !== 1))) ||
+        evidence.scope !== scope(candidate) ||
         evidence.parent !== stat(directory)?.identity
       )
         throw conflict();
@@ -204,15 +252,37 @@ export async function writeLocalFileOnce(input: {
         ).rows.length
       )
         throw new Error('input-pending');
-      if (row.file_result) return JSON.parse(String(row.file_result)) as ProjectFileChange;
+      if (row.file_result) {
+        const file = JSON.parse(String(row.file_result)) as ProjectFileChange;
+        if (
+          edit &&
+          (evidence.edit?.cancelled ||
+            file.path !== path ||
+            file.digest !== candidate ||
+            file.version <= expectedVersion)
+        )
+          throw conflict();
+        return result(file);
+      }
     } else {
       const before = stat(absolute);
       const original = await input.read();
       const observed = await input.observe(original?.bytes ?? null);
-      if (original ? observed.version !== expectedVersion : expectedVersion !== 0) throw conflict();
+      if (original ? observed.version !== expectedVersion : edit || expectedVersion !== 0)
+        throw new ProjectFilePreconditionError();
       if (original && (original.bytes.includes(0) || !isUtf8(original.bytes)))
-        throw new ProjectError('project_file_invalid_path', '二进制文件不能通过文本工具修改。');
-      if (JSON.stringify(before) !== JSON.stringify(stat(absolute))) throw conflict();
+        throw new ProjectFilePreconditionError(
+          '二进制文件不能通过文本工具修改。',
+          'project_file_invalid_path'
+        );
+      const text = original?.bytes.toString('utf8') ?? null;
+      const applied = edit && text !== null ? input.applyEdit(text, edit) : undefined;
+      if (applied) next = Buffer.from(applied.next);
+      if (!next) throw conflict();
+      if (text !== null) await dispatch.assertOverwrite(observed, input.folderRevision, text);
+      candidate = digest(next);
+      if (JSON.stringify(before) !== JSON.stringify(stat(absolute)))
+        throw new ProjectFilePreconditionError();
       const stage = '.keeco-write-' + randomBytes(16).toString('hex');
       const privateDirectory = join(directory, stage);
       await mkdir(privateDirectory, { mode: 0o700 });
@@ -226,10 +296,10 @@ export async function writeLocalFileOnce(input: {
         await file.close();
         throw conflict();
       }
-      // Record the allocated inode before placing any user content in it. A
-      // process death during staging can resume from this empty/partial file.
+      // Record the allocated inode before placing any user content in it.
       evidence = {
-        scope,
+        scope: scope(candidate),
+        folderRevision: input.folderRevision,
         prepared: false,
         mode: original?.mode ?? 0o600,
         parent: parent.identity,
@@ -238,7 +308,10 @@ export async function writeLocalFileOnce(input: {
         stage,
         stageDirectory: privateStat.identity,
         staged: created,
-        changes: lineChangeStat(original ? original.bytes.toString('utf8') : null, content)
+        ...(applied
+          ? { edit: { beforeDigest: observed.digest, replacements: applied.replacements } }
+          : {}),
+        changes: lineChangeStat(text, next.toString('utf8'))
       };
       try {
         await file.close();
@@ -274,8 +347,34 @@ export async function writeLocalFileOnce(input: {
     if (stat(directory)?.identity !== evidence.parent) throw conflict();
     const stageDirectory = legacyStage ? null : stat(privateDirectory);
     if (stageDirectory && stageDirectory.identity !== evidence.stageDirectory) throw conflict();
+    if (evidence.edit?.cancelled) return cancelled(evidence, temporary);
+    if (row && evidence.edit && stat(absolute)?.identity !== evidence.staged.identity) {
+      // A recovered rename cannot compare-and-swap an external editor's save.
+      // Retire this private candidate and let the caller re-read the live file.
+      const baseline = await input.read();
+      if (!baseline || digest(baseline.bytes) !== evidence.edit.beforeDigest) throw conflict();
+      await input.validate();
+      const staged = stat(temporary);
+      if (
+        stat(directory)?.identity !== evidence.parent ||
+        stat(privateDirectory)?.identity !== evidence.stageDirectory ||
+        !staged?.file ||
+        staged.links !== 1 ||
+        staged.identity !== evidence.staged.identity ||
+        JSON.stringify(stat(absolute)) !== JSON.stringify(evidence.before)
+      )
+        throw conflict();
+      // Persist the decision before cleanup so a second interruption cannot lose the proof.
+      evidence.edit.cancelled = true;
+      await db.query(
+        'UPDATE local_folder_write_evidence SET evidence=? WHERE run_id=? AND call_id=?',
+        [JSON.stringify(evidence), ...keys]
+      );
+      return cancelled(evidence, temporary);
+    }
     if (evidence.prepared === false) {
       if (
+        !next ||
         stageDirectory?.identity !== evidence.stageDirectory ||
         JSON.stringify(stat(absolute)) !== JSON.stringify(evidence.before)
       )
@@ -288,6 +387,7 @@ export async function writeLocalFileOnce(input: {
         writable = false;
         return open(temporary, constants.O_RDONLY | constants.O_NOFOLLOW);
       });
+      let checked: ReturnType<typeof stat> = null;
       try {
         const fd = await file.stat({ bigint: true });
         if (
@@ -304,6 +404,18 @@ export async function writeLocalFileOnce(input: {
               (evidence.before ? Number(evidence.before.revision.split('/')[1]) & 0o777 : 0o600)
           );
           await file.sync();
+          if (evidence.edit) {
+            const written = await file.stat({ bigint: true });
+            if (
+              written.size !== BigInt(next.length) ||
+              Number(written.mode & 0o777n) !== evidence.mode
+            )
+              throw conflict();
+            checked = fileIdentity(written);
+            const check = Buffer.alloc(next.length);
+            const { bytesRead } = await file.read(check, 0, check.length, 0);
+            if (bytesRead !== check.length || !check.equals(next)) throw conflict();
+          }
         } else if (
           fd.size !== BigInt(next.length) ||
           Number(fd.mode & 0o777n) !== evidence.mode ||
@@ -314,7 +426,12 @@ export async function writeLocalFileOnce(input: {
         await file.close();
       }
       const ready = stat(temporary);
-      if (ready?.identity !== evidence.staged.identity || ready.links !== 1) throw conflict();
+      if (
+        ready?.identity !== evidence.staged.identity ||
+        ready.links !== 1 ||
+        (checked && checked.revision !== ready.revision)
+      )
+        throw conflict();
       evidence = { ...evidence, staged: ready, prepared: true };
       await db.query(
         'UPDATE local_folder_write_evidence SET evidence=? WHERE run_id=? AND call_id=?',
@@ -341,6 +458,7 @@ export async function writeLocalFileOnce(input: {
       }
     } else {
       if (
+        (row && evidence.edit) ||
         JSON.stringify(staged) !== JSON.stringify(evidence.staged) ||
         JSON.stringify(current) !== JSON.stringify(evidence.before)
       )
@@ -357,7 +475,8 @@ export async function writeLocalFileOnce(input: {
     const verified = await input.read();
     if (
       !verified ||
-      !verified.bytes.equals(next) ||
+      digest(verified.bytes) !== candidate ||
+      (evidence.edit && verified.mode !== evidence.mode) ||
       JSON.stringify(stat(absolute)) !== JSON.stringify(installed)
     )
       throw conflict();
@@ -370,8 +489,18 @@ export async function writeLocalFileOnce(input: {
       'UPDATE local_folder_write_evidence SET file_result=? WHERE run_id=? AND call_id=?',
       [JSON.stringify(file), ...keys]
     );
-    return file;
+    return result(file);
   };
+  function cancelled(evidence: Evidence, temporary: string): never {
+    discardLocalWriteStage(JSON.stringify(evidence));
+    if (stat(temporary) || JSON.stringify(stat(absolute)) !== JSON.stringify(evidence.before))
+      throw conflict();
+    recorded = false;
+    throw new ProjectFilePreconditionError(
+      '编辑在替换前中断，原文件未改动。请重读目标位置后再编辑。',
+      'project_conflict'
+    );
+  }
   try {
     return await write();
   } catch (error) {

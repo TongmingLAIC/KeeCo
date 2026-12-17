@@ -110,3 +110,26 @@
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: 2px;
 }
+
+.keeco-choice-input-completion.ant-checkbox-wrapper {
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  .ant-checkbox {
+    width: 22px;
+    height: 22px;
+    border-radius: var(--keeco-radius-round);
+    &::after {
+      top: 50%;
+      inset-inline-start: 25%;
+    }
+    &.ant-checkbox-checked:not(.ant-checkbox-disabled) {
+      border-color: var(--keeco-mobile-online, var(--keeco-color-success));
+      background: var(--keeco-mobile-online, var(--keeco-color-success));
+      &::after {
+        border-color: var(--keeco-mobile-paper, var(--keeco-color-on-media));
+      }
+    }
+  }
+}

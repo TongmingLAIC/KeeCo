@@ -15,6 +15,7 @@ import {
   createDispatchModelClient,
   createAdHocModelCall,
   NativeRouteScheduler,
+  type ModelProviderTransportOptions,
   type TraceSink
 } from '@keeco/model-gateway';
 import type { QuotaGuard } from '@keeco/quota';
@@ -29,7 +30,7 @@ export {
   createTpmAccountingClient
 } from './model-governance-hooks.js';
 
-type Governance = {
+type Governance = Pick<ModelProviderTransportOptions, 'fetchForProvider'> & {
   goalBudget?: GoalModelBudgetResolver;
   quotaGuard: QuotaGuard;
   usageMeter: UsageMeter | null;

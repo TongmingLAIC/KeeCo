@@ -1,7 +1,9 @@
 import { verifyConnectionInstance } from '@keeco/execution-plane';
+import type { FastifyRequest } from 'fastify';
 import type { StandardActor } from '@keeco/plugin-platform';
 import { AppStoreError } from '@keeco/plugin-platform/resources';
 import { createCalendarResourcePlugin } from '@keeco/plugins/calendar';
+import { agendaCapabilityRoute, agendaSnapshotRoute } from '@keeco/contracts/agenda-routes';
 import { FEISHU_APP_REVISION, authMethodRegistration } from '@keeco/plugins/composition';
 import { memoryProjection } from '@keeco/plugins/memory';
 import { hostedLinkeeMem } from '../local-hosted-linkeemem.js';
@@ -24,7 +26,7 @@ import {
   registerInstalledSystemCalendarRoutes
 } from '../plugin-system-calendar.js';
 import { ConnectedPeerSessions } from '@keeco/connections';
-import type { Principal } from '@keeco/contracts';
+import { storedBuiltinPackageName, type Principal } from '@keeco/contracts';
 import {
   SqliteCapabilityPermissionStorage,
   createGoalModelBudgetResolver,
@@ -157,6 +159,22 @@ export async function composeApplications(d: SessionResourcesScope) {
     whiteboardPlugin
   } = d;
   const later = d as unknown as Later;
+  const localService =
+    <K extends 'whiteboard' | 'meeting' | 'meetingAgenda' | 'feishuConnection' | 'enterpriseLink'>(
+      name: K,
+      plugin: typeof agendaPlugin
+    ) =>
+    async (request?: FastifyRequest) => {
+      const current = d.runtime.context.get(name);
+      const actor = request?.localActor;
+      if (current || !actor) return current;
+      const binding = await plugin.resolve({
+        tenantId: actor.tenantId,
+        subjectId: actor.userId,
+        subjectKind: 'user'
+      });
+      return binding ? d.runtime.context.get(name) : undefined;
+    };
   const whiteboardApplication = localWhiteboardAuthority({
     plugin: () => whiteboardPlugin,
     owner: () => d.owners.current(),
@@ -235,7 +253,7 @@ export async function composeApplications(d: SessionResourcesScope) {
   });
   mountWhiteboards(
     app,
-    () => d.runtime.context.get('whiteboard'),
+    localService('whiteboard', whiteboardPlugin),
     (request) => requestOwner(request)?.id,
     async (request, sessionId) => {
       const actor = request.localActor!;
@@ -682,12 +700,21 @@ export async function composeApplications(d: SessionResourcesScope) {
   );
   mountFeishuConnection(
     app,
-    () => d.runtime.context.get('feishuConnection'),
+    localService('feishuConnection', feishuPlugin),
     (request) => requestOwner(request)?.id
   );
+  const agendaService = localService('meetingAgenda', agendaPlugin);
   mountMeetingAgenda(
     app,
-    () => d.runtime.context.get('meetingAgenda'),
+    (request) => {
+      const path = request.routeOptions.url;
+      // Project lookups and reminder checks must not install an unused agenda.
+      return agendaService(
+        path === agendaSnapshotRoute.path || path === agendaCapabilityRoute.path
+          ? request
+          : undefined
+      );
+    },
     (request) => requestOwner(request)?.id,
     (request) => {
       const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
@@ -708,7 +735,7 @@ export async function composeApplications(d: SessionResourcesScope) {
     configurable: true,
     writable: true
   });
-  const meetings = sessionMeetings(host, () => d.runtime.context.get('meeting'));
+  const meetings = sessionMeetings(host, localService('meeting', meetingPlugin));
   d.product.sessionMeetings(meetings);
   Object.defineProperty(d, 'meetings', {
     value: meetings,
@@ -767,6 +794,7 @@ export async function composeApplications(d: SessionResourcesScope) {
       app,
       context: d.runtime.context,
       store: await modelRoutingStore({ sqlite: d.database }),
+      decisionCatalog: modelService,
       actor: async (request) => {
         const actor = request.localActor;
         if (!actor?.ownerId) throw new Error('authentication_required');
@@ -806,10 +834,10 @@ export async function composeApplications(d: SessionResourcesScope) {
     sessions: 'every',
     projects: 'every',
     calendar: 'every',
-    'enterprise-link': 'every',
-    'device-link': 'every',
     starmap: 'every',
     'permission-control': 'every',
+    'system-one': 'platform',
+    monitor: 'desktop',
     'model-routing': 'every',
     feishu: 'desktop',
     github: 'desktop',
@@ -819,7 +847,7 @@ export async function composeApplications(d: SessionResourcesScope) {
     appweave: 'desktop',
     'knowledge-subscription': 'desktop',
     klein: 'desktop'
-  } satisfies Record<(typeof hostRosters.desktop)[number], 'every' | 'desktop'>;
+  } satisfies Record<(typeof hostRosters.desktop)[number], 'every' | 'desktop' | 'platform'>;
   const desktopBundleNames = (profile: 'every' | 'desktop') =>
     (Object.keys(desktopBundleProfiles) as (keyof typeof desktopBundleProfiles)[]).filter(
       (name) => desktopBundleProfiles[name] === profile
@@ -830,7 +858,7 @@ export async function composeApplications(d: SessionResourcesScope) {
       ...desktopAgents.map(({ definition }) => definition.provider),
       ...(options.hostProfile === 'mobile' ? [] : desktopBundleNames('desktop'))
     ].map(async (name) => {
-      const bundle = await readHostBundle(name);
+      const bundle = await readHostBundle(name, { deferFileDecoding: true });
       const needsDesktop =
         options.hostProfile === 'mobile' &&
         bundle.platforms.length === 1 &&
@@ -840,15 +868,15 @@ export async function composeApplications(d: SessionResourcesScope) {
       return bundle;
     })
   );
-  const initializeLocalBundles = async (
-    service: Parameters<typeof initializeHostBundle>[0],
-    actor: StandardActor
-  ) => {
-    options.onStartupStage?.('builtin-apps');
-    await restoreLocalBundleResources(service, actor, hostBundles);
-    await service.restoreProcessResources(['model-service']);
-    readInstalledModelServicesFrom(service);
-    for (const bundle of hostBundles) {
+  const preparing = new Map<string, Promise<void>>();
+  const prepareLocalBundle = async (actor: StandardActor, packageKey: string) => {
+    const service = d.pluginPlatform?.service;
+    const bundle = hostBundles.find((bundle) => bundle.supply.packageKey === packageKey);
+    if (!bundle || !service || hostInstallationIds.has(packageKey)) return;
+    const key = JSON.stringify([actor.tenantId, actor.subjectId, packageKey]);
+    const pending = preparing.get(key);
+    if (pending) return pending;
+    const operation = (async () => {
       const available = d.runtime.composition.snapshot();
       const acquirable =
         supportsHostPlatform(bundle, hostPlatform) &&
@@ -866,7 +894,30 @@ export async function composeApplications(d: SessionResourcesScope) {
         enabled,
         recoverSystemCleanup: acquirable
       });
-      hostInstallationIds.set(bundle.supply.packageKey, installation.id);
+      hostInstallationIds.set(packageKey, installation.id);
+    })().finally(() => preparing.delete(key));
+    preparing.set(key, operation);
+    return operation;
+  };
+  const restoreLocalBundles = async (
+    service: Parameters<typeof initializeHostBundle>[0],
+    actor: StandardActor
+  ) => {
+    options.onStartupStage?.('builtin-apps');
+    await restoreLocalBundleResources(service, actor, hostBundles);
+    await service.restoreProcessResources(['model-service']);
+    readInstalledModelServicesFrom(service);
+    for (const { installation, revision } of await service.listInstallations(
+      actor,
+      'bundle-host'
+    )) {
+      if (
+        installation.scopeKind !== 'user' ||
+        installation.scopeId !== actor.subjectId ||
+        installation.observedState === 'tombstoned'
+      )
+        continue;
+      await prepareLocalBundle(actor, storedBuiltinPackageName(revision.packageKey));
     }
   };
   const existingMemoryClient = (actor: StandardActor, id: string, url: string) =>
@@ -955,6 +1006,8 @@ export async function composeApplications(d: SessionResourcesScope) {
             memoryServer
           }
         : {}),
+      prepareLocalBundle,
+      onBuiltinInstalled: (key, id) => hostInstallationIds.set(key, id),
       managedOffers: d.pluginContributions.map((contribution) => contribution.offer),
       community: resolveCommunity,
       cordisInventory: (actor) =>
@@ -1055,7 +1108,7 @@ export async function composeApplications(d: SessionResourcesScope) {
               subjectKind: 'user'
             }
           : null,
-      authority: {
+      authority: (store) => ({
         authorize: async (actor, _action, target) => {
           const owner = await d.owners.current();
           if (
@@ -1072,13 +1125,10 @@ export async function composeApplications(d: SessionResourcesScope) {
             (scope.scopeKind === 'workspace' && scope.scopeId === config.runtime.workspaceId);
           if (!permitted(target)) return false;
           if (!target.installationId) return true;
-          const installation = await d.pluginPlatform!.store.installationScope(
-            actor.tenantId,
-            target.installationId
-          );
+          const installation = await store.installationScope(actor.tenantId, target.installationId);
           return !!installation && permitted(installation);
         }
-      },
+      }),
       authorizeRun: async (actor, runId) => {
         const owner = await d.owners.current();
         const runs = d.runtime.context.personalLocalRuns;
@@ -1119,6 +1169,7 @@ export async function composeApplications(d: SessionResourcesScope) {
   }
   return {
     whiteboardMaterial,
+    starmap: localService('enterpriseLink', d.starmapPlugin),
     meetingSkillService,
     sessionPluginPolicy,
     sessionApplicationGuard,
@@ -1187,7 +1238,8 @@ export async function composeApplications(d: SessionResourcesScope) {
       localModelService = value;
     },
     hostBundles,
-    initializeLocalBundles,
+    restoreLocalBundles,
+    prepareLocalBundle,
     hostedMemory,
     memoryServer,
     openPluginPlatform

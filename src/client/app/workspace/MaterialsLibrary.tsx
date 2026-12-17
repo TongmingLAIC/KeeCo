@@ -1,4 +1,5 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
+import { canRetainQueryData } from '@keeco/components/basic/QueryState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   memoryKindLabel,
@@ -15,6 +16,12 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { BookOpen, Brain, Star } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
 import { apiQuery } from '@keeco/shared/api';
+import { ApiError } from '@keeco/shared/api/errors';
+import {
+  isOutageError,
+  onServiceRecovered,
+  useServiceUnavailable
+} from '@keeco/shared/api/serviceAvailability';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -89,12 +96,13 @@ function SourceReader({
   });
   const memoryKind = target.kind === 'memory' ? target.scope.kind : undefined;
   const MemoryIcon = scopedMemorySections.find((item) => item.value === memoryKind)?.icon;
+  const interrupted = useServiceUnavailable() && isOutageError(query.error);
   return (
     <>
       {(!query.data || query.isError) && (
         <Button onClick={onBack}>{interfaceCopy('返回列表')}</Button>
       )}
-      {query.isPending ? (
+      {query.isPending || interrupted ? (
         <ContentState busy title={interfaceCopy('正在读取资料…')} />
       ) : query.isError ? (
         <StatusNotice as="p" tone="error" role="alert">
@@ -213,7 +221,7 @@ export function MaterialsLibrary() {
   });
   const results = useSessionDeliveries(recent);
   const rows: Row[] = [];
-  if ((recent || mine) && !files.error)
+  if ((recent || mine) && canRetainQueryData(files.error))
     for (const entry of files.data?.pages.flatMap((p) => p.data) ?? [])
       rows.push({
         id: catalogFileKey(entry),
@@ -235,7 +243,7 @@ export function MaterialsLibrary() {
     ['self', personal],
     ['tenant', shared]
   ] as const)
-    if (q.isEnabled && !q.error)
+    if (q.isEnabled && canRetainQueryData(q.error))
       for (const base of q.data ?? [])
         rows.push({
           id: scope + ':' + base.id,
@@ -245,7 +253,7 @@ export function MaterialsLibrary() {
           date: base.updatedAt,
           open: () => setSelected({ kind: 'knowledge', scope, id: base.id })
         });
-  if (memories.isEnabled && !memories.error)
+  if (memories.isEnabled && canRetainQueryData(memories.error))
     for (const scope of memories.data ?? [])
       if (!mine || scope.kind === 'personal')
         rows.push({
@@ -256,7 +264,7 @@ export function MaterialsLibrary() {
           open: () => setSelected({ kind: 'memory', scope })
         });
   const stars =
-    favorites.isEnabled && !favorites.error
+    favorites.isEnabled && canRetainQueryData(favorites.error)
       ? (favorites.data?.pages.flatMap((p) => p.highlights) ?? [])
       : [];
   for (const star of stars)
@@ -277,7 +285,7 @@ export function MaterialsLibrary() {
         void favorites.refetch();
       }
     });
-  if (recent && !results.error)
+  if (recent && canRetainQueryData(results.error))
     for (const result of results.data?.pages.flatMap((p) => p.results) ?? [])
       rows.push({
         ...resultListing(result),
@@ -304,11 +312,56 @@ export function MaterialsLibrary() {
     ['记忆', memories],
     ['会话交付记录', results]
   ] as const;
-  const errors = sources.filter(([, q]) => q.isEnabled && q.isError);
+  const active = sources.filter(([, q]) => q.isEnabled);
+  const partial =
+    results.isEnabled && !results.isError && results.data?.pages.some((p) => p.partial);
+  const failed = active.flatMap(([name, q]) => {
+    if (!q.isError && !(q === results && partial)) return [];
+    const append = 'isFetchNextPageError' in q && q.isFetchNextPageError && q.hasNextPage;
+    return [
+      {
+        name: interfaceCopy(name),
+        error: q.error,
+        fetching: q.isFetching,
+        append,
+        retry: () =>
+          append ? q.fetchNextPage({ cancelRefetch: false }) : q.refetch({ cancelRefetch: false })
+      }
+    ];
+  });
+  const interrupted =
+    useServiceUnavailable() && (partial || failed.some(({ error }) => isOutageError(error)));
+  const refetchResults = results.refetch;
+  useEffect(() => {
+    // A partial delivery page counts as a successful read in the query cache.
+    if (partial && interrupted)
+      return onServiceRecovered(() => void refetchResults({ cancelRefetch: false }));
+  }, [interrupted, partial, refetchResults]);
+  const loading = active.some(([, q]) => q.isPending) || (interrupted && !entries.length);
+  const appendFailed = failed.length > 0 && failed.every((source) => source.append);
+  let error: string | undefined;
+  if (failed.length && !interrupted && (entries.length || !loading)) {
+    const names = failed
+      .map((source) => source.name)
+      .join(interfaceLocale() === 'zh-CN' ? '、' : ', ');
+    const denied = failed.every(({ error }) => error instanceof ApiError && error.status === 403);
+    error =
+      partial && failed.length === 1
+        ? interfaceCopy('部分会话的成果暂不可读')
+        : [
+            names,
+            appendFailed ? interfaceCopy('下一页') : undefined,
+            interfaceCopy(denied ? '暂无查看权限' : '暂不可用')
+          ]
+            .filter(Boolean)
+            .join(' · ');
+  }
   const star =
     selected?.kind === 'favorite' ? stars.find((row) => row.id === selected.id) : undefined;
   const closePreview = () => setSelected(undefined);
-  const loading = sources.some(([, q]) => q.isEnabled && q.isLoading);
+  const more = [files, favorites, results].filter(
+    (q) => q.isEnabled && q.hasNextPage && !q.isError
+  );
   return (
     <div className="materials-library materials-library-all">
       <DocumentBrowser
@@ -319,7 +372,7 @@ export function MaterialsLibrary() {
               <SourceReader target={selected} onBack={closePreview} />
             ) : selected?.kind === 'result' ? (
               <ResultPreview key={selected.result.id} row={selected.result} onBack={closePreview} />
-            ) : selected?.kind === 'favorite' && (favorites.isFetching || !star) ? (
+            ) : selected?.kind === 'favorite' && !star ? (
               <>
                 <Button onClick={closePreview}>{interfaceCopy('返回列表')}</Button>
                 <StatusNotice
@@ -383,10 +436,18 @@ export function MaterialsLibrary() {
           browser?.showDirectory();
           row.open();
         }}
-        loading={loading}
-        onRefresh={() =>
-          Promise.all(sources.filter(([, q]) => q.isEnabled).map(([, q]) => q.refetch()))
+        loading={loading && !error}
+        error={error}
+        appendError={appendFailed}
+        errorAction={
+          <Button
+            loading={failed.some((source) => source.fetching)}
+            onClick={() => void Promise.all(failed.map((source) => source.retry()))}
+          >
+            {interfaceCopy('重试')}
+          </Button>
         }
+        onRefresh={() => Promise.all(active.map(([, q]) => q.refetch()))}
         emptyText={interfaceCopy(
           view === 'shared' && !knowledgeAvailable
             ? '当前设备尚未接入团队知识库'
@@ -401,30 +462,11 @@ export function MaterialsLibrary() {
                 {nativeError}
               </StatusNotice>
             )}
-            {results.isEnabled && results.data?.pages.some((p) => p.partial) && (
-              <span>
-                {interfaceCopy('部分会话的成果暂不可读')}{' '}
-                <Button onClick={() => void results.refetch()}>{interfaceCopy('重试')}</Button>
-              </span>
-            )}
-            {errors.length > 0 && (
-              <StatusNotice as="span" tone="info" role="status">
-                {errors.map(([name]) => interfaceCopy(name)).join('、')}
-                {interfaceCopy('暂不可读')}{' '}
-                <Button onClick={() => void Promise.all(errors.map(([, q]) => q.refetch()))}>
-                  {interfaceCopy('重试')}
-                </Button>
-              </StatusNotice>
-            )}
-            {[files, favorites, results].some((q) => q.isEnabled && q.hasNextPage) && (
+            {more.length > 0 && (
               <Button
-                onClick={() =>
-                  void Promise.all(
-                    [files, favorites, results]
-                      .filter((q) => q.isEnabled && q.hasNextPage)
-                      .map((q) => q.fetchNextPage())
-                  )
-                }
+                loading={more.some((q) => q.isFetchingNextPage)}
+                disabled={more.some((q) => q.isFetching)}
+                onClick={() => void Promise.all(more.map((q) => q.fetchNextPage()))}
               >
                 {interfaceCopy('加载更多')}
               </Button>

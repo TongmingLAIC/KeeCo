@@ -8,6 +8,7 @@ import {
   formatUsageInsightExportPeriodCaption,
   formatUsageInsightExportTimestamp,
   formatUsageInsightSubjectTeam,
+  preparePlatformLedger,
   resolveUsageInsightExportSummary,
   sameUsageInsightExportRange,
   usageInsightExportFetchingDetail,
@@ -197,6 +198,26 @@ describe('usageInsightExportBuilders', () => {
     expect(blob.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     expect(blob.size).toBeGreaterThan(500);
     expect(Array.from(new Uint8Array(await blob.arrayBuffer()).slice(0, 2))).toEqual([0x50, 0x4b]);
+  });
+
+  it('counts only prepared ledger records, including only requested breakdowns', () => {
+    const input = {
+      brandName: 'KeeCo',
+      subject: { scope: 'platform' as const, type: 'platform' as const, name: '全平台' },
+      period: 'month' as const,
+      anchorDate: new Date(2026, 6, 9),
+      metrics: ['tokens'] as const,
+      breakdownTitle: '企业分布',
+      payload: {
+        ...samplePayload,
+        ledger: { from: '2026-07-01', to: '2026-08-01' }
+      }
+    };
+    const ledger = preparePlatformLedger(input);
+    expect(ledger.next().value).toEqual({ section: '趋势', completed: 1, total: 3 });
+    expect(ledger.next().value).toEqual({ section: '企业分布', completed: 2, total: 3 });
+    expect(ledger.next().value).toMatchObject({ completed: 3, total: 3 });
+    expect(ledger.next().value).toEqual(buildUsageInsightExportSheets(input));
   });
 
   it('formats subject team path for export header', () => {

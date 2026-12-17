@@ -170,24 +170,33 @@ export async function readSessionAccount(
 }
 
 /**
- * `readSessionAccount` for a transaction that acts on the account: the
- * account row is written first, so writers of the account take turns with
- * this transaction, and the session, credential and device it proved stay
- * as proved until the transaction ends.
+ * Account writers take turns. A pairing grant has its own exclusive key and
+ * only needs to keep the account, session, credential and device live.
  */
 export async function holdSessionAccount(
   tx: StorageTransaction,
   source: AccountAuthentication,
-  now: string
+  now: string,
+  access: 'write' | 'read' = 'write'
 ): Promise<SessionAccount | null> {
-  const held = await tx.query(
-    "UPDATE identity_accounts SET status = status WHERE id = ? AND status = 'active' AND authentication_mode = 'account'",
-    [source.accountId]
-  );
-  if (held.changes !== 1) return null;
-  const account = await readSessionAccount(tx, source, now);
-  if (!account) return null;
   try {
+    if (access === 'read') {
+      await tx.guard([
+        {
+          sql: "SELECT id FROM identity_accounts WHERE id = ? AND status = 'active' AND authentication_mode = 'account'",
+          params: [source.accountId],
+          expectRows: 1
+        }
+      ]);
+    } else {
+      const held = await tx.query(
+        "UPDATE identity_accounts SET status = status WHERE id = ? AND status = 'active' AND authentication_mode = 'account'",
+        [source.accountId]
+      );
+      if (held.changes !== 1) return null;
+    }
+    const account = await readSessionAccount(tx, source, now);
+    if (!account) return null;
     await tx.guard([
       {
         sql: 'SELECT id FROM identity_account_sessions WHERE id = ? AND account_id = ? AND revoked_at IS NULL',
@@ -209,12 +218,12 @@ export async function holdSessionAccount(
             }
           ])
     ]);
+    return { accountId: account.accountId, email: account.email, displayName: account.displayName };
   } catch (error) {
     if (error instanceof StorageEngineError && error.code === 'engine_expectation_failed')
       return null;
     throw error;
   }
-  return { accountId: account.accountId, email: account.email, displayName: account.displayName };
 }
 
 /**

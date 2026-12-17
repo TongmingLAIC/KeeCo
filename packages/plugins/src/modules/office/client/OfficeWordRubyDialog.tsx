@@ -12,6 +12,7 @@ import './OfficeWordRubyDialog.css';
 export interface WordRubySelection extends WordTextRange {
   blockId: string;
   paragraphText: string;
+  /** True when the range already carries a guide; only removal is offered. */
   existing?: boolean;
   text: string;
 }

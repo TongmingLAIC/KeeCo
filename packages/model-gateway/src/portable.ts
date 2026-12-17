@@ -78,9 +78,12 @@ export {
   createOwnProviderRoute,
   defaultModelRoute,
   discoverOwnProviderModelsRoute,
+  invalidModelCatalogRequest,
+  listModelServicesRoute,
   listOwnModelsRoute,
   listOwnProvidersRoute,
   saveDefaultModelRoute,
+  saveModelPreferenceRoute,
   updateOwnModelRoute,
   updateOwnProviderRoute,
   type ModelCatalogRouteContext

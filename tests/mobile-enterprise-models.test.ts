@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { newEntityId } from '@keeco/ids';
 import { receiveMobileTransferredResult } from '@keeco/contracts/mobile-transfer';
 import type { TrustedPeerFacility } from '../apps/mobile/src/trusted-peer.js';
+import type { TrustedSocketFacility } from '../apps/mobile/src/trusted-socket.js';
 
 import {
   TRUSTED_HOST_ABI,
@@ -308,7 +309,7 @@ async function raw(host: TrustedEngineHost, entry: string, payload: unknown): Pr
   return host.invoke(entry, payload);
 }
 
-async function findLinkPlugin(host: TrustedEngineHost, domain: 'device-link' | 'enterprise-link') {
+async function starmapInstallation(host: TrustedEngineHost) {
   const entry = 'plugin.installations.list';
   const listing = await ok(host, entry, null);
   const rows = (await receiveMobileTransferredResult(listing, {
@@ -319,7 +320,11 @@ async function findLinkPlugin(host: TrustedEngineHost, domain: 'device-link' | '
     installation: { id: string; controlVersion: number };
     revision: { packageKey: string };
   }[];
-  return rows.find((row) => row.revision.packageKey === '@keeco/plugins/' + domain)!.installation;
+  const connections = rows.filter((row) =>
+    /^@keeco\/plugins\/(?:starmap|device-link|enterprise-link)$/.test(row.revision.packageKey)
+  );
+  expect(connections.map((row) => row.revision.packageKey)).toEqual(['@keeco/plugins/starmap']);
+  return connections[0]!.installation;
 }
 
 interface EngineHost {
@@ -334,6 +339,7 @@ async function freshHost(
   options: {
     aad: boolean;
     peer?: TrustedPeerFacility;
+    socket?: TrustedSocketFacility;
     route: (request: TrustedHttpOpenRequest) => RemoteAnswer;
   }
 ): Promise<EngineHost> {
@@ -349,7 +355,7 @@ async function freshHost(
   expect(missing).toEqual({ te: 'undefined', td: 'undefined', buf: 'undefined' });
   runInContext('try { delete globalThis.TextEncoder } catch {};', context);
   runInContext('try { delete globalThis.TextDecoder } catch {};', context);
-  // Android QuickJS starts without Intl. Bootstrap validates the device-link manifest here.
+  // Android QuickJS starts without Intl.
   runInContext('delete globalThis.Intl', context);
   runInContext(source, context);
   const bundle = runInContext('keecoTrusted', context) as TrustedBundleGlobal;
@@ -375,6 +381,7 @@ async function freshHost(
         secrets,
         http,
         ...(options.peer ? { peer: options.peer } : {}),
+        ...(options.socket ? { socket: options.socket } : {}),
         timers,
         async: events
       },
@@ -455,7 +462,7 @@ const settledPayloads = (poll: PollResult): Record<string, unknown>[] =>
 // -- the scenarios --------------------------------------------------------------
 
 describe('trusted enterprise model vertical (phase 5d, full bundle + routed remote)', () => {
-  it('keeps the mobile peer client-only across suspension, restart and a disabled device plugin', async () => {
+  it('gates mobile peers, account links and groups together across Starmap restart and suspension', async () => {
     await withFile(async (path) => {
       let certificate: { deviceId: string; certificate: string; fingerprint: string } | undefined;
       let opened = 0;
@@ -518,11 +525,11 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         });
         expect(await command('status')).toMatchObject({ clientOnly: true, listener: 'off' });
         expect(opened).toBe(0);
-        const device = await findLinkPlugin(engine.host, 'device-link');
+        const starmap = await starmapInstallation(engine.host);
         const stopped = await ok(engine.host, 'plugin.installations.control', {
-          id: device.id,
+          id: starmap.id,
           action: 'disable',
-          expectedControlVersion: device.controlVersion
+          expectedControlVersion: starmap.controlVersion
         });
         expect(listening).toBe(false);
         await engine.host.engine.suspend();
@@ -531,17 +538,25 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         await engine.close();
         engine = await boot();
         await ok(engine.host, 'owner.bootstrap', null);
-        const refused = await raw(engine.host, 'peer.command', { action: 'invite', input: {} });
-        expect(refused).toMatchObject({
-          ok: true,
-          result: { ok: false, status: 503, code: 'plugin_unavailable' }
-        });
+        for (const [entry, payload] of [
+          ['peer.command', { action: 'invite', input: {} }],
+          ['account.connection.list', null],
+          ['starmap.groups', { action: 'list' }]
+        ] as const)
+          expect(await raw(engine.host, entry, payload)).toMatchObject({
+            ok: true,
+            result: { ok: false, status: 503, code: 'plugin_unavailable' }
+          });
         expect(opened).toBe(0);
         await ok(engine.host, 'plugin.installations.control', {
-          id: device.id,
+          id: starmap.id,
           action: 'enable',
           expectedControlVersion: stopped.controlVersion
         });
+        expect(await ok(engine.host, 'account.connection.list', null)).toMatchObject({
+          connections: []
+        });
+        await ok(engine.host, 'starmap.groups', { action: 'list' });
         expect(await command('status')).toMatchObject({
           clientOnly: true,
           listener: 'off',
@@ -559,9 +574,12 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
     await withFile(async (path) => {
       // The remote state flips to approved BEFORE the status poll below.
       const state = { authorizationState: 'pending' as 'pending' | 'approved' };
+      const instanceId = newEntityId();
       const route = (request: TrustedHttpOpenRequest): RemoteAnswer => {
         const url = new URL(request.url);
         switch (url.pathname) {
+          case '/api/v1/connection-instance':
+            return { status: 200, json: { protocolVersion: 1, instanceId } };
           case '/api/v1/device-access/authorization/start':
             return {
               status: 200,
@@ -581,6 +599,7 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
             return {
               status: 200,
               json: {
+                instanceId,
                 accountId: ACCOUNT_ID,
                 displayName: '云端用户',
                 tenantId: TENANT_ID,
@@ -602,6 +621,7 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
             return {
               status: 200,
               json: {
+                instanceId,
                 accountId: ACCOUNT_ID,
                 deviceId: DEVICE_ID,
                 enterprises: [{ id: TENANT_ID, name: '测试企业' }]
@@ -625,7 +645,26 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
             return { status: 404 };
         }
       };
-      const engine = await freshHost(path, Date.now(), { aad: true, route });
+      const engine = await freshHost(path, Date.now(), {
+        aad: true,
+        route,
+        peer: {
+          call(operation) {
+            if (operation === 'capabilities') return '{"value":{"relayTls":true}}';
+            if (operation === 'poll') return '{"value":[]}';
+            if (operation === 'close') return '{"value":true}';
+            throw new Error('Unexpected peer operation: ' + operation);
+          }
+        },
+        socket: {
+          call(operation) {
+            if (operation === 'dispose') return '{"value":true}';
+            throw new Error('Unexpected socket operation: ' + operation);
+          }
+        }
+      });
+      const services = () =>
+        ok(engine.host, 'peer.command', { action: 'remote-services', input: {} });
       try {
         await ok(engine.host, 'owner.bootstrap', { userAgent: 'phase5d-enterprise' });
 
@@ -637,6 +676,9 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         expect(status['state']).toBe('connected');
         const list = await ok(engine.host, 'account.connection.list', null);
         const connectionId = String((list['connections'] as Record<string, unknown>[])[0]!['id']);
+        expect(await services()).toMatchObject({
+          services: [{ id: connectionId, baseUrl: ORIGIN, instanceId }]
+        });
         const catalogCommand = { action: 'catalog', connectionId, input: {} };
         expect(await ok(engine.host, 'account.resources', catalogCommand)).toMatchObject({
           status: 200,
@@ -697,6 +739,12 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
 
         // SAVE the connected identifier; the reload answers the SAME
         // effective identifier the composer's next read serves.
+        expect(
+          await ok(engine.host, 'model.settings.save', {
+            defaultModelId: connectedId,
+            defaultModelName: 'Untrusted label'
+          })
+        ).toEqual({ defaultModelId: connectedId, defaultModelName: 'GLM-5.3 企业版' });
         const saved = await ok(engine.host, 'model.default.save', {
           defaultModelId: connectedId
         });
@@ -752,11 +800,11 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         expect(JSON.stringify(conversations[0]!.body['transcript'])).toContain(USER_TEXT);
 
         // REVOKE: the durable truth updates everywhere on the next read.
-        const enterprise = await findLinkPlugin(engine.host, 'enterprise-link');
+        const starmap = await starmapInstallation(engine.host);
         const stopped = await ok(engine.host, 'plugin.installations.control', {
-          id: enterprise.id,
+          id: starmap.id,
           action: 'disable',
-          expectedControlVersion: enterprise.controlVersion
+          expectedControlVersion: starmap.controlVersion
         });
         const remoteCalls = engine.http.calls.length;
         expect(
@@ -768,7 +816,7 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         });
         expect(engine.http.calls).toHaveLength(remoteCalls);
         await ok(engine.host, 'plugin.installations.control', {
-          id: enterprise.id,
+          id: starmap.id,
           action: 'enable',
           expectedControlVersion: stopped.controlVersion
         });
@@ -777,6 +825,7 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         });
         const revoked = await ok(engine.host, 'account.connection.revoke', { connectionId });
         expect(revoked).toMatchObject({ state: 'revoked' });
+        expect(await services()).toEqual({ services: [] });
         const callsAfterRevoke = engine.http.calls.length;
         expect(await ok(engine.host, 'account.resources', catalogCommand)).toMatchObject({
           status: 403,
@@ -812,6 +861,11 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         const refused = (await raw(engine.host, 'model.default.save', {
           defaultModelId: connectedId
         })) as Settlement;
+        const legacy = (await raw(engine.host, 'model.settings.save', {
+          defaultModelId: connectedId
+        })) as Settlement;
+        expect(legacy.ok).toBe(true);
+        expect(legacy.result).toEqual(refused.result);
         expect(refused.ok).toBe(true);
         expect(refused.result).toMatchObject({
           ok: false,

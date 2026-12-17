@@ -49,6 +49,23 @@ describePg('collaboration observations from production execution ledgers', () =>
     });
     const historicalTables = await withRetiredTables(database, config.runtime.authority);
     const pool = historicalTables.reader;
+    async function insertLedgerRow(
+      table: 'usage_events' | 'agent_runs' | 'agent_calls' | 'agent_attempts',
+      row: Record<string, unknown>
+    ) {
+      const { rows } = await pool.query<{ columns: string }>(
+        `SELECT string_agg(quote_ident(attname), ',' ORDER BY attnum) AS columns
+         FROM pg_attribute
+         WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = ''`,
+        [table]
+      );
+      const { columns } = rows[0]!;
+      await pool.query(
+        `INSERT INTO ${table} (${columns})
+         SELECT ${columns} FROM jsonb_populate_record(NULL::${table}, $1::jsonb)`,
+        [JSON.stringify(row)]
+      );
+    }
     const archives = () => {
       const app = Fastify();
       app.addHook('onRequest', async (request) => {
@@ -418,7 +435,7 @@ describePg('collaboration observations from production execution ledgers', () =>
         costMicros: 7000,
         pendingRequests: 1
       });
-      await insertRecordCopy(pool, 'usage_events', metered);
+      await insertLedgerRow('usage_events', metered);
       expect(await reader.usage(owner, collaborationId)).toEqual(usage.json());
       await pool.query('UPDATE usage_events SET cost_micros=9007199254740992 WHERE id=$1', [
         metered.id
@@ -469,19 +486,19 @@ describePg('collaboration observations from production execution ledgers', () =>
         id: 'historical-native',
         idempotency_key: native.idempotency_key + ':unrelated'
       };
-      await insertRecordCopy(pool, 'agent_runs', copiedNative);
-      await insertRecordCopy(pool, 'agent_calls', {
+      await insertLedgerRow('agent_runs', copiedNative);
+      await insertLedgerRow('agent_calls', {
         ...call,
         id: 'historical-call',
         run_id: copiedNative.id
       });
-      await insertRecordCopy(pool, 'agent_attempts', {
+      await insertLedgerRow('agent_attempts', {
         ...attempt,
         id: 'historical-attempt',
         call_id: 'historical-call',
         run_id: copiedNative.id
       });
-      await insertRecordCopy(pool, 'usage_events', {
+      await insertLedgerRow('usage_events', {
         ...metered,
         id: 'historical-usage',
         request_id: 'attempt:historical-attempt',

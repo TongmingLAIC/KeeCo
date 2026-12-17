@@ -1,7 +1,12 @@
+import { MobileTopBar } from '@keeco/components/mobile/MobileTopBar';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { formatDateTime } from '@keeco/shared/dateTime';
 import { TodoSharingDialog } from './TodoSharing';
-import { useTodoApi } from './TodoApi';
+import { useTodoApi, type TodoItemFailure } from './TodoApi';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, Drawer, Dropdown, Input, Modal, Tabs } from '@keeco/components/basic';
@@ -15,6 +20,7 @@ export function TodoDetail({
   todo,
   onClose,
   onEdit,
+  onFailure,
   onSaved,
   onRemoved
 }: {
@@ -22,9 +28,11 @@ export function TodoDetail({
   todo: PersonalTodo;
   onClose: () => void;
   onEdit: () => void;
+  onFailure: TodoItemFailure;
   onSaved: (todo: PersonalTodo) => void;
   onRemoved: () => void;
 }) {
+  const mobile = useMobileForm();
   const { command: apiCommand, remote } = useTodoApi();
   const [sharingOpen, setSharingOpen] = useState(false);
   const canEdit = todo.sharing?.canEdit !== false,
@@ -58,6 +66,7 @@ export function TodoDetail({
         setComment('');
       }
     } catch (e) {
+      await onFailure(todo.id, e);
       setError(e instanceof Error ? e.message : '保存失败。');
     } finally {
       setBusy(false);
@@ -77,14 +86,15 @@ export function TodoDetail({
       .map((member) => member.name) ?? []),
     ...d.people.map((person) => person.name)
   ];
-  const fields = [
+  const fields: [string, string, boolean?][] = [
     [
       '开始时间',
       !d.start
         ? '未设置'
         : d.start.kind === 'date'
           ? d.start.value
-          : formatDateTime(d.start.value, d.timeZone)
+          : formatDateTime(d.start.value, d.timeZone),
+      !!d.start
     ],
     ['截止时间', [dueLabel(todo) || '未设置', d.due ? d.timeZone : ''].filter(Boolean).join(' · ')],
     [
@@ -93,42 +103,66 @@ export function TodoDetail({
         todo.sharing?.ownerName ??
         '我'
     ],
-    ['参与人', [...new Set(participants)].join('、') || '无'],
+    ['参与人', [...new Set(participants)].join('、') || '无', participants.length > 0],
     [
       '提醒 / 重复',
       (d.reminders.map((m) => (m ? `提前 ${m} 分钟` : '到期时')).join('、') || '无提醒') +
         ' · ' +
-        (todoRepeatLabel(d) || '不重复')
+        (todoRepeatLabel(d) || '不重复'),
+      !!(d.reminders.length || d.recurrence)
     ],
-    ['项目 / 标签', [projectName, d.list, ...d.tags].filter(Boolean).join(' · ') || '无']
+    [
+      '项目 / 标签',
+      [projectName, d.list, ...d.tags].filter(Boolean).join(' · ') || '无',
+      !!(projectName || d.list || d.tags.length)
+    ]
   ];
+  const manage = (
+    <Dropdown
+      autoFocus
+      trigger={['click']}
+      menu={{
+        items: [
+          { key: 'cancel', label: '取消待办', disabled: !canEdit || d.status === 'cancelled' },
+          ...(todo.sharing?.canShare
+            ? [{ key: 'share', label: '指派与共享', disabled: busy }]
+            : []),
+          { key: 'delete', label: '删除待办', danger: true, disabled: !canDelete }
+        ],
+        onClick: ({ key }) => {
+          if (key === 'share') setSharingOpen(true);
+          else setConfirm(key as 'cancel' | 'delete');
+        }
+      }}
+      disabled={busy || (!canEdit && !canDelete && !todo.sharing?.canShare)}
+    >
+      <Button type={mobile ? 'link' : 'default'} inline={mobile}>
+        {interfaceCopy(mobile ? '管理待办' : '更多')}
+      </Button>
+    </Dropdown>
+  );
+  const edit = (
+    <Button
+      type={mobile ? 'link' : 'default'}
+      inline={mobile}
+      disabled={busy || !canEdit}
+      onClick={onEdit}
+    >
+      {interfaceCopy(mobile ? '编辑待办' : '编辑')}
+    </Button>
+  );
   const actions = (
     <div className="keeco-todo-actions keeco-todo-detail-actions">
-      <Dropdown
-        autoFocus
-        trigger={['click']}
-        menu={{
-          items: [
-            { key: 'cancel', label: '取消待办', disabled: !canEdit || d.status === 'cancelled' },
-            ...(todo.sharing?.canShare
-              ? [{ key: 'share', label: '指派与共享', disabled: busy }]
-              : []),
-            { key: 'delete', label: '删除待办', danger: true, disabled: !canDelete }
-          ],
-          onClick: ({ key }) => {
-            if (key === 'share') setSharingOpen(true);
-            else setConfirm(key as 'cancel' | 'delete');
-          }
-        }}
-        disabled={busy || (!canEdit && !canDelete && !todo.sharing?.canShare)}
-      >
-        <Button>更多</Button>
-      </Dropdown>
-      <Button variant="outlined" disabled={busy || !canEdit} onClick={onEdit}>
-        编辑
-      </Button>
+      {!mobile && (
+        <>
+          {manage}
+          {edit}
+        </>
+      )}
       <Button
         type="primary"
+        mobileAction={mobile ? 'primary' : undefined}
+        block={mobile}
         disabled={!canEdit}
         loading={busy}
         onClick={() => void update({ ...d, status: todo.completed ? 'pending' : 'completed' })}
@@ -139,22 +173,48 @@ export function TodoDetail({
   );
   return (
     <>
-      <Drawer open title="待办详情" overlaySize="form" onClose={() => !busy && onClose()}>
-        <div className="keeco-todo-detail">
-          <h2>{todo.title}</h2>
+      <Drawer
+        open
+        title={mobile ? undefined : interfaceCopy('待办详情')}
+        aria-label={mobile ? interfaceCopy('待办详情') : undefined}
+        overlaySize="form"
+        closable={!mobile}
+        headerHidden={mobile}
+        bodyLayout={mobile ? 'canvas' : 'scroll'}
+        onClose={() => !busy && onClose()}
+      >
+        <div
+          className="keeco-todo-detail"
+          data-mobile={mobile || undefined}
+          data-android={(mobile && androidPresentation()) || undefined}
+        >
+          {mobile && (
+            <MobileTopBar
+              title={interfaceCopy('待办详情')}
+              back={{ onBack: () => !busy && onClose() }}
+            />
+          )}
+          <h2>
+            {mobile && <SpectrumIcon name="task" size={44} />}
+            {todo.title}
+          </h2>
           <div className="keeco-todo-detail-head">
-            <div className="keeco-todo-status">
-              <span className="keeco-todo-badge">{todoStates[d.status]}</span>
-              {d.priority !== 'none' && (
-                <span
-                  className={
-                    d.priority === 'high' ? 'keeco-todo-badge keeco-todo-error' : 'keeco-todo-badge'
-                  }
-                >
-                  {todoPriorities[d.priority]}优先级
-                </span>
-              )}
-            </div>
+            {(!mobile || d.status !== 'pending' || d.priority !== 'none') && (
+              <div className="keeco-todo-status">
+                <span className="keeco-todo-badge">{todoStates[d.status]}</span>
+                {d.priority !== 'none' && (
+                  <span
+                    className={
+                      d.priority === 'high'
+                        ? 'keeco-todo-badge keeco-todo-error'
+                        : 'keeco-todo-badge'
+                    }
+                  >
+                    {todoPriorities[d.priority]}优先级
+                  </span>
+                )}
+              </div>
+            )}
             {actions}
           </div>
           <div className="keeco-todo-detail-scroll">
@@ -169,46 +229,64 @@ export function TodoDetail({
             {tab === 'details' ? (
               <>
                 <dl className="keeco-todo-properties">
-                  {fields.map(([label, value]) => (
-                    <div key={label}>
-                      <dt>{label}</dt>
-                      <dd>{value}</dd>
-                    </div>
-                  ))}
+                  {fields
+                    .filter(([, , hasValue]) => !mobile || hasValue !== false)
+                    .map(([label, value]) => (
+                      <div key={label}>
+                        <dt>{interfaceCopy(label)}</dt>
+                        <dd>{value}</dd>
+                      </div>
+                    ))}
+                  {mobile && (
+                    <>
+                      <div>
+                        <dt>{interfaceCopy('编辑')}</dt>
+                        <dd>{edit}</dd>
+                      </div>
+                      <div>
+                        <dt>{interfaceCopy('更多')}</dt>
+                        <dd>{manage}</dd>
+                      </div>
+                    </>
+                  )}
                 </dl>
-                <section className="keeco-todo-section">
-                  <h3>描述</h3>
-                  <p className="keeco-todo-description">{d.description || '暂无描述'}</p>
-                </section>
-                <section className="keeco-todo-section">
-                  <header>
-                    <h3>子待办</h3>
-                    <Button variant="outlined" disabled={!canEdit} onClick={onEdit}>
-                      ＋ 添加
-                    </Button>
-                    <span className="keeco-todo-meta">
-                      {d.subtasks.filter((s) => s.completed).length} / {d.subtasks.length}
-                    </span>
-                  </header>
-                  {d.subtasks.map((s, i) => (
-                    <div className="keeco-todo-subtask" key={s.id ?? i}>
-                      <Checkbox
-                        disabled={busy || !canEdit}
-                        checked={s.completed}
-                        onChange={(e) =>
-                          void update({
-                            ...d,
-                            subtasks: d.subtasks.map((sub, n) =>
-                              n === i ? { ...sub, completed: e.target.checked } : sub
-                            )
-                          })
-                        }
-                      >
-                        {s.title}
-                      </Checkbox>
-                    </div>
-                  ))}
-                </section>
+                {(!mobile || d.description) && (
+                  <section className="keeco-todo-section">
+                    <h3>描述</h3>
+                    <p className="keeco-todo-description">{d.description || '暂无描述'}</p>
+                  </section>
+                )}
+                {(!mobile || d.subtasks.length > 0) && (
+                  <section className="keeco-todo-section">
+                    <header>
+                      <h3>子待办</h3>
+                      <Button variant="outlined" disabled={!canEdit} onClick={onEdit}>
+                        ＋ 添加
+                      </Button>
+                      <span className="keeco-todo-meta">
+                        {d.subtasks.filter((s) => s.completed).length} / {d.subtasks.length}
+                      </span>
+                    </header>
+                    {d.subtasks.map((s, i) => (
+                      <div className="keeco-todo-subtask" key={s.id ?? i}>
+                        <Checkbox
+                          disabled={busy || !canEdit}
+                          checked={s.completed}
+                          onChange={(e) =>
+                            void update({
+                              ...d,
+                              subtasks: d.subtasks.map((sub, n) =>
+                                n === i ? { ...sub, completed: e.target.checked } : sub
+                              )
+                            })
+                          }
+                        >
+                          {s.title}
+                        </Checkbox>
+                      </div>
+                    ))}
+                  </section>
+                )}
                 <section className="keeco-todo-section">
                   <header>
                     <h3>关联内容</h3>
@@ -299,7 +377,12 @@ export function TodoDetail({
         </div>
       </Drawer>
       {sharingOpen && (
-        <TodoSharingDialog todo={todo} onClose={() => setSharingOpen(false)} onSaved={onSaved} />
+        <TodoSharingDialog
+          todo={todo}
+          onClose={() => setSharingOpen(false)}
+          onSaved={onSaved}
+          onFailure={onFailure}
+        />
       )}
       <Modal
         open={confirm !== null}
@@ -321,12 +404,16 @@ export function TodoDetail({
             });
             onRemoved();
           } catch (e) {
+            await onFailure(todo.id, e);
             setError(e instanceof Error ? e.message : '删除失败。');
           } finally {
             setBusy(false);
           }
         }}
       >
+        <p>
+          <strong>{todo.title}</strong>
+        </p>
         关联日程和资料会保留。
         {confirm === 'delete' ? '删除后无法从待办列表恢复。' : '可以重新编辑状态继续处理。'}
         {error && (

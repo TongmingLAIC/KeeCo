@@ -7,9 +7,17 @@ import { useAuth } from '@keeco/shared/auth';
 import { useMatters } from '@keeco/plugins/work-management/client/hooks';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Alert, Button, Select, Skeleton } from '@keeco/components/basic';
-import { ArrowDown, ListTodo, Search, SquarePen, UserRound } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ChevronRight,
+  Layers,
+  ListTodo,
+  Search,
+  SquarePen,
+  UserRound
+} from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import './MattersPage.css';
@@ -70,7 +78,6 @@ const relationships = [
 function MattersPage() {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const embedded = useDesktopWindow()?.embedded;
   const { status, user } = useAuth();
   const [search, setSearch] = useSearchParams();
   const location = useLocation();
@@ -110,7 +117,10 @@ function MattersPage() {
     <main className="matters-page" aria-label={interfaceCopy('历史事项')}>
       <WindowToolbar as="header" className="matters-page-heading">
         <div>
-          {!embedded && <h1>{interfaceCopy('历史事项')}</h1>}
+          <Link to="/" aria-label={interfaceCopy('返回首页')}>
+            <ArrowLeft size={18} aria-hidden />
+          </Link>
+          <h1>{interfaceCopy('历史事项')}</h1>
           <span>{interfaceCopy('只读')}</span>
         </div>
         <Link className="matters-start-link" to="/">
@@ -219,6 +229,7 @@ function MattersPage() {
                     to={`/matter?matterId=${encodeURIComponent(item.matterId)}`}
                     state={{ from: `${location.pathname}${location.search}` }}
                   >
+                    <Layers className="keeco-list-glyph" size={18} aria-hidden />
                     <div className="matter-list-content">
                       <div className="matter-list-title">
                         <span className="matter-list-state" data-state={item.state}>
@@ -249,6 +260,7 @@ function MattersPage() {
                         </time>
                       </div>
                     </div>
+                    <ChevronRight size={16} aria-hidden />
                   </Link>
                 </li>
               ))}

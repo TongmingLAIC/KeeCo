@@ -15,7 +15,7 @@ import {
 import { ShellOutput, shellOutputAfter, type ShellOutputSnapshot } from './shell-output.js';
 import { runShell, type ShellExit } from './shell-sandbox.js';
 import type { ShellNetworkOptions } from './shell-network.js';
-export { hasShellSandbox } from './shell-sandbox.js';
+export { hasShellSandbox, shellSandboxAvailability } from './shell-sandbox.js';
 
 interface LiveShell {
   controller: AbortController;

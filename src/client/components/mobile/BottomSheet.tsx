@@ -11,6 +11,7 @@ export type BottomSheetProps = {
   titleHidden?: boolean;
   children: ReactNode;
   footer?: ReactNode;
+  footerLayout?: 'paired';
   className?: string | undefined;
   destroyOnHidden?: boolean;
 };
@@ -23,6 +24,7 @@ export function BottomSheet({
   titleHidden = false,
   children,
   footer,
+  footerLayout,
   className,
   destroyOnHidden = true
 }: BottomSheetProps) {
@@ -37,6 +39,10 @@ export function BottomSheet({
       aria-label={titleHidden ? title : undefined}
       closable={!titleHidden}
       footer={footer}
+      classNames={{
+        footer:
+          footerLayout === 'paired' ? 'keeco-sheet-paired-footer' : 'keeco-bottom-sheet-footer'
+      }}
       destroyOnHidden={destroyOnHidden}
       rootClassName={['keeco-bottom-sheet', className].filter(Boolean).join(' ')}
       drawerRender={(node) => (

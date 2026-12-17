@@ -379,6 +379,40 @@ it('flows the body across the section column count with its column gap', () => {
   expect(single.style.columnCount).toBe('');
 });
 
+it('keeps footnotes full-width outside the multi-column body', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '正文',
+          runs: [{ text: '正文', note: { kind: 'footnote', id: 1 } }]
+        }
+      ]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          columns: 2
+        } as never
+      }
+      noteNumber={{ 'footnote:1': 1 }}
+      noteText={{ 'footnote:1': '脚注正文' }}
+      onClose={onClose}
+    />
+  );
+  const paper = document.querySelector('.office-word-present-paper') as HTMLElement;
+  const body = paper.querySelector(':scope > div') as HTMLElement;
+  const footnotes = paper.querySelector('.office-word-present-footnotes') as HTMLElement;
+  expect(footnotes).toBeTruthy();
+  // The body flows into columns; the footnote list stays outside it, full-width.
+  expect(body.contains(footnotes)).toBe(false);
+});
+
 it('breaks the following content into the next column at a column break', () => {
   const onClose = vi.fn();
   render(
@@ -501,4 +535,59 @@ it('draws a header rule line when the story paragraph sets a bottom border', () 
   // Only the ruled paragraph draws its bottom line, matching the snapshot.
   expect((paragraphs[0] as HTMLParagraphElement).style.borderBottom).toBe('1px solid');
   expect((paragraphs[1] as HTMLParagraphElement).style.borderBottom).toBe('');
+});
+
+it('drops the space before a contextual-spacing paragraph that follows another block', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '第一段',
+          format: { spaceBeforePt: 12, contextualSpacing: true },
+          runs: [{ text: '第一段' }]
+        },
+        {
+          blockId: 'p2',
+          type: 'paragraph',
+          text: '第二段',
+          format: { spaceBeforePt: 12, contextualSpacing: true },
+          runs: [{ text: '第二段' }]
+        }
+      ]}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const first = screen.getByText('第一段').closest('p') as HTMLParagraphElement;
+  const second = screen.getByText('第二段').closest('p') as HTMLParagraphElement;
+  // The page's first paragraph keeps its stored space-before.
+  expect(first.style.marginTop).toBe('12pt');
+  // The next same-style paragraph drops it so the run reads as one block.
+  expect(second.style.marginTop).toBe('0px');
+});
+
+it('breaks a Latin word mid-word only when the paragraph sets wordWrap', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: 'Supercalifragilistic',
+          format: { wordWrap: true },
+          runs: [{ text: 'Supercalifragilistic' }]
+        }
+      ]}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const wrapped = screen.getByText('Supercalifragilistic').closest('p') as HTMLParagraphElement;
+  expect(wrapped.style.overflowWrap).toBe('anywhere');
 });

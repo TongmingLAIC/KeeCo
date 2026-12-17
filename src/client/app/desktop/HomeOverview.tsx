@@ -1,7 +1,9 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -65,7 +67,12 @@ export function HomeOverview({
           />
         </div>
         {composer && (
-          <div className="workspace-home-composer" hidden={todoPage}>
+          <div
+            className="workspace-home-composer"
+            hidden={todoPage}
+            inert={todoPage}
+            aria-hidden={todoPage || undefined}
+          >
             {composer}
           </div>
         )}
@@ -137,13 +144,8 @@ function HomeDashboard({
   const running = useRunningAgents(identity, enabled);
   const manual = useHomeTodos(identity, enabled);
   useEffect(() => {
-    const tick = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden') setNow(new Date());
-    }, 60_000);
-    return () => {
-      clearInterval(tick);
-    };
-  }, [identity, client]);
+    if (enabled) return pollWhileVisible(() => setNow(new Date()), 60_000, true);
+  }, [enabled]);
   const change = (values: Record<string, string | undefined>) =>
     setParams(
       (previous) => {
@@ -276,7 +278,7 @@ function HomeDashboard({
         }
       >
         {sessionId && organizedSessions.has(sessionId) && (
-          <Link to={`/session/${encodeURIComponent(sessionId)}?meeting=1`}>
+          <Link to={`/session/${encodeURIComponent(sessionId)}?meeting=1&agenda=1`}>
             {interfaceCopy('会议纪要')}
           </Link>
         )}
@@ -350,7 +352,9 @@ function HomeDashboard({
               className="home-section-status"
             />
           )}
-          {!enabled && <p className="home-section-status">{interfaceCopy('登录后查看日程')}</p>}
+          {!enabled && (
+            <GuestAccessEmpty variant="rail" description={interfaceCopy('登录后查看日程')} />
+          )}
           {dated.map((group) => (
             <section className="home-day-group" aria-label={group.day} key={group.day}>
               {focusDays.length > 1 && (

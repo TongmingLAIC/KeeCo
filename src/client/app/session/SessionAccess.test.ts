@@ -7,6 +7,7 @@ vi.mock('../../shared/api', async () => ({
   apiCommand: command
 }));
 import { ApiError } from '../../shared/api';
+import { liveRemoteActions } from './remoteSessionActions';
 import {
   createRemoteSessionApi,
   remoteSessionKey,
@@ -391,4 +392,25 @@ it('keeps the delivery directory, descriptions, and a revoked file in the remote
     api.describeSessionResource(target.sessionId, 'artifact-file', 'rev-3')
   ).rejects.toMatchObject({ status: 403 });
   expect(command).toHaveBeenCalledTimes(2);
+});
+
+it('limits remote actions to the live selected session and preserves independent approval grants', () => {
+  const snapshot = {
+    session: {
+      id: target.sessionId,
+      remoteAccess: {
+        deviceId: target.deviceId,
+        actions: ['read', 'approval.respond'] as ('read' | 'approval.respond')[]
+      }
+    },
+    status: 'ready' as const,
+    connection: 'live' as const,
+    needsResync: false
+  };
+  expect(liveRemoteActions(target, snapshot)).toEqual(['read', 'approval.respond']);
+  for (const connection of ['connecting', 'reconnecting', 'offline', 'revoked'] as const)
+    expect(liveRemoteActions(target, { ...snapshot, connection })).toEqual([]);
+  expect(liveRemoteActions(target, { ...snapshot, needsResync: true })).toEqual([]);
+  expect(liveRemoteActions({ ...target, deviceId: target.pairingId }, snapshot)).toEqual([]);
+  expect(liveRemoteActions({ ...target, sessionId: target.grantId }, snapshot)).toEqual([]);
 });

@@ -231,7 +231,6 @@ export interface DocxBlock {
   hasHyperlinks?: boolean;
   /** Bookmark anchors in this paragraph, in document order. */
   bookmarks?: { name: string; start: number; end: number }[];
-  ruby?: { start: number; text: string; rubyText: string }[];
   /** An inline checkbox content control (待办事项) on this paragraph; its state
    *  lives in the native control, not in the paragraph text or runs. */
   checkbox?: { checked: boolean };
@@ -243,6 +242,10 @@ export interface DocxBlock {
   /** Text boxes this paragraph carries as inline objects. Their text is a nested
    *  story and never part of `text`; rendered read-only. */
   textBoxes?: { text: string; widthPt: number; heightPt: number }[];
+  /** Phonetic guides (ruby) in this paragraph. `start` is the base text's body
+   *  offset; the base stays in `text`, the annotation is `rubyText`. A paragraph
+   *  with a guide is read-only. */
+  ruby?: Array<{ text: string; rubyText: string; start: number }>;
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
   runs?: {

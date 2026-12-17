@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.keeco.desktop.computer-use</string>
+  <key>CFBundleName</key><string>KeeCo 电脑操作</string>
+  <key>NSScreenCaptureUsageDescription</key><string>KeeCo 仅在你授权后读取电脑操作窗口，用于智能体观察和会话预览。</string>
+</dict></plist>

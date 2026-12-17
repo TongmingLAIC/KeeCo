@@ -116,6 +116,7 @@ const assemblyDeps = (d: IdentityScope) => {
     monitor: d.monitor,
     startupCleanup: d.startupCleanup,
     runtime: d.runtime,
+    runtimePluginControls: d.runtimePluginControls,
     installationLifecycle: d.installationLifecycle,
     assemblyModelCapacity: d.assemblyModelCapacity,
     sessionModelCall: () => later.sessionModelCall,
@@ -146,7 +147,6 @@ export async function composeRunRouting(
   return assembleRunRouting({
     ...assemblyDeps(d),
     apiRunLedger: d.apiRunLedger,
-    humanDecisions: d.humanDecisions,
     orchestration: d.runOrchestration
   });
 }

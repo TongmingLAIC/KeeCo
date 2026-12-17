@@ -83,6 +83,7 @@ export interface OpsService {
   type: string;
   status: ServiceStatus;
   statusReason?: string;
+  lastSampleAt?: string | null;
   meta: ServiceMeta | null;
   metrics: MetricDefinition[];
 }
@@ -743,6 +744,7 @@ export function createServiceMonitorStore({ database }: ServiceMonitorOptions) {
       if (service.id === database.id && service.status === 'error') return service;
       return {
         ...service,
+        lastSampleAt: state.at ? new Date(state.at * 1000).toISOString() : null,
         status: state.status,
         ...(state.reason === undefined ? {} : { statusReason: state.reason })
       };

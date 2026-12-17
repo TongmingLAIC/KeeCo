@@ -1,6 +1,6 @@
 # KeeCo edge: terminate the public port and forward everything to the
 # single Node gateway. Do not route /api to a Go process, / to a
-# frontend container, or /api/gateway to a separate model-gateway.
+# frontend container, or /api/llm to a separate model-gateway.
 :80 {
 	request_body {
 		max_size 128MiB

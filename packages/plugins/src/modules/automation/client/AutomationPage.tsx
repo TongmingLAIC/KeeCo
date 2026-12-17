@@ -19,7 +19,7 @@ import { ArrowLeft, CalendarClock, SlidersHorizontal, TriangleAlert } from 'luci
 import { useId, useMemo, useRef, useState } from 'react';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { automationApi, type AutomationTask as AutomationTaskWire } from './api';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
@@ -31,6 +31,8 @@ import { AutomationTaskDetail } from './AutomationTaskDetail';
 import { AutomationRunDetail } from './AutomationResult';
 import { RunList, TaskTable } from './AutomationDirectory';
 import './AutomationPage.css';
+import { MobileAutomationHeader, MobileAutomationAction, MobileRuns } from './MobileAutomation';
+import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
 import {
   fromAutomationRunWire,
   fromAutomationTaskWire,
@@ -100,6 +102,8 @@ const triggerFilterOptions: { value: TriggerFilter; label: string }[] = [
 export default function AutomationPage() {
   const tabsId = useId();
   const mobile = useMobileForm();
+  const [manageId, setManageId] = useState<string>();
+  const [historyMenu, setHistoryMenu] = useState(false);
   useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
@@ -151,6 +155,7 @@ export default function AutomationPage() {
     );
   }, [runsQuery.data, tasks]);
   const [saveError, setSaveError] = useState('');
+  const [conflictFor, setConflictFor] = useState<string>();
   const [editorRevision, setEditorRevision] = useState(0);
   const [retryDraft, setRetryDraft] = useState<AutomationTaskDraft>();
   const [changingIds, setChangingIds] = useState<Set<string>>(() => new Set());
@@ -210,17 +215,22 @@ export default function AutomationPage() {
     const next = new URLSearchParams(searchParams);
     next.set('tab', 'runs');
     next.set('taskId', id);
+    if (mobile) next.set('history', 'all');
     return '/automations?' + next.toString();
   };
-  const activeTask = detailQuery.data
-    ? fromAutomationTaskWire(
-        detailQuery.data,
-        agentNames.get(detailQuery.data.agentId ?? ''),
-        resourcesQuery.data
-      )
-    : automationId
-      ? tasks.find((task) => task.id === automationId)
-      : undefined;
+  const missingTask = problemCode(detailQuery.error) === 'automation_task_not_found';
+  const activeTask =
+    missingTask || !!detailQuery.error
+      ? undefined
+      : detailQuery.data
+        ? fromAutomationTaskWire(
+            detailQuery.data,
+            agentNames.get(detailQuery.data.agentId ?? ''),
+            resourcesQuery.data
+          )
+        : automationId
+          ? tasks.find((task) => task.id === automationId)
+          : undefined;
   const normalizedSearch = searchValue.trim().toLocaleLowerCase();
   const visibleTasks = useMemo(
     () =>
@@ -249,6 +259,7 @@ export default function AutomationPage() {
     next.delete('tab');
     next.delete('filter');
     next.delete('taskId');
+    next.delete('history');
     next.delete('template');
     if (section === 'runs') next.set('tab', 'runs');
     else if (section !== 'all') next.set('filter', section);
@@ -291,7 +302,7 @@ export default function AutomationPage() {
       .catch((error: unknown) => {
         void message.error(interfaceCopy(enablementErrorText(error)));
         void tasksQuery.refetch();
-        void detailQuery.refetch();
+        if (automationId) void detailQuery.refetch();
       })
       .finally(() => {
         changingRef.current.delete(task.id);
@@ -374,11 +385,18 @@ export default function AutomationPage() {
     <ViewTabs
       id={tabsId}
       panelId={panelId}
-      value={section}
+      value={mobile && view === 'tasks' ? 'all' : section}
       onChange={openSection}
-      appearance="pills"
+      appearance={mobile ? 'segmented' : 'pills'}
       label={interfaceCopy('自动化任务')}
-      items={automationSections.map((item) => ({ key: item.value, label: item.label }))}
+      items={
+        mobile
+          ? [
+              { key: 'all', label: interfaceCopy('任务') },
+              { key: 'runs', label: interfaceCopy('运行记录') }
+            ]
+          : automationSections.map((item) => ({ key: item.value, label: item.label }))
+      }
     />
   );
 
@@ -389,57 +407,189 @@ export default function AutomationPage() {
     setSearchParams(next, { replace: true });
   }
 
+  const editorControl = editorMode === 'create' && (
+    <Button
+      variant="outlined"
+      disabled={Boolean(retryDraft) || createTask.isPending}
+      onClick={() =>
+        navigate(automationConversationPath(), {
+          state: { purpose: 'automation', sessionReturnTo: taskPath('/automations/new') }
+        })
+      }
+    >
+      {interfaceCopy('对话创建')}
+    </Button>
+  );
+  const avatar = (task: AutomationTask) =>
+    agentsQuery.isError
+      ? undefined
+      : agentsQuery.data?.find((agent) => agent.id === task.agentId)?.avatarUrl;
+  const taskDetails = (task: AutomationTask) => (
+    <AutomationTaskDetail
+      key={task.id}
+      mobile={
+        mobile
+          ? {
+              href: directory ? detailPath(task.id) : undefined,
+              avatar: avatar(task),
+              manage: manageId === task.id,
+              openManage: (open) => setManageId(open ? task.id : undefined)
+            }
+          : undefined
+      }
+      task={task}
+      runs={runs}
+      runsLoading={runsQuery.isLoading}
+      runsError={runsQuery.error}
+      runsRetry={() => runsQuery.refetch()}
+      changing={changingIds.has(task.id) || deleteTask.isPending}
+      onEdit={openEditor}
+      runPath={runPath}
+      onToggleEnabled={(task, enabled) => toggleEnabled(task, enabled)}
+      onRemove={(task) => removeTaskDirect(task)}
+      allRunsPath={allRunsPath(task.id)}
+      onEnablementNotice={(text) => void message.info(text)}
+    />
+  );
+  const create = () => {
+    setSaveError('');
+    navigate(taskPath('/automations/new'));
+  };
+  const returning = !directory || showNotificationBack;
+  const mobileBack = returning
+    ? {
+        label: backLabel,
+        onBack: () => {
+          if (!createTask.isPending && !updateTask.isPending) back();
+        }
+      }
+    : undefined;
+  const taskTab = directory && view === 'tasks';
+  const mobileFilters =
+    tasks.length > 1 || !!searchValue || triggerFilter !== 'all' || filter !== 'all';
   return (
-    <main className="automation-page">
-      <WindowToolbar as="header" className="automation-header">
-        {(!directory || showNotificationBack) && (
-          <Button
-            disabled={createTask.isPending || updateTask.isPending}
-            icon={<ArrowLeft size={17} />}
-            aria-label={backLabel}
-            onClick={back}
-          >
-            {showNotificationBack ? backLabel : undefined}
-          </Button>
-        )}
-        <h1>{title}</h1>
-        <div className="automation-header-actions">
-          {directory && (view === 'runs' ? !runsEmpty : tasks.length > 0) && (
-            <PrimaryActionButton onClick={() => navigate(taskPath('/automations/new'))}>
-              {interfaceCopy('创建任务')}
-            </PrimaryActionButton>
-          )}
-          {editorMode === 'create' && (
-            <PrimaryActionButton
-              disabled={Boolean(retryDraft) || createTask.isPending}
-              onClick={() =>
-                navigate(automationConversationPath(), {
-                  state: { purpose: 'automation', sessionReturnTo: taskPath('/automations/new') }
-                })
-              }
+    <main className="automation-page" data-mobile={mobile || undefined}>
+      {mobile ? (
+        <MobileAutomationHeader
+          title={
+            directory
+              ? interfaceCopy('自动化')
+              : detailView && !runId
+                ? interfaceCopy('自动化详情')
+                : title
+          }
+          actions={editorControl}
+          back={mobileBack}
+          create={taskTab ? create : undefined}
+          manage={
+            directory && !taskTab
+              ? () => setHistoryMenu(true)
+              : detailView && !runId && activeTask
+                ? () => setManageId(activeTask.id)
+                : undefined
+          }
+        />
+      ) : (
+        <WindowToolbar as="header" className="automation-header">
+          {(!directory || showNotificationBack) && (
+            <Button
+              disabled={createTask.isPending || updateTask.isPending}
+              icon={<ArrowLeft size={17} />}
+              aria-label={backLabel}
+              onClick={back}
             >
-              {interfaceCopy('对话创建')}
-            </PrimaryActionButton>
+              {showNotificationBack ? backLabel : undefined}
+            </Button>
           )}
-          {detailView && !runId && activeTask && (
-            <PrimaryActionButton onClick={() => openEditor(activeTask)}>
-              {interfaceCopy('编辑')}
-            </PrimaryActionButton>
-          )}
-        </div>
-      </WindowToolbar>
+          <h1>{title}</h1>
+          <div className="automation-header-actions">
+            {directory && (view === 'runs' ? !runsEmpty : tasks.length > 0) && (
+              <PrimaryActionButton onClick={() => navigate(taskPath('/automations/new'))}>
+                {interfaceCopy('创建任务')}
+              </PrimaryActionButton>
+            )}
+            {editorControl}
+            {detailView && !runId && activeTask && (
+              <PrimaryActionButton onClick={() => openEditor(activeTask)}>
+                {interfaceCopy('编辑')}
+              </PrimaryActionButton>
+            )}
+          </div>
+        </WindowToolbar>
+      )}
+      {mobile && directory && view === 'runs' && (
+        <BottomSheet
+          open={historyMenu}
+          onClose={() => setHistoryMenu(false)}
+          title={interfaceCopy('管理任务')}
+          className="keeco-sheet-actions"
+        >
+          <div className="mobile-automation-options">
+            <Button
+              onClick={() => {
+                setHistoryMenu(false);
+                openSection('all');
+              }}
+            >
+              {interfaceCopy('查看自动化任务')}
+            </Button>
+            <Button
+              onClick={() => {
+                setHistoryMenu(false);
+                create();
+              }}
+            >
+              {interfaceCopy('新建任务')}
+            </Button>
+          </div>
+        </BottomSheet>
+      )}
+      {editorMode === 'edit' && activeTask && conflictFor === activeTask.id && (
+        <Modal
+          open
+          overlaySize="compact"
+          confirmationTone="danger"
+          title={interfaceCopy('任务内容已更新')}
+          okText={interfaceCopy('重新读取')}
+          cancelText={interfaceCopy('取消')}
+          confirmLoading={detailQuery.isFetching}
+          onCancel={() => setConflictFor(undefined)}
+          onOk={async () => {
+            const refreshed = await detailQuery.refetch();
+            setConflictFor(undefined);
+            if (refreshed.isSuccess && refreshed.data?.id === activeTask.id) {
+              setEditorRevision((revision) => revision + 1);
+              setSaveError('');
+            } else {
+              setSaveError('读取失败，当前修改仍保留。');
+            }
+          }}
+        >
+          <p>{interfaceCopy('其他设备已修改任务。重新读取将替换尚未保存的修改。')}</p>
+        </Modal>
+      )}
       <div
         className={
           detailView && !runId ? 'automation-shell automation-task-shell' : 'automation-shell'
         }
       >
         {directory && mobile && sectionTabs}
-        {directory && (
+        {directory && (!mobile || (taskTab && mobileFilters)) && (
           <ListToolbar
-            className="automation-directory-bar"
+            className="automation-directory-bar keeco-toolbar-options"
             actions={
               view !== 'runs' && (tasksQuery.isLoading || tasks.length > 0) ? (
                 <>
+                  {mobile && (
+                    <Select
+                      aria-label={interfaceCopy('任务状态')}
+                      value={filter}
+                      options={automationSections
+                        .filter((item) => item.value !== 'runs')
+                        .map((item) => ({ value: item.value, label: item.label }))}
+                      onChange={openSection}
+                    />
+                  )}
                   <UnifiedSearchInput
                     className="automation-search"
                     type="search"
@@ -469,7 +619,9 @@ export default function AutomationPage() {
         )}
         <section
           role={directory ? 'tabpanel' : undefined}
-          aria-labelledby={directory ? tabsId + '-' + section + '-tab' : undefined}
+          aria-labelledby={
+            directory ? tabsId + '-' + (mobile && taskTab ? 'all' : section) + '-tab' : undefined
+          }
           aria-label={directory ? undefined : interfaceCopy('{{v0}}内容', { v0: title })}
           id={directory ? panelId : undefined}
         >
@@ -493,20 +645,7 @@ export default function AutomationPage() {
             </QueryState>
           ) : detailView ? (
             activeTask ? (
-              <AutomationTaskDetail
-                task={activeTask}
-                runs={runs}
-                runsLoading={runsQuery.isLoading}
-                runsError={runsQuery.error}
-                runsRetry={() => runsQuery.refetch()}
-                changing={changingIds.has(activeTask.id)}
-                onEdit={openEditor}
-                runPath={runPath}
-                onToggleEnabled={(task, enabled) => toggleEnabled(task, enabled)}
-                onRemove={(task) => removeTaskDirect(task)}
-                allRunsPath={allRunsPath(activeTask.id)}
-                onEnablementNotice={(text) => void message.info(text)}
-              />
+              taskDetails(activeTask)
             ) : detailQuery.isLoading ? (
               <QueryState
                 isLoading
@@ -517,8 +656,7 @@ export default function AutomationPage() {
               >
                 {() => null}
               </QueryState>
-            ) : detailQuery.error &&
-              problemCode(detailQuery.error) !== 'automation_task_not_found' ? (
+            ) : detailQuery.error && !missingTask ? (
               <QueryState
                 isLoading={false}
                 error={detailQuery.error}
@@ -557,7 +695,7 @@ export default function AutomationPage() {
                 reloadResources={() => void resourcesQuery.refetch()}
                 key={`${activeTask.id}:${editorRevision}`}
                 mode="edit"
-                submitError={saveError}
+                submitError={conflictFor === activeTask.id ? '' : saveError}
                 task={activeTask}
                 onCancel={() => navigate(detailPath(activeTask.id))}
                 onSave={async (task) => {
@@ -568,14 +706,13 @@ export default function AutomationPage() {
                       body: toAutomationTaskRequest(task)
                     });
                   } catch (error) {
-                    if (problemCode(error) === 'automation_definition_conflict') {
-                      const refreshed = await detailQuery.refetch();
-                      if (refreshed.isSuccess) {
-                        setEditorRevision((revision) => revision + 1);
-                        setSaveError('任务已被其他窗口修改，已载入最新设置，请核对后重新保存。');
-                      } else setSaveError(writeErrorText(error));
-                    } else {
-                      setSaveError(writeErrorText(error));
+                    setSaveError(writeErrorText(error));
+                    if (
+                      ['automation_definition_conflict', 'automation_version_conflict'].includes(
+                        problemCode(error)
+                      )
+                    ) {
+                      setConflictFor(activeTask.id);
                     }
                     return;
                   }
@@ -593,8 +730,7 @@ export default function AutomationPage() {
               >
                 {() => null}
               </QueryState>
-            ) : detailQuery.error &&
-              problemCode(detailQuery.error) !== 'automation_task_not_found' ? (
+            ) : detailQuery.error && !missingTask ? (
               <QueryState
                 isLoading={false}
                 error={detailQuery.error}
@@ -615,13 +751,23 @@ export default function AutomationPage() {
               isEmpty={() => false}
               onRetry={() => runsQuery.refetch()}
             >
-              {(data) => (
-                <RunList
-                  runs={data}
-                  runPath={runPath}
-                  onCreate={() => navigate(taskPath('/automations/new'))}
-                />
-              )}
+              {(data) =>
+                mobile ? (
+                  <MobileRuns
+                    tasks={tasksQuery.error ? [] : tasks}
+                    runs={data}
+                    avatar={avatar}
+                    runPath={runPath}
+                    detailPath={detailPath}
+                  />
+                ) : (
+                  <RunList
+                    runs={data}
+                    runPath={runPath}
+                    onCreate={() => navigate(taskPath('/automations/new'))}
+                  />
+                )
+              }
             </QueryState>
           ) : (
             <QueryState
@@ -648,9 +794,11 @@ export default function AutomationPage() {
                       : interfaceCopy('暂无自动化任务')}
                   </h2>
                   {!tasks.length ? (
-                    <PrimaryActionButton onClick={() => navigate(taskPath('/automations/new'))}>
-                      {interfaceCopy('创建任务')}
-                    </PrimaryActionButton>
+                    !mobile && (
+                      <PrimaryActionButton onClick={() => navigate(taskPath('/automations/new'))}>
+                        {interfaceCopy('创建任务')}
+                      </PrimaryActionButton>
+                    )
                   ) : searchValue || triggerFilter !== 'all' ? (
                     <Button variant="outlined" onClick={clearFilters}>
                       {interfaceCopy('清除筛选')}
@@ -663,11 +811,44 @@ export default function AutomationPage() {
                 </section>
               }
             >
-              {(data) => <TaskTable tasks={data} detailPath={detailPath} />}
+              {(data) =>
+                mobile && data[0] ? (
+                  <>
+                    {taskDetails(data[0])}
+                    {data.length > 1 && (
+                      <div className="mobile-automation-list mobile-automation-other">
+                        {data.slice(1).map((task) => (
+                          <Link key={task.id} to={detailPath(task.id)}>
+                            <span>
+                              <strong>{task.name}</strong>
+                              <small>{task.agentName || task.resourceNames?.join('、')}</small>
+                            </span>
+                            <span>{interfaceCopy(task.enabled ? '已开启' : '已暂停')}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <TaskTable tasks={data} detailPath={detailPath} />
+                )
+              }
             </QueryState>
           )}
         </section>
       </div>
+      {mobile && directory && (
+        <MobileAutomationAction
+          label={interfaceCopy(taskTab ? '新建任务' : '查看自动化任务')}
+          onClick={taskTab ? create : () => openSection('all')}
+        />
+      )}
+      {mobile && detailView && !runId && activeTask && (
+        <MobileAutomationAction
+          label={interfaceCopy('编辑任务')}
+          onClick={() => openEditor(activeTask)}
+        />
+      )}
     </main>
   );
 }

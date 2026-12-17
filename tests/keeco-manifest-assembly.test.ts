@@ -482,13 +482,31 @@ describe('versioned resource package assembly', () => {
   });
 
   it('indexes native skills under the actual publishing entry and leaves their publication to the host', async () => {
-    for (const [key, entry, count] of [
-      ['documents', 'keeco-office', 7],
-      ['meeting', 'keeco-meeting', 4]
+    for (const [key, entry, skills] of [
+      [
+        'documents',
+        'keeco-office',
+        [
+          'cross-document-review',
+          'excel-table',
+          'finished-check',
+          'goal-decision-review',
+          'official-doc',
+          'report-pptx',
+          'template-pptx',
+          'theme-guide',
+          'word-report'
+        ]
+      ],
+      [
+        'meeting',
+        'keeco-meeting',
+        ['meeting-actions', 'meeting-issues', 'meeting-requirements', 'meeting-review']
+      ]
     ] as const) {
       const { supply } = await readHostBundle(key);
       const native = supply.manifestIndex!.members.filter((m) => m.kind === 'Skill');
-      expect(native).toHaveLength(count);
+      expect(native.map((m) => m.name).sort(), key).toEqual(skills);
       expect(
         native.every((m) => m.hostEntry === entry && m.owner === supply.manifestIndex!.root)
       ).toBe(true);

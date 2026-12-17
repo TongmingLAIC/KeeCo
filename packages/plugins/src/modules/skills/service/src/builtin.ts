@@ -92,7 +92,7 @@ export async function upsertInstructionSkill(
 ): Promise<SkillRecord> {
   const files = input.files ?? [];
   const pluginKeys = input.pluginKeys?.length ? [...input.pluginKeys] : undefined;
-  const canonical = instructionManifest(input, pluginKeys, files);
+  const canonical = instructionSkillManifest(input, pluginKeys, files);
   const localizationPatch = assetLocalization(input);
   const localizationAligned = (current: SkillRecord) =>
     isDeepStrictEqual(
@@ -175,10 +175,10 @@ export async function upsertInstructionSkill(
   }
 }
 
-function instructionManifest(
+export function instructionSkillManifest(
   input: { instruction: string } & AssetLocalization,
-  pluginKeys: string[] | undefined,
-  files: readonly InstructionSkillFile[]
+  pluginKeys?: string[],
+  files: readonly InstructionSkillFile[] = []
 ) {
   const shared = {
     ...assetLocalization(input),

@@ -1,7 +1,7 @@
 import { emptyTodoDetails, nextTodoOccurrence, todoDetailsSchema } from '@keeco/contracts';
 import { describe, expect, it } from 'vitest';
 import type { PersonalTodo } from '@keeco/contracts';
-import { todoListMeta, todoRepeatLabel } from './model';
+import { completedToday, todoListMeta, todoRepeatLabel } from './model';
 import { filterTodos, emptyTodoFilter } from './TodoFilters';
 
 const now = new Date('2026-11-10T04:00:00.000Z');
@@ -96,4 +96,19 @@ it.each([
   expect(todoRepeatLabel({ ...details, recurrence: { ...recurrence, interval: 1 } })).toBe(
     entry.defaultLabel
   );
+});
+
+it('uses the latest completion in the task time zone, even after a later comment', () => {
+  const item = todo({ ...emptyTodoDetails('Asia/Shanghai'), status: 'completed' });
+  item.completed = true;
+  item.activity = [
+    { id: 'first', kind: 'completed', at: '2026-11-09T15:59:00.000Z', text: '' },
+    { id: 'reopened', kind: 'reopened', at: '2026-11-09T15:59:31.000Z', text: '' },
+    { id: 'latest', kind: 'completed', at: '2026-11-09T16:00:00.000Z', text: '' },
+    { id: 'comment', kind: 'comment', at: '2026-11-10T17:00:00.000Z', text: '确认' }
+  ];
+  expect(completedToday(item, now)).toBe(true);
+  expect(completedToday(item, new Date('2026-11-10T18:00:00.000Z'))).toBe(false);
+  expect(completedToday({ ...item, completed: false }, now)).toBe(false);
+  expect(completedToday({ ...item, activity: [] }, now)).toBe(false);
 });

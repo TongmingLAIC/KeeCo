@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 相册
-  description: 从设备相册里选取照片或视频交给智能体处理，也可以把生成的图片保存到系统相册。只有你选中的项目可以被访问。
+  description: 从设备相册里选取照片或视频交给智能体处理，也可以把生成的图片保存到系统相册。在你允许访问相册的设备上，智能体还可以列出照片并取用其中一张，每次都由你在手机上确认。
   purpose: content
   section: builtin
   i18n:
     en:
       title: Photos
-      description: Pick photos or videos from the device library for the agent to work with, or save a generated image to the library. Only the items you select can be accessed.
+      description: Pick photos or videos from the device library for the agent to work with, or save a generated image to the library. On a device where you grant library access, the agent can also list photos and take one of them, each time after you confirm on the phone.
   tags:
     zh-CN:
       - 照片
@@ -36,6 +36,7 @@ spec:
 
       operation: media.pick
       availability: host
+      effect: external-unknown
       input:
         $ref: schemas/operations.json#/$defs/media.pick
       permissions:
@@ -52,9 +53,61 @@ spec:
 
       operation: photo.save
       availability: host
+      effect: external-unknown
       input:
         $ref: schemas/operations.json#/$defs/photo.save
       permissions:
         device:
           resourceType: device
           action: photo.save
+    photos.read:
+      kind: application
+      entry: keeco-system-photos
+      version: 1.0.0
+      title: 读取相册
+
+      description: 列出相册里照片的拍摄时间和尺寸，每次读取都由你在手机上确认。
+
+      operation: photos.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/photos.read
+      permissions:
+        device:
+          resourceType: device
+          action: photos.read
+    photo.fetch:
+      kind: application
+      entry: keeco-system-photos
+      version: 1.0.0
+      title: 取用相册照片
+
+      description: 把相册里的一张照片交给当前任务，由你在手机上看过并确认。
+
+      operation: photo.fetch
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/photo.fetch
+      permissions:
+        device:
+          resourceType: device
+          action: photo.fetch
+    albums.read:
+      kind: application
+      entry: keeco-system-photos
+      version: 1.0.0
+      title: 查看相簿
+
+      description: 列出相册里的相簿和各自的数量。每次读取都由你在手机上确认。
+
+      operation: albums.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/albums.read
+      permissions:
+        device:
+          resourceType: device
+          action: albums.read

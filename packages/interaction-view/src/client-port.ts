@@ -106,6 +106,16 @@ export interface ClientPortContext {
    * inventing an id.
    */
   observeFresh?(resourceId: string): Promise<{ observationId: string }>;
+  desktopRunActive?(runId: string): Promise<boolean>;
+  desktopMode?(
+    resourceId: string,
+    fence: number,
+    runId?: string
+  ): Promise<StateFacts['desktopMode']>;
+  prepareRealtime?(
+    resourceId: string,
+    fence: number
+  ): ((nextFence: number, runId?: string) => Promise<void>) | null;
   /** A transferred run lease can only return to a run still able to drive the resource. */
   canResumeRun?(runId: string): Promise<boolean | { onGranted(resource: ResourceRecord): void }>;
   /**
@@ -159,7 +169,7 @@ export interface ClientPortContext {
   currentSurfaceRevision?(resourceId: string): number | null;
 }
 
-const DEFAULT_CONTROLLER_TTL_MS = 300_000;
+const DEFAULT_LEASE_TTL_MS = 300_000;
 const DEFAULT_TICKET_TTL_MS = 60_000;
 const IN_FLIGHT_STATES = [
   'accepted',
@@ -180,10 +190,19 @@ export interface ClientPortServiceDeps {
   readonly subjectId: string;
 }
 
-/**
- * Implements the WP02 ClientPort. One instance per account; the routes layer
- * constructs it per request and never caches it across principals.
- */
+function isLocalDesktop(resource: ResourceRecord) {
+  const spec = resource.launchSpec;
+  return (
+    resource.kind === 'computer' &&
+    spec.launchMode === 'attach' &&
+    !spec.attachEndpointRef &&
+    !spec.attachTenantId &&
+    !spec.attachEndpointId &&
+    !spec.attachEndpointUrl &&
+    !spec.executionNodeId
+  );
+}
+
 export class ClientPortService implements ClientPort {
   constructor(private readonly deps: ClientPortServiceDeps) {}
 
@@ -237,12 +256,25 @@ export class ClientPortService implements ClientPort {
     if (guarded && 'refused' in guarded)
       throw new ClientPortError('resource_use_forbidden', guarded.refused.message);
     const events = await this.deps.store.listResourceEvents(resourceId, 1);
+    const desktop = isLocalDesktop(resource);
+    const agentRun =
+      lease?.holder.kind === 'run' &&
+      controlMode === 'agent' &&
+      (!desktop ||
+        (Date.parse(lease.deadlineAt) > Date.now() &&
+          ((await this.deps.context.desktopRunActive?.(lease.holder.runId)) ?? true)))
+        ? lease.holder.runId
+        : undefined;
+    const desktopMode =
+      desktop && controlMode === 'agent'
+        ? await this.deps.context.desktopMode?.(resourceId, Number(resource.fence), agentRun)
+        : undefined;
     return {
       resourceId,
       status: resource.status,
-      ...(resource.kind === 'browser' && lease?.holder.kind === 'run' && controlMode === 'agent'
-        ? { agentHasControl: true }
-        : {}),
+      ...(desktop ? { desktop: true as const } : {}),
+      ...(desktopMode ? { desktopMode } : {}),
+      ...(agentRun ? { agentHasControl: true } : {}),
       hostRestarted: resource.statusReason === 'local_host_restarted',
       ...(resource.kind === 'browser' && this.deps.context.browserPage
         ? { browserPage: await this.deps.context.browserPage(resourceId, resource) }
@@ -255,7 +287,8 @@ export class ClientPortService implements ClientPort {
       // Target tracking is an observation-layer concern; the ledger
       // has no current-target truth to report yet — null is honest.
       currentTarget: null,
-      waitingOn,
+      waitingOn:
+        desktopMode === 'blocked' || desktopMode === 'interrupted' ? 'human_input' : waitingOn,
       // No frame source is wired in this slice; a live capture updates this.
       lastFrameAt: null,
       /**
@@ -317,6 +350,7 @@ export class ClientPortService implements ClientPort {
       createdAt: string;
       updatedAt: string;
       replacesResourceId?: string;
+      desktop?: true;
       url?: string;
     }>
   > {
@@ -336,8 +370,9 @@ export class ClientPortService implements ClientPort {
             (row) =>
               discoveryStatuses.includes(row.status) && (kind === undefined || row.kind === kind)
           );
+    const visible = rows.filter((row) => !row.launchSpec.temporary);
     return Promise.all(
-      rows.map(async (row) => {
+      visible.map(async (row) => {
         const guard =
           sessionId && row.kind === 'browser' && this.deps.context.browserPage
             ? await this.deps.context.authorizeResourceUse?.({
@@ -356,6 +391,7 @@ export class ClientPortService implements ClientPort {
           ...(page?.replacesResourceId ? { replacesResourceId: page.replacesResourceId } : {}),
           ...(page?.url ? { url: page.url } : {}),
           resourceId: row.id,
+          ...(isLocalDesktop(row) ? { desktop: true as const } : {}),
           kind: row.kind,
           status: row.status,
           fence: Number(row.fence),
@@ -532,7 +568,7 @@ export class ClientPortService implements ClientPort {
       const taken = await this.deps.leases.takeover({
         resourceId,
         subjectId: this.deps.subjectId,
-        ttlMs: this.deps.context.controllerTtlMs ?? DEFAULT_CONTROLLER_TTL_MS
+        ttlMs: this.deps.context.controllerTtlMs ?? DEFAULT_LEASE_TTL_MS
       });
       if (taken.status === 'refused') {
         // One precise reason per refusal — 'already-human-controlled' is the
@@ -560,7 +596,8 @@ export class ClientPortService implements ClientPort {
     workflow?: {
       prepare(fence: number): Promise<boolean>;
       isPrepared(fence: number): Promise<boolean>;
-    }
+    },
+    desktopMode?: 'background' | 'realtime'
   ): Promise<ResumeResult> {
     return this.deps.control.withResourceControl(resourceId, async () => {
       const { resource, lease: active } = await this.resourceAndLease(resourceId);
@@ -594,6 +631,17 @@ export class ClientPortService implements ClientPort {
           'observer_missing',
           'resume requires a fresh observation; no observer is wired'
         );
+      if (
+        desktopMode &&
+        (!isLocalDesktop(resource) || expectedFence === undefined || recovering || workflow)
+      )
+        throw new ClientPortError('not_controller', '请在当前桌面重新选择交接模式。');
+      const commit =
+        desktopMode === 'realtime'
+          ? this.deps.context.prepareRealtime?.(resourceId, Number(lease.fence))
+          : undefined;
+      if (desktopMode === 'realtime' && !commit)
+        throw new ClientPortError('not_controller', '实时接管许可已失效，请重新确认。');
       const prepared = recovering || (await workflow?.prepare(Number(lease.fence)));
       let fence = Number(resource.fence);
       if (!recovering) {
@@ -607,7 +655,7 @@ export class ClientPortService implements ClientPort {
         const refreshed = await this.deps.store.getResource(resourceId);
         fence = Number((refreshed ?? resource).fence);
         await this.deps.context.onFenceMoved?.(resourceId, fence);
-        if (prepared && refreshed?.fence !== lease.fence + 1n)
+        if ((prepared || commit) && refreshed?.fence !== lease.fence + 1n)
           throw new ClientPortError('not_controller', 'handback raced a transfer');
       }
       const observed = await observe(resourceId).catch((error: unknown) => {
@@ -617,6 +665,7 @@ export class ClientPortService implements ClientPort {
       // An idle tab stays available for the next run. A one-call borrow ends
       // at its original fence and cannot acquire a fresh lease on handback.
       let regrantedLeaseId: string | null = null;
+      let resumedRun: string | undefined;
       const interrupted = lease.interruptedLeaseId
         ? await this.deps.store.getLease(lease.interruptedLeaseId)
         : null;
@@ -638,14 +687,17 @@ export class ClientPortService implements ClientPort {
             resourceId,
             holder: interrupted.holder,
             mode: 'agent',
-            ttlMs: Date.parse(interrupted.deadlineAt) - Date.now(),
+            // An explicit live handoff starts a renewable lease, even if the old one is nearly due.
+            ttlMs: commit ? DEFAULT_LEASE_TTL_MS : Date.parse(interrupted.deadlineAt) - Date.now(),
             expected: { activationId: lease.activationId, fence: lease.fence + 1n }
           }));
         if (granted && !('refused' in granted)) {
           regrantedLeaseId = granted.id;
+          resumedRun = interrupted.holder.runId;
           if (typeof admission === 'object') admission.onGranted(resource);
         }
       }
+      await commit?.(fence, resumedRun);
       return {
         controlMode: 'agent',
         fence,
@@ -920,6 +972,7 @@ export class ClientPortService implements ClientPort {
     });
     const rows = await Promise.all(
       resources.map(async (resource) => {
+        if (resource.launchSpec.temporary) return [];
         try {
           // Reuse the normal per-resource authorization and fence recheck; this
           // roster must not turn discovery into a second page-access path.
@@ -1019,7 +1072,7 @@ export class ClientPortService implements ClientPort {
       !(await this.deps.leases.renew({
         leaseId: lease.id,
         expectedFence: lease.fence,
-        ttlMs: this.deps.context.controllerTtlMs ?? DEFAULT_CONTROLLER_TTL_MS
+        ttlMs: this.deps.context.controllerTtlMs ?? DEFAULT_LEASE_TTL_MS
       }))
     )
       throw new ClientPortError('not_controller', 'controller lease expired');
@@ -1038,11 +1091,28 @@ export class ClientPortService implements ClientPort {
     const resource = await this.deps.store.getResource(resourceId);
     // A11 at the port boundary: a foreign account learns nothing — not even
     // existence. Same discipline as the attachment port's not-found refusal.
-    if (!resource || resource.ownerSubjectId !== this.deps.subjectId)
+    if (
+      !resource ||
+      resource.launchSpec.temporary ||
+      resource.ownerSubjectId !== this.deps.subjectId
+    )
       throw new ClientPortError('resource_not_found', 'no such resource');
     const lease =
       (await this.deps.store.listActiveLeases()).find((row) => row.resourceId === resourceId) ??
       null;
+    if (
+      lease?.holder.kind === 'controller' &&
+      isLocalDesktop(resource) &&
+      Date.parse(lease.deadlineAt) <= Date.now()
+    ) {
+      const expired = await this.deps.store.expireLease({
+        leaseId: lease.id,
+        now: new Date(),
+        expectedDeadlineAt: lease.deadlineAt
+      });
+      if (expired) await this.deps.context.onFenceMoved?.(resourceId, Number(lease.fence + 1n));
+      return this.resourceAndLease(resourceId);
+    }
     return { resource, lease };
   }
 

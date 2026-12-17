@@ -1,3 +1,4 @@
+import { feishuOAuthConfig } from './feishu-login-config.js';
 import { loginEventWriter } from './login-events.js';
 import { loginDeviceMetadata } from './login-devices.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -24,20 +25,6 @@ export interface FeishuOAuthOptions {
 }
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const secretAAD = new TextEncoder().encode('platform-oauth-secret');
-const official = (value: string) => {
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === 'https:' &&
-      url.hostname === 'open.feishu.cn' &&
-      !url.username &&
-      !url.password &&
-      !url.port
-    );
-  } catch {
-    return false;
-  }
-};
 export async function readFeishuLoginConfig(pool: Pool, request: FastifyRequest) {
   let hostname: string;
   try {
@@ -55,26 +42,8 @@ export async function readFeishuLoginConfig(pool: Pool, request: FastifyRequest)
     )
   ).rows[0];
   if (!row) return null;
-  const authUrl = row.auth_url || 'https://open.feishu.cn/open-apis/authen/v1/authorize';
-  const tokenUrl = row.token_url || 'https://open.feishu.cn/open-apis/authen/v2/oauth/token';
-  const userInfoUrl = row.user_info_url || 'https://open.feishu.cn/open-apis/authen/v1/user_info';
-  let redirectValid = false;
-  try {
-    const uri = new URL(row.redirect_uri);
-    redirectValid =
-      uri.hostname === hostname && uri.protocol === 'https:' && !uri.username && !uri.password;
-  } catch {
-    /* unavailable */
-  }
-  const ready = Boolean(
-    row.feishu_enabled &&
-    row.enabled &&
-    row.client_id &&
-    row.client_secret_sealed &&
-    redirectValid &&
-    [authUrl, tokenUrl, userInfoUrl].every(official)
-  );
-  return { ...row, authUrl, tokenUrl, userInfoUrl, ready };
+  const oauth = feishuOAuthConfig(hostname, row, Boolean(row.client_secret_sealed));
+  return { ...row, ...oauth, ready: Boolean(row.feishu_enabled && oauth.ready) };
 }
 
 /** Browser-bound, expiring, single-use authorization state; original external

@@ -5,7 +5,8 @@ import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 
 export function useExternalAgents(
   enabled = true,
-  view: 'execution' | 'installation' = 'execution'
+  view: 'execution' | 'installation' = 'execution',
+  refreshOnFocus = true
 ) {
   const supported = useHostFeature('externalAgents');
   const [data, setData] = useState<ExternalAgentCatalog>();
@@ -44,10 +45,11 @@ export function useExternalAgents(
   }, [enabled, supported, view]);
   useEffect(() => {
     void refresh();
+    if (!enabled || !supported) return;
     const update = () => {
       void refresh();
     };
-    window.addEventListener('focus', update);
+    if (refreshOnFocus) window.addEventListener('focus', update);
     window.addEventListener('keeco:authorizations-changed', update);
     window.addEventListener('keeco:external-agents-changed', update);
     return () => {
@@ -56,7 +58,7 @@ export function useExternalAgents(
       window.removeEventListener('keeco:authorizations-changed', update);
       window.removeEventListener('keeco:external-agents-changed', update);
     };
-  }, [refresh]);
+  }, [enabled, supported, refresh, refreshOnFocus]);
   const active = enabled && supported;
   return {
     data: active ? data : undefined,

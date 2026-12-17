@@ -1,8 +1,10 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
+import { useMarketDetailBack } from '@keeco/components/advanced/market/MarketDetailBack';
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { Users, ChevronRight } from 'lucide-react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -14,6 +16,7 @@ import {
 import { ListRow, ListToolbar, PageHeader, ProPageContainer } from '@keeco/components/advanced';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { personalContactsApi } from '@keeco/plugins/directory/client/api/personalContacts';
 import {
@@ -34,6 +37,10 @@ function PersonalContactsPage() {
   const { user } = useAuth();
   const ownerId = authSubjectId(user);
   const cache = useQueryClient();
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  const mobile = useMobileForm();
+  const back = useMarketDetailBack(() => navigate('/'), interfaceCopy('返回首页'));
   const [params, setParams] = useSearchParams();
   const routeSearch = params.get('q') ?? '';
   const [search, setSearch] = useState(routeSearch);
@@ -120,6 +127,11 @@ function PersonalContactsPage() {
     setDraft((current) => ({ ...current, [field]: value }));
     setCommandKey(createClientIdempotencyKey('contact.create'));
   };
+  const cancel = () => {
+    if (saving) return;
+    if (confirmRemove) setConfirmRemove(false);
+    else setEditor(null);
+  };
   const save = async (remove = false) => {
     if (!editor || acting.current) return;
     acting.current = true;
@@ -151,10 +163,16 @@ function PersonalContactsPage() {
   return (
     <ProPageContainer className="personal-contacts-page" scrollable>
       <PageHeader
-        title={interfaceCopy('联系人')}
+        title={interfaceCopy('我的联系人')}
+        back={back}
         primaryAction={
           !showEmptyCreate && (
-            <Button type="primary" disabled={!ownerId} onClick={() => open('new')}>
+            <Button
+              type="primary"
+              mobileAction={mobile ? 'primary' : undefined}
+              disabled={!ownerId}
+              onClick={() => open('new')}
+            >
               {interfaceCopy('新建联系人')}
             </Button>
           )
@@ -168,6 +186,7 @@ function PersonalContactsPage() {
         }
       >
         <UnifiedSearchInput
+          presentation={mobile ? 'mobile' : 'default'}
           aria-label={interfaceCopy('搜索联系人')}
           placeholder={interfaceCopy('搜索姓名、邮箱或电话')}
           allowClear
@@ -179,7 +198,7 @@ function PersonalContactsPage() {
             writtenSearch.current = value;
             if (value) next.set('q', value);
             else next.delete('q');
-            setParams(next, { replace: true });
+            setParams(next, { replace: true, state });
           }}
         />
       </ListToolbar>
@@ -201,7 +220,11 @@ function PersonalContactsPage() {
           action={<Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>}
         />
       )}
-      <div aria-label={interfaceCopy('联系人列表')} aria-busy={query.isFetching}>
+      <div
+        className="personal-contacts-list"
+        aria-label={interfaceCopy('联系人列表')}
+        aria-busy={query.isFetching}
+      >
         {items.map((contact) => (
           <ListRow
             key={contact.id}
@@ -210,9 +233,11 @@ function PersonalContactsPage() {
             onOpen={() => open(contact)}
           >
             <div className="personal-contacts-row">
+              <Users className="keeco-list-glyph" size={18} aria-hidden />
               <strong>{contact.name}</strong>
               {contact.email && <span>{contact.email}</span>}
               {contact.phone && <span>{contact.phone}</span>}
+              <ChevronRight size={16} aria-hidden />
             </div>
           </ListRow>
         ))}
@@ -229,7 +254,11 @@ function PersonalContactsPage() {
           )}
           actions={
             showEmptyCreate && (
-              <Button type="primary" onClick={() => open('new')}>
+              <Button
+                type="primary"
+                mobileAction={mobile ? 'primary' : undefined}
+                onClick={() => open('new')}
+              >
                 {interfaceCopy('添加联系人')}
               </Button>
             )
@@ -251,11 +280,10 @@ function PersonalContactsPage() {
         title={interfaceCopy(
           confirmRemove ? '删除联系人' : editor === 'new' ? '新建联系人' : '编辑联系人'
         )}
-        overlaySize={confirmRemove ? 'compact' : 'standard'}
+        overlaySize={confirmRemove ? 'compact' : 'prompt'}
+        mobileFullscreen={mobile && !confirmRemove}
         footer={null}
-        onCancel={() => {
-          if (!saving) setEditor(null);
-        }}
+        onCancel={cancel}
       >
         {editor && (
           <form
@@ -268,6 +296,7 @@ function PersonalContactsPage() {
             {confirmRemove ? (
               <div className="personal-contact-confirm">
                 <strong>{editor !== 'new' ? editor.name : draft.name}</strong>
+                {editor !== 'new' && editor.email && <div>{editor.email}</div>}
                 <StatusNotice as="p" tone="warning">
                   {interfaceCopy(
                     '删除后，此联系人的电话、邮箱和备注将从个人通讯录移除，无法恢复。'
@@ -280,23 +309,12 @@ function PersonalContactsPage() {
                   {interfaceCopy('姓名')}
                   <Input
                     id="contact-name"
-                    autoFocus
+                    autoFocus={!mobile}
                     required
                     maxLength={200}
                     value={draft.name}
                     disabled={saving}
                     onChange={(event) => change('name', event.target.value)}
-                  />
-                </label>
-                <label htmlFor="contact-email">
-                  {interfaceCopy('邮箱')}
-                  <Input
-                    id="contact-email"
-                    type="email"
-                    maxLength={320}
-                    value={draft.email}
-                    disabled={saving}
-                    onChange={(event) => change('email', event.target.value)}
                   />
                 </label>
                 <label htmlFor="contact-phone">
@@ -308,6 +326,17 @@ function PersonalContactsPage() {
                     value={draft.phone}
                     disabled={saving}
                     onChange={(event) => change('phone', event.target.value)}
+                  />
+                </label>
+                <label htmlFor="contact-email">
+                  {interfaceCopy('邮箱')}
+                  <Input
+                    id="contact-email"
+                    type="email"
+                    maxLength={320}
+                    value={draft.email}
+                    disabled={saving}
+                    onChange={(event) => change('email', event.target.value)}
                   />
                 </label>
                 <label htmlFor="contact-notes">
@@ -339,11 +368,7 @@ function PersonalContactsPage() {
                   {interfaceCopy('删除')}
                 </Button>
               )}
-              <Button
-                type="text"
-                disabled={saving}
-                onClick={() => (confirmRemove ? setConfirmRemove(false) : setEditor(null))}
-              >
+              <Button type="text" disabled={saving} onClick={cancel}>
                 {interfaceCopy('取消')}
               </Button>
               {confirmRemove ? (
@@ -353,6 +378,7 @@ function PersonalContactsPage() {
               ) : (
                 <Button
                   type="primary"
+                  mobileAction={mobile ? 'primary' : undefined}
                   htmlType="submit"
                   loading={saving}
                   disabled={!draft.name.trim()}

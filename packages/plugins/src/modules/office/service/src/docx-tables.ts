@@ -15,14 +15,16 @@ export interface WordCellView {
   mergedInto?: { row: number; column: number };
   background?: string;
   verticalAlign?: 'top' | 'middle' | 'bottom';
-  cellMarginPt?: number;
   hideMark?: boolean;
   fitText?: boolean;
   /** Preferred cell width in points from tcPr/tcW (dxa); absent uses the grid. */
   widthPt?: number;
   /** True when the cell keeps its text on one line (tcPr noWrap). */
   noWrap?: boolean;
+  cellMarginPt?: number;
   textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+  /** True when the cell has its own direct borders on every edge. */
+  border?: 'box';
 }
 export interface WordTableView {
   blockId: string;
@@ -77,7 +79,12 @@ function integer(element: XmlElement | undefined, fallback: number, minimum = 0)
 /** Native grid addresses are independent of the number of physical tc nodes.
  * Keep every source cell, including merge continuations, without rewriting XML.
  */
-export function wordTableGeometry(table: XmlElement, blockId: string, parentTable?: string) {
+export function wordTableGeometry(
+  table: XmlElement,
+  blockId: string,
+  parentTable?: string,
+  style?: XmlElement
+) {
   const rows = directChildren(table, WORD, 'tr');
   const budget = documentByteBudget();
   assertDocumentResources(rows.length * 128, 'Word 表格行读取');
@@ -97,6 +104,23 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       : {})
   };
   const props = child(table, 'tblPr');
+  const inherited =
+    style && value(props && child(props, 'tblStyle')) === attr(style, 'styleId', WORD)
+      ? style
+      : undefined;
+  const styleProps = inherited && child(inherited, 'tblPr');
+  const defaultMargins =
+    inherited &&
+    ((props && child(props, 'tblCellMar')) ?? (styleProps && child(styleProps, 'tblCellMar')));
+  const look = props && child(props, 'tblLook');
+  const firstRow =
+    inherited && look && attr(look, 'firstRow', WORD) === '1'
+      ? directChildren(inherited, WORD, 'tblStylePr').find(
+          (row) => attr(row, 'type', WORD) === 'firstRow'
+        )
+      : undefined;
+  const headerStyle = firstRow && child(firstRow, 'tcPr');
+  const headerFill = headerStyle && child(headerStyle, 'shd');
   const width = props && child(props, 'tblW');
   const widthType = width ? attr(width, 'type', WORD) : '';
   const widthPt = width ? Number(attr(width, 'w', WORD)) / 20 : 0;
@@ -201,16 +225,13 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
         rowSpan: 1,
         children: []
       };
-      const fill = props && child(props, 'shd');
+      const fill =
+        (props && child(props, 'shd')) ?? (rowIndex === 0 && !tableFill ? headerFill : undefined);
       const background = fill && attr(fill, 'fill', WORD);
       if (background && /^[a-f0-9]{6}$/i.test(background)) cell.background = background;
       const align = value(props && child(props, 'vAlign'));
       if (['top', 'center', 'bottom'].includes(align))
         cell.verticalAlign = align === 'center' ? 'middle' : (align as 'top' | 'bottom');
-      const margins = props && child(props, 'tcMar');
-      const topMargin = margins ? child(margins, 'top') : undefined;
-      const marginTwips = topMargin ? Number(attr(topMargin, 'w', WORD)) : NaN;
-      if (Number.isFinite(marginTwips) && marginTwips >= 0) cell.cellMarginPt = marginTwips / 20;
       const hideMark = props && child(props, 'hideMark');
       if (hideMark && !['0', 'false', 'off', 'none'].includes(value(hideMark)))
         cell.hideMark = true;
@@ -223,9 +244,22 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       }
       const noWrap = props && child(props, 'noWrap');
       if (noWrap && !['0', 'false', 'off', 'none'].includes(value(noWrap))) cell.noWrap = true;
+      const margins = (props && child(props, 'tcMar')) ?? defaultMargins;
+      const topMargin = margins ? child(margins, 'top') : undefined;
+      const marginTwips = topMargin ? Number(attr(topMargin, 'w', WORD)) : NaN;
+      if (Number.isFinite(marginTwips) && marginTwips >= 0) cell.cellMarginPt = marginTwips / 20;
       const direction = value(props && child(props, 'textDirection'));
       if (['lrTb', 'tbRl', 'btLr'].includes(direction))
         cell.textDirection = direction as 'lrTb' | 'tbRl' | 'btLr';
+      const borders = props && child(props, 'tcBorders');
+      if (
+        borders &&
+        ['top', 'left', 'bottom', 'right'].every((edge) => {
+          const node = child(borders, edge);
+          return node && !['nil', 'none'].includes(value(node));
+        })
+      )
+        cell.border = 'box';
       sources.push({ source, cell });
       view.cells.push(cell);
       const vertical = props && child(props, 'vMerge');

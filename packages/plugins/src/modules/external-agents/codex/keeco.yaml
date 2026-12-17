@@ -40,7 +40,7 @@ spec:
       entry: keeco-codex-connection
       version: 1.0.0
       title: 委托任务
-      description: 将本次会话中已授权的任务交给 Codex 执行。
+      description: 将本次会话中已授权的任务交给 Codex 执行。 Delegate an authorized task in this conversation to Codex.
       effect: external-unknown
       availability: host
       permissions:
@@ -52,7 +52,7 @@ spec:
       entry: keeco-codex-connection
       version: 1.0.0
       title: 检查连接
-      description: 检查 Codex 的本地安装和连接状态。
+      description: 检查 Codex 的本地安装和连接状态。 Check the local installation and connection status of Codex.
       effect: none
       availability: host
       permissions:
@@ -64,7 +64,7 @@ spec:
       entry: keeco-codex-connection
       version: 1.0.0
       title: 核对任务
-      description: 核对此会话中状态未知的 Codex 任务。
+      description: 核对此会话中状态未知的 Codex 任务。 Verify the outcome of a past Codex task whose status is unknown.
       effect: idempotent
       availability: host
       permissions:

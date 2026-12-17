@@ -2,6 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import type { ReactNode } from 'react';
 import { Button, InputNumber, Popover, Select, Tooltip } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import {
   ChevronDown,
   FilePlus,
@@ -359,13 +360,14 @@ export function OfficePptRibbonPanels({
             <label className="office-ppt-transition-duration">
               <Timer size={14} aria-hidden />
               <span>{interfaceCopy('持续时间')}</span>
-              <InputNumber
+              <TextInput
                 size="small"
+                type="number"
                 min={0}
                 max={60000}
                 step={100}
                 aria-label={interfaceCopy('切换持续时间（毫秒）')}
-                defaultValue={transitionDurationMs}
+                defaultValue={transitionDurationMs ?? ''}
                 onBlur={(event) => {
                   const value = Number(event.target.value);
                   if (!Number.isFinite(value) || value < 0 || value > 60000) return;

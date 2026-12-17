@@ -1,5 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
 import type { ComposerActionsOwner } from '@keeco/client-ui';
 import {
@@ -10,6 +10,8 @@ import {
   viewportPopupPlacements
 } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { MobileComposerPrimaryActionContext } from '@keeco/components/mobile/MobileHomeComposerContext';
+import audioLines from '@keeco/shared/assets/mobile/composer/audioLines.svg';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { useStreamingSpeechInput } from './useStreamingSpeechInput';
 import { useMeetingCaptureActive } from '../../meeting/client/resident';
@@ -17,7 +19,6 @@ import { useMeetingUIBinding } from '../../meeting/client/runtime';
 import { streamingSpeechCaptureUnsupportedMessage } from './streamingSpeechCapture';
 import './SpeechComposerAction.css';
 
-/** One microphone entry; the plugin owns its choices and capture state. */
 export function SpeechComposerAction({
   value,
   onValueChange,
@@ -74,6 +75,7 @@ export function SpeechComposerAction({
         : 'browser'
       : undefined;
   const capturing = voice.status === 'listening' || voice.status === 'transcribing';
+  const primaryAction = useContext(MobileComposerPrimaryActionContext) && !!binding && !capturing;
 
   useEffect(() => {
     if (disabled || disabledReason || draft.current !== expectedDraft.current) {
@@ -142,6 +144,17 @@ export function SpeechComposerAction({
       }
     >
       <div className="speech-composer-actions" role="group" aria-label={menuLabel}>
+        {primaryAction && (
+          <IconButton
+            shape="circle"
+            htmlType="button"
+            label={interfaceCopy('语音输入')}
+            title={disabledReason ?? interfaceCopy('语音输入')}
+            icon={<span className="speech-home-mic" aria-hidden />}
+            disabled={disabled || Boolean(disabledReason)}
+            onClick={toggleVoiceInput}
+          />
+        )}
         <Dropdown
           trigger={['click']}
           placement="topRight"
@@ -151,6 +164,7 @@ export function SpeechComposerAction({
           open={menuOpen && !disabled && !!binding && !capturing}
           onOpenChange={setMenuOpen}
           menu={{
+            className: 'speech-composer-options',
             'aria-label': menuLabel,
             onKeyDown: (event) => {
               if (event.key === 'Escape') {
@@ -194,6 +208,7 @@ export function SpeechComposerAction({
         >
           <IconButton
             ref={trigger}
+            data-mobile-primary-action={primaryAction || undefined}
             type="text"
             active={menuOpen && !capturing}
             shape="circle"
@@ -208,6 +223,8 @@ export function SpeechComposerAction({
             icon={
               voice.status === 'listening' ? (
                 <Square size={18} aria-hidden />
+              ) : primaryAction ? (
+                <img src={audioLines} alt="" />
               ) : (
                 <Mic size={20} aria-hidden />
               )

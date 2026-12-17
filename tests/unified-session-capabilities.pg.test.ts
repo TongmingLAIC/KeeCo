@@ -167,7 +167,7 @@ it.skipIf(!existsSync(configPath))(
       // untouched, as the SQLite store does.
       await expect(
         store.claim(scope, revision.publicationId, 'worker-node-a', new Date(), 60_000, 'api')
-      ).rejects.toThrow(/role/i);
+      ).rejects.toThrow('Composition owner role cannot change');
       expect(await store.isReady(workerFirst, new Date())).toBe(true);
       // A restart may not silently resume a held identity: the dead
       // incarnation's claim still fences its own owner id.
@@ -184,7 +184,7 @@ it.skipIf(!existsSync(configPath))(
       // judge the role before the state, so the refusal names the role rule.
       await expect(
         store.claim(scope, revision.publicationId, 'worker-node-a', new Date(), 60_000, 'api')
-      ).rejects.toThrow(/role/i);
+      ).rejects.toThrow('Composition owner role cannot change');
       const workerReclaimed = await claimOwner('worker-node-a', 'worker');
       expect(workerReclaimed.fence).toBe(workerFirst.fence + 1);
       expect(await store.ready(workerReclaimed, new Date())).toBe(true);

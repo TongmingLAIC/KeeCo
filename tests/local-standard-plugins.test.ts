@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
+import { startPersonalLocal as startColdPersonalLocal } from '../apps/api/src/local-entry.js';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
@@ -187,7 +188,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
       close: async () => {}
     }
   };
-  let host = await startPersonalLocal(config, options);
+  let host = await startColdPersonalLocal(config, options);
   cleanup.push(() => host.close());
   const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated-mcp' });
   const headers = {
@@ -218,6 +219,10 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     catalog: true
   });
   const registry = async () => (await call('GET', '/api/v1/standard-plugins/mcp-registry')).entries;
+  expect(await registry()).not.toContainEqual(
+    expect.objectContaining({ packageKey: '@keeco/plugins/todos' })
+  );
+  await call('GET', '/api/v1/personal-todos');
   expect(await registry()).toEqual(
     expect.arrayContaining([
       { kind: 'discovered', role: 'client', name: 'Independent echo', url: peer.url },
@@ -350,7 +355,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   ).toBe(true);
   const ownedBefore = peer.lists;
   await host.close();
-  host = await startPersonalLocal(config, options);
+  host = await startColdPersonalLocal(config, options);
   expect(peer.lists).toBeGreaterThan(ownedBefore);
   const installReplay = await host.app.inject({
     method: 'POST',
@@ -543,7 +548,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   await browser.close();
 
   await host.close();
-  host = await startPersonalLocal(config, options);
+  host = await startColdPersonalLocal(config, options);
   expect(await registry()).toContainEqual(
     expect.objectContaining({
       kind: 'connection',

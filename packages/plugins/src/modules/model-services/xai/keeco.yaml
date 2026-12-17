@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: xai
-  version: 0.1.0
+  version: 0.2.0
   title: 'xAI'
 spec:
   credentials:
@@ -27,3 +27,135 @@ spec:
             models:
               - { id: grok-4.6, vision: true, tools: true, reasoning: true, contextLength: 500000 }
               - { id: grok-build-0.1, contextLength: 256000 }
+        responses:
+          endpoint: xai
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+    image:
+      routes:
+        image-generate:
+          endpoint: xai
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: xai.image-generate
+            module: image.js
+            path: /images/generations
+            poll: { path: /images, method: GET, intervalMs: 2000, maxAttempts: 60 }
+        image-edit:
+          endpoint: xai
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: xai.image-edit
+            module: image.js
+            path: /images/edits
+            poll: { path: /images, method: GET, intervalMs: 2000, maxAttempts: 60 }
+    audio:
+      routes:
+        tts:
+          endpoint: xai
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: xai.tts
+            module: speech.js
+            path: /tts
+            binary: audio
+        stt:
+          endpoint: xai
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: xai.stt
+            module: speech.js
+            path: /stt
+            requestEncoding: multipart
+        asr:
+          endpoint: xai
+          protocol: dashscope.asr.realtime
+          operations: { model.audio.transcribe.realtime: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: xai.asr
+            module: realtime.js
+            path: /stt
+    realtime:
+      routes:
+        voice:
+          endpoint: xai
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: xai.voice
+            module: realtime.js
+            path: /realtime
+            modelQuery: model
+            sockets:
+              synthesis: { path: /tts }
+    video:
+      routes:
+        video:
+          endpoint: xai
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: xai.video
+            module: video.js
+            path: /videos/generations
+            video: { statusPath: /videos }
+    extension:
+      routes:
+        video-tools:
+          endpoint: xai
+          protocol: model.extension
+          operations:
+            { model.video.edit: 1.0.0, model.video.extend: 1.0.0, model.video.reference: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: xai.video-tools
+            module: video.js
+            path: /videos/edits
+            poll: { path: /videos, method: GET, intervalMs: 3000, maxAttempts: 60 }
+          operationSchemas:
+            model.video.edit:
+              description: 用提示词编辑视频。
+              input:
+                type: object
+                properties: { prompt: { type: string, minLength: 1 }, video: { type: object } }
+                required: [prompt, video]
+              output: { type: object }
+            model.video.extend:
+              description: 续写输入视频。
+              path: /videos/extensions
+              input:
+                type: object
+                properties:
+                  {
+                    prompt: { type: string, minLength: 1 },
+                    video: { type: object },
+                    duration: { type: integer }
+                  }
+                required: [prompt, video]
+              output: { type: object }
+            model.video.reference:
+              description: 用参考图像、音频或关键帧控制视频生成。
+              path: /videos/generations
+              input:
+                type: object
+                properties:
+                  {
+                    prompt: { type: string, minLength: 1 },
+                    reference_images: { type: array, items: { type: object } },
+                    reference_audio: { type: array, items: { type: object } },
+                    keyframes: { type: array, items: { type: object } }
+                  }
+                required: [prompt]
+              output: { type: object }

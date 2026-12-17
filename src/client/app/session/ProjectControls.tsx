@@ -1,41 +1,77 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
+import { canRetainQueryData } from '@keeco/components/basic/QueryState';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { Button as ControlButton, IconButton } from '@keeco/components/basic/Controls';
 import { TextInput } from '@keeco/components/basic/TextFields';
-import type { ProjectCatalogView, ProjectGitBranchesReview, ProjectView } from '@keeco/contracts';
-import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
+import type {
+  ProjectCatalogView,
+  ProjectGitBranchesReview,
+  ProjectView,
+  ProjectWorkspaceResolution
+} from '@keeco/contracts';
+import {
+  defaultProjectAppearance,
+  projectWorkspaceFolderSlug,
+  type ProjectAppearance
+} from '@keeco/contracts';
+import { formatByteSize } from '../../shared/domain/artifactPayload';
 import { ProjectAppearancePicker, ProjectMark } from './ProjectAppearance';
+import { FolderAccessBadge } from './FolderAccessBadge';
+import { ProjectFolderSummary } from './ProjectFolderSummary';
+import {
+  ProjectAuxiliaryFolders,
+  ProjectFolderLocation,
+  projectFoldersOverlap,
+  type DraftAuxiliaryFolder
+} from './ProjectAuxiliaryFolders';
 import { ApiError, createClientIdempotencyKey } from '@keeco/shared/api';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { Modal, PickerPopover } from '@keeco/components/basic';
-import {
-  Check,
-  ChevronDown,
-  FolderOpen,
-  FolderPlus,
-  GitBranch,
-  Monitor,
-  Plus,
-  X
-} from 'lucide-react';
+import { Modal } from '@keeco/components/basic';
+import { PickerPopover, PickerPopoverDialog } from '@keeco/components/basic/PickerPopover';
+import { Check, ChevronDown, FolderOpen, GitBranch, Monitor, Plus, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   announceProjectsChanged,
   chooseProjectFolder,
   createFolderProject,
   createProject,
+  createWorkspaceProject,
   getProject,
   getProjectBranches,
   listProjects,
+  resolveDefaultWorkspace,
   type LocalFolderSelection
 } from '@keeco/plugins/projects/client/projectApi';
 import { ProjectGitBranchDialog } from '@keeco/plugins/projects/client/workspace/ProjectGitBranchDialog';
-import { useSharedSessionLayout } from './SessionLayout';
+import { useSharedSessionLayout } from './SessionLayoutContext';
 import './projects.css';
 
 export const projectMessage = (error: unknown) =>
   error instanceof Error ? error.message : interfaceCopy('操作失败，请重试。');
+
+/** Why the ladder picked this root (feat/project-default-workspace). */
+export function workspaceReason(workspace: ProjectWorkspaceResolution): string {
+  const free =
+    workspace.freeBytes === undefined
+      ? ''
+      : interfaceCopy('空闲 {{v0}}', { v0: formatByteSize(workspace.freeBytes) });
+  const drive = /^([A-Za-z]:)/u.exec(workspace.root)?.[1] ?? '';
+  switch (workspace.source) {
+    case 'configured-root':
+      return `${interfaceCopy('已配置的工作区根目录')} · ${workspace.root}`;
+    case 'd-drive':
+      return free ? interfaceCopy('优先 D 盘（{{v0}}）', { v0: free }) : interfaceCopy('优先 D 盘');
+    case 'largest-drive':
+      return free
+        ? interfaceCopy('空闲最大的盘 {{v0}}（{{v1}}）', { v0: drive, v1: free })
+        : interfaceCopy('空闲最大的盘 {{v0}}', { v0: drive });
+    default:
+      return interfaceCopy('未找到满足条件的外部盘，使用 KeeCo 数据目录') + ` · ${workspace.root}`;
+  }
+}
 
 export function useProjectsCatalog(enabled = true) {
   useInterfaceLanguage();
@@ -68,7 +104,7 @@ export function useProjectsCatalog(enabled = true) {
       })
       .catch((error) => {
         if (!active) return;
-        if (error instanceof ApiError && [401, 403].includes(error.status)) {
+        if (error instanceof ApiError && !canRetainQueryData(error)) {
           setProjects([]);
           setAvailable(false);
           setLocalFoldersAvailable(false);
@@ -113,33 +149,64 @@ export function CreateProjectDialog({
   useInterfaceLanguage();
   const [name, setName] = useState('');
   const [appearance, setAppearance] = useState<ProjectAppearance>(defaultProjectAppearance);
-  const [operation, setOperation] = useState<'choose' | 'save' | null>(null);
+  const [operation, setOperation] = useState<'choose' | 'auxiliary' | 'save' | null>(null);
   const [error, setError] = useState('');
   const [folderError, setFolderError] = useState('');
   const [folder, setFolder] = useState<LocalFolderSelection>();
+  const [auxiliaryFolders, setAuxiliaryFolders] = useState<DraftAuxiliaryFolder[]>([]);
+  const overlap =
+    folder && auxiliaryFolders.some(({ path }) => projectFoldersOverlap(folder.path, path));
   const [folderCapability, setFolderCapability] = useState<
     'loading' | 'available' | 'unavailable' | 'error'
   >('loading');
   const [capabilityRevision, setCapabilityRevision] = useState(0);
+  // Default workspace (feat/project-default-workspace): a prefilled folder name
+  // under the host-resolved root. Clearing the name falls back to a plain group.
+  const [workspace, setWorkspace] = useState<ProjectWorkspaceResolution | null>(null);
+  const [workspaceFolder, setWorkspaceFolder] = useState('');
+  const [workspaceTouched, setWorkspaceTouched] = useState(false);
   const commandKey = useRef('');
   const working = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const folderAction = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const previousOperation = useRef(operation);
   const nameFieldId = useId();
   const folderLabelId = useId();
+  const folderHintId = useId();
+  const folderPathId = useId();
+  const workspaceFieldId = useId();
+  const workspaceLabelId = useId();
   const initialNameRef = useRef(initialName);
   const autoName = useRef('');
   const generation = useRef(0);
   const busy = operation !== null;
   const choosing = operation === 'choose';
+  const defaultMark =
+    appearance.kind === 'icon' &&
+    appearance.value === defaultProjectAppearance.value &&
+    appearance.color === defaultProjectAppearance.color &&
+    !appearance.filled;
   const folderActionLabel = choosing
     ? interfaceCopy('正在选择…')
     : folder
       ? interfaceCopy('更换文件夹')
       : interfaceCopy('添加文件夹');
+  // Full preview path: the ladder root plus the (editable) folder name.
+  const workspaceFullPath = workspace
+    ? workspaceFolder.trim()
+      ? `${workspace.root.replace(/[\\/]+$/, '')}/${workspaceFolder.trim()}`
+      : workspace.root
+    : '';
   useEffect(() => {
     initialNameRef.current = initialName;
   }, [initialName]);
+  useEffect(() => {
+    if (open && !operation) {
+      if (previousOperation.current === 'choose') folderAction.current?.focus();
+      if (previousOperation.current === 'save' && error) nameInput.current?.focus();
+    }
+    previousOperation.current = operation;
+  }, [open, operation, error]);
   useEffect(() => {
     if (!open) return;
     setName(initialNameRef.current.slice(0, 120));
@@ -147,9 +214,13 @@ export function CreateProjectDialog({
     setError('');
     setFolderError('');
     setFolder(undefined);
+    setAuxiliaryFolders([]);
     setOperation(null);
     working.current = false;
     autoName.current = '';
+    setWorkspace(null);
+    setWorkspaceTouched(false);
+    setWorkspaceFolder(projectWorkspaceFolderSlug(initialNameRef.current));
     commandKey.current = createClientIdempotencyKey('create-project');
     return () => {
       generation.current += 1;
@@ -171,10 +242,41 @@ export function CreateProjectDialog({
       active = false;
     };
   }, [open, capabilityRevision]);
+  // One ladder preview per dialog open; the slug itself is derived locally so
+  // typing never rounds-trips the server.
+  useEffect(() => {
+    if (!open || folderCapability !== 'available') return;
+    let active = true;
+    void resolveDefaultWorkspace(initialNameRef.current)
+      .then((resolution) => {
+        if (active) setWorkspace(resolution);
+      })
+      .catch(() => {
+        if (active) setWorkspace(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, folderCapability]);
   function edited() {
     setError('');
     commandKey.current = createClientIdempotencyKey('create-project');
   }
+  function clearFolder() {
+    setFolder(undefined);
+    setAuxiliaryFolders([]);
+    setFolderError('');
+    edited();
+    folderAction.current?.focus();
+  }
+  const clearButton = (onClick: () => void) => (
+    <IconButton
+      label={interfaceCopy('清除文件夹选择')}
+      icon={<X size={16} aria-hidden />}
+      disabled={busy}
+      onClick={onClick}
+    />
+  );
   async function chooseFolder() {
     if (working.current) return;
     const requestGeneration = generation.current;
@@ -202,7 +304,7 @@ export function CreateProjectDialog({
     }
   }
   async function save() {
-    if (working.current || !name.trim()) return;
+    if (working.current || !name.trim() || overlap) return;
     const requestGeneration = generation.current;
     working.current = true;
     setOperation('save');
@@ -214,9 +316,22 @@ export function CreateProjectDialog({
         appearance,
         commandKey: commandKey.current
       };
+      // Precedence: a chooser-selected folder wins; then the default workspace
+      // (if the folder name survived); then a plain grouping-only project.
       const { project } = folder
-        ? await createFolderProject({ ...body, selectionToken: folder.token })
-        : await createProject(body);
+        ? await createFolderProject({
+            ...body,
+            selectionToken: folder.token,
+            ...(auxiliaryFolders.length && {
+              auxiliaryFolders: auxiliaryFolders.map(({ selectionToken, access }) => ({
+                selectionToken,
+                access
+              }))
+            })
+          })
+        : workspace && workspaceFolder.trim()
+          ? await createWorkspaceProject({ ...body, folderName: workspaceFolder.trim() })
+          : await createProject(body);
       announceProjectsChanged();
       if (requestGeneration === generation.current) onCreated(project);
     } catch (cause) {
@@ -231,6 +346,16 @@ export function CreateProjectDialog({
   return (
     <Modal
       className="sess-project-create"
+      rootClassName="sess-project-create-root"
+      classNames={{
+        container: 'sess-project-create-container',
+        body: 'sess-project-create-body',
+        title: 'sess-project-create-title',
+        close: 'sess-project-create-close',
+        mask: 'sess-project-create-mask',
+        footer: 'sess-project-create-footer'
+      }}
+      closeIcon={<X size={20} aria-hidden />}
       title={interfaceCopy('创建项目')}
       overlaySize="compact"
       open={open}
@@ -241,37 +366,41 @@ export function CreateProjectDialog({
       afterOpenChange={(visible) => {
         if (visible) nameInput.current?.focus();
       }}
-      mask={{ closable: false }}
+      mask={{ closable: !busy && !name && !folder && defaultMark }}
       closable={!busy}
       keyboard={!busy}
       onOk={() => void save()}
       okText={useImmediately ? interfaceCopy('创建并使用') : interfaceCopy('创建项目')}
       cancelText={interfaceCopy('取消')}
       confirmLoading={operation === 'save'}
-      cancelButtonProps={{ disabled: busy }}
+      cancelButtonProps={{
+        disabled: busy,
+        color: 'primary',
+        variant: 'filled'
+      }}
       okButtonProps={{
+        className: 'sess-project-create-submit',
         'aria-label': useImmediately ? interfaceCopy('创建并使用') : interfaceCopy('创建项目'),
-        disabled: busy || !name.trim()
+        disabled: busy || !name.trim() || overlap
       }}
     >
       <div className="sess-project-form">
         <div className="sess-project-name-field">
+          <ProjectAppearancePicker
+            value={appearance}
+            triggerVariant="text"
+            disabled={busy}
+            onChange={(value) => {
+              setAppearance(value);
+              edited();
+            }}
+          />
           <TextInput
             id={nameFieldId}
             ref={nameInput}
+            variant="filled"
             autoFocus
             aria-label={interfaceCopy('项目名称')}
-            prefix={
-              <ProjectAppearancePicker
-                value={appearance}
-                triggerVariant="text"
-                disabled={busy}
-                onChange={(value) => {
-                  setAppearance(value);
-                  edited();
-                }}
-              />
-            }
             placeholder={interfaceCopy('项目名称')}
             maxLength={120}
             value={name}
@@ -279,6 +408,8 @@ export function CreateProjectDialog({
             onChange={(event) => {
               setName(event.target.value);
               autoName.current = '';
+              if (!workspaceTouched)
+                setWorkspaceFolder(projectWorkspaceFolderSlug(event.target.value));
               edited();
             }}
             onPressEnter={(event) => {
@@ -288,11 +419,60 @@ export function CreateProjectDialog({
             }}
           />
         </div>
-        {folderCapability !== 'unavailable' ? (
+        {folderCapability === 'available' && !folder ? (
           <div className="sess-project-folder-selection">
-            <span className="sess-project-field-label" id={folderLabelId}>
-              {interfaceCopy('源文件夹')}
+            <span className="sess-project-field-label" id={workspaceLabelId}>
+              {interfaceCopy('默认工作区')}
             </span>
+            <div className="sess-project-folder-panel" role="group" aria-labelledby={workspaceLabelId}>
+              <div className="sess-project-folder-panel-row">
+                <div className="sess-project-folder-panel-copy">
+                  {workspace ? (
+                    <>
+                      <p className="sess-project-folder-path" title={workspaceFullPath}>
+                        {workspaceFullPath}
+                      </p>
+                      <p className="sess-muted">{workspaceReason(workspace)}</p>
+                    </>
+                  ) : (
+                    <p className="sess-muted">{interfaceCopy('正在读取工作区根目录…')}</p>
+                  )}
+                  <p className="sess-muted">
+                    {interfaceCopy('认可默认值时只需保留文件夹名称；清空则创建不带工作区的项目。')}
+                  </p>
+                </div>
+                <ControlButton
+                  htmlType="button"
+                  variant="outlined"
+                  disabled={busy}
+                  loading={choosing}
+                  onClick={() => void chooseFolder()}
+                >
+                  {interfaceCopy('更改位置')}
+                </ControlButton>
+              </div>
+              <TextInput
+                id={workspaceFieldId}
+                aria-label={interfaceCopy('工作区文件夹名')}
+                placeholder={interfaceCopy('文件夹名称')}
+                maxLength={100}
+                value={workspaceFolder}
+                disabled={busy}
+                onChange={(event) => {
+                  setWorkspaceFolder(event.target.value);
+                  setWorkspaceTouched(true);
+                  edited();
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
+        {folderCapability !== 'unavailable' ? (
+          <div className="sess-project-create-folder">
+            <div className="sess-project-field-label" id={folderLabelId}>
+              {interfaceCopy('主文件夹')}{' '}
+              {folderCapability === 'available' && <FolderAccessBadge access="write" />}
+            </div>
             <div className="sess-project-folder-panel" role="group" aria-labelledby={folderLabelId}>
               {folderCapability === 'loading' ? (
                 <ContentState
@@ -318,53 +498,51 @@ export function CreateProjectDialog({
                 </StatusNotice>
               ) : (
                 <>
-                  <div className="sess-project-folder-panel-row">
-                    <div className="sess-project-folder-panel-copy">
-                      {folder && (
-                        <div className="sess-project-folder-selection-value">
-                          <p className="sess-project-folder-path" title={folder.path}>
-                            {folder.path}
-                          </p>
-                          <IconButton
-                            label={interfaceCopy('清除文件夹选择')}
-                            icon={<X size={16} aria-hidden="true" />}
-                            disabled={busy}
-                            onClick={() => {
-                              setFolder(undefined);
-                              setFolderError('');
-                              edited();
-                              folderAction.current?.focus();
-                            }}
-                          />
-                        </div>
-                      )}
-                      <p className="sess-muted">
-                        {folder
-                          ? interfaceCopy('项目文件操作会读写此文件夹。')
-                          : interfaceCopy('可选。项目文件操作会读写所选文件夹。')}
-                      </p>
-                    </div>
+                  <div className={folder ? 'sess-project-folder-selection-value' : undefined}>
+                    {folder && (
+                      <ProjectFolderLocation primary path={folder.path} pathId={folderPathId} />
+                    )}
                     <ControlButton
                       ref={folderAction}
+                      className={folder ? undefined : 'sess-project-folder-add'}
+                      aria-label={folderActionLabel}
+                      aria-describedby={folder ? `${folderPathId} ${folderHintId}` : folderHintId}
                       htmlType="button"
+                      block={!folder}
+                      icon={!folder && !choosing ? <Plus size={16} aria-hidden /> : undefined}
+                      color={folder ? 'primary' : 'default'}
                       variant="text"
-                      icon={
-                        folder ? (
-                          <FolderOpen size={16} aria-hidden="true" />
-                        ) : (
-                          <FolderPlus size={16} aria-hidden="true" />
-                        )
-                      }
+                      inline={Boolean(folder)}
+                      hoverStyle={folder ? undefined : 'outlined'}
                       disabled={busy}
                       loading={choosing}
                       onClick={() => void chooseFolder()}
                     >
-                      {folderActionLabel}
+                      {folder && !choosing ? interfaceCopy('更换') : folderActionLabel}
                     </ControlButton>
+                    {folder &&
+                      (auxiliaryFolders.length ? (
+                        <ConfirmActionButton
+                          disabled={busy}
+                          confirmTitle={interfaceCopy('清除文件夹选择？')}
+                          confirmContent={interfaceCopy(
+                            '将同时清除所有辅助文件夹的选择和权限设置。本地文件会保留。'
+                          )}
+                          renderTrigger={clearButton}
+                          onConfirm={clearFolder}
+                        />
+                      ) : (
+                        clearButton(clearFolder)
+                      ))}
                   </div>
-                  {folderError ? (
+                  <p className="sess-project-folder-hint" id={folderHintId}>
+                    {folder
+                      ? interfaceCopy('创建后，项目可在此文件夹中读取、新建、修改和删除文件。')
+                      : interfaceCopy('可选。选择主文件夹后，可继续添加辅助文件夹。')}
+                  </p>
+                  {folderError || overlap ? (
                     <StatusNotice as="p" tone="error" role="alert">
-                      {folderError}
+                      {folderError || interfaceCopy('文件夹不能重复或互相包含，请选择其他文件夹。')}
                     </StatusNotice>
                   ) : null}
                 </>
@@ -372,6 +550,22 @@ export function CreateProjectDialog({
             </div>
           </div>
         ) : null}
+        {open && folder && folderCapability === 'available' && (
+          <ProjectAuxiliaryFolders
+            draft
+            mainPath={folder.path}
+            folders={auxiliaryFolders}
+            disabled={busy}
+            onChoosing={(pending) => {
+              working.current = pending;
+              setOperation(pending ? 'auxiliary' : null);
+            }}
+            onChange={async (folders) => {
+              setAuxiliaryFolders(folders);
+              edited();
+            }}
+          />
+        )}
         {error ? (
           <StatusNotice as="p" tone="error" role="alert">
             {error}
@@ -400,6 +594,8 @@ export function ProjectPicker({
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   const catalog = useProjectsCatalog((open && !disabled) || Boolean(projectId));
+  const native = hostCapability('mobileRuntime');
+  const currentDevice = native || catalog.localFoldersAvailable;
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const [openingFolder, setOpeningFolder] = useState(false);
@@ -471,16 +667,21 @@ export function ProjectPicker({
         onOpenChange={setOpen}
         trigger="click"
         placement="topLeft"
+        destroyOnHidden
         content={
-          <div
+          <PickerPopoverDialog
             className="sess-project-picker"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setOpen(false);
+            aria-label={label}
+            onDismiss={() => {
+              setOpen(false);
+              triggerRef.current?.focus();
             }}
           >
             <label className="sess-project-search">
               <UnifiedSearchInput
+                presentation="picker"
                 variant="borderless"
+                classNames={{ prefix: 'sess-project-search-icon' }}
                 autoFocus
                 aria-label={interfaceCopy('搜索项目')}
                 placeholder={interfaceCopy('搜索项目')}
@@ -489,7 +690,7 @@ export function ProjectPicker({
               />
             </label>
             <div
-              className="sess-project-picker-list"
+              className="sess-project-picker-list keeco-action-list"
               role="group"
               aria-label={interfaceCopy('可用项目')}
             >
@@ -515,7 +716,7 @@ export function ProjectPicker({
                   aria-pressed={project.id === projectId}
                   onClick={() => choose(project)}
                 >
-                  <ProjectMark appearance={project.appearance} />
+                  <ProjectMark appearance={project.appearance} size={18} />
                   <span>{project.name}</span>
                   {project.id === projectId ? <Check size={16} /> : null}
                 </ControlButton>
@@ -528,20 +729,27 @@ export function ProjectPicker({
                 <p className="sess-muted">{interfaceCopy('没有找到项目')}</p>
               ) : null}
             </div>
-            <div className="sess-project-picker-footer">
+            <div className="sess-project-picker-footer keeco-action-list">
               {selected ? (
                 <ProjectFileEntry project={selected} onOpen={() => setOpen(false)} />
               ) : null}
-              {allowCreate && catalog.available && catalog.localFoldersAvailable ? (
+              {allowCreate && catalog.available && catalog.localFoldersAvailable && !native ? (
                 <ControlButton
                   type="text"
                   htmlType="button"
                   className="sess-project-option"
                   disabled={openingFolder}
+                  aria-label={
+                    openingFolder ? interfaceCopy('正在打开…') : interfaceCopy('打开本地文件夹')
+                  }
+                  aria-description={interfaceCopy(
+                    '关联后，项目可在此文件夹中读取、新建、修改和删除文件。'
+                  )}
                   onClick={() => void openFolderProject()}
                 >
-                  <FolderOpen size={16} />
+                  <FolderOpen size={18} aria-hidden />
                   {openingFolder ? interfaceCopy('正在打开…') : interfaceCopy('打开本地文件夹')}
+                  <FolderAccessBadge access="write" />
                 </ControlButton>
               ) : null}
               {folderOpenError ? (
@@ -559,7 +767,7 @@ export function ProjectPicker({
                     setCreating(true);
                   }}
                 >
-                  <Plus size={16} />
+                  <Plus size={18} aria-hidden />
                   {interfaceCopy('新建项目')}
                 </ControlButton>
               ) : null}
@@ -575,7 +783,7 @@ export function ProjectPicker({
                 </ControlButton>
               ) : null}
             </div>
-          </div>
+          </PickerPopoverDialog>
         }
       >
         <ControlButton
@@ -584,6 +792,7 @@ export function ProjectPicker({
           className="sess-project-trigger"
           ref={triggerRef}
           aria-label={label}
+          aria-haspopup="dialog"
           aria-expanded={open}
           disabled={disabled}
         >
@@ -598,7 +807,7 @@ export function ProjectPicker({
         </ControlButton>
       </PickerPopover>
       {selected ? (
-        selected.localFolder ? (
+        selected.localFolder && !native ? (
           <LocalProjectContext
             key={`${selected.id}:${selected.localFolder.path}`}
             project={selected}
@@ -606,14 +815,14 @@ export function ProjectPicker({
         ) : (
           <span
             className="sess-project-local-context"
-            title={catalog.localFoldersAvailable ? undefined : window.location.host}
+            title={currentDevice ? undefined : window.location.host}
           >
             <Monitor size={14} />
             {catalog.loading
               ? interfaceCopy('读取环境…')
               : catalog.error
                 ? interfaceCopy('环境未知')
-                : catalog.localFoldersAvailable
+                : currentDevice
                   ? interfaceCopy('当前设备')
                   : interfaceCopy('远程环境')}
           </span>
@@ -688,6 +897,7 @@ function LocalProjectContext({ project }: { project: ProjectView }) {
         <Monitor size={14} />
         {interfaceCopy('当前设备')}
       </span>
+      <ProjectFolderSummary project={project} />
       {branches?.branches.length ? (
         <ControlButton
           htmlType="button"

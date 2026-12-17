@@ -5,10 +5,7 @@ import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { pgSessionStore } from '@keeco/session';
 import { openMigratedTestPool, migrateTestSchema } from './helpers/bounded-test-database.js';
-import {
-  applyCurrentSessionColumns,
-  dropCurrentSessionColumns
-} from './helpers/legacy-session-schema.js';
+import { seedHistoricalSession } from './helpers/retired-execution/historical-schema.js';
 
 const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -23,20 +20,15 @@ describe.skipIf(!existsSync(databaseConfig))(
       const loaded = await loadConfig(databaseConfig);
       if (!loaded.database) throw new Error('Independent TEST database required');
       const pool = await openMigratedTestPool(loaded.database, cleanups, '0431');
-      // The current session store selects columns 0431 predates.
-      await applyCurrentSessionColumns(pool);
-      const sessions = pgSessionStore(pool);
-      const runs = new PgRunStore(pool);
       const tenantId = newEntityId();
       const workspaceId = newEntityId();
       const ownerId = newEntityId();
       const sessionId = newEntityId();
       const now = new Date('2026-11-29T08:00:00.000Z');
-      const session = await sessions.createSession({
+      const session = await seedHistoricalSession(pool, {
         sessionId,
         tenantId,
         workspaceId,
-        ownerType: 'human',
         ownerId,
         title: 'reserved',
         now
@@ -152,8 +144,9 @@ describe.skipIf(!existsSync(databaseConfig))(
 
       const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
         .rows[0]!.schema;
-      await dropCurrentSessionColumns(pool);
       await migrateTestSchema(pool, schema);
+      const sessions = pgSessionStore(pool);
+      const runs = new PgRunStore(pool);
       const goals = await pool.query(
         `SELECT id,objective,status,next_wake,"authorization" FROM session_goals
          WHERE id IN ($1,$2)`,

@@ -1,3 +1,4 @@
+import { expectWaitingOn } from './helpers/expect-blocked-query.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
@@ -200,20 +201,7 @@ test('fences delayed admission and publication against shared PostgreSQL control
       lateSecret = core
         .commitAttemptSecret({ ...currentSecret, leaseOwner: 'secret-writer', expectedRevision: 1 })
         .catch((error: unknown) => error);
-      let waiting = false;
-      for (let poll = 0; poll < 40; poll++) {
-        const lock = await other.query(
-          "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND state='active' AND wait_event_type='Lock' AND query LIKE $1",
-          // The store writes through its search_path, so the statement names no schema.
-          ['INSERT INTO credential_records%']
-        );
-        if (lock.rows.length) {
-          waiting = true;
-          break;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      expect(waiting).toBe(true);
+      await expectWaitingOn(secretLock, 400);
       await new Promise((resolve) =>
         setTimeout(resolve, Math.max(0, Date.parse(leaseUntil) - Date.now()) + 40)
       );

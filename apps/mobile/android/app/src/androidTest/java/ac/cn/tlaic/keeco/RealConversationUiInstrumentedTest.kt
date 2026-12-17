@@ -111,9 +111,6 @@ class RealConversationUiInstrumentedTest {
     @Test fun newConversationPreparationProtectsAcceptedInput() {
         org.junit.Assume.assumeTrue("Run with an actual simulator touch controller", InstrumentationRegistry.getArguments().getString("externalTouch") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val initialDeadline = System.currentTimeMillis() + 30000
-        while (TrustedHostHolder.currentReadiness() == TrustedHostHolder.Readiness.NOT_READY && System.currentTimeMillis() < initialDeadline) Thread.sleep(100)
-        assertNotEquals(TrustedHostHolder.Readiness.NOT_READY, TrustedHostHolder.currentReadiness())
         TrustedHostHolder.release(context).get(60, TimeUnit.SECONDS)
         val defaultDatabase = TrustedHostHolder.databaseFile(context)
         val stamp = Pair(defaultDatabase.lastModified(), defaultDatabase.length())
@@ -213,12 +210,6 @@ class RealConversationUiInstrumentedTest {
             override fun getNoBackupFilesDir(): File = File(root, "no-backup").apply { mkdirs() }
         }
         val peer = TlsPeer(serverSslContext(), port)
-        // Application.onCreate enqueues bootstrap. Let that transition finish
-        // before releasing its host, otherwise it may adopt the default path
-        // after this fixture has attempted to create its isolated owner.
-        val initialDeadline = System.currentTimeMillis() + 30000
-        while (TrustedHostHolder.currentReadiness() == TrustedHostHolder.Readiness.NOT_READY && System.currentTimeMillis() < initialDeadline) Thread.sleep(100)
-        assertNotEquals("Application bootstrap must settle before fixture isolation", TrustedHostHolder.Readiness.NOT_READY, TrustedHostHolder.currentReadiness())
         TrustedHostHolder.release(context).get(60, TimeUnit.SECONDS)
         val defaultDatabase = TrustedHostHolder.databaseFile(context)
         val defaultDatabaseStamp = Pair(defaultDatabase.lastModified(), defaultDatabase.length())
@@ -261,17 +252,14 @@ class RealConversationUiInstrumentedTest {
                     val personal = (0 until scopes.length()).map { scopes.getJSONObject(it) }.first { it.getString("kind") == "personal" }
                     val memoryText = "我周四下午固定复盘，不安排新的会议。验证计划先列发布阻断条件，再列负责人和可核验的证据；未确认的负责人必须写待确认。"
                     call(web, probe, "memory.document.save", JSONObject().put("scope",JSONObject().put("kind","personal").put("id",personal.getString("id"))).put("commandId","real-ui-memory").put("memory",JSONObject().put("text",memoryText)).put("private",true))
-                    val preferences = call(web, probe, "decision.account.preferences.get")
-                    call(web, probe, "decision.account.preferences.set", JSONObject().put("completion","human").put("recovery","automatic").put("revision",preferences.getLong("revision")))
                     val session = call(web, probe, "session.create", JSONObject().put("title","三天稳定性验证")) .getString("sessionId")
                     fixtureSessionId = session
                     evaluate(web, "window.__keecoOldUiDocument=true;location.href='/session/${session}';true")
                     awaitUi(web, "fresh session document and composer must be visible", predicate = "!window.__keecoOldUiDocument && location.pathname==='/session/${session}' && document.readyState==='complete' && document.querySelector('.sess-composer textarea, .sess-composer [contenteditable=true]')")
                     call(web, probe, "session.detail", JSONObject().put("sessionId", session).put("limit", 1000).put("pendingOnly", true))
                     call(web, probe, "session.items", JSONObject().put("sessionId", session).put("before", 9007199254740991L).put("limit", 40))
-                    call(web, probe, "decision.list", JSONObject().put("sessionId", session))
                     call(web, probe, "model.default.get", null)
-                    android.util.Log.i("KeeCoRealUi", "preflight shared detail/items/decisions passed")
+                    android.util.Log.i("KeeCoRealUi", "preflight shared detail/items passed")
                     val prompt = "下周要让五位同事试用手机会议助手，只有两名工程师和周三到周五三天。请结合我的时间安排和决策习惯，给出简短验证计划，重点检查录音中断恢复和纪要的原文依据。不要凭空指定负责人，不要修改记忆。"
                     evaluate(web, "window.__keecoUiVisible=el=>Boolean(el && el.getClientRects().length && el.getBoundingClientRect().width>0 && el.getBoundingClientRect().height>0 && !el.closest('[hidden],[aria-hidden=true]') && getComputedStyle(el).visibility==='visible');true")
                     android.util.Log.i("KeeCoRealUi", "composer_geometry=" + evaluate(web, "JSON.stringify(Array.from(document.querySelectorAll('.sess-composer')).map(el=>({visible:window.__keecoUiVisible(el),width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height})))"))
@@ -308,11 +296,11 @@ class RealConversationUiInstrumentedTest {
                     assertTrue("composer click must admit the user's input before waiting for model output", admittedInputs > 0)
                     assertTrue("the owner must retain the complete submitted input", admittedPrompt)
                     awaitUi(web, "submitted input must appear in the shared timeline", predicate = "Array.from(document.querySelectorAll('.sess-message[data-role=\"user\"] .sess-message-bubble')).some(el=>window.__keecoUiVisible(el) && el.textContent.includes(${JSONObject.quote(prompt.take(40))}))")
-                    val decisionDeadline = System.currentTimeMillis() + 180000
-                    var decisionVisible = false
-                    while (System.currentTimeMillis() < decisionDeadline) {
-                        decisionVisible = evaluate(web, "Boolean(Array.from(document.querySelectorAll('.sess-memory-event summary')).find(el=>window.__keecoUiVisible(el)) && Array.from(document.querySelectorAll('.human-decision-panel button')).some(b=>window.__keecoUiVisible(b) && b.textContent.trim()==='确认完成'))") == "true"
-                        if (decisionVisible) break
+                    val replyDeadline = System.currentTimeMillis() + 180000
+                    var replyVisible = false
+                    while (System.currentTimeMillis() < replyDeadline) {
+                        replyVisible = evaluate(web, "Boolean(Array.from(document.querySelectorAll('.sess-memory-event summary')).some(el=>window.__keecoUiVisible(el)) && Array.from(document.querySelectorAll('.sess-message[data-role=agent] .sess-message-bubble')).some(el=>window.__keecoUiVisible(el) && el.textContent.trim()) && ($visibleComposer)?.querySelector('.agent-home-send')?.getAttribute('aria-label')==='发送')") == "true"
+                        if (replyVisible) break
                         val approvalVisible = evaluate(web, "Array.from(document.querySelectorAll('button:not(:disabled)')).some(b=>window.__keecoUiVisible(b) && ['仅允许本次操作','仅本次允许','允许本次操作'].includes(b.textContent.trim()))") == "true"
                         if (approvalVisible) {
                             val detail = call(web, probe, "session.detail", JSONObject().put("sessionId",session))
@@ -329,25 +317,12 @@ class RealConversationUiInstrumentedTest {
                         }
                         Thread.sleep(250)
                     }
-                    assertTrue("real memory event and human completion decision must render", decisionVisible)
+                    assertTrue("real memory event and assistant answer must render", replyVisible)
                     evaluate(web, "Array.from(document.querySelectorAll('.sess-memory-event summary')).find(el=>window.__keecoUiVisible(el)).click();true")
                     awaitUi(web, "memory event must load the authorized original document", predicate = "Array.from(document.querySelectorAll('.sess-memory-text')).some(el=>window.__keecoUiVisible(el) && el.textContent.includes('周四下午固定复盘'))")
                     evaluate(web, "Array.from(document.querySelectorAll('.sess-memory-text')).find(el=>window.__keecoUiVisible(el)).scrollIntoView({block:'center',behavior:'instant'});true")
                     awaitUi(web, "expanded memory must be in the screenshot viewport", predicate = "Array.from(document.querySelectorAll('.sess-memory-text')).some(el=>window.__keecoUiVisible(el) && el.getBoundingClientRect().top<innerHeight && el.getBoundingClientRect().bottom>0)")
-                    screenshot(context, "memory-and-completion")
-                    val pending = call(web, probe, "decision.list", JSONObject().put("sessionId",session)).getJSONArray("items")
-                    assertTrue((0 until pending.length()).any { pending.getJSONObject(it).optString("status") == "pending" })
-                    evaluate(web, "Array.from(document.querySelectorAll('.human-decision-panel button')).find(b=>window.__keecoUiVisible(b) && b.textContent.trim()==='确认完成').scrollIntoView({block:'center',behavior:'instant'});true")
-                    evaluate(web, "Array.from(document.querySelectorAll('.human-decision-panel button')).find(b=>window.__keecoUiVisible(b) && b.textContent.trim()==='确认完成').click();true")
-                    val settledDeadline = System.currentTimeMillis() + 90000
-                    var consumed = false
-                    while (System.currentTimeMillis() < settledDeadline) {
-                        val decisions = call(web, probe, "decision.list", JSONObject().put("sessionId",session)).getJSONArray("items")
-                        consumed = (0 until decisions.length()).any { decisions.getJSONObject(it).optString("status") == "consumed" }
-                        if (consumed) break
-                        Thread.sleep(250)
-                    }
-                    assertTrue("UI decision click must be consumed by the shared owner", consumed)
+                    screenshot(context, "memory-and-reply")
                     val terminalDeadline = System.currentTimeMillis() + 90000
                     var runSettled = false
                     while (System.currentTimeMillis() < terminalDeadline) {
@@ -361,12 +336,12 @@ class RealConversationUiInstrumentedTest {
                         if (runSettled) break
                         Thread.sleep(250)
                     }
-                    assertTrue("consumed decision must be followed by the owner's settled run and no input waiting for execution", runSettled)
-                    awaitUi(web, "terminal UI must restore send and dismiss header stop/status and pending decision", predicate = "($visibleComposer)?.querySelector('.agent-home-send')?.getAttribute('aria-label')==='发送' && !Array.from(document.querySelectorAll('.sess-header-actions button')).some(b=>window.__keecoUiVisible(b) && b.textContent.trim()==='停止') && !Array.from(document.querySelectorAll('.sess-status')).some(el=>window.__keecoUiVisible(el) && ['处理中','等待执行','等待你的决策'].includes(el.textContent.trim())) && !Array.from(document.querySelectorAll('.human-decision-panel button')).some(b=>window.__keecoUiVisible(b) && b.textContent.trim()==='确认完成')")
+                    assertTrue("the run must settle with no input waiting for execution", runSettled)
+                    awaitUi(web, "terminal UI must restore send and dismiss header stop/status", predicate = "($visibleComposer)?.querySelector('.agent-home-send')?.getAttribute('aria-label')==='发送' && !Array.from(document.querySelectorAll('.sess-header-actions button')).some(b=>window.__keecoUiVisible(b) && b.textContent.trim()==='停止') && !Array.from(document.querySelectorAll('.sess-status')).some(el=>window.__keecoUiVisible(el) && ['处理中','等待执行'].includes(el.textContent.trim()))")
                     val alerts = evaluate(web, "Array.from(document.querySelectorAll('[role=alert]')).filter(el=>el.getBoundingClientRect().height>0).map(el=>el.textContent).join('|')")
                     assertEquals("no unsupported or failed cards in the normal conversation", "", alerts)
                     screenshot(context, "completed")
-                    android.util.Log.i("KeeCoRealUi", "PASS composer submitted; actual memory provenance expanded; completion click consumed; terminal UI clean")
+                    android.util.Log.i("KeeCoRealUi", "PASS composer submitted; actual memory provenance expanded; reply shown; terminal UI clean")
                 } catch (failure: Throwable) {
                     fixtureSessionId?.let { id -> runCatching {
                         android.util.Log.e("KeeCoRealUi", "terminal_evidence=" + terminalEvidence(web, probe, id))

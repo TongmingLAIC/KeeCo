@@ -239,6 +239,7 @@
   line-height: var(--keeco-leading-body);
 }
 .keeco-settings-row-description {
+  max-inline-size: var(--keeco-text-measure);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);

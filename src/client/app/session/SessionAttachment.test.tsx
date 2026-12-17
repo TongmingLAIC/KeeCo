@@ -219,8 +219,11 @@ describe('Session attachment preview', () => {
     expect((await screen.findByRole('img', { name: 'screen.png' })).getAttribute('src')).toBe(
       'blob:attachment'
     );
-    expect(screen.getByRole('button', { name: '下载附件' })).toBeTruthy();
     expect(api.download).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '下载附件' }));
+    await waitFor(() =>
+      expect(api.download).toHaveBeenCalledWith('image-1', 'screen.png', expect.any(AbortSignal))
+    );
   });
   it('opens HTML through the same document owner as Office so editing and rendering share a revision', async () => {
     api.read.mockResolvedValue({
@@ -236,7 +239,7 @@ describe('Session attachment preview', () => {
     expect(screen.getByTestId('office-preview').textContent).toContain('page-1 / page.html');
     expect(api.blob).not.toHaveBeenCalled();
   });
-  it('does not read oversized attachments for preview and leaves download available', async () => {
+  it('skips oversized image bytes and withholds download when preview cannot read the image', async () => {
     api.read.mockResolvedValue({
       id: 'big-1',
       name: 'huge.png',
@@ -248,10 +251,8 @@ describe('Session attachment preview', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'huge.png' }));
     expect(await screen.findByText(/文件超过当前预览大小限制/)).toBeTruthy();
     expect(api.blob).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '下载附件' }));
-    await waitFor(() =>
-      expect(api.download).toHaveBeenCalledWith('big-1', 'huge.png', expect.any(AbortSignal))
-    );
+    expect(screen.queryByRole('button', { name: '下载附件' })).toBeNull();
+    expect(api.download).not.toHaveBeenCalled();
   });
   it('rejects an image that differs from the stored render receipt before reading its bytes', async () => {
     api.read.mockResolvedValue({

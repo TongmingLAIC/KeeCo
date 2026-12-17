@@ -2,6 +2,7 @@ import type { ChannelRoutingIdentity } from './account-history.js';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import {
+  MAX_CHANNEL_TEXT_LENGTH,
   channelContentText,
   decodeChannelPayload,
   encodeChannelPayload,
@@ -214,7 +215,7 @@ export class OutboundService {
       (request.messageKey !== undefined &&
         (!request.messageKey.trim() || request.messageKey.length > 200)) ||
       text === '' ||
-      text.length > 32 * 1024
+      text.length > MAX_CHANNEL_TEXT_LENGTH
     )
       throw new ChannelError('channel_outbound_invalid', 'messaging: outbound message is invalid');
     // Legacy: delivery key from the full routing identity (48 hex chars).

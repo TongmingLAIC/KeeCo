@@ -1,3 +1,4 @@
+import { deviceApproval, deviceOutcome } from './deviceApproval';
 import { officeApproval } from '@keeco/plugins/documents/client/sessionCall';
 import { automationApproval } from '@keeco/plugins/automation/client/sessionApproval';
 export { createdAutomationTaskId } from '@keeco/plugins/automation/client/sessionApproval';
@@ -121,6 +122,24 @@ function describeApprovalDetails(
     typeof approval.mode === 'string' && approval.mode in approvalModeLabels
       ? (approval.mode as ApprovalMode)
       : undefined;
+  const device =
+    typeof payload.tool === 'string' && payload.tool.startsWith('device.')
+      ? deviceApproval(payload.tool, decodeCallValue(record(view.technical)?.parameters))
+      : undefined;
+  if (device)
+    return {
+      itemId: item.itemId,
+      runId: payload.runId,
+      callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
+      requestDigest: approval.requestDigest,
+      category: 'device',
+      reason: reasonOf(mode),
+      changes: [],
+      more: 0,
+      ...(mode ? { mode } : {}),
+      ...device,
+      ...(view.truncated ? { unavailable: true } : {})
+    };
   if (currentCapabilityId(view.identity) === 'shell.run' && typeof file?.script === 'string') {
     const cwd = typeof file.cwd === 'string' ? file.cwd : interfaceCopy('根目录');
     const hosts = Array.isArray(file.httpsHosts)
@@ -313,12 +332,18 @@ export function describeApprovalResult(item: SessionItemView, items: readonly Se
   const request = describeApprovalDetails(item, items, false);
   if (!request) return null;
   const decidedAt = record(record(item.payload)?.approval)?.decidedAt;
+  const outcome =
+    status === 'approved' && request.category === 'device'
+      ? deviceOutcome(record(item.payload)?.tool, presentCall(item.payload).output)
+      : undefined;
   return {
     ...(typeof decidedAt === 'string' && Number.isFinite(Date.parse(decidedAt))
       ? { decidedAt }
       : {}),
     status,
     title: [request.action, request.target].filter(Boolean).join(' · '),
-    result: interfaceCopy({ approved: '已允许', rejected: '已拒绝', cancelled: '已取消' }[status])
+    result:
+      outcome ??
+      interfaceCopy({ approved: '已允许', rejected: '已拒绝', cancelled: '已取消' }[status])
   };
 }

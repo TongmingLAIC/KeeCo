@@ -7,6 +7,7 @@ import {
 } from '@keeco/interaction-runtime';
 import type { CloseReceipt, Observation, ProviderCapabilities } from '@keeco/interaction-contracts';
 import { BrowserUseService, type RunContext } from '@keeco/browser-use';
+import { createBrowserUseToolAccess } from '@keeco/plugins/browser';
 import { FAKE_AUTHORITY_ACCOUNT, FakeAuthoritySource } from './helpers/browser-site.js';
 
 /**
@@ -55,7 +56,28 @@ const observationOf = (resourceId: string): Observation =>
         mode: 'dom',
         frameRef: 'frame:stub',
         url: 'https://site.test/',
-        nodes: [{ ref: 'b1', role: 'button', name: 'go', actionable: true }],
+        nodes: [
+          {
+            ref: 'b1',
+            role: 'link',
+            name: 'Story',
+            href: 'https://site.test/story',
+            actionable: true
+          },
+          ...[
+            'http://127.0.0.1/',
+            'https://a.local/',
+            'https://user:pass@site.test/',
+            'https://site.test/?access_token=private',
+            'javascript:void(0)'
+          ].map((href, i) => ({
+            ref: 'bad-' + i,
+            role: 'link',
+            name: href,
+            href,
+            actionable: true
+          }))
+        ],
         truncated: false
       }
     ],
@@ -97,6 +119,7 @@ function stubDriver(): BrowserDriverProvider & { opened: Set<string> } {
     },
     observe: async (binding: Parameters<BrowserDriverProvider['observe']>[0]) =>
       observationOf(binding.resourceId),
+    navigate: async (_binding: unknown, url: string) => ({ url, revision: 1 }),
     noteBinding: () => undefined,
     registeredAttachRefs: () => [],
     sessionCount: () => opened.size
@@ -105,10 +128,14 @@ function stubDriver(): BrowserDriverProvider & { opened: Set<string> } {
 
 const NODE = newEntityId();
 
-function serviceOf(store: InMemoryInteractionStore, capacity?: { maxLive: number }) {
+function serviceOf(
+  store: InMemoryInteractionStore,
+  capacity?: { maxLive: number },
+  provider = stubDriver()
+) {
   return new BrowserUseService({
     store,
-    provider: stubDriver(),
+    provider,
     authority: new InteractionAuthority({ source: new FakeAuthoritySource() }),
     node: { nodeId: NODE, authorityDomain: 'wp12-capacity-test' },
     ...(capacity ? { capacity } : {})
@@ -128,6 +155,65 @@ const openScope = () => ({
 });
 
 describe('WP12 step 5 capacity limit (browser.open boundary)', () => {
+  it('releases temporary lookups and returns links without changing a persistent page', async () => {
+    const store = new InMemoryInteractionStore();
+    const driver = stubDriver();
+    const service = serviceOf(store, { maxLive: 2 }, driver);
+    const { scope, context: run } = openScope();
+    const invoke = createBrowserUseToolAccess(service);
+    const page = await service.open({ scope, context: run });
+    if (!page.opened) throw new Error(page.error.message);
+    const args = { temporary: true, url: 'https://site.test/' };
+    for (const invalid of [
+      { attachRef: 'host' },
+      { providerId: 'remote' },
+      { url: 'http://localhost/' }
+    ]) {
+      expect(await invoke('browser.open', { ...args, ...invalid }, { scope, run })).toMatchObject({
+        dispatchRefused: true
+      });
+    }
+    expect(await store.listResourcesByOwner(run.subjectId)).toHaveLength(1);
+    for (let i = 0; i < 3; ++i) {
+      const result = await invoke('browser.open', args, { scope, run });
+      expect(result).toMatchObject({
+        closed: true,
+        temporary: true,
+        navigation: { url: args.url },
+        observation: { parts: [{ nodes: [{ name: 'Story', href: 'https://site.test/story' }] }] }
+      });
+      expect(result).not.toHaveProperty('resourceId');
+      expect(result).not.toHaveProperty('observation.parts.0.nodes.0.ref');
+      expect([...driver.opened]).toEqual([page.resourceId]);
+    }
+    expect(await store.listActiveLeases()).toHaveLength(1);
+  });
+
+  it('releases a failed or cancelled lookup before handing the slot back', async () => {
+    const store = new InMemoryInteractionStore();
+    const driver = stubDriver();
+    const service = serviceOf(store, { maxLive: 1 }, driver);
+    const input = { ...openScope(), temporary: true, url: 'https://site.test/' };
+    driver.navigate = async () => {
+      throw new Error('network unavailable');
+    };
+    expect(await service.open(input)).toMatchObject({
+      opened: false,
+      error: { code: 'capability_unavailable' }
+    });
+    const controller = new AbortController();
+    driver.navigate = async () => {
+      controller.abort();
+      throw new Error('interrupted');
+    };
+    await expect(service.open({ ...input, signal: controller.signal })).rejects.toMatchObject({
+      name: 'AbortError'
+    });
+    expect(driver.opened.size).toBe(0);
+    expect(await store.listActiveLeases()).toEqual([]);
+    expect((await service.open(openScope())).opened).toBe(true);
+  });
+
   it('refuses beyond the cap before any resource row or driver work, then admits after a release', async () => {
     const store = new InMemoryInteractionStore();
     const service = serviceOf(store, { maxLive: 1 });

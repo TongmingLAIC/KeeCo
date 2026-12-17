@@ -1,6 +1,7 @@
 import { Form, Input, Select, Typography } from '@keeco/components/basic';
 import type { AssetI18n } from '@keeco/contracts';
-import { useId, type ChangeEvent, type ReactElement } from 'react';
+import { useId, type ChangeEvent, type ReactElement, type ReactNode } from 'react';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 
 const languages = [
   { label: '简体中文', value: 'zh-CN' },
@@ -84,11 +85,28 @@ export function AssetTranslationField({
   );
 }
 
+export function TranslationFields({
+  label,
+  children
+}: {
+  label?: string | undefined;
+  children: ReactNode;
+}) {
+  if (!label) return <>{children}</>;
+  return (
+    <Disclosure className="asset-translation-fields">
+      <Disclosure.Summary>{label}</Disclosure.Summary>
+      {children}
+    </Disclosure>
+  );
+}
+
 /** Standard text and its owner's translations are edited independently. */
 export function LocalizedTextInput({
   value,
   onChange,
   label,
+  translationLabel,
   field = 'name',
   translationPath = ['i18n'],
   i18n,
@@ -100,6 +118,7 @@ export function LocalizedTextInput({
   value?: string;
   onChange?: (value: string) => void;
   label: string;
+  translationLabel?: string;
   field?: string;
   translationPath?: (string | number)[];
   i18n?: AssetI18n | undefined;
@@ -118,49 +137,55 @@ export function LocalizedTextInput({
         maxLength={maxLength}
         onChange={(event) => onChange?.(event.target.value)}
       />
-      {onI18nChange ? (
-        <Select
-          aria-label={`${label} · 回退语言`}
-          options={languages}
-          disabled={disabled}
-          value={i18n?.defaultLocale ?? 'zh-CN'}
-          onChange={(defaultLocale) =>
-            onI18nChange({ ...i18n, defaultLocale, translations: i18n?.translations ?? {} })
-          }
-        />
-      ) : (
-        <AssetFallbackLocaleField translationPath={translationPath} disabled={disabled} />
-      )}
-      {languages.map(({ label: language, value: locale }) => (
-        <div key={locale}>
-          <Typography.Text type="secondary">{language}</Typography.Text>
-          {onI18nChange ? (
-            <Component
-              aria-label={`${label} · ${language}`}
-              disabled={disabled}
-              maxLength={maxLength}
-              value={i18n?.translations[locale]?.[field] ?? ''}
-              onChange={(event) =>
-                onI18nChange({
-                  defaultLocale: i18n?.defaultLocale ?? 'zh-CN',
-                  translations: {
-                    ...i18n?.translations,
-                    [locale]: { ...i18n?.translations[locale], [field]: event.target.value }
-                  }
-                })
-              }
-            />
-          ) : (
-            <AssetTranslationField translationPath={translationPath} locale={locale} field={field}>
+      <TranslationFields label={translationLabel}>
+        {onI18nChange ? (
+          <Select
+            aria-label={`${label} · 回退语言`}
+            options={languages}
+            disabled={disabled}
+            value={i18n?.defaultLocale ?? 'zh-CN'}
+            onChange={(defaultLocale) =>
+              onI18nChange({ ...i18n, defaultLocale, translations: i18n?.translations ?? {} })
+            }
+          />
+        ) : (
+          <AssetFallbackLocaleField translationPath={translationPath} disabled={disabled} />
+        )}
+        {languages.map(({ label: language, value: locale }) => (
+          <div key={locale}>
+            <Typography.Text type="secondary">{language}</Typography.Text>
+            {onI18nChange ? (
               <Component
                 aria-label={`${label} · ${language}`}
                 disabled={disabled}
                 maxLength={maxLength}
+                value={i18n?.translations[locale]?.[field] ?? ''}
+                onChange={(event) =>
+                  onI18nChange({
+                    defaultLocale: i18n?.defaultLocale ?? 'zh-CN',
+                    translations: {
+                      ...i18n?.translations,
+                      [locale]: { ...i18n?.translations[locale], [field]: event.target.value }
+                    }
+                  })
+                }
               />
-            </AssetTranslationField>
-          )}
-        </div>
-      ))}
+            ) : (
+              <AssetTranslationField
+                translationPath={translationPath}
+                locale={locale}
+                field={field}
+              >
+                <Component
+                  aria-label={`${label} · ${language}`}
+                  disabled={disabled}
+                  maxLength={maxLength}
+                />
+              </AssetTranslationField>
+            )}
+          </div>
+        ))}
+      </TranslationFields>
     </div>
   );
 }

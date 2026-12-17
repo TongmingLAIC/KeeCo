@@ -1,13 +1,20 @@
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
+import { ContentLoadingBoundary } from '@keeco/components/basic/ContentLoadingBoundary';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
 import { modelRoutingManagement } from '../public.js';
-import { ModelRoutingSettings } from './ModelRoutingSettings';
-import { ModelRoutingRecords } from './ModelRoutingRecords';
 import { History } from 'lucide-react';
+import { lazy } from 'react';
 import { useSearchParams } from 'react-router-dom';
+
+const ModelRoutingSettings = lazy(async () => ({
+  default: (await import('./ModelRoutingSettings')).ModelRoutingSettings
+}));
+const ModelRoutingRecords = lazy(async () => ({
+  default: (await import('./ModelRoutingRecords')).ModelRoutingRecords
+}));
 
 function RoutingSettings({ active }: { active: boolean }) {
   const { user } = useAuth();
@@ -15,10 +22,14 @@ function RoutingSettings({ active }: { active: boolean }) {
   const records = params.get('view') === 'records';
   const subjectId = authSubjectId(user) ?? '';
   if (!active)
-    return records ? (
-      <ModelRoutingRecords subjectId={subjectId} />
-    ) : (
-      <ModelRoutingSettings subjectId={subjectId} inactive />
+    return (
+      <ContentLoadingBoundary layout="section">
+        {records ? (
+          <ModelRoutingRecords subjectId={subjectId} />
+        ) : (
+          <ModelRoutingSettings subjectId={subjectId} inactive />
+        )}
+      </ContentLoadingBoundary>
     );
   return (
     <SlotOutlet

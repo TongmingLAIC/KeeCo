@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import type { HostRoute } from './host-route.js';
-import { projectCreateSchema, projectIdSchema, projectSessionBatchSchema } from './projects.js';
+import {
+  projectAssignmentSchema,
+  projectCreateSchema,
+  projectIdSchema,
+  projectSessionBatchSchema,
+  projectUpdateSchema
+} from './projects.js';
 
 type ProjectCreate = z.infer<typeof projectCreateSchema>;
 type ProjectSessionQueries = z.infer<typeof projectSessionBatchSchema>['queries'];
@@ -10,6 +16,9 @@ export interface ProjectNavigationPort {
   list(): Promise<unknown>;
   create(input: ProjectCreate): Promise<unknown>;
   get(projectId: string): Promise<unknown>;
+  update(projectId: string, input: z.infer<typeof projectUpdateSchema>): Promise<unknown>;
+  materials(projectId: string): Promise<unknown>;
+  assign(sessionId: string, input: z.infer<typeof projectAssignmentSchema>): Promise<void>;
   sessions(projectId: string): Promise<unknown>;
   sessionPages(queries: ProjectSessionQueries): Promise<unknown>;
 }
@@ -20,7 +29,7 @@ export interface ProjectNavigationRouteContext {
    * inside the action, so a refused caller never learns whether it was valid.
    */
   admitted<T>(
-    permission: 'projects.read' | 'projects.create',
+    permission: 'projects.read' | 'projects.create' | 'projects.manage',
     action: (projects: ProjectNavigationPort) => Promise<T>
   ): Promise<T>;
 }
@@ -97,7 +106,45 @@ export const listProjectSessionsRoute = {
     }))
 } satisfies Route;
 
+const updateProjectRoute = {
+  method: 'POST',
+  path: '/api/v1/projects/:projectId/update',
+  operation: 'project.update' as const,
+  handler: (ctx, { params, body }) =>
+    ctx.admitted('projects.manage', async (projects) => ({
+      project: await projects.update(
+        projectParams.parse(params).projectId,
+        projectUpdateSchema.parse(body)
+      )
+    }))
+} satisfies Route;
+
+const listProjectMaterialsRoute = {
+  method: 'GET',
+  path: '/api/v1/projects/:projectId/materials',
+  operation: 'project.materials' as const,
+  handler: (ctx, { params }) =>
+    ctx.admitted('projects.read', async (projects) => ({
+      materials: await projects.materials(projectParams.parse(params).projectId)
+    }))
+} satisfies Route;
+
+const assignSessionProjectRoute = {
+  method: 'POST',
+  path: '/api/v1/sessions/:sessionId/project',
+  operation: 'project.assign' as const,
+  handler: (ctx, { params, body }) =>
+    ctx.admitted('projects.manage', async (projects) => {
+      const { sessionId } = z.object({ sessionId: z.string().min(1).max(128) }).parse(params);
+      await projects.assign(sessionId, projectAssignmentSchema.parse(body));
+      return { updated: true };
+    })
+} satisfies Route;
+
 export const projectNavigationRoutes = [
+  updateProjectRoute,
+  listProjectMaterialsRoute,
+  assignSessionProjectRoute,
   listProjectsRoute,
   createProjectRoute,
   projectSessionPagesRoute,

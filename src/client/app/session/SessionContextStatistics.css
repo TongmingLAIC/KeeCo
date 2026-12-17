@@ -9,11 +9,12 @@
 
 .sess-context-statistics {
   padding: var(--keeco-space-3);
-  color: var(--keeco-color-text-body);
+  color: var(--keeco-color-popup-text);
   font-size: var(--keeco-font-control);
   line-height: var(--keeco-leading-body);
-  max-height: min(640px, calc(100dvh - 32px));
+  max-height: min(640px, calc(100dvh - 96px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 
@@ -36,14 +37,15 @@
 }
 .sess-context-statistics h3 {
   margin: 0;
-  font-size: var(--keeco-font-section);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-content);
   font-weight: var(--keeco-weight-strong);
 }
 .sess-context-heading {
   font-weight: var(--keeco-weight-medium);
 }
 .sess-context-basis {
-  color: var(--keeco-color-text-secondary);
+  color: var(--keeco-color-popup-muted);
   font-size: var(--keeco-font-caption);
   font-weight: var(--keeco-weight-regular);
 }
@@ -60,13 +62,38 @@
 .sess-context-bar {
   display: flex;
   gap: 2px;
-  height: 6px;
-  margin-top: var(--keeco-space-4);
+  height: var(--keeco-space-2);
+  margin-top: var(--keeco-space-3);
   border-radius: var(--keeco-radius-pill);
   overflow: hidden;
 }
 .sess-context-bar > span {
   flex-basis: 0;
+  min-width: 3px;
+}
+/* The unused remainder of the window keeps its own neutral slot. */
+.sess-context-bar > .sess-context-free {
+  --ctx-stripe: transparent;
+  background: var(--keeco-color-bg-fill);
+}
+.sess-context-dot.sess-context-free {
+  background: var(--keeco-color-bg-fill);
+  box-shadow: inset 0 0 0 1px var(--keeco-color-border);
+}
+.sess-context-usage {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--keeco-space-2);
+  margin-top: var(--keeco-space-3);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+.sess-context-usage strong {
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-control);
+  font-weight: var(--keeco-weight-medium);
 }
 .sess-context-categories {
   display: grid;
@@ -77,9 +104,11 @@
   display: flex;
   align-items: center;
   gap: var(--keeco-space-2);
+  font-weight: var(--keeco-weight-regular);
 }
 .sess-context-categories dd {
   margin: 0;
+  font-weight: var(--keeco-weight-medium);
   font-variant-numeric: tabular-nums;
 }
 .sess-context-dot {
@@ -88,35 +117,79 @@
   border-radius: var(--keeco-radius-round);
   flex-shrink: 0;
 }
-.sess-context-color-messages {
-  background: var(--keeco-color-info);
+/* Neutral luminance ladder: tone 1 (largest share) takes the strongest contrast. */
+.sess-context-tone-1 {
+  --ctx-stripe: color-mix(in srgb, var(--keeco-color-bg-container) 65%, transparent);
+  background: var(--keeco-color-text-heading);
 }
-.sess-context-color-systemTools {
-  background: color-mix(in srgb, var(--keeco-color-info) 80%, var(--keeco-color-bg-container));
+.sess-context-tone-2 {
+  --ctx-stripe: color-mix(in srgb, var(--keeco-color-bg-container) 65%, transparent);
+  background: var(--keeco-color-text-secondary);
 }
-.sess-context-color-mcpTools {
-  background: color-mix(in srgb, var(--keeco-color-info) 65%, var(--keeco-color-bg-container));
-}
-.sess-context-color-skills {
-  background: color-mix(in srgb, var(--keeco-color-info) 50%, var(--keeco-color-bg-container));
-}
-.sess-context-color-systemPrompt {
-  background: color-mix(in srgb, var(--keeco-color-info) 35%, var(--keeco-color-bg-container));
-}
-.sess-context-color-other {
+.sess-context-tone-3 {
+  --ctx-stripe: color-mix(in srgb, var(--keeco-color-text-heading) 14%, transparent);
   background: var(--keeco-color-text-tertiary);
+}
+.sess-context-tone-4 {
+  --ctx-stripe: color-mix(in srgb, var(--keeco-color-text-heading) 14%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-text-tertiary) 60%,
+    var(--keeco-color-bg-container)
+  );
+}
+.sess-context-tone-5 {
+  --ctx-stripe: color-mix(in srgb, var(--keeco-color-text-heading) 14%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-text-tertiary) 35%,
+    var(--keeco-color-bg-container)
+  );
+}
+.sess-context-tone-6 {
+  --ctx-stripe: color-mix(in srgb, var(--keeco-color-text-heading) 14%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-text-tertiary) 18%,
+    var(--keeco-color-bg-container)
+  );
+}
+/* Even tones carry a diagonal pattern so adjacent near-lightness ranks stay separable. */
+.sess-context-tone-2,
+.sess-context-tone-4,
+.sess-context-tone-6 {
+  background-image: repeating-linear-gradient(45deg, transparent 0 3px, var(--ctx-stripe) 3px 5px);
 }
 .sess-context-cache {
   margin-top: var(--keeco-space-5);
-  padding-top: var(--keeco-space-4);
-  border-top: 1px solid var(--keeco-color-split);
+  padding: var(--keeco-space-3);
+  background: var(--keeco-color-popup-fill);
+  border-radius: var(--keeco-radius-md);
+}
+/* 0% keeps an outlined empty slot instead of a gray block; null data shows no slot. */
+.sess-context-cache-meter {
+  height: 6px;
+  margin: var(--keeco-space-2) 0 var(--keeco-space-1);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-bg-fill);
+  overflow: hidden;
+}
+.sess-context-cache-meter-zero {
+  background: transparent;
+}
+.sess-context-cache-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--keeco-color-text-secondary);
 }
 .sess-context-cache-value {
-  margin: var(--keeco-space-3) 0 var(--keeco-space-2);
+  margin-top: var(--keeco-space-2);
   font-variant-numeric: tabular-nums;
 }
 .sess-context-cache-value > span {
-  color: var(--keeco-color-text-secondary);
+  color: var(--keeco-color-popup-muted);
 }
 .sess-context-cache-value strong {
   font-weight: var(--keeco-weight-medium);

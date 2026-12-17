@@ -7,11 +7,16 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, databaseStatus, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
+import { pgProjects } from '@keeco/session';
+import { allowedSessionApplication } from './helpers/session-application.js';
 
 import { registerWorkspaceSearchRoutes } from '../apps/api/src/workspace-search.js';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath as configPath
+} from './helpers/bounded-test-database.js';
 
-const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
 
 describePg('physical retirement of the Collaboration aggregate', () => {
@@ -144,7 +149,18 @@ describePg('physical retirement of the Collaboration aggregate', () => {
     );
     let actor = { tenantId: 'tenant-a', userId: 'owner' };
     const app = Fastify();
-    registerWorkspaceSearchRoutes(app, { pool, resolveActor: () => actor });
+    registerWorkspaceSearchRoutes(app, {
+      pool,
+      workspace: {
+        projects: pgProjects(pool),
+        workspaceId: 'workspace',
+        policy: {
+          forSession: () => allowedSessionApplication,
+          withResourceAccess: (_proof, _actor, _domain, _required, read) => read()
+        }
+      },
+      resolveActor: () => actor
+    });
     const search = (query: string) =>
       app.inject({
         method: 'POST',

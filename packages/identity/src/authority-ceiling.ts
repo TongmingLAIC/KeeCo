@@ -279,19 +279,12 @@ export class AuthorityCeilingSource implements AuthorityCeilingPort {
         'authority_tenant_inactive',
         `service account tenant ${String(serviceAccount['tenant_id'])} is not active`
       );
-    let scope: string[] | null = [];
-    const rawScope = serviceAccount['allowed_workspaces'];
-    if (rawScope !== null && rawScope !== undefined) {
-      try {
-        const parsed: unknown = JSON.parse(String(rawScope));
-        if (Array.isArray(parsed) && parsed.every((entry) => typeof entry === 'string')) {
-          scope = parsed;
-        } else {
-          scope = null;
-        }
-      } catch {
-        scope = null;
-      }
+    let scope: string[] = [];
+    try {
+      const parsed = JSON.parse(String(serviceAccount['allowed_workspaces'] ?? '[]'));
+      if (Array.isArray(parsed)) scope = parsed.map((entry) => String(entry));
+    } catch {
+      scope = [];
     }
     return {
       ok: true,

@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: openrouter
-  version: 0.1.0
+  version: 0.2.0
   title: OpenRouter
 spec:
   credentials:
@@ -28,3 +28,72 @@ spec:
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
           setup: { order: 26 }
+        openrouter-responses:
+          endpoint: default
+          protocol: openai.responses
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+        openrouter-messages:
+          endpoint: default
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: manual }
+          wire: { authentication: bearer }
+    embeddings:
+      routes:
+        text:
+          endpoint: default
+          protocol: openai.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+        multimodal:
+          endpoint: default
+          protocol: multimodal.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: media.js, protocol: openrouter.embeddings, path: /embeddings }
+    rerank:
+      routes:
+        rerank:
+          endpoint: default
+          protocol: cohere.rerank
+          operations: { model.rerank: 1.0.0 }
+          discovery: { mode: manual }
+    audio:
+      routes:
+        transcribe:
+          endpoint: default
+          protocol: openai.audio.transcriptions
+          operations: { model.audio.transcribe: 1.0.0 }
+          discovery: { mode: manual }
+        synthesize:
+          endpoint: default
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+    image:
+      routes:
+        generate:
+          endpoint: default
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: media.js, protocol: openrouter.images, path: /images }
+        edit:
+          endpoint: default
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter: { module: media.js, protocol: openrouter.images, path: /images }
+    video:
+      routes:
+        video:
+          endpoint: default
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: media.js
+            protocol: openrouter.videos
+            path: /videos
+            video: { statusPath: /videos, contentPath: /videos, contentSuffix: content }

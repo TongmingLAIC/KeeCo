@@ -1,4 +1,4 @@
-import { DOMParser, type Element } from '@xmldom/xmldom';
+import { DOMParser } from '@xmldom/xmldom';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
@@ -619,10 +619,9 @@ async function confirmS3Result(
   if (!response.ok)
     throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)} (HTTP ${response.status})`);
   const root = new DOMParser({
-    // xmldom 0.9 reports the legacy `errorHandler` option itself as a warning;
-    // every other diagnostic means the response is not trustworthy XML.
-    onError: onS3XmlDiagnostic,
-    errorHandler: onS3XmlDiagnostic
+    onError: () => {
+      throw new Error('Malformed S3 XML response');
+    }
   }).parseFromString(text.trimStart(), 'application/xml').documentElement;
   if (root?.localName === 'Error')
     throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)}`);
@@ -631,7 +630,7 @@ async function confirmS3Result(
     !Array.from(root.childNodes).some(
       (child) =>
         child.nodeType === 1 &&
-        (child as Element).localName === 'ETag' &&
+        child.localName === 'ETag' &&
         (child.textContent ?? '').trim()
     )
   )

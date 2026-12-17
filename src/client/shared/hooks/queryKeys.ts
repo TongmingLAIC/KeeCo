@@ -273,7 +273,8 @@ export const queryKeys = {
   },
   gatewayAPIKeys: {
     all: ['self', 'gateway', 'apiKeys'] as const,
-    list: (purpose?: string) => ['self', 'gateway', 'apiKeys', purpose ?? 'all'] as const
+    models: ['self', 'gateway', 'apiKeys', 'models'] as const,
+    list: ['self', 'gateway', 'apiKeys', 'list'] as const
   },
   gatewaySecurity: {
     policy: ['tenant', 'gateway', 'securityPolicy'] as const

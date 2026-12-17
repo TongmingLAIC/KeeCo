@@ -146,6 +146,60 @@ describe('original helper shorthand request options', () => {
 });
 
 describe('api coverage ledger', () => {
+  it('ignores absolute URL prefix checks without hiding calls to absolute URLs', async () => {
+    const root = await ledgerFixture();
+    await appendFile(
+      join(root, 'src/client/shared/api/endpoints.ts'),
+      `
+      endpoint.startsWith('https://example.test/admin/api/workspaces/');
+      fetch('https://example.test/api/v1/fetch');
+    `
+    );
+    const { literals, callSites } = await discoverFrontend(root);
+    expect(literals.map((item) => item.match)).not.toContain('/api/workspaces');
+    expect(callSites.map((item) => item.match)).toContain('/api/v1/fetch');
+  });
+
+  it('uses the registered verb for a shared path and each method of an array route', async () => {
+    const root = await ledgerFixture();
+    await writeFile(
+      join(root, 'apps/api/src/contract.ts'),
+      "export const search = { method: 'GET', path: '/api/v1/search' };"
+    );
+    await writeFile(
+      join(root, 'apps/api/src/search.ts'),
+      `
+      import { search } from './contract.js';
+      const url = '/api/v1/search/options';
+      app.post(search.path, async () => ({}));
+      app.route<{ Params: Params }>({ method: ['GET', 'POST'], url: url, handler });
+    `
+    );
+    const { routes } = await discoverNodeRoutes(root);
+    expect(
+      routes
+        .filter((route) => route.match.startsWith('/api/v1/search'))
+        .map((route) => `${route.method} ${route.match}`)
+        .sort()
+    ).toEqual(['GET /api/v1/search/options', 'POST /api/v1/search', 'POST /api/v1/search/options']);
+  });
+
+  it('distinguishes lazy SDK module keys from API paths', async () => {
+    const root = await ledgerFixture();
+    await writeFile(
+      join(root, 'src/client/shared/api/loader.ts'),
+      `
+      const sdk = {
+        '@keeco/shared/api/client': () => import('@keeco/shared/api/client'),
+        '/api/v1/items': () => import('./items')
+      };
+    `
+    );
+    const { literals } = await discoverFrontend(root);
+    expect(literals.map((item) => item.match)).not.toContain('/api/client');
+    expect(literals.map((item) => item.match)).toContain('/api/v1/items');
+  });
+
   it.each([
     'src/client/features/example',
     'packages/plugins/src/modules/example-plugin/client',

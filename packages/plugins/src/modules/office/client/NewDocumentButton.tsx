@@ -153,7 +153,7 @@ export function NewDocumentButton({
       <Modal
         open={open}
         title={interfaceCopy('新建文档')}
-        overlaySize="standard"
+        overlaySize="prompt"
         okText={interfaceCopy(
           pending.current?.place && pending.current.entry
             ? '重试移动'

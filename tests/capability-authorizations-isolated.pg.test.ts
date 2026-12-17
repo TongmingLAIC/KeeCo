@@ -6,7 +6,8 @@ import {
 import {
   boundedTestDatabase,
   dropTestSchema,
-  migrateTestSchema
+  migrateTestSchema,
+  queryText
 } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -24,6 +25,7 @@ import {
 } from '@keeco/agent-runtime';
 import {
   CapabilityPermissions,
+  permissionDigest,
   createRunToolApprovalPolicy,
   startMcpDshToolSync,
   createSessionToolApprovalPolicy
@@ -96,7 +98,10 @@ suite('unified capability authorization, isolated database', () => {
         accountId: owner.account_id,
         sessionId: owner.session_id
       };
-      const permissions = new CapabilityPermissions(pool);
+      const permissions = new CapabilityPermissions(
+        pool,
+        api.runtime.harness.capabilityCatalog.list
+      );
       const personal = (await permissions.identity(auth)).contexts.find(
         (c) => c.kind === 'personal'
       )!;
@@ -131,34 +136,37 @@ suite('unified capability authorization, isolated database', () => {
       expect(catalogue.capabilities.length).toBeGreaterThan(30);
       expect(catalogue.capabilities.every((c: { enabled: boolean }) => !c.enabled)).toBe(true);
       // Directory reads must not scale database round trips with tool count.
-      const participationReads = vi.spyOn(permissions.participation, 'list');
-      const queries = vi.spyOn(pool, 'query');
-      const allContexts = await permissions.contextsFor(
-        auth,
-        catalogue.capabilities.map((c: { id: string }) => c.id)
-      );
-      const directoryQueries = queries.mock.calls.length;
-      expect(participationReads).toHaveBeenCalledTimes(1);
-      expect(allContexts.capabilities.size).toBe(catalogue.capabilities.length);
-      expect(
-        queries.mock.calls.filter(([sql]) =>
-          String(sql).includes('FROM capability_enterprise_policies')
-        )
-      ).toHaveLength(1);
-      expect(
-        queries.mock.calls.filter(([sql]) =>
-          String(sql).includes('FROM account_capability_settings')
-        )
-      ).toHaveLength(0);
-      queries.mockClear();
-      participationReads.mockClear();
-      expect(await permissions.contexts(auth, 'knowledge.search')).toEqual(
-        allContexts.capabilities.get('knowledge.search')
-      );
-      expect(queries.mock.calls.length).toBe(directoryQueries);
-      expect(participationReads).toHaveBeenCalledTimes(1); // fresh authority, no cross-request cache
-      queries.mockRestore();
-      participationReads.mockRestore();
+      const checkContextReads = async (enterprisePolicyReads: 0 | 1) => {
+        const participationReads = vi.spyOn(permissions.participation, 'list');
+        const queries = vi.spyOn(pool, 'query');
+        try {
+          const allContexts = await permissions.contextsFor(
+            auth,
+            catalogue.capabilities.map((c: { id: string }) => c.id)
+          );
+          const directoryQueries = queries.mock.calls.length;
+          expect(participationReads).toHaveBeenCalledTimes(1);
+          expect(allContexts.capabilities.size).toBe(catalogue.capabilities.length);
+          const statements = queries.mock.calls.map(([sql]) => queryText(sql));
+          expect(
+            statements.filter((sql) => sql.includes('FROM capability_enterprise_policies'))
+          ).toHaveLength(enterprisePolicyReads);
+          expect(
+            statements.filter((sql) => sql.includes('FROM account_capability_settings'))
+          ).toHaveLength(0);
+          queries.mockClear();
+          participationReads.mockClear();
+          expect(await permissions.contexts(auth, 'knowledge.search')).toEqual(
+            allContexts.capabilities.get('knowledge.search')
+          );
+          expect(queries.mock.calls.length).toBe(directoryQueries);
+          expect(participationReads).toHaveBeenCalledTimes(1); // fresh authority, no cross-request cache
+        } finally {
+          queries.mockRestore();
+          participationReads.mockRestore();
+        }
+      };
+      await checkContextReads(0);
 
       const switchUse = (
         capability: string,
@@ -297,19 +305,15 @@ suite('unified capability authorization, isolated database', () => {
           engineConfig: {}
         }
       );
-      const businessPermissions = new CapabilityPermissions(
-        pool,
-        api.runtime.harness.capabilityCatalog.list
-      );
       const business = [
         ...knowledgeTools({
           engine: postgresEngine(pool, { detached: true }),
-          permissions: businessPermissions,
+          permissions,
           knowledge
         }),
         ...directoryTools({
           pool,
-          permissions: businessPermissions,
+          permissions,
           directory: new DirectoryService(pool)
         })
       ];
@@ -381,7 +385,10 @@ suite('unified capability authorization, isolated database', () => {
       );
       expect((await permissions.offer(run, 'knowledge.search', request))!.scope).toEqual({
         kind: 'resources',
-        contextIds: [personal.id]
+        contextIds: [personal.id],
+        definitionDigest: permissionDigest(
+          api.runtime.harness.capabilityCatalog.list('knowledge.search')[0]!.schema
+        )
       });
       expect((await switchUse('organization.people.search', true)).statusCode).toBe(410);
       await pool.query(
@@ -396,6 +403,7 @@ suite('unified capability authorization, isolated database', () => {
         allowPersistent: true,
         revision: 0
       });
+      await checkContextReads(1);
       await bindWebTools(pool, run, [...knowledgeCapabilities, 'organization.people.search']);
       await allowWebApplication(pool, api.app, owner.cookie, owner.account_id, 'directory', [
         'directory.read'
@@ -431,8 +439,25 @@ suite('unified capability authorization, isolated database', () => {
         headers: { cookie: owner.cookie }
       });
       expect(directorySettings.statusCode, directorySettings.body).toBe(200);
+      expect(
+        (
+          await pool.query(
+            `SELECT mode FROM account_capability_settings
+             WHERE owner_id=$1 AND executor_key=$2 AND capability='directory.read'`,
+            [owner.account_id, `application:${directoryBundle.installation.id}`]
+          )
+        ).rows
+      ).toEqual([{ mode: 'allow' }]);
       expect(directorySettings.json().capabilities).toEqual([
-        expect.objectContaining({ id: 'directory.read', mode: 'allow' })
+        expect.objectContaining({
+          id: 'directory.read',
+          registered: true,
+          mode: 'unset',
+          configured: false,
+          enabled: false,
+          canAuthorize: false,
+          authorizationContextIds: []
+        })
       ]);
       const stoppedDirectory = await api.app.inject({
         method: 'POST',

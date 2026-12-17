@@ -3,7 +3,7 @@ kind: Model
 metadata:
   namespace: keeco
   name: gemini
-  version: 0.1.0
+  version: 0.2.0
   title: 'Google Gemini'
 spec:
   credentials:
@@ -12,6 +12,10 @@ spec:
     gemini:
       title: 'Google Gemini'
       baseUrl: https://generativelanguage.googleapis.com/v1beta
+      credentialOptions: [api-key]
+    live:
+      title: Google Gemini Live
+      baseUrl: https://generativelanguage.googleapis.com/ws
       credentialOptions: [api-key]
   services:
     language:
@@ -28,6 +32,8 @@ spec:
               - {
                   id: gemini-3.8-flash,
                   vision: true,
+                  audio: true,
+                  video: true,
                   tools: true,
                   reasoning: true,
                   contextLength: 1048576
@@ -35,6 +41,8 @@ spec:
               - {
                   id: gemini-4-argon,
                   vision: true,
+                  audio: true,
+                  video: true,
                   tools: true,
                   reasoning: true,
                   contextLength: 1048576
@@ -42,22 +50,26 @@ spec:
               - {
                   id: gemini-3.7-flash,
                   vision: true,
+                  audio: true,
+                  video: true,
                   tools: true,
                   reasoning: true,
                   contextLength: 1048576
                 }
-              - { id: gemini-3.1-pro-preview, vision: true, tools: true }
-              - { id: gemini-3.1-flash-lite, vision: true, tools: true }
-              - { id: gemini-3-flash-preview, vision: true, tools: true }
-              - { id: gemini-2.5-pro, vision: true, tools: true }
+              - { id: gemini-3.1-pro-preview, vision: true, audio: true, video: true, tools: true }
+              - { id: gemini-3.1-flash-lite, vision: true, audio: true, video: true, tools: true }
+              - { id: gemini-3-flash-preview, vision: true, audio: true, video: true, tools: true }
+              - { id: gemini-2.5-pro, vision: true, audio: true, video: true, tools: true }
               - {
                   id: gemini-2.5-flash,
                   vision: true,
+                  audio: true,
+                  video: true,
                   tools: true,
                   reasoning: false,
                   contextLength: 1048576
                 }
-              - { id: gemini-2.5-flash-lite, vision: true, tools: true }
+              - { id: gemini-2.5-flash-lite, vision: true, audio: true, video: true, tools: true }
     embeddings:
       routes:
         embeddings:
@@ -65,3 +77,105 @@ spec:
           protocol: gemini.embeddings
           operations: { model.embed: 1.0.0 }
           discovery: { mode: manual }
+    image:
+      routes:
+        image-generate:
+          endpoint: gemini
+          protocol: openai.images.generations
+          operations: { model.image.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: gemini.image-generate
+            module: interaction.js
+            path: /interactions
+            authentication: x-goog-api-key
+        image-edit:
+          endpoint: gemini
+          protocol: openai.images.edits
+          operations: { model.image.edit: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: gemini.image-edit
+            module: interaction.js
+            path: /interactions
+            authentication: x-goog-api-key
+    audio:
+      routes:
+        speech:
+          endpoint: gemini
+          protocol: openai.audio.speech
+          operations: { model.audio.synthesize: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: gemini.speech
+            module: interaction.js
+            path: /interactions
+            authentication: x-goog-api-key
+    realtime:
+      routes:
+        live:
+          endpoint: live
+          protocol: model.realtime
+          operations: { model.realtime.stream: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            protocol: gemini.live
+            module: live.js
+            path: /google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent
+            authentication: x-goog-api-key
+    extension:
+      routes:
+        interactions:
+          endpoint: gemini
+          protocol: model.extension
+          operations:
+            {
+              model.interact: 1.0.0,
+              model.audio.music: 1.0.0,
+              model.image.predict: 1.0.0,
+              model.content.tokens: 1.0.0
+            }
+          discovery: { mode: manual }
+          adapter:
+            protocol: gemini.interactions
+            module: interaction.js
+            path: /interactions
+            authentication: x-goog-api-key
+          operationSchemas:
+            model.interact:
+              description: 向 Interactions API 提交 input 文本、图像、音频、视频或文档，返回完整步骤。
+              input:
+                type: object
+                properties: { generation_config: { type: object } }
+              output: { type: object }
+            model.audio.music:
+              description: 用 Lyria 将文字提示或多模态 input 转为音乐及歌词。
+              input:
+                type: object
+                properties: { generation_config: { type: object } }
+              output: { type: object }
+            model.image.predict:
+              description: 用 Imagen 基于 instances 生成图像。
+              path: /models/{model}:predict
+              input:
+                type: object
+                properties:
+                  {
+                    instances: { type: array, items: { type: object } },
+                    parameters: { type: object }
+                  }
+                required: [instances]
+              output:
+                {
+                  type: object,
+                  properties: { predictions: { type: array, items: { type: object } } },
+                  required: [predictions]
+                }
+            model.content.tokens:
+              description: 计算多模态内容的输入令牌数。
+              path: /models/{model}:countTokens
+              input:
+                type: object
+                properties: { contents: { type: array, items: { type: object } } }
+                required: [contents]
+              output: { type: object }

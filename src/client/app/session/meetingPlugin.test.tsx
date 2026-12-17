@@ -115,3 +115,60 @@ it('rejects invalid contracts and competing owners and mounts the bundled releas
   expect(() => owned.resolve()).toThrow();
   registrations.mockRestore();
 });
+
+it('creates a meeting session only with an active recording plugin and explicit confirmation', async () => {
+  const { fireEvent, render, screen, within } = await import('@testing-library/react');
+  const { MemoryRouter, Routes, Route } = await import('react-router-dom');
+  const { UISurfaceProvider } = await import('@keeco/shared/pluginUI/index');
+  const { MobileMeetingRecords } =
+    await import('../../../../packages/plugins/src/modules/meeting/client/MobileMeetingRecords');
+  const api = await import('@keeco/shared/api/client');
+  const create = vi.spyOn(api, 'apiCommand').mockResolvedValue({ sessionId: 'session' });
+  const root = new Context();
+  const slots = new UISurfaceRegistry(root);
+  const surface = (
+    <MobileMeetingRecords canOpenAgenda filters={null} filtered={false} invalidDates={false} />
+  );
+  const shell = (mounted: boolean) => (
+    <MemoryRouter>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            mounted ? <UISurfaceProvider value={slots}>{surface}</UISurfaceProvider> : surface
+          }
+        />
+        <Route path="/session/session" element={<p>已打开会话</p>} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const view = render(shell(false));
+  expect(screen.getByRole('button', { name: '新建会议' }).hasAttribute('disabled')).toBe(true);
+  const owner = slots
+    .scope(root, {
+      bundledPluginKey: 'keeco.meeting',
+      moduleId: 'keeco.meeting',
+      version: '0.1.0',
+      generation: 'test'
+    })
+    .plugin(bundledMeetingUIPlugin());
+  try {
+    await owner;
+    view.rerender(shell(true));
+    fireEvent.click(screen.getByRole('button', { name: '新建会议' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('会议标题'), { target: { value: '例会' } });
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: '新建会议' }));
+    await screen.findByText('已打开会话');
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      '/api/v1/sessions',
+      { title: '例会', commandKey: expect.any(String) },
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
+  } finally {
+    create.mockRestore();
+    view.unmount();
+    await owner.dispose();
+  }
+});

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@keeco/shared/api/errors';
 import { PublishAgentModal } from './PublishAgentModal';
 
 beforeAll(() => {
@@ -36,12 +37,14 @@ afterEach(cleanup);
 // installing the just-published store release.
 function renderModal(
   onPublish = vi.fn().mockResolvedValue(undefined),
-  onUsePersonal?: () => Promise<void>
+  onUsePersonal?: () => Promise<void>,
+  enterprise = false
 ) {
   render(
     <AntApp>
       <PublishAgentModal
         open
+        enterprise={enterprise}
         agentName="KeeCo 办公助手"
         memoryEnabled
         sandboxEnabled
@@ -64,9 +67,7 @@ describe('PublishAgentModal', () => {
     expect(screen.queryByRole('button', { name: '用于会话' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
     fireEvent.click(await screen.findByRole('button', { name: '用于会话' }));
-    expect(
-      await screen.findByText('暂时无法设置自己的使用配置，请重试。已发布版本与可见范围不受影响。')
-    ).toBeTruthy();
+    expect(await screen.findByText('请稍后重试；当前已发布版本不会受到影响。')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '用于会话' }));
     await waitFor(() => expect(use).toHaveBeenCalledTimes(2));
     // The activation receives NO release id — it mints its own private
@@ -99,6 +100,26 @@ describe('PublishAgentModal', () => {
     expect(await screen.findByText('发布完成')).toBeTruthy();
   });
 
+  it('keeps standard and translated release notes when the enterprise disclosure is closed', async () => {
+    const publish = renderModal(undefined, undefined, true);
+    fireEvent.change(screen.getByLabelText('版本说明 · 标准字段'), {
+      target: { value: '整理待办' }
+    });
+    const languages = screen.getByText('多语言设置');
+    fireEvent.click(languages);
+    fireEvent.change(screen.getByLabelText('版本说明 · English'), {
+      target: { value: 'Prepare tasks' }
+    });
+    fireEvent.click(languages);
+    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+    await screen.findByText('发布完成');
+    expect(publish.mock.calls[0][0]).toMatchObject({
+      releaseNotes: '整理待办',
+      i18n: { defaultLocale: 'zh-CN', translations: { en: { releaseNotes: 'Prepare tasks' } } }
+    });
+    expect(screen.getByText('可在「版本与发布」中调整成员使用范围。')).toBeTruthy();
+  });
+
   it('shows one business-level progress state while the platform prepares the release', async () => {
     let finish: (() => void) | undefined;
     const onPublish = vi.fn(
@@ -117,5 +138,59 @@ describe('PublishAgentModal', () => {
 
     finish?.();
     expect(await screen.findByText('发布完成')).toBeTruthy();
+  });
+
+  it('maps publish failures to readable causes instead of a generic retry hint', async () => {
+    const apiError = (status: number, message: string, code?: string) =>
+      new ApiError(status, message, code ? { error: { code, message } } : undefined);
+
+    // 404: the host never mounted the publish step — capability boundary.
+    const notFound = vi.fn().mockRejectedValue(apiError(404, 'Route not found', 'NOT_FOUND'));
+    renderModal(notFound);
+    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+    expect(
+      await screen.findByText(
+        '当前宿主没有提供此发布步骤所需的服务能力，无法在这里完成发布；已发布版本不受影响。'
+      )
+    ).toBeTruthy();
+    cleanup();
+
+    // 5xx / network: retry semantics preserved.
+    const unavailable = vi.fn().mockRejectedValue(apiError(503, 'admission unavailable'));
+    renderModal(unavailable);
+    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+    expect(await screen.findByText('请稍后重试；当前已发布版本不会受到影响。')).toBeTruthy();
+    cleanup();
+
+    // Other 4xx: the server-readable reason is shown verbatim, not swallowed.
+    const forbidden = vi
+      .fn()
+      .mockRejectedValue(
+        apiError(403, '当前身份没有此智能体的企业发布权限。', 'agent_admission_forbidden')
+      );
+    renderModal(forbidden);
+    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+    expect(await screen.findByText('当前身份没有此智能体的企业发布权限。')).toBeTruthy();
+    cleanup();
+
+    // Native declaration semantics the runtime does not implement: the named
+    // conformance failures are kept, plus the fix suggestion.
+    const unsupported = vi
+      .fn()
+      .mockRejectedValue(
+        apiError(
+          422,
+          'native declaration requests runtime semantics that are not implemented: ' +
+            'native_execution_target_unsupported (spec requests a non-platform deployment target or sandbox provider); ' +
+            'native_state_contract_unsupported (spec declares state contract slots)',
+          'native_execution_unsupported'
+        )
+      );
+    renderModal(unsupported);
+    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+    const readable = await screen.findByText(/本机运行时尚不支持当前声明中的这些能力/);
+    expect(readable.textContent).toContain('native_execution_target_unsupported');
+    expect(readable.textContent).toContain('native_state_contract_unsupported');
+    expect(readable.textContent).toContain('请移除这些能力或改用支持的等价配置后重试');
   });
 });

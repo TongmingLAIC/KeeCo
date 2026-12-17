@@ -1,3 +1,4 @@
+import { visibleSessionTitle } from './title.js';
 import { prepareConversationEvent } from './conversation-events.js';
 import {
   ProcessAppendGuard,
@@ -489,6 +490,7 @@ export class InMemorySessionStore
         id: input.sessionId,
         importOrigin: imported,
         tenantId: input.tenantId,
+        titleSource: input.titleSource ?? null,
         workspaceId: input.workspaceId,
         ownerType: input.ownerType,
         ownerId: input.ownerId,
@@ -662,16 +664,18 @@ export class InMemorySessionStore
     if (options?.runningOnly) throw new Error('Running session lookup requires the run ledger');
     const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
     const subjects = options?.subjects ?? [{ tenantId: scope.tenantId, userId: principalId }];
-    const principalIds = new Set(
-      [...this.core.memberships.values()]
-        .filter(
-          (m) =>
-            subjects.some(
-              (subject) => subject.tenantId === m.tenantId && subject.userId === m.principalId
-            ) &&
-            m.principalType === 'human' &&
-            m.status === 'active'
-        )
+    const memberships = [...this.core.memberships.values()].filter(
+      (m) =>
+        subjects.some(
+          (subject) => subject.tenantId === m.tenantId && subject.userId === m.principalId
+        ) &&
+        m.principalType === 'human' &&
+        m.status === 'active'
+    );
+    const principalIds = new Set(memberships.map((m) => m.sessionId));
+    const history = new Set(
+      memberships
+        .filter((m) => m.historyGrant || m.historyFromInputSeq === 0)
         .map((m) => m.sessionId)
     );
     const all = [...this.core.sessions.values()]
@@ -691,7 +695,7 @@ export class InMemorySessionStore
                 (this.core.events.get(s.id) ?? []).some(
                   (row) =>
                     row.itemId &&
-                    attentionEvent(row.type, row.payload) &&
+                    attentionEvent(row.type) &&
                     row.seq > (this.core.offsets.get(`${s.id}|items`) ?? -1)
                 ))))
       )
@@ -708,7 +712,13 @@ export class InMemorySessionStore
     const page = all.slice(start, start + limit);
     const nextCursor =
       start + limit < all.length && page.length > 0 ? (page.at(-1)?.id ?? null) : null;
-    return { sessions: page.map((s) => ({ ...s })), nextCursor };
+    return {
+      sessions: page.map((s) => ({
+        ...s,
+        title: visibleSessionTitle(s.title, s.titleSource, history.has(s.id) ? 0 : undefined)
+      })),
+      nextCursor
+    };
   }
 
   async listDebugSessions(

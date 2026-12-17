@@ -98,8 +98,8 @@ class Approvals implements RunToolApprovalPort {
 
 async function fixture(
   mode?: ToolApprovalMode,
-  policyAvailable = true,
-  permissions?: Pick<CapabilityPermissions, 'offer' | 'allows'>
+  permissions?: Pick<CapabilityPermissions, 'offer' | 'allows'>,
+  { policyAvailable = true, decision }: { policyAvailable?: boolean; decision?: boolean } = {}
 ) {
   const table = new FixtureSessionTable(),
     ledger = new MemoryRunLedger({ table });
@@ -139,6 +139,7 @@ async function fixture(
     role: 'api',
     ownerId: 'approval-test',
     publicationId: 'approval-test',
+    ...(decision !== undefined ? { spec: { decision } } : {}),
     entries: [{ id: 'persistence', name: 'persistence' }],
     moduleResolver: fixtureResolver(
       new Map([['persistence', createMemoryPersistencePlugin('persistence', [], table)]])
@@ -156,7 +157,6 @@ async function fixture(
         : {})
     },
     { publish: preview },
-    undefined,
     undefined,
     undefined,
     committedModel
@@ -316,21 +316,26 @@ function mcp(h: Fixture, readOnly = false) {
   };
 }
 
+function registerReviewer(h: Fixture) {
+  const requests: GenerateOptions[] = [];
+  class Reviewer extends LlmAdapter {
+    async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+      requests.push(options);
+      const text = '{"choice":"allow","reason":"The task requests this exact change."}';
+      yield { type: 'block-start', index: 0, blockType: 'text' };
+      yield { type: 'text-delta', index: 0, text };
+      yield { type: 'block-end', index: 0, block: { type: 'text', text } };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    }
+  }
+  h.generation.internalContext().llm.registerAdapter(['unused'], new Reviewer());
+  return requests;
+}
+
 describe('ctx.approval enforces persisted Run policy across tool adapters', () => {
   it('runs the default contextual reviewer through the live bridge and persists its exact-call approval', async () => {
     const h = await fixture('on_risk');
-    const requests: GenerateOptions[] = [];
-    class Reviewer extends LlmAdapter {
-      async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-        requests.push(options);
-        const text = '{"choice":"allow","reason":"The task requests this exact change."}';
-        yield { type: 'block-start', index: 0, blockType: 'text' };
-        yield { type: 'text-delta', index: 0, text };
-        yield { type: 'block-end', index: 0, block: { type: 'text', text } };
-        yield { type: 'finish', reason: { kind: 'stop' } };
-      }
-    }
-    h.generation.internalContext().llm.registerAdapter(['unused'], new Reviewer());
+    const requests = registerReviewer(h);
     try {
       const tool = native(h, 'idempotent', 'files.delete');
       const result = await h.execute(tool.name);
@@ -354,6 +359,60 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
       await h.close();
     }
   });
+
+  it('runs reads but requires human approval despite an old policy release without the decision service', async () => {
+    const h = await fixture('on_risk', undefined, { decision: false });
+    const requests = registerReviewer(h);
+    try {
+      expect(h.generation.internalContext().get('decision')).toBeUndefined();
+      const read = native(h, 'none', 'files.read');
+      expect((await h.execute(read.name, {}, undefined, 'read')).isError).toBe(false);
+      expect(read.body).toHaveBeenCalledOnce();
+      expect(h.port.rows.size).toBe(0);
+
+      const write = native(h);
+      const wait = vi.spyOn(h.port, 'awaitApproval').mockResolvedValueOnce('approved-by-policy');
+      const pending = h.execute(write.name);
+      await until(() => h.port.waiters.length === 1);
+      expect(wait).toHaveBeenCalledTimes(2);
+      expect(h.port.rows.get('call')).toMatchObject({
+        status: 'pending',
+        reason: 'operation-confirmation',
+        explanation: expect.stringContaining('需要你的同意')
+      });
+      expect(write.body).not.toHaveBeenCalled();
+      h.port.decide('approved');
+      expect((await pending).isError).toBe(false);
+      expect(write.body).toHaveBeenCalledOnce();
+      expect(requests).toEqual([]);
+      expect(
+        (await h.ledger.loadCorrelations(h.record.id)).some((call) => call.kind === 'model')
+      ).toBe(false);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('enforces mandatory confirmation and rechecks revoked access without the decision service', async () => {
+    const h = await fixture('full_access', undefined, { decision: false });
+    try {
+      const tool = native(h, 'none', 'files.read');
+      const waiver = vi.spyOn(h.waivers, 'waiver').mockResolvedValue('confirmation-required');
+      const pending = h.execute(tool.name);
+      await until(() => h.port.rows.size === 1);
+      expect(h.port.rows.get('call')).toMatchObject({ reason: 'mandatory-confirmation' });
+      waiver.mockResolvedValue('authorization-denied');
+      h.port.decide('approved');
+      expect(await pending).toMatchObject({
+        isError: true,
+        error: { info: { code: 'CAPABILITY_POLICY_DENIED' } }
+      });
+      expect(tool.body).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  });
+
   it.each([
     ['files.write', 'idempotent', true],
     ['files.delete', 'idempotent', true],
@@ -593,7 +652,7 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
     }
   });
   it('fails closed when the host policy is unavailable', async () => {
-    const h = await fixture('full_access', false);
+    const h = await fixture('full_access', undefined, { policyAvailable: false });
     try {
       const tool = native(h);
       expect((await h.execute(tool.name)).isError).toBe(true);
@@ -636,6 +695,10 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
           const result = await pending;
           expect(result.isError, JSON.stringify(result)).toBe(decision === 'rejected');
           expect(tool.body).toHaveBeenCalledTimes(decision === 'approved' ? 1 : 0);
+          if (decision === 'rejected' && result.isError) {
+            expect(result.error.info?.code).toBe('TOOL_APPROVAL_REJECTED');
+            expect(result.error.message).toContain('勿重复申请或绕过审批');
+          }
           if (decision === 'approved') {
             expect(await h.execute(tool.name)).toEqual(result);
             expect(tool.body).toHaveBeenCalledTimes(1);
@@ -743,7 +806,7 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
 
 describe('unified permission delegation boundary', () => {
   it('uses only ctx.approval and rejects a disabled capability without asking again', async () => {
-    const h = await fixture('full_access', true, {
+    const h = await fixture('full_access', {
       offer: async () => null,
       allows: async () => false
     });
@@ -763,7 +826,7 @@ describe('unified permission delegation boundary', () => {
 it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
   'respects the session confirmation policy after resource authorization in %s',
   async (mode) => {
-    const h = await fixture(mode, true, {
+    const h = await fixture(mode, {
       offer: async () => ({
         capability: 'knowledge.search',
         title: '检索知识',
@@ -791,7 +854,7 @@ it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
   'asks before sharing with a selected recipient in %s and waits for exact approval',
   async (mode) => {
     let approved = false;
-    const h = await fixture(mode, true, {
+    const h = await fixture(mode, {
       offer: async () => ({
         capability: 'knowledge.search',
         title: '检索知识',
@@ -843,7 +906,7 @@ it('allows a declared read-only MCP operation on demand while unknown MCP effect
 });
 
 it('keeps enterprise mandatory confirmation even with delegation and full access', async () => {
-  const h = await fixture('full_access', true, {
+  const h = await fixture('full_access', {
     offer: async () => ({
       capability: 'knowledge.search',
       title: '检索知识',

@@ -1,4 +1,4 @@
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, type LucideIcon } from 'lucide-react';
 import { FileTypeIcon } from '../fileExplorer/FileTypeIcon';
 import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { Button, ContentState, IconButton } from '@keeco/components/basic';
@@ -15,6 +15,32 @@ export function MaterialsHeadingTools({ children }: { children: ReactNode }) {
   const target = useContext(MaterialsPageContext);
   if (target) return createPortal(children, target);
   return <div className="materials-section-tools">{children}</div>;
+}
+
+export function MaterialsState({
+  icon: Icon,
+  title,
+  description,
+  actions,
+  warning = false
+}: {
+  icon: LucideIcon;
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+  warning?: boolean;
+}) {
+  return (
+    <ContentState
+      className="materials-state"
+      layout="fill"
+      tone={warning ? 'warning' : 'neutral'}
+      icon={<Icon size={30} strokeWidth={1.7} />}
+      title={title}
+      description={description}
+      actions={actions}
+    />
+  );
 }
 
 export function MaterialsSectionHeading({ children }: { children: ReactNode }) {

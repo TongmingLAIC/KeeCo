@@ -34,20 +34,19 @@ COPY deploy/container.yaml deploy/container.yaml
 COPY deploy/Dockerfile deploy/Dockerfile
 COPY deploy/project-runtime.Dockerfile deploy/project-runtime.Dockerfile
 COPY .dockerignore .prettierrc.json ./
-COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/check-plugin-platforms.mjs scripts/build-model-services.mjs scripts/build-plugin-bundles.mjs scripts/reconcile-plugin-releases.mjs scripts/
+COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plugin-bundles.mjs scripts/reconcile-plugin-releases.mjs scripts/build-model-services.mjs scripts/check-plugin-platforms.mjs scripts/
 # CI typechecks the system in its required source-checks job. Both modes build
 # the complete shipped bundle. Standalone images also run the full client typecheck.
 ARG KEECO_IMAGE_BUILD=build
 RUN NODE_OPTIONS=--max-old-space-size=4096 npm run "${KEECO_IMAGE_BUILD}"
-# The client is bundled by now. Only the packages the server entry points
-# resolve stay installed; native add-ons keep the binaries npm ci built.
-RUN node scripts/check-container.mjs --prune-packages
-# Compiler by-products and outputs the server never loads go before the
-# receipt, so its artifacts are exactly the built files that ship. Sealed
-# plugin releases are verified by digest and stay untouched.
-RUN find apps packages -name node_modules -prune -o -type f -name '*.tsbuildinfo' -exec rm -f {} + \
-  && find apps/*/dist packages/*/dist -path packages/plugins/dist/releases -prune -o -type f \( -name '*.map' -o -name '*.d.ts' \) -exec rm -f {} + \
-  && rm -rf apps/desktop/dist apps/mobile/dist apps/device-host/dist dist/plugins
+COPY scripts/console-plugins.mjs scripts/console-menu.mjs scripts/build-console-client.mjs scripts/
+RUN node scripts/console-plugins.mjs builtin
+RUN for name in platform-console tenant-console console-ui; do \
+      for base in packages/plugins/src/modules packages/plugins/dist/modules packages/plugins/dist/releases dist/plugins; do \
+        if [ -d "$base/$name" ]; then rm -r "$base/$name" || exit 1; fi; \
+      done; \
+    done
+RUN npm prune --omit=dev --no-save
 RUN node scripts/check-container.mjs --prune-links
 # The source receipt is generated here, inside the image, from the files this
 # build actually contains. It is never committed, so no PR can conflict on it.

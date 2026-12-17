@@ -1,9 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OfficeReadOnlyPreview, WordReader } from './OfficeReadOnlyPreview';
+import { OfficeBytesPreview } from './OfficeBytesPreview';
 import { FileVisualPreview } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
-import { type OfficeDocument, type XlsxSheet } from '@keeco/shared/api/types/office';
+import { type OfficeDocument } from '@keeco/shared/api/types/office';
+import { ApiError } from '@keeco/shared/api/errors';
 
 vi.mock('@keeco/plugins/documents/client/api/office', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/documents/client/api/office')>()),
@@ -18,6 +20,44 @@ const base: OfficeDocument = {
 afterEach(cleanup);
 beforeEach(() => {
   vi.mocked(invokeOffice).mockReset();
+});
+
+it('limits byte preview loading to the sheet while retaining its paging controls', () => {
+  const worker = { postMessage: vi.fn(), terminate: vi.fn(), onmessage: vi.fn() };
+  vi.stubGlobal(
+    'Worker',
+    vi.fn(function () {
+      return worker;
+    })
+  );
+  const show = (row: number) => {
+    const sheet = { name: '汇总', rowCount: 45, cells: [{ cell: 'A' + row, value: '数据' + row }] };
+    act(() => worker.onmessage({ data: { result: { targets: [sheet.name], sheet } } }));
+  };
+  try {
+    render(<OfficeBytesPreview bytes={new Uint8Array(1)} format="xlsx" onFailure={vi.fn()} />);
+    expect(screen.getByRole('status', { name: '正在读取文件…' })).toBeTruthy();
+    show(1);
+    expect(screen.getByText('数据1')).toBeTruthy();
+    const next = screen.getByRole('button', { name: '下一页' });
+    fireEvent.click(next);
+    expect(screen.getByRole('button', { name: '下一页' })).toBe(next);
+    expect(next.hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('status', { name: '正在读取文件…' })).toBeTruthy();
+    show(41);
+    expect(screen.getByText('数据41')).toBeTruthy();
+    expect(screen.queryByRole('status', { name: '正在读取文件…' })).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps delivery unavailable while opening or after access loss', async () => {
+  vi.mocked(invokeOffice).mockRejectedValueOnce(new ApiError(403, 'access revoked'));
+  render(<OfficeReadOnlyPreview name="review.docx" attachmentId="source" allowDelivery />);
+  expect(screen.queryByRole('button', { name: '下载附件' })).toBeNull();
+  await screen.findByText('暂无查看权限');
+  expect(screen.queryByRole('button', { name: /下载|转发/ })).toBeNull();
 });
 
 it('reads paginated source without an editor or any mutation request', async () => {
@@ -689,6 +729,40 @@ it('paints a read-only sheet cell pattern, diagonal rule and wrap', async () => 
   expect(cell.whiteSpace).toBe('pre-wrap');
 });
 
+it('shrinks a read-only sheet shrinkToFit cell onto one line', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '收缩',
+            rowCount: 1,
+            columnCount: 1,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              {
+                cell: 'A1',
+                value: '一段很长的文字',
+                calculation: '',
+                format: { shrinkToFit: true, fontSizePt: 20 }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="收缩.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '收缩' });
+  const cell = (screen.getByText('一段很长的文字').closest('td') as HTMLTableCellElement).style;
+  expect(cell.whiteSpace).toBe('nowrap');
+  expect(cell.fontSize).toBe('17pt');
+});
+
 it('paints a read-only sheet cell with its Excel table style banding and header emphasis', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
@@ -898,13 +972,13 @@ it('drops hidden rows and columns from the read-only sheet', async () => {
 });
 
 it('lists only the visible worksheets in the read-only page picker', async () => {
-  const sheet = (sheetId: string, name: string, extra?: Partial<XlsxSheet>): XlsxSheet => ({
+  const sheet = (sheetId: string, name: string, extra?: Record<string, unknown>) => ({
     sheetId,
     name,
     rowCount: 1,
     columnCount: 1,
     window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
-    cells: [{ cell: 'A1', value: name, calculation: '' }],
+    cells: [{ cell: 'A1', value: name, calculation: '' as const }],
     ...extra
   });
   vi.mocked(invokeOffice).mockResolvedValue({
@@ -1137,4 +1211,31 @@ it('rotates a read-only sheet cell by its text rotation', async () => {
   render(<OfficeReadOnlyPreview name="旋转.xlsx" documentId={base.documentId} />);
   await screen.findByRole('table', { name: '旋转' });
   expect(document.querySelector('[data-cell-rotation="45"]')).not.toBeNull();
+});
+
+it('drops the space before a contextual-spacing reader paragraph after the first', () => {
+  render(
+    <WordReader
+      blocks={[
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '第一段',
+          format: { spaceBeforePt: 12, contextualSpacing: true },
+          runs: [{ text: '第一段' }]
+        },
+        {
+          blockId: 'p2',
+          type: 'paragraph',
+          text: '第二段',
+          format: { spaceBeforePt: 12, contextualSpacing: true },
+          runs: [{ text: '第二段' }]
+        }
+      ]}
+    />
+  );
+  const first = screen.getByText('第一段').closest('p') as HTMLParagraphElement;
+  const second = screen.getByText('第二段').closest('p') as HTMLParagraphElement;
+  expect(first.style.marginTop).toBe('12pt');
+  expect(second.style.marginTop).toBe('0px');
 });

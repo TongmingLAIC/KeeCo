@@ -13,7 +13,15 @@ const source = () =>
   );
 const xml = (bytes: Uint8Array, name: string) =>
   new TextDecoder().decode(new OoxmlPackage(bytes).part(name));
-type Block = { type: string; text?: string; style?: string; format: Record<string, unknown> };
+type Block = {
+  blockId: string;
+  type: string;
+  text?: string;
+  style?: string;
+  format: Record<string, unknown>;
+  gridWidthsPt?: number[];
+  cells?: Array<{ background?: string; cellMarginPt?: number }>;
+};
 
 it('resolves Word heading spellings to existing styles without inventing template styles', () => {
   const original = source();
@@ -40,6 +48,40 @@ it('resolves Word heading spellings to existing styles without inventing templat
       blocks: [{ type: 'paragraph', style: 'Unregistered', text: '内容' }]
     })
   ).toThrow('样式映射');
+});
+
+it('fits a near-full title and keeps short names and units together on wide draft tables', () => {
+  const draft = engine.prepareEditorialDraft(source());
+  const title = '关于调整下一季度周末服务网点营业时间安排的试行建议';
+  const rows = [
+    [
+      '网点',
+      '到店人数（人次）',
+      '成交（单）',
+      '收入（元）',
+      '商品毛利（元）',
+      '当班人工及能耗（元）',
+      '扣费后结余（元）',
+      '是否达到目标'
+    ],
+    ['中心店', '150', '35', '2,840', '980', '300', '680', '达到']
+  ];
+  const compose = (fontSizePt?: number) =>
+    engine.compose(draft, {
+      kind: 'docx',
+      title,
+      replaceExisting: true,
+      blocks: [
+        { type: 'paragraph', text: title, style: 'Title', ...(fontSizePt && { fontSizePt }) },
+        { type: 'table', rows }
+      ]
+    }).metadata.blocks as Block[];
+  const blocks = compose();
+  expect(blocks[0]?.format.fontSizePt).toBeLessThan(19);
+  expect(compose(21)[0]?.format.fontSizePt).toBe(21);
+  const widths = blocks.find((block) => block.type === 'table')!.gridWidthsPt!;
+  expect(widths[0]).toBeGreaterThanOrEqual(45);
+  expect(widths[2]).toBeGreaterThanOrEqual(45);
 });
 
 it.each(['compose', 'transact'])(
@@ -100,7 +142,8 @@ it('preserves body indentation and heading separation through create-plan and la
   for (const text of ['先确认可验收的结果。', '再核对验收依据与依赖。'])
     expect(blocks.find((block) => block.text === text)?.format).toMatchObject({
       firstLineChars: 2,
-      lineSpacingPercent: (20 / 12) * 100,
+      lineSpacingRule: 'exact',
+      lineSpacingPt: 20,
       spaceAfterPt: 0
     });
   expect(blocks.find((block) => block.style === 'Heading1')?.format).toMatchObject({
@@ -110,6 +153,75 @@ it('preserves body indentation and heading separation through create-plan and la
     spaceAfterPt: 6
   });
 });
+
+it.each(['compose', 'transact'])(
+  'fits %s draft tables to text while keeping the original figures and subsequent edits stable',
+  (path) => {
+    const draft = engine.prepareEditorialDraft(source());
+    const rows = [
+      ['时段', '净额（元）', '原因', '复核日'],
+      ['上午', '+1,380', '两个网点延长服务时间，产生额外人力成本。', '12月11日'],
+      ['下午', '−60', '补录一张退货单。', '12月14日'],
+      ['晚间', '待核', '尚未结账。', '12月15日']
+    ];
+    const plan = {
+      kind: 'docx',
+      title: '当日收支',
+      replaceExisting: true,
+      blocks: [{ type: 'paragraph', style: 'Title', text: '收支差异说明', align: 'center' }]
+    };
+    const blank = engine.apply(engine.compose(draft, plan).document, [
+      { type: 'insertTable', rows: rows.length, columns: rows[0]!.length }
+    ]);
+    const edit = (blocks: Block[], values: string[]) =>
+      blocks
+        .filter((block) => block.type === 'cell')
+        .map((cell, index) => ({
+          type: 'setTextBody',
+          blockId: cell.blockId,
+          text: values[index]
+        }));
+    const result =
+      path === 'compose'
+        ? engine.compose(draft, { ...plan, blocks: [...plan.blocks, { type: 'table', rows }] })
+        : engine.apply(blank.document, edit(blank.metadata.blocks as Block[], rows.flat()));
+    const blocks = result.metadata.blocks as Block[];
+    expect(blocks.filter((block) => block.style === 'Title')).toEqual([
+      expect.objectContaining({
+        text: '收支差异说明',
+        format: expect.objectContaining({ align: 'center' })
+      })
+    ]);
+    expect(blocks.filter((block) => block.type === 'cell').map((cell) => cell.text)).toEqual(
+      rows.flat()
+    );
+    const table = blocks.find((block) => block.type === 'table')!;
+    expect(table.cells?.[0]).toMatchObject({ background: 'E5EDF2', cellMarginPt: 6 });
+    expect(table.cells?.[4]?.background).toBeUndefined();
+    const widths = table.gridWidthsPt!;
+    expect(widths[2]).toBeGreaterThan(widths[1]! * 2);
+    expect(widths[3]).toBeGreaterThan(60);
+    for (const text of ['净额（元）', '+1,380', '−60'])
+      expect(blocks.find((block) => block.text === text)?.format.align).toEqual('right');
+    expect(blocks.find((block) => block.text === '复核日')?.format).toMatchObject({
+      align: 'left',
+      keepNext: true
+    });
+    const doc = xml(result.document, 'word/document.xml');
+    expect(doc).toContain('<w:tblHeader/>');
+    expect(doc.match(/<w:cantSplit\/>/g)).toHaveLength(rows.length);
+    const changed = engine.apply(
+      result.document,
+      edit(
+        blocks,
+        rows.flat().map((text) => (text.includes('网点') ? '已核对' : text))
+      )
+    );
+    expect(
+      (changed.metadata.blocks as Block[]).find((block) => block.type === 'table')?.gridWidthsPt
+    ).toEqual(widths);
+  }
+);
 
 it('inherits template column proportions without copying template cell content', () => {
   const original = readFileSync(

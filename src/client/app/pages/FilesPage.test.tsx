@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import FilesPage from './FilesPage';
 import { ApiError } from '@keeco/shared/api/errors';
+import { MobileShellProvider, MobileShellTopBar } from '@keeco/components/mobile/MobileShell';
+import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
+import { MaterialHistory, MaterialsMobileHead } from '../workspace/MaterialsNavigation';
 
 vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   OfficePreviewSurface: ({
@@ -140,11 +143,206 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  sessionStorage.removeItem('keeco.materials.recent:undefined:undefined');
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
+describe('mobile files', () => {
+  function phone(path = '/files') {
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      media,
+      matches: media === MOBILE_FORM_QUERY || media === '(pointer: coarse)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }));
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <MobileShellProvider>
+          <MobileShellTopBar title="文件" />
+          <MaterialHistory>
+            <MaterialsMobileHead area="files" current="self" />
+            <BrowserHarness />
+          </MaterialHistory>
+        </MobileShellProvider>
+      </MemoryRouter>
+    );
+  }
+
+  it('keeps the native file location and search while switching between real catalog types', async () => {
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    phone('/files?section=self&folderId=folder&q=report');
+    expect(screen.queryByRole('link', { name: '模板' })).toBeNull();
+    for (const [label, type] of [
+      ['文档', 'document'],
+      ['附件', 'attachment']
+    ] as const) {
+      const link = screen.getByRole('link', { name: label });
+      await openRow(link);
+      expect(link.getAttribute('aria-current')).toBe('page');
+      expect(request).toHaveBeenCalledWith(
+        '/api/v1/files',
+        expect.objectContaining({ query: { parentId: 'folder', type, query: 'report', offset: 0 } })
+      );
+    }
+    await openRow(screen.getByRole('link', { name: '最近产物' }));
+    expect(screen.getByLabelText('页面地址').textContent).toBe(
+      '/files?section=self&folderId=folder&q=report'
+    );
+  });
+
+  it('offers the current file catalog instead of loading a native template plugin', async () => {
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    phone('/files?section=templates');
+    expect(screen.getByText('请在电脑端打开模板库。')).toBeTruthy();
+    await openRow(screen.getByRole('link', { name: '返回文件列表' }));
+    expect(screen.getByLabelText('页面地址').textContent).toBe('/files?section=self');
+  });
+
+  it('retains the folder and query when applying filters and discards cancelled changes', async () => {
+    phone();
+    await openRow(screen.findByRole('button', { name: '项目资料' }));
+    await screen.findByRole('button', { name: '调研报告' });
+    expect(screen.getByRole('link', { name: '最近产物' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('查找当前列表'), { target: { value: '调研' } });
+    fireEvent.click(screen.getByRole('button', { name: '筛选文件' }));
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: '文件类型' }));
+    fireEvent.click(
+      await screen.findByText('文档', { selector: '.ant-select-item-option-content' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(screen.getByLabelText('页面地址').textContent).not.toContain('type=');
+    fireEvent.click(screen.getByRole('button', { name: '筛选文件' }));
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: '文件类型' }));
+    fireEvent.click(
+      await screen.findByText('附件', { selector: '.ant-select-item-option-content' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: '完成' }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        '/api/v1/files',
+        expect.objectContaining({
+          query: { parentId: 'folder', type: 'attachment', query: '调研', offset: 0 }
+        })
+      )
+    );
+    fireEvent.click(screen.getByRole('button', { name: '上级文件夹' }));
+    await screen.findByRole('button', { name: '项目资料' });
+  });
+
+  it('keeps supported session deliveries in the versioned mobile catalog', async () => {
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    request.mockResolvedValue({
+      syncVersion: 'catalog-version',
+      ancestors: [],
+      directoriesReady: true,
+      data: [entry('item', 'attachment', '说明.txt')],
+      hasMore: false
+    });
+    phone();
+    await screen.findByRole('button', { name: '说明.txt' });
+    expect(await screen.findByRole('button', { name: '交付报告' })).toBeTruthy();
+  });
+
+  it('consumes an unavailable recent link and forgets it without opening it again on refresh', async () => {
+    let missing = false;
+    const file = entry('old', 'document', '已撤下的报告');
+    const read = vi.fn(() => {
+      if (missing) throw new ApiError(404, '文件已移除');
+      return file;
+    });
+    request.mockImplementation(async (path) =>
+      path.endsWith('/entry')
+        ? read()
+        : { ancestors: [], directoriesReady: true, data: [file], hasMore: false }
+    );
+    phone();
+    await openRow(screen.findByRole('button', { name: file.name }));
+    await screen.findByLabelText('文档渲染器');
+    fireEvent.click(screen.getByRole('button', { name: '关闭文档' }));
+    const recent = await screen.findByRole('region', { name: '最近打开' });
+    missing = true;
+    await openRow(within(recent).getByRole('link', { name: /已撤下的报告/ }));
+    await screen.findByText('文件已移除');
+    expect(screen.getByLabelText('页面地址').textContent).toBe('/files?section=self');
+    expect(screen.queryByRole('region', { name: '最近打开' })).toBeNull();
+    read.mockClear();
+    await openRow(screen.getByRole('button', { name: '重试' }));
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('preserves a file link across transient errors until an explicit retry succeeds', async () => {
+    const file = entry('retry', 'document', '临时报告');
+    let offline = true;
+    request.mockImplementation(async (path) => {
+      if (path.endsWith('/entry')) {
+        if (offline) throw new ApiError(503, '临时离线');
+        return file;
+      }
+      return { ancestors: [], directoriesReady: true, data: [], hasMore: false };
+    });
+    phone('/files?section=self&fileId=retry&fileKind=document&layout=grid');
+    await screen.findByText('临时离线');
+    expect(screen.getByLabelText('页面地址').textContent).toContain('fileId=retry');
+    offline = false;
+    await openRow(screen.getByRole('button', { name: '重试' }));
+    await screen.findByLabelText('文档渲染器');
+    expect(screen.getByLabelText('页面地址').textContent).toBe('/files?section=self&layout=grid');
+  });
+
+  it('opens files from a read-only menu and lists only verified recent visits', async () => {
+    request.mockImplementation(async (path) =>
+      path.endsWith('/entry')
+        ? entry('doc', 'document', '调研报告')
+        : {
+            ancestors: [],
+            directoriesReady: true,
+            access: { manage: true },
+            data: [entry('doc', 'document', '调研报告')],
+            hasMore: false
+          }
+    );
+    phone();
+    const updates = await screen.findByRole('region', { name: '最近更新' });
+    expect(within(updates).getAllByRole('link')).toHaveLength(1);
+    expect(screen.queryByRole('region', { name: '最近打开' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '调研报告 的更多操作' }));
+    expect(screen.queryByRole('menuitem', { name: '删除' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '重命名' })).toBeNull();
+    fireEvent.click(await screen.findByRole('menuitem', { name: '打开' }));
+    await screen.findByLabelText('文档渲染器');
+    fireEvent.click(screen.getByRole('button', { name: '关闭文档' }));
+    const history = await screen.findByRole('region', { name: '最近打开' });
+    expect(within(history).getByRole('link', { name: /调研报告/ })).toBeTruthy();
+    expect(command).not.toHaveBeenCalled();
+  });
+});
+
 describe('desktop-style file browser', () => {
+  function observePageEnd() {
+    let changeVisibility: ((isIntersecting: boolean) => void) | undefined;
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: IntersectionObserverCallback, { root }: IntersectionObserverInit) {
+          expect(root).toBe(screen.getByLabelText('产物文件区域'));
+          changeVisibility = (isIntersecting) =>
+            callback(
+              [{ isIntersecting } as IntersectionObserverEntry],
+              this as unknown as IntersectionObserver
+            );
+        }
+
+        observe() {}
+        disconnect() {}
+        takeRecords() {
+          return [];
+        }
+      }
+    );
+    return (visible: boolean) => changeVisibility?.(visible);
+  }
+
   it('opens personal, shared and result lists without a session sidebar', async () => {
     const { unmount } = render(
       <MemoryRouter initialEntries={['/files?section=self']}>
@@ -172,6 +370,102 @@ describe('desktop-style file browser', () => {
     );
     expect(await screen.findByRole('button', { name: '交付报告' })).toBeTruthy();
   });
+  it.each([401, 403, 404, 503])(
+    'keeps earlier pages only for a transient error on page two (%s)',
+    async (status) => {
+      const changeVisibility = observePageEnd();
+      const offsets: number[] = [];
+      request.mockImplementation(async (path, { query }) => {
+        if (path !== '/api/v1/files') return { scopes: [] };
+        offsets.push(query.offset);
+        if (query.offset && offsets.length === 2) throw new ApiError(status, '目录不可用');
+        return {
+          ancestors: [],
+          hasMore: !query.offset,
+          directoriesReady: true,
+          data: [
+            query.offset
+              ? entry('more', 'attachment', '下页.txt')
+              : entry('old', 'attachment', '私有附件.txt')
+          ]
+        };
+      });
+      render(
+        <MemoryRouter initialEntries={['/files?section=self']}>
+          <BrowserHarness />
+        </MemoryRouter>
+      );
+      await screen.findByRole('button', { name: '私有附件.txt' });
+      act(() => changeVisibility(true));
+      await screen.findByText('目录不可用');
+      expect(Boolean(screen.queryByRole('button', { name: '私有附件.txt' }))).toBe(status === 503);
+      if (status === 503) {
+        const retry = screen.getByRole('button', { name: '重试' });
+        expect(retry.closest('.file-system-content')).toBeTruthy();
+        fireEvent.click(retry);
+        await screen.findByRole('button', { name: '下页.txt' });
+        expect(offsets).toEqual([0, 1, 1]);
+        expect(screen.getByRole('button', { name: '私有附件.txt' })).toBeTruthy();
+      }
+    }
+  );
+  it('retains directory rows on a failed refresh, then removes them on access loss', async () => {
+    const first = {
+      ancestors: [],
+      directoriesReady: true,
+      data: [entry('item', 'attachment', '发布清单.xlsx')],
+      hasMore: false
+    };
+    let status = 0;
+    request.mockImplementation(async (path) => {
+      if (path !== '/api/v1/files') return { scopes: [] };
+      if (status) throw new ApiError(status, status === 503 ? '暂时无法连接' : '目录权限已撤销');
+      return first;
+    });
+    render(
+      <MemoryRouter initialEntries={['/files?section=self']}>
+        <BrowserHarness />
+      </MemoryRouter>
+    );
+    const row = await screen.findByRole('button', { name: '发布清单.xlsx' });
+    status = 503;
+    fireEvent.click(screen.getByRole('button', { name: '刷新文件列表' }));
+    const notice = await screen.findByText('暂时无法连接');
+    expect(notice.closest('.status-notice--overlay')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '发布清单.xlsx' })).toBe(row);
+    status = 403;
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByText('目录权限已撤销');
+    expect(screen.queryByText('发布清单.xlsx')).toBeNull();
+  });
+  it('restarts pagination when the directory changes between pages', async () => {
+    const changeVisibility = observePageEnd();
+    const offsets: number[] = [];
+    request.mockImplementation(async (path, { query }) => {
+      if (path !== '/api/v1/files') return { version: 'a' };
+      offsets.push(query.offset);
+      const first = offsets.length === 1;
+      return {
+        ancestors: [],
+        hasMore: first,
+        directoriesReady: true,
+        syncVersion: first ? 'a' : 'b',
+        data: [
+          entry('file', 'attachment', first ? '原版.txt' : query.offset ? '过期页.txt' : '新版.txt')
+        ]
+      };
+    });
+    render(
+      <MemoryRouter initialEntries={['/files?section=self']}>
+        <BrowserHarness />
+      </MemoryRouter>
+    );
+    await screen.findByRole('button', { name: '原版.txt' });
+    act(() => changeVisibility(true));
+    await screen.findByRole('button', { name: '新版.txt' });
+    expect(offsets).toEqual([0, 1, 0]);
+    expect(screen.queryByRole('button', { name: /原版|过期页/ })).toBeNull();
+  });
   it('appends the next page when the end of the file list comes into view', async () => {
     const listPage = vi.fn((offset: number) => ({
       ancestors: [],
@@ -182,26 +476,7 @@ describe('desktop-style file browser', () => {
     request.mockImplementation(async (path, { query }) =>
       path === '/api/v1/files' ? listPage(query.offset) : { scopes: [] }
     );
-    let changeVisibility: ((isIntersecting: boolean) => void) | undefined;
-    vi.stubGlobal(
-      'IntersectionObserver',
-      class {
-        constructor(callback: IntersectionObserverCallback, { root }: IntersectionObserverInit) {
-          expect(root).toBe(screen.getByLabelText('产物文件区域'));
-          changeVisibility = (isIntersecting) =>
-            callback(
-              [{ isIntersecting } as IntersectionObserverEntry],
-              this as unknown as IntersectionObserver
-            );
-        }
-
-        observe() {}
-        disconnect() {}
-        takeRecords() {
-          return [];
-        }
-      }
-    );
+    const changeVisibility = observePageEnd();
     render(
       <MemoryRouter initialEntries={['/files?section=self']}>
         <BrowserHarness />
@@ -440,34 +715,38 @@ describe('desktop-style file browser', () => {
     await screen.findByRole('button', { name: /^调研报告$/ });
     expect(screen.getByLabelText('产物文件区域').scrollTop).toBe(180);
   });
-  it('rechecks the source after returning and never shows a previously opened document on denial', async () => {
-    let denied = false;
-    const file = entry('doc', 'document', '评审记录');
-    request.mockImplementation(async (path) => {
-      if (path.endsWith('/entry')) {
-        if (denied) throw Object.assign(new Error('forbidden'), { status: 403 });
-        return file;
-      }
-      return { data: [file], ancestors: [], hasMore: false, directoriesReady: true };
-    });
-    render(
-      <MemoryRouter initialEntries={['/files?section=self&q=评审']}>
-        <BrowserHarness />
-      </MemoryRouter>
-    );
-    const row = await screen.findByRole('button', { name: '评审记录' });
-    await openRow(row);
-    await screen.findByLabelText('文档渲染器');
-    fireEvent.click(screen.getByRole('button', { name: '返回文件列表' }));
-    denied = true;
-    await openRow(row);
-    await screen.findByText('没有此文件的读取权限');
-    expect(screen.queryByLabelText('文档渲染器')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^返回列表$/ }));
-    // Issue #93: the search input lives in the materials navigation, so the
-    // surviving filter state is the q term in the page address.
-    expect(screen.getByLabelText('页面地址').textContent).toContain('q=评审');
-  });
+  it.each([403, 404])(
+    'unmounts the previously verified document on loss of access (%s)',
+    async (status) => {
+      let denied = false;
+      const file = entry('doc', 'document', '评审记录');
+      request.mockImplementation(async (path) => {
+        if (path.endsWith('/entry')) {
+          if (denied) throw new ApiError(status, '文件已移除');
+          return file;
+        }
+        return { data: [file], ancestors: [], hasMore: false, directoriesReady: true };
+      });
+      render(
+        <MemoryRouter initialEntries={['/files?section=self&q=评审']}>
+          <BrowserHarness />
+        </MemoryRouter>
+      );
+      const row = await screen.findByRole('button', { name: '评审记录' });
+      await openRow(row);
+      await screen.findByLabelText('文档渲染器');
+      fireEvent.click(screen.getByRole('button', { name: '返回文件列表' }));
+      denied = true;
+      await openRow(row);
+      await screen.findByText(status === 403 ? '没有此文件的读取权限' : '文件已移除');
+      expect(screen.queryByRole('button', { name: '重试文件预览' })).toBeNull();
+      expect(screen.queryByLabelText('文档渲染器')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /^返回列表$/ }));
+      // Issue #93: the search input lives in the materials navigation, so the
+      // surviving filter state is the q term in the page address.
+      expect(screen.getByLabelText('页面地址').textContent).toContain('q=评审');
+    }
+  );
   it('opens attachments with their attachment identity and returns to the same folder', async () => {
     request.mockImplementation(async (path) =>
       path.endsWith('/entry')

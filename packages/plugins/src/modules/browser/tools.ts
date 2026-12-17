@@ -11,6 +11,7 @@
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { BrowserNetworkPolicy, isPublicHost } from '@keeco/contracts';
 import type { BrowserUseService, RunContext } from '@keeco/browser-use';
 import type { InteractionScope } from '@keeco/interaction-runtime';
 import type { ObservationPart } from '@keeco/interaction-contracts';
@@ -281,12 +282,17 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
     id: 'browser.open',
     activity: 'webOpen',
     description:
-      '打开网页，进行网络搜索并核实公开来源的最新信息，例如今天的新闻、实时资讯或官方公告（web search, latest news）。可直接打开新闻媒体的滚动新闻页、官方发布页或搜索引擎 URL，返回首个 DOM 摘要与目标引用。用 browser.read 读取正文和来源链接。按日期查资讯时核对发布时间，区分当天发布和首页推荐。每次打开都会创建独立资源；准备换站时，用 browser.close 释放已读完的资源。默认隔离启动，URL 经出口策略检查；attachRef 仅用于宿主登记的浏览器，连接后只操作新建标签页。',
+      '打开网页，进行网络搜索并核实公开来源的最新信息，例如今天的新闻、实时资讯或官方公告（web search, latest news）。只需核对公开搜索结果、标题或公告摘要时优先用 temporary=true，读取首屏后自动释放，不切换当前标签。需要交互、继续用 browser.read 读取正文和来源链接或向用户展示页面时，正常打开并保留标签。按日期查资讯时核对发布时间，区分当天发布和首页推荐。默认隔离启动，URL 经出口策略检查；attachRef 仅用于宿主登记的浏览器，连接后只操作新建标签页。',
     sideEffect: 'write',
     schema: {
       type: 'object',
       properties: {
         url: { type: 'string', description: '要打开的 http(s) URL' },
+        temporary: {
+          type: 'boolean',
+          description:
+            '临时读取公开网址的首个 DOM 摘要，自动关闭，无后续操作引用。须提供 url，不指定 attachRef 或 providerId。'
+        },
         attachRef: {
           type: 'string',
           description: '宿主登记的 attach 端点引用（仅操作员在配置中登记的 ref；未登记则拒绝）'
@@ -453,6 +459,48 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
 ] as const;
 
 const urlSchema = z.string().url().max(2_048);
+const publicNetwork = new BrowserNetworkPolicy();
+function publicUrl(value: string | undefined): string | undefined {
+  const url = value && URL.parse(value);
+  if (
+    !url ||
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    !isPublicHost(url.hostname) ||
+    /\.(?:local|internal|lan|localhost|home\.arpa)$/i.test(url.hostname) ||
+    !publicNetwork.check(url.href).allowed
+  )
+    return undefined;
+  for (const key of url.searchParams.keys())
+    if (
+      /(?:^|[-_])(?:token|password|secret|authorization|api[-_]?key|signature|credential|auth)$/i.test(
+        key
+      )
+    )
+      return undefined;
+  url.hash = '';
+  return url.href;
+}
+function temporaryPartSummary(part: ObservationPart) {
+  if (part.mode !== 'dom' || (part.url && !publicUrl(part.url))) return [];
+  const nodes = part.nodes.flatMap(({ role, name, nameTruncated, href, sensitive }) => {
+    if (!name || sensitive) return [];
+    const link = publicUrl(href);
+    if (href && !link) return [];
+    return [
+      { role, name, ...(nameTruncated ? { nameTruncated } : {}), ...(link ? { href: link } : {}) }
+    ];
+  });
+  return [
+    {
+      mode: part.mode,
+      origin: part.url ? safeOrigin(part.url) : null,
+      truncated: part.truncated,
+      nodes
+    }
+  ];
+}
 const resourceIdSchema = z
   .string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -462,6 +510,7 @@ export interface BrowserToolContext {
   readonly scope: InteractionScope;
   readonly run: RunContext;
   readonly resourceId?: string;
+  readonly signal?: AbortSignal;
 }
 
 export type ToolInvoke = (
@@ -483,6 +532,17 @@ export function createBrowserUseToolAccess(service: BrowserUseService): ToolInvo
     switch (id) {
       case 'browser.open': {
         const url = args['url'] === undefined ? undefined : urlSchema.parse(args['url']);
+        const temporary = z.boolean().optional().parse(args['temporary']);
+        if (temporary && !publicUrl(url))
+          return {
+            opened: false,
+            dispatchRefused: true,
+            error: {
+              code: 'invalid_request',
+              message: 'Temporary pages require a public HTTP(S) URL without credentials.',
+              recovery: 'reconfigure'
+            }
+          };
         const attachRef =
           args['attachRef'] === undefined
             ? undefined
@@ -500,11 +560,24 @@ export function createBrowserUseToolAccess(service: BrowserUseService): ToolInvo
         const result = await service.open({
           scope: context.scope,
           context: context.run,
+          ...(temporary ? { temporary } : {}),
+          ...(temporary && context.signal ? { signal: context.signal } : {}),
           ...(url === undefined ? {} : { url }),
           ...(attachRef === undefined ? {} : { attachRef }),
           ...(providerId === undefined ? {} : { providerId })
         });
         if (!result.opened) return result;
+        if (result.closed)
+          return {
+            opened: true,
+            closed: true,
+            temporary: true,
+            navigation: { url: publicUrl(result.navigation?.url) ?? null },
+            observation: {
+              truncated: result.observation.truncated,
+              parts: result.observation.parts.flatMap(temporaryPartSummary)
+            }
+          };
         return {
           opened: true,
           resourceId: result.resourceId,

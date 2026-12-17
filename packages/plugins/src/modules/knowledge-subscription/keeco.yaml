@@ -2,7 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: knowledge-subscription
-  version: 1.0.0
+  version: 1.1.0
   icon: icon.svg
   title: KeeCo 内容订阅
   description: 从选定的科技新闻来源持续跟踪报道，按你关注的主题生成简报。可以先预览来源、保存订阅方案，再在会话里生成带原文链接的简报，也可以把一份已交付的简报制作成视频。
@@ -40,9 +40,9 @@ spec:
     knowledge.brief:
       kind: session
       entry: keeco-knowledge-subscription
-      version: 1.0.0
+      version: 1.1.0
       title: 生成新闻简报
-      description: 获取近期 AI 与科技新闻，使用当前会话的宿主模型生成有来源引用和真实配图的中文简报。只需提供用户需求，默认最近 5 天及已配置来源，应用负责执行预算。宿主会把简报正文、配图和来源直接渲染到对话里，返回的只有一份摘要；不要复述简报内容，只用一两句话说明本期主题、条数和来源。无可验证新闻时明确失败。
+      description: 获取近期 AI 与科技新闻，使用当前会话的宿主模型生成有来源引用和真实配图的中文简报。只需提供用户需求，回看天数使用所选订阅方案的天数（未选方案时为最近 5 天），用户当场说了天数时以用户为准；来源默认使用已配置来源，应用负责执行预算。宿主会把简报正文、配图和来源直接渲染到对话里，返回的只有一份摘要；不要复述简报内容，只用一两句话说明本期主题、条数和来源。无可验证新闻时明确失败。
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/knowledge.brief
@@ -53,9 +53,9 @@ spec:
     knowledge.video:
       kind: session
       entry: keeco-knowledge-subscription
-      version: 1.0.0
+      version: 1.1.0
       title: 将简报制作成视频
-      description: 把当前对话最近一份知识订阅简报制作成带配音和字幕的视频，并由宿主直接交付可播放成片。只在用户明确要求制作视频时调用；用户只要求生成简报时不要调用，简报交付后也不要自行接着制作视频。宿主自动读取已交付简报及配图，不需要文件路径、附件ID、模型参数，也不重新抓取新闻。
+      description: 把当前对话最近一份知识订阅简报制作成带配音和字幕的视频，并由宿主直接交付可播放成片。只在用户明确要求制作视频时调用；用户只要求生成简报时不要调用，简报交付后也不要自行接着制作视频。宿主自动读取已交付简报及配图，不需要文件路径、附件ID、模型参数，也不重新抓取新闻。用户这句话里明确说了画幅时传对应的 orientation（横版 landscape、竖版 portrait），没说时不传，由订阅方案和本机全局设置决定。对用户说话只用中文的横版、竖版。
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/knowledge.video
@@ -68,7 +68,7 @@ spec:
       entry: keeco-knowledge-subscription
       version: 1.0.0
       title: 查看来源和方案
-      description: 查看当前用户可订阅的新闻来源，以及已保存方案的名称、来源、关注点、标识和版本。创建或修改方案前可先查询。
+      description: 查看当前用户可订阅的新闻来源，以及已保存方案的名称、来源、关注点、最近天数、视频画幅、标识和版本。创建或修改方案前可先查询。
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/knowledge.plans.list
@@ -79,9 +79,9 @@ spec:
     knowledge.plans.save:
       kind: session
       entry: keeco-knowledge-subscription
-      version: 1.0.0
+      version: 1.1.0
       title: 保存订阅方案
-      description: 按用户要求保存订阅方案。来源名称取自 knowledge.plans.list。新建时只传名称、来源和关注点；修改时还须传原方案的 planId 和 version，并保留用户未要求修改的字段。关注点是选填的，用户没有提时留空并直接保存。保存后可在插件页面使用或设置定时任务。
+      description: 按用户要求保存订阅方案。来源名称取自 knowledge.plans.list。新建时先逐项询问缺少的信息（来源、名称、关注点、最近天数、视频画幅），一次只问一项；修改时还须传原方案的 planId 和 version，并保留用户未要求修改的字段。关注点是选填的，用户没有提时留空。days 是简报回看最近几天的天数（1 到 90）；orientation 是该方案做视频时的画幅，跟随全局设置、横版或竖版。对用户说话只用中文，不要出现 follow、landscape、portrait 这类英文。保存后可在插件页面使用或设置定时任务。
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/knowledge.plans.save
@@ -159,7 +159,7 @@ spec:
       entry: keeco-knowledge-subscription
       version: 1.0.0
       title: 查看本机运行配置
-      description: 查看本机知识订阅运行配置：FFmpeg/FFprobe 绝对路径、额外放行的图片 CDN 域名列表。
+      description: 查看本机知识订阅运行配置：FFmpeg/FFprobe 绝对路径、全局视频画幅、额外放行的图片 CDN 域名列表。
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/knowledge.config.get
@@ -170,9 +170,9 @@ spec:
     knowledge.config.save:
       kind: session
       entry: keeco-knowledge-subscription
-      version: 1.0.0
+      version: 1.1.0
       title: 保存本机运行配置
-      description: 保存本机知识订阅运行配置（FFmpeg/FFprobe 绝对路径、额外放行的图片 CDN 域名）。保存即生效，无需重启。
+      description: 保存本机知识订阅运行配置（FFmpeg/FFprobe 绝对路径、全局视频画幅、额外放行的图片 CDN 域名）。videoOrientation 是全局视频画幅，landscape 横版、portrait 竖版，方案里选「跟随全局设置」的做视频时用它；用户没有要改画幅时不传，不传保留原设置。保存即生效，无需重启。
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/knowledge.config.save
@@ -369,20 +369,20 @@ spec:
         i18n:
           zh-CN:
             title: 查看本机运行配置
-            description: 查看 FFmpeg 和 FFprobe 路径，以及额外放行的配图域名。
+            description: 查看 FFmpeg 和 FFprobe 路径、全局视频画幅，以及额外放行的配图域名。
           en:
             title: View host settings
-            description: See the FFmpeg and FFprobe paths and the extra allowed image hosts.
+            description: See the FFmpeg and FFprobe paths, the default video format and the extra allowed image hosts.
     knowledge.config.save:
       order: 15
       metadata:
         i18n:
           zh-CN:
             title: 保存本机运行配置
-            description: 设置 FFmpeg 和 FFprobe 路径，或增删额外放行的配图域名，保存即生效。
+            description: 设置 FFmpeg 和 FFprobe 路径、全局视频画幅，或增删额外放行的配图域名，保存即生效。
           en:
             title: Save host settings
-            description: Set the FFmpeg and FFprobe paths, or add and remove allowed image hosts. Takes effect immediately.
+            description: Set the FFmpeg and FFprobe paths or the default video format, or add and remove allowed image hosts. Takes effect immediately.
   operationGroups:
     sources:
       order: 1

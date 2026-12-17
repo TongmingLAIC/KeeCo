@@ -1,8 +1,10 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ChevronRight } from 'lucide-react';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectMark } from './ProjectAppearance';
+import { ProjectFolderSummary } from './ProjectFolderSummary';
 import { getProject, projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
 
 export function SessionConversationTitle({
@@ -17,8 +19,10 @@ export function SessionConversationTitle({
   if (!projectId && !title) return null;
   return (
     <div className="sess-conversation-title">
-      {projectId && <SessionProjectTitle key={projectId} projectId={projectId} />}
-      {projectId && title && <span aria-hidden="true">/</span>}
+      {projectId && (
+        <SessionProjectTitle key={projectId} projectId={projectId} showFolders={!!title} />
+      )}
+      {projectId && title && <ChevronRight size={14} aria-hidden />}
       {title && (
         <div className="sess-conversation-name">
           <h1 title={title}>{title}</h1>
@@ -29,7 +33,13 @@ export function SessionConversationTitle({
   );
 }
 
-function SessionProjectTitle({ projectId }: { projectId: string }) {
+function SessionProjectTitle({
+  projectId,
+  showFolders
+}: {
+  projectId: string;
+  showFolders: boolean;
+}) {
   useInterfaceLanguage();
   const [project, setProject] = useState<ProjectView>();
   const [revision, setRevision] = useState(0);
@@ -52,9 +62,12 @@ function SessionProjectTitle({ projectId }: { projectId: string }) {
     };
   }, [projectId, revision]);
   return (
-    <Link className="sess-project-title" to={projectManagementHref(projectId)} title={name}>
-      <ProjectMark appearance={project?.appearance} size={16} />
-      <span>{name}</span>
-    </Link>
+    <>
+      <Link className="sess-project-title" to={projectManagementHref(projectId)} title={name}>
+        <ProjectMark appearance={project?.appearance} size={16} />
+        <span>{name}</span>
+      </Link>
+      {showFolders && project && <ProjectFolderSummary project={project} compact />}
+    </>
   );
 }

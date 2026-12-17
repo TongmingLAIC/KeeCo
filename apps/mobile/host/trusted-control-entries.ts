@@ -6,10 +6,6 @@ import {
   type CapabilityPermissions,
   type RunApprovalRouteContext
 } from '@keeco/execution-plane/harness-portable';
-import {
-  humanDecisionRoutes,
-  type HumanDecisionRouteContext
-} from '@keeco/plugin-platform/portable';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import { trustedRouteEntry } from './trusted-route-entry.js';
@@ -41,21 +37,6 @@ export function buildTrustedControlEntries(input: {
   refresh(tenantId: string, sessionId: string): Promise<void>;
   kick(): void;
 }): Map<string, TrustedEntryHandler> {
-  const actor = async () => {
-    const localOwner = await input.resolveOwner();
-    return localOwner?.scope
-      ? {
-          ownerId: localOwner.ownerId,
-          tenantId: localOwner.scope.tenantId,
-          userId: localOwner.scope.userId
-        }
-      : null;
-  };
-  const runtime = async (code: string) => {
-    const value = await input.runtime();
-    if (!value) throw new RouteError(503, code, '执行服务暂不可用。');
-    return value;
-  };
   const settled = async (run: { tenantId: string; sessionId?: string | null }) => {
     input.kick();
     if (run.sessionId) await input.refresh(run.tenantId, run.sessionId);
@@ -69,10 +50,10 @@ export function buildTrustedControlEntries(input: {
         invalid,
         failure,
         async context() {
-          const identity = await actor();
-          if (!identity)
-            throw new RouteError(401, 'decision_authentication_required', '请重新打开 KeeCo。');
-          const owner = await runtime('execution_unavailable');
+          const identity = (await input.resolveOwner())?.scope;
+          if (!identity) throw new RouteError(401, 'authentication_required', '请重新打开 KeeCo。');
+          const owner = await input.runtime();
+          if (!owner) throw new RouteError(503, 'execution_unavailable', '执行服务暂不可用。');
           const runs = input.stores().runs;
           return {
             store: runs,
@@ -97,27 +78,6 @@ export function buildTrustedControlEntries(input: {
               decided: settled
             }),
             changed: settled
-          };
-        }
-      })
-    );
-  for (const route of humanDecisionRoutes)
-    entries.set(
-      route.operation,
-      trustedRouteEntry<HumanDecisionRouteContext>(route, {
-        payload: mobileControlPayloads[route.operation],
-        invalid,
-        failure,
-        async context() {
-          const owner = await runtime('decision_unavailable');
-          return {
-            actor,
-            decisions: owner.decisions,
-            async answered(runId, sessionId, identity) {
-              input.kick();
-              await owner.router.route(runId);
-              await input.refresh(identity.tenantId, sessionId);
-            }
           };
         }
       })

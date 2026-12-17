@@ -1,15 +1,33 @@
-import { useId, useState, type CSSProperties } from 'react';
-import { ArrowRight, CornerDownLeft, Network } from 'lucide-react';
-import { Button, ContentState, ListItemButton, theme } from '@keeco/components/basic';
+import { useId, useMemo, useState } from 'react';
+import { Button, ContentState, Disclosure, theme } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { LibraryContent } from '../library-content';
+import { MemoryGraphCanvas } from './MemoryGraphCanvas';
 
 type Overview = Extract<LibraryContent, { view: 'graph' }>;
 type Neighborhood = Extract<LibraryContent, { view: 'neighbors' }>;
 type Edge = Neighborhood['edges'][number];
+type Graph = NonNullable<Overview['graph']>;
+type Entity = Graph['nodes'][number];
 
 function ranked(counts: Record<string, number>) {
   return Object.entries(counts).sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
+}
+
+function useGraphColors() {
+  const { token } = theme.useToken();
+  return [
+    token.cyan,
+    token.geekblue,
+    token.purple,
+    token.gold,
+    token.green,
+    token.magenta,
+    token.blue,
+    token.volcano,
+    token.lime,
+    token.orange
+  ].map((color) => 'color-mix(in srgb, ' + color + ' 74%, var(--keeco-color-text-secondary))');
 }
 
 function Distribution({
@@ -21,28 +39,23 @@ function Distribution({
   total: number;
   entityTypes?: boolean;
 }) {
-  const { token } = theme.useToken();
-  const colors = [token.cyan, token.geekblue, token.purple, token.gold, token.green, token.magenta];
+  const colors = useGraphColors();
   const entries = ranked(counts);
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
   const shown = expanded ? entries : entries.slice(0, 6);
   const label = copy(entityTypes ? '实体类型' : '关系类型');
-  const colorAt = (index: number) =>
-    colors[index]
-      ? 'color-mix(in srgb, ' + colors[index] + ' 74%, var(--keeco-color-text-secondary))'
-      : 'var(--keeco-color-text-tertiary)';
+  const colorAt = (index: number) => colors[index % colors.length];
   const sum = entries.reduce((acc, [, count]) => acc + count, 0);
   let end = 0;
   const slices =
     entityTypes && sum
-      ? entries.slice(0, 6).map(([, count], index) => {
+      ? entries.map(([, count], index) => {
           const start = end;
           end += (count / sum) * 100;
           return colorAt(index) + ' ' + start + '% ' + end + '%';
         })
       : [];
-  if (entries.length > 6) slices.push(colorAt(6) + ' ' + end + '% 100%');
   return (
     <section className="library-distribution">
       <h3>{label}</h3>
@@ -102,110 +115,260 @@ function Distribution({
   );
 }
 
-export function LibraryGraphOverview({ data }: { data: Overview }) {
-  return data.nodes ? (
+export function LibraryGraphOverview({
+  data,
+  selected,
+  neighborhood,
+  searchNodes,
+  onSelect
+}: {
+  data?: Overview;
+  selected?: string;
+  neighborhood?: Neighborhood;
+  searchNodes?: Entity[];
+  onSelect?(id?: string): void;
+}) {
+  const palette = useGraphColors();
+  const base = data?.graph;
+  const current =
+    selected &&
+    neighborhood?.entity === selected &&
+    (base?.truncated || !base?.nodes.some((node) => node.id === selected))
+      ? neighborhood
+      : undefined;
+  const graph = useMemo(
+    () => (current ? withNeighborhood(base, current, searchNodes) : base),
+    [base, current, searchNodes]
+  );
+  const distribution = data && (
     <div className="library-distributions">
       <Distribution entityTypes total={data.nodes} counts={data.node_types} />
       <Distribution total={data.edges} counts={data.relations} />
     </div>
-  ) : (
-    <ContentState title={copy('图谱中暂无实体')} />
   );
-}
-
-function Branch({
-  edges,
-  incoming,
-  open
-}: {
-  edges: Edge[];
-  incoming?: boolean;
-  open(id: string): void;
-}) {
+  if (!graph?.nodes.length) {
+    if (!data?.nodes) return <ContentState title={copy('图谱中暂无实体')} />;
+    return (
+      <div className="memory-graph-view">
+        <p className="library-meta">{copy('当前连接仅提供类型统计，可搜索实体查看关系。')}</p>
+        {distribution}
+      </div>
+    );
+  }
+  const typeNames = new Set([
+    ...ranked(data?.node_types ?? {}).map(([name]) => name),
+    ...graph.nodes.map((node) => node.type)
+  ]);
+  const colors = new Map(
+    Array.from(typeNames, (name, index) => [
+      name,
+      name ? palette[index % palette.length] : 'var(--keeco-color-text-tertiary)'
+    ])
+  );
+  const names = new Map(graph.nodes.map((node) => [node.id, node.label || node.id]));
+  const neighborhoodOnly = !data || !base?.nodes.length;
+  const title = copy(neighborhoodOnly ? '实体邻域' : '关系全图');
+  const detailEdges = graph.edges.filter(
+    (edge) =>
+      (edge.source === selected || edge.target === selected) &&
+      names.has(edge.source) &&
+      names.has(edge.target)
+  );
+  const count = copy('{{nodes}} 个实体 · {{edges}} 条关系', {
+    nodes: neighborhoodOnly ? graph.nodes.length : data.nodes,
+    edges: neighborhoodOnly ? graph.edges.length : data.edges
+  });
   return (
-    <div className="library-map-side" data-direction={incoming ? 'in' : 'out'}>
-      <span className="library-direction-label">
-        {copy(incoming ? '指向当前实体的关系' : '当前实体指向的关系')}
-      </span>
-      <ul
-        className="library-branch"
-        data-direction={incoming ? 'in' : 'out'}
-        aria-label={copy(incoming ? '指向当前实体的关系' : '当前实体指向的关系')}
-      >
-        {edges.map((edge, index) => {
-          const id = incoming ? edge.source : edge.target;
-          return (
-            <li
-              key={JSON.stringify([edge.source, edge.relation, edge.target, index])}
-              aria-label={[edge.source, edge.relation, edge.target].join(' ')}
-            >
-              <ListItemButton
-                className="library-map-node"
-                data-library-item={id}
-                onClick={() => open(id)}
-                aria-label={id}
-              >
-                <strong>{id}</strong>
-              </ListItemButton>
-              <span className="library-edge-name">
-                {edge.relation}
-                <ArrowRight size={14} aria-hidden />
-              </span>
+    <div className="memory-graph-view">
+      <section className="memory-graph-panel">
+        <header className="memory-graph-heading">
+          <h3>{title}</h3>
+          <span className="library-meta">{count}</span>
+          {graph.truncated && !neighborhoodOnly && (
+            <span className="library-meta">
+              {copy('当前展示 {{nodes}} 个实体、{{edges}} 条关系', {
+                nodes: graph.nodes.length,
+                edges: graph.edges.length
+              })}
+            </span>
+          )}
+        </header>
+        <MemoryGraphCanvas
+          graph={graph}
+          title={title}
+          colors={colors}
+          selected={selected}
+          onSelect={(id) => onSelect?.(id)}
+        />
+        <ul className="memory-graph-legend" aria-label={copy('实体类型')}>
+          {Array.from(colors).map(([type, color]) => (
+            <li key={type}>
+              <i style={{ background: color }} aria-hidden />
+              {type || copy('类型未知')}
             </li>
-          );
-        })}
-      </ul>
+          ))}
+        </ul>
+      </section>
+      {selected && names.has(selected) && (
+        <RelationDetails
+          entity={selected}
+          names={names}
+          edges={detailEdges}
+          partial={current ? current.truncated : graph.truncated}
+          onSelect={(id) => onSelect?.(id)}
+        />
+      )}
+      {distribution && (
+        <Disclosure className="memory-graph-breakdown">
+          <Disclosure.Summary>{copy('类型分布')}</Disclosure.Summary>
+          {distribution}
+        </Disclosure>
+      )}
     </div>
   );
 }
 
-export function LibraryNeighborhood({
-  data,
-  open
+function withNeighborhood(
+  base: Graph | undefined,
+  current: Neighborhood,
+  searchNodes?: Entity[]
+): Graph {
+  const { entity } = current;
+  const direct = (edge: Edge) => edge.source === entity || edge.target === entity;
+  const visible = base?.edges ?? [];
+  const returned = current.edges.filter(direct);
+  const incident = mergeDirectEdges(returned, visible.filter(direct), current.truncated);
+  const nodes = new Map(base?.nodes.map((node) => [node.id, node]));
+  const hits = new Map(searchNodes?.map((node) => [node.id, node]));
+  const addNode = (id: string) => {
+    const existing = nodes.get(id);
+    const hit = hits.get(id);
+    if (!existing || hit)
+      nodes.set(id, {
+        id,
+        label: hit?.label && hit.label !== id ? hit.label : existing?.label || id,
+        type: existing?.type || hit?.type || ''
+      });
+  };
+  addNode(entity);
+  for (const edge of incident) {
+    addNode(edge.source);
+    addNode(edge.target);
+  }
+  return {
+    nodes: [...nodes.values()],
+    edges: [...visible.filter((edge) => !direct(edge)), ...incident],
+    truncated: true
+  };
+}
+
+function mergeDirectEdges(neighbors: Edge[], visible: Edge[], partial: boolean) {
+  const remaining = new Set(visible.keys());
+  const take = (edge: Edge, exact: boolean) => {
+    for (const index of remaining) {
+      const known = visible[index]!;
+      if (
+        known.source !== edge.source ||
+        known.target !== edge.target ||
+        known.relation !== edge.relation
+      )
+        continue;
+      const weightMatches = exact
+        ? (known.weight ?? null) === (edge.weight ?? null)
+        : known.weight == null || edge.weight == null;
+      if (!weightMatches) continue;
+      remaining.delete(index);
+      return known;
+    }
+  };
+  // Older neighbor reads omit weight. Match exact weights first so an unknown cannot consume a distinct parallel edge.
+  const matches = neighbors.map((edge) => take(edge, true));
+  const edges = neighbors.map((edge, index) => {
+    const match = matches[index] ?? take(edge, false);
+    return edge.weight == null && match?.weight != null ? { ...edge, weight: match.weight } : edge;
+  });
+  return partial ? [...edges, ...Array.from(remaining, (index) => visible[index]!)] : edges;
+}
+
+function RelationDetails({
+  entity,
+  names,
+  edges,
+  partial,
+  onSelect
 }: {
-  data: Neighborhood;
-  open(id: string): void;
+  entity: string;
+  names: Map<string, string>;
+  edges: Edge[];
+  partial: boolean;
+  onSelect(id: string): void;
 }) {
-  const { token } = theme.useToken();
-  const incoming = data.edges.filter((e) => e.target === data.entity && e.source !== data.entity);
-  const outgoing = data.edges.filter((e) => e.source === data.entity && e.target !== data.entity);
-  const loops = data.edges.filter((e) => e.source === data.entity && e.target === data.entity);
   return (
-    <section>
-      <div
-        className="library-map"
-        style={{ '--library-in': token.cyan, '--library-out': token.geekblue } as CSSProperties}
-      >
-        <div className="library-map-key" aria-hidden>
-          {incoming.length > 0 && <span>{copy('指向当前实体的关系')}</span>}
-          {outgoing.length > 0 && <span data-direction="out">{copy('当前实体指向的关系')}</span>}
-        </div>
-        {incoming.length > 0 && <Branch incoming edges={incoming} open={open} />}
-        <div className="library-map-focus">
-          <span className="library-focus-label">
-            <Network size={15} aria-hidden /> {copy('当前实体')}
-          </span>
-          <h3 tabIndex={-1} data-current-entity>
-            {data.entity}
-          </h3>
-          {!data.truncated && (
-            <small>{copy('关系数：{{count}}', { count: data.edges.length })}</small>
-          )}
-          {loops.map((edge, index) => (
-            <span className="library-loop" key={index}>
-              <CornerDownLeft size={14} aria-label={copy('自身关系')} />
-              {edge.relation}
-            </span>
-          ))}
-        </div>
-        {outgoing.length > 0 && <Branch edges={outgoing} open={open} />}
-      </div>
-      {!data.edges.length && <ContentState title={copy('这个实体暂无关联')} />}
-      {data.truncated && (
-        <p className="library-meta">
-          {copy('仅显示前 {{count}} 条关系', { count: data.edges.length })}
-        </p>
+    <section className="memory-graph-detail" aria-label={copy('关系详情')}>
+      <header className="memory-graph-detail-heading">
+        <h3 tabIndex={-1} data-current-entity>
+          {names.get(entity) || entity}
+        </h3>
+        <span className="library-meta">
+          {partial
+            ? copy('已加载 {{count}} 条直接关系', { count: edges.length })
+            : copy('关系数：{{count}}', { count: edges.length })}
+        </span>
+      </header>
+      {edges.length > 0 ? (
+        <RelationTable entity={entity} edges={edges} names={names} onSelect={onSelect} />
+      ) : (
+        !partial && <p className="library-meta">{copy('这个实体暂无关联')}</p>
       )}
     </section>
+  );
+}
+
+function RelationTable({
+  entity,
+  edges,
+  names,
+  onSelect
+}: {
+  entity: string;
+  edges: Edge[];
+  names?: Map<string, string>;
+  onSelect(id: string): void;
+}) {
+  return (
+    <table aria-label={copy('关系详情')}>
+      <thead>
+        <tr>
+          {['方向', '关系类型', '关联实体', '权重'].map((heading) => (
+            <th key={heading} scope="col">
+              {copy(heading)}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {edges.map((edge, index) => {
+          const outgoing = edge.source === entity;
+          const other = outgoing ? edge.target : edge.source;
+          const loop = other === entity;
+          return (
+            <tr key={index}>
+              <td>{copy(loop ? '自身关系' : outgoing ? '出向' : '入向')}</td>
+              <td>{edge.relation}</td>
+              <td>
+                {loop ? (
+                  names?.get(entity) || entity
+                ) : (
+                  <Button type="link" inline size="small" onClick={() => onSelect(other)}>
+                    {names?.get(other) || other}
+                  </Button>
+                )}
+              </td>
+              <td>{edge.weight ?? '—'}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }

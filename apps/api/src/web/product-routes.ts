@@ -24,6 +24,7 @@ import { readAgentPublicationStatuses } from '../agent-release-grants.js';
 import { artifactsSkillAccess } from '../execution-binding.js';
 import { registerMatterHistoryRoutes } from '../matter-history.js';
 import { createOfficePluginToolInvoker } from '../office-invoker.js';
+import { postgresEngine } from '@keeco/storage';
 import { registerSessionMemoryRoutes } from '../session-memory.js';
 import { pgWorkflowHost } from '../workflow-host-pg.js';
 import { pgSessionStore } from '@keeco/plugins/sessions';
@@ -244,7 +245,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
       }
     });
   }
-  if (pool) registerSessionMemoryRoutes(app, pool);
+  if (pool) registerSessionMemoryRoutes(app, postgresEngine(pool, { detached: true }));
   if (matter) {
     registerMatterHistoryRoutes(app, {
       service: matter,

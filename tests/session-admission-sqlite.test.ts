@@ -535,6 +535,50 @@ describe('queue claim and withdraw', () => {
 });
 
 describe('input evidence', () => {
+  it('keeps timeline provenance and claims without the tool closure', async () => {
+    const scope = { tenantId: 'tenant-a' };
+    const accepted = await accept({ attachmentVersionIds: ['version'] });
+    if (accepted.outcome !== 'accepted') throw new Error('unreachable');
+    const { sessionId, inputId } = accepted;
+    const read = () => admission.getSessionItemInput(scope, sessionId, inputId);
+    expect(await read()).toStrictEqual(await admission.getInput(scope, sessionId, inputId));
+    const claim = { claimedByRun: 'run', requestRef: 'session-input:' + inputId };
+    await admission.markInputEvidence(
+      scope,
+      sessionId,
+      inputId,
+      'runtime_received',
+      { claim },
+      after(1000)
+    );
+    const large = 'x'.repeat(128 * 1024);
+    const provenance = {
+      peerAccess: { pairingId: 'pair', deviceId: 'phone' },
+      localOwnerAuthentication: { kind: 'local-owner', ownerId: 'owner', deviceId: 'desktop' },
+      onBehalfOf: { source: 'automation' },
+      accountAuthentication: null
+    };
+    const ceiling = { ...provenance, executionBinding: { tools: [large] } };
+    await database.query('UPDATE session_inputs SET authority_ceiling=? WHERE id=?', [
+      JSON.stringify(ceiling),
+      inputId
+    ]);
+    const full = await admission.getInput(scope, sessionId, inputId);
+    expect(full).toMatchObject({ claim, authorityCeiling: ceiling });
+    let bytes = 0;
+    const stop = database.observeOperations((event) => {
+      bytes += event.readBytes;
+    });
+    expect(await read()).toStrictEqual({ ...full, authorityCeiling: provenance });
+    stop();
+    expect(bytes).toBeGreaterThan(0);
+    expect(bytes).toBeLessThan(large.length);
+    expect(await admission.getSessionItemInput(scope, 'other', inputId)).toBeNull();
+    expect(
+      await admission.getSessionItemInput({ tenantId: 'other' }, sessionId, inputId)
+    ).toBeNull();
+  });
+
   it('writes only the contract transitions', async () => {
     const first = await accept();
     if (first.outcome !== 'accepted') throw new Error('unreachable');

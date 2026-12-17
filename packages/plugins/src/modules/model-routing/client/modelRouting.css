@@ -90,7 +90,16 @@
 .model-routing-block {
   container: model-routing / inline-size;
 }
+.model-routing-decision {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 8px;
+  align-items: center;
+  padding-block-start: 10px;
+  border-top: 1px solid var(--keeco-color-border);
+}
 @container model-routing (max-width: 640px) {
+  .model-routing-decision,
   .model-routing .model-routing-modes,
   .model-routing .model-routing-strategies {
     grid-template-columns: minmax(0, 1fr);

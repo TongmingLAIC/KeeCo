@@ -3,7 +3,11 @@ import { newEntityId } from '@keeco/ids';
 import { HarnessBootstrap, AgentRunOrchestrator } from '@keeco/execution-plane';
 import { nativeToolRecoveryPlan } from '../packages/execution-plane/src/harness/native-tool-recovery.js';
 import { cancelledStreamedReadReceipt, foldInputProcessing } from '@keeco/harness';
-import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
+import {
+  buildExecutionBinding,
+  type ModelClient,
+  type ModelGenerateRequest
+} from '@keeco/agent-runtime';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { ToolRuntime, ToolRunContext, ApprovalService } from '@keeco/harness/runtime/tools';
 import { LlmDispatchBlockedError } from '@keeco/harness/runtime/models';
@@ -214,10 +218,38 @@ it.each(['pre-model', 'pre-tool'] as const)(
   }
 );
 
-it.each(['input-accept', 'model-receipt', 'tool-receipt'] as const)(
+it.each(['input-accept', 'model-receipt', 'tool-receipt', 'refusal-receipt'] as const)(
   'recovers after commit confirmations are exhausted and the old holder exits at %s',
   async (boundary) => {
     const f = await fixture();
+    const refused = boundary === 'refusal-receipt';
+    const start = refused
+      ? {
+          ...f.start,
+          executionGeneration: 0,
+          executionBinding: buildExecutionBinding({
+            sessionGuidanceVersion: 2,
+            principal: {
+              tenantId: f.start.ownership.tenantId,
+              workspaceId: 'workspace',
+              subject: { kind: 'user', id: newEntityId() },
+              source: 'http-session',
+              delegatedBy: null
+            },
+            agent: null,
+            model: null,
+            tools: [],
+            skills: [],
+            budget: { maxCalls: 20, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
+            compilerVersion: 'refusal-replay-test',
+            targetRequirements: {
+              networkPolicy: null,
+              deploymentTarget: null,
+              sandboxProvider: null
+            }
+          })
+        }
+      : f.start;
     let orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
     const accept = f.ledger.acceptRunInput.bind(f.ledger);
     const receipt = f.ledger.recordReceipt.bind(f.ledger);
@@ -235,7 +267,7 @@ it.each(['input-accept', 'model-receipt', 'tool-receipt'] as const)(
       .mockImplementation(async (record, result) => {
         await receipt(record, result);
         if (
-          boundary === `${record.kind}-receipt` &&
+          (refused ? record.kind === 'tool' : boundary === `${record.kind}-receipt`) &&
           (!failedCall || failedCall === record.callId)
         ) {
           failedCall = record.callId;
@@ -243,7 +275,7 @@ it.each(['input-accept', 'model-receipt', 'tool-receipt'] as const)(
         }
       });
     try {
-      const selected = await orchestrator.selectOrCreate(f.start);
+      const selected = await orchestrator.selectOrCreate(start);
       if (selected.path !== 'bridge') throw Error('bridge expected');
       const inputId = newEntityId();
       const delivery = orchestrator.deliver(f.runId, inputId, 'write once then continue');
@@ -259,12 +291,19 @@ it.each(['input-accept', 'model-receipt', 'tool-receipt'] as const)(
       receiptSpy.mockRestore();
       await orchestrator.dispose();
       orchestrator = new AgentRunOrchestrator({ bootstrap: f.host, ledger: f.ledger });
-      const resumed = await orchestrator.selectOrCreate({ ...f.start, resume: true });
+      const resumed = await orchestrator.selectOrCreate({ ...start, resume: true });
       if (resumed.path !== 'bridge') throw Error('bridge expected');
       expect(resumed.run.ownership.writerFence).not.toBe(selected.run.ownership.writerFence);
       await resumed.run.whenIdle();
       expect(f.requests).toHaveLength(2);
-      expect(f.effect).toHaveBeenCalledTimes(1);
+      expect(f.effect).toHaveBeenCalledTimes(refused ? 0 : 1);
+      if (refused) {
+        const result = resumed.run.agent.session
+          .workingEvents()
+          .find((e) => e.type === 'tool/result');
+        expect(result?.data.error?.code).toBe('UNKNOWN_TOOL');
+        expect(receipts.find((row) => row.kind === 'tool')?.intent?.notDispatched).toBe(true);
+      }
       expect((await f.ledger.loadRunInputs(f.runId)).every((row) => row.processedAt)).toBe(true);
       const after = await f.ledger.loadCorrelations(f.runId);
       for (const row of receipts)

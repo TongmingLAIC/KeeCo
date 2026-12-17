@@ -1,6 +1,9 @@
+import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import { GatewayKeyService, InMemoryGatewayApiKeyStore } from '@keeco/model-gateway';
+import { keyAccess, keyCatalog } from '../apps/api/src/gateway-key-models.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { isEntityId } from '@keeco/ids';
+import { isEntityId, newEntityId } from '@keeco/ids';
 import { registerGatewayRoutes } from '../apps/api/src/gateway.js';
 import { registerSelfGatewayRoutes } from '../apps/api/src/self-gateway.js';
 
@@ -63,7 +66,7 @@ describe('API-key gateway surface', () => {
   it('lists authorized models for the key tenant (OpenAI list shape)', async () => {
     const server = await app({ keys: makeKeys({ userId: 'user-1' }) });
     const ok = await server.inject({
-      url: '/api/gateway/v1/models',
+      url: '/api/llm/v1/models',
       headers: { authorization: 'Bearer gk_valid' }
     });
     expect(ok.statusCode).toBe(200);
@@ -72,12 +75,12 @@ describe('API-key gateway surface', () => {
       data: [{ id: 'keeco/test', object: 'model', owned_by: 'keeco', created: 0 }]
     });
 
-    const noHeader = await server.inject({ url: '/api/gateway/v1/models' });
+    const noHeader = await server.inject({ url: '/api/llm/v1/models' });
     expect(noHeader.statusCode).toBe(401);
     expect(noHeader.json().error.code).toBe('invalid_api_key');
 
     const bad = await server.inject({
-      url: '/api/gateway/v1/models',
+      url: '/api/llm/v1/models',
       headers: { authorization: 'Bearer gk_wrong' }
     });
     expect(bad.statusCode).toBe(401);
@@ -98,7 +101,7 @@ describe('API-key gateway surface', () => {
     });
     const ok = await server.inject({
       method: 'POST',
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       headers: { authorization: 'Bearer gk_valid' },
       payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
     });
@@ -120,7 +123,7 @@ describe('API-key gateway surface', () => {
 
     const repeated = await server.inject({
       method: 'POST',
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       headers: { authorization: 'Bearer gk_valid' },
       payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
     });
@@ -130,7 +133,7 @@ describe('API-key gateway surface', () => {
 
     const noModel = await server.inject({
       method: 'POST',
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       headers: { authorization: 'Bearer gk_valid' },
       payload: { messages: [{ role: 'user', content: 'hi' }] }
     });
@@ -138,7 +141,7 @@ describe('API-key gateway surface', () => {
 
     const noMessages = await server.inject({
       method: 'POST',
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       headers: { authorization: 'Bearer gk_valid' },
       payload: { model: 'keeco/test', messages: [] }
     });
@@ -146,7 +149,7 @@ describe('API-key gateway surface', () => {
 
     const anonymous = await server.inject({
       method: 'POST',
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
     });
     expect(anonymous.statusCode).toBe(401);
@@ -157,36 +160,36 @@ describe('API-key gateway surface', () => {
     const authz = { authorization: 'Bearer gk_valid' };
 
     const getChat = await server.inject({
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       headers: authz
     });
     expect(getChat.statusCode).toBe(405);
 
-    const responses = await server.inject({ url: '/api/gateway/v1/responses', headers: authz });
+    const responses = await server.inject({ url: '/api/llm/v1/responses', headers: authz });
     expect(responses.statusCode).toBe(405);
     expect(responses.json().error.code).toBe('method_not_allowed');
 
-    const embeddings = await server.inject({ url: '/api/gateway/v1/embeddings', headers: authz });
+    const embeddings = await server.inject({ url: '/api/llm/v1/embeddings', headers: authz });
     expect(embeddings.statusCode).toBe(405);
 
     const anthropicMessages = await server.inject({
-      url: '/api/gateway/anthropic/v1/messages',
+      url: '/api/llm/anthropic/v1/messages',
       headers: authz
     });
     expect(anthropicMessages.statusCode).toBe(405);
 
     const geminiTemplate = await server.inject({
       method: 'POST',
-      url: '/api/gateway/v1/models/gemini-pro:generateContent',
+      url: '/api/llm/v1/models/gemini-pro:generateContent',
       headers: authz,
       payload: {}
     });
     expect(geminiTemplate.statusCode).toBe(503);
 
-    const anthropicBase = await server.inject({ url: '/api/gateway/anthropic', headers: authz });
+    const anthropicBase = await server.inject({ url: '/api/llm/anthropic', headers: authz });
     expect(anthropicBase.statusCode).toBe(404);
 
-    const anthropicV1 = await server.inject({ url: '/api/gateway/anthropic/v1', headers: authz });
+    const anthropicV1 = await server.inject({ url: '/api/llm/anthropic/v1', headers: authz });
     expect(anthropicV1.statusCode).toBe(404);
   });
 });
@@ -222,103 +225,206 @@ describe('session gateway completion IDs', () => {
 });
 
 describe('self-service gateway API keys', () => {
-  it('lists and revokes only the authenticated user personal keys', async () => {
-    const queries: Array<{ sql: string; params: unknown[] }> = [];
-    const pool = {
-      query: async (sql: string, params: unknown[]) => {
-        queries.push({ sql, params });
-        if (sql.includes('AND id = $3')) {
-          return { rowCount: params[2] === 'key-mine' ? 1 : 0, rows: [] };
-        }
-        return {
-          rowCount: 1,
-          rows: [
-            {
-              id: 'key-mine',
-              tenant_id: 'tenant-a',
-              user_id: 'user-a',
-              name: 'Mine',
-              token_preview: 'lkdg_mine…1234',
-              status: 'active',
-              purpose: 'coding_agent',
-              app_kind: 'coding_agent',
-              expires_at: null,
-              last_used_at: null,
-              created_at: new Date('2026-01-01T00:00:00.000Z'),
-              updated_at: new Date('2026-01-01T00:00:00.000Z')
-            }
-          ]
-        };
-      }
-    };
-    const revoked: string[] = [];
-    const keys = {
-      revoke: async (_tenantId: string, id: string) => {
-        revoked.push(id);
-        return {
-          id,
-          tenantId: 'tenant-a',
-          userId: 'user-a',
-          name: 'Mine',
-          tokenPreview: 'lkdg_mine…1234',
-          scopes: {},
-          status: 'revoked',
-          expiresAt: null,
-          lastUsedAt: null,
-          revokedAt: '2026-01-01T00:00:01.000Z',
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:01.000Z',
-          serviceAccountId: null,
-          purpose: 'coding_agent',
-          appKind: 'coding_agent'
-        };
-      }
-    };
-    const server = Fastify({ logger: false });
+  it('resolves the full Gemini path to the granted catalog row and rechecks it before dispatch', async () => {
+    const server = Fastify();
     cleanup.push(() => server.close());
-    registerSelfGatewayRoutes(server, {
-      pool: pool as never,
-      keys: keys as never,
-      modelCall: null,
-      listAuthorizedModels: async () => [],
-      resolveActor: () => ({ tenantId: 'tenant-a', userId: 'user-a' })
+    const keys = new GatewayKeyService(new InMemoryGatewayApiKeyStore(), {
+      secrets: new SecretsBox({ masterKey: generateMasterKey() })
     });
-
-    const listed = await server.inject({
-      url: '/api/self/v1/gateway/api-keys?purpose=coding_agent'
-    });
-    expect(listed.statusCode, listed.body).toBe(200);
-    expect(queries[0]?.params).toEqual(['tenant-a', 'user-a', 'coding_agent']);
-    expect(queries[0]?.sql).toContain('user_id = $2');
-    expect(listed.json().data).toEqual([
-      expect.objectContaining({
-        id: 'key-mine',
-        tenantId: 'tenant-a',
-        userId: 'user-a',
-        tokenPreview: 'lkdg_mine…1234',
-        purpose: 'coding_agent',
-        appKind: 'coding_agent'
-      })
-    ]);
-
-    const foreign = await server.inject({
-      method: 'POST',
-      url: '/api/self/v1/gateway/api-keys/delete?id=key-theirs'
-    });
-    expect(foreign.statusCode, foreign.body).toBe(404);
-    expect(revoked).toEqual([]);
-
-    const mine = await server.inject({
-      method: 'POST',
-      url: '/api/self/v1/gateway/api-keys/delete?id=key-mine'
-    });
-    expect(mine.statusCode, mine.body).toBe(200);
-    expect(mine.json()).toMatchObject({
-      id: 'key-mine',
+    const model = {
+      id: newEntityId(),
+      modelId: 'private/vendor/flash:2',
+      provider: 'Private',
+      name: 'Flash'
+    };
+    const { token } = await keys.create({
+      tenantId: 'tenant-a',
       userId: 'user-a',
-      status: 'revoked',
-      tokenPreview: 'lkdg_mine…1234'
+      name: 'test',
+      scopes: { models: [model.id] }
     });
-    expect(revoked).toEqual(['key-mine']);
+    let live = true;
+    let revokeBeforeDispatch = false;
+    registerGatewayRoutes(server, {
+      keys,
+      keyAccess: async () => (live ? [model] : []),
+      listAuthorizedModels: async () => [],
+      modelCall: null,
+      nativeCall: async ({ modelIdentifier, responseModelId, request }) => {
+        expect(modelIdentifier).toBe(model.id);
+        expect(responseModelId).toBe(model.modelId);
+        if (revokeBeforeDispatch) live = false;
+        await request.validateInput?.();
+        return { status: 200, headers: {}, body: new Response('{}').body! };
+      }
+    });
+    const send = () =>
+      server.inject({
+        method: 'POST',
+        url: '/api/llm/v1/models/private/vendor/flash:2:generateContent',
+        headers: { 'x-goog-api-key': token },
+        payload: { contents: [] }
+      });
+    expect((await send()).statusCode).toBe(200);
+    revokeBeforeDispatch = true;
+    expect((await send()).statusCode).toBe(403);
+  });
+
+  it('binds copies and dispatches to the live account and exact model grants', async () => {
+    const server = Fastify();
+    cleanup.push(() => server.close());
+    const model = {
+      id: newEntityId(),
+      modelId: 'private:flash',
+      upstreamModelId: 'flash',
+      name: 'Flash',
+      provider: 'H100'
+    };
+    const other = {
+      ...model,
+      id: newEntityId(),
+      modelId: 'custom',
+      upstreamModelId: 'vendor/other:2'
+    };
+    let authorized = true;
+    const provider = {
+      id: newEntityId(),
+      providerKey: 'private',
+      name: model.provider,
+      status: 'active',
+      ownerUserId: 'user-a',
+      credentialRef: newEntityId()
+    };
+    const records = [model, other].map((m) => ({
+      ...m,
+      providerId: provider.id,
+      status: 'enabled',
+      ownerUserId: provider.ownerUserId
+    }));
+    const catalog = keyCatalog(
+      {
+        listModels: async () => records,
+        listProviders: async () => [provider],
+        getModel: async (_tenant: string, id: string) => records.find((m) => m.id === id) ?? null,
+        getProvider: async () => provider
+      } as never,
+      {
+        canUse: async (_actor: unknown, m: { id: string }) => authorized || m.id === other.id
+      } as never
+    );
+    const actor = { tenantId: 'tenant-a', userId: 'user-a' };
+    expect(await catalog(actor, true)).toEqual([]);
+    const audit: string[] = [];
+    const calls: string[] = [];
+    const pool = {
+      query: async (sql: string, params: string[]) => ({
+        rows: sql.includes('AS account_id')
+          ? [
+              {
+                account_id: 'account-' + params[0],
+                owner_user_id: params[0],
+                authentication_mode: 'account'
+              }
+            ]
+          : [{ id: actor.userId, tenant_id: actor.tenantId, kind: 'organization', name: 'tenant' }]
+      })
+    } as never;
+    const store = new InMemoryGatewayApiKeyStore();
+    const keys = new GatewayKeyService(store, {
+      secrets: new SecretsBox({ masterKey: generateMasterKey() })
+    });
+    registerSelfGatewayRoutes(server, {
+      pool,
+      keys,
+      keyCatalog: catalog,
+      resolveActor: () => actor,
+      auditCopy: async (_pool, _actor, id) => {
+        audit.push(id);
+      },
+      modelCall: null,
+      listAuthorizedModels: async () => []
+    });
+    registerGatewayRoutes(server, {
+      keys,
+      keyAccess: keyAccess(pool, catalog, null),
+      modelCall: async ({ modelIdentifier }) => {
+        calls.push(modelIdentifier);
+        return { content: 'ok' };
+      },
+      listAuthorizedModels: async () => []
+    });
+    const url = '/api/self/v1/gateway/api-keys';
+    expect((await server.inject({ url: url + '/models' })).json().data).toMatchObject([
+      { id: model.id, modelId: 'private/flash', provider: 'H100' },
+      { id: other.id, modelId: 'private/vendor/other:2' }
+    ]);
+    const create = (modelScope: string[]) =>
+      server.inject({
+        method: 'POST',
+        url,
+        payload: { name: 'Laptop', modelScope, expiresAt: null }
+      });
+    expect((await create([])).statusCode).toBe(400);
+    expect((await create([model.id, model.id])).statusCode).toBe(400);
+    expect((await create([newEntityId()])).statusCode).toBe(403);
+    records[1]!.upstreamModelId = model.upstreamModelId;
+    expect((await create([model.id, other.id])).statusCode).toBe(403);
+    records[1]!.upstreamModelId = other.upstreamModelId;
+    const created = await create([model.id]);
+    expect(created.statusCode).toBe(201);
+    const { id } = created.json();
+    const list = async () => (await server.inject({ url })).json().data;
+    expect(await list()).toEqual([created.json()]);
+    expect(created.json()).toMatchObject({ modelScope: [model.id], recoverable: true });
+    for (const field of ['token', 'tokenHash', 'tokenCiphertext', 'purpose', 'appKind'])
+      expect(created.json()).not.toHaveProperty(field);
+    const action = (name: string) =>
+      server.inject({ method: 'POST', url: url + '/' + name + '?id=' + id });
+    const copied = await action('copy');
+    expect(copied.statusCode).toBe(200);
+    expect(copied.headers['cache-control']).toBe('no-store');
+    const token = copied.json().token;
+    expect((await action('copy')).json().token).toBe(token);
+    expect(audit).toEqual([id, id]);
+    const stored = await store.findById(actor.tenantId, id);
+    expect(stored?.tokenCiphertext).toBeTruthy();
+    expect(JSON.stringify(stored)).not.toContain(token);
+    actor.userId = 'other';
+    expect(await list()).toEqual([]);
+    for (const op of ['copy', 'rotate', 'delete']) expect((await action(op)).statusCode).toBe(404);
+    actor.userId = 'user-a';
+    const headers = { authorization: 'Bearer ' + token };
+    const models = async () =>
+      (await server.inject({ url: '/api/llm/v1/models', headers })).json().data;
+    expect(await models()).toMatchObject([{ id: 'private/flash' }]);
+    const send = (model: string) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/llm/v1/chat/completions',
+        headers,
+        payload: { model, messages: [{ role: 'user', content: 'hello' }] }
+      });
+    for (const invalid of [
+      model.id,
+      model.modelId,
+      'flash',
+      'H100/flash',
+      'private/vendor/other:2'
+    ])
+      expect((await send(invalid)).statusCode).toBe(403);
+    expect((await send('private/flash')).statusCode).toBe(200);
+    provider.status = 'disabled';
+    expect(await models()).toEqual([]);
+    provider.status = 'active';
+    authorized = false;
+    expect(await models()).toEqual([]);
+    expect((await send('private/flash')).statusCode).toBe(403);
+    expect(calls).toEqual([model.id]);
+    expect((await action('rotate')).statusCode).toBe(200);
+    expect((await action('copy')).json().token).not.toBe(token);
+    expect((await send('private/flash')).statusCode).toBe(401);
+    expect((await action('delete')).statusCode).toBe(200);
+    expect((await action('copy')).statusCode).toBe(403);
+    expect((await store.findById(actor.tenantId, id))?.tokenCiphertext).toBeNull();
   });
 });

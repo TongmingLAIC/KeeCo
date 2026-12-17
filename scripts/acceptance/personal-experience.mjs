@@ -282,8 +282,6 @@ try {
     }
     report.availableLocalCapabilities = expectedCapabilities;
   }
-  const preferences = await req('/api/v1/account/decision-preferences');
-  await req('/api/v1/account/decision-preferences', { ...preferences, completion: 'human' });
   const metrics = await req('/api/v1/system/local-performance');
   assert.ok(metrics.memoryBytes > 0 && metrics.disk.totalBytes > 0);
   report.checks.push('actual_local_measurements');
@@ -294,11 +292,9 @@ try {
   ]);
   page = await context.newPage();
   page.on('pageerror', (error) => report.pageErrors.push(error.message));
-  for (const section of ['decisions', 'performance']) {
-    await page.goto(`${origin}/settings?section=${section}`, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(section === 'performance' ? 10500 : 500);
-    await page.screenshot({ path: join(evidence, `${section}.png`), fullPage: true });
-  }
+  await page.goto(origin + '/settings?section=performance', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(10500);
+  await page.screenshot({ path: join(evidence, 'performance.png'), fullPage: true });
   if (!uiOnly) {
     const plan = await readFile(acceptancePath('KEECO_ACCEPTANCE_OFFICE_MATERIAL'), 'utf8');
     await page.goto(origin + '/session', { waitUntil: 'networkidle' });
@@ -333,8 +329,8 @@ try {
       await page.getByRole('textbox').first().click();
     }
     const task = documentOnly
-      ? `请根据下面的实际实施方案制作一份简洁的 Word 验收清单，包含个人无企业、企业资源撤权、模型供应商标识、会话决策、磁盘空间不足五个场景。每个场景写操作、预期结果和失败信号，标注待验证。请实际创建一份文件；如需修改就编辑同一份，最后重新读取最终保存版本核对内容，再导出这份文件并给我下载入口。\n\n${plan}`
-      : `我是 KeeCo 产品负责人，准备验收这次个人端改版。请根据下面的实际实施方案整理可直接执行的验收矩阵，覆盖个人无企业、企业资源撤权、模型供应商标识、会话决策和磁盘空间不足。每个场景写操作、预期结果、失败信号及优先级。指出方案中最可能遗漏的两个边界，不要编造已完成的测试。\n\n${plan}`;
+      ? `请根据下面的实际实施方案制作一份简洁的 Word 验收清单，包含个人无企业、企业资源撤权、模型供应商标识、工具审批、磁盘空间不足五个场景。每个场景写操作、预期结果和失败信号，标注待验证。请实际创建一份文件；如需修改就编辑同一份，最后重新读取最终保存版本核对内容，再导出这份文件并给我下载入口。\n\n${plan}`
+      : `我是 KeeCo 产品负责人，准备验收这次个人端改版。请根据下面的实际实施方案整理可直接执行的验收矩阵，覆盖个人无企业、企业资源撤权、模型供应商标识、工具审批和磁盘空间不足。每个场景写操作、预期结果、失败信号及优先级。指出方案中最可能遗漏的两个边界，不要编造已完成的测试。\n\n${plan}`;
     const submitted = page.waitForResponse(
       (r) => r.url().includes('/api/v1/session-inputs') && r.request().method() === 'POST'
     );
@@ -348,67 +344,40 @@ try {
     report.sessionId = accepted.sessionId;
     await persist();
     console.log(`Real task running in isolated host ${origin}`);
-    const decision = await until(async () => {
-      const snap = await req(`/api/v1/sessions/${accepted.sessionId}/human-decisions`);
-      const pending = snap.items.find((x) => x.status === 'pending');
-      const session = await req(`/api/v1/sessions/${accepted.sessionId}`);
-      const run = session.session.mainRunId
-        ? await host.runs.store.getRun(session.session.mainRunId)
-        : null;
-      if (run?.status === 'failed')
-        throw Error(`Real model failed: ${JSON.stringify(run.failure)}`);
-      return pending;
-    });
-    await page.getByRole('button', { name: '确认完成', exact: true }).waitFor({ timeout: 15000 });
-    await page.screenshot({ path: join(evidence, 'real-task-decision.png'), fullPage: true });
-    const previousDecisionIds = [];
+    const waitForReply = (previousRunId) =>
+      until(async () => {
+        const detail = await req(`/api/v1/sessions/${accepted.sessionId}`);
+        const runId = detail.session.mainRunId;
+        if (!runId || runId === previousRunId) return;
+        const run = await host.runs.store.getRun(runId);
+        if (run && ['failed', 'canceled'].includes(run.status))
+          throw Error(`Real task ${run.status}: ${JSON.stringify(run.failure)}`);
+        if (run?.status === 'succeeded' && !detail.liveRun) return runId;
+      });
+    let runId = await waitForReply();
+    await page.screenshot({ path: join(evidence, 'real-task.png'), fullPage: true });
     if (!documentOnly) {
-      assert.equal(decision.point, 'agent.turn.complete');
-      const firstReply = await actualReply(accepted.sessionId, decision.runId);
+      const firstReply = await actualReply(accepted.sessionId, runId);
       assert.ok(/操作/.test(firstReply) && /预期/.test(firstReply) && /失败/.test(firstReply));
-      report.decision = { point: decision.point, context: decision.context, reply: firstReply };
+      report.matrix = { runId, reply: firstReply };
       await persist();
-      await page.getByRole('button', { name: '确认完成', exact: true }).click();
-      await until(async () =>
-        (await req(`/api/v1/sessions/${accepted.sessionId}/human-decisions`)).items.some(
-          (x) => x.id === decision.id && x.status === 'consumed'
-        )
-      );
-      report.checks.push('real_product_acceptance_matrix_and_human_decision');
-      // Continue the actual product review, preserving conversation context and the saved policy.
+      report.checks.push('real_product_acceptance_matrix');
       await page
         .getByRole('textbox')
         .first()
         .fill(
-          '请基于刚才的矩阵重新按 P0、P1 排序，并补充两个边界：退出企业后正在执行的任务如何处理，以及手机窄屏下如何检查资源标识和决策交互。保留具体操作、预期与失败信号，不重复原方案。'
+          '请基于刚才的矩阵重新按 P0、P1 排序，并补充两个边界：退出企业后正在执行的任务如何处理，以及手机窄屏下如何检查资源标识和审批交互。保留具体操作、预期与失败信号，不重复原方案。'
         );
       await page.getByRole('button', { name: '发送', exact: true }).click();
-      const followup = await until(async () => {
-        const snapshot = await req(`/api/v1/sessions/${accepted.sessionId}/human-decisions`);
-        const session = await req(`/api/v1/sessions/${accepted.sessionId}`);
-        const run = session.session.mainRunId
-          ? await host.runs.store.getRun(session.session.mainRunId)
-          : null;
-        if (run?.status === 'failed')
-          throw Error(`Real follow-up failed: ${JSON.stringify(run.failure)}`);
-        return snapshot.items.find((item) => item.id !== decision.id && item.status === 'pending');
-      });
-      assert.equal(followup.point, 'agent.turn.complete');
-      const followupReply = await actualReply(accepted.sessionId, followup.runId);
+      runId = await waitForReply(runId);
+      const followupReply = await actualReply(accepted.sessionId, runId);
       assert.ok(
         followupReply !== firstReply && /P0/.test(followupReply) && /P1/.test(followupReply)
       );
-      report.followup = { point: followup.point, context: followup.context, reply: followupReply };
+      report.followup = { runId, reply: followupReply };
       await persist();
-      await page.getByRole('button', { name: '确认完成', exact: true }).click();
-      await until(async () =>
-        (await req(`/api/v1/sessions/${accepted.sessionId}/human-decisions`)).items.some(
-          (item) => item.id === followup.id && item.status === 'consumed'
-        )
-      );
       await page.screenshot({ path: join(evidence, 'real-followup.png'), fullPage: true });
-      report.checks.push('real_contextual_followup_and_policy_inheritance');
-      previousDecisionIds.push(decision.id, followup.id);
+      report.checks.push('real_contextual_followup');
     }
     if (connected) {
       if (!documentOnly) {
@@ -419,26 +388,13 @@ try {
             '请把刚才的 P0 验收项整理为一份可下载的 Word 文档，至少包含五个验收场景，每个场景保留操作、预期结果和失败信号。明确标注仍需验证的能力，不要写成已经通过。请实际创建文件，再读取生成的文档核对内容，最后给我下载入口。'
           );
         await page.getByRole('button', { name: '发送', exact: true }).click();
+        runId = await waitForReply(runId);
       }
-      const documentDecision = documentOnly
-        ? decision
-        : await until(async () => {
-            const snapshot = await req(`/api/v1/sessions/${accepted.sessionId}/human-decisions`);
-            const session = await req(`/api/v1/sessions/${accepted.sessionId}`);
-            const run = session.session.mainRunId
-              ? await host.runs.store.getRun(session.session.mainRunId)
-              : null;
-            if (run?.status === 'failed')
-              throw Error(`Document task failed: ${JSON.stringify(run.failure)}`);
-            return snapshot.items.find(
-              (item) => !previousDecisionIds.includes(item.id) && item.status === 'pending'
-            );
-          });
       const history = await req(`/api/v1/sessions/${accepted.sessionId}/items`);
       const calls = history.items.filter(
-        (item) => item.kind === 'call' && item.payload?.runId === documentDecision.runId
+        (item) => item.kind === 'call' && item.payload?.runId === runId
       );
-      report.documentTask = { decision: documentDecision, calls };
+      report.documentTask = { runId, calls };
       await persist();
       const officeReceipts = calls
         .filter(
@@ -480,7 +436,7 @@ try {
         '个人无企业',
         '企业资源撤权',
         '模型供应商标识',
-        '会话决策',
+        '工具审批',
         '磁盘空间不足',
         '操作',
         '预期',
@@ -516,14 +472,8 @@ try {
         version: inspected.output.version,
         metadata: inspected.output.metadata
       };
-      await page.getByRole('button', { name: '确认完成', exact: true }).click();
-      await until(async () =>
-        (await req(`/api/v1/sessions/${accepted.sessionId}/human-decisions`)).items.some(
-          (item) => item.id === documentDecision.id && item.status === 'consumed'
-        )
-      );
       await page.screenshot({ path: join(evidence, 'real-document.png'), fullPage: true });
-      report.checks.push('real_document_creation_readback_and_human_decision');
+      report.checks.push('real_document_creation_readback_and_export');
     }
   } else {
     const enterpriseId = newEntityId(),

@@ -1566,6 +1566,30 @@ describe('WorkflowCanvasAdapter canonical boundary', () => {
     expect(controlInputPorts(join)).toEqual(['left', 'right']);
   });
 
+  it('connects stacked workflow steps vertically without changing their bindings', () => {
+    const spec = createGuidedWorkflowSpec({
+      key: 'release-plan',
+      name: '发布计划',
+      goal: '整理发布说明',
+      sandbox: false
+    });
+    const editor = createDefaultEditorDocument(spec.graph);
+    const stepById = new Map(spec.graph.nodes.map(({ id }, index) => [id, index + 1]));
+    const arranged = WorkflowCanvasAdapter.applyLayoutCommand(editor, {
+      type: 'auto-layout',
+      graph: spec.graph,
+      stack: { stepById, center: 360, top: 102, gap: 150 }
+    });
+    const previous = WorkflowCanvasAdapter.toWorkflowJSON(spec, editor);
+    const next = WorkflowCanvasAdapter.toWorkflowJSON(spec, arranged);
+    expect(next.edges).toEqual(previous.edges);
+    expect(next.nodes.map((node) => node.meta?.position?.y)).toEqual([102, 252, 402]);
+    expect(next.nodes[1]?.meta?.defaultPorts?.map((port) => port.location)).toEqual([
+      'top',
+      'bottom'
+    ]);
+  });
+
   it('gives every multi-port path a distinct FlowGram drag position', () => {
     const spec = createInitialWorkflowSpec({
       key: 'visible-ports',

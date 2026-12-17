@@ -47,10 +47,14 @@ async function open(sealedContext?: () => Promise<StandardResourceContext | null
         undefined,
         references
       )),
-    authority: {
-      authorize: async (who) =>
-        authorized && who.subjectId === actor.subjectId && who.tenantId === actor.tenantId
-    },
+    authority: (store) => ({
+      authorize: async (who, _action, target) =>
+        authorized &&
+        who.subjectId === actor.subjectId &&
+        who.tenantId === actor.tenantId &&
+        (!target.installationId ||
+          !!(await store.installationScope(who.tenantId, target.installationId)))
+    }),
     resolveActor: async () => actor,
     publisher: (key) => (key === 'fixture-publisher' ? keys.publicKey : null),
     authorizeRun: async (who) => authorized && who.subjectId === actor.subjectId,

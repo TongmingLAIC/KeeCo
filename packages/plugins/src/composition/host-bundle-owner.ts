@@ -321,6 +321,16 @@ export async function initializeHostBundle(
   const installed =
     installations.find((row) => row.installation.observedState !== 'tombstoned') ??
     installations[0];
+  const retainConnectionStop = async () =>
+    bundle.supply.packageKey === '@keeco/plugins/starmap' &&
+    (!installed ||
+      !releasePluginDeclaration(installed.revision)?.capabilities.some(
+        (operation) => operation.id === 'device-link.status'
+      )) &&
+    service.hasStoppedPredecessor(actor, scopeKind, [
+      '@keeco/plugins/device-link',
+      '@keeco/plugins/enterprise-link'
+    ]);
   if (
     installed &&
     (installed.installation.observedState !== 'tombstoned' || !options.reinstallKey)
@@ -379,6 +389,13 @@ export async function initializeHostBundle(
         ) &&
         installed.control.phase === 'idle'
       ) {
+        if (await retainConnectionStop())
+          return service.upgrade(
+            actor,
+            installed.installation.id,
+            installed.installation.controlVersion,
+            shipped.packageId
+          );
         const current = await service.synchronizeHostRevision(
           actor,
           installed.installation.id,
@@ -415,7 +432,8 @@ export async function initializeHostBundle(
   if (installation.idempotencyKey !== idempotencyKey || installation.controlVersion !== 1)
     return installation;
   await service.setCodeApproval(actor, revision.packageId, revision.digest, true);
-  if (options.enabled === false) return installation;
+  if (options.enabled === false || (!installed && (await retainConnectionStop())))
+    return installation;
   try {
     return await service.enable(actor, installation.id, installation.controlVersion);
   } catch (error) {

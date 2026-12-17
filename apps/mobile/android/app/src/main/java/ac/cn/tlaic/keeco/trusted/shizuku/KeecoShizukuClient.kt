@@ -19,7 +19,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /** Bounded asynchronous Binder lane. No Binder transaction runs on the QuickJS or UI thread. */
-class KeecoShizukuClient(private val context: Context, private val wake: () -> Unit) : Application.ActivityLifecycleCallbacks {
+class KeecoShizukuClient(private val context: Context, private val wake: () -> Unit) : Application.ActivityLifecycleCallbacks, ac.cn.tlaic.keeco.KeecoPrivilegedSettings {
     private val app = context.applicationContext as Application
     private val wireSequence = java.util.concurrent.atomic.AtomicLong()
     private val worker = ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(8))
@@ -319,6 +319,19 @@ class KeecoShizukuClient(private val context: Context, private val wake: () -> U
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) { pending.remove(handle); throw IllegalStateException("busy") }
         return handle
+    }
+    override val ready: Boolean get() = synchronized(this) { !closed && foreground && state == "ready" && service != null }
+    /** Blocks on Binder; never call it on the main thread. */
+    override fun write(key: String, value: Boolean): Boolean {
+        val target: IKeecoDeviceExecution; val capturedSecret: String
+        synchronized(this) {
+            if (closed || !foreground || state != "ready") return false
+            target = service ?: return false; capturedSecret = secret
+        }
+        if (!freshGrant()) { invalidate("revoked"); return false }
+        return try { synchronized(target) { target.setting(capturedSecret, wireSequence.incrementAndGet(), SystemClock.elapsedRealtime() + 5000, key, value) } }
+        catch (_: SecurityException) { invalidate("revoked"); false }
+        catch (_: Exception) { false }
     }
     private fun complete(handle: Long, value: JSONObject?, error: String?) {
         synchronized(this) {

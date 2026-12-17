@@ -18,3 +18,144 @@
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
 }
+
+@container (min-width: 40rem) {
+  .capabilities-workspace .capabilities-content .plugin-record .plugin-detail-document {
+    width: min(100%, calc(var(--keeco-width-reading) - var(--keeco-space-12)));
+  }
+  .capabilities-content .plugin-record .plugin-detail-header:has(> .plugin-detail-return) {
+    --detail-mark-size: 52px;
+    grid-template-columns: var(--detail-mark-size) minmax(0, 1fr) auto;
+    gap: 0 18px;
+    padding-block: 2px var(--keeco-space-8);
+    margin-bottom: 36px;
+    align-items: center;
+  }
+  .capabilities-content .plugin-record .plugin-detail-return {
+    grid-column: 1 / -1;
+    margin-block-end: var(--keeco-space-8);
+  }
+  .capabilities-content .plugin-record .plugin-detail-return .keeco-icon-button {
+    width: auto;
+    color: var(--keeco-color-text-secondary);
+  }
+  .capabilities-content .plugin-record .plugin-detail-return .keeco-icon-button::after {
+    content: attr(aria-label);
+    margin-inline-start: var(--keeco-space-2);
+  }
+  .capabilities-content .plugin-record .plugin-detail-header .plugin-detail-icon {
+    grid-column: 1;
+    grid-row: 2 / 4;
+    width: var(--detail-mark-size);
+    height: var(--detail-mark-size);
+  }
+  .capabilities-content
+    .plugin-record
+    .plugin-detail-header
+    :is(.plugin-detail-identity, .plugin-detail-summary) {
+    display: contents;
+  }
+  .capabilities-content .plugin-record .plugin-detail-header .plugin-detail-title {
+    grid-area: 2 / 2;
+    margin: 0;
+  }
+  .capabilities-content .plugin-record .plugin-detail-title h1 {
+    font-size: var(--keeco-font-title);
+    line-height: var(--keeco-leading-title);
+  }
+  .capabilities-content .plugin-record .plugin-detail-header .plugin-publisher {
+    grid-area: 3 / 2;
+    font-size: var(--keeco-font-body);
+  }
+  .capabilities-content .plugin-record .plugin-detail-header .plugin-detail-actions {
+    grid-area: 2 / 3 / 4;
+    align-self: center;
+    max-width: 18rem;
+  }
+  .capabilities-content
+    .plugin-record
+    .plugin-detail-header
+    :is(.plugin-detail-description, .plugin-detail-status) {
+    grid-column: 1 / -1;
+    max-width: none;
+    margin-top: 28px;
+    color: var(--keeco-color-text-body);
+  }
+  .capabilities-content
+    .plugin-record
+    :is(.plugin-section-toolbar h2, .plugin-detail-metadata > h2) {
+    font-size: calc(var(--keeco-font-body) + 2px);
+    line-height: var(--keeco-leading-content);
+  }
+  .capabilities-content .plugin-record .plugin-prompt-list {
+    display: grid;
+    gap: 14px;
+    background: transparent;
+    padding: 0;
+    margin-block: var(--keeco-space-6) var(--keeco-space-12);
+  }
+  .capabilities-content .plugin-record .plugin-prompt-list li {
+    min-height: 78px;
+    padding: var(--keeco-space-4) 18px;
+    border: none;
+    border-radius: var(--keeco-radius-md);
+    background: var(--keeco-color-bg-fill);
+  }
+}
+@container (min-width: 50rem) {
+  .capabilities-workspace[data-category='agents']
+    .capabilities-content
+    .plugin-record
+    .plugin-detail-document {
+    width: min(100%, var(--keeco-width-reading));
+  }
+  .capabilities-workspace[data-category='agents']
+    .plugin-record
+    .plugin-detail-header:has(> .plugin-detail-return) {
+    --detail-mark-size: 78px;
+    column-gap: 22px;
+  }
+  .capabilities-workspace[data-category='agents'] .plugin-record .plugin-detail-title h1 {
+    font-size: var(--keeco-font-display);
+    line-height: var(--keeco-leading-display);
+  }
+  .capabilities-workspace[data-category='agents']
+    .plugin-record
+    .plugin-detail-reading:has(> .plugin-detail-metadata:not(:only-child)):not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 31%;
+    column-gap: 7%;
+    align-items: start;
+  }
+  .capabilities-workspace[data-category='agents']
+    .plugin-record
+    .plugin-detail-reading
+    > :not(.plugin-detail-metadata) {
+    grid-column: 1;
+  }
+  .capabilities-workspace[data-category='agents']
+    .plugin-record
+    .plugin-detail-reading
+    > .plugin-detail-section:first-child {
+    margin-top: 0;
+  }
+  .capabilities-workspace[data-category='agents']
+    .plugin-record
+    .plugin-detail-metadata:not(:only-child) {
+    grid-area: 1 / 2;
+    margin-top: 0;
+    padding: 18px;
+    border-radius: var(--keeco-radius-md);
+    border: 1px solid var(--keeco-color-border);
+  }
+}
+
+.capabilities-content .plugin-detail-icon:has(> .lucide-bot) {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+  border-radius: var(--keeco-radius-xl);
+}
+.capabilities-content .plugin-detail-icon > .lucide-bot {
+  width: 50%;
+  height: 50%;
+}

@@ -22,6 +22,7 @@ import {
 } from './AgentInputComposer';
 
 vi.mock('./ComposerCommandCatalog', () => ({
+  useCommandCatalogDemand: () => {},
   useReservedComposerCommands: () => ['/permission'],
   useComposerCommandCatalog: () => [
     {
@@ -43,6 +44,7 @@ function ComposerHarness({
   onCommandSelect,
   extensionActions,
   actionLayout,
+  folderMentions,
   pluginControl,
   usageMeter
 }: {
@@ -51,7 +53,10 @@ function ComposerHarness({
   commands?: readonly AgentInputComposerCommand[];
   onCommandSelect?: (command: AgentInputComposerCommand) => void;
   extensionActions?: readonly AgentInputComposerExtensionAction[];
-} & Pick<AgentInputComposerProps, 'actionLayout' | 'pluginControl' | 'usageMeter'>) {
+} & Pick<
+  AgentInputComposerProps,
+  'actionLayout' | 'folderMentions' | 'pluginControl' | 'usageMeter'
+>) {
   const [value, setValue] = useState('');
   const [permission, setPermission] = useState<AgentInputComposerPermissionMode>('on_demand');
   const [collaborationMode, setCollaborationMode] =
@@ -71,6 +76,7 @@ function ComposerHarness({
         onCommandSelect={onCommandSelect}
         extensionActions={extensionActions}
         actionLayout={actionLayout}
+        folderMentions={folderMentions}
         pluginControl={pluginControl}
         usageMeter={usageMeter}
         agents={[{ id: 'agent-1', name: '财务助手', description: '审核报销材料' }]}
@@ -113,6 +119,17 @@ describe('AgentInputComposer', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: /完全访问/ }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
     expect(onPermissionChange).not.toHaveBeenCalled();
+  });
+
+  it('focuses the selected permission and returns to the trigger on Escape', async () => {
+    render(<ComposerHarness />);
+    const trigger = screen.getByRole('button', { name: '选择执行权限' });
+    fireEvent.click(trigger);
+    const selected = await screen.findByRole('menuitemradio', { checked: true });
+    await waitFor(() => expect(document.activeElement).toBe(selected));
+    fireEvent.keyDown(selected, { key: 'Escape' });
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('links the execution permission menu to the plugin detail from the current session', async () => {
@@ -233,6 +250,20 @@ describe('AgentInputComposer', () => {
     );
     expect(within(trigger).queryByRole('img', { name: '云端企业模型' })).toBeNull();
     expect(within(trigger).getByText('工作模型')).toBeTruthy();
+  });
+
+  it('shows the active question mode and lets the user return to execution', () => {
+    const onChange = vi.fn();
+    render(
+      <AgentInputComposer
+        value=""
+        onValueChange={vi.fn()}
+        onSubmit={vi.fn()}
+        taskMode={{ value: 'ask', onChange }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '移除指令 问答' }));
+    expect(onChange).toHaveBeenCalledWith('execute');
   });
 
   it('describes full access as applying immediately to the active task', () => {
@@ -735,6 +766,7 @@ describe('AgentInputComposer', () => {
 
   it('selects the first available model when the default is missing', async () => {
     const changeModel = vi.fn();
+    const fallback = vi.fn();
     render(
       <AntdApp>
         <AgentInputComposer
@@ -744,6 +776,7 @@ describe('AgentInputComposer', () => {
           modelId="auto"
           modelUnavailableReason="默认模型暂不可用"
           onModelChange={changeModel}
+          onModelFallback={fallback}
           models={[
             {
               modelId: 'gone',
@@ -757,7 +790,8 @@ describe('AgentInputComposer', () => {
         />
       </AntdApp>
     );
-    await waitFor(() => expect(changeModel).toHaveBeenCalledWith('glm-5.4'));
+    await waitFor(() => expect(fallback).toHaveBeenCalledWith('glm-5.4'));
+    expect(changeModel).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '配置模型与执行偏好' }).textContent).toContain(
       '模型'
     );
@@ -1380,6 +1414,67 @@ describe('AgentInputComposer', () => {
     expect((input as HTMLTextAreaElement).value).toBe('');
   });
 
+  it('finds linked folders by name or path in @ and inserts the chosen full path', () => {
+    const onSubmit = vi.fn();
+    render(
+      <ComposerHarness
+        folderMentions={['/work/KeeCo', '/archive/My Notes', 'C:\\work\\My Notes']}
+        onSubmit={onSubmit}
+      />
+    );
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '@' } });
+    const list = screen.getByRole('listbox', { name: '引用上下文' });
+    expect(within(list).getAllByRole('option')[0].textContent).toContain('/work/KeeCo');
+    expect(within(list).getByRole('option', { name: /财务助手/ })).toBeTruthy();
+    fireEvent.change(input, { target: { value: '查看 @my notes' } });
+    const matches = within(list).getAllByRole('option');
+    expect(matches).toHaveLength(2);
+    expect(list.textContent).not.toContain('没有匹配');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(matches[0]);
+    fireEvent.keyDown(matches[0], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(matches[1]);
+    expect(within(matches[1]).getByText('My Notes')).toBeTruthy();
+    fireEvent.click(matches[1]);
+    expect(input.value).toBe('查看 `C:\\work\\My Notes` ');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    fireEvent.change(input, { target: { value: '比较 @/archive/my' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('比较 `/archive/My Notes` ');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('chooses a folder before a matching plugin or agent without selecting either', () => {
+    const select = vi.fn();
+    const onValueChange = vi.fn();
+    render(
+      <AgentInputComposer
+        value="@docs"
+        onValueChange={onValueChange}
+        onSubmit={vi.fn()}
+        folderMentions={['/work/docs']}
+        agents={[{ id: 'agent', name: 'docs' }]}
+        onSelectedParticipantsChange={select}
+        pluginControl={{
+          count: 0,
+          onOpen: vi.fn(),
+          palette: {
+            plugins: [{ id: 'plugin', name: 'docs', description: 'plugin', onSelect: select }],
+            operations: [],
+            loading: false,
+            onBrowse: vi.fn(),
+            onRetry: vi.fn()
+          }
+        }}
+      />
+    );
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+    expect(onValueChange).toHaveBeenCalledWith('`/work/docs` ');
+    expect(select).not.toHaveBeenCalled();
+  });
+
   it('opens the file picker immediately from the plus attachment item', () => {
     render(<ComposerHarness onFilesSelected={vi.fn()} />);
 
@@ -1970,6 +2065,28 @@ describe('AgentInputComposer', () => {
     expect(onAttachmentRemove).toHaveBeenCalledWith('image-1');
   });
 
+  it('summarizes image sizes separately from other composer references', () => {
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          actionLayout="single"
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          attachments={['one.png', 'two.png', 'notes.md'].map((name) => ({
+            localId: name,
+            name,
+            mediaType: name.endsWith('.png') ? 'image/png' : 'text/markdown',
+            sizeBytes: 2048,
+            state: 'ready'
+          }))}
+        />
+      </AntdApp>
+    );
+    const attachments = screen.getByLabelText('本轮附件');
+    expect(within(attachments).getByRole('status').textContent).toBe('2 张图片 · 4 KB');
+  });
+
   it('surfaces a failed attachment as an alert without hiding send', () => {
     const onSubmit = vi.fn();
     render(
@@ -2003,6 +2120,39 @@ describe('AgentInputComposer', () => {
     expect(send.disabled).toBe(false);
     fireEvent.click(send);
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a failed attachment until the user chooses a replacement', () => {
+    const onAttachmentRemove = vi.fn();
+    const onFilesSelected = vi.fn();
+    const { container } = render(
+      <AgentInputComposer
+        value=""
+        onValueChange={vi.fn()}
+        onSubmit={vi.fn()}
+        onFilesSelected={onFilesSelected}
+        onAttachmentRemove={onAttachmentRemove}
+        attachments={[
+          {
+            localId: 'failed',
+            name: 'notes.txt',
+            mediaType: 'text/plain',
+            sizeBytes: 11,
+            state: 'error'
+          }
+        ]}
+      />
+    );
+    const input = container.querySelector('input[type="file"][multiple]')!;
+    const retry = screen.getByRole('button', { name: '重新选择文件' });
+    fireEvent.click(retry);
+    fireEvent.change(input, { target: { files: [] } });
+    expect(onAttachmentRemove).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    const file = new File(['hello'], 'new.txt');
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(onAttachmentRemove).toHaveBeenCalledWith('failed');
+    expect(onFilesSelected).toHaveBeenCalledWith([file]);
   });
 
   it('lets ready attachments send without typed text and keeps them above the input', () => {

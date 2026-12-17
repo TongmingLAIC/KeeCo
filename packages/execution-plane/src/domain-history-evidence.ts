@@ -1,8 +1,46 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { AgentInputRequest, RunHistoryScope, RunStore } from '@keeco/agent-runtime';
 import {
   authorizeSessionEvidenceCopy,
   type SessionEvidenceLineagePorts
 } from './memory-evidence-lineage.js';
 import type { SessionEvidenceOptions } from './session-evidence.js';
+
+/** Only notices and summaries can carry sealed sources. A projection never
+ * authorizes a source read; those checks require the complete live binding. */
+export async function readDomainHistoryRun(
+  runs: Pick<RunStore, 'getRun' | 'getRunHistoryScope'>,
+  request: AgentInputRequest,
+  mismatch: string,
+  requireFull = false
+) {
+  request.signal?.throwIfAborted();
+  if (!request.sessionId) return null;
+  function checked<T extends RunHistoryScope>(run: T | null) {
+    request.signal?.throwIfAborted();
+    if (
+      !run?.input.principal ||
+      run.status !== 'running' ||
+      run.barrier?.active ||
+      run.id !== request.runId ||
+      run.tenantId !== request.scope?.tenantId ||
+      run.workspaceId !== request.scope?.workspaceId ||
+      !isDeepStrictEqual(run.input.principal, request.principal) ||
+      !isDeepStrictEqual(run.binding?.principal, request.principal) ||
+      !isDeepStrictEqual(run.input.context, request.reference) ||
+      !run.input.sessionContext ||
+      run.input.sessionContext.sessionId !== request.sessionId
+    )
+      throw new Error(mismatch);
+    return { run, session: run.input.sessionContext };
+  }
+  if (requireFull || !runs.getRunHistoryScope) return checked(await runs.getRun(request.runId));
+  const { session } = checked(await runs.getRunHistoryScope(request.runId));
+  if (!session.sections.some(({ role }) => role === 'notice' || role === 'summary')) return null;
+  const full = checked(await runs.getRun(request.runId));
+  if (!isDeepStrictEqual(session, full.session)) throw new Error(mismatch);
+  return full;
+}
 
 /** Domain owners and their copied receipts share the original Session lineage.
  * A successful copy never replaces its source permission or receipt checks. */

@@ -1,0 +1,33 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: example
+  name: atlas-video
+  version: 1.0.0
+  title: Atlas Video
+  description: 示例视频任务服务，支持视频生成、取消和尾帧交付。
+spec:
+  credentials:
+    key: { label: Atlas Video API Key, secret: true }
+  endpoints:
+    main:
+      title: Atlas Video
+      baseUrl: https://video.atlas.example/api
+      credentialOptions: [key]
+  services:
+    video:
+      routes:
+        atlas-video:
+          endpoint: main
+          protocol: video.generations
+          operations: { model.video.generate: 1.0.0 }
+          discovery: { mode: manual }
+          adapter:
+            module: video.js
+            protocol: atlas.render
+            path: /renders
+            authentication: x-api-key
+            video:
+              statusPath: /renders
+              cancelPath: /renders
+              contentPath: /files

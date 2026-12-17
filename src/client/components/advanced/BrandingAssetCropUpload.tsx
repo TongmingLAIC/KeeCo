@@ -2,8 +2,10 @@ import { Upload } from '@keeco/components/basic';
 import type { UploadProps } from '@keeco/components/basic';
 import ImgCrop from 'antd-img-crop';
 import { overlayButtonProps, overlayClass, overlayWidth } from '../basic/Overlays';
-import type { ReactElement } from 'react';
+import { useRef, useState, type ComponentRef, type ReactElement } from 'react';
 import type { BrandingAssetSlot } from '@keeco/shared/branding';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import './BrandingAssetCropUpload.css';
 
 export interface BrandingCropLabels {
   title: string;
@@ -77,14 +79,40 @@ export function BrandingAssetCropUpload({
   beforeUpload
 }: BrandingAssetCropUploadProps) {
   const crop = cropConfigForSlot(slot);
+  const cropper = useRef<ComponentRef<typeof ImgCrop>>(null);
+  const [sourceName, setSourceName] = useState('');
+  const [zoom, setZoom] = useState(1);
+  const [aspect, setAspect] = useState(crop.aspect);
 
   return (
     <ImgCrop
+      ref={cropper}
       aspect={crop.aspect}
       aspectSlider={crop.aspectSlider}
       minAspect={crop.minAspect}
       maxAspect={crop.maxAspect}
       cropShape={crop.cropShape}
+      cropperProps={{
+        cropperProps: { 'aria-label': labels.title },
+        mediaProps: { alt: sourceName },
+        zoomSpeed: 1,
+        restrictPosition: true,
+        style: {
+          containerStyle: {
+            height: crop.aspectSlider ? 'min(28vh, 14rem)' : '40vh',
+            background:
+              slot === 'logo_dark'
+                ? 'var(--keeco-color-media-backdrop)'
+                : 'var(--keeco-color-bg-fill)',
+            borderRadius: 'var(--keeco-radius-lg)'
+          }
+        },
+        onCropAreaChange: () => {
+          if (!cropper.current) return;
+          setZoom(cropper.current.props.zoom);
+          setAspect(cropper.current.props.aspect);
+        }
+      }}
       rotationSlider
       showReset
       showGrid
@@ -94,13 +122,36 @@ export function BrandingAssetCropUpload({
       modalOk={labels.ok}
       modalCancel={labels.cancel}
       resetText={labels.reset}
-      modalWidth={overlayWidth('standard')}
+      modalWidth={overlayWidth('prompt')}
       modalClassName={overlayClass('modal')}
       modalProps={{
+        centered: true,
+        footer: (actions) => (
+          <>
+            <div className="branding-crop-summary">
+              <span>
+                {interfaceCopy('源文件')} · {sourceName}
+              </span>
+              <span>
+                {interfaceCopy('裁剪比例')} · {Number(aspect.toFixed(2))} ∶ 1
+              </span>
+              <span>
+                {interfaceCopy('缩放')} · {Math.round(zoom * 100)}%
+              </span>
+            </div>
+            {actions}
+          </>
+        ),
         okButtonProps: overlayButtonProps(undefined, true),
         cancelButtonProps: overlayButtonProps()
       }}
-      beforeCrop={(file) => !shouldSkipCrop(file as File)}
+      beforeCrop={(file) => {
+        if (shouldSkipCrop(file)) return false;
+        setSourceName(file.name);
+        setZoom(1);
+        setAspect(crop.aspect);
+        return true;
+      }}
     >
       <Upload
         accept={accept}

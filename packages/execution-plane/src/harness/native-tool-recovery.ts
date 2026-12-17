@@ -1,17 +1,23 @@
 import { currentCapabilityId } from '@keeco/contracts';
+import { supportsFolderWriteRecovery } from '../application-permission-port.js';
 import { toolResultContext } from '@keeco/harness/runtime/tools';
-import { nativeAssistantBoundary, nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
+import {
+  nativeAssistantBoundary,
+  nativeRecoveryCallsSettled,
+  nativeResponseRoute
+} from './native-recovery-evidence.js';
 import { finishRecoveredTurn } from './native-turn-recovery.js';
 import {
   cancelledStreamedReadReceipt,
   isSessionPlanWaitIntent,
   foldInputProcessing,
-  reviewAgentToolFailures,
+  enforceToolFailureLimit,
   isRunInputProcessed,
   sealModelDispatchInput,
   validNativeModelEntry,
   type CallCorrelationRecord,
   type RunInputRecord,
+  type RunLedgerPort,
   type SessionOwnershipRecord
 } from '@keeco/harness';
 import type { Agent } from '@keeco/harness/runtime/agent';
@@ -48,6 +54,20 @@ export interface NativeToolRecoveryPlan {
   readonly hasUnstarted: boolean;
 }
 const digest = (value: unknown) => sealModelDispatchInput({ value: value ?? null }).requestDigest;
+
+export function isNativeAvailabilityRefusal(call: CallCorrelationRecord | undefined): boolean {
+  const receipt = call?.receipt;
+  const result = receipt?.result as ToolExecutionResult | undefined;
+  return (
+    call?.intent?.notDispatched === true &&
+    receipt?.outcome === 'failed' &&
+    receipt.toolResultVersion === 'native-tool-result-v1' &&
+    result?.isError === true &&
+    ['UNKNOWN_TOOL', 'TOOL_NOT_LOADED', 'TASK_MODE_RESTRICTED'].includes(
+      result.error?.info?.code ?? ''
+    )
+  );
+}
 
 /** Read-side proof only. Runtime replay must still pass the current tool
  * contract/policy and the ledger's live-fence, exact-intent replay check. */
@@ -101,8 +121,7 @@ export function nativeToolRecoveryPlan(
       call.modelInput.request.sessionId === ownership.runtimeSessionId &&
       call.callId === `dsh:${ownership.runtimeSessionId}:boundary:${boundary.seq}` &&
       digest(call.modelInput.request.boundary) === digest(boundary) &&
-      call.providerOrTool === assistant.data.message.source.provider &&
-      call.modelInput.request.model === assistant.data.message.source.model &&
+      nativeResponseRoute(call, assistant.data.message.source) &&
       Number((call.modelInput.request.boundary as { seq?: number } | undefined)?.seq) <
         assistant.seq &&
       call.receipt?.outcome === 'succeeded' &&
@@ -141,7 +160,9 @@ export function nativeToolRecoveryPlan(
           capability === 'memory.write');
       const disk =
         resources?.diskCalls?.has(call.callId) &&
-        currentCapabilityId(capability ?? '') === 'workspace.files.write';
+        !call.intent?.resourceCommit &&
+        call.providerOrTool === capability &&
+        supportsFolderWriteRecovery(capability);
       return (
         (pg || disk || isSessionPlanWaitIntent(call.intent)) &&
         call.runId === ownership.runId &&
@@ -355,6 +376,14 @@ export function nativeToolRecoveryPlan(
       ((!retry || call.runtimeCallId !== undefined) && call.runtimeCallId !== block.id) ||
       call.providerOrTool !== block.name ||
       !call.intent ||
+      (isNativeAvailabilityRefusal(call) &&
+        (event.seq <= assistant.seq ||
+          call.attemptId !== `tool:${ownership.runId}:${block.id}` ||
+          !call.writerFence ||
+          events.some(
+            (entry) =>
+              entry.type === 'tool/call' && entry.data.callId === block.id && entry !== event
+          ))) ||
       digest(call.intent.arguments) !== digest(args)
     )
       return;
@@ -366,7 +395,6 @@ export function nativeToolRecoveryPlan(
         !args ||
         typeof args !== 'object' ||
         Array.isArray(args) ||
-        model.modelInput.request.provider !== assistant.data.message.source.provider ||
         !Array.isArray(model.modelInput.request.tools) ||
         !model.modelInput.request.tools.some((tool) => tool?.name === block.name) ||
         events.some(
@@ -452,12 +480,44 @@ export function nativeToolRecoveryPlan(
   };
 }
 
+// The folder owner can upgrade an interrupted edit's apparent refusal to an
+// unknown effect. Only consume the exact refusal it settled as a known failure.
+async function settledEditRefusal(
+  ledger: RunLedgerPort,
+  call: CallCorrelationRecord,
+  result: ToolExecutionResult
+) {
+  if (
+    !ledger.listRecoverableResourceCalls ||
+    result.error?.info?.code !== 'DISPATCH_REFUSED' ||
+    call.intent?.notDispatched ||
+    call.intent?.resourceCommit ||
+    call.intent?.executionPin?.capability !== call.providerOrTool ||
+    currentCapabilityId(call.providerOrTool) !== 'workspace.files.edit'
+  )
+    return false;
+  const settled = call.receipt
+    ? call
+    : (await ledger.loadCorrelations(call.runId, [call.callId]))[0];
+  return (
+    settled?.callId === call.callId &&
+    settled.runId === call.runId &&
+    settled.attemptId === call.attemptId &&
+    settled.providerOrTool === call.providerOrTool &&
+    settled.dispatchState === 'completed' &&
+    settled.receipt?.outcome === 'failed' &&
+    settled.receipt.toolResultVersion === 'native-tool-result-v1' &&
+    digest(settled.receipt.result) === digest(result)
+  );
+}
+
 /** Consume known receipts and recover fenced resource calls through ToolRuntime.
  * Declarations without a durable intent remain explicit non-execution results. */
 export async function consumeNativeToolReceipts(
   agent: Agent,
   signal: AbortSignal,
   plan: NativeToolRecoveryPlan,
+  ledger: RunLedgerPort,
   executeCall: (
     call: CallCorrelationRecord,
     execute: () => Promise<ToolExecutionResult>
@@ -512,14 +572,19 @@ export async function consumeNativeToolReceipts(
       })
     );
     signal.throwIfAborted();
-    // Unavailable definitions or rejected pre-policy did not consume the receipt.
-    // Keep the original claim unresolved instead of recording a fabricated result.
+    // Refusals require a matching, revalidated receipt.
     if (
       result.isError &&
       (pending.kind !== 'resource-retry' && pending.kind !== 'child-wait'
         ? ['UNKNOWN_TOOL', 'DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN']
         : ['DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN']
-      ).includes(result.error.info?.code ?? '')
+      ).includes(result.error.info?.code ?? '') &&
+      !(
+        pending.kind === 'receipt' &&
+        isNativeAvailabilityRefusal(pending.call) &&
+        digest(result) === digest(pending.call.receipt?.result)
+      ) &&
+      !(await settledEditRefusal(ledger, pending.call, result))
     )
       throw new Error('native_tool_receipt_consumption_blocked');
     agent.session.append(
@@ -561,6 +626,6 @@ export async function consumeNativeToolReceipts(
       .workingEvents()
       .findLast((event) => event.type === 'assistant/message');
     if (assistant?.type === 'assistant/message')
-      await reviewAgentToolFailures(agent, agent.ctx, assistant.data, signal);
+      enforceToolFailureLimit(agent.session, assistant.data, signal);
   }
 }

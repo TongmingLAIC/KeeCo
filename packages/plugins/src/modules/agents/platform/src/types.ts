@@ -61,6 +61,7 @@ export type AgentPlatformErrorCode =
   | 'agent_invalid'
   | 'agent_version_conflict'
   | 'agent_idempotency_conflict'
+  | 'agent_name_conflict'
   | 'agent_spec_not_valid'
   | 'agent_approval_required'
   | 'agent_approval_revoked'

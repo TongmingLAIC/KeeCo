@@ -124,6 +124,15 @@ it('defers rich draft rendering during composition and reconciles it when compos
     [...editor.querySelectorAll('span')].map((span) => [span.textContent, span.style.fontStyle])
   ).toContainEqual(['新增', 'italic']);
 });
+it('turns off spell-check when the paragraph carries noProof', () => {
+  const marked: DocxBlock = { ...block, format: { ...block.format, noProof: true } };
+  const shown = render(<OfficeWordText {...props()} block={marked} value={marked.text!} />);
+  expect(screen.getByRole('textbox').getAttribute('spellcheck')).toBe('false');
+  // An unmarked paragraph leaves the browser's default checking on.
+  shown.rerender(<OfficeWordText {...props()} block={block} value={block.text!} />);
+  expect(screen.getByRole('textbox').getAttribute('spellcheck')).not.toBe('false');
+});
+
 function select(element: HTMLElement, start: number, end: number) {
   const node = element.querySelector('span')?.firstChild ?? element.firstChild!;
   const range = document.createRange();

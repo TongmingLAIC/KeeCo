@@ -16,8 +16,6 @@
  */
 export { runLedgerKey } from './run-ledger-store.js';
 export { LocalRunLedger, type LocalRunLedgerOptions } from './run-ledger-local.js';
-export { HumanDecisions } from './human-decisions.js';
-export { humanDecisionRoutes, type HumanDecisionRouteContext } from './human-decision-routes.js';
 export * from './standard-plugin-routes.js';
 export { SqlRunToolApprovalPort } from './run-tool-approvals.js';
 

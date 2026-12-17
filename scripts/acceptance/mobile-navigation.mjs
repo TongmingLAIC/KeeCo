@@ -99,20 +99,15 @@ try {
   page.setDefaultTimeout(20000);
   await page.goto(origin);
   await page.locator('.home-mobile-header button[aria-haspopup="dialog"]').waitFor();
-  const projectRow = page
+  const featuredProject = page
     .getByRole('region', { name: '本机会话' })
-    .getByRole('button', { name: '产品设计', exact: true });
-  await projectRow.waitFor();
+    .getByRole('link', { name: /最近项目.*产品设计/ });
+  assert.equal(await featuredProject.getAttribute('href'), '/projects?project=' + project.id);
   const composer = page.locator('.mobile-home-composer textarea');
   await composer.fill('保留这段未发送的草稿');
   await composer.blur();
   await page.screenshot({ path: join(evidence, 'home.png') });
-  assert.equal(await projectRow.getAttribute('aria-expanded'), 'true');
-  await projectRow.click();
-  assert.equal(await projectRow.getAttribute('aria-expanded'), 'false');
-  await projectRow.click();
-  assert.equal(await projectRow.getAttribute('aria-expanded'), 'true');
-  report.checks.push('project row expands without leaving home');
+  report.checks.push('featured project uses its project management route');
   await page.getByRole('button', { name: '搜索全部内容', exact: true }).click();
   await page.getByRole('dialog').waitFor();
   await page.getByRole('combobox', { name: '搜索工作空间内容' }).fill('梳理');
@@ -134,12 +129,25 @@ try {
   );
   assert.equal(await page.getByRole('dialog').count(), 0);
   await page.screenshot({ path: join(evidence, 'sidebar.png') });
-  await page.getByRole('link', { name: '设置', exact: true }).click();
+  const menu = page.getByRole('complementary', { name: '主导航' });
+  await menu.getByRole('button', { name: '最近使用', exact: true }).click();
+  const projectRow = menu.getByRole('button', { name: '产品设计', exact: true });
+  assert.equal(await projectRow.getAttribute('aria-expanded'), 'false');
+  await projectRow.click();
+  assert.equal(await projectRow.getAttribute('aria-expanded'), 'true');
+  await projectRow.click();
+  assert.equal(await projectRow.getAttribute('aria-expanded'), 'false');
+  assert.equal(await composer.inputValue(), '保留这段未发送的草稿');
+  report.checks.push('sidebar project expands and collapses without discarding the home draft');
+  await page.getByRole('button', { name: '应用菜单', exact: true }).click();
+  await page.getByRole('menuitem', { name: '设置', exact: true }).click();
   await page.locator('.settings-layout-index').waitFor();
   await page.screenshot({ path: join(evidence, 'settings.png') });
   report.checks.push('overlay navigation opens settings through shared router');
   await page.goto(origin);
-  await page.getByRole('link', { name: '在 产品设计 中新建会话' }).click();
+  await page.getByRole('button', { name: '展开导航', exact: true }).click();
+  await menu.getByRole('button', { name: '最近使用', exact: true }).click();
+  await menu.getByRole('link', { name: '在 产品设计 中新建会话' }).click();
   await page.waitForURL(
     (url) =>
       url.searchParams.get('project') === project.id && url.searchParams.get('compose') === '1'

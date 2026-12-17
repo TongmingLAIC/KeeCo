@@ -1,4 +1,5 @@
 import { projectFilePathSchema, type ProjectExecutionQuery } from '@keeco/contracts';
+import { HarnessError } from '@keeco/harness/runtime/types';
 import type { ProjectCall } from '@keeco/plugins/projects';
 import type { GitWorkbenchPort } from '@keeco/plugins/git';
 import type {
@@ -25,7 +26,13 @@ export interface ProjectProcessToolsAccess {
     input: ProjectProcessCall & ProjectExecutionQuery
   ): Promise<import('@keeco/contracts').ProjectExecutionReview>;
   run(
-    input: ProjectProcessCall & { command: string[]; cwd?: string; timeoutMs?: number }
+    input: ProjectProcessCall & {
+      command: string[];
+      cwd?: string;
+      sourcePaths?: string[];
+      verifyBehavior?: string;
+      timeoutMs?: number;
+    }
   ): Promise<ReturnType<typeof outcomeJson>>;
 }
 
@@ -95,6 +102,16 @@ export function createProjectProcessToolsAccess(
       });
     },
     async run(input) {
+      if (input.verifyBehavior !== undefined)
+        throw new HarnessError(
+          'project_behavior_check_unsupported: 仅本机文件夹支持登记补充行为检查，未执行命令。',
+          'DISPATCH_REFUSED'
+        );
+      if (input.sourcePaths !== undefined)
+        throw new HarnessError(
+          'project_source_paths_unsupported: 仅本机文件夹支持指定运行范围，未执行命令。',
+          'DISPATCH_REFUSED'
+        );
       const project = await manager.resolveOwnedProject(input.actor, input.sessionId);
       const record = await manager.executeCommand(input.actor, project.projectId, input);
       if (!record.result || !record.result.workspace || record.status !== 'completed')

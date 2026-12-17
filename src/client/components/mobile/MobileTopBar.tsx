@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { ArrowLeft, ChevronLeft } from 'lucide-react';
+import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { IconButton } from '../basic/Controls';
 import { NavigationMenuIcon } from '../basic/NavigationMenuIcon';
@@ -24,13 +25,14 @@ export type MobileTopBarProps = {
 
 export function MobileTopBar({ title, back, navigation, actions, className }: MobileTopBarProps) {
   useInterfaceLanguage();
+  const BackIcon = androidPresentation() ? ArrowLeft : ChevronLeft;
   return (
     <header className={['keeco-mobile-top-bar', className].filter(Boolean).join(' ')}>
       {back ? (
         <IconButton
           htmlType="button"
           label={back.label ?? interfaceCopy('返回')}
-          icon={<ChevronLeft size={22} aria-hidden />}
+          icon={<BackIcon size={23} strokeWidth={1.8} aria-hidden />}
           onClick={back.onBack}
         />
       ) : navigation ? (

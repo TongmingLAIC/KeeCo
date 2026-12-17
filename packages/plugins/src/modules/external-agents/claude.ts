@@ -2,8 +2,15 @@ import { meetsMinimumVersion } from './compatibility.js';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { access, mkdir, realpath } from 'node:fs/promises';
-import { delimiter, isAbsolute, join, relative } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { userInfo } from 'node:os';
+import {
+  nodeDiscoveryIo,
+  nodeDiscoverySystem,
+  parsePathDirectories,
+  probeExecutable,
+  SCAN_BUDGET_MS
+} from './executable-discovery.js';
 import { newEntityId } from '@keeco/ids';
 import { object } from './rpc.js';
 import { runClaudeProcess, type ClaudeProcessRunner } from './claude-process.js';
@@ -24,6 +31,8 @@ export interface ClaudeConnectionConfig {
   workspaceRoot: string;
   model?: string | undefined;
   apiCredentials?: { apiKey: string; baseUrl: string };
+  /** Script entry parsed from an npm-style shim; detection evidence, never executed here. */
+  resolvedTarget?: string | undefined;
   writable: boolean;
   timeoutMs: number;
 }
@@ -46,24 +55,31 @@ export async function desktopClaudeConfig(
   searchPath = ''
 ): Promise<ClaudeConnectionConfig | null> {
   if (configured !== undefined) return configured;
-  for (const directory of searchPath.split(delimiter).filter(isAbsolute)) {
-    try {
-      const executable = await realpath(
-        join(directory, process.platform === 'win32' ? 'claude.exe' : 'claude')
-      );
-      await access(executable, constants.X_OK);
-      return {
-        executable,
-        home: join(dataRoot, 'external-agents', 'claude-code', 'profile'),
-        workspaceRoot: join(dataRoot, 'external-agents', 'claude-code', 'workspaces'),
-        writable: false,
-        timeoutMs: 180_000
-      };
-    } catch {
-      // Discovery is read-only; it never starts a runtime or grants permission.
-    }
+  const system = nodeDiscoverySystem();
+  const found = await probeExecutable(
+    {
+      name: 'claude',
+      directories: parsePathDirectories(searchPath, system),
+      budgetMs: SCAN_BUDGET_MS
+    },
+    nodeDiscoveryIo(),
+    system
+  );
+  if (!found.found || !found.executable) return null;
+  let executable = found.executable;
+  try {
+    executable = await realpath(found.executable);
+  } catch {
+    // A candidate found by the initial probe can disappear before realpath.
   }
-  return null;
+  return {
+    executable,
+    ...(found.resolvedTarget ? { resolvedTarget: found.resolvedTarget } : {}),
+    home: join(dataRoot, 'external-agents', 'claude-code', 'profile'),
+    workspaceRoot: join(dataRoot, 'external-agents', 'claude-code', 'workspaces'),
+    writable: false,
+    timeoutMs: 180_000
+  };
 }
 
 const digestOf = (value: unknown) =>
@@ -125,6 +141,9 @@ export class ClaudeConnection {
       pluginVersion: CLAUDE_PLUGIN_VERSION,
       installed,
       runtimeSupported: installed && process.platform !== 'win32',
+      ...(installed && process.platform === 'win32'
+        ? { runtimeNote: '本平台暂不支持受控委托执行；请使用其他接入方式或等待平台支持。' }
+        : {}),
       compatibility: 'checked-before-dispatch',
       minimumVersion: '2.1.302',
       authenticated: 'not_checked',
@@ -173,7 +192,10 @@ export class ClaudeConnection {
 
   private async perform(input: ClaudeInvocation): Promise<Record<string, unknown>> {
     if (this.closed) throw new Error('external_agent_plugin_closed');
-    if (process.platform === 'win32') throw new Error('external_agent_process_cleanup_unavailable');
+    if (process.platform === 'win32')
+      throw new Error(
+        'external_agent_process_cleanup_unavailable: 本平台暂不支持受控委托执行；先调 external.claude-code.status 查看 runtimeSupported。'
+      );
     if (![input.ownerId, input.sessionId, input.runId].every(entityId) || !input.callId)
       throw new Error('external_agent_identity_required');
     if (!input.prompt.trim() || Buffer.byteLength(input.prompt) > 128 * 1024)

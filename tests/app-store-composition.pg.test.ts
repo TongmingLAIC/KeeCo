@@ -117,6 +117,7 @@ it('uses real account and management sessions with live enterprise membership an
         [member, role]
       );
     };
+    await world.installConsole(tenant);
     const issue = (origin = 'http://localhost') =>
       world.app.inject({
         method: 'POST',

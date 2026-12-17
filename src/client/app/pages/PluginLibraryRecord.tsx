@@ -1,3 +1,4 @@
+import { WorkspacePluginSwitch } from '../plugins/WorkspacePluginSwitch';
 import { PluginOnlineConfiguration } from '../plugins/catalog/PluginOnlineConfiguration';
 import { PluginMemberTags } from './PluginMemberTags';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
@@ -18,8 +19,9 @@ import { PluginMcpAccessSummary } from './PluginMcpAccessSummary';
 import { PluginMcpSharing } from './PluginMcpSharing';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
-import { useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { ScopedCatalogContext } from '@keeco/shared/pluginUI/scopedCatalog';
+import { useContext, useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { MessageCircle, Settings2, Download, BookOpen } from 'lucide-react';
 import { Button, Modal } from '@keeco/components/basic';
 import {
@@ -28,6 +30,8 @@ import {
   type PluginDetailSection
 } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { applicationCatalog, type ApplicationId } from '@keeco/shared/applications/catalog';
+import { PluginPreview } from '../plugins/catalog/PluginPreview';
 import { PluginScenarioShowcase } from '../plugins/catalog/PluginScenarioShowcase';
 import { PluginMarketActions } from './PluginMarketActions';
 import type { CatalogInstall } from './capabilityInventory';
@@ -46,6 +50,8 @@ import type { PluginInstallControl } from './pluginEnablement';
 import { packagePurpose, pluginPurposes } from './pluginDirectory';
 import {
   activePackageInstall,
+  canOpenPlugin,
+  packageDisplay,
   packageExamples,
   componentMembers,
   pluginMembers,
@@ -61,6 +67,7 @@ export function PluginLibraryRecord({
   pkg,
   updateAvailable = false,
   installations,
+  pinnedInstallation,
   management,
   category,
   onBack,
@@ -75,6 +82,7 @@ export function PluginLibraryRecord({
   pkg: PluginPackage;
   updateAvailable?: boolean;
   installations: CatalogInstall[];
+  pinnedInstallation?: string;
   management: boolean;
   category: CatalogCategory;
   onBack: () => void;
@@ -90,6 +98,7 @@ export function PluginLibraryRecord({
   const language = useInterfaceLanguage();
   const { user } = useAuth();
   const go = useNavigate();
+  const location = useLocation();
   const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null);
   const name = pluginName(pkg, language),
     summary = localText(pkg.summary, language);
@@ -106,6 +115,26 @@ export function PluginLibraryRecord({
   const features = pkg.features ?? [];
   const examples = packageExamples(pkg);
   const draft = (launchPrompt: string) => go('/session', { state: { launchPrompt } });
+  const host = pkg.hostKey ?? pkg.builtin;
+  const display = category === 'plugins' && !management ? packageDisplay(pkg) : undefined;
+  const preview = display?.preview;
+  const application =
+    preview &&
+    host &&
+    Object.hasOwn(applicationCatalog, host) &&
+    canOpenPlugin(pkg, installations) &&
+    !user?.unavailableFeatures?.includes(preview.feature)
+      ? applicationCatalog[host as ApplicationId]
+      : undefined;
+  const openApplication = (create = false) => {
+    if (application)
+      go(application.href, {
+        state: {
+          returnTo: location.pathname + location.search + location.hash,
+          ...(create ? { create: true } : {})
+        }
+      });
+  };
   const keywords = packageKeywords(pkg, category, language);
   const categoryLabel = copy(pluginPurposes[packagePurpose(pkg)]);
   const servicePanel = pkg.builtin && pkg.servicePanel;
@@ -115,7 +144,9 @@ export function PluginLibraryRecord({
     pkg,
     serverIds: servers.map((s) => s.key),
     matchingIds: matching.map((row) => row.installation.id),
-    installed: !!(pkg.platformState || pkg.runtimeControl) || installations.length > 0,
+    installed: pkg.platformState
+      ? pkg.platformState !== 'not-installed'
+      : !!pkg.runtimeControl || installations.length > 0,
     enabledId: enabled?.installation.id,
     active: pkg.runtimeControl?.active ?? (pkg.platformState === 'active' || !!active),
     localOwner: isLocalOwner(user),
@@ -131,6 +162,7 @@ export function PluginLibraryRecord({
     (!!pkg.declaredConnections?.length || !!servicePanel || !!detail.accountLayout);
   const [showDetails, setShowDetails] = useState(false);
   const source = localText(pkg.source, language);
+  const scoped = useContext(ScopedCatalogContext)?.presentation.get(pkg.packageKey);
   const facts = [
     { label: copy('分类'), value: categoryLabel },
     ...((!accountPage || pkg.localizedTags) && keywords.length
@@ -141,7 +173,7 @@ export function PluginLibraryRecord({
       label: copy('来源'),
       value: (
         <>
-          {capabilityOriginLabel(packageOrigin(pkg))}
+          {scoped?.source ?? capabilityOriginLabel(packageOrigin(pkg))}
           {isPluginReferenceUrl(source) && (
             <>
               {' · '}
@@ -153,7 +185,7 @@ export function PluginLibraryRecord({
         </>
       )
     },
-    ...(!accountPage || pkg.originalVersion
+    ...((!accountPage && !pkg.platformState) || pkg.originalVersion
       ? [{ label: copy('版本'), value: pkg.originalVersion ?? copy('未声明版本') }]
       : [])
   ];
@@ -262,13 +294,16 @@ export function PluginLibraryRecord({
   const status =
     (headerEnablement || (!management && builtinEnablement)) &&
     (statusState === 'active' || statusState === 'installed_disabled') ? null : (
-      <PluginCatalogStatus state={statusState} />
+      <PluginCatalogStatus state={statusState} label={scoped?.status} />
     );
-  const updateStatus = updateAvailable && <PluginCatalogStatus state="update-available" />;
+  const updateStatus = (updateAvailable || scoped?.update) && (
+    <PluginCatalogStatus state="update-available" />
+  );
   const installControls = !detail.ownsLifecycle && installations.length > 0 && (
     <StandardPluginManagement
       packageKey={pkg.packageKey}
       packageId={pkg.packageId}
+      {...(pinnedInstallation && { installationId: pinnedInstallation, digest: pkg.digest })}
       updateAvailable={updateAvailable}
       {...(pkg.hostRequirement ? { unavailableDigest: pkg.digest } : {})}
       headerActions={headerActions}
@@ -300,7 +335,7 @@ export function PluginLibraryRecord({
       )
     });
   }
-  if (category === 'plugins' && exampleSection) sections.push(exampleSection);
+  if (category === 'plugins' && !preview && exampleSection) sections.push(exampleSection);
   if (listedServers.length)
     sections.push({
       key: 'mcp-access',
@@ -497,16 +532,22 @@ export function PluginLibraryRecord({
     />
   );
   const description = detail.description ?? summary;
+  if (!management && detail.runtimeView)
+    return <div className="catalog-runtime-view">{detail.runtimeView}</div>;
   if (!management)
     return (
-      <div className="plugin-record" data-account-page={accountPage || undefined}>
+      <div
+        className="plugin-record"
+        data-preview={preview ? true : undefined}
+        data-account-page={accountPage || undefined}
+      >
         <PluginDetailLayout
           name={name}
           titleTags={
             <>
               {!accountPage && !detail.hideActiveBadges && (
                 <>
-                  <CapabilitySourceTag origin={packageOrigin(pkg)} />
+                  {!scoped && <CapabilitySourceTag origin={packageOrigin(pkg)} />}
                   {status}
                 </>
               )}
@@ -518,34 +559,54 @@ export function PluginLibraryRecord({
           onBack={onBack}
           backLabel={copy(labels.back)}
           backInlineLabel={copy(labels.name)}
-          description={description !== name ? description : undefined}
+          description={!preview && description !== name ? description : undefined}
+          showcase={
+            preview && (
+              <PluginPreview
+                preview={preview}
+                entries={display?.examples}
+                examples={examples}
+                onTry={active ? draft : undefined}
+                onOpen={application ? openApplication : undefined}
+              />
+            )
+          }
+          metadataLead={preview && !accessAfterEntry && connectionAndAccess}
           facts={facts}
           references={pkg.references}
           factsRef={factsRef}
           factsHeading={copy('关于')}
           actions={
-            installations.length ? (
-              <>
-                {builtinEnablement}
-                {launch}
-                {headerEnablement && (
-                  <PluginEnableSwitch
-                    row={headerEnablement}
-                    name={name}
-                    busy={busy}
-                    onChange={onSetEnabled}
-                  />
-                )}
-                <div className="plugin-header-install-slot" ref={setHeaderActions} />
-                {category !== 'plugins' && (
-                  <Button variant="outlined" icon={<Settings2 size={16} />} onClick={onManage}>
-                    {copy('管理')}
-                  </Button>
-                )}
-              </>
-            ) : (
-              builtinEnablement
-            )
+            <>
+              {category === 'plugins' && canOpenPlugin(pkg, installations) && (
+                <WorkspacePluginSwitch packageKey={pkg.packageKey} disabled={busy} />
+              )}
+              {builtinEnablement}
+              {application && preview && (
+                <Button type="primary" onClick={() => openApplication()}>
+                  {copy(preview.openLabel)}
+                </Button>
+              )}
+              {installations.length > 0 && (
+                <>
+                  {launch}
+                  {headerEnablement && (
+                    <PluginEnableSwitch
+                      row={headerEnablement}
+                      name={name}
+                      busy={busy}
+                      onChange={onSetEnabled}
+                    />
+                  )}
+                  <div className="plugin-header-install-slot" ref={setHeaderActions} />
+                  {category !== 'plugins' && (
+                    <Button variant="outlined" icon={<Settings2 size={16} />} onClick={onManage}>
+                      {copy('管理')}
+                    </Button>
+                  )}
+                </>
+              )}
+            </>
           }
           primaryAction={
             installations.length
@@ -565,7 +626,7 @@ export function PluginLibraryRecord({
           more={(installations.length ? category === 'plugins' : showMoreActions) && moreActions}
           sections={primarySections}
         >
-          {!accessAfterEntry && connectionAndAccess}
+          {!preview && !accessAfterEntry && connectionAndAccess}
           {showDetails && hasSupplementarySections && detailSections}
           {installControls}
           {detail.body}
@@ -603,6 +664,9 @@ export function PluginLibraryRecord({
         )}
         actions={
           <>
+            {detail.runtimeView && category === 'plugins' && canOpenPlugin(pkg, installations) && (
+              <WorkspacePluginSwitch packageKey={pkg.packageKey} disabled={busy} />
+            )}
             {builtinEnablement}
             {launch}
             <div className="plugin-header-install-slot" ref={setHeaderActions} />

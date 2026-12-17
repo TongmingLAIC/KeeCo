@@ -60,10 +60,15 @@ import {
   createNativeAgentCatalogPlugin,
   projectExternalActivity
 } from '@keeco/plugins/external-agents';
-import { applyNotificationsSchema } from '@keeco/local-schema';
+import { applyNotificationsSchema, applyResidentAgentsSchema } from '@keeco/local-schema';
 import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
 import { createLocalProjectFoldersPlugin } from '@keeco/plugins/projects';
 import { openSqliteProjects } from '@keeco/plugins/sessions';
+import {
+  nodeStatFs,
+  resolveWorkspaceMinFreeBytes,
+  selectWorkspaceRoot
+} from '@keeco/storage/local';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { createSpeechPlugin } from '@keeco/plugins/speech';
 import type { FastifyRequest } from 'fastify';
@@ -73,10 +78,17 @@ import process from 'node:process';
 import { type LocalActor } from '../app-core.js';
 import { readHostBundle } from '../builtin-bundles.js';
 import { DocumentHostAttachments } from '../document-attachments.js';
-import { sqliteResidentAgentStore } from '../resident-agent-store.js';
+import { residentAgentStore as createResidentAgentStore } from '../resident-agent-store.js';
 import { openLocalOwnerItems } from '../local-owner-items.js';
 import { mountLocalAsr } from '../local-asr.js';
 import { localModelGovernance } from '../local-data-models.js';
+import { registerLocalWebsocket } from '../local-websocket.js';
+import { readSessionToken } from '../session-auth.js';
+import {
+  registerRealtimeGateway,
+  MODEL_REALTIME_PATH,
+  MODEL_REALTIME_PROTOCOL
+} from '../gateway-realtime.js';
 import { localDirectoryAuthority } from '../local-directory-authority.js';
 import { createLocalPluginEngines } from '../local-plugin-engines.js';
 import { createLocalPerformanceReader } from '../local-performance.js';
@@ -266,6 +278,7 @@ export async function composeHostServices(d: IdentityScope) {
     d.product.connections({
       connections: d.runtime.context.connections,
       principalOf: keecoPrincipalOf,
+      prepareConnection: (_, actor, provider) => d.prepareConnectionProvider(actor, provider),
       legacyList: async (scope) => {
         const rows = await connections.listServices(scope.tenantId, scope.userId);
         return rows as unknown as Record<string, unknown>[];
@@ -316,10 +329,17 @@ export async function composeHostServices(d: IdentityScope) {
             ? () => options.hostKey!.chooseProjectDirectory!()
             : undefined,
           () => d.localSkills?.service,
-          (bundle, tenantId) =>
-            bundle === 'documents'
-              ? d.runtime.context.officeSkills.ensure(tenantId)
-              : d.runtime.context.meetingSkills.ensure(tenantId)
+          async (bundle, actor, packageId) => {
+            const authority = bundle === 'documents' ? d.documentsPlugin : d.meetingPlugin;
+            const binding = await authority.resolve(actor, undefined, 'installed');
+            if (!binding || binding.packageId !== packageId)
+              throw new IntegrationFailure('请先启用对应版本的插件。', 409);
+            const catalog = d.runtime.context.get(
+              bundle === 'documents' ? 'officeSkills' : 'meetingSkills'
+            );
+            if (!catalog) throw new IntegrationFailure('技能服务暂不可用。', 503);
+            await authority.withCommit(actor, binding, () => catalog.ensure(actor.tenantId));
+          }
         );
   await frameworkSkills?.initialize();
   registerFrameworkSkillRoutes(app, frameworkSkills);
@@ -345,7 +365,7 @@ export async function composeHostServices(d: IdentityScope) {
       return { kind: 'local-device', host: actualHost, hostId: current.deviceId };
     }
   });
-  d.product.communityModelHub(config.modelHub ? new CommunityModelHub(config.modelHub) : null);
+  if (config.modelHub) d.product.communityModelHub(new CommunityModelHub(config.modelHub));
   d.product.telemetry({ monitor: d.runtime.monitor });
   registerLocalProductRoutes(app, {
     brandingAvailable: options.hostProfile !== 'mobile',
@@ -361,12 +381,15 @@ export async function composeHostServices(d: IdentityScope) {
       plugin: createSpeechPlugin({ secrets })
     });
     const speechCatalog = d.runtime.context.personalLocalModelCatalog.catalog;
-    const speechModels = new CatalogSpeechModels({
-      ...(options.speechModelDial ? { dial: options.speechModelDial } : {}),
+    const modelOptions = {
       ...(await localModelGovernance(d.database)),
       store: speechCatalog,
       policy: new PersonalLocalModelAccessPolicy(speechCatalog, async (principal) => [principal]),
       credentials: new ProviderCredentialResolver(await secrets.box())
+    };
+    const speechModels = new CatalogSpeechModels({
+      ...modelOptions,
+      ...(options.speechModelDial ? { dial: options.speechModelDial } : {})
     });
     const ttsList = (actor: LocalActor) =>
       listTtsSpeechModels(
@@ -408,6 +431,25 @@ export async function composeHostServices(d: IdentityScope) {
       service: () => d.runtime.context.speech,
       cookieName: config.identity.cookieName,
       resolve: (token) => d.owners.resolve(token)
+    });
+    registerLocalWebsocket(app, MODEL_REALTIME_PATH, MODEL_REALTIME_PROTOCOL);
+    app.register(async (routes) => {
+      registerRealtimeGateway(routes, MODEL_REALTIME_PATH, {
+        ...modelOptions,
+        resolveActor: async (request) => {
+          const actor = request.localActor;
+          const token = readSessionToken(request.headers.cookie, config.identity.cookieName);
+          if (!request.headers.origin || !actor?.ownerId || !token) return null;
+          return {
+            tenantId: actor.tenantId,
+            userId: actor.userId,
+            authorizeModel: async () => {
+              if ((await d.owners.resolve(token))?.owner.ownerId !== actor.ownerId)
+                throw new Error('model_realtime_session_revoked');
+            }
+          };
+        }
+      });
     });
   }
   // P1 repair (A02 request 3, 2026-10-18): the one-shot legacy-plaintext
@@ -454,10 +496,11 @@ export async function composeHostServices(d: IdentityScope) {
   // Shared tool owners, account authorization, and harness execution all use
   // this SQLite owner. Only dependencies actually mounted here are advertised.
   const projects = await openSqliteProjects(d.database);
-  const residentAgentStore =
-    options.hostProfile === 'mobile' || options.admissionRuns !== true
-      ? null
-      : await sqliteResidentAgentStore(d.database);
+  const supportsResidents = options.hostProfile !== 'mobile' && options.admissionRuns === true;
+  if (supportsResidents) await applyResidentAgentsSchema(d.database);
+  const residentAgentStore = supportsResidents
+    ? createResidentAgentStore(sqliteEngine(d.database))
+    : null;
   const ownerItems = residentAgentStore ? await openLocalOwnerItems(d.database) : null;
   await d.runtime.composition.mountAll([
     {
@@ -765,7 +808,8 @@ export async function composeHostServices(d: IdentityScope) {
         knowledgeTools(
           opts,
           () => [...knowledge.networkHosts],
-          () => d.knowledgePlans!
+          () => d.knowledgePlans!,
+          (plan) => Promise.resolve(knowledge.videoOrientationFor(plan))
         ),
       createKnowledgeSubscriptionPlugin,
       'skills/knowledge-subscription-plans/SKILL.md',
@@ -796,20 +840,19 @@ export async function composeHostServices(d: IdentityScope) {
     // proven narration is exactly the one the next video will speak.
     if (ttsSpeechList && secrets)
       d.knowledgePlans.verifyNarration = async (actor, modelId, voice, signal) => {
-        const gateway = async () => ({
+        const options = {
+          ...(await localModelGovernance(d.database)),
           store: catalogServices.get()!.catalog,
           credentials: new ProviderCredentialResolver(await secrets.box()),
-          principal: { tenantId: actor.tenantId, userId: actor.userId },
-          ...(await localModelGovernance(d.database))
-        });
-        const resolved = await resolveGatewayTts(await gateway(), modelId);
+          principal: { tenantId: actor.tenantId, userId: actor.userId }
+        };
+        const resolved = await resolveGatewayTts(options, modelId);
         if (!resolved) return { ok: false, reason: '所选语音模型不可用，请重新选择。' };
-        const ttsOptions = await gateway();
         // Prove the voice through whichever synthesizer the protocol declared.
-        const prove =
+        const prove = async () =>
           resolved.speechCues === 'word-timeline'
             ? gatewayTtsSynthesizeTimeline(
-                ttsOptions,
+                options,
                 resolved.binding
               )({
                 text: '测试',
@@ -818,7 +861,7 @@ export async function composeHostServices(d: IdentityScope) {
                 signal
               }).then((speech) => speech.audio)
             : gatewayTtsSynthesize(
-                ttsOptions,
+                options,
                 resolved.binding
               )({
                 text: '测试',
@@ -827,7 +870,7 @@ export async function composeHostServices(d: IdentityScope) {
                 signal
               });
         try {
-          const audio = await prove;
+          const audio = await prove();
           return audio.byteLength > 0
             ? { ok: true }
             : { ok: false, reason: '语音服务没有返回音频，请换个音色再试。' };
@@ -857,7 +900,7 @@ export async function composeHostServices(d: IdentityScope) {
       app,
       d.knowledgePlans,
       knowledge,
-      d.runtime.context.personalLocalSessions.store,
+      sessions.store,
       config.runtime.workspaceId
     );
     if (d.ttsSpeechList) registerKnowledgeTtsModelsRoute(app, d.ttsSpeechList);
@@ -1015,13 +1058,37 @@ export async function composeHostServices(d: IdentityScope) {
   const nativeLibrary = d.runtime.context.nativeAgentCatalog?.library;
   const nativeCatalogLinks = d.runtime.context.nativeAgentCatalog?.links;
   if (options.hostKey?.chooseProjectDirectory) {
+    // Default workspace ladder (feat/project-default-workspace): configured
+    // root → D: with headroom → largest other volume → dataRoot/workspaces.
+    const resolveWorkspaceRoot = async () => {
+      const resolution = await selectWorkspaceRoot({
+        dataRoot: layout.root,
+        configuredRoot: config.personal?.workspaceRoot,
+        platform: process.platform,
+        statfs: nodeStatFs,
+        thresholdBytes: resolveWorkspaceMinFreeBytes(config.personal?.workspacePolicy?.minFreeBytes)
+      });
+      return resolution.freeBytes === null
+        ? {
+            root: resolution.root,
+            source: resolution.source,
+            thresholdBytes: resolution.thresholdBytes
+          }
+        : {
+            root: resolution.root,
+            source: resolution.source,
+            freeBytes: resolution.freeBytes,
+            thresholdBytes: resolution.thresholdBytes
+          };
+    };
     const folderFiber = d.runtime.context.plugin(
       createLocalProjectFoldersPlugin({
         db: d.database,
         projects,
         dataRoot: layout.root,
         ...(options.localPathSearchHome ? { searchHome: options.localPathSearchHome } : {}),
-        pick: () => options.hostKey!.chooseProjectDirectory!()
+        pick: () => options.hostKey!.chooseProjectDirectory!(),
+        resolveWorkspaceRoot
       })
     );
     await folderFiber;

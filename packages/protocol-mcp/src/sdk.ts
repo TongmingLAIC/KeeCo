@@ -1,5 +1,10 @@
 /** SDK boundary for host integrations. Public contracts deliberately use KeeCo-owned types. */
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import {
+  Client,
+  SdkError,
+  SdkErrorCode,
+  StreamableHTTPClientTransport
+} from '@modelcontextprotocol/client';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv';
 import {
   createMcpHandler,
@@ -27,6 +32,18 @@ export function createMcpInputValidator(): (
 export interface McpRequestOptions {
   signal?: AbortSignal;
   timeout?: number;
+}
+
+/** Caller cancellation can use the same SDK code but carries no timer budget. */
+export function isMcpRequestTimeout(error: unknown, timeout: number): boolean {
+  return (
+    error instanceof SdkError &&
+    error.code === SdkErrorCode.RequestTimeout &&
+    typeof error.data === 'object' &&
+    error.data !== null &&
+    'timeout' in error.data &&
+    error.data.timeout === timeout
+  );
 }
 
 export interface McpToolResult {

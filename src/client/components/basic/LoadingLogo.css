@@ -15,18 +15,25 @@
   mask: url('../../../../public/logo-mark.svg') center / 140% no-repeat;
   background: var(--keeco-color-text-body, currentColor);
   opacity: 0.62;
-  animation: loading-logo-breathe 2.8s ease-in-out infinite;
+  animation:
+    loading-logo-in 0.64s ease-in-out,
+    loading-logo-breathe 2.8s ease-in-out 0.64s infinite;
 }
 .loading-logo[data-tone='inherit'] .loading-logo-mark {
   background: currentColor;
 }
+@keyframes loading-logo-in {
+  to {
+    opacity: 0.78;
+  }
+}
 @keyframes loading-logo-breathe {
   0%,
   100% {
-    opacity: 0.28;
+    opacity: 0.78;
   }
   50% {
-    opacity: 0.78;
+    opacity: 0.28;
   }
 }
 @media (prefers-reduced-motion: reduce) {

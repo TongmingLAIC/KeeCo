@@ -10,7 +10,7 @@ import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useWhiteboardLibrary, type WhiteboardLibraryPosition } from './library';
-import { Alert, Button, ContentState, Dropdown } from '@keeco/components/basic';
+import { Alert, Button, ContentState, Dropdown, Modal } from '@keeco/components/basic';
 import { drawingHistory } from './history';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
@@ -33,6 +33,7 @@ import {
   Diamond,
   Eraser,
   Frame,
+  Presentation,
   Hand,
   ImagePlus,
   MousePointer2,
@@ -44,6 +45,7 @@ import {
 import { WhiteboardCanvas, type DrawingTool } from './Canvas';
 import {
   backupSchema,
+  stickyFills,
   boardSvg,
   bounds,
   objectBody,
@@ -57,6 +59,7 @@ import './Whiteboard.css';
 
 export interface WhiteboardEditorProps {
   presentation?: 'dialog' | 'workspace';
+  openCreate?: boolean;
   boardId?: string;
   sessionId?: string;
   tabKey: string;
@@ -102,6 +105,7 @@ const primaryTools = ['select', 'stroke', 'text', 'erase', 'hand'];
 const message = (e: unknown) => (e instanceof Error ? e.message : '操作未完成，请重试。');
 export default function WhiteboardEditor({
   presentation = 'workspace',
+  openCreate = false,
   boardId,
   sessionId,
   tabKey,
@@ -149,7 +153,18 @@ export default function WhiteboardEditor({
   const [history, setHistory] = useState(false);
   const [notesMenu, setNotesMenu] = useState(false);
   const [objectsMenu, setObjectsMenu] = useState(false);
-  const [titleDraft, setTitleDraft] = useState<string>();
+  const [boardMenuOpen, setBoardMenuOpen] = useState(false);
+  const [shapesOpen, setShapesOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [multiSelect, setMultiSelect] = useState(false);
+  const [backup, setBackup] = useState<{
+    name: string;
+    data?: ReturnType<typeof backupSchema.parse>;
+    issue?: string;
+  }>();
+  const [titleDraft, setTitleDraft] = useState<string | undefined>(
+    openCreate && !boardId ? '' : undefined
+  );
   const composing = useRef(false);
   const upload = useRef<HTMLInputElement>(null);
   const backupInput = useRef<HTMLInputElement>(null);
@@ -331,15 +346,64 @@ export default function WhiteboardEditor({
       if (active.current) setSaving(false);
       refreshAfterSave.current?.();
     }
-    if (active.current && !currentId.current) onOpen(next.id, next.title);
+    if (active.current && !currentId.current) {
+      setTitleDraft(undefined);
+      setBackup(undefined);
+      // The navigation guard runs synchronously, before the title state clears.
+      dirty.current = false;
+      onOpen(next.id, next.title);
+    }
   };
-  const create = () => saveLibraryBoard('/api/v1/whiteboards', { title: '未命名白板' });
-  const importBackup = async (file?: File) => {
+  function saveTitle() {
+    const title = titleDraft?.trim();
+    if (saving || !title) return;
+    setError('');
+    if (!boardId) {
+      if (backup && !backup.data) return;
+      act(() =>
+        backup?.data
+          ? saveLibraryBoard('/api/v1/whiteboards/import', { ...backup.data, title })
+          : saveLibraryBoard('/api/v1/whiteboards', { title })
+      );
+    } else if (board) {
+      const { version } = board;
+      act(async () => {
+        const next = await command({ action: 'rename', title, version });
+        setTitleDraft(undefined);
+        onOpen(next.id, next.title);
+      });
+    }
+  }
+  const create = () => {
+    setError('');
+    setTitleDraft('');
+  };
+  const reviewBackup = async (file?: File) => {
     if (!file || busy.current) return;
-    if (file.size > 12_000_000) throw new Error('备份文件超过容量限制。');
-    const backup = backupSchema.safeParse(JSON.parse(await file.text()));
-    if (!backup.success) throw new Error('这不是有效的白板备份。');
-    await saveLibraryBoard('/api/v1/whiteboards/import', backup.data);
+    setError('');
+    busy.current = true;
+    setSaving(true);
+    const name = file.name;
+    try {
+      if (file.size > 12_000_000) {
+        setBackup({ name, issue: '备份文件超过容量限制。' });
+        return;
+      }
+      const result = backupSchema.safeParse(JSON.parse(await file.text()));
+      if (!active.current || currentId.current) return;
+      if (result.success) {
+        setBackup({ name, data: result.data });
+        setTitleDraft(result.data.title);
+      } else {
+        setBackup({ name, issue: '请重新选择从白板导出的完整备份。' });
+      }
+    } catch {
+      if (active.current && !currentId.current)
+        setBackup({ name, issue: '无法读取此文件，请选择有效的白板 JSON 备份。' });
+    } finally {
+      busy.current = false;
+      if (active.current) setSaving(false);
+    }
   };
   const chosen = board?.objects.filter((o) => selected.includes(o.id)) ?? [];
   const content = chosen.length ? chosen : (board?.objects ?? []);
@@ -549,6 +613,52 @@ export default function WhiteboardEditor({
       if (active.current && currentId.current === started) setError(message(e));
     });
   };
+  const titleDialog = titleDraft !== undefined && (
+    <Modal
+      open
+      overlaySize={backup ? 'compact' : 'prompt'}
+      className={backup ? 'wb-review-backup' : undefined}
+      title={backup ? '导入白板备份' : boardId ? '重命名白板' : '新建白板'}
+      okText={backup ? '导入' : boardId ? '保存' : '创建'}
+      cancelText="取消"
+      confirmLoading={saving}
+      okButtonProps={{ disabled: !titleDraft.trim() }}
+      onCancel={() => {
+        if (saving) return;
+        setTitleDraft(undefined);
+        setBackup(undefined);
+        setError('');
+      }}
+      onOk={saveTitle}
+    >
+      {backup && (
+        <div className="wb-rename">
+          备份文件<strong>{backup.name}</strong>
+        </div>
+      )}
+      <label className="wb-rename">
+        {boardId || backup ? '白板名称' : '名称'}
+        <TextInput
+          autoFocus
+          value={titleDraft}
+          maxLength={160}
+          disabled={saving}
+          onChange={(e) => setTitleDraft(e.target.value)}
+          onPressEnter={(e) => {
+            if (!e.nativeEvent.isComposing) {
+              e.preventDefault();
+              saveTitle();
+            }
+          }}
+        />
+      </label>
+      {error && (
+        <StatusNotice as="div" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
+    </Modal>
+  );
   const libraryEmpty = !library.loading && !error && !library.error && !library.items.length;
   if (!boardId)
     return (
@@ -569,7 +679,7 @@ export default function WhiteboardEditor({
               刷新
             </Button>
             {!libraryEmpty && (
-              <Button type="primary" disabled={saving} onClick={() => act(create)}>
+              <Button type="primary" disabled={saving} onClick={create}>
                 新建白板
               </Button>
             )}
@@ -587,12 +697,35 @@ export default function WhiteboardEditor({
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = '';
-                act(() => importBackup(file));
+                void reviewBackup(file);
               }}
             />
           </div>
         </header>
-        {(error || library.error) && (
+        {titleDialog}
+        {backup?.issue && (
+          <Modal
+            open
+            title="无法导入备份"
+            overlaySize="compact"
+            confirmationTone="warning"
+            onCancel={() => setBackup(undefined)}
+            okText="重新选择文件"
+            cancelText="取消"
+            onOk={() => {
+              setBackup(undefined);
+              backupInput.current?.click();
+            }}
+          >
+            <StatusNotice as="p" tone="error">
+              {backup.issue}
+            </StatusNotice>
+            <div className="wb-rename">
+              备份文件<strong>{backup.name}</strong>
+            </div>
+          </Modal>
+        )}
+        {((error && titleDraft === undefined) || library.error) && (
           <Alert
             type="error"
             title="白板暂时无法加载"
@@ -615,28 +748,30 @@ export default function WhiteboardEditor({
             title="暂无白板"
             description="用白板整理想法、绘制流程，或与会话一起推敲方案。"
             actions={
-              <Button type="primary" disabled={saving} onClick={() => act(create)} loading={saving}>
+              <Button type="primary" disabled={saving} onClick={create} loading={saving}>
                 创建白板
               </Button>
             }
           />
         )}
-        <div className="wb-library-list">
+        <ul className="wb-library-list">
           {library.items.map((row) => (
-            <ListItemButton
-              key={row.id}
-              data-board-id={row.id}
-              onClick={() => {
-                position.current.focusedId = row.id;
-                onOpen(row.id, row.title);
-              }}
-            >
-              <Frame size={22} />
-              <strong>{row.title}</strong>
-              <span>{new Date(row.updatedAt).toLocaleString()}</span>
-            </ListItemButton>
+            <li key={row.id}>
+              <ListItemButton
+                variant="navigation"
+                data-board-id={row.id}
+                onClick={() => {
+                  position.current.focusedId = row.id;
+                  onOpen(row.id, row.title);
+                }}
+              >
+                <Presentation size={18} aria-hidden />
+                <strong>{row.title}</strong>
+                <span>{new Date(row.updatedAt).toLocaleString()}</span>
+              </ListItemButton>
+            </li>
           ))}
-        </div>
+        </ul>
         {library.nextCursor && (
           <Button type="text" loading={library.loading} onClick={() => void library.more()}>
             加载更多
@@ -661,6 +796,7 @@ export default function WhiteboardEditor({
     Boolean(failed) ||
     Boolean(editing) ||
     titleDraft !== undefined ||
+    exportOpen ||
     noteDirty;
   const revert = (operationId?: string) => {
     if (operationId)
@@ -732,8 +868,16 @@ export default function WhiteboardEditor({
       <header className="wb-header">
         <div className="wb-heading">
           <Dropdown
+            open={boardMenuOpen}
+            onOpenChange={setBoardMenuOpen}
+            actionHeader={{
+              title: '白板操作',
+              context: board.title,
+              onClose: () => setBoardMenuOpen(false)
+            }}
             trigger={['click']}
             menu={{
+              onClick: () => setBoardMenuOpen(false),
               items: [
                 {
                   key: 'rename',
@@ -746,6 +890,7 @@ export default function WhiteboardEditor({
                   label: '对象',
                   onClick: () => {
                     setObjectsMenu(!objectsMenu);
+                    setMultiSelect(false);
                     setHistory(false);
                     setNotesMenu(false);
                   }
@@ -761,24 +906,9 @@ export default function WhiteboardEditor({
                 },
                 { type: 'divider' },
                 {
-                  key: 'png',
-                  label: '导出 PNG',
-                  onClick: () => act(() => exportCurrent('png'))
-                },
-                {
-                  key: 'svg',
-                  label: '导出 SVG',
-                  onClick: () => act(() => exportCurrent('svg'))
-                },
-                {
-                  key: 'backup',
-                  label: '导出备份',
-                  onClick: () => act(() => exportCurrent('json'))
-                },
-                {
-                  key: 'pdf',
-                  label: '打印 / 保存 PDF',
-                  onClick: () => act(() => exportCurrent('pdf'))
+                  key: 'export',
+                  label: '导出',
+                  onClick: () => setExportOpen(true)
                 },
                 { type: 'divider' },
                 {
@@ -842,38 +972,47 @@ export default function WhiteboardEditor({
           </div>
         )}
       </header>
-      {titleDraft !== undefined && (
-        <form
-          className="wb-rename"
-          onSubmit={(e) => {
-            e.preventDefault();
-            act(async () => {
-              const next = await command({
-                action: 'rename',
-                title: titleDraft,
-                version: board.version
-              });
-              setTitleDraft(undefined);
-              onOpen(next.id, next.title);
-            });
-          }}
+      {titleDialog}
+      {exportOpen && (
+        <Modal
+          open
+          title="导出白板"
+          overlaySize="picker"
+          onCancel={() => setExportOpen(false)}
+          footer={
+            <Button type="primary" onClick={() => setExportOpen(false)}>
+              关闭
+            </Button>
+          }
         >
-          <TextInput
-            autoFocus
-            aria-label="白板名称"
-            value={titleDraft}
-            maxLength={160}
-            onChange={(e) => setTitleDraft(e.target.value)}
-          />
-          <Button variant="outlined" htmlType="submit" disabled={saving || !titleDraft.trim()}>
-            保存
-          </Button>
-          <Button type="text" disabled={saving} onClick={() => setTitleDraft(undefined)}>
-            取消
-          </Button>
-        </form>
+          <ul className="wb-export wb-menu-list">
+            {(
+              [
+                ['png', '导出 PNG', '保存画布图像'],
+                ['svg', '导出 SVG', '保存矢量图像'],
+                ['pdf', '打印 / 保存 PDF', '保存为文档'],
+                ['json', '白板备份', '保留可编辑对象']
+              ] as const
+            ).map(([format, label, description]) => (
+              <li key={format}>
+                <ListItemButton
+                  variant="row"
+                  onClick={() => {
+                    setExportOpen(false);
+                    act(() => exportCurrent(format));
+                  }}
+                >
+                  <span className="wb-export-item">
+                    <span>{label}</span>
+                    <span>{description}</span>
+                  </span>
+                </ListItemButton>
+              </li>
+            ))}
+          </ul>
+        </Modal>
       )}
-      {error && (
+      {error && titleDraft === undefined && (
         <StatusNotice as="div" tone="error" className="wb-error" role="alert">
           {error}
           {failed && (
@@ -990,8 +1129,16 @@ export default function WhiteboardEditor({
                 </Button>
               ))}
             <Dropdown
+              open={shapesOpen}
+              onOpenChange={setShapesOpen}
+              actionHeader={{
+                title: '图形与图片',
+                context: board.title,
+                onClose: () => setShapesOpen(false)
+              }}
               trigger={['click']}
               menu={{
+                onClick: () => setShapesOpen(false),
                 items: [
                   ...tools
                     .filter((t) => !primaryTools.includes(t.key))
@@ -1052,29 +1199,29 @@ export default function WhiteboardEditor({
                 />
               ))}
             </ColorSwatchRow>
+            {tool === 'stroke' && (
+              <div className="wb-line-width">
+                <RangeInput
+                  aria-label="画笔粗细"
+                  title={lineWidth + ' px'}
+                  min="1"
+                  max="12"
+                  value={lineWidth}
+                  onChange={(e) => setLineWidth(Number(e.target.value))}
+                />
+              </div>
+            )}
           </div>
-          {tool === 'stroke' && (
-            <div className="wb-line-width">
-              <RangeInput
-                aria-label="画笔粗细"
-                title={lineWidth + ' px'}
-                min="1"
-                max="12"
-                value={lineWidth}
-                onChange={(e) => setLineWidth(Number(e.target.value))}
-              />
-            </div>
-          )}
           <Button
             className="wb-done"
-            type="text"
+            type="primary"
+            shape="circle"
+            icon={<Check size={24} />}
             aria-label="添加到输入框"
             title={sessionId ? '添加到输入框并允许智能体编辑' : '添加图片到输入框'}
             disabled={blocked || (!sessionId && !content.length)}
             onClick={() => act(() => ask())}
-          >
-            <Check size={24} />
-          </Button>
+          />
           {chosen.length > 0 && (
             <div className="wb-context" role="toolbar" aria-label="选中对象">
               <Button
@@ -1113,6 +1260,27 @@ export default function WhiteboardEditor({
               >
                 <LockKeyhole size={17} />
               </Button>
+              {chosen.length === 1 && chosen[0]?.kind === 'sticky' && (
+                <ColorSwatchRow>
+                  {(
+                    [
+                      [stickyFills.yellow, '淡黄'],
+                      [stickyFills.blue, '浅蓝'],
+                      [stickyFills.green, '浅绿'],
+                      [stickyFills.pink, '浅粉']
+                    ] as const
+                  ).map(([fill, label]) => (
+                    <ColorSwatch
+                      key={fill}
+                      color={fill}
+                      label={'便签背景 · ' + label}
+                      active={chosen[0]?.fill === fill}
+                      disabled={blocked || saving || chosen[0]?.locked}
+                      onPick={() => act(() => alter((o) => ({ ...o, fill })))}
+                    />
+                  ))}
+                </ColorSwatchRow>
+              )}
               {chosen.length > 1 && (
                 <>
                   <Button
@@ -1171,24 +1339,55 @@ export default function WhiteboardEditor({
           )}
           {objectsMenu && (
             <aside className="wb-object-list" aria-label="对象清单">
-              {board.objects.map((o) => (
-                <ListItemButton
-                  key={o.id}
-                  aria-pressed={selected.includes(o.id)}
-                  onClick={() => select([o.id])}
-                  onDoubleClick={() => edit(o.id)}
+              <header>
+                <strong>白板对象</strong>
+                <Button
+                  type="text"
+                  aria-pressed={multiSelect}
+                  onClick={() => setMultiSelect(!multiSelect)}
                 >
-                  {o.locked ? '锁定 · ' : ''}
-                  {o.text || tools.find((t) => t.key === o.kind)?.label || o.kind}
-                </ListItemButton>
-              ))}
+                  多选
+                </Button>
+                <Button type="text" aria-label="关闭对象清单" onClick={() => setObjectsMenu(false)}>
+                  <X size={16} />
+                </Button>
+              </header>
+              {!board.objects.length && <p>暂无对象</p>}
+              <ul className="wb-menu-list">
+                {board.objects.map((o) => (
+                  <li key={o.id}>
+                    <ListItemButton
+                      aria-pressed={selected.includes(o.id)}
+                      onClick={() => {
+                        if (multiSelect) {
+                          select(
+                            selected.includes(o.id)
+                              ? selected.filter((id) => id !== o.id)
+                              : [...selected, o.id]
+                          );
+                        } else select([o.id]);
+                      }}
+                      onDoubleClick={() => edit(o.id)}
+                    >
+                      {o.locked ? '锁定 · ' : ''}
+                      {o.text || tools.find((t) => t.key === o.kind)?.label || o.kind}
+                    </ListItemButton>
+                  </li>
+                ))}
+              </ul>
             </aside>
           )}
         </div>
       )}
       {history && (
         <aside className="wb-history" aria-label="修改历史">
-          <strong>修改历史</strong>
+          <header>
+            <strong>白板历史</strong>
+            <Button type="text" aria-label="关闭修改历史" onClick={() => setHistory(false)}>
+              <X size={16} />
+            </Button>
+          </header>
+          {!board.operations.some((o) => o.before.length || o.after.length) && <p>暂无修改记录</p>}
           {board.operations
             .filter((o) => o.before.length || o.after.length)
             .slice(-30)
@@ -1220,24 +1419,36 @@ export default function WhiteboardEditor({
       )}
       {notesMenu && !note && (
         <aside className="wb-notes" aria-label="图文笔记目录">
-          <Button type="text" aria-label="关闭笔记目录" onClick={() => setNotesMenu(false)}>
-            <X size={16} />
-          </Button>
-          {board.notes.map((n) => (
-            <Button
-              type="text"
-              key={n.id}
-              onClick={() => {
-                openNote(n.id);
-                setNotesMenu(false);
-              }}
-            >
-              {n.title}
+          <header>
+            <strong>图文笔记</strong>
+            <Button type="text" aria-label="关闭笔记目录" onClick={() => setNotesMenu(false)}>
+              <X size={16} />
             </Button>
-          ))}
-          <Button type="text" disabled={blocked || !sessionId} onClick={() => act(() => ask(true))}>
-            让智能体整理
-          </Button>
+          </header>
+          <ul className="wb-menu-list">
+            {board.notes.map((n) => (
+              <li key={n.id}>
+                <Button
+                  type="text"
+                  onClick={() => {
+                    openNote(n.id);
+                    setNotesMenu(false);
+                  }}
+                >
+                  {n.title}
+                </Button>
+              </li>
+            ))}
+            <li>
+              <Button
+                type="text"
+                disabled={blocked || !sessionId}
+                onClick={() => act(() => ask(true))}
+              >
+                让智能体整理
+              </Button>
+            </li>
+          </ul>
         </aside>
       )}
     </section>

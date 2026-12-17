@@ -8,6 +8,30 @@ import { FileError, fileOperation } from './operations.js';
 import type { SqlFileCatalog } from './sql-catalog.js';
 
 type Actor = { tenantId: string; userId: string };
+type FileReadCapability = 'files.list' | 'files.read';
+type FilePolicy = <R>(permission: FileReadCapability, task: () => Promise<R>) => Promise<R>;
+/** Directory entries disclose file names and search excerpts under both grants. */
+export function fileReadGrant(capability: FileReadCapability, authorize: FilePolicy) {
+  const run = <R>(read: () => Promise<R>) =>
+    authorize(
+      'files.read',
+      capability === 'files.list' ? () => authorize('files.list', read) : read
+    );
+  return { run, check: () => run(async () => undefined) };
+}
+
+export async function withFileReadPolicy<T>(
+  capability: FileReadCapability,
+  authorize: FilePolicy,
+  task: () => Promise<T>
+): Promise<T> {
+  const grant = fileReadGrant(capability, authorize);
+  const result = await grant.run(task);
+  // A read can outlive a grant without ever reaching a write fence.
+  await grant.check();
+  return result;
+}
+
 export type FileAdmission = <T>(
   invocation: ApplicationInvocation,
   owner: Actor,

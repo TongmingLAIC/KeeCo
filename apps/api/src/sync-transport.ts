@@ -17,6 +17,7 @@ import {
   syncEnqueueIntentRequestSchema,
   syncIncrementalCommitRequestSchema,
   syncIncrementalPageRequestSchema,
+  syncPendingIntentSchema,
   syncReconnectRequestSchema,
   syncRecordDeletionRequestSchema,
   syncResolveConflictRequestSchema,
@@ -302,6 +303,9 @@ function ownedScope(
   return parsed;
 }
 
+// Principal attribution stays in the ledger for account claims.
+const publicIntent = syncPendingIntentSchema.strip();
+
 export function registerSyncTransportRoutes(
   app: FastifyInstance,
   options: SyncTransportOptions
@@ -450,12 +454,13 @@ export function registerSyncTransportRoutes(
       const scope = ownedScope(request, reply, principal, { scope: body.scope });
       if (!scope) return reply;
       const { service } = await scopeService(principal, scope);
-      return await service.enqueueIntent(scope, {
+      const { outcome, intent } = await service.enqueueIntent(scope, {
         requestKey: body.requestKey,
         resourceId: body.resourceId,
         operation: body.operation,
         payload: body.payload
       });
+      return { outcome, intent: publicIntent.parse(intent) };
     } catch (error) {
       if (!failWith(error, reply)) throw error;
       return reply;
@@ -470,7 +475,8 @@ export function registerSyncTransportRoutes(
       const scope = ownedScope(request, reply, principal, { scope: body.scope });
       if (!scope) return reply;
       const { service } = await scopeService(principal, scope);
-      return await service.reconnect(scope, body.requestKey);
+      const { decision, intent } = await service.reconnect(scope, body.requestKey);
+      return { decision, intent: intent && publicIntent.parse(intent) };
     } catch (error) {
       if (!failWith(error, reply)) throw error;
       return reply;
@@ -485,7 +491,8 @@ export function registerSyncTransportRoutes(
       const scope = ownedScope(request, reply, principal, { scope: body.scope });
       if (!scope) return reply;
       const { service } = await scopeService(principal, scope);
-      return { intent: await service.settleIntent(scope, body.requestKey, body.outcome) };
+      const intent = await service.settleIntent(scope, body.requestKey, body.outcome);
+      return { intent: intent && publicIntent.parse(intent) };
     } catch (error) {
       if (!failWith(error, reply)) throw error;
       return reply;

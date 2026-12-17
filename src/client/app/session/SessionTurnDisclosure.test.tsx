@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { withSessionProcess } from '@keeco/session/process-projection';
 import type { SessionItemView } from './types';
 import { initialSessionViewState, type SessionViewState } from './sessionReducer';
 import SessionTimeline from './SessionTimeline';
+import { SessionConversationPane } from './SessionConversationPane';
 import { revealHighlightSource } from './highlightsShared';
 
 afterEach(() => {
@@ -82,6 +84,77 @@ function records(provider: 'DSH' | 'Codex', sessionId = 'session') {
     )
   ];
 }
+
+it('opens a short read history directly and keeps reply options available on desktop', () => {
+  const calls = ['项目计划.md', '发布清单.md'].map((path) =>
+    record(path, 'call', {
+      runId: 'run',
+      tool: 'files.read',
+      status: 'succeeded',
+      receipt: { parameters: { path } }
+    })
+  );
+  render(
+    <SessionConversationPane desktop>
+      <SessionTimeline {...props} state={snapshot([...calls, ...records('DSH').slice(2)])} />
+    </SessionConversationPane>
+  );
+  expect(screen.queryByText('KeeCo')).toBeNull();
+  const toggle = screen.getByRole('button', { name: '已查阅 2 项' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(toggle);
+  expect(hidden('项目计划.md')).toBe(false);
+  expect(hidden('发布清单.md')).toBe(false);
+  fireEvent.click(toggle);
+  expect(hidden('两份记录一致')).toBe(false);
+  expect(screen.getByRole('button', { name: '点赞' })).toBeTruthy();
+});
+
+it('offers one reply toolbar per turn and opens Monitor at the final reply', async () => {
+  function Destination() {
+    const { pathname, search, state } = useLocation();
+    return <output>{pathname + search + '|' + state?.marketReturnTo?.pathname}</output>;
+  }
+  const items = [
+    record('message:run:first', 'agent_message', { runId: 'run', text: '初稿' }),
+    record('message:run:final', 'agent_message', { runId: 'run', text: '终稿' }),
+    record('run:run', 'notice', {
+      runId: 'run',
+      lastEventType: 'run.settled',
+      status: 'succeeded',
+      resultItemId: 'message:run:final'
+    })
+  ];
+  render(
+    <MemoryRouter initialEntries={['/session/session']}>
+      <SessionConversationPane desktop>
+        <SessionTimeline {...props} state={snapshot(items)} />
+      </SessionConversationPane>
+      <Destination />
+    </MemoryRouter>
+  );
+  fireEvent.click(turnButton());
+  expect(hidden('初稿')).toBe(false);
+  expect(screen.getAllByRole('button', { name: '复制回复' })).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: '查看执行过程' }));
+  expect(
+    await screen.findByText(
+      '/market/plugins?plugin=%40keeco%2Fplugins%2Fmonitor&runId=run&itemId=message%3Arun%3Afinal&sessionId=session|/session/session'
+    )
+  ).toBeTruthy();
+});
+
+it('omits Monitor for a reply without a local run', () => {
+  render(
+    <MemoryRouter>
+      <SessionConversationPane desktop>
+        <SessionTimeline {...props} state={snapshot(records('Codex'))} />
+      </SessionConversationPane>
+    </MemoryRouter>
+  );
+  expect(screen.getByRole('button', { name: '复制回复' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '查看执行过程' })).toBeNull();
+});
 
 it.each(['DSH', 'Codex'] as const)(
   '%s folds the complete work on settlement while leaving only the designated final reply visible',

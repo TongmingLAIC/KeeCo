@@ -3,9 +3,8 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { copyTextToClipboard as copyText } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
-import { App, Alert, Button, Card, Skeleton, Typography } from '@keeco/components/basic';
+import { App, Alert, Button, Card, Skeleton } from '@keeco/components/basic';
 import {
-  BookOpen,
   Bot,
   Code2,
   Copy,
@@ -21,8 +20,8 @@ import ReactMarkdown from 'react-markdown';
 import { useEffect, useMemo, useState } from 'react';
 import { type AuthorizedModel, type CostByCurrency, type UsageBreakdown } from '@keeco/shared/api';
 import { resolveCodingAgentLogo, useBranding, type BrandLogoRecord } from '@keeco/shared/branding';
-import { formatCostByCurrency, formatTokens, isNativeChannelReady } from '@keeco/shared/domain';
-import { useSelfModels, useSelfUsage } from '@keeco/shared/hooks';
+import { formatCostByCurrency, formatTokens } from '@keeco/shared/domain';
+import { useGatewayKeyModels, useSelfModels, useSelfUsage } from '@keeco/shared/hooks';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
@@ -38,8 +37,6 @@ import openclawTutorial from './coding-agent-docs/openclaw.md?raw';
 import otherTutorial from './coding-agent-docs/other.md?raw';
 import qoderTutorial from './coding-agent-docs/qoder.md?raw';
 import traeTutorial from './coding-agent-docs/trae.md?raw';
-
-const { Text } = Typography;
 
 type CodingAgentDocKey =
   | 'config'
@@ -72,12 +69,12 @@ interface UsageTotalsLite {
 }
 
 const DOC_PLATFORM_ORIGIN_TOKEN = '{{PLATFORM_ORIGIN}}';
-const DOC_OPENAI_GATEWAY_PATH = '/api/gateway/v1';
-const DOC_ANTHROPIC_GATEWAY_PATH = '/api/gateway/anthropic';
+const DOC_OPENAI_GATEWAY_PATH = '/api/llm/v1';
+const DOC_ANTHROPIC_GATEWAY_PATH = '/api/llm/anthropic';
 const DOC_FALLBACK_PLATFORM_ORIGIN = 'https://gateway.example.org';
 const DOC_API_KEY_ENV_NAME = 'KEECO_MAAS_API_KEY';
 const DOC_API_KEY_ENV_REF = '$KEECO_MAAS_API_KEY';
-const DOC_API_KEY_PLACEHOLDER = '<your-coding-agent-api-key>';
+const DOC_API_KEY_PLACEHOLDER = '<your-api-key>';
 const DOC_MODEL_PLACEHOLDER = '<authorized-model-id>';
 const DOC_CLAUDE_MODEL_PLACEHOLDER = '<authorized-model-id>';
 export const CODING_AGENT_CONFIG_ANCHOR = 'coding-agent-config';
@@ -209,14 +206,10 @@ export default function CodingAgentPage() {
   // 按租户结算周期统计，与额度入账口径一致。
   const usageQuery = useSelfUsage({ period: 'billing' }, { enabled: signedIn });
   const models = modelsQuery.data ?? [];
-  const codingReadyModels = useMemo(
-    () => models.filter((model) => model.codingAgentReady === true),
-    [models]
-  );
   const activeKey = normalizeCodingAgentSection(section);
   const codingUsage = useMemo(
-    () => aggregateCodingAgentUsage(usageQuery.data?.byApplication),
-    [usageQuery.data?.byApplication]
+    () => aggregateKeyUsage(usageQuery.data?.byApiKey),
+    [usageQuery.data?.byApiKey]
   );
 
   useEffect(() => {
@@ -296,7 +289,7 @@ export default function CodingAgentPage() {
         ) : (
           <CodingToolDocument
             doc={codingToolDocs.find((doc) => doc.key === activeKey) ?? codingToolDocs[0]}
-            models={codingReadyModels}
+            models={models}
             modelsLoading={modelsQuery.isLoading}
           />
         )}
@@ -433,38 +426,20 @@ function CodingAgentConfig({
     <section id={CODING_AGENT_CONFIG_ANCHOR} className="coding-agent-config-card">
       <h1>{interfaceCopy('API Key 与用量')}</h1>
       <section id={CODING_AGENT_API_KEYS_ANCHOR} className="coding-agent-key-panel">
-        <div className="coding-agent-key-table-head">
-          <span className="maas-card-title">
-            <KeyRound size={17} />
-            API Keys
-          </span>
-          <div className="coding-agent-key-actions">
-            <Button
-              className="maas-action-button"
-              icon={<BookOpen size={14} />}
-              href="/docs/app/coding-agent"
-            >
-              {interfaceCopy('配置文档')}
-            </Button>
-            <Button
-              className="maas-action-button maas-action-primary"
-              icon={<KeyRound size={14} />}
-              onClick={() => navigate(PROFILE_API_KEYS_PATH)}
-            >
-              {interfaceCopy('前往个人中心')}
-            </Button>
-          </div>
+        <h2>{interfaceCopy('接入 Coding 工具')}</h2>
+        <p className="maas-card-description">
+          {interfaceCopy('在个人中心创建 API Key，选择需要调用的模型。')}
+        </p>
+        <div className="coding-agent-key-actions">
+          <Button type="primary" onClick={() => navigate(PROFILE_API_KEYS_PATH)}>
+            {interfaceCopy('前往个人中心')}
+          </Button>
+          <Button href="/docs/app/coding-agent">{interfaceCopy('配置文档')}</Button>
         </div>
-
-        <Text className="maas-card-description" type="secondary">
-          {interfaceCopy('API Key 由个人中心管理，新建时选择用途「接入 Coding 工具」。')}
-        </Text>
       </section>
 
       <section className="coding-agent-usage-panel">
-        <div>
-          <strong>{interfaceCopy('本结算周期 Coding Agent 用量')}</strong>
-        </div>
+        <h2>{interfaceCopy('本结算周期 API Key 用量')}</h2>
         {usageLoading ? (
           <div className="coding-agent-usage-skeleton" aria-busy="true" role="status">
             {Array.from({ length: 3 }).map((_, index) => (
@@ -476,7 +451,7 @@ function CodingAgentConfig({
         ) : (
           <div className="coding-agent-usage-grid">
             <Metric label={interfaceCopy('请求数')} value={usage.requestCount} />
-            <Metric label="Token" value={formatTokens(usage.totalTokens)} />
+            <Metric label={interfaceCopy('Token 用量')} value={formatTokens(usage.totalTokens)} />
             <Metric
               label={interfaceCopy('费用')}
               value={formatCostByCurrency(usage.costByCurrency, usage.costCents)}
@@ -524,14 +499,6 @@ function CodingToolDocument({
   const { message } = App.useApp();
   const { profile: branding } = useBranding();
   const platformOrigin = useMemo(getPlatformOrigin, []);
-  const codexModels = useMemo(
-    () => (doc.key === 'codex' ? models.filter(isCodexResponsesModel) : []),
-    [doc.key, models]
-  );
-  const claudeModels = useMemo(
-    () => (doc.key === 'claude-code' ? models.filter(isClaudeMessagesModel) : []),
-    [doc.key, models]
-  );
   const snippet = useMemo(
     () => codingToolSnippet(doc, platformOrigin, branding.productName),
     [branding.productName, doc, platformOrigin]
@@ -587,11 +554,8 @@ function CodingToolDocument({
           />
         )}
 
-        {doc.key === 'codex' && (
-          <CodexModelCompatibilityAlert models={codexModels} loading={modelsLoading} />
-        )}
-        {doc.key === 'claude-code' && (
-          <ClaudeModelCompatibilityAlert models={claudeModels} loading={modelsLoading} />
+        {(doc.key === 'codex' || doc.key === 'claude-code') && (
+          <ModelCompatibilityAlert tool={doc.key} models={models} loading={modelsLoading} />
         )}
 
         <div className="coding-agent-doc-toolbar">
@@ -641,35 +605,68 @@ function CodingToolDocument({
   );
 }
 
-function CodexModelCompatibilityAlert({
+function ModelCompatibilityAlert({
+  tool,
   models,
   loading
 }: {
+  tool: 'codex' | 'claude-code';
   models: AuthorizedModel[];
   loading: boolean;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  if (loading) {
+  useInterfaceLanguage();
+  const available = useGatewayKeyModels();
+  const codex = tool === 'codex';
+  if (loading || available.isLoading) {
     return (
       <Alert
         className="coding-agent-doc-model-alert"
         showIcon
         type="info"
-        title={interfaceCopy('正在读取 Codex 可用模型')}
+        title={
+          codex
+            ? interfaceCopy('正在读取 Codex 可用模型')
+            : interfaceCopy('正在读取 Claude Code 可用模型')
+        }
       />
     );
   }
-  if (models.length === 0) {
+  if (available.isError) {
+    return (
+      <Alert
+        className="coding-agent-doc-model-alert"
+        showIcon
+        type="error"
+        title={interfaceCopy('授权模型加载失败')}
+        action={<Button onClick={() => void available.refetch()}>{interfaceCopy('重试')}</Button>}
+      />
+    );
+  }
+  const protocol = codex ? 'openai.responses' : 'anthropic.messages';
+  const supported = new Set(
+    models
+      .filter(
+        (model) => model.codingAgentReady !== false && model.nativeProtocols?.includes(protocol)
+      )
+      .map((model) => model.modelCatalogId ?? model.id)
+  );
+  const matching = available.data?.filter((model) => supported.has(model.id)) ?? [];
+  if (!matching.length) {
     return (
       <Alert
         className="coding-agent-doc-model-alert"
         showIcon
         type="warning"
-        title={interfaceCopy('当前没有可用于 Codex 的模型')}
-        description={interfaceCopy(
-          '请联系管理员配置支持 OpenAI Responses API 的模型服务，然后重试。'
-        )}
+        title={
+          codex
+            ? interfaceCopy('当前没有可用于 Codex 的模型')
+            : interfaceCopy('当前没有可用于 Claude Code 的模型')
+        }
+        description={
+          codex
+            ? interfaceCopy('请联系管理员配置支持 OpenAI Responses API 的模型服务，然后重试。')
+            : interfaceCopy('请联系管理员配置支持 Anthropic Messages API 的模型服务，然后重试。')
+        }
       />
     );
   }
@@ -678,14 +675,22 @@ function CodexModelCompatibilityAlert({
       className="coding-agent-doc-model-alert"
       showIcon
       type="success"
-      title={interfaceCopy('当前可用于 Codex 的模型')}
+      title={
+        codex
+          ? interfaceCopy('当前可用于 Codex 的模型')
+          : interfaceCopy('当前可用于 Claude Code 的模型')
+      }
       description={
         <div>
-          <div>{interfaceCopy('请将下列模型 ID 填入 Codex 配置，不能使用展示名称：')}</div>
+          <div>
+            {codex
+              ? interfaceCopy('请将下列模型 ID 填入 Codex 配置，不能使用展示名称：')
+              : interfaceCopy('请将下列模型 ID 填入 Claude Code 配置：')}
+          </div>
           <div className="coding-agent-doc-model-list">
-            {models.map((model) => (
-              <div key={model.modelId}>
-                <strong>{model.displayName}</strong>：<code>{model.modelId}</code>
+            {matching.map((model) => (
+              <div key={model.id}>
+                <strong>{model.name}</strong>：<code>{model.modelId}</code>
               </div>
             ))}
           </div>
@@ -693,68 +698,6 @@ function CodexModelCompatibilityAlert({
       }
     />
   );
-}
-
-function ClaudeModelCompatibilityAlert({
-  models,
-  loading
-}: {
-  models: AuthorizedModel[];
-  loading: boolean;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  if (loading) {
-    return (
-      <Alert
-        className="coding-agent-doc-model-alert"
-        showIcon
-        type="info"
-        title={interfaceCopy('正在读取 Claude Code 可用模型')}
-      />
-    );
-  }
-  if (models.length === 0) {
-    return (
-      <Alert
-        className="coding-agent-doc-model-alert"
-        showIcon
-        type="warning"
-        title={interfaceCopy('当前没有可用于 Claude Code 的模型')}
-        description={interfaceCopy(
-          '请联系管理员配置支持 Anthropic Messages API 的模型服务，然后重试。'
-        )}
-      />
-    );
-  }
-  return (
-    <Alert
-      className="coding-agent-doc-model-alert"
-      showIcon
-      type="success"
-      title={interfaceCopy('当前可用于 Claude Code 的模型')}
-      description={
-        <div>
-          <div>{interfaceCopy('请将下列模型 ID 填入 Claude Code 配置：')}</div>
-          <div className="coding-agent-doc-model-list">
-            {models.map((model) => (
-              <div key={model.modelId}>
-                <strong>{model.displayName}</strong>：<code>{model.modelId}</code>
-              </div>
-            ))}
-          </div>
-        </div>
-      }
-    />
-  );
-}
-
-function isCodexResponsesModel(model: AuthorizedModel) {
-  return isNativeChannelReady(model, 'openai.responses');
-}
-
-function isClaudeMessagesModel(model: AuthorizedModel) {
-  return isNativeChannelReady(model, 'anthropic.messages');
 }
 
 function Metric({ label, value }: { label: string; value: string | number }) {
@@ -768,7 +711,7 @@ function Metric({ label, value }: { label: string; value: string | number }) {
   );
 }
 
-function aggregateCodingAgentUsage(items?: UsageBreakdown[]): UsageTotalsLite {
+function aggregateKeyUsage(items?: UsageBreakdown[]): UsageTotalsLite {
   const out: UsageTotalsLite = {
     requestCount: 0,
     totalTokens: 0,
@@ -777,7 +720,6 @@ function aggregateCodingAgentUsage(items?: UsageBreakdown[]): UsageTotalsLite {
   };
   const costs = new Map<string, number>();
   for (const item of items ?? []) {
-    if (item.label !== 'coding_agent' && item.id !== 'coding_agent') continue;
     out.requestCount += item.requestCount;
     out.totalTokens += item.totalTokens;
     out.costCents += item.costCents;
@@ -851,8 +793,7 @@ env_key = "${DOC_API_KEY_ENV_NAME}"
 wire_api = "responses"
 
 	# Codex CLI 0.142.5 posts to:
-	responses_url = "${baseUrl}/responses"
-	# Usage and request traces are attributed to app_kind=coding_agent.`;
+	responses_url = "${baseUrl}/responses"`;
     case 'claude-code':
       return `# ${displayBrandName} / ${doc.name}
 provider: anthropic-messages-compatible
@@ -963,7 +904,7 @@ Supports streaming: true`;
       return `${common}
 
 # Generic OpenAI-compatible client
-Authorization: Bearer <your-coding-agent-api-key>
+Authorization: Bearer <your-api-key>
 GET ${baseUrl}/models
 POST ${baseUrl}/chat/completions
 body.model: ${DOC_MODEL_PLACEHOLDER}

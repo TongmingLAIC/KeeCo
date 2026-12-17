@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { sessionControlActionSchema, sessionControlRequestSchema } from '@keeco/contracts';
+import {
+  sessionControlActionSchema,
+  sessionControlRequestSchema,
+  sessionSubmissionRequestSchema
+} from '@keeco/contracts';
 import { mobilePeerCommandSchema } from '@keeco/contracts/mobile-peer';
 import { describe, expect, it } from 'vitest';
 
@@ -276,6 +280,33 @@ const loopback = () => {
 };
 
 describe('native bridge client adapter', () => {
+  it('dispatches the same session mode operations to the trusted host on both phones', () => {
+    const android = readFileSync(
+      new URL(
+        '../apps/mobile/android/app/src/main/java/ac/cn/tlaic/keeco/KeecoNativeBridge.kt',
+        import.meta.url
+      ),
+      'utf8'
+    );
+    const ios = readFileSync(
+      new URL('../apps/mobile/ios/App/TrustedCarrier/keeco-trusted-carrier.ts', import.meta.url),
+      'utf8'
+    );
+    expect(android).toContain('PROTOCOL_MINOR = ' + MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR + 'L');
+    for (const operation of [
+      'session.commands',
+      'session.recover',
+      'session.goals.list',
+      'session.goals.create',
+      'session.goals.control',
+      'run.approval.mode.get',
+      'run.approval.mode.set'
+    ]) {
+      expect(android).toContain(`"${operation}" to "${operation}"`);
+      expect(ios).toContain(`'${operation}'`);
+    }
+  });
+
   it('keeps the Android peer command allowlist in sync with the trusted payload contract', () => {
     const source = readFileSync(
       new URL(
@@ -293,7 +324,7 @@ describe('native bridge client adapter', () => {
     expect(admitted.sort()).toEqual(declared.sort());
   });
 
-  it('keeps the Android session control validator in step with the shared contract', () => {
+  it('keeps Android session submissions and controls in step with the shared contract', () => {
     const source = readFileSync(
       new URL(
         '../apps/mobile/android/app/src/main/java/ac/cn/tlaic/keeco/KeecoNativeBridge.kt',
@@ -307,6 +338,10 @@ describe('native bridge client adapter', () => {
     expect(validator).toBeDefined();
     const quoted = (block: string) =>
       Array.from(block.matchAll(/"([^"]+)"/gu), (match) => match[1]);
+    const submitFields = source.match(/val SUBMIT_FIELDS = setOf\(([^)]*)\)/u)![1]!;
+    expect(quoted(submitFields).sort()).toEqual(
+      Object.keys(sessionSubmissionRequestSchema.shape).sort()
+    );
     // Every control field the contract defines crosses the bridge, and no other does.
     const fields = validator!.match(/val allowed = setOf\(([^)]*)\)/u)![1]!;
     expect(quoted(fields).sort()).toEqual(
@@ -494,6 +529,29 @@ describe('native bridge client adapter', () => {
     expect(failure.detail).toBe('the native carrier failed to answer the request');
     expect(failure.detail).not.toContain('/Users');
     expect(failure.detail).not.toContain('abc123');
+  });
+
+  it('admits only update actions and rejects page-supplied installer details before dispatch', async () => {
+    const { carrier, bridge } = loopback();
+    for (const action of ['status', 'check', 'download', 'install']) {
+      expect(validateMobileNativeOperationPayload('app.update', { action })).toEqual({
+        ok: true,
+        value: { action }
+      });
+    }
+    for (const payload of [
+      null,
+      {},
+      { action: 'open' },
+      { action: 'check', channel: 'beta' },
+      { action: 'download', url: 'https://example.com/app.apk' },
+      { action: 'install', path: '/other.apk' }
+    ]) {
+      await expect(failureOf(bridge.request('app.update', payload))).resolves.toMatchObject({
+        code: 'mobile_bridge_malformed_envelope'
+      });
+    }
+    expect(carrier.requests).toHaveLength(0);
   });
 
   it('enforces the strict per-operation payload schemas before anything is sent', async () => {
@@ -1821,6 +1879,122 @@ describe('v1.2 durable conversation operations carry strict payloads', () => {
     expect(validateMobileNativeOperationPayload('session.list', { limit: 1.5 }).ok).toBe(false);
   });
 
+  it('admits the shared task, approval, reasoning and speed choices without introducing new authority fields', () => {
+    const submit = { submissionToken: 'draft-token-0123456789', kind: 'advance', text: 'mode' };
+    for (const taskMode of ['ask', 'plan', 'execute']) {
+      const executionOptions = {
+        taskMode,
+        approvalMode: 'always_ask',
+        thinkingEffort: 'standard',
+        speedPreference: 'fast',
+        modelParameters: { 'reasoning.effort': 'medium', 'execution.speed': 'fast' }
+      };
+      expect(
+        validateMobileNativeOperationPayload('session.input.submit', {
+          ...submit,
+          executionOptions
+        })
+      ).toMatchObject({ ok: true, value: { executionOptions } });
+      for (const extra of [
+        { approvalMode: 'allow_all' },
+        { thinkingEffort: 'unknown' },
+        { speedPreference: 'turbo' },
+        { ownerId: 'forged' }
+      ]) {
+        expect(
+          validateMobileNativeOperationPayload('session.input.submit', {
+            ...submit,
+            executionOptions: { ...executionOptions, ...extra }
+          }).ok
+        ).toBe(false);
+      }
+    }
+  });
+
+  it('limits goals and checkpoint recovery to their server identities and revision fences', () => {
+    const sessionId = '0199f0b6-0000-7000-8000-0000000000aa';
+    const goalId = '0199f0b6-0000-7000-8000-0000000000bb';
+    const check = validateMobileNativeOperationPayload;
+    expect(check('session.commands', null).ok).toBe(true);
+    expect(check('session.commands', { userId: goalId }).ok).toBe(false);
+    expect(check('session.goals.list', { sessionId }).ok).toBe(true);
+    expect(check('session.goals.list', { sessionId, actor: goalId }).ok).toBe(false);
+    const create = {
+      sessionId,
+      creationToken: 'server-issued-token',
+      draftId: goalId,
+      objective: '完成验证'
+    };
+    expect(check('session.goals.create', create).ok).toBe(true);
+    for (const extra of [
+      { authorization: {} },
+      { goalId },
+      { objective: ' ' },
+      { creationToken: '' },
+      { quota: { maxTokens: 1, maxWakes: 1 } }
+    ])
+      expect(check('session.goals.create', { ...create, ...extra }).ok).toBe(false);
+    const control = { sessionId, goalId, status: 'active', expectedRevision: 0 };
+    expect(check('session.goals.control', control).ok).toBe(true);
+    for (const extra of [
+      { goalId: 'local' },
+      { status: 'running' },
+      { expectedRevision: -1 },
+      { expectedRevision: 0.5 },
+      { authorityCeiling: {} }
+    ])
+      expect(check('session.goals.control', { ...control, ...extra }).ok).toBe(false);
+    const recover = {
+      sessionId,
+      inputSeq: 1,
+      expectedRevision: 0,
+      expectedControlRevision: 2,
+      expectedPolicyRevision: 3,
+      expectedEventHead: 4
+    };
+    expect(check('session.recover', recover).ok).toBe(true);
+    for (const key of Object.keys(recover))
+      expect(
+        check(
+          'session.recover',
+          Object.fromEntries(Object.entries(recover).filter(([field]) => field !== key))
+        ).ok
+      ).toBe(false);
+    for (const extra of [
+      { sessionId: 'local' },
+      { inputSeq: 0 },
+      { expectedRevision: -1 },
+      { expectedEventHead: 1.5 },
+      { userId: goalId }
+    ])
+      expect(check('session.recover', { ...recover, ...extra }).ok).toBe(false);
+  });
+
+  it('preserves installed agent, run retry and discussion references on mobile submissions', () => {
+    const sessionId = '0199f0b6-0000-7000-8000-0000000000aa';
+    const submit = { submissionToken: 'draft-token-0123456789', kind: 'advance', text: 'hello' };
+    for (const fields of [
+      {
+        agentId: 'meeting-notes',
+        agentInstallationId: '0199f0b6-0000-7000-8000-0000000000bb',
+        agentInstallationRevisionId: '0199f0b6-0000-7000-8000-0000000000cc'
+      },
+      { sessionId, retryRunId: 'run-1' },
+      {
+        sessionId,
+        kind: 'context',
+        discussionPolicyRevision: 2,
+        discussionReference: { kind: 'reply', inputId: '0199f0b6-0000-7000-8000-0000000000dd' }
+      }
+    ]) {
+      const payload = { ...submit, ...fields };
+      expect(validateMobileNativeOperationPayload('session.input.submit', payload)).toEqual({
+        ok: true,
+        value: payload
+      });
+    }
+  });
+
   it('session.input.submit validates through the ONE canonical submission schema', () => {
     // Top-level allowlist + canonical parse — no hand-mirrored nested
     // duplicate on this path. A plain advance body crosses.
@@ -1897,6 +2071,18 @@ describe('v1.2 durable conversation operations carry strict payloads', () => {
     expect(validateMobileNativeOperationPayload('session.history', { limit: 5 }).ok).toBe(false);
   });
 
+  it.each(['session.planReview', 'session.contextStatistics'] as const)(
+    'binds %s to a single session without accepting a caller identity',
+    (operation) => {
+      const sessionId = '0199f0b6-0000-7000-8000-0000000000aa';
+      const valid = (body: Record<string, string>) =>
+        validateMobileNativeOperationPayload(operation, body).ok;
+      expect(valid({ sessionId })).toBe(true);
+      expect(valid({ sessionId, userId: sessionId })).toBe(false);
+      expect(valid({ sessionId: '' })).toBe(false);
+    }
+  );
+
   it('conversation-slice read cursors carry the shared safe-integer sentinel vocabulary', () => {
     // useSessionView's initial timeline hydration (and meeting intelligence)
     // page with before: Number.MAX_SAFE_INTEGER — the shared UI head-sentinel.
@@ -1954,6 +2140,19 @@ describe('v1.2 durable conversation operations carry strict payloads', () => {
         limit: 1001
       }).ok
     ).toBe(false);
+    const history = {
+      sessionId: '0123456789abcdef',
+      before: 12,
+      conversation: true,
+      roundBoundary: true,
+      history: true
+    };
+    expect(validateMobileNativeOperationPayload('session.items', history).ok).toBe(true);
+    for (const key of ['conversation', 'roundBoundary', 'history', 'userId']) {
+      expect(
+        validateMobileNativeOperationPayload('session.items', { ...history, [key]: '1' }).ok
+      ).toBe(false);
+    }
   });
 
   it('model.settings.save requires defaultModelId and refuses apiKey at the protocol layer', () => {
@@ -1979,7 +2178,35 @@ describe('v1.2 durable conversation operations carry strict payloads', () => {
     expect(
       validateMobileNativeOperationPayload('model.settings.save', { defaultModelName: 'Echo' }).ok
     ).toBe(false);
+    expect(
+      validateMobileNativeOperationPayload('model.settings.save', {
+        defaultModelId: 'auto',
+        defaultModelName: null
+      }).ok
+    ).toBe(true);
+    for (const operation of ['model.settings.save', 'model.default.save'] as const) {
+      for (const invalid of [
+        { defaultModelId: 'x'.repeat(257) },
+        { defaultModelId: 'auto', modelScope: 'tenant' },
+        { defaultModelId: 'auto', defaultModelName: 'x'.repeat(257) }
+      ])
+        expect(validateMobileNativeOperationPayload(operation, invalid).ok).toBe(false);
+    }
   });
+});
+
+it('distinguishes a model status change from model registration and service discovery', () => {
+  const validate = validateMobileNativeOperationPayload;
+  expect(validate('model.settings.get', { view: 'services' }).ok).toBe(true);
+  expect(validate('model.settings.get', { view: 'services', tenantId: 'other' }).ok).toBe(false);
+  const patch = { id: 'record', status: 'disabled' };
+  expect(validate('model.model.save', patch)).toEqual({ ok: true, value: patch });
+  for (const invalid of [
+    { ...patch, id: ' ' },
+    { ...patch, status: 'active' },
+    { ...patch, providerId: 'provider', modelId: 'model' }
+  ])
+    expect(validate('model.model.save', invalid).ok).toBe(false);
 });
 
 it('preserves bilingual model names and rejects unknown translation fields', () => {

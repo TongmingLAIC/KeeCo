@@ -18,11 +18,10 @@ it('withdraws the enterprise membership from a bound Run across restart while th
     });
     expect(signup.statusCode, signup.body).toBe(201);
     const headers = { cookie: w.cookieOf(signup), host: 'localhost', origin: 'http://localhost' };
-    const installed = await w.app.inject({
-      url: '/api/v1/standard-plugins/installations',
-      headers
-    });
-    expect(installed.statusCode, installed.body).toBe(200);
+    for (const url of ['/api/v1/sessions', '/api/v1/projects']) {
+      const opened = await w.app.inject({ url, headers });
+      expect(opened.statusCode, opened.body).toBe(200);
+    }
     const post = async (url: string, payload: object) =>
       w.app.inject({ method: 'POST', url, headers, payload });
     const accountId = signup.json().accountId as string;
@@ -79,7 +78,7 @@ it('withdraws the enterprise membership from a bound Run across restart while th
         true
       );
     const commit = (call: Awaited<ReturnType<typeof write>>) =>
-      killResourceWriter({ config: w.config, call, point: 'after-commit' });
+      killResourceWriter({ world: w, call, point: 'after-commit' });
     const file = async (projectId: string) =>
       (
         await w.pool.query(
@@ -108,7 +107,7 @@ it('withdraws the enterprise membership from a bound Run across restart while th
     expect(readable.body).toContain(projectMemory.text);
     const interrupted = await write(org, 1, 'Withdrawn');
     await killResourceWriter({
-      config: w.config,
+      world: w,
       call: interrupted,
       point: 'before-commit',
       expiringLeaseMs: 1500

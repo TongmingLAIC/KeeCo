@@ -17,7 +17,13 @@ export {
 export {
   ManagementSessionService,
   ManagementSessionError,
+  type ManagementConsoles,
+  type ManagementConsole,
+  type ManagementGrant,
+  type ConsoleInstaller,
+  type ConsoleInstallation,
   type ManagementScope,
+  type ManagementTenantKind,
   type ManagementPrincipal,
   type ManagementSessionStore,
   type ManagementAuthority,

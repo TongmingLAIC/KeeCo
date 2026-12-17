@@ -29,6 +29,7 @@ import type {
 
 import { readFile, stat } from 'node:fs/promises';
 import { createConnection, type Socket } from 'node:net';
+import { isAbsolute, basename } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { performance } from 'node:perf_hooks';
 
@@ -40,6 +41,7 @@ const DEFAULT_KEY_ID = 'master';
 const AGENDA_HEARTBEAT_REFRESH_MS = 20_000;
 const DEFAULT_PROXY_CACHE_TTL_MS = 15_000;
 const MAX_PROXY_CACHE_ENTRIES = 256;
+const windowsHost = process.platform === 'win32';
 
 function currentNetworkFingerprint(): string {
   const ifaces = networkInterfaces();
@@ -414,7 +416,7 @@ export class SocketHostControlTransport implements HostControlTransport {
         'The host-control handshake file is missing; the desktop host is not running.'
       );
     }
-    if (process.platform !== 'win32' && (info.mode & 0o077) !== 0) {
+    if (!windowsHost && (info.mode & 0o077) !== 0) {
       throw new HostKeyError(
         'host_control_handshake_unavailable',
         'The host-control handshake file is readable by other users.'
@@ -595,6 +597,33 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     return result.path as string | null;
   }
 
+  async nativeComputer() {
+    const info = await this.transport.request('host.info', {}, this.timeoutMs);
+    if (!info || typeof info !== 'object' || !('nativeComputer' in info)) return null;
+    const driver = info.nativeComputer;
+    if (
+      !driver ||
+      typeof driver !== 'object' ||
+      !('binaryPath' in driver) ||
+      typeof driver.binaryPath !== 'string' ||
+      !isAbsolute(driver.binaryPath) ||
+      basename(driver.binaryPath) !== (windowsHost ? 'computer-use.exe' : 'computer-use') ||
+      !('controllerPid' in driver) ||
+      typeof driver.controllerPid !== 'number' ||
+      !Number.isSafeInteger(driver.controllerPid) ||
+      driver.controllerPid <= 0 ||
+      !('sha256' in driver) ||
+      typeof driver.sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(driver.sha256)
+    )
+      return null;
+    return {
+      binaryPath: driver.binaryPath,
+      sha256: driver.sha256,
+      controllerPid: driver.controllerPid
+    };
+  }
+
   async nativeBrowserAvailable(): Promise<boolean> {
     const info = await this.transport.request('host.info', {}, this.timeoutMs);
     return (
@@ -745,6 +774,10 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
         statusCode: 503
       });
     }
+  }
+
+  get systemProxyGeneration(): number {
+    return this.proxyCacheEpoch;
   }
 
   async resolveSystemProxy(url: string): Promise<HostNetworkRoute> {

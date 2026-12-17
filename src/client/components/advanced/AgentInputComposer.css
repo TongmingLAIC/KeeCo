@@ -271,6 +271,27 @@
   color: var(--agent-home-muted);
 }
 
+.agent-home-composer-palette,
+.agent-home-permission-popover,
+.agent-home-model-popover-shell {
+  --composer-menu-secondary-size: calc((var(--keeco-font-body) + var(--keeco-font-caption)) / 2);
+}
+
+.agent-home-permission-popover.ant-popover,
+.agent-home-model-popover-shell.ant-popover {
+  filter: none;
+}
+
+.agent-home-composer-palette,
+:is(.agent-home-permission-popover, .agent-home-model-popover-shell).ant-popover
+  :is(.ant-popover-inner, .ant-popover-container),
+.agent-home-model-provider-panel:not([data-placement='inline']) {
+  background: var(--keeco-color-bg-elevated);
+  border: 1px solid var(--keeco-color-popup-border);
+  border-radius: var(--keeco-radius-lg);
+  box-shadow: var(--keeco-shadow-popup);
+}
+
 .agent-home-composer-palette {
   position: absolute;
   right: 0;
@@ -282,19 +303,16 @@
   gap: 8px;
   padding: 12px;
   overflow-y: auto;
-  color: var(--app-text, #334155);
-  background: var(--app-surface, #ffffff);
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  border-radius: 16px;
-  box-shadow: var(--app-float-shadow, 0 16px 40px rgba(15, 23, 42, 0.12));
+  color: var(--keeco-color-text-body);
+  scrollbar-width: thin;
 }
 
 .agent-home-composer-palette.is-cascade {
-  max-height: min(520px, var(--composer-palette-available-height, calc(100vh - 230px)));
+  max-height: min(512px, var(--composer-palette-available-height, calc(100vh - 230px)));
   left: 0;
   right: 0;
   width: auto;
-  padding: 10px;
+  padding: var(--keeco-space-3);
   overscroll-behavior: contain;
 }
 
@@ -302,12 +320,36 @@
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
 }
 
 .agent-home-composer-palette.is-cascade .agent-home-palette-options > button {
-  min-height: 38px;
+  min-height: 45px;
+  padding-inline: var(--keeco-space-3);
+  color: var(--keeco-color-popup-text);
   border: 0;
+  border-radius: var(--keeco-radius-md);
+}
+
+.agent-home-composer-palette.is-cascade .agent-home-palette-option b {
+  font-weight: var(--keeco-weight-medium);
+}
+
+.agent-home-composer-palette.is-cascade .agent-home-palette-option small {
+  color: var(--keeco-color-popup-muted);
+  font-size: var(--composer-menu-secondary-size);
+  line-height: var(--keeco-leading-control);
+}
+
+.agent-home-composer-palette.is-cascade
+  .agent-home-palette-options
+  > button:not(:disabled):is(:hover, :focus-visible, [aria-selected='true']) {
+  color: var(--keeco-color-primary-on-soft);
+  background: var(--keeco-color-primary-soft);
+
+  b {
+    color: inherit;
+  }
 }
 
 .agent-home-composer-palette.is-cascade .agent-home-palette-options > button > svg {
@@ -356,12 +398,14 @@
 
 /* 桌面与 Web 的「添加」菜单：标题与分组小标题对齐图标列，分组之间只用留白分隔。 */
 .agent-home-composer-palette.is-add > header {
-  padding: var(--keeco-space-1) 10px 0;
+  padding: 0 var(--keeco-space-3) var(--keeco-space-1);
   border-bottom: 0;
 }
 
 .agent-home-composer-palette.is-add > header strong {
-  font-weight: var(--keeco-weight-medium);
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-content);
+  font-weight: var(--keeco-weight-strong);
 }
 
 .agent-home-composer-palette.is-add .agent-home-palette-groups > section + section {
@@ -370,7 +414,10 @@
 }
 
 .agent-home-composer-palette.is-add .agent-home-palette-groups h3 {
-  padding: var(--keeco-space-2) 10px var(--keeco-space-1);
+  padding: var(--keeco-space-1) var(--keeco-space-3);
+  color: var(--keeco-color-popup-muted);
+  font-weight: var(--keeco-weight-medium);
+  line-height: var(--keeco-leading-caption);
 }
 
 /* 候选区滚动时保留「添加」标题。 */
@@ -383,6 +430,12 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--keeco-color-border) transparent;
+}
+
+.agent-home-composer-palette.is-cascade .agent-home-palette-options {
+  gap: 2px;
 }
 
 .agent-home-composer-palette > header {
@@ -651,8 +704,15 @@
 
 .agent-home-palette-empty {
   margin: 0;
-  padding: 18px 8px;
-  text-align: center;
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  text-align: start;
+}
+
+.agent-home-palette-empty.status-notice--neutral {
+  gap: var(--keeco-space-4);
+  padding-block: var(--keeco-space-1);
+  color: var(--keeco-color-popup-muted);
+  font-size: var(--composer-menu-secondary-size);
 }
 
 .agent-home-palette-separator {
@@ -1033,18 +1093,16 @@
 .agent-home-permission-popover.ant-popover .ant-popover-inner,
 .agent-home-permission-popover.ant-popover .ant-popover-container {
   padding: var(--keeco-space-2);
-  background: var(--keeco-color-bg-elevated);
-  border-radius: var(--keeco-radius-lg);
-  box-shadow: var(--keeco-shadow-popup);
 }
 
 .agent-home-permission-panel {
   display: grid;
   gap: var(--keeco-space-1);
   color: var(--keeco-color-text-body);
-  max-height: min(640px, calc(100dvh - 48px));
+  max-height: min(640px, calc(100dvh - 108px));
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .agent-home-permission-panel > header {
@@ -1057,19 +1115,29 @@
 
 .agent-home-permission-panel > header h3 {
   margin: 0;
-  font-size: var(--keeco-font-body);
+  margin-inline-end: auto;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-content);
   font-weight: var(--keeco-weight-strong);
 }
 
+.agent-home-permission-panel > header a,
 .agent-home-permission-panel > header button {
-  flex: 0 0 auto;
   padding: 0;
-  color: var(--keeco-color-text-secondary);
+  color: var(--keeco-color-popup-muted);
   font: inherit;
   font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-medium);
   cursor: pointer;
   background: transparent;
   border: 0;
+  text-decoration: none;
+}
+
+.agent-home-permission-panel > header :is(a, button):is(:hover, :focus-visible),
+.agent-home-permission-note a:is(:hover, :focus-visible) {
+  color: var(--keeco-color-primary-on-soft);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1078,14 +1146,15 @@
 .agent-home-permission-note {
   margin: 0;
   padding: 0 var(--keeco-space-3) var(--keeco-space-2);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-  line-height: var(--keeco-leading-caption);
+  color: var(--keeco-color-popup-muted);
+  font-size: var(--composer-menu-secondary-size);
+  line-height: var(--keeco-leading-control);
 }
 
 .agent-home-permission-note {
-  margin-top: var(--keeco-space-2);
-  padding-top: var(--keeco-space-3);
+  margin: var(--keeco-space-2) var(--keeco-space-3) 0;
+  padding: var(--keeco-space-3) 0 var(--keeco-space-1);
+  font-size: var(--keeco-font-caption);
   border-top: 1px solid var(--keeco-color-split);
 }
 
@@ -1095,20 +1164,20 @@
   text-underline-offset: 2px;
 }
 
-.agent-home-permission-note a:focus-visible {
+.agent-home-permission-panel a:focus-visible {
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: 2px;
 }
 
 .agent-home-permission-panel > button {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 18px;
+  grid-template-columns: var(--keeco-space-5) minmax(0, 1fr) 18px;
   align-items: start;
   width: 100%;
   min-height: 64px;
   gap: var(--keeco-space-3);
   padding: var(--keeco-space-3);
-  color: var(--keeco-color-text-body);
+  color: var(--keeco-color-text-heading);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -1118,10 +1187,11 @@
 }
 
 .agent-home-permission-panel > button:hover {
-  background: var(--keeco-color-bg-fill);
+  background: var(--keeco-color-popup-fill);
 }
 
 .agent-home-permission-panel > button[aria-checked='true'] {
+  color: var(--keeco-color-primary-on-soft);
   background: var(--keeco-color-primary-soft);
 }
 
@@ -1137,10 +1207,9 @@
 
 .agent-home-permission-option-icon {
   display: grid;
-  width: 24px;
-  height: 24px;
+  height: var(--keeco-leading-body);
   place-items: center;
-  color: var(--keeco-color-text-secondary);
+  color: var(--keeco-color-popup-muted);
 }
 
 .agent-home-permission-option-copy {
@@ -1163,9 +1232,9 @@
 }
 
 .agent-home-permission-option-copy small {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-  line-height: var(--keeco-leading-caption);
+  color: var(--keeco-color-popup-muted);
+  font-size: var(--composer-menu-secondary-size);
+  line-height: var(--keeco-leading-control);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1175,12 +1244,13 @@
   color: var(--keeco-color-primary-on-soft);
   background: var(--keeco-color-primary-soft);
   font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-medium);
   border-radius: var(--keeco-radius-sm);
 }
 
 .agent-home-permission-panel > button[aria-checked='true'] .agent-home-permission-option-icon,
 .agent-home-permission-panel > button > svg:last-child {
-  color: var(--keeco-color-primary);
+  color: var(--keeco-color-primary-on-soft);
 }
 
 .agent-home-permission-panel > button > svg:last-child {
@@ -1345,17 +1415,13 @@
 .agent-home-model-popover-shell.ant-popover :is(.ant-popover-inner, .ant-popover-container),
 .agent-home-model-provider-panel:not([data-placement='inline']) {
   padding: 0;
-  background: var(--keeco-color-bg-elevated);
-  border: 1px solid var(--keeco-color-split);
-  border-radius: var(--keeco-radius-lg);
-  box-shadow: var(--keeco-shadow-popup);
 }
 
 .agent-home-model-menu {
   --composer-provider-flyout-width: 232px;
   position: relative;
-  width: min(352px, calc(100vw - var(--keeco-space-12)));
-  color: var(--keeco-color-text-body);
+  width: min(350px, calc(100vw - var(--keeco-space-12)));
+  color: var(--keeco-color-popup-text);
   font-size: var(--keeco-font-body);
   line-height: var(--keeco-leading-body);
 }
@@ -1363,7 +1429,7 @@
 .agent-home-model-main,
 .agent-home-model-submenu,
 .agent-home-model-provider-panel {
-  max-height: calc(var(--mobile-viewport-height, 100dvh) - var(--keeco-space-12));
+  max-height: calc(var(--mobile-viewport-height, 100dvh) - 96px);
 }
 
 .agent-home-model-main,
@@ -1377,7 +1443,7 @@
 .agent-home-model-main {
   display: flex;
   flex-direction: column;
-  gap: var(--keeco-space-2);
+  gap: 10px;
   padding: var(--keeco-space-3);
 }
 
@@ -1392,7 +1458,7 @@
 }
 
 .agent-home-model-menu button:hover:not(:disabled) {
-  background: var(--keeco-color-bg-fill);
+  background: var(--keeco-color-popup-fill);
 }
 
 .agent-home-model-menu
@@ -1400,6 +1466,7 @@
     [aria-pressed='true'],
     [aria-checked='true']
   ) {
+  color: var(--keeco-color-primary-on-soft);
   background: var(--keeco-color-primary-soft);
 }
 
@@ -1414,8 +1481,12 @@
   align-items: center;
   gap: var(--keeco-space-2);
   min-height: var(--keeco-space-12);
-  padding: var(--keeco-space-1) var(--keeco-space-2);
-  background: var(--keeco-color-bg-fill);
+  padding: var(--keeco-space-1) var(--keeco-space-3);
+  background: var(--keeco-color-popup-fill);
+}
+
+.agent-home-model-menu .agent-home-model-provider-trigger:is(:hover, [aria-expanded='true']) {
+  background: var(--keeco-color-primary-soft);
 }
 
 .agent-home-model-provider-trigger > .agent-home-model-option-copy {
@@ -1423,6 +1494,7 @@
 }
 
 .agent-home-model-provider-trigger .agent-home-model-provider-name {
+  color: var(--keeco-color-text-heading);
   font-weight: var(--keeco-weight-strong);
 }
 
@@ -1440,6 +1512,7 @@
   position: absolute;
   z-index: 1;
   top: -1px;
+  max-height: calc(100% + 2px);
   width: var(--composer-provider-flyout-width);
 }
 
@@ -1471,12 +1544,23 @@
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  gap: var(--keeco-space-2);
+  gap: var(--keeco-space-3);
   min-height: 0;
 }
 
 .agent-home-model-search > * {
   width: 100%;
+  min-height: 38px;
+  color: var(--keeco-color-popup-muted);
+  font-size: var(--composer-menu-secondary-size);
+}
+
+.agent-home-model-search .tm-search-input:not(:hover, :focus-within) {
+  border-color: color-mix(in srgb, var(--keeco-color-tag) 22%, var(--keeco-color-bg-elevated));
+}
+
+.agent-home-model-search input::placeholder {
+  color: var(--keeco-color-popup-muted);
 }
 
 .agent-home-model-choice-list,
@@ -1491,7 +1575,8 @@
 }
 
 .agent-home-model-choice-list {
-  max-height: min(35dvh, 188px);
+  max-height: min(35dvh, 216px);
+  margin-inline: calc(-1 * var(--keeco-space-1));
 }
 
 .agent-home-model-provider-list {
@@ -1530,7 +1615,8 @@
 }
 
 .agent-home-model-choice {
-  min-height: calc(var(--keeco-space-8) + var(--keeco-space-1));
+  min-height: 50px;
+  padding-inline: var(--keeco-space-4);
 }
 
 .agent-home-model-provider-option .agent-home-model-option-copy,
@@ -1671,6 +1757,13 @@
   text-align: center;
 }
 
+.agent-home-model-empty .status-notice-content strong {
+  display: block;
+  margin-bottom: var(--keeco-space-1);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+}
+
 .agent-home-model-recovery {
   padding: var(--keeco-space-2);
   color: var(--keeco-color-text-secondary);
@@ -1785,13 +1878,13 @@
 }
 
 .agent-home-model-option-copy b {
-  color: var(--keeco-color-text-heading);
+  color: inherit;
   font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-regular);
+  font-weight: var(--keeco-weight-medium);
 }
 
 .agent-home-model-option-copy small {
-  color: var(--keeco-color-text-secondary);
+  color: var(--keeco-color-popup-muted);
   font-size: var(--keeco-font-caption);
 }
 
@@ -2772,19 +2865,12 @@
   line-height: var(--keeco-leading-label);
 }
 
-.agent-input-composer[data-layout='single'] .agent-home-model-config-icon {
-  display: grid;
-  place-items: center;
-}
-
-/*
- * The session composer is narrower than the home one, so on desktop it keeps
- * text labels below the shared 52rem collapse point. A split pane that squeezes
- * the surface under 30rem no longer fits them and falls back to those shared
- * icon-only triggers. Until then the model name yields first: it ellipsizes,
- * while the permission label would only clip.
- */
+/* A narrow split pane only has room for the permission and model icons. */
 @container agent-composer (min-width: 30rem) {
+  .agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-model-config-icon {
+    display: none;
+  }
+
   .agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-permission {
     flex-shrink: 0;
   }
@@ -2828,6 +2914,13 @@
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+}
+
+.agent-home-image-summary {
+  flex-basis: 100%;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
 }
 
 .agent-home-attachment.is-reference {

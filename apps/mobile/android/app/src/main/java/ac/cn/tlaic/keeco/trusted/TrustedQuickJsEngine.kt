@@ -277,6 +277,42 @@ class TrustedQuickJsEngine private constructor(
     @Volatile
     private var quarantined = false
 
+    internal class HeapPressure {
+        @Volatile private var threshold = MEMORY_LIMIT_BYTES / 4 * 3
+        @Volatile private var retryAt = 0L
+
+        fun needsCollection(allocated: Long, now: Long): Boolean =
+            allocated > threshold || (allocated == threshold && now >= retryAt)
+
+        fun collected(retained: Long, now: Long) {
+            val headroom = (MEMORY_LIMIT_BYTES - retained).coerceAtLeast(0) / 2
+            // A process heap can exceed the realm limit even after a full GC.
+            // Cool down only a flat high-water mark. Any growth still trips it.
+            retryAt = if (headroom == 0L) now + 1_000_000_000L else now
+            threshold = retained + headroom
+        }
+    }
+
+    private val pressure = HeapPressure()
+
+    @Volatile
+    private var pressureCheckedAt = 0L
+
+    /**
+     * QuickJS collects at 1.5x the heap that survived its last collection. Once the realm
+     * retains two thirds of [MEMORY_LIMIT_BYTES] that point lies beyond the limit, and the
+     * allocation that reaches the limit takes the process down. The process native heap bounds
+     * the realm heap from above and is cheap to read; the realm's own figure walks every object.
+     */
+    private fun collectUnderPressure() {
+        val now = System.nanoTime()
+        if (now - pressureCheckedAt < PRESSURE_CHECK_INTERVAL_NS) return
+        pressureCheckedAt = now
+        if (!pressure.needsCollection(android.os.Debug.getNativeHeapAllocatedSize(), now)) return
+        quickJs.gc()
+        pressure.collected(android.os.Debug.getNativeHeapAllocatedSize(), System.nanoTime())
+    }
+
     @VisibleForTesting
     fun memoryForTest(collect: Boolean = false): String {
         if (collect) quickJs.gc()
@@ -345,6 +381,7 @@ class TrustedQuickJsEngine private constructor(
         // Allow their transient allocations alongside the resident compiled bundle.
         private const val MEMORY_LIMIT_BYTES = 192L * 1024 * 1024
         private const val STACK_LIMIT_BYTES = 1L * 1024 * 1024
+        private const val PRESSURE_CHECK_INTERVAL_NS = 20_000_000L
         private const val EVALUATION_TIMEOUT_MS = 30_000L
 
         /** Native deadline around AWAITED lifecycle Promises. */
@@ -443,6 +480,7 @@ class TrustedQuickJsEngine private constructor(
             rawBinding: KeecoSqliteBinding,
             secretBox: KeecoSecretBox,
             appContext: android.content.Context? = null,
+            useCache: Boolean = true,
             onSettlement: (callId: String, envelopeJson: String) -> Unit
         ): TrustedQuickJsEngine {
             val executor = Executors.newSingleThreadExecutor { runnable ->
@@ -454,30 +492,33 @@ class TrustedQuickJsEngine private constructor(
             quickJs.maxStackSize = STACK_LIMIT_BYTES
             quickJs.evaluationTimeoutMillis = EVALUATION_TIMEOUT_MS
             val engine = TrustedQuickJsEngine(dispatcher, quickJs, rawBinding, secretBox, onSettlement, appContext)
+            var evaluatingBytecode = false
             try {
                 engine.installBindings()
-                // quickjs-kt checks its native async-eval result with instanceof
-                // global Promise. Zone preserves native Promise under its symbol,
-                // but replaces the public constructor for async context tracking.
-                // Recognize both real constructors without altering continuations.
-                val promiseInterop = """
-                    ;(() => {
-                      const native = globalThis.__zone_symbol__Promise;
-                      const tracked = globalThis.Promise;
-                      if (native && tracked !== native) {
-                        const test = Function.prototype[Symbol.hasInstance];
-                        Object.defineProperty(tracked, Symbol.hasInstance, {
-                          value(value) { return test.call(tracked, value) || test.call(native, value); }
-                        });
-                      }
-                    })();
-                """.trimIndent()
-                engine.evaluateFixed(bundleSource + "\n" + promiseInterop, "keeco/trusted-identity.js")
+                val filename = "keeco/trusted-identity.js"
+                val cache = if (useCache && appContext != null)
+                    TrustedScriptCache.open(appContext, bundleSource, quickJs.version)
+                else null
+                var generated: ByteArray? = null
+                if (cache == null) {
+                    engine.evaluateFixed(bundleSource, filename)
+                } else {
+                    evaluatingBytecode = true
+                    val compiled = cache.load() ?: quickJs.compile(bundleSource, filename).also { generated = it }
+                    kotlinx.coroutines.runBlocking { quickJs.evaluate<Any?>(compiled) }
+                    evaluatingBytecode = false
+                }
                 engine.evaluateFixed(dispatchSource, "keeco/trusted-dispatch.js")
                 engine.verifyAndAdopt()
+                cache?.adopted()
+                generated?.let { cache?.store(it) }
                 return engine
             } catch (e: Exception) {
                 engine.shutdownRealm()
+                if (evaluatingBytecode) {
+                    // A failed evaluation can have partially initialized globals.
+                    return create(bundleSource, dispatchSource, rawBinding, secretBox, appContext, false, onSettlement)
+                }
                 throw e
             }
         }
@@ -598,6 +639,7 @@ class TrustedQuickJsEngine private constructor(
             }
         }
         quickJs.function("__keecoSqlite") { args: Array<Any?> ->
+            collectUnderPressure()
             engineSqlite(
                 args.getOrNull(0) as? String
                     ?: throw IllegalArgumentException("sqlite requires an operation"),
@@ -608,6 +650,7 @@ class TrustedQuickJsEngine private constructor(
         // Bounded native HTTP (phase 5d). JSON-in/JSON-out like sqlite: the
         // result envelope is {"jobId": n} / {"id": n} or {"__error__": code}.
         deviceExecution = appContext?.let { ac.cn.tlaic.keeco.trusted.shizuku.KeecoShizukuClient(it, ::schedulePump) }
+        ac.cn.tlaic.keeco.KeecoDeviceSettings.privileged = deviceExecution
         quickJs.function("__keecoDeviceExecution") { args: Array<Any?> ->
             val facility = deviceExecution
             when (args.getOrNull(0) as? String) {
@@ -637,13 +680,13 @@ class TrustedQuickJsEngine private constructor(
             val files = privateFiles ?: TrustedFiles(rawBinding.path).also { privateFiles = it }
             files.call(args.getOrNull(0) as? String ?: "", args.getOrNull(1) as? String ?: "{}")
         }
+        fun trustedSockets() = sockets ?: TrustedSocket(socketSslFactory).also { sockets = it }
         quickJs.function("__keecoSocket") { args: Array<Any?> ->
-            val socket = sockets ?: TrustedSocket(socketSslFactory).also { sockets = it }
-            socket.call(args.getOrNull(0) as? String ?: "", args.getOrNull(1) as? String ?: "{}")
+            trustedSockets().call(args.getOrNull(0) as? String ?: "", args.getOrNull(1) as? String ?: "{}")
         }
         quickJs.function("__keecoPeer") { args: Array<Any?> ->
             val operation = args.getOrNull(0) as? String ?: ""
-            val facility = peerTls ?: TrustedPeerTls(appContext).also { peerTls = it }
+            val facility = peerTls ?: TrustedPeerTls(appContext, trustedSockets()).also { peerTls = it }
             val response = facility.call(operation, args.getOrNull(1) as? String ?: "{}")
             if (operation == "close") peerTls = null
             response
@@ -1361,6 +1404,7 @@ class TrustedQuickJsEngine private constructor(
                 val hasEvents = synchronized(eventLock) { eventQueue.isNotEmpty() } || deviceExecution?.hasEvents() == true
                 if (!hasEvents) break
                 try {
+                    collectUnderPressure()
                     kotlinx.coroutines.runBlocking {
                         quickJs.evaluate<Any?>(callPumpAsync, "keeco/dispatch")
                     }
@@ -1610,6 +1654,7 @@ class TrustedQuickJsEngine private constructor(
         pendingJson.set(
             TrustedWire.write(mapOf("entry" to entry, "payload" to payload, "callId" to callId))
         )
+        collectUnderPressure()
         evaluateCall(callInvoke)
     }
 
@@ -1717,6 +1762,7 @@ class TrustedQuickJsEngine private constructor(
      * close/shutdown double call.
      */
     private fun cancelAsyncFacilities(): Boolean {
+        if (ac.cn.tlaic.keeco.KeecoDeviceSettings.privileged === deviceExecution) ac.cn.tlaic.keeco.KeecoDeviceSettings.privileged = null
         deviceExecution?.close()
         device.call("close", "{}")
         peerTls?.close(); peerTls = null

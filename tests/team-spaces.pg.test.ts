@@ -1,3 +1,4 @@
+import { temporaryConsoleSource } from './helpers/console-plugins.js';
 import {
   boundedTestDatabase,
   dropTestSchema,
@@ -36,6 +37,7 @@ async function world() {
   await migrateTestSchema(pool, schema);
   const { app } = await buildApp(
     configSchema.parse({
+      consolePlugins: await temporaryConsoleSource(cleanup),
       database,
       logging: { level: 'silent' },
       secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }

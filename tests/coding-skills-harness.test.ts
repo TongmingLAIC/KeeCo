@@ -608,7 +608,14 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       201
     );
     expect(created.goal.quota.maxTokens).toBe(161_025);
-    expect(created.goal.authorization).toMatchObject({
+    expect(created.goal.authorization).toEqual({ principalId: boot.owner.userId });
+    const storedGoal = await host.runtime.context.personalLocalSessions.store.getGoal(
+      { tenantId: created.goal.tenantId },
+      plannedSession!,
+      created.goal.id
+    );
+    expect(storedGoal?.authorization).toMatchObject({
+      principalId: boot.owner.userId,
       sourceInputSeq: source.inputSeq,
       execution: {
         modelId: model.data.id,

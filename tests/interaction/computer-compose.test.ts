@@ -1,4 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Context } from '@keeco/cordis';
+import { InMemoryRunStore } from '@keeco/agent-runtime';
+import { NativeAgentTools } from '@keeco/execution-plane';
+import { openComposition } from '@keeco/plugins/composition';
+import {
+  activationBinding,
+  InMemoryInteractionStore,
+  LeaseManager
+} from '@keeco/interaction-runtime';
+import { createHumanInteractionLauncher } from '../../apps/api/src/interaction-human-launch.js';
+import { BrowserHumanPort } from '@keeco/plugins/browser';
+import { mountLocalComputer } from '../../apps/api/src/local-computer.js';
+import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { ExecutionCommand } from '@keeco/contracts';
 import type { CallRecord, ExecutionBinding, RunRecord, RunStore } from '@keeco/agent-runtime';
@@ -521,3 +537,350 @@ describe('ComputerToolTarget — sealed dispatch', () => {
     expect(missing.error?.code).toBe('computer_tool_call_invalid');
   });
 });
+
+it.skipIf(process.platform === 'win32')(
+  'owns native tools, grounds actions in a session, and fences handback and revocation',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-computer-protocol-'));
+    const binaryPath = join(root, 'fixture.cjs');
+    const source = `#!${process.execPath}
+const lines = require('node:readline').createInterface({input:process.stdin})
+let value = 'initial', desktop, selected = false
+lines.on('line', line => {
+  const {tool,args} = JSON.parse(line)
+  if (tool==='attach_desktop') desktop=args.desktop_id
+  if (tool==='kill_app' && desktop) process.exit(1)
+  if (tool==='detach_desktop' && args.desktop_id===desktop) desktop=null
+  const out = {
+    get_desktop_state: desktop && desktop===args.desktop_id ? {
+      surface_id:'view-display-1',window_bounds:{x:0,y:0,width:1,height:1},
+      elements:args.catalog_only && args.human && selected
+        ? [{element_token:'handoff-desktop',role:'AXButton',actions:['AXPress']}]
+        : [{element_token:'view-window-42-99',role:'AXWindow',label:selected?'Selected':'Fixture',actions:['AXPress']}],
+      ...(args.include_screenshot===false?{}:args.display_only?{capture_id:'desk-1',jpeg:Buffer.from('ffd8ffc0000b080001000101011100ffd9','hex').toString('base64')}:{capture_id:'desk-1',png:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='})
+    } : {error:'unknown_desktop'},
+    click: args.desktop_id===desktop && (args.human ? args.capture_id==='desk-1'||args.element_token==='handoff-desktop':args.element_token==='view-window-42-99') ?{effect:'confirmed'}:{error:'bad_target'},
+    get_control_state: {state:'realtime'},
+    await_desktop_task: {state:'ready'},
+    check_permissions: {accessibility:true,screen_recording:true},
+    list_apps:{apps:[{bundle_id:'test.fixture',name:'Fixture'}]},
+    launch_app:{pid:42,windows:[{window_id:99}]},
+    get_window_state:{elements:[{element_token:'input',element_index:0,role:'AXTextField',value}],
+      ...(args.include_screenshot===false?{}:{capture_id:'image',png:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='})},
+    set_value:{effect:'confirmed'}
+  }
+  if (tool==='click' && !args.human) selected=true
+  if(tool==='set_value') value=args.value
+  process.stdout.write(JSON.stringify(out[tool]??{})+'\\n')
+})
+`;
+    const store = new InMemoryInteractionStore();
+    const composition = openComposition(new Context(), [
+      { id: 'keeco-computer', name: '@keeco/plugins/computer-use' }
+    ]);
+    const directory = { ...directoryOf(['owner']), kind: 'local-owner' as const };
+    let run = runRecord({
+      principal: principalOf('owner'),
+      sessionContext: sessionContextOf(newEntityId())
+    });
+    const runs = new Map([[run.id, run]]);
+    const ownerId = 'acct-owner',
+      attachmentId = newEntityId();
+    let revision = 0,
+      granted = false;
+    const permissions = {
+      async assertCall() {},
+      async resourceAccessSetting() {
+        return {
+          enabled: granted,
+          subjectId: ownerId,
+          settingsRevision: revision,
+          authorizationScope: { contextIds: ['owner'] }
+        };
+      },
+      async setResourceAccess(
+        _user: string,
+        _capability: string,
+        enabled: boolean,
+        expected: number
+      ) {
+        expect(expected).toBe(revision);
+        granted = enabled;
+        return { enabled, revision: ++revision };
+      }
+    } as unknown as Parameters<typeof mountLocalComputer>[0]['permissions'];
+    try {
+      await writeFile(binaryPath, source, { mode: 0o700 });
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      const host = await mountLocalComputer({
+        binary: {
+          binaryPath,
+          controllerPid: process.pid,
+          sha256: createHash('sha256').update(source).digest('hex')
+        },
+        ownerId,
+        composition,
+        store,
+        directory,
+        permissions,
+        runs: { ...storeWith({}), getRun: async (id) => runs.get(id) ?? null },
+        invocationIdFor: async () => newEntityId(),
+        attachments: {
+          async write() {
+            return { attachmentId };
+          },
+          async open() {
+            return { refused: 'not-found' };
+          }
+        }
+      });
+      expect(host?.tools.map((t) => t.id)).toEqual(computerCapabilityIds);
+      const tools = new NativeAgentTools({
+        store: new InMemoryRunStore(),
+        coreToolIds: [],
+        contributions: host!.tools
+      });
+      expect(
+        tools
+          .toolSpecs()
+          .filter((t) => t.id.startsWith('computer.'))
+          .map((t) => t.id)
+      ).toEqual(computerCapabilityIds);
+      const call = (name: string, args: Record<string, unknown> = {}) => {
+        const tool = host!.tools.find((t) => t.id === 'computer.' + name)!;
+        return tool.run(tool.schema.parse(args), run, undefined, {
+          callId: 'model-call-' + newEntityId()
+        });
+      };
+      await expect(call('open')).rejects.toThrow(/启用/);
+      await expect(host!.setting.set('other', true, 0)).rejects.toThrow(/owner/);
+      await host!.setting.set(ownerId, true, 0);
+      expect(await call('open')).toMatchObject({
+        opened: false,
+        apps: [{ appRef: 'test.fixture' }]
+      });
+      const opened = await call('open', { appRef: 'test.fixture' });
+      expect(opened).toMatchObject({
+        opened: true,
+        observation: { targetRef: 'win:42:99', parts: [{ mode: 'ax' }] }
+      });
+      const resourceId = String(opened.resourceId);
+      const { observationId, revision: observed } = opened.observation as {
+        observationId: string;
+        revision: number;
+      };
+      const action = {
+        kind: 'set_text',
+        mode: 'replace',
+        text: 'written',
+        target: { observationId, revision: observed, targetRef: 'input' }
+      };
+      expect(
+        host!.tools
+          .find((t) => t.id === 'computer.act')!
+          .schema.safeParse({ action, invocationId: newEntityId() }).success
+      ).toBe(false);
+      expect(await call('act', { action })).toMatchObject({ receipt: { effect: 'confirmed' } });
+      const next = await call('observe', { modes: ['ax', 'image'] });
+      expect(next).toMatchObject({
+        parts: [{ nodes: [{ valuePreview: 'written' }] }, { mode: 'image' }],
+        modelContentParts: [{ source: { attachmentId } }]
+      });
+      const leases = new LeaseManager({ store });
+      const human = await leases.takeover({ resourceId, subjectId: ownerId, ttlMs: 10000 });
+      if (human.status === 'refused') throw Error(human.reason);
+      await expect(call('act', { action })).rejects.toThrow(/控制权/);
+      const interrupted = (await store.getLease(human.revokedLeaseId!))!;
+      const binding = activationBinding(
+        (await store.getResource(resourceId))!,
+        (await store.currentActivation(resourceId))!
+      );
+      const staleInput = host!.provider.act(
+        {
+          action: {
+            kind: 'set_text',
+            mode: 'replace',
+            text: 'stale',
+            target: {
+              observationId: String(next.observationId),
+              revision: Number(next.revision),
+              targetRef: 'input'
+            }
+          }
+        },
+        {
+          binding,
+          subjectId: ownerId,
+          runId: run.id,
+          leaseId: interrupted.id,
+          fence: Number(interrupted.fence),
+          invocationId: newEntityId(),
+          operationId: newEntityId(),
+          argsDigest: '0'.repeat(64),
+          policyRevision: 'policy',
+          grantRef: 'run:' + run.id,
+          deadline: new Date(Date.now() + 10000).toISOString()
+        },
+        new AbortController().signal
+      );
+      await expect(staleInput).rejects.toMatchObject({ code: 'permission_required' });
+      await leases.revoke({ leaseId: human.lease.id, reason: 'handback' });
+      await expect(call('act', { action })).rejects.toThrow(/控制权/);
+      expect(await call('observe')).toMatchObject({
+        targetRef: 'win:42:99',
+        parts: [{ nodes: [{ valuePreview: 'written' }] }]
+      });
+      await host!.setting.set(ownerId, false, 1);
+      expect(host!.provider.sessionCount()).toBe(0);
+      await expect(call('observe')).rejects.toThrow(/启用/);
+      await host!.setting.set(ownerId, true, 2);
+      const launch = createHumanInteractionLauncher({
+        store,
+        directory,
+        workspaceId: run.workspaceId,
+        assertSession: async () => {},
+        browser: null,
+        computer: { provider: host!.provider, nodeId: host!.nodeId, maxLive: 1, desktop: true },
+        keecoGrant: host!.grant
+      });
+      const sessionId = run.input.sessionContext!.sessionId;
+      const connected = await launch(
+        { kind: 'local-owner', ownerId, tenantId: run.tenantId, userId: 'owner' },
+        { kind: 'computer', desktop: true, sessionId }
+      );
+      expect(connected.desktop).toBe(true);
+      const id = connected.resourceId;
+      host!.activeResources.set(sessionId, id);
+      await expect(call('observe')).rejects.toThrow(/控制权/);
+      const controller = (await store.listResourceLeases(id)).find((l) => l.status === 'active')!;
+      const port = new BrowserHumanPort({
+        store,
+        provider: host!.provider,
+        native: true,
+        useGuard: host!.guard,
+        prepareAction: (action, envelope) => host!.provider.prepareHumanAction(action, envelope)
+      });
+      const menu = await port.observeLive(id, ['image']);
+      expect(menu.parts).toMatchObject([{ mode: 'ax', nodes: [{ ref: 'view-window-42-99' }] }]);
+      const desktopBinding = activationBinding(
+        (await store.getResource(id))!,
+        (await store.currentActivation(id))!
+      );
+      const capture = () =>
+        host!.provider.captureLive(desktopBinding, {
+          binding: desktopBinding,
+          subjectId: ownerId,
+          runId: run.id,
+          leaseId: controller.id,
+          fence: Number(controller.fence),
+          invocationId: newEntityId(),
+          operationId: newEntityId(),
+          argsDigest: '0'.repeat(64),
+          policyRevision: 'live-preview',
+          grantRef: 'lease:' + controller.id,
+          deadline: controller.deadlineAt
+        });
+      const preview = (await capture())!;
+      expect(preview.mimeType).toBe('image/jpeg');
+      expect(preview.pixels).toBeInstanceOf(Uint8Array);
+      expect(preview.attachmentRef).not.toBe(attachmentId);
+      expect(
+        await port.execute({
+          controllerToken: {
+            leaseId: controller.id,
+            fence: Number(controller.fence),
+            subjectId: ownerId,
+            resourceId: id,
+            token: 'client'
+          },
+          action: {
+            kind: 'pointer',
+            action: 'click',
+            x: 0,
+            y: 0,
+            frameRef: preview.frameRef,
+            transformRevision: preview.transform.transformRevision,
+            target: {
+              observationId: menu.observationId,
+              revision: menu.revision,
+              targetRef: 'dom:any'
+            }
+          }
+        })
+      ).toMatchObject({ receipt: { effect: 'confirmed' } });
+      await leases.revoke({ leaseId: controller.id, reason: 'handback' });
+      await port.observeFresh(id);
+      const desktop = await call('observe');
+      expect(desktop).toMatchObject({
+        targetRef: 'desktop',
+        parts: [{ nodes: [{ label: 'Fixture' }] }]
+      });
+      await capture();
+      expect(
+        await call('act', {
+          action: {
+            kind: 'activate',
+            target: {
+              observationId: desktop.observationId,
+              revision: desktop.revision,
+              targetRef: 'view-window-42-99'
+            }
+          }
+        })
+      ).toMatchObject({ receipt: { effect: 'confirmed' } });
+      expect(await call('observe')).toMatchObject({ parts: [{ nodes: [{ label: 'Selected' }] }] });
+      const takeover = await leases.takeover({ resourceId: id, subjectId: ownerId, ttlMs: 60_000 });
+      if (takeover.status === 'refused') throw Error(takeover.reason);
+      const fence = Number(takeover.lease.fence);
+      const picker = await port.observeLive(id, ['image']);
+      await port.execute({
+        controllerToken: {
+          leaseId: takeover.lease.id,
+          fence,
+          subjectId: ownerId,
+          resourceId: id,
+          token: 'client'
+        },
+        action: {
+          kind: 'activate',
+          target: {
+            observationId: picker.observationId,
+            revision: picker.revision,
+            targetRef: 'handoff-desktop'
+          }
+        }
+      });
+      const commit = host!.provider.prepareRealtime(id, fence)!;
+      await leases.revoke({ leaseId: takeover.lease.id, reason: 'handback' });
+      await host!.provider.clearDesktopControl(id, fence + 1);
+      await port.observeFresh(id);
+      await commit(fence + 1);
+      expect(await call('observe')).toMatchObject({ desktopMode: 'realtime' });
+      const live = (await store.listActiveLeases()).find((lease) => lease.resourceId === id)!;
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      await vi.waitFor(async () => {
+        const renewed = (await store.getLease(live.id))!;
+        expect(Date.parse(renewed.deadlineAt)).toBeGreaterThan(Date.now() + 2 * 60_000);
+      });
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+      await host!.releaseRun(newEntityId());
+      expect(await call('observe')).toMatchObject({ desktopMode: 'realtime' });
+      expect((await store.getLease(live.id))!.status).toBe('active');
+      runs.set(run.id, { ...run, status: 'succeeded' });
+      await host!.releaseRun(run.id);
+      expect(host!.provider.realtimeRun(id)).toBeNull();
+      run = { ...run, id: newEntityId() };
+      runs.set(run.id, run);
+      expect(await call('observe')).toMatchObject({ desktopMode: 'background' });
+      await call('close');
+      expect(host!.provider.sessionCount()).toBe(0);
+      await host!.close();
+      expect(tools.toolSpecs().some((t) => t.id.startsWith('computer.'))).toBe(false);
+      await tools.close();
+    } finally {
+      vi.useRealTimers();
+      await composition.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
