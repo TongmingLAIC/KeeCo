@@ -1,8 +1,8 @@
 import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
-import { BrandLoading, Button } from '@keeco/components/basic';
+import { BrandLoading, Button, TextInput } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import type { BriefHistoryPage } from '@keeco/contracts';
-import { apiGet } from '@keeco/shared/api/client';
+import { briefHistoryPageSchema } from '@keeco/contracts';
+import { apiGet, apiURL } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -28,11 +28,13 @@ function BriefWeek({ day, title }: { day: string; title: string }) {
   const query = useInfiniteQuery({
     queryKey: [historyPath, authSubjectId(user), user?.tenantId, day],
     initialPageParam: '',
-    queryFn: ({ pageParam, signal }) => {
-      const params = new URLSearchParams({ day });
-      if (pageParam) params.set('before', pageParam);
-      return apiGet<BriefHistoryPage>(historyPath + '?' + params, { signal });
-    },
+    queryFn: async ({ pageParam, signal }) =>
+      briefHistoryPageSchema.parse(
+        await apiGet<unknown>(historyPath, {
+          query: { day, before: pageParam || undefined },
+          signal
+        })
+      ),
     getNextPageParam: (page) => page.next ?? undefined,
     retry: false
   });
@@ -77,7 +79,9 @@ function BriefWeek({ day, title }: { day: string; title: string }) {
               {copy('打开原简报')}
             </Link>
             <a
-              href={'/api/v1/agent-attachments/download?attachmentId=' + issue.artifactId}
+              href={apiURL('/api/v1/agent-attachments/download', {
+                attachmentId: issue.artifactId
+              })}
               download
             >
               {copy('下载 Markdown')}
@@ -106,9 +110,11 @@ export function KnowledgeBriefHistory() {
       <PluginDetailSectionHeading title={copy('简报历史')} />
       <div className="knowledge-history-controls">
         <label htmlFor={inputId}>{copy('截至日期（北京时间）')}</label>
-        <input
+        <TextInput
           id={inputId}
           type="date"
+          size="small"
+          className="knowledge-history-date"
           max={today}
           value={day}
           onChange={(event) =>
