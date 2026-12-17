@@ -139,6 +139,49 @@
   font-size: var(--keeco-font-caption);
 }
 
+.model-usage-summary {
+  display: grid;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+.model-usage-summary-head {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-4);
+}
+.model-usage-summary-head h2 {
+  margin: 0;
+  margin-inline-end: auto;
+  font-size: var(--keeco-font-section);
+}
+.model-usage-summary-head .model-usage-filter {
+  inline-size: 8.5rem;
+}
+.model-usage-summary table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.model-usage-summary :is(th, td) {
+  padding: var(--keeco-space-3) var(--keeco-space-2);
+  border-bottom: 1px solid var(--keeco-color-split);
+  text-align: start;
+}
+.model-usage-summary th {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
+}
+.model-usage-summary .model-usage-amount {
+  text-align: end;
+  white-space: nowrap;
+}
+.model-usage-summary-total :is(td) {
+  font-weight: var(--keeco-weight-strong);
+}
+.model-usage-summary .model-usage-model {
+  overflow-wrap: anywhere;
+}
 .model-usage-history {
   container-type: inline-size;
   display: grid;

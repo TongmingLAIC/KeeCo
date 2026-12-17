@@ -1,4 +1,5 @@
 import { ModelUsageHistory } from './ModelUsageHistory';
+import { ModelUsageSummary } from './ModelUsageSummary';
 import { ConfigProvider, IconButton, UnifiedSearchInput } from '@keeco/components/basic';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
@@ -229,7 +230,12 @@ export default function ModelSettingsPage() {
             }}
           />
         )}
-        {active === 'history' && <ModelUsageHistory active mobile={compact} />}
+        {active === 'history' && (
+          <>
+            {!compact && <ModelUsageSummary />}
+            <ModelUsageHistory active mobile={compact} />
+          </>
+        )}
         {active === 'voice' &&
           (compact ? (
             <MobileVoiceSettings historyAvailable={historyAvailable}>
