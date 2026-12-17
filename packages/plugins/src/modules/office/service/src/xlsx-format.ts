@@ -6790,6 +6790,17 @@ type SheetDeletionPlan = {
    * the anchors that leave the drawing XML with them (#378). */
   shapeRelationshipDrops: Record<string, string[]>;
   shapeAnchorDrops: Record<string, string[]>;
+  /** Slicer/timeline shapes this delete cascades off surviving worksheets,
+   * reported to the UI so the user learns what left with the sheet (#1482). */
+  cascadeEntries: SheetDeletionCascadeEntry[];
+};
+
+type SheetDeletionCascadeEntry = {
+  /** Name of the surviving worksheet that hosted the removed shape. */
+  sheet: string;
+  kind: 'slicer' | 'timeline';
+  /** Shape display name (`name`/`caption`), empty when absent. */
+  name: string;
 };
 
 /** The removal list walks the ownership closure first, then the shared
@@ -6813,7 +6824,8 @@ function sheetDeletionPlan(
     recycledExtensionCacheParts: [],
     recycledExtensionCacheRelIds: [],
     shapeRelationshipDrops: {},
-    shapeAnchorDrops: {}
+    shapeAnchorDrops: {},
+    cascadeEntries: []
   });
   if (protectedWorkbook) return refuse('protected');
   if (
@@ -6904,7 +6916,8 @@ function sheetDeletionPlan(
     recycledExtensionCacheParts: extensionCaches.parts,
     recycledExtensionCacheRelIds: [...extensionCaches.workbookRelIds],
     shapeRelationshipDrops: cascade.relationshipDrops,
-    shapeAnchorDrops: cascade.anchorDrops
+    shapeAnchorDrops: cascade.anchorDrops,
+    cascadeEntries: cascade.entries
   };
 }
 
@@ -7034,8 +7047,16 @@ function slicerCascadePlan(
   /** drawing part -> the dropped relationship Ids, so the anchored block
    * leaves the drawing XML together with its entry. */
   anchorDrops: Record<string, string[]>;
+  /** Shapes on surviving worksheets, with host sheet and display name. */
+  entries: SheetDeletionCascadeEntry[];
 } {
-  const empty = { caches: [], shapes: [], relationshipDrops: {}, anchorDrops: {} };
+  const empty = {
+    caches: [],
+    shapes: [],
+    relationshipDrops: {},
+    anchorDrops: {},
+    entries: []
+  };
   const names = new Set<string>();
   const caches: string[] = [];
   for (const definition of definitions) {
@@ -7051,12 +7072,17 @@ function slicerCascadePlan(
   }
   if (caches.length === 0) return empty;
   const shapes: string[] = [];
+  const shapeMeta = new Map<string, { kind: 'slicer' | 'timeline'; name: string }>();
   for (const part of archive.names()) {
     if (removed.has(part) || !part.endsWith('.xml')) continue;
     if (!part.startsWith('xl/slicers/') && !part.startsWith('xl/timelines/')) continue;
     let named = false;
+    const kind = part.startsWith('xl/timelines/') ? 'timeline' : 'slicer';
+    let label = '';
     walkElements(parseXml(archive.part(part)), (element) => {
       if (names.has(attr(element, 'cache') ?? '')) named = true;
+      if (element.localName === kind && !label)
+        label = (attr(element, 'name') ?? attr(element, 'caption') ?? '').trim();
     });
     if (!named) continue;
     // A shape with relationships of its own (real slicers never carry any)
@@ -7068,9 +7094,11 @@ function slicerCascadePlan(
     );
     if (archive.has(rels)) return { blocker: part, ...empty };
     shapes.push(part);
+    shapeMeta.set(part, { kind, name: label });
   }
   const shapeSet = new Set(shapes);
   const cacheSet = new Set(caches);
+  const shapeHosts = new Map<string, string>();
   const relationshipDrops: Record<string, string[]> = {};
   for (const name of archive.names()) {
     if (!name.endsWith('.rels') || removed.has(name)) continue;
@@ -7098,7 +7126,10 @@ function slicerCascadePlan(
       if (!shapeSet.has(part)) continue;
       if (suffix !== 'slicer' && suffix !== 'timeline') return { blocker: part, ...empty };
       const id = attr(relationship, 'Id');
-      if (id) drops.push(id);
+      if (id) {
+        drops.push(id);
+        shapeHosts.set(part, owner);
+      }
     }
     if (drops.length > 0) relationshipDrops[name] = drops;
   }
@@ -7123,7 +7154,37 @@ function slicerCascadePlan(
     }
     anchorDrops[drawing] = [...new Set([...(anchorDrops[drawing] ?? []), ...drops])];
   }
-  return { caches, shapes, relationshipDrops, anchorDrops };
+  const drawingSheets = new Map<string, string>();
+  const hostDrawings = new Set(shapeHosts.values());
+  for (const sheet of workbookSheets(archive)) {
+    const relsPart = posix.join(
+      sheet.part.slice(0, sheet.part.lastIndexOf('/')),
+      '_rels',
+      `${posix.basename(sheet.part)}.rels`
+    );
+    if (!archive.has(relsPart)) continue;
+    const root = parseXml(archive.part(relsPart));
+    if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') continue;
+    const directory = sheet.part.slice(0, sheet.part.lastIndexOf('/'));
+    for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+      const target = attr(relationship, 'Target');
+      if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+      const targetPart = target.startsWith('/')
+        ? posix.normalize(target).slice(1)
+        : posix.normalize(posix.join(directory, target));
+      if (!hostDrawings.has(targetPart)) continue;
+      drawingSheets.set(targetPart, sheet.name);
+    }
+  }
+  const entries: SheetDeletionCascadeEntry[] = [];
+  for (const part of shapes) {
+    const drawing = shapeHosts.get(part);
+    const sheet = drawing ? drawingSheets.get(drawing) : undefined;
+    if (!sheet) continue;
+    const meta = shapeMeta.get(part) ?? { kind: 'slicer' as const, name: '' };
+    entries.push({ sheet, kind: meta.kind, name: meta.name });
+  }
+  return { caches, shapes, relationshipDrops, anchorDrops, entries };
 }
 
 /** Every part replacement a worksheet delete needs beyond the workbook part
@@ -14112,6 +14173,7 @@ export class XlsxFormatEngine {
 
   apply(content: Uint8Array, rawCommands: unknown, sheetDraft?: string): XlsxResult {
     const commands = parseCellEdits(rawCommands);
+    const sheetDeletionCascade: SheetDeletionCascadeEntry[] = [];
     const initial = sheetDraft ? new OoxmlPackage(content) : undefined;
     const draft =
       initial?.has('docProps/core.xml') &&
@@ -14227,6 +14289,8 @@ export class XlsxFormatEngine {
               'operationUnsupported',
               SHEET_DELETE_BLOCKERS[plan.blocker.code].message(plan.blocker.detail)
             );
+          for (const removedCascade of plan.cascadeEntries)
+            sheetDeletionCascade.push(removedCascade);
           const workbook = deleteWorkbookSheet(archive.part('xl/workbook.xml'), index, entry);
           // References to the deleted sheet become #REF! and 3D spans shrink
           // toward the surviving neighbour, exactly like Excel does;
@@ -15094,7 +15158,23 @@ export class XlsxFormatEngine {
       Object.assign(replacements, refreshExcelChartCaches(archive, refreshedSheets));
       updated = archive.replaceParts(replacements);
     }
-    return this.inspect(updated);
+    const result = this.inspect(updated);
+    if (sheetDeletionCascade.length === 0) return result;
+    return {
+      ...result,
+      metadata: {
+        ...result.metadata,
+        sheetDeletionCascade: sheetDeletionCascade.filter(
+          (entry, index, all) =>
+            all.findIndex(
+              (other) =>
+                other.sheet === entry.sheet &&
+                other.kind === entry.kind &&
+                other.name === entry.name
+            ) === index
+        )
+      }
+    };
   }
 
   compose(): never {
