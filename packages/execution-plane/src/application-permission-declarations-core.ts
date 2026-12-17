@@ -1,4 +1,3 @@
-import { currentCapabilityId } from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { ownsExecution, type EngineStatement, type StorageEngine } from '@keeco/storage/driver';
 import type { CommitGuard, LifecycleCommitFence } from './application-commit-fence.js';

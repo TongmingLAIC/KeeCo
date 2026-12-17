@@ -31,7 +31,6 @@ import {
 } from './helpers/retired-execution/index.js';
 import { buildApp } from '../apps/api/src/app.js';
 import { toLegacyRunView } from './helpers/retired-api/collaboration-ws.js';
-import { insertRecordCopy } from './helpers/record-copy.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 

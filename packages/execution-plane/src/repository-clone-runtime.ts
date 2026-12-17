@@ -20,6 +20,7 @@ import {
 } from '@keeco/plugins/project-files';
 import { ProjectError, type ProjectGitCommandResult } from '@keeco/plugins/sessions';
 import { ContainerRepositoryGitRuntime } from './repository-git-runtime.js';
+import { currentHostPlatform } from '@keeco/connections';
 
 type Input = Parameters<RepositoryCloneRunner['run']>[0];
 const targetChanged = () =>
@@ -32,7 +33,7 @@ export async function copyExclusive(
   target: string,
   root: string,
   signal: AbortSignal,
-  host: string = process.platform
+  host: string = currentHostPlatform()
 ): Promise<void> {
   signal.throwIfAborted();
   const info = await lstat(source);

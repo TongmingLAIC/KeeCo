@@ -170,7 +170,6 @@ import {
   sqliteTimeParam
 } from '@keeco/session';
 import { sqliteEngine } from '@keeco/storage/driver';
-import { userInfo } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import process from 'node:process';
 import { WebsiteAdmissionError } from '../cordis-native-services.js';

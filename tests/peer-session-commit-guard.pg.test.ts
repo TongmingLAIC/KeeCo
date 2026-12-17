@@ -7,7 +7,6 @@ import {
   type CloudPeerSessionBinding
 } from '../packages/identity/src/peer-session-authorization.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
-import { logPgFailures } from './helpers/log-pg-failures.js';
 
 it('holds the authorizing rows across a remote commit so revocation and a device block wait, then refuses the next operation', async () => {
   const loaded = await loadConfig('.local/test-database.yaml');

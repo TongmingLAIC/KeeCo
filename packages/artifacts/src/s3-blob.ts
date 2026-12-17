@@ -604,11 +604,6 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
   }
 }
 
-function onS3XmlDiagnostic(level: string, message: string): void {
-  if (level === 'warning' && message.includes('deprecated')) return;
-  throw new Error('Malformed S3 XML response');
-}
-
 // These operations can send HTTP 200 and whitespace before S3 knows the outcome.
 async function confirmS3Result(
   response: Response,
@@ -629,9 +624,7 @@ async function confirmS3Result(
     root?.localName !== expectedRoot ||
     !Array.from(root.childNodes).some(
       (child) =>
-        child.nodeType === 1 &&
-        child.localName === 'ETag' &&
-        (child.textContent ?? '').trim()
+        child.nodeType === 1 && child.localName === 'ETag' && (child.textContent ?? '').trim()
     )
   )
     throw new Error(`S3 returned an invalid ${expectedRoot}`);

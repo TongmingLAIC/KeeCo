@@ -1,8 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PeerSessionBinding } from '@keeco/connections';
 import { newEntityId } from '@keeco/ids';
-import { defineTable, type EngineValue, type SqliteDatabase, type StorageEngine } from '@keeco/storage';
-import { applyDomainMigrations, sqliteEngine } from '@keeco/storage/driver';
+import { defineTable, type EngineValue, type StorageEngine } from '@keeco/storage';
 import { z } from 'zod';
 
 type Actor = { tenantId: string; userId: string };
@@ -124,34 +123,6 @@ export class SqlSessionMemoryStore implements SessionMemoryStore {
       return memory;
     });
   }
-}
-
-/** A SQLite host creates the session memory schema when it opens; the Web host's comes from `migrations/`. */
-export async function openSqliteSessionMemoryStore(db: SqliteDatabase) {
-  await applyDomainMigrations(db, 'session-memory', [
-    {
-      version: 1,
-      statements: [
-        {
-          sql: 'CREATE TABLE session_memory(session_id TEXT PRIMARY KEY REFERENCES sessions(id),tenant_id TEXT NOT NULL,memory TEXT NOT NULL)'
-        }
-      ]
-    },
-    {
-      version: 2,
-      statements: [
-        { sql: "ALTER TABLE session_memory ADD COLUMN text TEXT NOT NULL DEFAULT ''" },
-        { sql: 'ALTER TABLE session_memory ADD COLUMN revision INTEGER NOT NULL DEFAULT 1' },
-        { sql: 'ALTER TABLE session_memory ADD COLUMN updated_at TEXT' },
-        {
-          sql: `UPDATE session_memory SET text=COALESCE(json_extract(memory,'$.text'),''),
-            revision=COALESCE(json_extract(memory,'$.revision'),1),updated_at=json_extract(memory,'$.updatedAt')`
-        },
-        { sql: 'ALTER TABLE session_memory DROP COLUMN memory' }
-      ]
-    }
-  ]);
-  return new SqlSessionMemoryStore(sqliteEngine(db));
 }
 
 /** Task notes use the same routes, access contract, CAS and durable event on every host. */
