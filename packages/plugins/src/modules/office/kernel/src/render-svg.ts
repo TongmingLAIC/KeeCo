@@ -672,6 +672,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       );
     if (showCategoryName) parts.push(chart.categories[index] ?? '');
     if (showSeriesName) parts.push(series.name);
+    // c:dLbl/c:tx replaces the computed label with custom text.
+    if (point?.text) return point.text;
     return parts.length
       ? parts.join(point?.separator ?? chart.dataLabelSeparator ?? ' · ')
       : undefined;
@@ -779,7 +781,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         ? point.showCategoryName === true
         : chart.showCategoryName === true;
       const showSeriesName = point ? point.showSeriesName === true : chart.showSeriesName === true;
-      if (showValues || showPercent || showCategoryName || showSeriesName) {
+      if (point?.text || showValues || showPercent || showCategoryName || showSeriesName) {
         // c:dLblPos moves a slice label radially: inEnd near the centre, inBase
         // at the inner edge, ctr mid-slice, outEnd/bestFit beyond the rim (the
         // default with no position keeps the renderer's in-slice 0.62 radius).
@@ -822,9 +824,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
         if (showCategoryName) parts.push(chart.categories[index] ?? '');
         if (showSeriesName) parts.push(chart.series[0]?.name ?? '');
-        if (parts.length) {
-          const separator = point?.separator ?? chart.dataLabelSeparator ?? ' · ';
-          const text = parts.join(separator);
+        // c:dLbl/c:tx replaces the computed label with custom text.
+        const text =
+          point?.text ??
+          (parts.length ? parts.join(point?.separator ?? chart.dataLabelSeparator ?? ' · ') : '');
+        if (text) {
           body += legendKeySwatch(text, labelX, labelY, 'middle', size, color);
           body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(text)}</text>`;
         }
