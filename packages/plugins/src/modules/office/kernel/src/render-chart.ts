@@ -305,6 +305,8 @@ export interface DisplayChart {
     invertNegative?: boolean | undefined;
     /** c:ser/c:spPr/a:noFill: the series draws outline only, with no fill. */
     noFill?: boolean | undefined;
+    /** c:ser/c:spPr/a:gradFill: a gradient fill for the bars/slices. */
+    gradient?: { stops: Array<{ offset: number; color: string }>; angleDeg: number } | undefined;
     /** c:ser/c:dPt fills: per-point colours on this series, keyed by index. */
     pointColors?: Record<number, string> | undefined;
     /** c:dPt/c:marker: per-point marker overrides, keyed by index. */
@@ -633,6 +635,29 @@ function colorValue(node: XmlElement | undefined, resolveColor?: ResolveColor): 
   return /^[0-9A-Fa-f]{6}$/.test(raw) ? `#${raw}` : raw;
 }
 
+/** c:ser/c:spPr/a:gradFill: the gradient's colour stops and linear angle.
+ *  A gradient with fewer than two resolvable stops cannot be painted. */
+function gradientFill(
+  node: XmlElement | undefined,
+  resolveColor?: ResolveColor
+): { stops: Array<{ offset: number; color: string }>; angleDeg: number } | undefined {
+  if (!node) return undefined;
+  const grad = directChildren(node, NS.drawing, 'gradFill')[0];
+  if (!grad) return undefined;
+  const list = directChildren(grad, NS.drawing, 'gsLst')[0];
+  const stops = (list ? directChildren(list, NS.drawing, 'gs') : [])
+    .map((stop) => ({
+      offset: Number(attr(stop, 'pos') ?? '0') / 100000,
+      color: colorValue(directChildren(stop, NS.drawing, 'srgbClr')[0] ?? stop, resolveColor)
+    }))
+    .filter((stop): stop is { offset: number; color: string } => Boolean(stop.color))
+    .sort((left, right) => left.offset - right.offset);
+  if (stops.length < 2) return undefined;
+  const linear = directChildren(grad, NS.drawing, 'lin')[0];
+  const angleDeg = linear ? Number(attr(linear, 'ang') ?? '0') / 60000 : 0;
+  return { stops, angleDeg };
+}
+
 function textStyle(
   node: XmlElement | undefined,
   resolveColor?: ResolveColor
@@ -950,6 +975,8 @@ function seriesOf(
       const lineFill = line && directChildren(line, NS.drawing, 'solidFill')[0];
       // c:ser/c:spPr/a:noFill: a bar/column with no fill draws outline only.
       const noFill = !!properties && directChildren(properties, NS.drawing, 'noFill').length > 0;
+      // c:ser/c:spPr/a:gradFill paints the bars with a gradient.
+      const gradient = gradientFill(properties, resolveColor);
       const marker = directChildren(series, NS.chart, 'marker')[0];
       const markerProps = marker && directChildren(marker, NS.chart, 'spPr')[0];
       const markerFill = markerProps && directChildren(markerProps, NS.drawing, 'solidFill')[0];
@@ -1155,6 +1182,7 @@ function seriesOf(
         ...(negativeColor ? { negativeColor } : {}),
         ...(invertNegative !== undefined ? { invertNegative } : {}),
         ...(noFill ? { noFill: true } : {}),
+        ...(gradient ? { gradient } : {}),
         ...(Object.keys(seriesPointColors).length ? { pointColors: seriesPointColors } : {}),
         ...(Object.keys(seriesPointMarkers).length ? { pointMarkers: seriesPointMarkers } : {}),
         ...(deletedPoints.length ? { deletedPoints } : {}),
