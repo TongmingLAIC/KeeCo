@@ -390,6 +390,7 @@
   position: relative;
   inset: auto;
   width: 100%;
+  height: auto;
   min-width: 0;
   max-width: none;
   margin: 2px 0 6px;
@@ -421,14 +422,26 @@
   line-height: var(--keeco-leading-caption);
 }
 
-/* 候选区滚动时保留「添加」标题。overflow 必须可见：级联文件夹的浮层是
-   绝对定位的 palette 后代，palette 是其包含块，hidden 会横向裁掉浮层。 */
+/* 「添加」面板：宽约输入框 1/4（224px 兜底）、靠左。标题、附件行与级联列表固定，
+   长尾候选独享滚动；级联列表钉在滚动容器之外——它若落在滚动容器内，overflow 会
+   横向裁掉绝对定位的子项浮层（悬停展开的二级窗口）。 */
 .agent-home-composer-palette.is-cascade.is-add {
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  right: auto;
+  width: max(25%, 224px);
   overflow: visible;
 }
 
-.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-groups {
+.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-add-lead {
+  grid-row: 2;
+}
+
+.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-cascade {
+  grid-row: 3;
+}
+
+.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-add-tail {
+  grid-row: 4;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -486,19 +499,17 @@
   font-weight: var(--keeco-weight-regular);
 }
 
+/* 级联列表自身定位：子项浮层以它为包含块（等高、无缝贴边均相对它），
+   分类项不另行定位。 */
 .agent-home-palette-cascade {
+  position: relative;
   display: grid;
   min-width: 0;
   gap: 2px;
 }
 
-.agent-home-palette-cascade-item {
-  position: relative;
-}
-
-/* 隐形悬停桥：覆盖分类项与子菜单之间的空隙，避免鼠标穿越时触发级联容器的
-   mouseleave 关闭子菜单。必须挂在分类项上——子菜单自身是 overflow 滚动容器，
-   挂在它上面的盒外伪元素会被裁剪掉。 */
+/* 隐形悬停桥：跨过分类项与子菜单接缝时保持级联容器的悬停状态，
+   避免真实鼠标穿越接缝触发 mouseleave 提前收起。 */
 .agent-home-palette-cascade-item.is-open::after {
   content: '';
   position: absolute;
@@ -560,13 +571,15 @@
   opacity: 0.48;
 }
 
+/* 二级窗口：与主列表（级联列表）等高、左缘无缝贴合；内容超出时内部滚动。 */
 .agent-home-palette-flyout {
   position: absolute;
-  top: auto;
-  bottom: 0;
-  inset-inline-start: calc(100% + 8px);
+  top: 0;
+  inset-inline-start: 100%;
   z-index: 31;
   display: grid;
+  align-content: start;
+  height: 100%;
   min-width: 248px;
   max-width: min(320px, 70vw);
   max-height: min(360px, calc(100vh - 240px));
@@ -2380,6 +2393,7 @@
     top: 0;
     bottom: auto;
     left: 0;
+    height: auto;
     min-width: 0;
     max-width: none;
     margin: 2px 0 6px;
@@ -2462,6 +2476,7 @@
   html .agent-home-palette-flyout {
     position: static;
     width: 100%;
+    height: auto;
     min-width: 0;
     max-width: none;
     box-sizing: border-box;

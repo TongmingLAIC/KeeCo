@@ -1952,9 +1952,7 @@ export function AgentInputComposer({
                   }
                   selected={command.selected}
                   checkable={command.selected !== undefined}
-                  name={
-                    command.pending ? command.pendingName || command.name : command.name
-                  }
+                  name={command.pending ? command.pendingName || command.name : command.name}
                   description={composerHostCommandDescription(command)}
                   disabled={command.disabled || command.pending}
                   onSelect={() => selectComposerCommand(command)}
@@ -1968,6 +1966,79 @@ export function AgentInputComposer({
           )
         }
       ];
+
+  // addMenu 与 slash/skill 面板共用的候选尾段：智能体、能力分组、执行机制与快捷指令。
+  const paletteTail = (
+    <>
+      {enabled.agents &&
+      (!pluginPalette || !normalizedTriggerQuery || mentionSuggestions.length > 0) ? (
+        <section aria-label={interfaceCopy('智能体')}>
+          <h3>{interfaceCopy('智能体')}</h3>
+          {agentsLoading ? (
+            <ContentState
+              busy
+              title={interfaceCopy('正在加载…')}
+              className="agent-home-palette-empty"
+            />
+          ) : agents.length === 0 ? (
+            <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
+              {interfaceCopy('暂无可用的智能体')}
+            </StatusNotice>
+          ) : mentionSuggestions.length === 0 ? (
+            <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
+              {interfaceCopy('没有匹配的智能体')}
+            </StatusNotice>
+          ) : (
+            <div className="agent-home-palette-options compact">
+              {mentionSuggestions.map((agent) => (
+                <ComposerAgentOption
+                  key={agent.installationId ?? agent.id}
+                  agent={agent}
+                  selected={selectedParticipants.some(
+                    (item) => item.kind === 'agent' && sameAgentSelection(item, agent)
+                  )}
+                  onSelect={() => selectMention(agent)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
+      {(addMenu ? capabilities.filter((group) => group.id !== 'skill') : capabilities).map(
+        capabilitySection
+      )}
+      {enabled.runtimeModes && runtimeModes ? (
+        <section aria-label={interfaceCopy('执行机制')}>
+          <RuntimeModeMenu
+            control={runtimeModes}
+            query={normalizedTriggerQuery}
+            onClose={closeRuntimeModeMenu}
+          />
+        </section>
+      ) : null}
+      {orchestrationModeSuggestions.length ? (
+        <section aria-label={interfaceCopy('执行机制')}>
+          <h3>{interfaceCopy('执行机制')}</h3>
+          <div className="agent-home-palette-options compact">
+            {orchestrationModeSuggestions.map((option) => {
+              const CollaborationModeIcon = collaborationModeIcons[option];
+              return (
+                <ComposerPaletteOption
+                  key={option}
+                  icon={CollaborationModeIcon}
+                  name={collaborationModeLabels[option]}
+                  description={collaborationModeDescriptions[option]}
+                  selected={collaborationMode === option}
+                  onSelect={() => selectCollaborationMode(option)}
+                />
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+      {quickSkillSection}
+    </>
+  );
 
   function acceptComposerFiles(files: File[]) {
     if (!enabled.files || !onFilesSelected || files.length === 0) return;
@@ -4150,152 +4221,73 @@ export function AgentInputComposer({
                         </StatusNotice>
                       )}
                     </div>
+                  ) : addMenu ? (
+                    <>
+                      {fileOptionVisible || visibleExtensionActions.length ? (
+                        <div className="agent-home-palette-groups agent-home-palette-add-lead">
+                          <div className="agent-home-palette-options compact">
+                            {attachmentOptions}
+                            {extensionOptions}
+                          </div>
+                        </div>
+                      ) : null}
+                      {cascadeFolders.length ? (
+                        <ComposerCascadeFolders
+                          baseId={cascadeBaseId}
+                          folders={cascadeFolders}
+                          openId={cascadeFolder}
+                          onOpenChange={setCascadeFolder}
+                        />
+                      ) : null}
+                      <div className="agent-home-palette-groups agent-home-palette-add-tail">
+                        {paletteTail}
+                      </div>
+                    </>
                   ) : (
                     <div className="agent-home-palette-groups">
-                      {addMenu ? (
-                        <>
-                          {fileOptionVisible || visibleExtensionActions.length ? (
-                            <div className="agent-home-palette-options compact">
-                              {attachmentOptions}
-                              {extensionOptions}
-                            </div>
-                          ) : null}
-                          {cascadeFolders.length ? (
-                            <ComposerCascadeFolders
-                              baseId={cascadeBaseId}
-                              folders={cascadeFolders}
-                              openId={cascadeFolder}
-                              onOpenChange={setCascadeFolder}
-                            />
-                          ) : null}
-                        </>
-                      ) : (
-                        <>
-                          {visibleExtensionActions.length ? (
-                            <div className="agent-home-palette-options compact">
-                              {extensionOptions}
-                            </div>
-                          ) : null}
-                          {fileOptionVisible ? (
-                            <section aria-label={interfaceCopy('附件')}>
-                              <div className="agent-home-palette-options compact">
-                                {attachmentOptions}
-                              </div>
-                            </section>
-                          ) : null}
-                          {commandSuggestions.length ? (
-                            <section aria-label={interfaceCopy('指令')}>
-                              <h3>{interfaceCopy('指令')}</h3>
-                              <div className="agent-home-palette-options compact">
-                                {commandSuggestions.map((command) => (
-                                  <ComposerPaletteOption
-                                    key={command.id}
-                                    icon={command.icon ?? TerminalSquare}
-                                    mark={
-                                      command.packageIcon && (
-                                        <CapabilityCatalogMark
-                                          category="plugins"
-                                          src={command.packageIcon}
-                                          size={20}
-                                        />
-                                      )
-                                    }
-                                    selected={command.selected}
-                                    checkable={command.selected !== undefined}
-                                    name={
-                                      command.pending
-                                        ? command.pendingName || command.name
-                                        : command.name
-                                    }
-                                    description={composerHostCommandDescription(command)}
-                                    disabled={command.disabled || command.pending}
-                                    onSelect={() => selectComposerCommand(command)}
-                                  />
-                                ))}
-                              </div>
-                            </section>
-                          ) : null}
-                        </>
-                      )}
-                      {enabled.agents &&
-                      (!pluginPalette ||
-                        !normalizedTriggerQuery ||
-                        mentionSuggestions.length > 0) ? (
-                        <section aria-label={interfaceCopy('智能体')}>
-                          <h3>{interfaceCopy('智能体')}</h3>
-                          {agentsLoading ? (
-                            <ContentState
-                              busy
-                              title={interfaceCopy('正在加载…')}
-                              className="agent-home-palette-empty"
-                            />
-                          ) : agents.length === 0 ? (
-                            <StatusNotice
-                              as="p"
-                              tone="neutral"
-                              className="agent-home-palette-empty"
-                            >
-                              {interfaceCopy('暂无可用的智能体')}
-                            </StatusNotice>
-                          ) : mentionSuggestions.length === 0 ? (
-                            <StatusNotice
-                              as="p"
-                              tone="neutral"
-                              className="agent-home-palette-empty"
-                            >
-                              {interfaceCopy('没有匹配的智能体')}
-                            </StatusNotice>
-                          ) : (
-                            <div className="agent-home-palette-options compact">
-                              {mentionSuggestions.map((agent) => (
-                                <ComposerAgentOption
-                                  key={agent.installationId ?? agent.id}
-                                  agent={agent}
-                                  selected={selectedParticipants.some(
-                                    (item) =>
-                                      item.kind === 'agent' && sameAgentSelection(item, agent)
-                                  )}
-                                  onSelect={() => selectMention(agent)}
-                                />
-                              ))}
-                            </div>
-                          )}
-                        </section>
+                      {visibleExtensionActions.length ? (
+                        <div className="agent-home-palette-options compact">{extensionOptions}</div>
                       ) : null}
-                      {(addMenu
-                        ? capabilities.filter((group) => group.id !== 'skill')
-                        : capabilities
-                      ).map(capabilitySection)}
-                      {enabled.runtimeModes && runtimeModes ? (
-                        <section aria-label={interfaceCopy('执行机制')}>
-                          <RuntimeModeMenu
-                            control={runtimeModes}
-                            query={normalizedTriggerQuery}
-                            onClose={closeRuntimeModeMenu}
-                          />
-                        </section>
-                      ) : null}
-                      {orchestrationModeSuggestions.length ? (
-                        <section aria-label={interfaceCopy('执行机制')}>
-                          <h3>{interfaceCopy('执行机制')}</h3>
+                      {fileOptionVisible ? (
+                        <section aria-label={interfaceCopy('附件')}>
                           <div className="agent-home-palette-options compact">
-                            {orchestrationModeSuggestions.map((option) => {
-                              const CollaborationModeIcon = collaborationModeIcons[option];
-                              return (
-                                <ComposerPaletteOption
-                                  key={option}
-                                  icon={CollaborationModeIcon}
-                                  name={collaborationModeLabels[option]}
-                                  description={collaborationModeDescriptions[option]}
-                                  selected={collaborationMode === option}
-                                  onSelect={() => selectCollaborationMode(option)}
-                                />
-                              );
-                            })}
+                            {attachmentOptions}
                           </div>
                         </section>
                       ) : null}
-                      {quickSkillSection}
+                      {commandSuggestions.length ? (
+                        <section aria-label={interfaceCopy('指令')}>
+                          <h3>{interfaceCopy('指令')}</h3>
+                          <div className="agent-home-palette-options compact">
+                            {commandSuggestions.map((command) => (
+                              <ComposerPaletteOption
+                                key={command.id}
+                                icon={command.icon ?? TerminalSquare}
+                                mark={
+                                  command.packageIcon && (
+                                    <CapabilityCatalogMark
+                                      category="plugins"
+                                      src={command.packageIcon}
+                                      size={20}
+                                    />
+                                  )
+                                }
+                                selected={command.selected}
+                                checkable={command.selected !== undefined}
+                                name={
+                                  command.pending
+                                    ? command.pendingName || command.name
+                                    : command.name
+                                }
+                                description={composerHostCommandDescription(command)}
+                                disabled={command.disabled || command.pending}
+                                onSelect={() => selectComposerCommand(command)}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      ) : null}
+                      {paletteTail}
                     </div>
                   )}
                 </div>
@@ -4546,7 +4538,10 @@ function ComposerPaletteOption({
   );
 }
 
-/** `+` 面板级联菜单的一个文件夹：节点行 + 绝对定位的子项浮层（不 portal，随 palette 关闭）。 */
+/**
+ * `+` 面板级联菜单的一个文件夹：节点行 + 绝对定位的子项浮层（不 portal，随 palette 关闭）。
+ * 级联列表自身是定位祖先：浮层与它等高、无缝贴边；中间不得插入滚动容器，否则浮层被裁。
+ */
 interface ComposerCascadeFolder {
   id: 'plugins' | 'skills' | 'commands';
   icon: LucideIcon;
@@ -4561,7 +4556,8 @@ interface ComposerCascadeFolder {
 
 /**
  * hover intent：开 120ms、关宽限 150ms；is-open 状态由 hover 与键盘共享同一 DOM。
- * 浮层是 cascade item 的 absolute 子元素（在 paletteRef 内），外点关闭判定不受影响。
+ * 浮层是 cascade item 的 absolute 子元素（在 paletteRef 内），外点关闭判定不受影响；
+ * item 不定位，浮层的包含块是级联列表（等高与贴边均相对它）。
  */
 function ComposerCascadeFolders({
   baseId,
@@ -4644,7 +4640,8 @@ function ComposerCascadeFolders({
               disabled={folder.disabled}
               onMouseEnter={() => {
                 clearTimers();
-                if (!open) openTimer.current = window.setTimeout(() => onOpenChange(folder.id), 120);
+                if (!open)
+                  openTimer.current = window.setTimeout(() => onOpenChange(folder.id), 120);
               }}
               onClick={(event) => {
                 clearTimers();
@@ -4667,11 +4664,7 @@ function ComposerCascadeFolders({
                   </span>
                 ) : null}
               </span>
-              <ChevronRight
-                className="agent-home-palette-cascade-chevron"
-                size={14}
-                aria-hidden
-              />
+              <ChevronRight className="agent-home-palette-cascade-chevron" size={14} aria-hidden />
             </button>
             {open ? (
               <div

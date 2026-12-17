@@ -12,7 +12,7 @@ function getRule(selector: string) {
 }
 
 describe('AgentInputComposer add menu', () => {
-  it('opens above the input and keeps expanded sections inside the scrollable menu', () => {
+  it('opens above the input and keeps the cascade outside the scrollable candidates', () => {
     expect(getRule('.agent-home-composer-palette')).toMatch(/bottom\s*:\s*calc\(100% \+ 10px\)/);
     expect(getRule('.agent-home-composer-palette')).toMatch(/overflow-y\s*:\s*auto/);
     const runtimeSections = getRule(
@@ -23,7 +23,9 @@ describe('AgentInputComposer add menu', () => {
     // 级联文件夹浮层保持绝对定位：滚动的候选区会裁剪行内浮层，悬停桥也依赖它。
     const cascadeFlyout = getRule('.agent-home-palette-flyout');
     expect(cascadeFlyout).toMatch(/position\s*:\s*absolute/);
-    expect(cascadeFlyout).toMatch(/inset-inline-start\s*:\s*calc\(100% \+ 8px\)/);
+    // 二级窗口紧贴主列表且与主列表等高：左缘无缝、高度随级联列表。
+    expect(cascadeFlyout).toMatch(/inset-inline-start\s*:\s*100%/);
+    expect(cascadeFlyout).toMatch(/height\s*:\s*100%/);
     const bridge = getRule('.agent-home-palette-cascade-item.is-open::after');
     expect(bridge).toMatch(/content\s*:\s*''/);
     expect(bridge).toMatch(/inset-inline-start\s*:\s*100%/);
@@ -40,15 +42,21 @@ describe('AgentInputComposer add menu', () => {
     );
   });
 
-  it('keeps the Add title pinned while its candidates scroll within the available height', () => {
-    expect(getRule('.agent-home-composer-palette.is-cascade.is-add')).toMatch(
-      /grid-template-rows\s*:\s*auto minmax\(0, 1fr\)\s*;/
+  it('keeps the Add title pinned, the panel a quarter wide, and the cascade out of the scroll row', () => {
+    const addPanel = getRule('.agent-home-composer-palette.is-cascade.is-add');
+    expect(addPanel).toMatch(/grid-template-rows\s*:\s*auto auto auto minmax\(0, 1fr\)/);
+    // 窄面板靠左对齐，宽约输入框 1/4，224px 兜底保证可读。
+    expect(addPanel).toMatch(/right\s*:\s*auto/);
+    expect(addPanel).toMatch(/width\s*:\s*max\(25%, 224px\)/);
+    const tail = getRule(
+      '.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-add-tail'
     );
-    const candidates = getRule(
-      '.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-groups'
-    );
-    expect(candidates).toMatch(/overflow-y\s*:\s*auto/);
-    expect(candidates).toMatch(/min-height\s*:\s*0/);
+    expect(tail).toMatch(/overflow-y\s*:\s*auto/);
+    expect(tail).toMatch(/min-height\s*:\s*0/);
+    // 级联列表钉在滚动候选区之外的行，保证旁侧二级浮层不被裁剪。
+    expect(
+      getRule('.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-cascade')
+    ).toMatch(/grid-row\s*:\s*3/);
     expect(getRule('.agent-home-composer-palette.is-cascade')).toContain(
       '--composer-palette-available-height'
     );
