@@ -1,5 +1,6 @@
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { EnterpriseResult } from './EnterpriseResult';
+import { formatSharePercent } from './usage-share-percent';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -581,7 +582,7 @@ function TokenDetail({
                 <dt>{label}</dt>
                 <dd>
                   <strong title={countLabel(count)}>{compact(count)}</strong>
-                  {percent !== null && <span>{percent.toFixed(1)}%</span>}
+                  {percent !== null && <span>{formatSharePercent(percent)}</span>}
                 </dd>
               </div>
             ))}
