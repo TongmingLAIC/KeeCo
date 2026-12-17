@@ -126,7 +126,7 @@ describe('request policy', () => {
       ['POST', '/api/v1/interactions/node-pairings/consume'],
       ['POST', '/api/v1/account-claims/materials/:materialId/consume'],
       ['GET', '/api/v1/delegation-orders/:orderKey/receipt'],
-      ['POST', '/api/gateway/v1/chat/completions']
+      ['POST', '/api/llm/v1/chat/completions']
     ] as const;
     for (const [method, url] of routes)
       app.route({ method, url, handler: async () => 'independent' });

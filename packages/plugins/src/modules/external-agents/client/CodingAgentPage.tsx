@@ -20,8 +20,8 @@ import ReactMarkdown from 'react-markdown';
 import { useEffect, useMemo, useState } from 'react';
 import { type AuthorizedModel, type CostByCurrency, type UsageBreakdown } from '@keeco/shared/api';
 import { resolveCodingAgentLogo, useBranding, type BrandLogoRecord } from '@keeco/shared/branding';
-import { formatCostByCurrency, formatTokens, isNativeChannelReady } from '@keeco/shared/domain';
-import { useSelfModels, useSelfUsage } from '@keeco/shared/hooks';
+import { formatCostByCurrency, formatTokens } from '@keeco/shared/domain';
+import { useGatewayKeyModels, useSelfModels, useSelfUsage } from '@keeco/shared/hooks';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
@@ -69,8 +69,8 @@ interface UsageTotalsLite {
 }
 
 const DOC_PLATFORM_ORIGIN_TOKEN = '{{PLATFORM_ORIGIN}}';
-const DOC_OPENAI_GATEWAY_PATH = '/api/gateway/v1';
-const DOC_ANTHROPIC_GATEWAY_PATH = '/api/gateway/anthropic';
+const DOC_OPENAI_GATEWAY_PATH = '/api/llm/v1';
+const DOC_ANTHROPIC_GATEWAY_PATH = '/api/llm/anthropic';
 const DOC_FALLBACK_PLATFORM_ORIGIN = 'https://gateway.example.org';
 const DOC_API_KEY_ENV_NAME = 'KEECO_MAAS_API_KEY';
 const DOC_API_KEY_ENV_REF = '$KEECO_MAAS_API_KEY';
@@ -206,10 +206,6 @@ export default function CodingAgentPage() {
   // 按租户结算周期统计，与额度入账口径一致。
   const usageQuery = useSelfUsage({ period: 'billing' }, { enabled: signedIn });
   const models = modelsQuery.data ?? [];
-  const codingReadyModels = useMemo(
-    () => models.filter((model) => model.codingAgentReady === true),
-    [models]
-  );
   const activeKey = normalizeCodingAgentSection(section);
   const codingUsage = useMemo(
     () => aggregateKeyUsage(usageQuery.data?.byApiKey),
@@ -293,7 +289,7 @@ export default function CodingAgentPage() {
         ) : (
           <CodingToolDocument
             doc={codingToolDocs.find((doc) => doc.key === activeKey) ?? codingToolDocs[0]}
-            models={codingReadyModels}
+            models={models}
             modelsLoading={modelsQuery.isLoading}
           />
         )}
@@ -503,14 +499,6 @@ function CodingToolDocument({
   const { message } = App.useApp();
   const { profile: branding } = useBranding();
   const platformOrigin = useMemo(getPlatformOrigin, []);
-  const codexModels = useMemo(
-    () => (doc.key === 'codex' ? models.filter(isCodexResponsesModel) : []),
-    [doc.key, models]
-  );
-  const claudeModels = useMemo(
-    () => (doc.key === 'claude-code' ? models.filter(isClaudeMessagesModel) : []),
-    [doc.key, models]
-  );
   const snippet = useMemo(
     () => codingToolSnippet(doc, platformOrigin, branding.productName),
     [branding.productName, doc, platformOrigin]
@@ -566,11 +554,8 @@ function CodingToolDocument({
           />
         )}
 
-        {doc.key === 'codex' && (
-          <CodexModelCompatibilityAlert models={codexModels} loading={modelsLoading} />
-        )}
-        {doc.key === 'claude-code' && (
-          <ClaudeModelCompatibilityAlert models={claudeModels} loading={modelsLoading} />
+        {(doc.key === 'codex' || doc.key === 'claude-code') && (
+          <ModelCompatibilityAlert tool={doc.key} models={models} loading={modelsLoading} />
         )}
 
         <div className="coding-agent-doc-toolbar">
@@ -620,35 +605,68 @@ function CodingToolDocument({
   );
 }
 
-function CodexModelCompatibilityAlert({
+function ModelCompatibilityAlert({
+  tool,
   models,
   loading
 }: {
+  tool: 'codex' | 'claude-code';
   models: AuthorizedModel[];
   loading: boolean;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  if (loading) {
+  useInterfaceLanguage();
+  const available = useGatewayKeyModels();
+  const codex = tool === 'codex';
+  if (loading || available.isLoading) {
     return (
       <Alert
         className="coding-agent-doc-model-alert"
         showIcon
         type="info"
-        title={interfaceCopy('正在读取 Codex 可用模型')}
+        title={
+          codex
+            ? interfaceCopy('正在读取 Codex 可用模型')
+            : interfaceCopy('正在读取 Claude Code 可用模型')
+        }
       />
     );
   }
-  if (models.length === 0) {
+  if (available.isError) {
+    return (
+      <Alert
+        className="coding-agent-doc-model-alert"
+        showIcon
+        type="error"
+        title={interfaceCopy('授权模型加载失败')}
+        action={<Button onClick={() => void available.refetch()}>{interfaceCopy('重试')}</Button>}
+      />
+    );
+  }
+  const protocol = codex ? 'openai.responses' : 'anthropic.messages';
+  const supported = new Set(
+    models
+      .filter(
+        (model) => model.codingAgentReady !== false && model.nativeProtocols?.includes(protocol)
+      )
+      .map((model) => model.modelCatalogId ?? model.id)
+  );
+  const matching = available.data?.filter((model) => supported.has(model.id)) ?? [];
+  if (!matching.length) {
     return (
       <Alert
         className="coding-agent-doc-model-alert"
         showIcon
         type="warning"
-        title={interfaceCopy('当前没有可用于 Codex 的模型')}
-        description={interfaceCopy(
-          '请联系管理员配置支持 OpenAI Responses API 的模型服务，然后重试。'
-        )}
+        title={
+          codex
+            ? interfaceCopy('当前没有可用于 Codex 的模型')
+            : interfaceCopy('当前没有可用于 Claude Code 的模型')
+        }
+        description={
+          codex
+            ? interfaceCopy('请联系管理员配置支持 OpenAI Responses API 的模型服务，然后重试。')
+            : interfaceCopy('请联系管理员配置支持 Anthropic Messages API 的模型服务，然后重试。')
+        }
       />
     );
   }
@@ -657,14 +675,22 @@ function CodexModelCompatibilityAlert({
       className="coding-agent-doc-model-alert"
       showIcon
       type="success"
-      title={interfaceCopy('当前可用于 Codex 的模型')}
+      title={
+        codex
+          ? interfaceCopy('当前可用于 Codex 的模型')
+          : interfaceCopy('当前可用于 Claude Code 的模型')
+      }
       description={
         <div>
-          <div>{interfaceCopy('请将下列模型 ID 填入 Codex 配置，不能使用展示名称：')}</div>
+          <div>
+            {codex
+              ? interfaceCopy('请将下列模型 ID 填入 Codex 配置，不能使用展示名称：')
+              : interfaceCopy('请将下列模型 ID 填入 Claude Code 配置：')}
+          </div>
           <div className="coding-agent-doc-model-list">
-            {models.map((model) => (
-              <div key={model.modelId}>
-                <strong>{model.displayName}</strong>：<code>{model.modelId}</code>
+            {matching.map((model) => (
+              <div key={model.id}>
+                <strong>{model.name}</strong>：<code>{model.modelId}</code>
               </div>
             ))}
           </div>
@@ -672,68 +698,6 @@ function CodexModelCompatibilityAlert({
       }
     />
   );
-}
-
-function ClaudeModelCompatibilityAlert({
-  models,
-  loading
-}: {
-  models: AuthorizedModel[];
-  loading: boolean;
-}) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  if (loading) {
-    return (
-      <Alert
-        className="coding-agent-doc-model-alert"
-        showIcon
-        type="info"
-        title={interfaceCopy('正在读取 Claude Code 可用模型')}
-      />
-    );
-  }
-  if (models.length === 0) {
-    return (
-      <Alert
-        className="coding-agent-doc-model-alert"
-        showIcon
-        type="warning"
-        title={interfaceCopy('当前没有可用于 Claude Code 的模型')}
-        description={interfaceCopy(
-          '请联系管理员配置支持 Anthropic Messages API 的模型服务，然后重试。'
-        )}
-      />
-    );
-  }
-  return (
-    <Alert
-      className="coding-agent-doc-model-alert"
-      showIcon
-      type="success"
-      title={interfaceCopy('当前可用于 Claude Code 的模型')}
-      description={
-        <div>
-          <div>{interfaceCopy('请将下列模型 ID 填入 Claude Code 配置：')}</div>
-          <div className="coding-agent-doc-model-list">
-            {models.map((model) => (
-              <div key={model.modelId}>
-                <strong>{model.displayName}</strong>：<code>{model.modelId}</code>
-              </div>
-            ))}
-          </div>
-        </div>
-      }
-    />
-  );
-}
-
-function isCodexResponsesModel(model: AuthorizedModel) {
-  return isNativeChannelReady(model, 'openai.responses');
-}
-
-function isClaudeMessagesModel(model: AuthorizedModel) {
-  return isNativeChannelReady(model, 'anthropic.messages');
 }
 
 function Metric({ label, value }: { label: string; value: string | number }) {

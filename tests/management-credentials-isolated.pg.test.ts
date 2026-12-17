@@ -246,7 +246,7 @@ describe('cloud use and management credentials (isolated TEST)', () => {
     });
     const listed = async () => {
       const response = await world.app.inject({
-        url: '/api/gateway/v1/models',
+        url: '/api/llm/v1/models',
         headers: { authorization: 'Bearer ' + token }
       });
       expect(response.statusCode, response.body).toBe(200);
@@ -256,7 +256,7 @@ describe('cloud use and management credentials (isolated TEST)', () => {
     expect(await visibleIds()).not.toContain(imported);
     await withTeam(async () => {
       expect(await visibleIds()).toEqual(expect.arrayContaining([imported, prior.json().data.id]));
-      expect(await listed()).toEqual(['batch:chat-b']);
+      expect(await listed()).toEqual(['batch/chat-b']);
       const other = await createProvider('batch-other');
       const prepared = await post('/api/v1/model-providers/enable?enterpriseId=' + tenantId, {
         providerId: other,

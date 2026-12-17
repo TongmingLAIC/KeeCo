@@ -11,13 +11,13 @@ TRAE 是智能 IDE。接入 {{PRODUCT_NAME}} 时，重点不是写配置文件�
 ```text
 Provider Name: {{PRODUCT_NAME}}
 Provider Type: OpenAI Compatible
-Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
+Base URL: {{PLATFORM_ORIGIN}}/api/llm/v1
 API Key: <your-api-key>
 Chat Model: <authorized-model-id>
 Agent Model: <authorized-model-id>
 ```
 
-模型 ID 从平台模型目录复制，不使用上游厂商模型名。
+从「接入信息」中复制 `provider/model` 格式的模型调用标识，填入 Chat Model 和 Agent Model。
 
 ## 打开模型设置
 
@@ -36,7 +36,7 @@ Settings → Models → Provider
 ```text
 Name: {{PRODUCT_NAME}}
 Type: OpenAI Compatible
-Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
+Base URL: {{PLATFORM_ORIGIN}}/api/llm/v1
 API Key: <your-api-key>
 ```
 

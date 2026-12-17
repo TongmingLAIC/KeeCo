@@ -11,12 +11,12 @@ OpenClaw 是自托管 AI 助手，通常部署在本机 Docker、内网服务器
 - 一台可以访问 {{PRODUCT_NAME}} 网关的机器。
 - Docker / Docker Compose，或企业提供的 OpenClaw 部署包。
 - 一个已授权目标模型的 API Key。
-- 一个已授权的模型 ID。
+- 该密钥「接入信息」中 `provider/model` 格式的模型调用标识。
 
 平台参数：
 
 ```text
-Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
+Base URL: {{PLATFORM_ORIGIN}}/api/llm/v1
 API Key: <your-api-key>
 Model ID: <authorized-model-id>
 ```
@@ -27,7 +27,7 @@ Model ID: <authorized-model-id>
 
 ```bash
 KEECO_MAAS_API_KEY=<your-api-key>
-KEECO_MAAS_BASE_URL={{PLATFORM_ORIGIN}}/api/gateway/v1
+KEECO_MAAS_BASE_URL={{PLATFORM_ORIGIN}}/api/llm/v1
 KEECO_MAAS_MODEL=<authorized-model-id>
 ```
 
@@ -63,7 +63,7 @@ OpenClaw Admin → Models / Providers → Add Provider
 
 ```text
 Provider 类型: OpenAI Compatible
-Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
+Base URL: {{PLATFORM_ORIGIN}}/api/llm/v1
 API Key: 从服务端环境变量读取
 Default Model: <authorized-model-id>
 ```

@@ -19,15 +19,15 @@ Codex 适合在本地仓库里做下面这些事：
 
 先打开 [**个人中心 → API Keys**](/profile/api-keys)，新建 API Key，选择需要调用的模型。
 
-在「接入信息」中复制密钥和模型 ID。有效密钥可随时再次复制。
+在「接入信息」中复制密钥和 `provider/model` 格式的模型调用标识。有效密钥可随时再次复制。
 
 你需要准备：
 
-- Base URL：`{{PLATFORM_ORIGIN}}/api/gateway/v1`
+- Base URL：`{{PLATFORM_ORIGIN}}/api/llm/v1`
 - API Key：`<your-api-key>`
-- 模型 ID：从本页顶部“当前可用于 Codex 的模型”中复制真实 ID
+- 模型 ID 使用该密钥的模型调用标识。
 
-模型 ID 不仅要来自你账号已授权的模型目录，其调用协议还必须是 `openai.responses`。直接复制本页顶部列出的真实模型 ID；不要填写模型展示名称，也不要把 Anthropic Messages 或仅支持 Chat Completions 的模型用于 Codex。
+Codex 需要支持 `openai.responses` 的模型。可在本页顶部查看兼容模型，并确认所用密钥已授权该模型。
 
 ## 安装 Codex CLI
 
@@ -64,14 +64,14 @@ codex
 
 ```bash
 export OPENAI_API_KEY="<your-api-key>"
-export OPENAI_API_BASE="{{PLATFORM_ORIGIN}}/api/gateway/v1/"
+export OPENAI_API_BASE="{{PLATFORM_ORIGIN}}/api/llm/v1/"
 ```
 
 Windows PowerShell：
 
 ```powershell
 $env:OPENAI_API_KEY="<your-api-key>"
-$env:OPENAI_API_BASE="{{PLATFORM_ORIGIN}}/api/gateway/v1/"
+$env:OPENAI_API_BASE="{{PLATFORM_ORIGIN}}/api/llm/v1/"
 ```
 
 然后在仓库里启动 Codex，选择或指定平台授权模型。
@@ -95,7 +95,7 @@ model = "<authorized-model-id>"
 
 [model_providers.tongming-maas]
 name = "{{PRODUCT_NAME}}"
-base_url = "{{PLATFORM_ORIGIN}}/api/gateway/v1"
+base_url = "{{PLATFORM_ORIGIN}}/api/llm/v1"
 env_key = "KEECO_MAAS_API_KEY"
 wire_api = "responses"
 ```
@@ -136,11 +136,11 @@ export KEECO_MAAS_API_KEY="<your-api-key>"
 
 ### 404 models
 
-Base URL 只填到 `/api/gateway/v1`。不要把 `/models` 或 `/chat/completions` 手动拼到 Base URL 里。
+Base URL 只填到 `/api/llm/v1`。不要把 `/models` 或 `/chat/completions` 手动拼到 Base URL 里。
 
 ### /responses 失败
 
-确认平台版本支持 `/api/gateway/v1/responses`，并确认配置使用的是本页顶部列出的 Codex 可用模型。Anthropic Messages 或仅支持 Chat Completions 的模型不能直接用于 Codex。如果仍然失败，再检查你连接的是不是正确的平台域名。
+确认平台版本支持 `/api/llm/v1/responses`，并确认配置使用的是本页顶部列出的 Codex 可用模型。Anthropic Messages 或仅支持 Chat Completions 的模型不能直接用于 Codex。如果仍然失败，再检查你连接的是不是正确的平台域名。
 
 ### 429 或额度不足
 

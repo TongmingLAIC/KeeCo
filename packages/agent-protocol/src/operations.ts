@@ -34,6 +34,8 @@ export type NativeModelCall = (input: {
   tenantId: string;
   userId: string;
   modelIdentifier: string;
+  /** Public model name to echo when translating a response for a catalog-bound request. */
+  responseModelId?: string;
   request: NativeModelRequest;
 }) => Promise<NativeModelResult>;
 

@@ -429,22 +429,22 @@ export function protocolRouteIngressPath(protocol?: string | null): string | und
     (item) => item.protocol === normalizeProtocolRouteProtocol(protocol)
   );
   if (media?.protocol === 'dashscope.asr.realtime') return media.path;
-  if (media) return '/api/gateway/v1' + media.path;
+  if (media) return '/api/llm/v1' + media.path;
   if (normalizeProtocolRouteProtocol(protocol) === 'multimodal.embeddings')
-    return '/api/gateway/v1/multimodal-embeddings';
+    return '/api/llm/v1/multimodal-embeddings';
   switch (normalizeProtocolRouteProtocol(protocol)) {
     case 'model.extension':
-      return '/api/gateway/v1/operations';
+      return '/api/llm/v1/operations';
     case 'openai.chat':
-      return '/api/gateway/v1/chat/completions';
+      return '/api/llm/v1/chat/completions';
     case 'openai.responses':
-      return '/api/gateway/v1/responses';
+      return '/api/llm/v1/responses';
     case 'anthropic.messages':
-      return '/api/gateway/anthropic/v1/messages';
+      return '/api/llm/anthropic/v1/messages';
     case 'gemini.generate_content':
-      return '/api/gateway/v1/models/{model}:generateContent';
+      return '/api/llm/v1/models/{model}:generateContent';
     case 'openai.embeddings':
-      return '/api/gateway/v1/embeddings';
+      return '/api/llm/v1/embeddings';
     default:
       return undefined;
   }

@@ -46,7 +46,7 @@ describe('gateway key scope enforcement', () => {
     const post = (remoteAddress: string, forwarded: string) =>
       w.app.inject({
         method: 'POST',
-        url: '/api/gateway/v1/chat/completions',
+        url: '/api/llm/v1/chat/completions',
         remoteAddress,
         headers: { authorization: 'Bearer test', 'x-forwarded-for': forwarded },
         payload: { model: 'allowed', messages: [{ role: 'user', content: 'hello' }] }
@@ -56,7 +56,7 @@ describe('gateway key scope enforcement', () => {
     expect(
       (
         await w.app.inject({
-          url: '/api/gateway/v1/models',
+          url: '/api/llm/v1/models',
           remoteAddress: '192.0.2.77',
           headers: { authorization: 'Bearer test' }
         })
@@ -92,7 +92,7 @@ describe('gateway key scope enforcement', () => {
     });
     const result = await app.inject({
       method: 'POST',
-      url: '/api/gateway/v1/responses',
+      url: '/api/llm/v1/responses',
       remoteAddress: '10.1.2.3',
       headers: { authorization: 'Bearer test' },
       payload: { model: 'allowed', input: 'test' }
@@ -106,7 +106,7 @@ describe('gateway key scope enforcement', () => {
       const w = await world({ models: ['allowed'] }, native);
       const r = await w.app.inject({
         method: 'POST',
-        url: '/api/gateway/v1/chat/completions',
+        url: '/api/llm/v1/chat/completions',
         headers: { authorization: 'Bearer test' },
         payload: { model: 'denied', messages: [{ role: 'user', content: 'hello' }] }
       });
@@ -118,7 +118,7 @@ describe('gateway key scope enforcement', () => {
     const w = await world({ models: ['allowed'], endpoints: ['responses'] });
     const headers = { authorization: 'Bearer test' };
     expect(
-      (await w.app.inject({ url: '/api/gateway/v1/models', headers }))
+      (await w.app.inject({ url: '/api/llm/v1/models', headers }))
         .json()
         .data.map((m: { id: string }) => m.id)
     ).toEqual(['allowed']);
@@ -126,7 +126,7 @@ describe('gateway key scope enforcement', () => {
       (
         await w.app.inject({
           method: 'POST',
-          url: '/api/gateway/v1/responses',
+          url: '/api/llm/v1/responses',
           headers,
           payload: { model: 'allowed', input: 'hello' }
         })
@@ -136,7 +136,7 @@ describe('gateway key scope enforcement', () => {
       (
         await w.app.inject({
           method: 'POST',
-          url: '/api/gateway/anthropic/v1/messages',
+          url: '/api/llm/anthropic/v1/messages',
           headers,
           payload: { model: 'allowed', messages: [] }
         })
@@ -149,7 +149,7 @@ describe('gateway key scope enforcement', () => {
     const boundary = 'scope-boundary';
     const r = await w.app.inject({
       method: 'POST',
-      url: '/api/gateway/v1/images/edits',
+      url: '/api/llm/v1/images/edits',
       headers: {
         authorization: 'Bearer test',
         'content-type': `multipart/form-data; boundary=${boundary}`
@@ -159,7 +159,7 @@ describe('gateway key scope enforcement', () => {
     expect(r.statusCode, r.body).toBe(403);
     const path = await w.app.inject({
       method: 'POST',
-      url: '/api/gateway/v1/models/denied:generateContent',
+      url: '/api/llm/v1/models/denied:generateContent',
       headers: { authorization: 'Bearer test' },
       payload: { model: 'allowed', contents: [] }
     });

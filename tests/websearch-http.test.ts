@@ -86,7 +86,7 @@ describe('WebSearch HTTP routes', () => {
     const { app, net, profiles } = await setup();
     for (const [prefix, headers] of [
       ['/api/self/v1/websearch', session],
-      ['/api/gateway/v1/websearch', gateway]
+      ['/api/llm/v1/websearch', gateway]
     ] as const) {
       const search = await app.inject({
         method: 'POST',
@@ -115,7 +115,7 @@ describe('WebSearch HTTP routes', () => {
     expect(profiles).toEqual(['session', 'session', 'gateway', 'gateway']);
     const crossed = await app.inject({
       method: 'POST',
-      url: '/api/gateway/v1/websearch/search',
+      url: '/api/llm/v1/websearch/search',
       headers: session,
       payload: { query: 'hello' }
     });

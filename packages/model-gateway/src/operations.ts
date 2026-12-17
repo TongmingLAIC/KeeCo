@@ -589,7 +589,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
             result,
             binding.route.protocol,
             input.request,
-            input.modelIdentifier
+            input.responseModelId ?? input.modelIdentifier
           );
         } catch (error) {
           if (receipt)

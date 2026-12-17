@@ -25,7 +25,7 @@ describe('websearch wiring without a database', () => {
   it('leaves every surface unregistered (honest 404)', async () => {
     const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }));
     cleanup.push(() => built.app.close());
-    for (const url of ['/api/self/v1/websearch/search', '/api/gateway/v1/websearch/search']) {
+    for (const url of ['/api/self/v1/websearch/search', '/api/llm/v1/websearch/search']) {
       expect((await built.app.inject({ method: 'POST', url })).statusCode).toBe(404);
     }
   });
@@ -60,7 +60,7 @@ describePg('websearch wiring (PostgreSQL + session identity)', () => {
     for (const authorization of [undefined, 'Bearer lkdg_bogus']) {
       const gateway = await built.app.inject({
         method: 'POST',
-        url: '/api/gateway/v1/websearch/search',
+        url: '/api/llm/v1/websearch/search',
         ...(authorization ? { headers: { authorization } } : {}),
         payload: { query: 'probe' }
       });

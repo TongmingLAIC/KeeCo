@@ -13509,6 +13509,8 @@
   "返回日程": "Back to schedule",
   "人工协作": "Collaboration",
   "API Key 已复制": "API key copied",
+  "模型调用标识": "Model ID",
+  "模型调用标识重复，请将这些模型分配给不同的密钥。": "These models share a model ID. Assign them to separate API keys.",
   "请妥善保存密钥，不要在公开场合分享。": "Keep your key safe and never share it publicly.",
   "未声明权限": "No permissions declared",
   "此版本未安装在本机。": "This version is not installed on this device.",

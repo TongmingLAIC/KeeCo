@@ -260,7 +260,7 @@ describe('service-account routes: governed key contract', () => {
         modelScope: [MODEL],
         ipAllowlist: []
       });
-      expect(String(token).startsWith('lkdg_')).toBe(true);
+      expect(token).toMatch(/^keeco-sk-[0-9a-f]{48}$/);
       const view = await world.keys.verify(token);
       expect(view.serviceAccountId).toBe(account['id']);
     } finally {

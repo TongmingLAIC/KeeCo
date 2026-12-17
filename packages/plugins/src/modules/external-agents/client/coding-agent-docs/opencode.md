@@ -4,10 +4,10 @@ OpenCode 是开源编程代理，更适合终端和配置文件场景。接入 {
 
 ## 准备平台参数
 
-在 [**个人中心 → API Keys**](/profile/api-keys)创建 API Key 并选择模型，然后准备：
+在 [**个人中心 → API Keys**](/profile/api-keys)创建 API Key 并选择模型。在「接入信息」中复制 `provider/model` 格式的模型调用标识，填入 Model ID。
 
 ```text
-Base URL: {{PLATFORM_ORIGIN}}/api/gateway/v1
+Base URL: {{PLATFORM_ORIGIN}}/api/llm/v1
 API Key 环境变量: KEECO_MAAS_API_KEY
 Model ID: <authorized-model-id>
 ```
@@ -58,7 +58,7 @@ Windows: %APPDATA%\opencode\opencode.json
   "providers": {
     "tlaic": {
       "type": "openai-compatible",
-      "baseURL": "{{PLATFORM_ORIGIN}}/api/gateway/v1",
+      "baseURL": "{{PLATFORM_ORIGIN}}/api/llm/v1",
       "apiKeyEnv": "KEECO_MAAS_API_KEY",
       "models": {
         "default": "<authorized-model-id>"
