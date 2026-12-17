@@ -1110,19 +1110,19 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const seriesMarkerSize = series.markerSizePt ?? chart.markerSizePt;
         const markerSize = seriesMarkerSize !== undefined ? (seriesMarkerSize * 4) / 3 : 8;
         const markerSymbol = series.markerSymbol ?? chart.markerSymbol;
-        // A blank in gap/span mode has no point to mark.
-        for (const segment of segments) {
-          for (const point of segment) {
-            body += markerShape(
-              markerSymbol,
-              markerSize,
-              point.x,
-              point.y,
-              series.markerColor ?? series.color,
-              series.markerOutlineColor
-            );
-          }
-        }
+        // A blank in gap/span mode has no point to mark. A per-point c:dPt
+        // colour overrides the series marker colour at that index.
+        points.forEach((point, index) => {
+          if (!keepBlank && blankSet.has(index)) return;
+          body += markerShape(
+            markerSymbol,
+            markerSize,
+            point.x,
+            point.y,
+            series.pointColors?.[index] ?? series.markerColor ?? series.color,
+            series.markerOutlineColor
+          );
+        });
       }
     });
     // c:upDownBars fills a bar between the first two series at each category:
