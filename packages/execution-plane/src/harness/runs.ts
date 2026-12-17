@@ -1,4 +1,5 @@
 import { currentCapabilityId } from '@keeco/contracts';
+import { boundedCatalogText } from './catalog-text.js';
 import { RetryModelSelection } from './retry-model-selection.js';
 import { sessionFinishView } from '@keeco/plugins/sessions';
 import { enableSessionContinuity } from './native-tool-bridge.js';
@@ -1415,9 +1416,9 @@ export class AgentRunBridge {
                       if (!result.tools.some((t) => t.name === tool)) return [];
                       return [
                         {
-                          name: c.name.slice(0, 160),
+                          name: boundedCatalogText(c.name, 160),
                           id: c.id,
-                          description: c.description.slice(0, 220),
+                          description: boundedCatalogText(c.description, 220),
                           tool,
                           ...(c.file ? { arguments: c.file } : {})
                         }
