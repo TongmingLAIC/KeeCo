@@ -137,7 +137,7 @@ function CapabilityPageContent({ embedded = false }: { embedded?: boolean }) {
   }
   if (category === 'models') {
     return (
-      <CapabilitiesWorkspace>
+      <CapabilitiesWorkspace embedded={embedded}>
         <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取目录')} />}>
           <ModelServiceCatalogPage key={JSON.stringify([owner, user?.tenantId])} />
         </Suspense>

@@ -79,27 +79,10 @@
 .plugin-setting-section .plugin-online-configuration {
   margin-top: var(--keeco-space-5);
 }
-.plugin-shortcuts {
-  margin-block-start: var(--keeco-space-6);
-}
-.plugin-shortcuts h3 {
-  font-size: var(--keeco-font-label);
-  color: var(--keeco-color-text-secondary);
-  margin: 0 var(--keeco-space-2) var(--keeco-space-2);
-}
-.plugin-shortcuts .capability-mark,
 .plugin-scenario-product .capability-mark {
   width: var(--keeco-space-4);
   height: var(--keeco-space-4);
   flex: none;
-}
-.plugin-shortcuts .keeco-sidebar-link span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.plugin-shortcuts .plugin-catalog-status {
-  margin-inline-start: auto;
 }
 .capability-mark.github-mark {
   color: var(--keeco-color-text-heading);
@@ -175,11 +158,6 @@
 .plugin-about dd {
   margin: 0;
   overflow-wrap: anywhere;
-}
-@media (max-width: 767px) {
-  .plugin-shortcuts {
-    display: none;
-  }
 }
 
 .plugin-directory {

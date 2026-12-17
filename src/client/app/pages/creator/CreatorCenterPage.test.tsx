@@ -360,37 +360,28 @@ it('sits last in the capabilities sidebar and lists only what the user developed
   );
 });
 
-it('narrows the works by kind and by search, and says so when nothing matches', async () => {
+it('narrows the works by search, and says so when nothing matches', async () => {
   developedWorks();
   await openCreatorCenter();
   await screen.findByRole('link', { name: 'Ruoyi' });
-  const kinds = screen.getByRole('group', { name: '作品类型' });
-  fireEvent.click(within(kinds).getByRole('button', { name: '技能' }));
-  expect(screen.getByLabelText('location').textContent).toBe('/market/creator?type=skills');
-  expect(works().getByText('周报写作')).toBeTruthy();
-  expect(screen.queryByText('周报助手')).toBeNull();
-  expect(screen.queryByText('Ruoyi')).toBeNull();
-
   fireEvent.change(screen.getByRole('textbox', { name: '搜索作品' }), {
     target: { value: '不存在的作品' }
   });
   expect(await screen.findByText('没有匹配的结果')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
-  // Only the search is cleared; the kind stays selected and its work is back.
-  expect(screen.getByLabelText('location').textContent).toBe('/market/creator?type=skills');
+  expect(screen.getByLabelText('location').textContent).toBe('/market/creator');
   expect(
     await screen.findByText('周报写作', { selector: '.creator-work-body strong' })
   ).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('names a kind that has nothing yet and offers the create action, not a failed search', async () => {
-  await openCreatorCenter('/market/creator?type=skills');
-  expect(await screen.findByText('还没有技能作品')).toBeTruthy();
+it('keeps the header as the only create entry when nothing exists yet', async () => {
+  await openCreatorCenter('/market/creator');
+  expect(await screen.findByText('还没有作品')).toBeTruthy();
   expect(screen.queryByText('没有匹配的结果')).toBeNull();
   expect(screen.queryByRole('button', { name: '清除筛选' })).toBeNull();
-  // One in the header, one as the empty state's only next step.
-  expect(screen.getAllByRole('button', { name: /新建/ })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: /新建/ })).toHaveLength(1);
 });
 
 it('starts each kind from the create menu, and never offers an import', async () => {
@@ -640,8 +631,8 @@ it('lists a plugin once it is saved, and says when the import went through but t
 it('offers the create action where there is nothing yet', async () => {
   await openCreatorCenter();
   expect(await screen.findByText('还没有作品')).toBeTruthy();
-  // One in the header, one as the empty state's only next step.
-  expect(screen.getAllByRole('button', { name: /新建/ })).toHaveLength(2);
+  // The header holds the only create entry.
+  expect(screen.getAllByRole('button', { name: /新建/ })).toHaveLength(1);
 });
 
 it('drops creation entries the host cannot provide and has no management view', async () => {

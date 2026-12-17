@@ -1,5 +1,5 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
-import { ListRow, ListToolbar } from '@keeco/components/advanced/PageSkeletons';
+import { ListRow } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import {
   ArrowLeft,
@@ -43,7 +43,6 @@ import { CapabilityChoiceMenu, type CapabilityChoice } from '../capabilities/Cap
 import { capabilityHref } from '../capabilities/capabilityNavigation';
 import type { CatalogInstall } from '../capabilityInventory';
 import { loadAuthoredAgents } from '../authoredAgents';
-import { MarketplaceTagFilter } from '../MarketplaceTagFilter';
 import { PluginMark } from '../PluginLibraryMark';
 import {
   localText,
@@ -67,11 +66,6 @@ import '../capabilities/CapabilityCatalog.css';
 import './CreatorCenterPage.css';
 
 const workKinds = { agents: '智能体', skills: '技能', plugins: '插件' } as const;
-const kindEmpty = {
-  agents: '还没有智能体作品',
-  skills: '还没有技能作品',
-  plugins: '还没有插件作品'
-} as const;
 type WorkKind = keyof typeof workKinds;
 
 /** Something the signed-in user made. What they only imported belongs to their source, not here. */
@@ -242,8 +236,6 @@ export function CreatorCenterPage() {
   const canAuthor = !!user && !user.unavailableFeatures?.includes('sessionAuthoring');
   const [params, setParams] = useSearchParams();
   const scope = JSON.stringify([authSubjectId(user), user?.tenantId]);
-  const requestedKind = params.get('type') ?? '';
-  const kind: WorkKind | '' = requestedKind in workKinds ? (requestedKind as WorkKind) : '';
   const term = (params.get('q') ?? '').trim().toLocaleLowerCase();
   const change = (values: Record<string, string | null>) =>
     setParams(new URLSearchParams(capabilityHref(params, values, '').slice(1)), { replace: true });
@@ -467,17 +459,9 @@ export function CreatorCenterPage() {
         };
       })
   ];
-  const visible = works.filter(
-    (work) =>
-      (!kind || work.kind === kind) &&
-      (!term || [work.name, work.summary].some((text) => text.toLocaleLowerCase().includes(term)))
+  const visible = works.filter((work) =>
+    [work.name, work.summary].some((text) => text.toLocaleLowerCase().includes(term))
   );
-  const kindOptions = [
-    { value: '', label: copy('全部') },
-    ...(listAgents ? [{ value: 'agents' as const, label: copy(workKinds.agents) }] : []),
-    { value: 'skills' as const, label: copy(workKinds.skills) },
-    { value: 'plugins' as const, label: copy(workKinds.plugins) }
-  ];
   const failures = (
     <>
       {listAgents && agents.isError && (
@@ -548,28 +532,22 @@ export function CreatorCenterPage() {
           }
           primaryAction={createButton}
         />
-        {mobile && !reading && !failed && !term && !kind && works.length > 0 && (
+        {mobile && !reading && !failed && !term && works.length > 0 && (
           <MobileCapabilityBanner
             icon={<img src={worksIcon} alt="" />}
             title={copy('我的作品')}
             meta={copy('{{count}} 项', { count: works.length })}
-            description={kindOptions
-              .filter(({ value }) => value)
+            description={((listAgents ? ['agents'] : []) as WorkKind[])
+              .concat(['skills', 'plugins'])
               .map(
-                ({ value, label }) =>
-                  label + ' ' + works.filter((work) => work.kind === value).length
+                (value) =>
+                  copy(workKinds[value]) +
+                  ' ' +
+                  works.filter((work) => work.kind === value).length
               )
               .join(' · ')}
           />
         )}
-        <ListToolbar divided className="plugin-catalog-tag-bar">
-          <MarketplaceTagFilter
-            ariaLabel={copy('作品类型')}
-            value={kind}
-            options={kindOptions}
-            onChange={(value) => change({ type: value || null })}
-          />
-        </ListToolbar>
         {failures}
         {failure && (
           <StatusNotice as="p" tone="error" role="alert">
@@ -623,16 +601,13 @@ export function CreatorCenterPage() {
           <ContentState busy title={copy('正在加载')} />
         ) : failed ? null : (
           <ContentState
-            // A kind with nothing yet is not a failed search: it says what is missing and how to start.
-            title={copy(term ? '没有匹配的结果' : kind ? kindEmpty[kind] : '还没有作品')}
+            title={copy(term ? '没有匹配的结果' : '还没有作品')}
             actions={
               term ? (
                 <Button type="text" onClick={() => change({ q: null })}>
                   {copy('清除筛选')}
                 </Button>
-              ) : (
-                createButton
-              )
+              ) : undefined
             }
           />
         )}

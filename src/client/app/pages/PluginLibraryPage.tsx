@@ -15,7 +15,6 @@ import {
 } from '@keeco/components/advanced/market/MarketDetailBack';
 import { ListToolbar, PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
-import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import {
   Button,
   ContentState,
@@ -58,14 +57,12 @@ import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { RuntimePluginManagement } from '../plugins/RuntimePluginManagement';
 import { runtimePluginControlsKey, runtimePluginsApi } from '@keeco/shared/api/runtimePlugins';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
-import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
 import { ScopedCatalogContext } from '@keeco/shared/pluginUI/scopedCatalog';
 import { useScopedPluginCatalog } from '../plugins/catalog/scopedPlugins';
 import { useAuth } from '@keeco/shared/auth';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { hasPermission } from '@keeco/shared/auth/rbac';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
-import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, History, Plus, SlidersHorizontal } from 'lucide-react';
@@ -79,10 +76,7 @@ import {
   catalogPackageSelection
 } from '../plugins/catalog/managementContributions';
 import { standardPluginActionFailure } from '../plugins/catalog/standardFailure';
-import {
-  CapabilityCatalogHeader,
-  CapabilitySidebarContent
-} from '../workspace/CapabilitiesWorkspace';
+import { CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import { CapabilityAddMenu } from './capabilities/CapabilityAddMenu';
 import './capabilities/CapabilityCatalog.css';
@@ -793,7 +787,6 @@ export function PluginLibraryPage({
           matchesExternalAgent(agent, search)
       )
     : undefined;
-  const installedLocal = external?.filter((agent) => agent.installed) ?? [];
   const registered = category === 'agents' ? (registrations.query.data ?? []) : [];
   const ownedAgents = listAuthoredAgents
     ? (authoredAgents.data ?? [])
@@ -828,11 +821,8 @@ export function PluginLibraryPage({
               .includes(search.trim().toLocaleLowerCase())
         )
       : [];
-  const installedCount =
-    category === 'skills'
-      ? installedSkills.length
-      : installed.length + installedLocal.length + standaloneInventory.length + registered.length;
-  const showInstalledSkills = category === 'skills' && !!user && (skillRegistry || installedOnly);
+  // The installed list is the "已安装" view's content, never a block inside the browse page.
+  const showInstalledSkills = category === 'skills' && !!user && installedOnly;
   const installedSkillRows = showInstalledSkills
     ? installedSkills.filter(
         (row) =>
@@ -905,9 +895,10 @@ export function PluginLibraryPage({
       (!status || status === row.state) &&
       inventoryMatches(row, search)
   );
+  // The browse page lists market content; the installed listing lives in the "已安装" view.
   const candidates = showInstalledSkills
     ? []
-    : installedOnly || skillRegistry
+    : installedOnly
       ? installed
       : category === 'skills'
         ? catalog.filter((pkg) => pkg.resource && resources.data?.listedIds.has(pkg.packageId))
@@ -2343,92 +2334,5 @@ export function PluginLibraryPage({
       </Drawer>
     </ProPageContainer>
   );
-  if (management) return page;
-  return (
-    <>
-      <CapabilitySidebarContent>
-        {(category === 'mcp' ? connected.length : installedCount) > 0 && (
-          <div className="plugin-shortcuts">
-            <h3>{copy(category === 'mcp' ? '已连接' : '已安装')}</h3>
-            <nav
-              aria-label={
-                category === 'mcp' ? copy('已连接') : copy('已安装{{v0}}', { v0: copy(label) })
-              }
-            >
-              {installedLocal.map((agent) => (
-                <SidebarLink
-                  key={agent.provider}
-                  to={capabilityHref(
-                    params,
-                    { plugin: null, external: agent.provider, tab: null },
-                    base
-                  )}
-                  aria-current={
-                    externalSelected && params.get('external') === agent.provider
-                      ? 'page'
-                      : undefined
-                  }
-                >
-                  <img
-                    className="capability-mark"
-                    src={agent.icon ?? externalAgentIcons[agent.provider]}
-                    alt=""
-                  />
-                  <span>{agent.name}</span>
-                </SidebarLink>
-              ))}
-              {(category === 'mcp'
-                ? connected
-                : category === 'skills'
-                  ? []
-                  : standaloneInventory
-              ).map((row) => (
-                <SidebarLink
-                  key={row.key}
-                  to={inventoryHref(row)}
-                  title={copy('来源 {{source}}', { source: row.source })}
-                  aria-current={pinned?.key === row.key ? 'page' : undefined}
-                >
-                  <CapabilityCatalogMark
-                    category={inventoryCategory!}
-                    src={row.member?.icon ?? row.pkg.icon}
-                  />
-                  <span>{row.name}</span>
-                </SidebarLink>
-              ))}
-              {installedSkills.map((row) => (
-                <SidebarLink
-                  key={row.key}
-                  to={installedSkillHref(row)}
-                  title={copy('来源 {{source}}', { source: row.source })}
-                  aria-current={
-                    location.pathname + location.search === installedSkillHref(row)
-                      ? 'page'
-                      : undefined
-                  }
-                >
-                  <CapabilityCatalogMark category="skills" src={row.icon} />
-                  <span>{row.name}</span>
-                </SidebarLink>
-              ))}
-              {(category === 'skills' ? [] : installed).map((pkg) => (
-                <SidebarLink
-                  key={pkg.packageKey}
-                  to={href(pkg.packageKey, false)}
-                  aria-current={selected === pkg.packageKey ? 'page' : undefined}
-                >
-                  <PluginMark pkg={pkg} />
-                  <span>{pluginName(pkg, language)}</span>
-                  {updateKeys.has(pkg.packageKey) && (
-                    <PluginCatalogStatus state="update-available" />
-                  )}
-                </SidebarLink>
-              ))}
-            </nav>
-          </div>
-        )}
-      </CapabilitySidebarContent>
-      {page}
-    </>
-  );
+  return page;
 }
