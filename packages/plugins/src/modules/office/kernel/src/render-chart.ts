@@ -235,6 +235,10 @@ export interface DisplayChart {
         minorUnit?: number | undefined;
         /** True when c:valAx/c:minorGridlines draws gridlines between majors. */
         showMinorGridlines?: boolean | undefined;
+        /** c:valAx/c:minorGridlines/c:spPr/a:ln: the minor-gridline colour/width/dash. */
+        minorGridlineColor?: string | undefined;
+        minorGridlineWidth?: number | undefined;
+        minorGridlineDash?: string | undefined;
         /** c:valAx/c:minorTickMark: a small stub at each minor unit. */
         minorTickMark?: 'none' | 'out' | 'in' | 'cross' | undefined;
         /** c:majorTickMark: 'none' | 'out' | 'in' | 'cross'. */
@@ -1598,6 +1602,19 @@ export function parseChart(
           showGridlines: !!majorGridlines,
           minorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'minorUnit')[0]),
           showMinorGridlines: elementsByNs(valueAxisNode, NS.chart, 'minorGridlines').length > 0,
+          ...(() => {
+            // c:minorGridlines/c:spPr/a:ln gives the minor gridlines their own style.
+            const minorGrid = elementsByNs(valueAxisNode, NS.chart, 'minorGridlines')[0];
+            const minorLine = lineStyle(
+              minorGrid && directChildren(minorGrid, NS.chart, 'spPr')[0],
+              resolveColor
+            );
+            return {
+              ...(minorLine.color ? { minorGridlineColor: minorLine.color } : {}),
+              ...(minorLine.width ? { minorGridlineWidth: minorLine.width } : {}),
+              ...(minorLine.dash ? { minorGridlineDash: minorLine.dash } : {})
+            };
+          })(),
           minorTickMark: minorTickMarkValue(valueAxisNode),
           majorTickMark: tickMarkValue(valueAxisNode),
           reversed: axisReversed(axisScaling),
