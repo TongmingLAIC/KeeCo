@@ -69,6 +69,10 @@ export interface DisplayChart {
   dataLabelFormat?: string | undefined;
   /** c:dLbls/c:dLblPos: where bar/column data labels sit relative to their mark. */
   dataLabelPosition?: ChartDataLabelPosition | undefined;
+  /** c:dLbls/c:showLeaderLines: an outside pie/doughnut label is joined to its
+   *  slice by a connector line. Defaults on (c:showLeaderLines val="0" turns it
+   *  off). */
+  showLeaderLines?: boolean | undefined;
   showMarkers?: boolean | undefined;
   /** c:lineChart/c:dropLines: a vertical line from each point to the axis. */
   dropLines?: boolean | undefined;
@@ -597,6 +601,7 @@ function parseDataLabels(
   format: string | undefined;
   position: ChartDataLabelPosition | undefined;
   style: ChartTextStyle | undefined;
+  leaderLines: boolean | undefined;
   points: Record<number, ChartPointLabel>;
 } {
   const blocks = [
@@ -613,6 +618,7 @@ function parseDataLabels(
   let format: string | undefined;
   let position: ChartDataLabelPosition | undefined;
   let style: ChartTextStyle | undefined;
+  let leaderLines: boolean | undefined;
   const points: Record<number, ChartPointLabel> = {};
   for (const block of blocks) {
     const defaults = {
@@ -626,6 +632,9 @@ function parseDataLabels(
     const blockFormat = (numFmt && attr(numFmt, 'formatCode')) ?? format;
     const blockPosition = labelPosition(block) ?? position;
     const blockStyle = textStyle(directChildren(block, NS.chart, 'txPr')[0], resolveColor) ?? style;
+    const blockLeaderLines = hasLabelFlag(block, 'showLeaderLines')
+      ? labelFlag(block, 'showLeaderLines')
+      : leaderLines;
     const entries = directChildren(block, NS.chart, 'dLbl');
     if (!entries.length) {
       global.showValues ||= defaults.showValues;
@@ -636,6 +645,7 @@ function parseDataLabels(
       format = blockFormat;
       position = blockPosition;
       style = blockStyle;
+      leaderLines = blockLeaderLines;
     }
     for (const entry of entries) {
       const index = Number(attr(directChildren(entry, NS.chart, 'idx')[0] ?? entry, 'val'));
@@ -683,7 +693,7 @@ function parseDataLabels(
     separator ??= point.separator;
     position ??= point.position;
   }
-  return { ...global, separator, format, position, style, points };
+  return { ...global, separator, format, position, style, leaderLines, points };
 }
 
 function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
@@ -1158,6 +1168,7 @@ export function parseChart(
     dataLabelSeparator: dataLabels.separator,
     dataLabelFormat: dataLabels.format,
     dataLabelPosition: dataLabels.position,
+    showLeaderLines: dataLabels.leaderLines,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     dropLines: kind === 'line' && !!directChildren(host, NS.chart, 'dropLines').length,
     hiLowLines: kind === 'line' && !!directChildren(host, NS.chart, 'hiLowLines').length,
