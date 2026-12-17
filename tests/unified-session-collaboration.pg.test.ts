@@ -35,7 +35,6 @@ import {
   CollaborationWorkService,
   type SessionJoinMirror
 } from './helpers/retired-collaboration/index.js';
-import { applyCurrentSessionColumns } from './helpers/legacy-session-schema.js';
 import {
   PgSessionAdmission,
   SessionDelegation,

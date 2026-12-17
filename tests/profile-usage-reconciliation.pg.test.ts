@@ -6,7 +6,6 @@ import Fastify, { type FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
-import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService, billingPeriod } from '@keeco/usage';
 import { registerUsageStatisticsRoutes } from '../apps/api/src/usage-statistics.js';
@@ -23,14 +22,6 @@ it('allocates only display cents while preserving exact costs', () => {
   expect(rows[2]!.settled_cost).toBe('0.004000000001');
   expect(allocateUsageCents([])).toEqual([]);
 });
-
-function usageStatisticsStore(pool: Pool) {
-  const engine = postgresEngine(pool, { detached: true });
-  return new SqlUsageStatisticsStore(
-    engine,
-    webUsageStatisticsHost(pool, engine, new MonthlyBudgetService(pool), async () => new Map())
-  );
-}
 
 describe.skipIf(!existsSync('.local/test-database.yaml'))(
   'profile usage reconciliation (isolated database)',

@@ -84,7 +84,7 @@ import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
  */
 
 import type { JSX, ReactNode } from 'react';
-import { IconButton, Modal } from '@keeco/components/basic';
+import { Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectPicker, projectMessage } from './ProjectControls';
 import { getProject, type LocalFolderSelection } from '@keeco/plugins/projects/client/projectApi';

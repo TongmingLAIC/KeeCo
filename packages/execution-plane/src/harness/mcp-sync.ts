@@ -265,7 +265,12 @@ function definitionFor(
       }
       if (state !== 'succeeded')
         throw new HarnessError('MCP tool outcome requires reconciliation.', 'EXTERNAL_UNKNOWN');
-      const mapped = await modelMcpResult({ ...mapMcpOutcome(outcome) }, run, options.writeMedia, exec.signal);
+      const mapped = await modelMcpResult(
+        { ...mapMcpOutcome(outcome) },
+        run,
+        options.writeMedia,
+        exec.signal
+      );
       // The journaled receipt keeps the FULL envelope; an oversized one also
       // carries the bounded model projection (head+tail + agent.result
       // read-back locator) that `output.render` prefers for the model view.

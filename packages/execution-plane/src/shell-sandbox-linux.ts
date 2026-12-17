@@ -129,7 +129,16 @@ export async function bubblewrapArguments(input: {
       ...argv
     ];
   }
-  args.push('--chdir', input.cwd, '--', '/bin/bash', '-c', linuxLauncher, 'keeco-launcher', ...argv);
+  args.push(
+    '--chdir',
+    input.cwd,
+    '--',
+    '/bin/bash',
+    '-c',
+    linuxLauncher,
+    'keeco-launcher',
+    ...argv
+  );
   return { args, env };
 }
 

@@ -456,7 +456,6 @@ export async function executeNativeModel(input: {
     throw error;
   }
   const media = response.headers.get('content-type') ?? 'application/octet-stream';
-  const normalizedMedia = media.toLowerCase();
   const observer = new UsageObserver(
     binding.protocol,
     media.includes('text/event-stream'),

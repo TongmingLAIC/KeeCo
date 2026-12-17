@@ -1,5 +1,4 @@
 import { historicalAgentStore } from './helpers/historical-agent-store.js';
-import { addCurrentAgentColumns } from './helpers/legacy-agent-schema.js';
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { SqliteDatabase, postgresEngine } from '@keeco/storage';
 import { SqlAgentPlatformStore, openSqliteAgentPlatformStore } from '@keeco/agent-platform';

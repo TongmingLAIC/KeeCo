@@ -353,59 +353,63 @@ export function registerSessionSurfaceRoutes(
 
   // Binary attachment download: bytes stay untouched by the response
   // compression registered in app-core.
-  app.get('/api/v1/sessions/:sessionId/resource-content', { compress: false }, async (request, reply) => {
-    const actor = requireActor(request, reply);
-    if ('status' in actor) return reply;
-    const { sessionId } = request.params as { sessionId: string };
-    const query = request.query as Record<string, unknown>;
-    if (typeof query['resourceId'] !== 'string' || typeof query['versionRef'] !== 'string')
-      return sendError(request, reply, {
-        status: 400,
-        code: 'invalid_request',
-        message: '请选择固定资源版本。'
-      });
-    const resourceId = query['resourceId'],
-      versionRef = query['versionRef'];
-    const args: Parameters<SessionResources['read']> = [
-      { tenantId: tenantOf(actor) },
-      actor,
-      sessionId,
-      resourceId,
-      versionRef
-    ];
-    if (peerContent) {
-      const source = sourceOf(resourceId);
-      const chunk =
-        source &&
-        (await withRead(resourceId, () => peerContent.read(source, args, query['offset'])));
-      if (!chunk)
+  app.get(
+    '/api/v1/sessions/:sessionId/resource-content',
+    { compress: false },
+    async (request, reply) => {
+      const actor = requireActor(request, reply);
+      if ('status' in actor) return reply;
+      const { sessionId } = request.params as { sessionId: string };
+      const query = request.query as Record<string, unknown>;
+      if (typeof query['resourceId'] !== 'string' || typeof query['versionRef'] !== 'string')
+        return sendError(request, reply, {
+          status: 400,
+          code: 'invalid_request',
+          message: '请选择固定资源版本。'
+        });
+      const resourceId = query['resourceId'],
+        versionRef = query['versionRef'];
+      const args: Parameters<SessionResources['read']> = [
+        { tenantId: tenantOf(actor) },
+        actor,
+        sessionId,
+        resourceId,
+        versionRef
+      ];
+      if (peerContent) {
+        const source = sourceOf(resourceId);
+        const chunk =
+          source &&
+          (await withRead(resourceId, () => peerContent.read(source, args, query['offset'])));
+        if (!chunk)
+          return sendError(request, reply, {
+            status: 404,
+            code: 'resource_not_found',
+            message: '资源版本不存在或不可读。'
+          });
+        return reply.header('Cache-Control', 'private, no-store').send(chunk);
+      }
+      const content = await sourceOf(resourceId)?.read(...args);
+      if (!content)
         return sendError(request, reply, {
           status: 404,
           code: 'resource_not_found',
           message: '资源版本不存在或不可读。'
         });
-      return reply.header('Cache-Control', 'private, no-store').send(chunk);
+      return reply
+        .header('Content-Type', content.mediaType ?? 'application/octet-stream')
+        .header(
+          'Content-Disposition',
+          content.name
+            ? `attachment; filename*=UTF-8''${encodeURIComponent(content.name)}`
+            : 'attachment'
+        )
+        .header('Cache-Control', 'private, no-store')
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('X-Content-Digest', content.digest)
+        .send(Buffer.from(content.bytes));
     }
-    const content = await sourceOf(resourceId)?.read(...args);
-    if (!content)
-      return sendError(request, reply, {
-        status: 404,
-        code: 'resource_not_found',
-        message: '资源版本不存在或不可读。'
-      });
-    return reply
-      .header('Content-Type', content.mediaType ?? 'application/octet-stream')
-      .header(
-        'Content-Disposition',
-        content.name
-          ? `attachment; filename*=UTF-8''${encodeURIComponent(content.name)}`
-          : 'attachment'
-      )
-      .header('Cache-Control', 'private, no-store')
-      .header('X-Content-Type-Options', 'nosniff')
-      .header('X-Content-Digest', content.digest)
-      .send(Buffer.from(content.bytes));
-  });
+  );
 
   app.delete('/api/v1/sessions/:sessionId/resource-links/:linkId', async (request, reply) => {
     const actor = requireActor(request, reply);

@@ -1,4 +1,5 @@
 import { createAppWeavePlugin } from '@keeco/plugins/appweave';
+import { currentHostPlatform } from '@keeco/connections';
 import { AppWeaveHost } from '@keeco/plugins/appweave/host/generated-plugins';
 import { appweaveTools } from '@keeco/plugins/appweave/host/tools';
 import { codexSkillFramework } from '@keeco/plugins/external-agents';
@@ -1064,7 +1065,7 @@ export async function composeHostServices(d: IdentityScope) {
       const resolution = await selectWorkspaceRoot({
         dataRoot: layout.root,
         configuredRoot: config.personal?.workspaceRoot,
-        platform: process.platform,
+        platform: currentHostPlatform(),
         statfs: nodeStatFs,
         thresholdBytes: resolveWorkspaceMinFreeBytes(config.personal?.workspacePolicy?.minFreeBytes)
       });

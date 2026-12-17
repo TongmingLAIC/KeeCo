@@ -424,7 +424,11 @@ export function CreateProjectDialog({
             <span className="sess-project-field-label" id={workspaceLabelId}>
               {interfaceCopy('默认工作区')}
             </span>
-            <div className="sess-project-folder-panel" role="group" aria-labelledby={workspaceLabelId}>
+            <div
+              className="sess-project-folder-panel"
+              role="group"
+              aria-labelledby={workspaceLabelId}
+            >
               <div className="sess-project-folder-panel-row">
                 <div className="sess-project-folder-panel-copy">
                   {workspace ? (

@@ -7,7 +7,6 @@ import {
   canonicalRoleList,
   directoryStorage,
   IdentityAuthorizationService,
-  RoleAdministrationError,
   roleScope,
   validateRoleAssignment,
   type DirectoryTx,

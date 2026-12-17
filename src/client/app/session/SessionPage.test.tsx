@@ -1427,7 +1427,8 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   open();
   const conversation = screen.getByText('既有正文');
   fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '打开工作区' }));
+  const actions = within(await screen.findByRole('dialog', { name: '会话操作' }));
+  fireEvent.click(await actions.findByRole('button', { name: '打开工作区' }));
   expect(screen.getByRole('navigation', { name: '工具快捷入口' })).toBeTruthy();
   expect(screen.queryByRole('tablist')).toBeNull();
   expect(screen.queryByRole('button', { name: '打开标签页菜单' })).toBeNull();
@@ -1435,7 +1436,7 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   fireEvent.click(await screen.findByRole('menuitem', { name: '目标与续行' }));
   expect(screen.getByRole('region', { name: '目标与续行' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回会话' }));
-  const opener = screen.getByRole('button', { name: '更多操作' });
+  const opener = screen.getByRole('button', { name: '打开工作区' });
   expect(document.activeElement).toBe(opener);
   expect(screen.getByText('既有正文')).toBe(conversation);
   fireEvent.click(screen.getByRole('button', { name: '更多操作' }));

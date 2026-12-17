@@ -504,9 +504,6 @@
   .sess-history-tools .sess-new-session {
     min-height: 42px;
     margin: 0;
-    font-size: var(--keeco-font-caption);
-    font-weight: 500;
-    color: var(--ant-color-text-tertiary);
   }
   .unified-workspace > .sess-history .sess-project-heading .sess-section-toggle {
     min-height: 28px;

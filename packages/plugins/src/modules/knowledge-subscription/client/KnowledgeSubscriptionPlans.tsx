@@ -447,6 +447,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
           {gateway ? (
             <div className="knowledge-voice-entry">
               <AutoComplete
+                className="knowledge-voice-picker"
                 value={voiceDraft}
                 onChange={(value) => setVoiceEdit(String(value))}
                 // The list is controlled: antd would open it on its own whenever
@@ -521,6 +522,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
               </AutoComplete>
               {voiceChanged && voiceTyped && (
                 <Button
+                  className="knowledge-voice-save"
                   type="primary"
                   disabled={saving || verifying || !!providerPreview}
                   onClick={() => commitVoice(voiceDraft)}

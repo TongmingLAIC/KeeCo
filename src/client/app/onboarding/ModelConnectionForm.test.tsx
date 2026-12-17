@@ -215,7 +215,7 @@ it('keeps discovered models through a transient failure and clears them on acces
     await waitFor(() =>
       expect(selfMaasProvidersApi.discoverModels).toHaveBeenCalledTimes(status === 503 ? 2 : 3)
     );
-    await screen.findByText(/模型列表加载失败/);
+    await screen.findByRole('alert');
     fireEvent.focus(input);
     fireEvent.mouseDown(input);
     if (status === 503) {
@@ -905,7 +905,7 @@ it('drops only discovered panel rows and their selections after access is denied
     fireEvent.click(button);
   };
   await refresh();
-  await screen.findByText(/模型列表刷新失败/);
+  await screen.findByRole('alert');
   expect(screen.getByRole('switch', { name: '启用 model-a' }).getAttribute('aria-checked')).toBe(
     'true'
   );
