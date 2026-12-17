@@ -59,8 +59,9 @@ slots.register({ name: 'project.panel', id: 'invalid' }, async () => (props: { r
       { cwd: directory }
     );
     execFileSync(
-      join(root, 'node_modules/esbuild/bin/esbuild'),
+      process.execPath,
       [
+        join(root, 'node_modules/esbuild/bin/esbuild'),
         'client.ts',
         '--bundle',
         '--platform=browser',
