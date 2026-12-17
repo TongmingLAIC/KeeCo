@@ -15,6 +15,7 @@ describe('agent display projection', () => {
       '完成。'
     );
     expect(agentVisibleText('<think>未结束的推理')).toBe('');
+    expect(agentVisibleText('<think>İ</think>hello')).toBe('hello');
   });
   it('preserves ordinary replies, HTML examples and fenced code verbatim', () => {
     for (const text of [
