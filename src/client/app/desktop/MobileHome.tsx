@@ -279,6 +279,8 @@ function LocalSessions({
     return index < 0 ? pinned.length : index;
   };
   ordered.sort((a, b) => rank(a) - rank(b));
+  const featured = ordered.find((group) => group.lifecycle === 'active');
+  const featuredPinned = featured && rank(featured) < pinned.length;
   const byId = new Map<string, DirectoryProject>();
   const projects = ordered.map((group, index) => {
     const isPinned = rank(group) < pinned.length;

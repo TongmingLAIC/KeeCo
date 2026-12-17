@@ -273,6 +273,13 @@ it('keeps projects and conversations available from the project directory', () =
   expect(screen.queryByText('设备会话列表')).toBeNull();
 });
 
+it('keeps the project directory behind explicit project navigation', () => {
+  show('/session?navigation=projects');
+  expect(screen.getByText('完整会话列表')).toBeTruthy();
+  expect(screen.queryByText('最近会话摘要')).toBeNull();
+  expect(screen.queryByRole('button', { name: '更多会话' })).toBeNull();
+});
+
 it('changes device through the guarded home route without offering local actions remotely', () => {
   show('/session/current');
   state.guard.mockReturnValueOnce(false);
