@@ -1126,8 +1126,29 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     );
     return `url(#${id})`;
   };
-  // A bar's paint: a series gradient wins over the flat colour when the bar is
-  // not a per-point override and not an inverted negative.
+  // c:ser/c:spPr/a:pattFill paints the bars with a hatch pattern; register one
+  // <pattern> per series the first time a bar needs it.
+  let patternSeq = 0;
+  const patternDefs: string[] = [];
+  const patternPaint = (series: DisplayChart['series'][number], value: number): string | null => {
+    if (!series.pattern || series.noFill) return null;
+    const invert = series.invertNegative ?? chart.invertIfNegative;
+    if (invert && value < 0) return null;
+    const { preset, foreground, background } = series.pattern;
+    const id = `chart-patt-${patternSeq++}`;
+    const motif =
+      preset.includes('Horz') || preset.includes('dash')
+        ? `<rect x="0" y="3" width="8" height="2" fill="${foreground}"/>`
+        : preset.includes('vert') || preset.includes('Vert')
+          ? `<rect x="3" y="0" width="2" height="8" fill="${foreground}"/>`
+          : `<circle cx="2" cy="2" r="1.2" fill="${foreground}"/>`;
+    patternDefs.push(
+      `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="${background}"/>${motif}</pattern>`
+    );
+    return `url(#${id})`;
+  };
+  // A bar's paint: a series pattern or gradient wins over the flat colour when
+  // the bar is not a per-point override and not an inverted negative.
   const barPaint = (
     series: DisplayChart['series'][number],
     seriesIndex: number,
@@ -1136,7 +1157,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   ): string => {
     const color = barColor(series, seriesIndex, index);
     if (color === series.color) {
-      const paint = gradientPaint(series, value);
+      const paint = patternPaint(series, value) ?? gradientPaint(series, value);
       if (paint) return paint;
     }
     return barFill(color, value, series);
@@ -1852,7 +1873,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       }
     });
   });
-  return (gradientDefs.length ? `<defs>${gradientDefs.join('')}</defs>` : '') + body + areaSuffix;
+  const paintDefs = gradientDefs.concat(patternDefs);
+  return (paintDefs.length ? `<defs>${paintDefs.join('')}</defs>` : '') + body + areaSuffix;
 }
 function renderSmartArt(item: DisplayItem, art: DisplaySmartArt): string {
   const gap = 8;

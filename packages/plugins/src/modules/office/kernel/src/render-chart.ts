@@ -307,6 +307,8 @@ export interface DisplayChart {
     noFill?: boolean | undefined;
     /** c:ser/c:spPr/a:gradFill: a gradient fill for the bars/slices. */
     gradient?: { stops: Array<{ offset: number; color: string }>; angleDeg: number } | undefined;
+    /** c:ser/c:spPr/a:pattFill: a hatch pattern fill for the bars/slices. */
+    pattern?: { preset: string; foreground: string; background: string } | undefined;
     /** c:ser/c:dPt fills: per-point colours on this series, keyed by index. */
     pointColors?: Record<number, string> | undefined;
     /** c:dPt/c:marker: per-point marker overrides, keyed by index. */
@@ -658,6 +660,21 @@ function gradientFill(
   return { stops, angleDeg };
 }
 
+/** c:ser/c:spPr/a:pattFill: a hatch pattern's preset name and its foreground
+ *  and background colours. A pattern missing either colour cannot be painted. */
+function patternFill(
+  node: XmlElement | undefined,
+  resolveColor?: ResolveColor
+): { preset: string; foreground: string; background: string } | undefined {
+  if (!node) return undefined;
+  const pattern = directChildren(node, NS.drawing, 'pattFill')[0];
+  if (!pattern) return undefined;
+  const foreground = colorValue(directChildren(pattern, NS.drawing, 'fgClr')[0], resolveColor);
+  const background = colorValue(directChildren(pattern, NS.drawing, 'bgClr')[0], resolveColor);
+  if (!foreground || !background) return undefined;
+  return { preset: attr(pattern, 'prst') ?? 'pct20', foreground, background };
+}
+
 function textStyle(
   node: XmlElement | undefined,
   resolveColor?: ResolveColor
@@ -977,6 +994,8 @@ function seriesOf(
       const noFill = !!properties && directChildren(properties, NS.drawing, 'noFill').length > 0;
       // c:ser/c:spPr/a:gradFill paints the bars with a gradient.
       const gradient = gradientFill(properties, resolveColor);
+      // c:ser/c:spPr/a:pattFill paints the bars with a hatch pattern.
+      const pattern = patternFill(properties, resolveColor);
       const marker = directChildren(series, NS.chart, 'marker')[0];
       const markerProps = marker && directChildren(marker, NS.chart, 'spPr')[0];
       const markerFill = markerProps && directChildren(markerProps, NS.drawing, 'solidFill')[0];
@@ -1183,6 +1202,7 @@ function seriesOf(
         ...(invertNegative !== undefined ? { invertNegative } : {}),
         ...(noFill ? { noFill: true } : {}),
         ...(gradient ? { gradient } : {}),
+        ...(pattern ? { pattern } : {}),
         ...(Object.keys(seriesPointColors).length ? { pointColors: seriesPointColors } : {}),
         ...(Object.keys(seriesPointMarkers).length ? { pointMarkers: seriesPointMarkers } : {}),
         ...(deletedPoints.length ? { deletedPoints } : {}),
