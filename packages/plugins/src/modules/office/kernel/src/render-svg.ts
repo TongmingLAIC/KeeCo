@@ -694,6 +694,26 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
       }
     }
+    // c:dispUnits/c:dispUnitsLbl captions the unit-scaled value axis ("Thousands").
+    // It sits past the last label at the axis's far end.
+    if (
+      chart.valueAxis?.displayUnitLabel &&
+      chart.valueAxis.visible !== false &&
+      chart.valueAxis.labelsVisible !== false
+    ) {
+      const caption = escape(chart.valueAxis.displayUnitLabel);
+      if (horizontal) {
+        // Bar: the value axis runs along the bottom (or the top when it crossed
+        // to the far edge); the caption sits past the right end.
+        const cy = valueAxisFar ? y - geometry.axisPx * 0.35 : y + h + geometry.axisPx * 1.1;
+        body += `<text x="${(x + w).toFixed(2)}" y="${cy.toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${caption}</text>`;
+      } else {
+        // Column: the value axis runs up the left (or the right when it crossed
+        // to the far edge); the caption sits above the topmost label.
+        const cx = valueAxisRight ? x + w + geometry.axisGap : x - geometry.axisGap;
+        body += `<text x="${cx.toFixed(2)}" y="${(y - geometry.axisPx * 0.4).toFixed(2)}" text-anchor="${valueAxisRight ? 'start' : 'end'}" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${caption}</text>`;
+      }
+    }
     // A column chart's value axis is the left line and its category axis the
     // bottom one; a bar chart is the reverse. Each axis carries its own dash,
     // and a deleted axis drops its line.
