@@ -189,6 +189,7 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
             {surfaces.map((surface) => (
               <SurfacePanel
                 key={surface.id}
+                registry={registry}
                 surface={surface}
                 active={surface.id === current.id}
                 visible={openingDestination ? surface.id === 'home' : surface.id === current.id}

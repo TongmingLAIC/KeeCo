@@ -4,7 +4,7 @@ import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useMeetingAgendaProject } from '@keeco/plugins/agenda/client';
 import { ChevronDown, PanelRight, PanelRightClose, X } from 'lucide-react';
 import {
@@ -240,7 +240,7 @@ function ToolPanelProjectDetails({
 export function ToolPanel() {
   useInterfaceLanguage();
   const panel = useToolPanel();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const viewId = useId();
   const panelRef = useRef<HTMLElement>(null);
   const drag = useRef<{ x: number; width: number } | null>(null);
