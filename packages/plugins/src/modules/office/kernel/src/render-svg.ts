@@ -896,6 +896,15 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const minorTickMark = chart.valueAxis?.minorTickMark;
     const minorTickOut = minorTickMark === 'out' || minorTickMark === 'cross';
     const minorTickIn = minorTickMark === 'in' || minorTickMark === 'cross';
+    // c:minorGridlines/c:spPr overrides the major gridline colour/width/dash.
+    const minorGridStroke = chart.valueAxis?.minorGridlineColor ?? gridStroke;
+    const minorGridStrokeWidth =
+      chart.valueAxis?.minorGridlineWidth !== undefined
+        ? ((chart.valueAxis.minorGridlineWidth * 4) / 3).toFixed(2)
+        : gridStrokeWidth.toFixed(2);
+    const minorGridDash = chart.valueAxis?.minorGridlineDash
+      ? ` stroke-dasharray="${chart.valueAxis.minorGridlineDash}"`
+      : gridDash;
     if (
       (chart.valueAxis?.showMinorGridlines || minorTickMark) &&
       minorUnit !== undefined &&
@@ -912,7 +921,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (horizontal) {
           const px = valueX(rounded);
           if (chart.valueAxis?.showMinorGridlines)
-            body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}" opacity="0.5"${gridDash}/>`;
+            body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${minorGridStroke}" stroke-width="${minorGridStrokeWidth}" opacity="0.5"${minorGridDash}/>`;
           if (minorTickMark) {
             const from = minorTickOut ? y + h + 3 : y + h;
             const to = minorTickIn ? y + h - 3 : y + h;
@@ -921,7 +930,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         } else {
           const py = valueY(rounded);
           if (chart.valueAxis?.showMinorGridlines)
-            body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}" opacity="0.5"${gridDash}/>`;
+            body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${minorGridStroke}" stroke-width="${minorGridStrokeWidth}" opacity="0.5"${minorGridDash}/>`;
           if (minorTickMark) {
             const from = minorTickOut ? x - 3 : x;
             const to = minorTickIn ? x + 3 : x;
