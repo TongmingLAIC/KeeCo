@@ -219,16 +219,18 @@ function errorBarWhisker(
   y2: number,
   color: string,
   capStart = true,
-  capEnd = true
+  capEnd = true,
+  strokeWidth = 1
 ): string {
   const cap = 4;
+  const width = strokeWidth.toFixed(2);
   const vertical = Math.abs(x1 - x2) < Math.abs(y1 - y2);
   const capLine = (cx: number, cy: number) =>
     vertical
-      ? `<line x1="${(cx - cap).toFixed(2)}" y1="${cy.toFixed(2)}" x2="${(cx + cap).toFixed(2)}" y2="${cy.toFixed(2)}" stroke="${color}" stroke-width="1"/>`
-      : `<line x1="${cx.toFixed(2)}" y1="${(cy - cap).toFixed(2)}" x2="${cx.toFixed(2)}" y2="${(cy + cap).toFixed(2)}" stroke="${color}" stroke-width="1"/>`;
+      ? `<line x1="${(cx - cap).toFixed(2)}" y1="${cy.toFixed(2)}" x2="${(cx + cap).toFixed(2)}" y2="${cy.toFixed(2)}" stroke="${color}" stroke-width="${width}"/>`
+      : `<line x1="${cx.toFixed(2)}" y1="${(cy - cap).toFixed(2)}" x2="${cx.toFixed(2)}" y2="${(cy + cap).toFixed(2)}" stroke="${color}" stroke-width="${width}"/>`;
   return (
-    `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${color}" stroke-width="1"/>` +
+    `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${color}" stroke-width="${width}"/>` +
     (capStart ? capLine(x1, y1) : '') +
     (capEnd ? capLine(x2, y2) : '')
   );
@@ -1273,9 +1275,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
               cy,
               valueX(high),
               cy,
-              series.color,
+              series.errorBar.color ?? series.color,
               !noCap && direction !== 'minus',
-              !noCap && direction !== 'plus'
+              !noCap && direction !== 'plus',
+              series.errorBar.width ?? 1
             );
           }
         }
@@ -1488,12 +1491,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       // standard error, stdDev scales the sample deviation by c:val, percentage
       // scales each point by c:val percent.
       if (series.errorBar) {
+        const errorBar = series.errorBar;
         const measured = series.values.filter(
           (v, i) => Number.isFinite(v) && (!blankSet.has(i) || keepBlank)
         );
-        const halfLength = errorBarHalfLength(series.errorBar, measured);
-        const direction = series.errorBar.direction;
-        const noCap = series.errorBar.noEndCap === true;
+        const halfLength = errorBarHalfLength(errorBar, measured);
+        const direction = errorBar.direction;
+        const noCap = errorBar.noEndCap === true;
         points.forEach((point, index) => {
           if (!keepBlank && blankSet.has(index)) return;
           const value = series.values[index] ?? 0;
@@ -1505,9 +1509,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             valueY(high),
             point.x,
             valueY(low),
-            series.color,
+            errorBar.color ?? series.color,
             !noCap && direction !== 'minus',
-            !noCap && direction !== 'plus'
+            !noCap && direction !== 'plus',
+            errorBar.width ?? 1
           );
         });
       }
@@ -1626,9 +1631,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             valueY(high),
             cx,
             valueY(low),
-            series.color,
+            series.errorBar.color ?? series.color,
             !noCap && direction !== 'minus',
-            !noCap && direction !== 'plus'
+            !noCap && direction !== 'plus',
+            series.errorBar.width ?? 1
           );
         }
       }
