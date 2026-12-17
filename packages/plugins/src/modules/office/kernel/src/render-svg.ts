@@ -1530,7 +1530,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       // the model; a poly fit curves through every category, the others draw a
       // straight (or moving-average) segment.
       if (series.trendline) {
-        const { type, order, period } = series.trendline;
+        const { type, order, period, color: trendColor, width: trendWidth } = series.trendline;
         const samples = series.values
           .map((value, index) => ({ index, value }))
           .filter((sample) => !blankSet.has(sample.index) && Number.isFinite(sample.value));
@@ -1540,7 +1540,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             x: x + slot * (categorySlot(point.index) + 0.5),
             y: valueY(point.value)
           }));
-          body += `<polyline points="${fittedPoints.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}" fill="none" stroke="${series.color}" stroke-width="2" stroke-dasharray="6 3"/>`;
+          const strokeWidth = trendWidth !== undefined ? (trendWidth * 4) / 3 : 2;
+          body += `<polyline points="${fittedPoints.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}" fill="none" stroke="${trendColor ?? series.color}" stroke-width="${strokeWidth.toFixed(2)}" stroke-dasharray="6 3"/>`;
         }
       }
     });
