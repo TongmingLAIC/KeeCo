@@ -148,7 +148,7 @@ function keepAlivePanels(
         collectLoadFailures={options?.collectLoadFailures}
       >
         <FileEditingTab tabKey={tab.key}>
-          <WorkspaceTabVisibility visible={activeKey === tab.key} lazy={options?.lazy}>
+          <WorkspaceTabVisibility visible={activeKey === tab.key} lazy={options?.lazy ?? true}>
             {render(tab)}
           </WorkspaceTabVisibility>
         </FileEditingTab>
@@ -312,7 +312,7 @@ export function EditorContainerView({
               }}
             />
             <aside className="workspace-container-tree" style={{ width: treeWidth }}>
-              <ProjectFilesNavigation projectId={projectId} presentation="tree" />
+              <ProjectFilesNavigation projectId={projectId} />
             </aside>
           </>
         ) : null}
@@ -353,7 +353,7 @@ export function EditorContainerView({
           <SplitHandle
             className="workspace-terminal-resize"
             aria-label={interfaceCopy('调整终端面板高度')}
-            aria-orientation="horizontal"
+            orientation="horizontal"
             aria-valuemin={PANEL_MIN_HEIGHT}
             aria-valuemax={PANEL_MAX_HEIGHT}
             aria-valuenow={terminals.height ?? PANEL_DEFAULT_HEIGHT}

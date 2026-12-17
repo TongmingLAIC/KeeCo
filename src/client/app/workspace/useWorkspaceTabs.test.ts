@@ -1,9 +1,10 @@
 import { act, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
+import type { EditorSubTab, BrowserSubTab, TerminalSubTab } from './workspaceTabStorage';
 import type { EditorScopeContinuation } from '@keeco/plugins/documents/client/editorDraftStorage';
 import { writeWorkspaceLayout } from './workspaceTabStorage';
-const file = (key: string): SessionTab => ({
+const file = (key: string): EditorSubTab => ({
   key,
   kind: 'project-file',
   title: key,
@@ -505,7 +506,7 @@ it('does not offer a terminated terminal as a reopenable tab', () => {
 });
 
 it('restores a browser in place and preserves subsequent tab and dismissal choices', () => {
-  const browser = (id: string): SessionTab => ({
+  const browser = (id: string): BrowserSubTab => ({
     key: 'interaction:' + id,
     kind: 'interaction-resource',
     resourceKind: 'browser',
@@ -524,7 +525,7 @@ it('restores a browser in place and preserves subsequent tab and dismissal choic
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['analysis']);
 });
 
-const terminalTab = (id: string): SessionTab => ({
+const terminalTab = (id: string): TerminalSubTab => ({
   key: `resource:terminal:${id}`,
   kind: 'resource',
   provider: 'terminal',
@@ -532,7 +533,7 @@ const terminalTab = (id: string): SessionTab => ({
   version: 1,
   title: 'zsh'
 });
-const browserPage = (id: string, url?: string): SessionTab => ({
+const browserPage = (id: string, url?: string): BrowserSubTab => ({
   key: `interaction:${id}`,
   kind: 'interaction-resource',
   title: '新闻',

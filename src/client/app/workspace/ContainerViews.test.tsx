@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { EditorSubTab } from './workspaceTabStorage';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   BrowserContainerView,
@@ -37,7 +38,7 @@ vi.mock('./WorkspaceResourceContributions', async (importOriginal) => {
   };
 });
 afterEach(() => localStorage.clear());
-const file = (key: string, path: string): SessionTab => ({
+const file = (key: string, path: string): EditorSubTab => ({
   key,
   kind: 'project-file',
   title: path,

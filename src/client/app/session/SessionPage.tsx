@@ -980,9 +980,8 @@ function SessionPageContent({
     others: string[];
   }>();
   const closeSelectedTabs = async (keys: string[]) => {
-    const containerKeys = keys.filter(
-      (key) =>
-        key === editorContainerKey ||
+    const containerKeys: string[] = keys.filter((key: string) =>
+      key === editorContainerKey ||
         key === browserContainerKey ||
         key === terminalContainerKey
     );

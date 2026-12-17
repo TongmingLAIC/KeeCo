@@ -749,6 +749,26 @@ export function useWorkspaceTabs(
       ),
     [update]
   );
+  /** Post-create landing intent: surface the editor (files) container tab. */
+  const openFilesContainer = useCallback(() => {
+    ensureContainer('editor');
+    update((previous) =>
+      previous.tabs.some((tab) => tab.key === editorContainerKey)
+        ? { ...previous, active: editorContainerKey }
+        : {
+            ...previous,
+            active: editorContainerKey,
+            tabs: [
+              ...previous.tabs,
+              {
+                key: editorContainerKey,
+                kind: 'editor-container' as const,
+                title: interfaceCopy('编辑器')
+              }
+            ]
+          }
+    );
+  }, [ensureContainer, update]);
   /** Query for the PR2 confirm dialog: the nested tabs a container close would dismiss. */
   const closeContainer = useCallback(
     (key: string): { container: WorkspaceContainerKey; subTabs: SessionTab[]; keys: string[] } | undefined => {
@@ -878,6 +898,7 @@ export function useWorkspaceTabs(
     restoreClosedSub,
     updateSubLocation,
     ensureContainer,
+    openFilesContainer,
     closeContainer,
     setEditorTree,
     setTerminalPanel,
