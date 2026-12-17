@@ -37,9 +37,6 @@
   "tests/interaction/browser-provider.test.ts": [
     "WP05 Playwright provider (real browser) tracks a HiDPI slider in both directions and releases it before handback fences late input"
   ],
-  "tests/interaction/compose-adapters.test.ts": [
-    "browserNativeToolSpecs discovers a public news source alongside tools that search local data"
-  ],
   "tests/local-automation-harness.test.ts": [
     "executes a scheduled plugin through personal-local Session with its current authority"
   ],
