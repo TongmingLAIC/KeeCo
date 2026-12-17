@@ -275,6 +275,20 @@
   gap: var(--keeco-space-3);
   min-width: 0;
 }
+/* The voice box and the button that switches to, or saves, what it holds. */
+.knowledge-voice-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.knowledge-voice-entry > .ant-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.knowledge-voice-entry > .ant-btn {
+  flex: none;
+}
 .knowledge-voice-option-name {
   flex: 1 1 auto;
   min-width: 0;
