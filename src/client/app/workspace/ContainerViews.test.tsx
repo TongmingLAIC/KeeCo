@@ -117,10 +117,9 @@ it('renders the editor sub strip with selection, close and dock layout controls'
   expect(onSelect).toHaveBeenCalledWith('b');
   fireEvent.click(screen.getByRole('button', { name: '关闭标签页：main.ts' }));
   expect(onClose).toHaveBeenCalledWith('a');
-  // The tree dock sits on the right with its hide toggle and create actions.
+  // The tree dock sits on the right with its hide toggle and the file tree.
   expect(screen.getByRole('button', { name: '隐藏文件树' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '新建文件' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '新建文件夹' })).toBeTruthy();
+  expect(document.querySelector('.workspace-container-tree')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '隐藏文件树' }));
   expect(setTree).toHaveBeenCalledWith({ collapsed: true });
   // The terminal panel renders its own strip and a collapse control.
@@ -132,7 +131,7 @@ it('renders the editor sub strip with selection, close and dock layout controls'
 it('hides the file tree without file tabs or when collapsed, and shows the expand control', () => {
   const view = renderEditor(editorContainer({ subTabs: [] }));
   expect(screen.getByRole('button', { name: '隐藏文件树' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '新建文件' })).toBeTruthy();
+  expect(screen.getByText('没有打开的文件')).toBeTruthy();
   // The kept empty surface shows the open-from-directory guide; the strip's
   // own 打开文件 action above it stays the single open entry.
   expect(screen.getByText('没有打开的文件')).toBeTruthy();

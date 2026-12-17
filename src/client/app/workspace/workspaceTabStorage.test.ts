@@ -11,7 +11,7 @@ import {
   terminalContainerKey,
   workspaceLayoutKey,
   writeWorkspaceLayout
-, type WorkspaceLayoutDraft, type TerminalSubTab} from './workspaceTabStorage';
+, type WorkspaceLayout, type TerminalSubTab} from './workspaceTabStorage';
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -236,7 +236,8 @@ it('falls back through the corruption chain: broken v2, then v1 migration, then 
   expect(readWorkspaceLayout('legacy-behind')?.tabs).toEqual([doc]);
 });
 it('round-trips a strict v2 layout with containers, placeholders and closed entries', () => {
-  const layout: WorkspaceLayoutDraft = {
+  const layout: WorkspaceLayout = {
+    version: 2 as const,
     tabs: [doc, editorPlaceholder, browserPlaceholder, terminalPlaceholder],
     active: editorContainerKey,
     containers: {

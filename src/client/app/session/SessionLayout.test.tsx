@@ -512,12 +512,9 @@ it('keeps plain K working in the unified shell while its navigation owns Ctrl+K'
               // The unified host composes the whole left bar, history column
               // included; mirror that here.
               navigation={
-                <nav aria-label="工作区导航">
-                  <WorkspaceSidebarHistory
-                    available
-                    beforeNavigate={() => true}
-                  />
-                </nav>
+                // The session surface owns the history column; the host bar
+                // mirrors that by not hosting a second history copy here.
+                <nav aria-label="工作区导航" />
               }
             />
           }
@@ -654,6 +651,8 @@ it('shows the five most recent scheduled runs until more are requested', async (
     scheduledAt: `2026-11-${String(17 - index).padStart(2, '0')}T11:30:00.000Z`
   }));
   render(<Fixture />);
+  // The scheduled section ships collapsed; expanding it reveals the runs.
+  fireEvent.click(await screen.findByRole('button', { name: '定时任务运行记录' }));
   const group = await screen.findByRole('region', { name: '定时任务运行记录' });
   expect(within(group).getAllByRole('link')).toHaveLength(5);
   fireEvent.click(within(group).getByRole('button', { name: '显示更多' }));

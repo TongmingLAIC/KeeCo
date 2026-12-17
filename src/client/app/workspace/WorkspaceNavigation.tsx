@@ -452,7 +452,9 @@ export function WorkspaceNavigation({
         <div className="workspace-sidebar-history">
           {/* The session column stays mounted across collapse so its reads
               and scroll survive; the collapsed rail only hides it. */}
-          {sidebarFeed ? (
+          {/* On session surfaces the conversation shell owns the history column;
+              the sidebar hosts it everywhere else. */}
+          {sidebarFeed && !history?.navigationOwned ? (
             <WorkspaceSidebarHistory
               unified
               hidden={!expanded}
