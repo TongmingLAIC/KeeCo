@@ -12,14 +12,14 @@ const detailUrl = (site: { publicOrigin: string }, category: string, id: string)
 describe('communitySites origin resolution', () => {
   it('falls a configured site without publicOrigin back to the community origin', () => {
     const [site] = communitySites({
-      origin: 'https://test.tlaic.ac.cn',
-      publishOrigin: 'https://ops.test.tlaic.ac.cn'
+      origin: 'https://community.example.cn',
+      publishOrigin: 'https://ops.community.example.cn'
     });
     expect(site.id).toBe('configured');
-    expect(site.publicOrigin).toBe('https://test.tlaic.ac.cn');
-    expect(site.publishOrigin).toBe('https://ops.test.tlaic.ac.cn');
+    expect(site.publicOrigin).toBe('https://community.example.cn');
+    expect(site.publishOrigin).toBe('https://ops.community.example.cn');
     expect(detailUrl(site, 'skills', 'cap_1')).toBe(
-      'https://test.tlaic.ac.cn/hub/skills/detail?id=cap_1'
+      'https://community.example.cn/hub/skills/detail?id=cap_1'
     );
   });
 
