@@ -1283,7 +1283,10 @@ export function parseChart(
     hiddenLegendSeries: hiddenLegendEntries(legendNode),
     legendOverlay: legendOverlayValue(legendNode),
     legendPosition: legendNode ? legendPositionValue(legendNode) : undefined,
-    background: props && resolveColor?.(directChildren(props, NS.drawing, 'solidFill')[0]),
+    background: colorValue(
+      props && directChildren(props, NS.drawing, 'solidFill')[0],
+      resolveColor
+    ),
     ...(areaLine.color ? { areaBorder: areaLine.color } : {}),
     ...(areaLine.width ? { areaBorderWidth: areaLine.width } : {}),
     ink: chartTextStyle?.color,
