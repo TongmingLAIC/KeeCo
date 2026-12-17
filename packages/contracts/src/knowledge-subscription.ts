@@ -68,17 +68,20 @@ export function isKnowledgeSubscription(
     selection.cordis.packageKey === 'knowledge-subscription'
   );
 }
-export interface BriefHistoryEntry {
-  id: string;
-  sessionId: string;
-  itemId: string;
-  artifactId: string;
-  publishedAt: string;
-  title: string;
-  headlines: string[];
-}
+const briefHistoryEntrySchema = z.object({
+  id: z.string(),
+  sessionId: id,
+  itemId: z.string(),
+  artifactId: id,
+  publishedAt: z.iso.datetime(),
+  title: z.string(),
+  headlines: z.array(z.string())
+});
 
-export interface BriefHistoryPage {
-  issues: BriefHistoryEntry[];
-  next: string | null;
-}
+export const briefHistoryPageSchema = z.object({
+  issues: z.array(briefHistoryEntrySchema),
+  next: z.string().nullable()
+});
+
+export type BriefHistoryEntry = z.infer<typeof briefHistoryEntrySchema>;
+export type BriefHistoryPage = z.infer<typeof briefHistoryPageSchema>;
