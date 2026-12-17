@@ -1147,6 +1147,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     );
     return `url(#${id})`;
   };
+  // Every paint def the bars/slices registered, wrapped for a <defs> block. A
+  // chart branch returns through this so its gradients/patterns resolve.
+  const paintDefsPrefix = () => {
+    const defs = gradientDefs.concat(patternDefs);
+    return defs.length ? `<defs>${defs.join('')}</defs>` : '';
+  };
   // A bar's paint: a series pattern or gradient wins over the flat colour when
   // the bar is not a per-point override and not an inverted negative.
   const barPaint = (
@@ -1285,11 +1291,18 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const offset = (Math.max(0, explosion) / 100) * r;
       const sliceX = cx + offset * Math.cos(middle);
       const sliceY = cy + offset * Math.sin(middle);
-      const color =
+      const flatColor =
         chart.pointColors?.[index] ??
         chartPointColor(chart, index) ??
         chart.series[0]?.color ??
         '#4F81BD';
+      // A series gradFill/patternFill paints slices that keep the series colour;
+      // a per-point c:dPt colour (or varyColors) still wins.
+      const series = chart.series[0];
+      const color =
+        (series && flatColor === series.color
+          ? (patternPaint(series, value) ?? gradientPaint(series, value))
+          : null) ?? flatColor;
       const path =
         `M${(sliceX + r * Math.cos(angle)).toFixed(2)},${(sliceY + r * Math.sin(angle)).toFixed(2)}A${r},${r} 0 ${large} 1 ${(sliceX + r * Math.cos(next)).toFixed(2)},${(sliceY + r * Math.sin(next)).toFixed(2)}` +
         (inner
@@ -1368,7 +1381,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       }
       angle = next;
     });
-    return body + areaSuffix;
+    return paintDefsPrefix() + body + areaSuffix;
   }
   // A separate zero line marks where bars change sign. An all-negative column
   // chart (or one crossing at zero) already has its category axis on the zero
@@ -1481,7 +1494,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
       });
     });
-    return body + areaSuffix;
+    return paintDefsPrefix() + body + areaSuffix;
   }
   const slot = w / groups;
   if (chart.kind === 'line' || chart.kind === 'area') {
@@ -1778,7 +1791,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         body += `<line x1="${cx.toFixed(2)}" y1="${valueY(high).toFixed(2)}" x2="${cx.toFixed(2)}" y2="${valueY(low).toFixed(2)}" stroke="${hiLowStroke}" stroke-width="1"/>`;
       }
     }
-    return body + areaSuffix;
+    return paintDefsPrefix() + body + areaSuffix;
   }
   const barW = slot / groupFactor;
   const groupWidth = barW * (stacked ? 1 : seriesCount - overlap / 100);
@@ -1873,8 +1886,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       }
     });
   });
-  const paintDefs = gradientDefs.concat(patternDefs);
-  return (paintDefs.length ? `<defs>${paintDefs.join('')}</defs>` : '') + body + areaSuffix;
+  return paintDefsPrefix() + body + areaSuffix;
 }
 function renderSmartArt(item: DisplayItem, art: DisplaySmartArt): string {
   const gap = 8;
