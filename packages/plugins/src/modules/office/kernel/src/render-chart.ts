@@ -272,6 +272,8 @@ export interface DisplayChart {
     alpha?: number | undefined;
     /** c:errBars/c:val: a fixed error-bar half-length in value units. */
     errorBar?: number | undefined;
+    /** c:trendline/c:trendlineType val="linear": draw a least-squares fit line. */
+    trendline?: boolean | undefined;
   }>;
 }
 
@@ -840,6 +842,11 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ? numberValue(directChildren(errBarsNode, NS.chart, 'val')[0])
         : undefined;
       const errorBar = errorBarVal !== undefined && errorBarVal > 0 ? errorBarVal : undefined;
+      // c:trendline/c:trendlineType val="linear": a least-squares fit line.
+      const trendlineNode = directChildren(series, NS.chart, 'trendline')[0];
+      const trendlineTypeNode =
+        trendlineNode && directChildren(trendlineNode, NS.chart, 'trendlineType')[0];
+      const trendline = !!trendlineTypeNode && attr(trendlineTypeNode, 'val') === 'linear';
       // c:dPt on this series colours individual points (keyed by idx). Reading
       // only the first series' dPt dropped later series' point overrides.
       const seriesPointColors: Record<number, string> = {};
@@ -877,6 +884,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ...(seriesMarkerHidden ? { hideMarkers: true } : {}),
         ...(alpha !== undefined ? { alpha } : {}),
         ...(errorBar !== undefined ? { errorBar } : {}),
+        ...(trendline ? { trendline: true } : {}),
         ...(smooth !== undefined ? { smooth } : {})
       };
     })

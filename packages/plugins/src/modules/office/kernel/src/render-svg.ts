@@ -168,6 +168,31 @@ function markerShape(
   }
 }
 
+/** Least-squares fit line through the plotted points, returning the two ends of
+ *  the fitted segment. Skips blanks. Undefined with fewer than two points. */
+function leastSquares(
+  points: Array<{ x: number; y: number }>,
+  blanks: Set<number>
+): Array<{ x: number; y: number }> | undefined {
+  const usable = points.filter((_point, index) => !blanks.has(index));
+  if (usable.length < 2) return undefined;
+  const n = usable.length;
+  const sumX = usable.reduce((sum, point) => sum + point.x, 0);
+  const sumY = usable.reduce((sum, point) => sum + point.y, 0);
+  const sumXY = usable.reduce((sum, point) => sum + point.x * point.y, 0);
+  const sumXX = usable.reduce((sum, point) => sum + point.x * point.x, 0);
+  const denom = n * sumXX - sumX * sumX;
+  if (denom === 0) return undefined;
+  const slope = (n * sumXY - sumX * sumY) / denom;
+  const intercept = (sumY - slope * sumX) / n;
+  const first = usable[0]!;
+  const last = usable[n - 1]!;
+  return [
+    { x: first.x, y: slope * first.x + intercept },
+    { x: last.x, y: slope * last.x + intercept }
+  ];
+}
+
 /** c:invertIfNegative draws a negative bar in its inverted fill; invert the
  *  series colour's RGB so the bar stays recognisable but clearly negative. */
 function invertedFill(color: string): string {
@@ -1142,6 +1167,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           body += `<line x1="${(point.x - capWidth).toFixed(2)}" y1="${top.toFixed(2)}" x2="${(point.x + capWidth).toFixed(2)}" y2="${top.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
           body += `<line x1="${(point.x - capWidth).toFixed(2)}" y1="${bottom.toFixed(2)}" x2="${(point.x + capWidth).toFixed(2)}" y2="${bottom.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
         });
+      }
+      // c:trendline linear: a least-squares fit line through the series points.
+      if (series.trendline) {
+        const fit = leastSquares(points, blankSet);
+        if (fit) {
+          body += `<polyline points="${fit.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}" fill="none" stroke="${series.color}" stroke-width="2" stroke-dasharray="6 3"/>`;
+        }
       }
     });
     // c:upDownBars fills a bar between the first two series at each category:
