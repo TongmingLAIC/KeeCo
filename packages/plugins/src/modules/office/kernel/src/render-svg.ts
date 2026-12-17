@@ -1037,19 +1037,28 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       });
       if (stacked && chart.kind === 'area') previousAreaPoints = points;
       if (chart.kind === 'line' || chart.kind === 'area') {
-        // A line/area's data labels sit above each real point; a blank in
-        // gap/span mode has no point to label.
+        // c:dLblPos places a line/area label around its point: top (default)
+        // above, bottom below, left/right to the side. A blank in gap/span mode
+        // has no point to label.
         points.forEach((point, index) => {
           if (!keepBlank && blankSet.has(index)) return;
           const label = cartesianLabel(series, index, series.values[index] ?? 0);
-          if (label)
-            body += valueLabel(
-              label,
-              point.x,
-              point.y - geometry.dataPx * 0.6,
-              'middle',
-              chart.pointLabels?.[index]?.style
-            );
+          if (!label) return;
+          const position = chart.pointLabels?.[index]?.position ?? chart.dataLabelPosition;
+          const labelX =
+            position === 'left'
+              ? point.x - geometry.dataPx * 0.4
+              : position === 'right'
+                ? point.x + geometry.dataPx * 0.4
+                : point.x;
+          const labelY =
+            position === 'bottom'
+              ? point.y + geometry.dataPx * 0.9
+              : position === 'ctr'
+                ? point.y + geometry.dataPx * 0.35
+                : point.y - geometry.dataPx * 0.6;
+          const anchor = position === 'left' ? 'end' : position === 'right' ? 'start' : 'middle';
+          body += valueLabel(label, labelX, labelY, anchor, chart.pointLabels?.[index]?.style);
         });
       }
       // c:lineChart/c:dropLines drops a vertical line from each point to the
