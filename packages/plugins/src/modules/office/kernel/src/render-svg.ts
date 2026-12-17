@@ -1361,9 +1361,14 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         // colour overrides the series marker colour at that index.
         points.forEach((point, index) => {
           if (!keepBlank && blankSet.has(index)) return;
+          // c:dPt/c:marker overrides this point's symbol and size.
+          const pointMarker = series.pointMarkers?.[index];
+          const pointSymbol = pointMarker?.symbol ?? markerSymbol;
+          const pointSize =
+            pointMarker?.sizePt !== undefined ? (pointMarker.sizePt * 4) / 3 : markerSize;
           body += markerShape(
-            markerSymbol,
-            markerSize,
+            pointSymbol,
+            pointSize,
             point.x,
             point.y,
             series.pointColors?.[index] ?? series.markerColor ?? chart.markerColor ?? series.color,
