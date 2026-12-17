@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections import defaultdict
+from hashlib import blake2b
 from tempfile import TemporaryDirectory
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -168,6 +170,59 @@ def relevant_articles(articles: list[dict], request: str) -> list[dict]:
     return matches or articles
 
 
+def article_tokens(text: str) -> list[str]:
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return re.findall(r"[\u3400-\u9fff]|[^\W_\u3400-\u9fff]+", normalized)
+
+
+def title_shingles(title: str) -> set[tuple[str, ...]]:
+    tokens = article_tokens(title)
+    return set(zip(tokens, tokens[1:])) if len(tokens) > 1 else {(token,) for token in tokens}
+
+
+def body_minhash(text: str) -> set[int]:
+    # Bottom-k MinHash uses the same hash function in every article. Sampling the
+    # union before scoring avoids treating shared boilerplate as containment.
+    tokens = article_tokens(text[:12_000])
+    shingles = set(zip(tokens, tokens[1:], tokens[2:], tokens[3:]))
+    hashes = (int.from_bytes(blake2b(" ".join(s).encode(), digest_size=8).digest(), "big")
+              for s in shingles)
+    return set(sorted(hashes)[:128])
+
+
+def same_story(left: tuple[set, set], right: tuple[set, set]) -> bool:
+    left_title, left_body = left
+    right_title, right_body = right
+    if min(len(left_body), len(right_body)) < 16:
+        return False
+    title = len(left_title & right_title) / max(1, len(left_title | right_title))
+    sample = set(sorted(left_body | right_body)[:128])
+    body = len(sample & left_body & right_body) / len(sample)
+    return body >= .94 or (title >= .35 and body >= .82) or (title >= .70 and body >= .57)
+
+
+def group_similar_articles(articles: list[dict]) -> list[list[dict]]:
+    groups = []
+    for article in articles:
+        signature = (title_shingles(article["title"]), body_minhash(article["text"]))
+        for members in groups:
+            if (any(article["source"] != other["source"] for other, _ in members)
+                    and all(same_story(signature, existing) for _, existing in members)):
+                members.append((article, signature))
+                break
+        else:
+            groups.append([(article, signature)])
+    return [[article for article, _ in members] for members in groups]
+
+
+def restore_group_citations(report: dict, groups: list[list[dict]]) -> None:
+    citations = {group[0]["id"]: [article["id"] for article in group] for group in groups}
+    for item in report["items"]:
+        item["sources"] = list(dict.fromkeys(
+            original for representative in item["sources"] for original in citations[representative]
+        ))
+
+
 def save_images_tracked(web, articles, folder, **options):
     """Run the upstream image download and record hosts the allowlist refused.
 
@@ -183,7 +238,7 @@ def save_images_tracked(web, articles, folder, **options):
     # One pass up front: the downloader only hands ``request`` a URL, so the
     # owning source is looked up here rather than re-scanned per failure.
     owner = {
-        image["url"]: article["source"]
+        image["url"]: image.get("credit") or article["source"]
         for article in articles
         for image in article["images"]
         if image.get("url")
@@ -320,13 +375,26 @@ def generate_brief(host: Host, sources: list[Source], request: str, *,
     progress(host, "discover", "正在从已配置的订阅来源查找近期新闻。")
     collect(SimpleNamespace(url=None, query=request), web)
     collected = list(web.articles.values())
-    articles = relevant_articles(collected, request)
+    groups = group_similar_articles(collected)
+    for group in groups:
+        # Prefer a representative with image candidates and keep the matching
+        # title when only one version contains the requested terms.
+        candidates = relevant_articles(group, request)
+        representative = next((a for a in candidates if a["images"]), candidates[0])
+        group.remove(representative)
+        group.insert(0, representative)
+    selected = relevant_articles([group[0] for group in groups], request)
+    selected_ids = {article["id"] for article in selected}
+    groups = [group for group in groups if group[0]["id"] in selected_ids]
+    articles = [article for group in groups for article in group]
     if len(articles) < len(collected):
         web.warnings.append(f"已按主题排除 {len(collected) - len(articles)} 篇弱相关文章")
     if getattr(host, "progress", None):
         host.require("model.chat", "artifacts.write")
         text_articles = [dict(article, images=[]) for article in articles]
-        checkpoint = render(cited_extracts(text_articles, mode, slot), text_articles)
+        checkpoint_report = cited_extracts(selected, mode, slot)
+        restore_group_citations(checkpoint_report, groups)
+        checkpoint = render(checkpoint_report, text_articles)
         host.put_artifact("brief.partial.md", "text/markdown",
                           ("> 已采集的原文摘录；这是部分结果。\n\n" + checkpoint).encode())
     # Download source images before summarization so the model can be told only
@@ -336,11 +404,16 @@ def generate_brief(host: Host, sources: list[Source], request: str, *,
         # Brief pass: one image per article. The remaining candidates stay in
         # the evidence as pending URLs; the video pass downloads them again
         # through the host network port under the same CDN allowlist.
-        refused_image_hosts = save_images_tracked(web, articles, Path(folder), per_article=1)
+        image_groups = [
+            dict(group[0], images=[image for article in group for image in article["images"]])
+            for group in groups
+        ]
+        refused_image_hosts = save_images_tracked(web, image_groups, Path(folder), per_article=1)
         retain_downloaded_images(articles)
         report, used_fallback = summarize_articles(
-            host, articles, request, mode=mode, slot=slot, now=now, days=days
+            host, image_groups, request, mode=mode, slot=slot, now=now, days=days
         )
+        restore_group_citations(report, groups)
         if used_fallback:
             web.warnings.append("模型摘要格式无效，已使用带原文引用的确定性摘录")
         published = {}

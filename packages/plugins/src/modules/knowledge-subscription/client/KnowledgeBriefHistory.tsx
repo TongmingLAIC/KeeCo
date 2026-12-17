@@ -1,0 +1,138 @@
+import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
+import { BrandLoading, Button } from '@keeco/components/basic';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import type { BriefHistoryPage } from '@keeco/contracts';
+import { apiGet } from '@keeco/shared/api/client';
+import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { useId, useState } from 'react';
+import { Link } from 'react-router-dom';
+
+const historyPath = '/api/v1/knowledge-subscription/history';
+const dayMs = 86_400_000;
+const dateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' });
+const timeFormat = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai',
+  dateStyle: 'short',
+  timeStyle: 'short'
+});
+
+function shiftDay(day: string, offset: number) {
+  return new Date(Date.parse(day) + offset * dayMs).toISOString().slice(0, 10);
+}
+
+function BriefWeek({ day, title }: { day: string; title: string }) {
+  const { user } = useAuth();
+  const query = useInfiniteQuery({
+    queryKey: [historyPath, authSubjectId(user), user?.tenantId, day],
+    initialPageParam: '',
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ day });
+      if (pageParam) params.set('before', pageParam);
+      return apiGet<BriefHistoryPage>(historyPath + '?' + params, { signal });
+    },
+    getNextPageParam: (page) => page.next ?? undefined,
+    retry: false
+  });
+  const issues = query.data?.pages.flatMap((page) => page.issues) ?? [];
+  return (
+    <section aria-label={title} className="knowledge-history-week">
+      <h3>{title}</h3>
+      <p>
+        <time dateTime={shiftDay(day, -6)}>{shiftDay(day, -6)}</time>
+        {' – '}
+        <time dateTime={day}>{day}</time>
+      </p>
+      {query.isPending && <BrandLoading variant="inline" showLogo={false} tip={copy('加载中')} />}
+      {query.isError && (
+        <StatusNotice tone="error" role="alert">
+          {copy('简报历史读取失败。')}{' '}
+          <Button size="small" onClick={() => void query.refetch()}>
+            {copy('重试')}
+          </Button>
+        </StatusNotice>
+      )}
+      {query.isSuccess && !issues.length && (
+        <StatusNotice tone="neutral">{copy('这个日期范围内没有简报。')}</StatusNotice>
+      )}
+      {issues.map((issue) => (
+        <article key={issue.id} className="knowledge-history-issue">
+          <time dateTime={issue.publishedAt}>{timeFormat.format(new Date(issue.publishedAt))}</time>
+          <h4>{issue.title}</h4>
+          {!!issue.headlines.length && (
+            <ul>
+              {issue.headlines.map((headline, index) => (
+                <li key={index}>{headline}</li>
+              ))}
+            </ul>
+          )}
+          <div className="knowledge-history-controls">
+            <Link
+              to={
+                '/session/' + issue.sessionId + '?highlightItem=' + encodeURIComponent(issue.itemId)
+              }
+            >
+              {copy('打开原简报')}
+            </Link>
+            <a
+              href={'/api/v1/agent-attachments/download?attachmentId=' + issue.artifactId}
+              download
+            >
+              {copy('下载 Markdown')}
+            </a>
+          </div>
+        </article>
+      ))}
+      {query.hasNextPage && (
+        <Button loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
+          {copy('加载更多')}
+        </Button>
+      )}
+    </section>
+  );
+}
+
+export function KnowledgeBriefHistory() {
+  const inputId = useId();
+  const today = dateFormat.format(new Date());
+  const [day, setDay] = useState(today);
+  const [compare, setCompare] = useState(false);
+  const end = day || today;
+  const next = shiftDay(end, 7);
+  return (
+    <section className="knowledge-plans knowledge-history" aria-label={copy('简报历史')}>
+      <PluginDetailSectionHeading title={copy('简报历史')} />
+      <div className="knowledge-history-controls">
+        <label htmlFor={inputId}>{copy('截至日期（北京时间）')}</label>
+        <input
+          id={inputId}
+          type="date"
+          max={today}
+          value={day}
+          onChange={(event) =>
+            setDay(event.currentTarget.validity.valid ? event.currentTarget.value : '')
+          }
+        />
+        <Button size="small" onClick={() => setDay(shiftDay(end, -7))}>
+          {copy('上一个七天')}
+        </Button>
+        <Button
+          size="small"
+          disabled={end >= today}
+          onClick={() => setDay(next > today ? today : next)}
+        >
+          {copy('下一个七天')}
+        </Button>
+        <Button size="small" aria-pressed={compare} onClick={() => setCompare(!compare)}>
+          {compare ? copy('收起对照') : copy('对比上一周')}
+        </Button>
+      </div>
+      <div className="knowledge-history-weeks">
+        <BriefWeek day={end} title={copy('所选七天')} />
+        {compare && <BriefWeek day={shiftDay(end, -7)} title={copy('此前七天')} />}
+      </div>
+    </section>
+  );
+}

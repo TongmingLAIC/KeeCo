@@ -6,11 +6,14 @@ import {
   type KnowledgeSubscriptionPlans
 } from '@keeco/plugins/knowledge-subscription/host/plans';
 import type { KnowledgeSubscriptionHost } from '@keeco/plugins/knowledge-subscription/host/service';
+import type { SessionStore } from '@keeco/session';
 
 export function registerKnowledgePlanRoutes(
   app: FastifyInstance,
   plans: KnowledgeSubscriptionPlans,
-  host: KnowledgeSubscriptionHost
+  host: KnowledgeSubscriptionHost,
+  sessions: SessionStore,
+  workspaceId: string
 ) {
   const owner = (actor: LocalActor | null) => {
     if (!actor) throw new KnowledgeSubscriptionError('请先登录。', 401);
@@ -49,6 +52,16 @@ export function registerKnowledgePlanRoutes(
   app.get('/api/v1/knowledge-subscription/plans', options, (request) =>
     plans.list(owner(request.localActor))
   );
+  app.get('/api/v1/knowledge-subscription/history', options, (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return plans.briefHistory(
+      owner(request.localActor),
+      sessions,
+      workspaceId,
+      request.query,
+      request.signal
+    );
+  });
   app.post('/api/v1/knowledge-subscription/plans', options, (request) =>
     plans.save(owner(request.localActor), request.body)
   );
