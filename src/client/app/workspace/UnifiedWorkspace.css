@@ -645,3 +645,4 @@
   }
   .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-nav .sess-history-pagination {
     margin-inline-start: calc(var(--keeco-sidebar-entry-indent) - var(--keeco-space-2));
+  }
