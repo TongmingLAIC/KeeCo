@@ -285,7 +285,9 @@ function trendlineFit(
   type: 'linear' | 'exp' | 'log' | 'poly' | 'power' | 'movingAvg',
   order: number | undefined,
   period: number | undefined,
-  samples: Array<{ index: number; value: number }>
+  samples: Array<{ index: number; value: number }>,
+  forward = 0,
+  backward = 0
 ): Array<{ index: number; value: number }> | undefined {
   const n = samples.length;
   if (type === 'movingAvg') {
@@ -344,7 +346,13 @@ function trendlineFit(
     if (ys.some((y) => y <= 0)) return undefined;
   }
   if (type === 'log' && xs.some((x) => x + 1 <= 0)) return undefined;
-  const out = samples.map((s) => ({ index: s.index, value: at(s.index) }));
+  // c:forward/c:backward extend the fitted curve past the first/last data point.
+  const indices = [
+    ...Array.from({ length: Math.max(0, Math.floor(backward)) }, (_, i) => xs[0]! - backward + i),
+    ...samples.map((s) => s.index),
+    ...Array.from({ length: Math.max(0, Math.floor(forward)) }, (_, i) => xs[n - 1]! + i + 1)
+  ];
+  const out = indices.map((index) => ({ index, value: at(index) }));
   if (out.some((point) => !Number.isFinite(point.value))) return undefined;
   return out;
 }
@@ -1530,11 +1538,26 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       // the model; a poly fit curves through every category, the others draw a
       // straight (or moving-average) segment.
       if (series.trendline) {
-        const { type, order, period, color: trendColor, width: trendWidth } = series.trendline;
+        const {
+          type,
+          order,
+          period,
+          color: trendColor,
+          width: trendWidth,
+          forward: trendForward,
+          backward: trendBackward
+        } = series.trendline;
         const samples = series.values
           .map((value, index) => ({ index, value }))
           .filter((sample) => !blankSet.has(sample.index) && Number.isFinite(sample.value));
-        const fitted = trendlineFit(type, order, period, samples);
+        const fitted = trendlineFit(
+          type,
+          order,
+          period,
+          samples,
+          trendForward ?? 0,
+          trendBackward ?? 0
+        );
         if (fitted) {
           const fittedPoints = fitted.map((point) => ({
             x: x + slot * (categorySlot(point.index) + 0.5),
