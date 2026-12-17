@@ -1199,13 +1199,39 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           );
         });
       }
-      // c:errBars/c:val draws a fixed-length whisker with caps at each point.
+      // c:errBars draws a whisker with caps at each point. c:errValType picks
+      // the half-length: fixedVal is c:val absolute units, stdErr is the series
+      // standard error, stdDev scales the sample deviation by c:val, percentage
+      // scales each point by c:val percent.
       if (series.errorBar) {
-        const whisker = series.errorBar;
+        const { type, value: amount } = series.errorBar;
         const capWidth = 4;
+        const measured = series.values.filter(
+          (v, i) => Number.isFinite(v) && (!blankSet.has(i) || keepBlank)
+        );
+        const mean = measured.length ? measured.reduce((a, b) => a + b, 0) / measured.length : 0;
+        const variance =
+          measured.length > 1
+            ? measured.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (measured.length - 1)
+            : 0;
+        const deviation = Math.sqrt(variance);
+        const halfLength = (value: number): number => {
+          switch (type) {
+            case 'stdErr':
+              return measured.length > 0 ? deviation / Math.sqrt(measured.length) : 0;
+            case 'stdDev':
+              return deviation * (amount ?? 1);
+            case 'percentage':
+              return Math.abs(value) * ((amount ?? 5) / 100);
+            default:
+              return amount ?? 0;
+          }
+        };
         points.forEach((point, index) => {
           if (!keepBlank && blankSet.has(index)) return;
           const value = series.values[index] ?? 0;
+          const whisker = halfLength(value);
+          if (!(whisker > 0)) return;
           const top = valueY(value + whisker);
           const bottom = valueY(value - whisker);
           body += `<line x1="${point.x.toFixed(2)}" y1="${top.toFixed(2)}" x2="${point.x.toFixed(2)}" y2="${bottom.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;

@@ -281,8 +281,16 @@ export interface DisplayChart {
     /** Fill opacity (0–1) from a:solidFill/a:srgbClr/a:alpha; absent uses the
      *  renderer's area default. */
     alpha?: number | undefined;
-    /** c:errBars/c:val: a fixed error-bar half-length in value units. */
-    errorBar?: number | undefined;
+    /** c:errBars: how the whisker half-length is derived. fixedVal reads
+     *  c:val as absolute units, stdErr uses the series standard error, stdDev
+     *  scales the sample deviation by c:val, percentage scales each point by
+     *  c:val percent. */
+    errorBar?:
+      | {
+          type: 'fixedVal' | 'stdDev' | 'stdErr' | 'percentage';
+          value?: number | undefined;
+        }
+      | undefined;
     /** c:trendline/c:trendlineType val="linear": draw a least-squares fit line. */
     trendline?: boolean | undefined;
   }>;
@@ -870,14 +878,23 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const smooth = smoothNode
         ? !['0', 'false'].includes(attr(smoothNode, 'val') ?? '1')
         : undefined;
-      // c:errBars/c:val: a fixed error-bar half-length, drawn as a whisker with
-      // caps at each point. errValType fixedVal is the common form; stdDev/
-      // stdErr/percentage need the full value set and are left to the default.
+      // c:errBars draws a whisker with caps at each point. c:errValType picks
+      // how the half-length derives; c:val is the fixed amount, the deviation
+      // multiplier or the percentage, depending on the type.
       const errBarsNode = directChildren(series, NS.chart, 'errBars')[0];
-      const errorBarVal = errBarsNode
+      const errBarsTypeNode = errBarsNode && directChildren(errBarsNode, NS.chart, 'errValType')[0];
+      const errBarsType = errBarsTypeNode ? attr(errBarsTypeNode, 'val') : undefined;
+      const errorBarValue = errBarsNode
         ? numberValue(directChildren(errBarsNode, NS.chart, 'val')[0])
         : undefined;
-      const errorBar = errorBarVal !== undefined && errorBarVal > 0 ? errorBarVal : undefined;
+      const errorBarType: 'fixedVal' | 'stdDev' | 'stdErr' | 'percentage' | undefined =
+        errBarsType === 'fixedVal' ||
+        errBarsType === 'stdDev' ||
+        errBarsType === 'stdErr' ||
+        errBarsType === 'percentage'
+          ? errBarsType
+          : undefined;
+      const errorBar = errorBarType ? { type: errorBarType, value: errorBarValue } : undefined;
       // c:trendline/c:trendlineType val="linear": a least-squares fit line.
       const trendlineNode = directChildren(series, NS.chart, 'trendline')[0];
       const trendlineTypeNode =
