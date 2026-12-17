@@ -1165,7 +1165,9 @@ export function parseChart(
   for (const point of overrides) {
     const index = directChildren(point, NS.chart, 'idx')[0];
     const fill = elementsByNs(point, NS.drawing, 'solidFill')[0];
-    const color = resolveColor?.(fill);
+    // colorValue falls back to a direct srgbClr when no theme resolver is set
+    // (the xlsx chart preview path passes none), so the slice fill still shows.
+    const color = colorValue(fill, resolveColor);
     if (index && color) pointColors[Number(attr(index, 'val'))] = color;
     // c:dPt/c:spPr/a:ln fills the slice's own border, overriding the series.
     const pointProps = directChildren(point, NS.chart, 'spPr')[0];
