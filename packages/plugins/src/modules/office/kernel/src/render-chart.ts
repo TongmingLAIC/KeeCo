@@ -85,6 +85,8 @@ export interface DisplayChart {
   showLegendKey?: boolean | undefined;
   /** c:dLbls/c:spPr fill: a background box behind each data label. */
   dataLabelFill?: string | undefined;
+  /** c:dLbls/c:spPr/a:ln: the data-label box outline colour. */
+  dataLabelBorder?: string | undefined;
   /** c:dLbls/c:txPr/a:bodyPr@rot: data-label text rotation in degrees. */
   dataLabelRotation?: number | undefined;
   showMarkers?: boolean | undefined;
@@ -714,6 +716,7 @@ function parseDataLabels(
   leaderLines: boolean | undefined;
   legendKey: boolean;
   fill: string | undefined;
+  border: string | undefined;
   rotation: number | undefined;
   points: Record<number, ChartPointLabel>;
 } {
@@ -734,6 +737,7 @@ function parseDataLabels(
   let style: ChartTextStyle | undefined;
   let leaderLines: boolean | undefined;
   let fill: string | undefined;
+  let border: string | undefined;
   let rotation: number | undefined;
   const points: Record<number, ChartPointLabel> = {};
   for (const block of blocks) {
@@ -769,6 +773,8 @@ function parseDataLabels(
     const blockSpPr = directChildren(block, NS.chart, 'spPr')[0];
     const blockFill = blockSpPr && elementsByNs(blockSpPr, NS.drawing, 'solidFill')[0];
     fill = colorValue(blockFill, resolveColor) ?? fill;
+    // c:dLbls/c:spPr/a:ln outlines the label boxes.
+    border = lineStyle(blockSpPr, resolveColor).color ?? border;
     // c:txPr/a:bodyPr@rot rotates the data-label text (1/60000 degree).
     const blockTxPr = directChildren(block, NS.chart, 'txPr')[0];
     const blockBodyPr = blockTxPr && elementsByNs(blockTxPr, NS.drawing, 'bodyPr')[0];
@@ -843,7 +849,18 @@ function parseDataLabels(
     separator ??= point.separator;
     position ??= point.position;
   }
-  return { ...global, separator, format, position, style, leaderLines, fill, rotation, points };
+  return {
+    ...global,
+    separator,
+    format,
+    position,
+    style,
+    leaderLines,
+    fill,
+    border,
+    rotation,
+    points
+  };
 }
 
 function seriesOf(
@@ -1501,6 +1518,7 @@ export function parseChart(
     showLeaderLines: dataLabels.leaderLines,
     showLegendKey: dataLabels.legendKey,
     dataLabelFill: dataLabels.fill,
+    dataLabelBorder: dataLabels.border,
     dataLabelRotation: dataLabels.rotation,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     serLines:
