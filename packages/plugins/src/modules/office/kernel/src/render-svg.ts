@@ -2,6 +2,7 @@ import { chartPointColor, parseChart } from './render-chart.js';
 import { parseXml } from './xml.js';
 import { cssFontFamily, renderText } from './text-svg.js';
 import { chartAxisScale, chartLayout, formatChartAxisValue } from './chart-layout.js';
+import { formatChartPercent } from './chart-percent.js';
 import type { DisplayChart, DisplaySmartArt } from './render-chart.js';
 import { type DisplayFill, type DisplayItem, type DisplayList } from './render-tree.js';
 
@@ -900,10 +901,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         );
         const parts: string[] = [];
         if (showValues) parts.push(dataLabelNumber(value, point?.format ?? chart.dataLabelFormat));
-        if (showPercent) {
-          const percent = total ? (Math.max(0, value) / total) * 100 : 0;
-          parts.push(`${Number.isInteger(percent) ? percent : Number(percent.toFixed(1))}%`);
-        }
+        if (showPercent) parts.push(formatChartPercent(value, total));
         if (showCategoryName) parts.push(chart.categories[index] ?? '');
         if (showSeriesName) parts.push(chart.series[0]?.name ?? '');
         // c:dLbl/c:tx replaces the computed label with custom text.
