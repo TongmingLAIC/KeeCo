@@ -432,9 +432,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const categoryAxisLineY =
     crossesAt !== undefined && crossesAt > min && crossesAt < max
       ? valueY(crossesAt)
-      : max <= 0 && min < 0
-        ? y
-        : y + h;
+      : chart.categoryAxisAtMin === true
+        ? y + h
+        : max <= 0 && min < 0
+          ? y
+          : y + h;
   // True when the category axis is not on the bottom edge (so its labels sit
   // above it like a far-end axis).
   const categoryAxisRaised = categoryAxisLineY < y + h - 0.5;
@@ -646,8 +648,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           : x + ((slotIndex + 0.5) * w) / chart.categories.length;
         // A raised category axis (all-negative at the top edge, or c:crossesAt
         // lifting it) takes its labels with it: above the axis at the top, or
-        // just below it when it crosses mid-plot.
-        const atTop = !horizontal && max <= 0 && min < 0 && crossesAt === undefined;
+        // just below it when it crosses mid-plot. crosses=min pins it back to the
+        // bottom, so it is no longer "at top".
+        const atTop =
+          !horizontal && categoryAxisLineY <= y + 0.5 && chart.categoryAxisAtMin !== true;
         // tickLblPos high/low places the labels at the far end of the axis: the
         // top of a column chart's category axis, or the right of a bar's.
         const labelY = horizontal
