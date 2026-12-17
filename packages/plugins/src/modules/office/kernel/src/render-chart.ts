@@ -270,6 +270,8 @@ export interface DisplayChart {
     /** Fill opacity (0–1) from a:solidFill/a:srgbClr/a:alpha; absent uses the
      *  renderer's area default. */
     alpha?: number | undefined;
+    /** c:errBars/c:val: a fixed error-bar half-length in value units. */
+    errorBar?: number | undefined;
   }>;
 }
 
@@ -830,6 +832,14 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       const smooth = smoothNode
         ? !['0', 'false'].includes(attr(smoothNode, 'val') ?? '1')
         : undefined;
+      // c:errBars/c:val: a fixed error-bar half-length, drawn as a whisker with
+      // caps at each point. errValType fixedVal is the common form; stdDev/
+      // stdErr/percentage need the full value set and are left to the default.
+      const errBarsNode = directChildren(series, NS.chart, 'errBars')[0];
+      const errorBarVal = errBarsNode
+        ? numberValue(directChildren(errBarsNode, NS.chart, 'val')[0])
+        : undefined;
+      const errorBar = errorBarVal !== undefined && errorBarVal > 0 ? errorBarVal : undefined;
       // c:dPt on this series colours individual points (keyed by idx). Reading
       // only the first series' dPt dropped later series' point overrides.
       const seriesPointColors: Record<number, string> = {};
@@ -866,6 +876,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ...(seriesMarkerSize !== undefined ? { markerSizePt: seriesMarkerSize } : {}),
         ...(seriesMarkerHidden ? { hideMarkers: true } : {}),
         ...(alpha !== undefined ? { alpha } : {}),
+        ...(errorBar !== undefined ? { errorBar } : {}),
         ...(smooth !== undefined ? { smooth } : {})
       };
     })

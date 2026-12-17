@@ -1129,6 +1129,20 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           );
         });
       }
+      // c:errBars/c:val draws a fixed-length whisker with caps at each point.
+      if (series.errorBar) {
+        const whisker = series.errorBar;
+        const capWidth = 4;
+        points.forEach((point, index) => {
+          if (!keepBlank && blankSet.has(index)) return;
+          const value = series.values[index] ?? 0;
+          const top = valueY(value + whisker);
+          const bottom = valueY(value - whisker);
+          body += `<line x1="${point.x.toFixed(2)}" y1="${top.toFixed(2)}" x2="${point.x.toFixed(2)}" y2="${bottom.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
+          body += `<line x1="${(point.x - capWidth).toFixed(2)}" y1="${top.toFixed(2)}" x2="${(point.x + capWidth).toFixed(2)}" y2="${top.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
+          body += `<line x1="${(point.x - capWidth).toFixed(2)}" y1="${bottom.toFixed(2)}" x2="${(point.x + capWidth).toFixed(2)}" y2="${bottom.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
+        });
+      }
     });
     // c:upDownBars fills a bar between the first two series at each category:
     // green (upBars) when the second series is higher, red (downBars) when lower.
