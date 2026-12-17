@@ -677,7 +677,14 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             : chart.categoryLabelAlign === 'r'
               ? 'end'
               : 'middle';
-        body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${anchor}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}"${chartTextWeight(chart.categoryLabelStyle)} fill="${categoryColor}">${escape(line)}</text>`;
+        // c:catAx/c:txPr/a:bodyPr@rot rotates each category tick label about its
+        // own anchor.
+        const rot = chart.categoryLabelRotation;
+        const labelTransform =
+          rot !== undefined && Math.abs(rot) >= 0.01
+            ? ` transform="rotate(${rot} ${labelX.toFixed(2)} ${labelY.toFixed(2)})"`
+            : '';
+        body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}"${labelTransform} text-anchor="${anchor}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}"${chartTextWeight(chart.categoryLabelStyle)} fill="${categoryColor}">${escape(line)}</text>`;
       });
     });
   if (axisScale) {
