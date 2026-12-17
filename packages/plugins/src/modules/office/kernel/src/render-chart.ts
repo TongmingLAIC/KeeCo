@@ -309,11 +309,13 @@ export interface DisplayChart {
     /** c:errBars: how the whisker half-length is derived. fixedVal reads
      *  c:val as absolute units, stdErr uses the series standard error, stdDev
      *  scales the sample deviation by c:val, percentage scales each point by
-     *  c:val percent. */
+     *  c:val percent. c:errBarType picks which side(s) draw: both (default),
+     *  plus (above only) or minus (below only). */
     errorBar?:
       | {
           type: 'fixedVal' | 'stdDev' | 'stdErr' | 'percentage';
           value?: number | undefined;
+          direction?: 'both' | 'plus' | 'minus' | undefined;
         }
       | undefined;
     /** c:trendline: the fit line's type, plus c:order (polynomial) or c:period
@@ -944,7 +946,20 @@ function seriesOf(
         errBarsType === 'percentage'
           ? errBarsType
           : undefined;
-      const errorBar = errorBarType ? { type: errorBarType, value: errorBarValue } : undefined;
+      // c:errBarType "plus"/"minus" draws a one-sided whisker; "both" is default.
+      const errBarTypeNode = errBarsNode && directChildren(errBarsNode, NS.chart, 'errBarType')[0];
+      const errBarDirectionRaw = errBarTypeNode ? attr(errBarTypeNode, 'val') : undefined;
+      const errBarDirection: 'both' | 'plus' | 'minus' | undefined =
+        errBarDirectionRaw === 'plus' || errBarDirectionRaw === 'minus'
+          ? errBarDirectionRaw
+          : undefined;
+      const errorBar = errorBarType
+        ? {
+            type: errorBarType,
+            value: errorBarValue,
+            ...(errBarDirection !== undefined ? { direction: errBarDirection } : {})
+          }
+        : undefined;
       // c:trendline/c:trendlineType picks the fit: linear, exp, log, poly,
       // power or movingAvg. c:order is the polynomial degree, c:period the
       // moving-average window.
