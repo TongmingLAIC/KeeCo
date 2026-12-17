@@ -513,10 +513,7 @@ it('keeps plain K working in the unified shell while its navigation owns Ctrl+K'
               // included; mirror that here.
               navigation={
                 <nav aria-label="工作区导航">
-                  <WorkspaceSidebarHistory
-                    available
-                    beforeNavigate={() => true}
-                  />
+                  <WorkspaceSidebarHistory available beforeNavigate={() => true} />
                 </nav>
               }
             />
@@ -1071,29 +1068,28 @@ it('keeps the standard history width on large displays and adapts on smaller one
   }
 });
 
-it('reserves space beside the rail without overwriting a wider history preference', async () => {
+it('constrains the history column on a narrow window without overwriting a wider preference', async () => {
   appearance.compact = false;
   localStorage.setItem('keeco.session.history-width', '520');
-  render(
-    <MemoryRouter>
-      <SessionLayout navigation={<nav className="workspace-rail" />} />
-    </MemoryRouter>
-  );
-  const history = await screen.findByRole('navigation', { name: '会话历史' });
-  const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
-  const host = history.parentElement!;
-  const rail = host.querySelector('.workspace-rail')!;
-  Object.defineProperty(rail, 'offsetWidth', { value: 56 });
-  Object.defineProperty(host, 'clientWidth', { configurable: true, value: 768 });
-  fireEvent(window, new Event('resize'));
-  expect(history.style.width).toBe('232px');
-  expect(separator.getAttribute('aria-valuemax')).toBe('232');
-  expect(separator.getAttribute('aria-valuenow')).toBe('232');
-  expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
-  Object.defineProperty(host, 'clientWidth', { value: 1512 });
-  fireEvent(window, new Event('resize'));
-  expect(history.style.width).toBe('520px');
-  expect(separator.getAttribute('aria-valuemax')).toBe('520');
+  const previous = window.innerWidth;
+  try {
+    setViewportWidth(900);
+    render(<Fixture initialEntry="/session/one" />);
+    const history = await screen.findByRole('navigation', { name: '会话历史' });
+    const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
+    // 900 - 480 reader reserve = 420: the column yields without losing the 520 pref.
+    expect(history.style.width).toBe('420px');
+    expect(separator.getAttribute('aria-valuemax')).toBe('420');
+    expect(separator.getAttribute('aria-valuenow')).toBe('420');
+    expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
+    setViewportWidth(1512);
+    fireEvent(window, new Event('resize'));
+    expect(history.style.width).toBe('520px');
+    expect(separator.getAttribute('aria-valuemax')).toBe('520');
+    expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
+  } finally {
+    setViewportWidth(previous);
+  }
 });
 
 it('resizes the history column in both directions and restores the default width', async () => {
