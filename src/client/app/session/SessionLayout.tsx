@@ -16,7 +16,9 @@ import {
   SidebarDirectory,
   SidebarLink,
   SidebarIconButton,
-  SidebarNavigation
+  SidebarItemButton,
+  SidebarNavigation,
+  SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
 import { useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { homeDeviceParams, isDesktopHome } from '../desktop/isDesktopHome';
@@ -24,15 +26,14 @@ import { isSettingsManagedPath, settingsPageTitle } from '../settings/settingsNa
 import '../workspace/MobileNavigation.css';
 import { workspaceNavEntries } from '../workspace/workspaceNavEntries';
 /**
- * 统一 Session — layout shell: the workspace sidebar (the rail with the
- * session column absorbed) and the session surface. The application host
- * retains one sidebar; nested session routes reuse its context. History and
- * conversation share the same Session authority.
+ * 统一 Session — layout shell: history sidebar + the session surface.
+ * The application host retains one history sidebar, shown within the home area.
+ * Nested session routes reuse its context. History and conversation share the
+ * same Session authority.
  */
 
 import {
   useCallback,
-  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -67,12 +68,16 @@ import {
   type SessionLayoutContext
 } from './SessionLayoutContext';
 import './session.css';
+import type { SessionSummary } from './types';
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
+import { SessionProjectMenu } from './SessionProjectMenu';
+import { PinnedSessions } from './PinnedSessions';
+import { SidebarLoading, SidebarLoadingScope } from './SidebarLoading';
 import {
   SessionActivityProvider,
+  SessionActivityIndicator,
   type ActiveSessionActivity
 } from './SessionActivityIndicator';
-import { WorkspaceSidebarHistory } from '../workspace/WorkspaceSessionSidebar';
-import type { SessionSummary } from './types';
 
 function isEditableShortcutTarget(target: EventTarget | null): boolean {
   const element =
@@ -85,8 +90,7 @@ function isEditableShortcutTarget(target: EventTarget | null): boolean {
     if (value === null) continue;
     const normalized = value.trim().toLowerCase();
     if (normalized === 'false') return false;
-    if (normalized === '' || normalized === 'true') return true;
-    if (normalized === 'plaintext-only') return true;
+    if (normalized === '' || normalized === 'true' || normalized === 'plaintext-only') return true;
   }
   return false;
 }
@@ -130,9 +134,11 @@ interface SessionLayoutProps {
    * same protection beforeunload gives the page on the web.
    */
   routeBackRefusal?: () => boolean;
+  /** Right dock tool panel; only the unified workspace host mounts one. */
+  toolPanel?: ReactNode;
 }
 
-/** Nested session routes reuse the host's sidebar rather than mount a second one. */
+/** Nested session routes reuse the host's history rather than mount a second sidebar. */
 export default function SessionLayout(props: SessionLayoutProps) {
   useInterfaceLanguage();
   const mobile = useMobileForm();
@@ -147,7 +153,9 @@ export default function SessionLayout(props: SessionLayoutProps) {
       <LoadFailureScope
         dismissible
         summary={interfaceCopy('部分内容暂时无法加载')}
-        visible={mobile ? props.historyAvailable : true}
+        visible={
+          mobile ? props.historyAvailable : props.historyAvailable || props.historyPersistent
+        }
       >
         <SessionLayoutHost {...props} />
       </LoadFailureScope>
@@ -161,9 +169,10 @@ function SessionLayoutHost({
   historyAvailable = true,
   historyVisited = historyAvailable,
   historyPersistent = false,
-  routeBackRefusal
+  routeBackRefusal,
+  toolPanel
 }: SessionLayoutProps) {
-  useInterfaceLanguage();
+  const interfaceLanguage = useInterfaceLanguage();
   const projectFilesOpener = useRef<((id: string, name: string) => void) | undefined>(undefined);
   const setProjectFilesOpener = useCallback(
     (open: ((id: string, name: string) => void) | undefined) => {
@@ -192,6 +201,8 @@ function SessionLayoutHost({
     new URLSearchParams(location.search).get(activeId ? 'device' : 'homeDevice') ?? '';
   const [historyDevice, setHistoryDevice] = useState(routeDevice);
   useEffect(() => setHistoryDevice(routeDevice), [routeDevice]);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [activeSession, reportActiveSession] = useState<ActiveSessionActivity | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => !mobile);
   const historyPanelId = useId();
   const historyVisible = (mobile || historyColumnAvailable) && historyOpen;
@@ -271,18 +282,35 @@ function SessionLayoutHost({
   useEffect(() => {
     if (!settingsSurface) lastContentLocation.current = location.pathname + location.search;
   }, [settingsSurface, location.pathname, location.search]);
+  const closeSettings = () => {
+    if (!context.beforeNavigate?.()) return;
+    navigate(
+      typeof settingsReturnTo === 'string' &&
+        settingsReturnTo.startsWith('/') &&
+        !settingsReturnTo.startsWith('//') &&
+        !isSettingsManagedPath(settingsReturnTo.split('?')[0])
+        ? settingsReturnTo
+        : lastContentLocation.current
+    );
+  };
   const sidebarRef = useRef<HTMLElement>(null);
-  const historyColumnRef = useRef<HTMLElement>(null);
   const historyReturnFocus = useRef<HTMLElement | null>(null);
+  const openHistory = useCallback(() => {
+    historyReturnFocus.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setHistoryOpen(true);
+  }, []);
   const closeHistory = useCallback(() => {
     // Leave the subtree before React marks it hidden. Restore the opener after
     // the mobile content's inert state is removed by the existing effect cleanup.
     const focused = document.activeElement;
     if (
       focused instanceof HTMLElement &&
-      (sidebarRef.current?.contains(focused) || historyColumnRef.current?.contains(focused))
+      (sidebarRef.current?.contains(focused) || historyPanel.current?.contains(focused))
     )
       focused.blur();
+    historyDrag.current = null;
+    setHistoryResizing(false);
     setHistoryOpen(false);
   }, []);
   const hasHomeDraft = useRef(false);
@@ -357,8 +385,9 @@ function SessionLayoutHost({
     }
     return false;
   });
-  // The sidebar only moves when the reader toggles it (conversation-header
-  // button or the mobile drawer), never because workspace tabs opened or closed.
+  // The desktop history column coexists with the workspace panel: the sidebar
+  // only moves when the reader toggles it (conversation-header button or the
+  // unified rail), never because workspace tabs opened or closed.
   useEffect(() => {
     if (mobile) closeHistory();
   }, [location.pathname, navigationSearch, mobile, closeHistory]);
@@ -529,18 +558,9 @@ function SessionLayoutHost({
         projectFilesOpener.current?.(id, name);
         if (mobile) closeHistory();
       },
-      refreshHistory: () => {},
+      refreshHistory: () => setReload((value) => value + 1),
       setDraftNavigationGuard,
       reportActiveSession,
-      activeSession,
-      mobileSidebarHistory:
-        mobile && historyAvailable ? (
-          <WorkspaceSidebarHistory mobile unified onClose={closeHistory} />
-        ) : undefined,
-      reportHomeStartupPending: homeStarting ? setHomePending : undefined,
-      homeStartupVisible,
-      setSidebarPending,
-      setHistoryFetchPending,
       historyOpen: historyVisible,
       historyPanelId,
       toggleHistory: () => (historyVisible ? closeHistory() : openHistory()),
@@ -555,10 +575,7 @@ function SessionLayoutHost({
       beforeNavigate,
       navigate,
       closeHistory,
-      openHistory,
-      activeSession,
-      homeStarting,
-      homeStartupVisible
+      openHistory
     ]
   );
 
@@ -868,7 +885,7 @@ function SessionLayoutHost({
         </Modal>
       )}
       <BrowserActivityProvider
-        key={`${user?.tenantId}:${user?.id}`}
+        key={identity}
         enabled={
           status === 'authenticated' &&
           historyColumnAvailable &&
@@ -876,7 +893,7 @@ function SessionLayoutHost({
         }
       >
         <SessionActivityProvider
-          key={`${user?.tenantId}:${user?.id}`}
+          key={identity}
           active={activeSession}
           enabled={status === 'authenticated' && historyColumnAvailable}
         >
@@ -915,20 +932,10 @@ function SessionLayoutHost({
                     className="sess-history sess-history-sheet"
                     aria-label={interfaceCopy('会话历史')}
                   >
-                    <WorkspaceSidebarHistory
-                      mobile
-                      available={historyAvailable}
-                      unified={Boolean(navigation)}
-                      onClose={closeHistory}
-                      beforeNavigate={() => navigationGuard.current?.() ?? true}
-                    />
+                    {historyContent()}
                   </nav>
                 )}
               </aside>
-            ) : navigation ? (
-              /* The rail sidebar is the whole left bar: the workspace host
-                 supplies it with the session column already absorbed. */
-              navigation
             ) : (
               <SidebarNavigation
                 ref={historyPanel}
@@ -1008,7 +1015,7 @@ function SessionLayoutHost({
               </SidebarNavigation>
             )}
             <main
-              key={`${user?.tenantId}:${user?.id}`}
+              key={identity}
               className="sess-main"
               inert={(mobile && historyVisible) || undefined}
             >
@@ -1079,6 +1086,7 @@ function SessionLayoutHost({
                 {mobile && navigation && <MobileShellActionBar />}
               </MobileShellProvider>
             </main>
+            {toolPanel}
             {mobile && historyVisible && (
               <Button
                 className="mobile-navigation-dismiss"

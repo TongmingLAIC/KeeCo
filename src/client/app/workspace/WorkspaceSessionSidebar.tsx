@@ -27,7 +27,7 @@ import { PinnedSessions } from '../session/PinnedSessions';
 import { SidebarLoading, SidebarLoadingScope } from '../session/SidebarLoading';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { SessionActivityIndicator } from '../session/SessionActivityIndicator';
-import { useSharedSessionLayout } from '../session/SessionLayout';
+import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import type { SessionSummary } from '../session/types';
 
 export interface WorkspaceSidebarHistoryProps {
@@ -379,7 +379,6 @@ export function WorkspaceSidebarHistory({
         ) : (
           <SidebarLoadingScope
             overlay
-            showNotice={!homeStartupVisible}
             onPendingChange={mobile ? undefined : onSidebarPendingChange}
           >
             {status === 'authenticated' ? (
@@ -399,11 +398,7 @@ export function WorkspaceSidebarHistory({
                 key={identity}
                 compactEmpty={unified}
                 activeId={activeId}
-                activeProjectId={
-                  layout?.activeSession?.id === activeId
-                    ? layout.activeSession.projectId
-                    : sessions.find((session) => session.id === activeId)?.projectId
-                }
+                activeProjectId={sessions.find((session) => session.id === activeId)?.projectId}
                 knownSessions={sessions}
                 reload={reload}
                 beforeNavigate={() => beforeNavigate?.() ?? true}
