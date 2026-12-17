@@ -136,6 +136,8 @@ export interface DisplayChart {
   /** c:legend/c:spPr/a:ln/a:prstDash: the legend box outline dash pattern. */
   legendBorderDash?: string | undefined;
   axisLabelStyle?: ChartTextStyle | undefined;
+  /** c:valAx/c:txPr/a:bodyPr@rot: value-axis tick-label rotation in degrees. */
+  axisLabelRotation?: number | undefined;
   categoryLabelStyle?: ChartTextStyle | undefined;
   /** c:catAx/c:txPr/a:bodyPr@rot: category-axis tick-label rotation in degrees. */
   categoryLabelRotation?: number | undefined;
@@ -1342,6 +1344,12 @@ export function parseChart(
   const categoryLabelRotation = Number.isFinite(categoryLabelRotNum)
     ? categoryLabelRotNum / 60000
     : undefined;
+  // c:valAx/c:txPr/a:bodyPr@rot rotates the value tick labels (1/60000 deg).
+  const axisLabelTxPr = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'txPr')[0];
+  const axisLabelBodyPr = axisLabelTxPr && elementsByNs(axisLabelTxPr, NS.drawing, 'bodyPr')[0];
+  const axisLabelRotRaw = axisLabelBodyPr && attr(axisLabelBodyPr, 'rot');
+  const axisLabelRotNum = axisLabelRotRaw !== undefined ? Number(axisLabelRotRaw) : NaN;
+  const axisLabelRotation = Number.isFinite(axisLabelRotNum) ? axisLabelRotNum / 60000 : undefined;
   const roundedNode = directChildren(chartRoot, NS.chart, 'roundedCorners')[0];
   const roundedCorners = roundedNode
     ? ['1', 'true'].includes(attr(roundedNode, 'val') ?? '1')
@@ -1383,6 +1391,7 @@ export function parseChart(
     ...(legendLine.width ? { legendBorderWidth: legendLine.width } : {}),
     ...(legendLine.dash ? { legendBorderDash: legendLine.dash } : {}),
     axisLabelStyle,
+    ...(axisLabelRotation !== undefined ? { axisLabelRotation } : {}),
     categoryLabelStyle,
     ...(categoryLabelRotation !== undefined ? { categoryLabelRotation } : {}),
     dataLabelStyle: dataLabels.style,
