@@ -1103,6 +1103,44 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     series.pointColors?.[index] ??
     ((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) ||
       series.color);
+  // c:ser/c:spPr/a:gradFill paints the bars with a gradient. Register one
+  // <linearGradient> per series the first time a bar needs it.
+  let gradientSeq = 0;
+  const gradientDefs: string[] = [];
+  const gradientPaint = (series: DisplayChart['series'][number], value: number): string | null => {
+    if (!series.gradient || series.noFill) return null;
+    const invert = series.invertNegative ?? chart.invertIfNegative;
+    if (invert && value < 0) return null;
+    const { stops, angleDeg } = series.gradient;
+    const id = `chart-grad-${gradientSeq++}`;
+    const angle = ((angleDeg % 360) * Math.PI) / 180;
+    const x2 = (Math.cos(angle) + 1) / 2;
+    const y2 = (Math.sin(angle) + 1) / 2;
+    const stopMarkup = stops
+      .map(
+        (stop) => `<stop offset="${(stop.offset * 100).toFixed(1)}%" stop-color="${stop.color}"/>`
+      )
+      .join('');
+    gradientDefs.push(
+      `<linearGradient id="${id}" x1="${(1 - x2).toFixed(3)}" y1="${(1 - y2).toFixed(3)}" x2="${x2.toFixed(3)}" y2="${y2.toFixed(3)}">${stopMarkup}</linearGradient>`
+    );
+    return `url(#${id})`;
+  };
+  // A bar's paint: a series gradient wins over the flat colour when the bar is
+  // not a per-point override and not an inverted negative.
+  const barPaint = (
+    series: DisplayChart['series'][number],
+    seriesIndex: number,
+    index: number,
+    value: number
+  ): string => {
+    const color = barColor(series, seriesIndex, index);
+    if (color === series.color) {
+      const paint = gradientPaint(series, value);
+      if (paint) return paint;
+    }
+    return barFill(color, value, series);
+  };
   // A bar/column's a:ln outline becomes the rect's stroke, including its dash.
   const barOutline = (series: DisplayChart['series'][number]) =>
     series.outlineColor
@@ -1360,7 +1398,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const top = stacked ? groupTop : groupTop + seriesIndex * barH * (1 - overlap / 100);
         const barOpacity =
           series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-        body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${barFill(barColor(series, seriesIndex, index), value, series)}"${barOutline(series)}${barOpacity}/>`;
+        body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${barPaint(series, seriesIndex, index, value)}"${barOutline(series)}${barOpacity}/>`;
         // c:errBars on a horizontal bar: a whisker through the bar's value.
         if (series.errorBar) {
           const raw = series.values[index] ?? 0;
@@ -1759,7 +1797,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const height = Math.abs(end - start);
       const left = stacked ? groupLeft : groupLeft + seriesIndex * barW * (1 - overlap / 100);
       const barOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${barFill(barColor(series, seriesIndex, index), value, series)}"${barOutline(series)}${barOpacity}/>`;
+      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${barPaint(series, seriesIndex, index, value)}"${barOutline(series)}${barOpacity}/>`;
       // c:errBars on a column: a whisker through the bar's value.
       if (series.errorBar) {
         const raw = series.values[index] ?? 0;
@@ -1814,7 +1852,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       }
     });
   });
-  return body + areaSuffix;
+  return (gradientDefs.length ? `<defs>${gradientDefs.join('')}</defs>` : '') + body + areaSuffix;
 }
 function renderSmartArt(item: DisplayItem, art: DisplaySmartArt): string {
   const gap = 8;
