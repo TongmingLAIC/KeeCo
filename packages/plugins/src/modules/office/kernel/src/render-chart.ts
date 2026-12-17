@@ -812,10 +812,14 @@ function seriesOf(
   return elementsByNs(plot, NS.chart, 'ser')
     .map((series, index) => {
       const tx = elementsByNs(series, NS.chart, 'tx')[0];
+      // A series name is a c:tx/c:v, a c:tx/c:strRef/c:strCache, or rich text
+      // c:tx/c:rich/a:p/a:r/a:t. The direct c:v read returns '' (not undefined)
+      // when absent, so a `??` chain short-circuits before the rich fallback;
+      // use `||` to fall through empty results.
       const name =
-        cacheValues(tx && elementsByNs(tx, NS.chart, 'strCache')[0], 'v')[0] ??
-        xmlText(tx && directChildren(tx, NS.chart, 'v')[0]) ??
-        xmlText(tx) ??
+        cacheValues(tx && elementsByNs(tx, NS.chart, 'strCache')[0], 'v')[0] ||
+        xmlText(tx && directChildren(tx, NS.chart, 'v')[0]) ||
+        titleText(tx) ||
         `系列 ${index + 1}`;
       // A `#REF!` in a series value or category reference means the source
       // range is gone - usually the worksheet it read was deleted. Excel keeps
