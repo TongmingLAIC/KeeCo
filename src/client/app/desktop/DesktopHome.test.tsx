@@ -769,6 +769,7 @@ it('shows the same expandable scheduled history on this phone beyond the former 
     scheduledAt: `2026-11-1${i}T06:00:00.000Z`
   }));
   setup();
+  fireEvent.click(screen.getByRole('button', { name: '定时任务运行记录' }));
   const tasks = within(screen.getByRole('region', { name: '定时任务运行记录' }));
   expect(tasks.getAllByRole('link')).toHaveLength(5);
   fireEvent.click(tasks.getByRole('button', { name: '显示更多' }));
