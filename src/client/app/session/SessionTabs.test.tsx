@@ -269,7 +269,7 @@ it('keeps tab navigation and actions reachable when widening the workspace', () 
     resize: { width: 400, min: 360, max: 800, onResize: vi.fn(), onReset: vi.fn() }
   };
   const mounted = render(<SessionTabs {...props} />);
-  const list = screen.getByRole('tablist', { name: '工具面板主标签' });
+  const list = screen.getByRole('tablist', { name: '协作内容' });
   let available = 291;
   Object.defineProperty(list, 'clientWidth', { get: () => available });
   Object.defineProperty(list, 'scrollWidth', { get: () => 454 });
@@ -581,7 +581,7 @@ it('releases drag interaction on cancellation, lost capture and full view withou
   Object.assign(separator, { setPointerCapture: vi.fn() });
   const pointer = (type: string, x: number) =>
     fireEvent(separator, new MouseEvent(type, { bubbles: true, button: 0, clientX: x }));
-  const workspace = screen.getByRole('complementary', { name: '会话协作标签页' });
+  const workspace = screen.getByRole('complementary', { name: '工具面板' });
   for (const ending of ['pointercancel', 'lostpointercapture']) {
     pointer('pointerdown', 600);
     expect(workspace.getAttribute('data-resizing')).toBe('true');

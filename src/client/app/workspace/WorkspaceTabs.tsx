@@ -151,7 +151,7 @@ export function WorkspaceTabs({
   // 无任何标签或窄屏 compact 仍整体隐藏。
   const collapsedRail = !compact && !active && stripTabs.length > 0;
   const railFocusKey = collapsedRail ? stripTabs[0]?.key : undefined;
-  const stripIndex = new Map(tabs.map((tab) => [tab.key, 0]));
+  const stripIndex = new Map<string, number>();
   {
     let index = 0;
     for (const tab of stripTabs) stripIndex.set(tab.key, index++);
@@ -313,10 +313,7 @@ export function WorkspaceTabs({
               }}
             />
           )}
-          {/* 收起 rail 只显示真实标签：start 伪标签仍可经「+」打开，rail 空间留给真标签。 */}
-          {tabs
-            .filter((tab) => !collapsedRail || tab.kind !== 'start')
-            .map((tab, index) => {
+          {stripTabs.map((tab, index) => {
             const label = workspaceTabLabel(tab, tabs);
             const site =
               tab.kind === 'interaction-resource' &&
