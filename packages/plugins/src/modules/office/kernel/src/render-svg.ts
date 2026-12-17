@@ -764,12 +764,17 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const showSeriesName = point ? point.showSeriesName === true : chart.showSeriesName === true;
       if (showValues || showPercent || showCategoryName || showSeriesName) {
         // c:dLblPos moves a slice label radially: inEnd near the centre, inBase
-        // at the inner edge, ctr mid-slice, outEnd/bestFit near the rim (the
-        // default the renderer used for every slice before).
+        // at the inner edge, ctr mid-slice, outEnd/bestFit beyond the rim (the
+        // default with no position keeps the renderer's in-slice 0.62 radius).
         const labelPosition = point?.position ?? chart.dataLabelPosition;
+        // An outside label (outEnd/bestFit) floats beyond the rim and is joined
+        // to its slice by a leader line unless c:showLeaderLines turns it off.
+        const outside = labelPosition === 'outEnd' || labelPosition === 'bestFit';
+        const showLeader = outside && chart.showLeaderLines !== false;
         const bandStart = inner;
-        const labelRadius =
-          labelPosition === 'inEnd'
+        const labelRadius = outside
+          ? r * 1.12
+          : labelPosition === 'inEnd'
             ? bandStart + (r - bandStart) * 0.2
             : labelPosition === 'inBase'
               ? bandStart + (r - bandStart) * 0.35
@@ -780,6 +785,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
                   : r * 0.62;
         const labelX = sliceX + labelRadius * Math.cos(middle);
         const labelY = sliceY + labelRadius * Math.sin(middle);
+        if (showLeader) {
+          const rimX = sliceX + r * Math.cos(middle);
+          const rimY = sliceY + r * Math.sin(middle);
+          body += `<line x1="${rimX.toFixed(2)}" y1="${rimY.toFixed(2)}" x2="${labelX.toFixed(2)}" y2="${labelY.toFixed(2)}" stroke="${chart.axisLineColor ?? '#94A3B8'}" stroke-width="1"/>`;
+        }
         const style = point?.style ?? chart.dataLabelStyle;
         const size = ((style?.fontSizePt ?? 10) * 4) / 3;
         const colorText = style?.color ?? dataColor;
