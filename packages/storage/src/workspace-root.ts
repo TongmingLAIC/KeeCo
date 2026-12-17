@@ -1,5 +1,5 @@
 import { statfs as statfsNode } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
+import path from 'node:path';
 
 /**
  * Default project workspace root selection (feat/project-default-workspace).
@@ -94,13 +94,14 @@ export async function selectWorkspaceRoot(input: {
   readonly systemDrive?: string;
 }): Promise<WorkspaceRootResolution> {
   const { dataRoot, configuredRoot, platform, statfs, thresholdBytes } = input;
+  const pathApi = platform === 'win32' ? path.win32 : path;
   if (configuredRoot !== undefined && configuredRoot !== '') {
-    if (!isAbsolute(configuredRoot))
+    if (!pathApi.isAbsolute(configuredRoot))
       throw new TypeError('personal.workspaceRoot must be an absolute path');
-    return measure(statfs, resolve(configuredRoot), 'configured-root', thresholdBytes);
+    return measure(statfs, pathApi.resolve(configuredRoot), 'configured-root', thresholdBytes);
   }
   const fallback = (): WorkspaceRootResolution => ({
-    root: resolve(join(resolve(dataRoot), WORKSPACE_FALLBACK_DIR_NAME)),
+    root: pathApi.resolve(pathApi.join(pathApi.resolve(dataRoot), WORKSPACE_FALLBACK_DIR_NAME)),
     source: 'data-root-fallback',
     freeBytes: null,
     thresholdBytes
@@ -111,7 +112,7 @@ export async function selectWorkspaceRoot(input: {
   const dStats = await tryStatfs(statfs, d);
   if (dStats && dStats.freeBytes >= thresholdBytes)
     return {
-      root: join(d, WORKSPACE_ROOT_DIR_NAME),
+      root: pathApi.join(d, WORKSPACE_ROOT_DIR_NAME),
       source: 'd-drive',
       freeBytes: dStats.freeBytes,
       thresholdBytes
@@ -127,7 +128,7 @@ export async function selectWorkspaceRoot(input: {
   }
   if (best)
     return {
-      root: join(best.root, WORKSPACE_ROOT_DIR_NAME),
+      root: pathApi.join(best.root, WORKSPACE_ROOT_DIR_NAME),
       source: 'largest-drive',
       freeBytes: best.freeBytes,
       thresholdBytes
