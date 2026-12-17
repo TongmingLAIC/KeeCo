@@ -72,6 +72,9 @@ export interface DisplayChart {
   showMarkers?: boolean | undefined;
   /** c:lineChart/c:dropLines: a vertical line from each point to the axis. */
   dropLines?: boolean | undefined;
+  /** c:lineChart/c:hiLowLines: a vertical line spanning each category's
+   *  highest and lowest series values. */
+  hiLowLines?: boolean | undefined;
   /** Line marker symbol (c:marker/c:symbol@val); 'circle' when unset. */
   markerSymbol?: string | undefined;
   /** Line marker size in points (c:marker/c:size@val); 4px when unset. */
@@ -1132,6 +1135,7 @@ export function parseChart(
     dataLabelPosition: dataLabels.position,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     dropLines: kind === 'line' && !!directChildren(host, NS.chart, 'dropLines').length,
+    hiLowLines: kind === 'line' && !!directChildren(host, NS.chart, 'hiLowLines').length,
     markerSymbol: kind === 'line' && markerSymbolName ? markerSymbolName : undefined,
     markerSizePt: kind === 'line' ? markerSize : undefined,
     valueAxis: valueAxisNode
