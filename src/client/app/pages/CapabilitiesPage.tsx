@@ -177,17 +177,17 @@ function CapabilityPageContent() {
       </CapabilitiesWorkspace>
     );
   }
-  const panel = params.get('panel');
+  const panelParam = params.get('panel');
   if (
     native &&
     category === 'plugins' &&
     params.has('plugin') &&
-    (panel === 'skill' || panel === 'mcp' || panel === 'sharing')
+    (panelParam === 'skill' || panelParam === 'mcp' || panelParam === 'sharing')
   )
     return (
       <MobileMemberDetail
         key={JSON.stringify([owner, user?.tenantId, location.search])}
-        category={panel === 'skill' ? 'skills' : 'mcp'}
+        category={panelParam === 'skill' ? 'skills' : 'mcp'}
       />
     );
   const plugin = category === 'plugins' && params.get('plugin');

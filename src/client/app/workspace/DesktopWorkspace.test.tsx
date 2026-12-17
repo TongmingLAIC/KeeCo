@@ -372,8 +372,6 @@ describe('unified application shell', () => {
     }
   });
 
-  it('opens capability management directly from the rail', async () => {
-
   it('opens the market tab of the dock panel from the rail without leaving the surface', async () => {
     const router = setup();
     const rail = screen.getByRole('navigation', { name: '主导航' });
@@ -418,10 +416,6 @@ describe('unified application shell', () => {
 
   it('keeps the session sidebar beside the capability catalog and toggles it from the rail', async () => {
     const router = setup('/market/plugins?search=插件');
-    console.log(
-      'NOTICE_AT_SETUP:',
-      JSON.stringify(screen.queryAllByRole('alert').map((alert) => alert.textContent).join('|'))
-    );
     const rail = screen.getByRole('navigation', { name: '主导航' });
     const navigation = screen.getByRole('navigation', { name: '能力分类' });
     expect(within(navigation).getByRole('link', { name: '模型服务' }).getAttribute('href')).toBe(
