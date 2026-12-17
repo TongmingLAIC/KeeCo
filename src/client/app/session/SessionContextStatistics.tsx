@@ -13,6 +13,7 @@ import { PickerPopover, PickerPopoverDialog } from '@keeco/components/basic/Pick
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useSessionApi } from './SessionAccess';
+import { tokenAmount } from './token-amount';
 import './SessionContextStatistics.css';
 
 const labels: Record<ContextCategory, string> = {
@@ -45,13 +46,7 @@ export function contextShares(statistics: ModelContextStatistics) {
   return rows.sort((a, b) => b.weight - a.weight);
 }
 
-/** Compact token counts: 12.7k, 128k, 980. */
-export function tokenAmount(value: number) {
-  if (value < 1000) return String(Math.round(value));
-  const thousands = value / 1000;
-  if (thousands >= 100) return `${Math.round(thousands)}k`;
-  return `${Number(thousands.toFixed(1))}k`;
-}
+export { tokenAmount } from './token-amount';
 
 export function ContextStatisticsContent({ data }: { data: Statistics }) {
   useInterfaceLanguage();
