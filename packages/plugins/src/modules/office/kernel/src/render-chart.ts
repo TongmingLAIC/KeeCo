@@ -79,6 +79,8 @@ export interface DisplayChart {
   showLegendKey?: boolean | undefined;
   /** c:dLbls/c:spPr fill: a background box behind each data label. */
   dataLabelFill?: string | undefined;
+  /** c:dLbls/c:txPr/a:bodyPr@rot: data-label text rotation in degrees. */
+  dataLabelRotation?: number | undefined;
   showMarkers?: boolean | undefined;
   /** c:lineChart/c:dropLines: a vertical line from each point to the axis. */
   dropLines?: boolean | undefined;
@@ -615,6 +617,7 @@ function parseDataLabels(
   leaderLines: boolean | undefined;
   legendKey: boolean;
   fill: string | undefined;
+  rotation: number | undefined;
   points: Record<number, ChartPointLabel>;
 } {
   const blocks = [
@@ -634,6 +637,7 @@ function parseDataLabels(
   let style: ChartTextStyle | undefined;
   let leaderLines: boolean | undefined;
   let fill: string | undefined;
+  let rotation: number | undefined;
   const points: Record<number, ChartPointLabel> = {};
   for (const block of blocks) {
     // c:dLbls/c:delete val="1" turns every label off for the series, overriding
@@ -668,6 +672,12 @@ function parseDataLabels(
       const blockSpPr = directChildren(block, NS.chart, 'spPr')[0];
       const blockFill = blockSpPr && elementsByNs(blockSpPr, NS.drawing, 'solidFill')[0];
       fill = colorValue(blockFill, resolveColor) ?? fill;
+      // c:txPr/a:bodyPr@rot rotates the data-label text (1/60000 degree).
+      const blockTxPr = directChildren(block, NS.chart, 'txPr')[0];
+      const blockBodyPr = blockTxPr && elementsByNs(blockTxPr, NS.drawing, 'bodyPr')[0];
+      const blockRotRaw = blockBodyPr && attr(blockBodyPr, 'rot');
+      const blockRot = blockRotRaw !== undefined ? Number(blockRotRaw) : NaN;
+      if (Number.isFinite(blockRot)) rotation = blockRot / 60000;
     }
     for (const entry of entries) {
       const index = Number(attr(directChildren(entry, NS.chart, 'idx')[0] ?? entry, 'val'));
@@ -719,7 +729,7 @@ function parseDataLabels(
     separator ??= point.separator;
     position ??= point.position;
   }
-  return { ...global, separator, format, position, style, leaderLines, fill, points };
+  return { ...global, separator, format, position, style, leaderLines, fill, rotation, points };
 }
 
 function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
@@ -1203,6 +1213,7 @@ export function parseChart(
     showLeaderLines: dataLabels.leaderLines,
     showLegendKey: dataLabels.legendKey,
     dataLabelFill: dataLabels.fill,
+    dataLabelRotation: dataLabels.rotation,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     dropLines: kind === 'line' && !!directChildren(host, NS.chart, 'dropLines').length,
     hiLowLines: kind === 'line' && !!directChildren(host, NS.chart, 'hiLowLines').length,

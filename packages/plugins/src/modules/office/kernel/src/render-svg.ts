@@ -751,8 +751,14 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     );
     const swatch = legendKeySwatch(String(value), px, py, anchor, size, color);
     const background = labelBackground(String(value), px, py, anchor, size);
-    return `${background}${swatch}<text x="${px.toFixed(2)}" y="${py.toFixed(2)}" text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
+    const transform = labelRotation(px, py);
+    return `${background}${swatch}<text x="${px.toFixed(2)}" y="${py.toFixed(2)}"${transform} text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
   };
+  // c:dLbls/c:txPr/a:bodyPr@rot rotates the data-label text about its anchor.
+  const labelRotation = (px: number, py: number) =>
+    chart.dataLabelRotation !== undefined && Math.abs(chart.dataLabelRotation) >= 0.01
+      ? ` transform="rotate(${chart.dataLabelRotation} ${px.toFixed(2)} ${py.toFixed(2)})"`
+      : '';
   // c:dLbls/c:spPr paints a filled box behind a data label. Text width is
   // estimated from the glyph count, matching the swatch and layout estimates.
   const labelBackground = (
@@ -876,9 +882,10 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           point?.text ??
           (parts.length ? parts.join(point?.separator ?? chart.dataLabelSeparator ?? ' · ') : '');
         if (text) {
+          const baseline = labelY + size * 0.35;
           body += labelBackground(text, labelX, labelY, 'middle', size);
           body += legendKeySwatch(text, labelX, labelY, 'middle', size, color);
-          body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(text)}</text>`;
+          body += `<text x="${labelX.toFixed(2)}" y="${baseline.toFixed(2)}"${labelRotation(labelX, baseline)} text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(text)}</text>`;
         }
       }
       angle = next;
