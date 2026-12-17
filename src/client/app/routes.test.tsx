@@ -18,6 +18,7 @@ import { createTenantConsoleRoutes } from '@keeco/plugins/tenant-console/client/
 import { createPlatformConsoleRoutes } from '@keeco/plugins/platform-console/client/routes';
 import { applicationRoutes, router } from './routes';
 import { SettingsCenter } from './settings/SettingsCenter';
+import { SettingsPanelGate } from './settings/settingsPanelRoute';
 import { resolveManagementRoute } from './workspace/menu/resolve';
 
 describe('application routes', () => {
@@ -241,10 +242,10 @@ describe('application routes', () => {
     const routes = (host?.element as { props: { routes: RouteObject[] } }).props.routes;
     const layoutFor = (path: string) =>
       matchRoutes(routes, path)?.find(
-        ({ route }) => (route.element as { type?: unknown })?.type === SettingsCenter
-      )?.route.element;
+        ({ route }) => (route.element as { type?: unknown })?.type === SettingsPanelGate
+      )?.route.element as { props: { children: { type?: unknown } } } | undefined;
     const layout = layoutFor('/settings');
-    expect(layout).toBeTruthy();
+    expect(layout?.props.children.type).toBe(SettingsCenter);
     for (const path of [
       '/notifications',
       '/profile',
@@ -296,8 +297,9 @@ it.each(['agents', 'plugins', 'skills', 'mcp', 'applications'])(
     const routes = (host?.element as { props: { routes: RouteObject[] } }).props.routes;
     const matches = matchRoutes(routes, `/settings/capabilities/${category}`);
     expect(matches?.at(-1)?.route.path).toBe('/settings/capabilities/:category');
-    expect(
-      matches?.some((match) => (match.route.element as { type?: unknown })?.type === SettingsCenter)
-    ).toBe(true);
+    const gate = matches?.find(
+      ({ route }) => (route.element as { type?: unknown })?.type === SettingsPanelGate
+    )?.route.element as { props: { children: { type?: unknown } } } | undefined;
+    expect(gate?.props.children.type).toBe(SettingsCenter);
   }
 );
