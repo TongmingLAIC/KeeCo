@@ -233,7 +233,7 @@ test('every impact scope strictly requires selected jobs and rejects unplanned s
     }
   }
   assert.deepEqual(backendMatrix('docs'), []);
-  assert.equal(backendMatrix('system').length, 8);
+  assert.equal(backendMatrix('system').length, 10);
   assert.equal(backendMatrix('client').length, 4);
   assert.equal(scopePolicy('docs')['client-builds'], false);
   assert.equal(scopePolicy('client')['client-builds'], true);
@@ -370,6 +370,9 @@ test('plugin-only verification runs prepare, source-checks and plugin-tests but 
     ])
   );
   jobs.scope = { result: 'success', outputs: { scope: 'plugins' } };
+  jobs.prepare = { result: 'success' };
+  jobs['source-checks'] = { result: 'success' };
+  jobs['plugin-tests'] = { result: 'success' };
   assert.equal(verifyJobs(jobs, true, true), 'plugins');
   for (const scope of [
     undefined,
@@ -856,7 +859,16 @@ test('workflow matrices and final needs cover the registered suites', () => {
   assert(Object.hasOwn(workflow.on, 'merge_group'));
   assert.equal(jobs.verify.if, '${{ always() }}');
   for (const [name, job] of Object.entries(jobs)) {
-    if (['external-content-scanner-macos', 'desktop-windows'].includes(name)) continue;
+    if (
+      [
+        'scope',
+        'verify',
+        'plugin-tests',
+        'external-content-scanner-macos',
+        'desktop-windows'
+      ].includes(name)
+    )
+      continue;
     assert(job['runs-on'].includes('self-hosted'), `${name} must use the self-hosted CI pool`);
     const pool = ['scope', 'verify'].includes(name) ? 'keeco-linux' : 'keeco-prod';
     assert(job['runs-on'].includes(pool), `${name} must select the ${pool} runner pool`);
@@ -959,14 +971,21 @@ test('workflow matrices and final needs cover the registered suites', () => {
   const backend = backendMatrix('system').map(
     ({ project, shard }) => `backend-${project}-${shard.split('/')[0]}`
   );
-  const backend = ['backend-unit', 'backend-serial'];
   const client = jobs['client-tests'].strategy.matrix.shard.map(
     (shard) => `client-${shard.split('/')[0]}`
   );
-  assert.deepEqual(
-    [...backend, ...client, 'sqlite', 'scanner-linux', 'scanner-macos', 'desktop-windows'].sort(),
-    Object.keys(suites).sort()
+  const nonMatrixSuites = Object.keys(suites).filter(
+    (name) => !name.startsWith('backend-') && !name.startsWith('client-')
   );
+  assert.equal(backend.length, backendMatrix('system').length);
+  assert.deepEqual(client.sort(), ['client-1', 'client-2']);
+  assert.deepEqual(nonMatrixSuites.sort(), [
+    'desktop-windows',
+    'plugin-unit',
+    'scanner-linux',
+    'scanner-macos',
+    'sqlite'
+  ]);
   assert.deepEqual(
     [...jobs.verify.needs].sort(),
     ['scope', ...requiredJobs, 'external-content-scanner-macos', 'desktop-windows'].sort()

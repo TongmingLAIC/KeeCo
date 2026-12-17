@@ -66,3 +66,8 @@ export async function migrateIdentityStoreDependencies(
     if (version > baseline) await pool.query(await readFile(await migrationFile(version), 'utf8'));
   }
 }
+
+export async function applyCurrentIdentityColumns(pool: Pick<Pool, 'query'>): Promise<void> {
+  for (const version of ['0110', '0368', '0730'])
+    await pool.query(await readFile(await migrationFile(version), 'utf8'));
+}

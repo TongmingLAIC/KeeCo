@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, postgresIsolatedEngine } from '@keeco/storage';
+import { createPool, numberedParameters, postgresIsolatedEngine } from '@keeco/storage';
 import { SqlConnectionCoreStore } from '@keeco/connections';
 import { credentialKey, SqlCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';

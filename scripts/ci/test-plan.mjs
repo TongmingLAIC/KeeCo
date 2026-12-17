@@ -58,6 +58,10 @@ const windowsFiles = [...sqliteFiles, ...windowsDesktopFiles];
 // These groups repeat files that a Linux job already owns.
 const repeatedGroups = ['scanner-macos', 'desktop-windows'];
 
+export function isPluginModuleUnitTest(file) {
+  return /^packages\/plugins\/src\/modules\/[^/]+\/tests\/.*\.test\.tsx?$/.test(file);
+}
+
 export function suiteDefinitions(
   directory = root,
   macos = false,
@@ -68,10 +72,17 @@ export function suiteDefinitions(
   if (!policy['client-tests'] && !policy['plugin-tests']) return {};
   const suites = {};
   if (policy['plugin-tests']) {
+    const pluginModuleTests = globSync(
+      [
+        'packages/plugins/src/modules/*/tests/**/*.test.ts',
+        'packages/plugins/src/modules/*/tests/**/*.test.tsx'
+      ],
+      { cwd: directory }
+    ).sort();
     suites['plugin-unit'] = {
       group: 'plugin-unit',
       cwd: '.',
-      args: ['--project=unit', '--testTimeout=60000', '--hookTimeout=60000'],
+      args: ['--project=unit', '--testTimeout=60000', '--hookTimeout=60000', ...pluginModuleTests],
       pluginOnly: true
     };
   }

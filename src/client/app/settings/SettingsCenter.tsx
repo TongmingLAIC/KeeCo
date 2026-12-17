@@ -165,35 +165,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
       </DesktopWindowProvider>
     </SettingsLayout>
   );
-  return (
-    <>
-      {layout}
-      {managementEntry.prompt}
-    </>
-  );
-}
-
-function SettingsIdentity() {
-  const { user, status } = useAuth();
-  const { requestLogin } = useAuthChallenge();
-  const location = useLocation();
-  return (
-    <header className="settings-identity">
-      {status === 'authenticated' ? (
-        <Link to="/profile" state={location.state} aria-label={interfaceCopy('个人中心')}>
-          <NameAvatar fullText={user?.name} size={72} />
-          <strong>{user?.name || interfaceCopy('我的账号')}</strong>
-        </Link>
-      ) : status === 'loading' ? (
-        <ContentState busy title={interfaceCopy('正在读取…')} />
-      ) : (
-        <Button htmlType="button" onClick={() => requestLogin('manual')}>
-          <NameAvatar fallbackText="K" size={72} />
-          <strong>{interfaceCopy('登录 KeeCo')}</strong>
-        </Button>
-      )}
-    </header>
-  );
+  return layout;
 }
 
 function SettingsIdentity() {

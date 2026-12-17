@@ -6,6 +6,7 @@ import Fastify, { type FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
+import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService, billingPeriod } from '@keeco/usage';
 import { registerUsageStatisticsRoutes } from '../apps/api/src/usage-statistics.js';
@@ -27,7 +28,7 @@ function usageStatisticsStore(pool: Pool) {
   const engine = postgresEngine(pool, { detached: true });
   return new SqlUsageStatisticsStore(
     engine,
-    webUsageStatisticsHost(pool, new MonthlyBudgetService(pool), async () => new Map())
+    webUsageStatisticsHost(pool, engine, new MonthlyBudgetService(pool), async () => new Map())
   );
 }
 

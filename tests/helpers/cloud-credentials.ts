@@ -17,7 +17,6 @@ export async function cloudCredentialWorld(
     maxConnections?: number;
     artifacts?: false;
     modelProviderFetch?: typeof fetch;
-    maxConnections?: number;
     pluginCommunity?: NonNullable<ReturnType<typeof configSchema.parse>['pluginCommunity']>;
     appStoreScanner?: { toolDirectory: string; tempDirectory: string };
   } = {}

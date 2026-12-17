@@ -55,7 +55,7 @@ import {
   validateStoredEvents
 } from '@keeco/harness/runtime/session';
 import type { SessionHeader } from '@keeco/harness/runtime/session';
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;

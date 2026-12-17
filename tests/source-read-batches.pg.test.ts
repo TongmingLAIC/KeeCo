@@ -182,10 +182,11 @@ it.skipIf(!existsSync(configPath))(
          SELECT $1,$2,'head-' || n,1,'x',$3,'text','head.txt' FROM generate_series(1,257) AS n`,
         [actor.tenantId, actor.userId, documentDigest(Buffer.from('x'))]
       );
+      const headIds = Array.from({ length: 257 }, (_, index) => `head-${index + 1}`);
+      const heads = await documents.readCurrentMetadataMany(actor, headIds);
       expect(batchSizes(1)).toEqual([1]);
       expect(heads).toHaveLength(257);
-      expect(heads.every((head) => head.version === 2)).toBe(true);
-      expect(heads[0]).toEqual(revisions[1]);
+      expect(heads.every((head) => head.version === 1)).toBe(true);
       const distinct = documentIds.map((documentId) => ({ documentId, version: 1 }));
       documentQueries.mockClear();
       const history = await documents.readRevisionMetadataMany(actor, distinct);

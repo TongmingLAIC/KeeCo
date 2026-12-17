@@ -1,4 +1,5 @@
 import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
+import { applyCurrentSessionColumns } from './helpers/legacy-session-schema.js';
 /**
  * US02/M01 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §3, migration 0164):
  * legacy-root alias backfill. Assistant sessions and collaborations map to

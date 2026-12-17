@@ -107,8 +107,6 @@ function accessContract(name: string, make: () => Promise<GatewayApiKeyStore>): 
         createdAt: now,
         updatedAt: now,
         serviceAccountId: null,
-        purpose: 'general',
-        appKind: 'api_key',
         rotationDueAt: null,
         replacementKeyId: null,
         hashScheme: 'legacy-sha256-hex'
@@ -233,8 +231,6 @@ describe('gateway key service fail-closed guards (in-memory)', () => {
       createdAt: now,
       updatedAt: now,
       serviceAccountId: 'sa-1',
-      purpose: 'general',
-      appKind: 'api_key',
       rotationDueAt: null,
       replacementKeyId: null,
       hashScheme: CURRENT_HASH_SCHEME
@@ -254,8 +250,6 @@ describe('gateway key service fail-closed guards (in-memory)', () => {
       createdAt: now,
       updatedAt: now,
       serviceAccountId: 'sa-1',
-      purpose: 'general',
-      appKind: 'api_key',
       rotationDueAt: null,
       replacementKeyId: 'proposed-unrestricted',
       hashScheme: CURRENT_HASH_SCHEME

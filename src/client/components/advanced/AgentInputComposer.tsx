@@ -2320,28 +2320,6 @@ export function AgentInputComposer({
       </button>
     ) : null;
 
-  const taskModeSelection =
-    taskMode && activeTaskModeLabel ? (
-      <button
-        type="button"
-        className="agent-home-command-selection agent-home-task-mode-selection"
-        aria-label={interfaceCopy('移除指令 {{v0}}', { v0: activeTaskModeLabel })}
-        disabled={inputDisabled || Boolean(taskMode.disabledReason)}
-        onClick={() => {
-          taskMode.onChange('execute');
-          composerInputRef.current?.focus({ preventScroll: true });
-        }}
-      >
-        {taskMode.goal?.active ? (
-          <Target size={16} aria-hidden />
-        ) : (
-          <ListTodo size={16} aria-hidden />
-        )}
-        <span>{activeTaskModeLabel}</span>
-        <X size={12} aria-hidden />
-      </button>
-    ) : null;
-
   const composerStartControls = (
     <>
       {!mobile ? plusControl : null}

@@ -72,6 +72,7 @@ it.each(['unconfigured', 'brief', 'video'])(
         headers
       });
       expect(before.statusCode, before.body).toBe(mode === 'unconfigured' ? 409 : 200);
+      const historyUrl = '/api/v1/knowledge-subscription/history?day=2026-12-17';
       if (mode === 'unconfigured') {
         const installations = await host.app.inject({
           url: '/api/v1/standard-plugins/installations',

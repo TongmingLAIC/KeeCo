@@ -248,7 +248,7 @@ test.each(['', '?wide=1', '?wide=1&styled=1'])(
         { base64: png.toString('base64'), clippedAt: Math.ceil(initial!.width) }
       );
       // Regular lowercase glyphs at the default size have less dark coverage than wide or bold text.
-      await expect.poll(tailInk, { timeout: 5000 }).toBeGreaterThan(24);
+      expect(tailInk).toBeGreaterThan(24);
     } finally {
       await context.close();
     }

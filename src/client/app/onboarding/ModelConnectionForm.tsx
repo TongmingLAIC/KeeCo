@@ -227,10 +227,7 @@ export function ModelSetupWizard({
   const [discoveryNotice, setDiscoveryNotice] = useState('');
   const [discoveryFailed, setDiscoveryFailed] = useState(false);
   const [refreshedCount, setRefreshedCount] = useState(0);
-  const discoveryMessage =
-    typeof discoveryNotice === 'string'
-      ? interfaceCopy(discoveryNotice, { count: refreshedCount })
-      : discoveryNotice.message;
+  const discoveryMessage = interfaceCopy(discoveryNotice, { count: refreshedCount });
   const [modelOptionsOpen, setModelOptionsOpen] = useState(false);
   const modelInput = useRef<ComponentRef<typeof AutoComplete>>(null);
   const working = busy || discovering;
@@ -334,7 +331,7 @@ export function ModelSetupWizard({
         setDiscoveryFailed(true);
         setDiscoveryNotice(
           cause instanceof ApiError && cause.message.trim()
-            ? cause
+            ? cause.message
             : '模型列表加载失败，请检查地址、密钥与接口格式后重试；不支持模型列表的服务可手动输入模型名称。'
         );
       }
@@ -399,7 +396,7 @@ export function ModelSetupWizard({
         setDiscoveryFailed(true);
         setDiscoveryNotice(
           cause instanceof ApiError && cause.message.trim()
-            ? cause
+            ? cause.message
             : '模型列表刷新失败，请检查地址、密钥与接口格式后重试。'
         );
       }

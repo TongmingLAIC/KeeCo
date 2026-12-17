@@ -50,7 +50,7 @@ import {
   MobileShellTopBar
 } from '@keeco/components/mobile/MobileShell';
 import { useAuth } from '@keeco/shared/auth';
-import { keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ApiError } from '@keeco/shared/api';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
@@ -486,10 +486,8 @@ function SessionLayoutHost({
     const changed = () => setReload((value) => value + 1);
     window.addEventListener('keeco-projects-changed', changed);
     window.addEventListener('keeco-session-metadata-changed', changed);
-    const resumed = (event: Event) => {
-      if (status !== 'authenticated' || document.visibilityState === 'hidden') return;
-      if (event.type === 'visibilitychange' && titlePollingActiveRef.current) return;
-      changed();
+    const resumed = () => {
+      if (status === 'authenticated' && document.visibilityState !== 'hidden') changed();
     };
     window.addEventListener('focus', resumed);
     document.addEventListener('visibilitychange', resumed);

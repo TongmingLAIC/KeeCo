@@ -78,7 +78,6 @@ const PermissionActivityRoute = lazy(() => import('./permissions/PermissionActiv
 const AppLayout = appLayoutRoute.Component;
 const SessionLayout = sessionLayoutRoute.Component;
 const SessionPage = sessionPageRoute.Component;
-const desktopWorkspaceRoute = routeModule(() => import('./workspace/DesktopWorkspace'));
 const MeetingAgendaPage = lazy(() =>
   import('@keeco/plugins/agenda/client').then((module) => ({
     default: module.MeetingAgendaSurface

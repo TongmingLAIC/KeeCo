@@ -2,7 +2,6 @@ import { accountAuthority } from './helpers/account-world.js';
 import { openIdentityDirectory } from './helpers/identity-directory.js';
 import Fastify from 'fastify';
 import { agentCardPath } from '@keeco/contracts';
-import { newEntityId } from '@keeco/ids';
 import {
   createMemorySessionCore,
   InMemorySessionStore,

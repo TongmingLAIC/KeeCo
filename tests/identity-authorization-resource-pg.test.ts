@@ -12,6 +12,7 @@ import {
   migrateIdentityStoreDependencies,
   migrationFile
 } from './helpers/migration-baseline.js';
+import { applyCurrentIdentityColumns } from './helpers/migration-baseline.js';
 import {
   AuthorizationUnavailableError,
   IdentityAuthorizationService,

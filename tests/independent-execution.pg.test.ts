@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { writableColumns } from './helpers/record-copy.js';
 import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';

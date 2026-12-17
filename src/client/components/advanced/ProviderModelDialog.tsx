@@ -580,11 +580,7 @@ export function ProviderModelDialog({
             </FormFull>
           </FormSection>
         )}
-        <FormSection
-          title={
-            editing || manualOnly || discoveryUnsupported ? undefined : interfaceCopy('手动添加')
-          }
-        >
+        <FormSection title={editing || manualOnly ? undefined : interfaceCopy('手动添加')}>
           <FormFull>
             <Form.Item
               name="upstreamModelId"

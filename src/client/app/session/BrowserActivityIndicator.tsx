@@ -20,7 +20,7 @@ const Context = createContext<readonly Location[]>([]);
 
 const pagesChanged = new EventTarget();
 export function notifyBrowserPagesChanged() {
-  pagesChanged.notify();
+  pagesChanged.dispatchEvent(new Event('change'));
 }
 
 /** One owner-authorized poll for the whole sidebar, independent of mounted tabs. */
@@ -87,62 +87,6 @@ export function BrowserActivityProvider({
       poll.dispose();
     };
   }, [enabled]);
-  useIdlePoll({
-    enabled,
-    intervalMs: ACTIVE_INTERVAL_MS,
-    idleIntervalsMs: [ACTIVE_INTERVAL_MS, ...IDLE_INTERVAL_MS],
-    errorIntervalsMs: [ACTIVE_INTERVAL_MS, IDLE_INTERVAL_MS[0]],
-    shouldRetryError: () => true,
-    signal: pagesChanged,
-    wakeOnOnline: false,
-    onError: () => {
-      if (publishedRef.current !== '[]') {
-        publishedRef.current = '[]';
-        setLocations([]);
-      }
-    },
-    poll: async ({ signal }) => {
-      const sessions = sessionsRef.current;
-      const { resources } = await interactionsApi.browserActivity(signal);
-      const ids = new Set(resources.flatMap((resource) => resource.sessionIds));
-      for (const id of sessions.keys()) if (!ids.has(id)) sessions.delete(id);
-      await Promise.all(
-        [...ids].map(async (id) => {
-          if (Date.now() - (sessions.get(id)?.at ?? 0) < 30000) return;
-          try {
-            const { session } = await getSessionDetail(id, signal);
-            sessions.set(id, { value: session, at: Date.now() });
-          } catch {
-            sessions.delete(id);
-          }
-        })
-      );
-      if (signal.aborted) return 'idle';
-      // Poll responses always carry fresh object identities. Publish only
-      // real changes so an idle tick does not re-render every session row
-      // through the context.
-      const next = resources.flatMap((resource) =>
-        !resource.sessionIds.length
-          ? resource.pages.map((page) => ({ resourceId: resource.resourceId, page }))
-          : resource.sessionIds.flatMap((id) => {
-              const session = sessions.get(id)?.value;
-              return session
-                ? resource.pages.map((page) => ({
-                    resourceId: resource.resourceId,
-                    page,
-                    session
-                  }))
-                : [];
-            })
-      );
-      const canonical = JSON.stringify(next);
-      if (canonical !== publishedRef.current) {
-        publishedRef.current = canonical;
-        setLocations(next);
-      }
-      return resources.length ? 'active' : 'idle';
-    }
-  });
   return <Context.Provider value={enabled ? locations : []}>{children}</Context.Provider>;
 }
 
