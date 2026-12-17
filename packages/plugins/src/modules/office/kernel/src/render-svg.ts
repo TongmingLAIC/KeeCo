@@ -808,6 +808,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
       }
     }
+    // c:valAx/c:txPr/a:bodyPr@rot rotates each value tick label about its anchor.
+    const axisLabelRot = chart.axisLabelRotation;
+    const axisLabelTransform = (px: number, py: number) =>
+      axisLabelRot !== undefined && Math.abs(axisLabelRot) >= 0.01
+        ? ` transform="rotate(${axisLabelRot} ${px.toFixed(2)} ${py.toFixed(2)})"`
+        : '';
     for (const tick of axisScale.ticks) {
       if (horizontal) {
         const px = valueX(tick);
@@ -823,7 +829,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           const labelY = far ? y - geometry.axisPx * 0.35 : y + h + geometry.axisPx * 1.1;
           const label =
             chart.valueAxis?.labelsVisible !== false
-              ? `<text x="${px.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
+              ? `<text x="${px.toFixed(2)}" y="${labelY.toFixed(2)}"${axisLabelTransform(px, labelY)} text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
               : '';
           body += horizontalTick(px, axisEdgeY) + label;
         }
@@ -837,9 +843,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           // tickLblPos high/low moves only the labels there.
           const labelsRight = valueAxisRight || chart.valueAxis?.labelsAtFarEnd === true;
           const axisEdge = valueAxisRight ? x + w : x;
+          const labelX = axisEdge + (labelsRight ? geometry.axisGap : -geometry.axisGap);
+          const labelY = py + geometry.axisPx * 0.35;
           const label =
             chart.valueAxis?.labelsVisible !== false
-              ? `<text x="${(axisEdge + (labelsRight ? geometry.axisGap : -geometry.axisGap)).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="${labelsRight ? 'start' : 'end'}" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
+              ? `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}"${axisLabelTransform(labelX, labelY)} text-anchor="${labelsRight ? 'start' : 'end'}" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
               : '';
           body += verticalTick(axisEdge, py) + label;
         }
