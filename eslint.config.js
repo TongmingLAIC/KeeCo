@@ -23,6 +23,11 @@ export default tseslint.config(
       'public/**',
       '.local/**',
       '.vitest/**',
+      // Local working areas (.gitignore lines /.manager/ and /.runtime/):
+      // operator records, archived scratch scripts and runtime caches. Never
+      // tracked, never built by any workflow here.
+      '.manager/**',
+      '.runtime/**',
       // Immutable task review snapshots are evidence, not application sources.
       '.superpowers/sdd/**',
       // Local investigation scratch files are not application sources.

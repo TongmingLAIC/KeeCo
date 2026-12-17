@@ -14,6 +14,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./platform-links": {
+      "types": "./dist/platform-links.d.ts",
+      "import": "./dist/platform-links.js"
+    },
     "./composition": {
       "keeco-source": "./src/composition/index.ts",
       "types": "./dist/composition/index.d.ts",

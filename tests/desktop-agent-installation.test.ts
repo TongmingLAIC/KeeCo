@@ -13,29 +13,37 @@ it.each([
   async (provider, name, version) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-agent-installation-'));
     try {
-      expect(await desktopAgentInstallation(provider, root)).toMatchObject({
-        installed: false,
-        verified: false
-      });
+      // The bundle probe is deterministic; the Windows registry probe would
+      // report the real machine's installation and is covered with injected
+      // IO in executable-discovery.test.ts.
+      expect(
+        await desktopAgentInstallation(provider, root, { windowsRegistry: false })
+      ).toMatchObject({ installed: false, verified: false });
       const directory = join(root, `${name}.app/Contents`);
       await mkdir(directory, { recursive: true });
       const plist = (value: string) =>
         `<plist><dict><key>CFBundleShortVersionString</key><string>${value}</string></dict></plist>`;
       await writeFile(join(directory, 'Info.plist'), plist(version));
-      expect(await desktopAgentInstallation(provider, root)).toMatchObject({
+      expect(
+        await desktopAgentInstallation(provider, root, { windowsRegistry: false })
+      ).toMatchObject({
         installed: true,
         verified: true,
         version
       });
       await writeFile(join(directory, 'Info.plist'), plist('99.0.0'));
-      expect(await desktopAgentInstallation(provider, root)).toMatchObject({
+      expect(
+        await desktopAgentInstallation(provider, root, { windowsRegistry: false })
+      ).toMatchObject({
         installed: true,
         verified: true,
         version: '99.0.0',
         expected: version
       });
       await writeFile(join(directory, 'Info.plist'), plist('1.0.0'));
-      expect(await desktopAgentInstallation(provider, root)).toMatchObject({
+      expect(
+        await desktopAgentInstallation(provider, root, { windowsRegistry: false })
+      ).toMatchObject({
         installed: true,
         verified: false
       });

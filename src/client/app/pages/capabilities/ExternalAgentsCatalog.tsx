@@ -17,6 +17,7 @@ import { ExternalAgentDetail, ExternalAgentListSwitch } from './ExternalAgentDet
 import { capabilityDetailHref, capabilitySettingsHref } from './capabilityNavigation';
 import {
   externalAgentDisplay,
+  externalAgentStatusLabel,
   agentStateLabels
 } from '../../permissions/externalAgentPresentation';
 import { agentMentionNavigationState } from '../../agentLaunchNavigation';
@@ -247,7 +248,11 @@ export function ExternalAgentsCatalog({
             status={
               <PluginCatalogStatus
                 state={status}
-                label={status.startsWith('local:') ? localAgentStatusLabel(status) : undefined}
+                label={
+                  status === 'local:unchecked'
+                    ? localAgentStatusLabel(status)
+                    : externalAgentStatusLabel(agent)
+                }
               />
             }
             description={externalAgentDisplay(agent).description}

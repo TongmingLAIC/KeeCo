@@ -111,3 +111,9 @@ apps/mobile/dist-ui/
 
 # Local agent plans and operator records.
 .zcode/
+
+# Local-managed working areas (not part of the repository)
+/.manager/
+
+/.playwright-mcp/
+/.runtime/

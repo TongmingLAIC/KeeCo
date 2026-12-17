@@ -1,8 +1,12 @@
-import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { DesktopExternalAgentDiscovery } from '@keeco/plugins/external-agents';
+import {
+  createConnectionPlugin,
+  DesktopExternalAgentDiscovery,
+  externalAgentDelegationPlatformSupported
+} from '@keeco/plugins/external-agents';
 import { newEntityId } from '@keeco/ids';
 import { sessionSubmissionRequestSchema } from '@keeco/contracts';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
@@ -68,7 +72,11 @@ it('refreshes installation and removal without executing a candidate or requirin
       opencode: null
     },
     root,
-    root
+    root,
+    undefined,
+    // The assertion is that installation changes are visible without a
+    // restart, so this scenario disables the in-process scan cache.
+    { cacheTtlMs: 0 }
   );
   expect((await discovery.scan())[0]).toMatchObject({
     connectionProtocol: 'Codex App Server',
@@ -80,7 +88,9 @@ it('refreshes installation and removal without executing a candidate or requirin
     registered: false
   });
   await expect(discovery.require('codex')).rejects.toThrow('not-installed');
-  await symlink(process.execPath, executable);
+  // Windows without symlink privilege: a plain file at the candidate path is
+  // the same detection evidence (regular file found at a search location).
+  await symlink(process.execPath, executable).catch(() => writeFile(executable, 'binary stub'));
   expect((await discovery.scan())[0]).toMatchObject({ installed: true });
   expect((await discovery.scan())[1]).toMatchObject({ state: 'disabled' });
   await rm(executable);
@@ -130,6 +140,41 @@ it('accepts a provider alias separately from entity IDs and rejects mixed or uns
     { content: [{ type: 'attachment', versionId: newEntityId() }] }
   ])
     expect(sessionSubmissionRequestSchema.safeParse({ ...body, ...extra }).success).toBe(false);
+});
+
+it('omits run from the session binding where the platform delegation rule fails and keeps status', () => {
+  // The gate mirrors scan()'s supported rule: ACP providers delegate only on
+  // darwin, codex/claude-code and the remaining desktop providers never on win32.
+  expect(externalAgentDelegationPlatformSupported('cursor')).toBe(process.platform === 'darwin');
+  expect(externalAgentDelegationPlatformSupported('codex')).toBe(process.platform !== 'win32');
+  expect(externalAgentDelegationPlatformSupported('claude-code')).toBe(
+    process.platform !== 'win32'
+  );
+  const plugin = createConnectionPlugin({
+    config: { timeoutMs: 1000 },
+    provider: 'codex',
+    service: 'codexConnection',
+    name: 'keeco-codex-connection-binding-test',
+    capabilities: {
+      run: 'external.codex.run',
+      status: 'external.codex.status',
+      reconcile: 'external.codex.reconcile'
+    },
+    runDescription: 'test run delegation description',
+    reconcileDescription: 'test reconcile description',
+    create: () => {
+      throw new Error('unused during binding');
+    },
+    store: {} as never,
+    runs: {} as never,
+    authority: {} as never
+  });
+  const ids = plugin.sessionTools({ get: () => undefined } as never).map((tool) => tool.id);
+  expect(ids).toContain('external.codex.status');
+  expect(ids).toContain('external.codex.reconcile');
+  if (externalAgentDelegationPlatformSupported('codex'))
+    expect(ids).toContain('external.codex.run');
+  else expect(ids).not.toContain('external.codex.run');
 });
 
 it('refuses cloud, unavailable and non-human selection before preparing execution; scopes desktop tools', async () => {

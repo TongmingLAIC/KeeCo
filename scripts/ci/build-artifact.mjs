@@ -63,12 +63,21 @@ export async function buildOutputs(directory, extraOutputs = []) {
     .filter((path, _, all) => !all.some((parent) => path.startsWith(`${parent}/`)));
 }
 
+// GNU tar reads a colon in the archive path (a Windows drive letter) as a remote
+// host; --force-local keeps it local and only exists in GNU tar.
+function tarFlags() {
+  if (execFileSync('tar', ['--version'], { encoding: 'utf8' }).includes('GNU tar')) {
+    return ['--force-local'];
+  }
+  return [];
+}
+
 export function packBuild(directory, destination, outputs, context) {
   for (const output of outputs) assert.equal(relativeFile(directory, output), output);
   const files = inventory(directory, outputs);
   mkdirSync(destination, { recursive: true });
   const archive = join(destination, 'build.tar.gz');
-  execFileSync('tar', ['-czf', archive, '-C', directory, ...outputs], {
+  execFileSync('tar', [...tarFlags(), '-czf', archive, '-C', directory, ...outputs], {
     // BSD tar otherwise emits extra AppleDouble files for macOS extended attributes.
     env: { ...process.env, COPYFILE_DISABLE: '1' }
   });
@@ -100,7 +109,7 @@ export function restoreBuild(directory, source, expectedDigest, context, expecte
   for (const output of expectedOutputs) {
     rmSync(join(directory, output), { recursive: true, force: true });
   }
-  execFileSync('tar', ['-xzf', archive, '-C', directory]);
+  execFileSync('tar', [...tarFlags(), '-xzf', archive, '-C', directory]);
   assert.deepEqual(inventory(directory, expectedOutputs), manifest.files, 'Build files changed');
 }
 
