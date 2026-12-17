@@ -37,6 +37,8 @@ export interface ChartPointLabel {
   fill?: string | undefined;
   /** c:dLbl/c:spPr/a:ln: this point's label box outline colour. */
   border?: string | undefined;
+  /** c:dLbl/c:showLegendKey: a colour swatch precedes this point's label. */
+  legendKey?: boolean | undefined;
   style?: ChartTextStyle | undefined;
 }
 
@@ -863,6 +865,9 @@ function parseDataLabels(
         ...(entryRotation !== undefined ? { rotation: entryRotation } : {}),
         ...(entryFill !== undefined ? { fill: entryFill } : {}),
         ...(entryBorder ? { border: entryBorder } : {}),
+        ...(hasLabelFlag(entry, 'showLegendKey')
+          ? { legendKey: labelFlag(entry, 'showLegendKey') }
+          : {}),
         style: textStyle(directChildren(entry, NS.chart, 'txPr')[0], resolveColor) ?? blockStyle
       };
     }
