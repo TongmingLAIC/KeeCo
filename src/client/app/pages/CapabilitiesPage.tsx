@@ -1,5 +1,7 @@
 import { lazy, Suspense } from 'react';
+import { useTranslation } from 'react-i18next';
 import { HostFeatureBoundary } from '@keeco/components/advanced/HostFeatureBoundary';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import './capabilities/CapabilityOverlays.css';
 import { entityIdSchema } from '@keeco/contracts/interaction/identity';
 import { bundledCatalogWorkspaces } from '@keeco/plugins/catalog/client';
@@ -19,7 +21,7 @@ import {
   MobileMemberDetail
 } from './capabilities/MobileInstalledCapabilities';
 import { ConfigProvider, ContentState } from '@keeco/components/basic';
-import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { CapabilitiesWorkspace, CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
 import { capabilitySection } from '../workspace/capabilitySections';
 import { capabilityHref, capabilityMarketPath } from './capabilities/capabilityNavigation';
@@ -49,14 +51,16 @@ export default function CapabilitiesPage() {
 }
 
 function CapabilityPageContent() {
-  useInterfaceLanguage();
+  const { t } = useTranslation();
   const { user, status } = useAuth();
   const native = hostCapability('mobileRuntime');
   const mobile = useMobileForm() || native;
   const location = useLocation();
   const [params] = useSearchParams();
   const owner = authSubjectId(user);
-  if (status !== 'authenticated' || !owner)
+  if (status === 'unauthenticated')
+    return <GuestAccessEmpty description={t('auth.catalogAfterLogin')} />;
+  if (status === 'loading' || !owner)
     return <ContentState layout="fill" title={copy('正在确认身份')} busy />;
 
   // Previously issued assistant messages linked to the registry with an exact

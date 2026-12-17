@@ -81,7 +81,9 @@ vi.mock('@keeco/shared/api/client', async (importOriginal) => {
     )
   };
 });
-vi.mock('@keeco/shared/auth', () => ({ useAuth: () => auth }));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => (auth.status === 'authenticated' ? auth : { status: auth.status, user: null })
+}));
 vi.mock('@keeco/shared/api/runtimePlugins', async (importOriginal) => {
   const original = await importOriginal<typeof import('@keeco/shared/api/runtimePlugins')>();
   return { ...original, runtimePluginsApi: { list: vi.fn(), change: vi.fn() } };
@@ -213,6 +215,16 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+});
+
+it('preserves the selected catalog and search when offering guest sign-in', () => {
+  auth.status = 'unauthenticated';
+  const path = '/market/skills?q=calendar';
+  mount(path);
+
+  expect(screen.getByText('登录后查看目录')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '登录 KeeCo' })).toBeTruthy();
+  expect(screen.getByLabelText('location').textContent).toBe(path);
 });
 
 const shortcutLabel = '在工作台左下角显示';

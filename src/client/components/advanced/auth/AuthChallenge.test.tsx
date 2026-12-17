@@ -142,4 +142,18 @@ describe('AuthChallengeProvider', () => {
     expect(await screen.findByRole('dialog', { name: '登录' })).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId('challenge-search').textContent).toBe('(none)'));
   });
+
+  it('waits for the session and consumes a stale sign-in intent without reopening it', async () => {
+    authMock.status = 'loading';
+    const url = '/files?folder=abc&login=1';
+    const view = renderChallenge(url);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    authMock.status = 'authenticated';
+    authMock.user = { id: 'current', name: 'Current user' };
+    view.rerender(challengeTree(url));
+    await waitFor(() =>
+      expect(screen.getByTestId('challenge-search').textContent).toBe('?folder=abc')
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

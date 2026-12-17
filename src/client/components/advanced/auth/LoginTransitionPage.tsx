@@ -134,7 +134,7 @@ export function LoginTransitionPage() {
       onOk: () => {
         clearLoginTransitionState();
         logout();
-        navigate(loginIntentPath(), { replace: true });
+        navigate(loginIntentPath(transition?.returnTo), { replace: true });
       }
     });
   };

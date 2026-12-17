@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { WhiteboardDialog, useWhiteboardCommands } from '@keeco/plugins/whiteboard/client';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
+import { GuestLoginButton } from '@keeco/components/advanced/auth/GuestAccess';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Bell, Search, Settings2 } from 'lucide-react';
@@ -350,7 +351,7 @@ function DesktopHomeShell({
       }
     >
       <SharedApplicationGlyph icon={applicationCatalog.profile.icon} size={24} />
-      <span>{signedIn ? applicationCatalog.profile.name : interfaceCopy('未登录')}</span>
+      <span>{signedIn ? applicationCatalog.profile.name : interfaceCopy('登录')}</span>
     </ControlButton>
   );
 
@@ -366,7 +367,21 @@ function DesktopHomeShell({
     );
   const sessionComposeCard = (
     <section className="os-card os-session-compose" aria-label={interfaceCopy('向 KeeCo 发消息')}>
-      {surface.composer}
+      {status === 'unauthenticated' ? (
+        <div className="home-guest-composer">
+          <div inert>{surface.composer}</div>
+          <ControlButton
+            className="home-guest-composer-trigger"
+            type="text"
+            htmlType="button"
+            aria-label={interfaceCopy('登录 KeeCo 继续')}
+            aria-haspopup="dialog"
+            onClick={() => requestLogin('manual')}
+          />
+        </div>
+      ) : (
+        surface.composer
+      )}
     </section>
   );
   const welcomeComposer = (
@@ -415,6 +430,7 @@ function DesktopHomeShell({
           <HomeOverview composer={sessionComposeCard} active={!background} />
         ) : (
           <section className="workspace-home" aria-label={interfaceCopy('首页')}>
+            {status === 'unauthenticated' && !todoPage && <GuestLoginButton variant="home" />}
             <div
               className="workspace-home-content"
               data-session-home={!todoPage || Boolean(pendingText) || undefined}

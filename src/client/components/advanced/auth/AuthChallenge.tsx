@@ -72,8 +72,8 @@ export function AuthChallengeProvider({
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (params.get(LOGIN_INTENT_QUERY) !== '1') return;
-    requestLogin('manual');
+    if (params.get(LOGIN_INTENT_QUERY) !== '1' || status === 'loading') return;
+    if (status === 'unauthenticated') requestLogin('manual');
     params.delete(LOGIN_INTENT_QUERY);
     const nextSearch = params.toString();
     navigate(
@@ -82,9 +82,9 @@ export function AuthChallengeProvider({
         search: nextSearch ? `?${nextSearch}` : '',
         hash: location.hash
       },
-      { replace: true }
+      { replace: true, state: location.state }
     );
-  }, [location.hash, location.pathname, location.search, navigate, requestLogin]);
+  }, [location, navigate, requestLogin, status]);
 
   useEffect(() => {
     if (status !== 'authenticated' || !user) return;
