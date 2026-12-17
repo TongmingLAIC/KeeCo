@@ -422,7 +422,9 @@ function upDownBarsValue(
   if (!node) return undefined;
   const barFill = (name: string, fallback: string) => {
     const bars = directChildren(node, NS.chart, name)[0];
-    const fill = bars && elementsByNs(bars, NS.drawing, 'solidFill')[0];
+    // Read spPr's own solidFill, not the a:ln outline's inner solidFill.
+    const props = bars && directChildren(bars, NS.chart, 'spPr')[0];
+    const fill = props && directChildren(props, NS.drawing, 'solidFill')[0];
     return colorValue(fill, resolveColor) ?? fallback;
   };
   const gap = numberValue(directChildren(node, NS.chart, 'gapWidth')[0]);
@@ -1092,10 +1094,11 @@ function seriesOf(
       const deletedPoints: number[] = [];
       for (const point of directChildren(series, NS.chart, 'dPt')) {
         const pointIndex = directChildren(point, NS.chart, 'idx')[0];
-        const pointColor = colorValue(
-          elementsByNs(point, NS.drawing, 'solidFill')[0],
-          resolveColor
-        );
+        // Read the fill from dPt's own spPr direct solidFill, not a descendant
+        // search (which would pick up the a:ln border's inner solidFill).
+        const pointProps = directChildren(point, NS.chart, 'spPr')[0];
+        const pointFill = pointProps && directChildren(pointProps, NS.drawing, 'solidFill')[0];
+        const pointColor = colorValue(pointFill, resolveColor);
         if (pointIndex && pointColor)
           seriesPointColors[Number(attr(pointIndex, 'val'))] = pointColor;
         // c:dPt/c:marker overrides this point's marker symbol/size.
@@ -1277,13 +1280,15 @@ export function parseChart(
       : undefined;
   for (const point of overrides) {
     const index = directChildren(point, NS.chart, 'idx')[0];
-    const fill = elementsByNs(point, NS.drawing, 'solidFill')[0];
+    // Read the fill from the dPt's own spPr direct solidFill, not a descendant
+    // search (which would pick up the a:ln border's inner solidFill).
+    const pointProps = directChildren(point, NS.chart, 'spPr')[0];
+    const fill = pointProps && directChildren(pointProps, NS.drawing, 'solidFill')[0];
     // colorValue falls back to a direct srgbClr when no theme resolver is set
     // (the xlsx chart preview path passes none), so the slice fill still shows.
     const color = colorValue(fill, resolveColor);
     if (index && color) pointColors[Number(attr(index, 'val'))] = color;
     // c:dPt/c:spPr/a:ln fills the slice's own border, overriding the series.
-    const pointProps = directChildren(point, NS.chart, 'spPr')[0];
     const pointLine = pointProps && directChildren(pointProps, NS.drawing, 'ln')[0];
     const pointBorder = colorValue(
       pointLine && directChildren(pointLine, NS.drawing, 'solidFill')[0],
