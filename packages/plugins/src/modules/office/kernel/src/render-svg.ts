@@ -715,7 +715,24 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? 'Arial',
       style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
     );
-    return `<text x="${px.toFixed(2)}" y="${py.toFixed(2)}" text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
+    const swatch = legendKeySwatch(String(value), px, py, anchor, size, color);
+    return `${swatch}<text x="${px.toFixed(2)}" y="${py.toFixed(2)}" text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
+  };
+  // c:showLegendKey puts a small colour swatch before a data label. Text width
+  // is estimated from the glyph count so the swatch sits just left of the label.
+  const legendKeySwatch = (
+    text: string,
+    px: number,
+    baseline: number,
+    anchor: string,
+    size: number,
+    color: string
+  ) => {
+    if (!chart.showLegendKey || !text) return '';
+    const width = text.length * size * 0.55;
+    const left = anchor === 'middle' ? px - width / 2 : anchor === 'end' ? px - width : px;
+    const swatch = size * 0.9;
+    return `<rect x="${(left - swatch - 2).toFixed(2)}" y="${(baseline - swatch).toFixed(2)}" width="${swatch.toFixed(2)}" height="${swatch.toFixed(2)}" fill="${color}"/>`;
   };
   if (chart.kind === 'pie' || chart.kind === 'doughnut') {
     const values = chart.series[0]?.values ?? [];
@@ -807,7 +824,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (showSeriesName) parts.push(chart.series[0]?.name ?? '');
         if (parts.length) {
           const separator = point?.separator ?? chart.dataLabelSeparator ?? ' · ';
-          body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(parts.join(separator))}</text>`;
+          const text = parts.join(separator);
+          body += legendKeySwatch(text, labelX, labelY, 'middle', size, color);
+          body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(text)}</text>`;
         }
       }
       angle = next;

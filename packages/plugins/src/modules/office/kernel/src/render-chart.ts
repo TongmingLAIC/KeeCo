@@ -73,6 +73,8 @@ export interface DisplayChart {
    *  slice by a connector line. Defaults on (c:showLeaderLines val="0" turns it
    *  off). */
   showLeaderLines?: boolean | undefined;
+  /** c:dLbls/c:showLegendKey: a small colour swatch precedes each data label. */
+  showLegendKey?: boolean | undefined;
   showMarkers?: boolean | undefined;
   /** c:lineChart/c:dropLines: a vertical line from each point to the axis. */
   dropLines?: boolean | undefined;
@@ -602,6 +604,7 @@ function parseDataLabels(
   position: ChartDataLabelPosition | undefined;
   style: ChartTextStyle | undefined;
   leaderLines: boolean | undefined;
+  legendKey: boolean;
   points: Record<number, ChartPointLabel>;
 } {
   const blocks = [
@@ -612,7 +615,8 @@ function parseDataLabels(
     showValues: false,
     showPercent: false,
     showCategoryName: false,
-    showSeriesName: false
+    showSeriesName: false,
+    legendKey: false
   };
   let separator: string | undefined;
   let format: string | undefined;
@@ -641,6 +645,7 @@ function parseDataLabels(
       global.showPercent ||= defaults.showPercent;
       global.showCategoryName ||= defaults.showCategoryName;
       global.showSeriesName ||= defaults.showSeriesName;
+      global.legendKey ||= labelFlag(block, 'showLegendKey');
       separator = blockSeparator;
       format = blockFormat;
       position = blockPosition;
@@ -1169,6 +1174,7 @@ export function parseChart(
     dataLabelFormat: dataLabels.format,
     dataLabelPosition: dataLabels.position,
     showLeaderLines: dataLabels.leaderLines,
+    showLegendKey: dataLabels.legendKey,
     showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     dropLines: kind === 'line' && !!directChildren(host, NS.chart, 'dropLines').length,
     hiLowLines: kind === 'line' && !!directChildren(host, NS.chart, 'hiLowLines').length,
