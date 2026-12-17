@@ -269,6 +269,8 @@ export interface DisplayChart {
     noFill?: boolean | undefined;
     /** c:ser/c:dPt fills: per-point colours on this series, keyed by index. */
     pointColors?: Record<number, string> | undefined;
+    /** c:dPt/c:delete val="1": this series' point is removed from the plot. */
+    deletedPoints?: number[] | undefined;
     /** c:marker/c:symbol@val on this series; falls back to the chart-level symbol. */
     markerSymbol?: string | undefined;
     /** c:marker/c:size@val on this series, in points. */
@@ -939,6 +941,7 @@ function seriesOf(
       // c:dPt on this series colours individual points (keyed by idx). Reading
       // only the first series' dPt dropped later series' point overrides.
       const seriesPointColors: Record<number, string> = {};
+      const deletedPoints: number[] = [];
       for (const point of directChildren(series, NS.chart, 'dPt')) {
         const pointIndex = directChildren(point, NS.chart, 'idx')[0];
         const pointColor = colorValue(
@@ -947,6 +950,10 @@ function seriesOf(
         );
         if (pointIndex && pointColor)
           seriesPointColors[Number(attr(pointIndex, 'val'))] = pointColor;
+        // c:dPt/c:delete val="1" removes this point from the series.
+        const pointDelete = directChildren(point, NS.chart, 'delete')[0];
+        if (pointIndex && pointDelete && !['0', 'false'].includes(attr(pointDelete, 'val') ?? '1'))
+          deletedPoints.push(Number(attr(pointIndex, 'val')));
       }
       return {
         name: name.trim() || `系列 ${index + 1}`,
@@ -968,6 +975,7 @@ function seriesOf(
         ...(invertNegative !== undefined ? { invertNegative } : {}),
         ...(noFill ? { noFill: true } : {}),
         ...(Object.keys(seriesPointColors).length ? { pointColors: seriesPointColors } : {}),
+        ...(deletedPoints.length ? { deletedPoints } : {}),
         ...(seriesMarkerSymbolName ? { markerSymbol: seriesMarkerSymbolName } : {}),
         ...(seriesMarkerSize !== undefined ? { markerSizePt: seriesMarkerSize } : {}),
         ...(seriesMarkerHidden ? { hideMarkers: true } : {}),
