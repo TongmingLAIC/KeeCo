@@ -358,6 +358,13 @@ export default function PlatformUsagePage() {
         : codes.map((code) => displayCost(row, code)).join(' · ') || '—'
   };
   if (metric === 'cost') columns.push(fee);
+  // Only the by-tenant distribution carries a distinct caller count.
+  if (group === 'byTenant')
+    columns.push({
+      title: '活跃用户',
+      render: (_: unknown, row: UsageBreakdown & { activeUserCount?: number }) =>
+        row.activeUserCount == null ? '—' : `${row.activeUserCount.toLocaleString()} 人`
+    });
   columns.push({ title: '请求数', dataIndex: 'requestCount', render: number });
   if (metric !== 'cost')
     columns.push(

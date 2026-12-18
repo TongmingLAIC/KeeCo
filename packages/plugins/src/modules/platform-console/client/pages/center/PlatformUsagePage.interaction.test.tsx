@@ -197,6 +197,15 @@ describe('PlatformUsagePage view switching', () => {
     );
   });
 
+  it('shows each enterprise’s active user count in the distribution', async () => {
+    const data = sampleData();
+    data.byTenant = [{ id: 'tenant-1', label: '示例企业', activeUserCount: 12, ...breakdown }];
+    usage.current.data = data;
+    renderPage('/center/usage?metric=tokens&group=byTenant');
+    expect((await screen.findAllByText('活跃用户')).length).toBeGreaterThan(0);
+    expect(screen.getByText('12 人')).toBeTruthy();
+  });
+
   it('keeps selected metrics when changing formats and drops an abandoned export', async () => {
     const data = sampleData();
     usage.current.data = data;
