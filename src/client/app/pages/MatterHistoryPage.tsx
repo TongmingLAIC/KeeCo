@@ -8,6 +8,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Button, ContentState, Tag } from '@keeco/components/basic';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useAuth } from '@keeco/shared/auth';
+import type { MatterMemberView } from '@keeco/shared/api';
 import {
   useMatter,
   useMatterEvents,
@@ -124,6 +125,16 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
           {members.data?.data.map((member) => (
             <li key={member.principal.id}>
               {names.get(member.principal.id) || interfaceCopy('姓名未记录')}
+              <span className="matter-history-member-role">{memberRoleLabel(member.role)}</span>
+              {/* A removed member keeps their record; show that they left rather
+                  than letting them read as still active. */}
+              {member.status === 'removed' && (
+                <span className="matter-history-member-left">
+                  {member.leftAt
+                    ? interfaceCopy('离开于 {{time}}', { time: formatHistoryDate(member.leftAt) })
+                    : interfaceCopy('已离开')}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -200,6 +211,15 @@ function HistorySection({
       )}
     </section>
   );
+}
+const memberRoles: Record<MatterMemberView['role'], string> = {
+  owner: '负责人',
+  contributor: '参与者',
+  reviewer: '评审人',
+  observer: '观察者'
+};
+function memberRoleLabel(role: MatterMemberView['role']) {
+  return interfaceCopy(memberRoles[role] ?? role);
 }
 function formatHistoryDate(value: string) {
   const date = new Date(value);
