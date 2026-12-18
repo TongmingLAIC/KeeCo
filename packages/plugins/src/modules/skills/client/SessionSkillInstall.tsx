@@ -505,6 +505,17 @@ function SkillVersions({
         <>
           <h3>{display(detail.data).name}</h3>
           <p>{display(detail.data).description}</p>
+          {(detail.data.author || (detail.data.installs ?? 0) > 0) && (
+            <p className="skill-install-meta">
+              {[
+                detail.data.author && copy('作者 {{name}}', { name: detail.data.author }),
+                (detail.data.installs ?? 0) > 0 &&
+                  copy('{{count}} 次安装', { count: String(detail.data.installs) })
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
           {updated && (
             <p className="skill-install-updated">
               {copy('更新于 {{time}}', { time: formatFullDateTime(updated) })}
