@@ -68,7 +68,7 @@ import { PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginMark } from './PluginLibraryMark';
 import { isPluginReferenceUrl, pluginPublicActions } from '@keeco/contracts';
 import type { PluginInstallControl } from './pluginEnablement';
-import { packagePurpose, pluginPurposes } from './pluginDirectory';
+import { packagePurpose, pluginCatalogKey, pluginPurposes } from './pluginDirectory';
 import {
   activePackageInstall,
   canOpenPlugin,
@@ -376,6 +376,7 @@ export function PluginLibraryRecord({
       : undefined;
   const statusState = catalogStatus(installations, pkg);
   const status =
+    !productOverview &&
     (headerEnablement || (!management && builtinEnablement)) &&
     (statusState === 'active' || statusState === 'installed_disabled') ? null : (
       <PluginCatalogStatus state={statusState} label={scoped?.status} />

@@ -802,6 +802,84 @@ function PersonalAccounts({
           onConfirm={() => confirmDisable()}
         />
       )}
+      {singleAccount && reviewAccount === singleAccount.id && (
+        <ServiceAccountReview
+          key={singleAccount.id}
+          logo={<BrandLogoAvatar logo={resolveCommunicationLogo('feishu')} size={32} />}
+          service={copy('飞书')}
+          domain="accounts.feishu.cn"
+          name={singleAccount.label}
+          status={copy(documentsGranted ? '已授权文档' : '已连接')}
+          active
+          permissions={[
+            copy('验证账号身份'),
+            ...groups.flatMap((group) => {
+              if (isMcpModule(group.id) || account?.disabledModules?.includes(group.id)) return [];
+              const { approved } = moduleGrant(group, granted);
+              return approved
+                ? [
+                    group.title +
+                      ' ' +
+                      copy('已授权 {{count}}/{{total}} 项', {
+                        count: approved,
+                        total: group.entries.length
+                      })
+                  ]
+                : [];
+            })
+          ]}
+          onDisconnect={() => disconnect(singleAccount.id)}
+          onClose={() => setReviewAccount(undefined)}
+        >
+          <div className="feishu-account-options">
+            <Button
+              variant="outlined"
+              onClick={() => {
+                setReviewAccount(undefined);
+                setManaging('all');
+              }}
+            >
+              {copy('管理权限')}
+            </Button>
+            {authorizeDocuments && (
+              <Button
+                variant="outlined"
+                onClick={() => {
+                  setReviewAccount(undefined);
+                  authorizeDocuments();
+                }}
+              >
+                {copy('授权文档')}
+              </Button>
+            )}
+            {documentsGranted && documentAccess && (
+              <Button
+                variant="outlined"
+                onClick={() => {
+                  setReviewAccount(undefined);
+                  requestDisable(documentAccess);
+                }}
+              >
+                {copy('关闭文档访问')}
+              </Button>
+            )}
+          </div>
+        </ServiceAccountReview>
+      )}
+      {!managing && modalOpen && disableTarget.group.id === 'documents' && selected && (
+        <FeishuDisableDocumentsReview
+          account={selected.label}
+          busy={busy}
+          error={error}
+          onCancel={() => {
+            if (busy) return;
+            setDisableTarget(undefined);
+            setError('');
+            setReviewAccount(singleAccount?.id);
+          }}
+          onConfirm={() => void confirmDisable()}
+        />
+      )}
       {review && (
         <FeishuConsentReview
           kind={review.kind}
