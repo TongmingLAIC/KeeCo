@@ -482,6 +482,8 @@ function SkillVersions({
     ? chosen
     : (available.find((v) => v.version === detail.data?.latestVersion)?.version ??
       available[0]?.version);
+  // What changed in the version the user is about to download.
+  const chosenChangelog = available.find((v) => v.version === version)?.changelog;
   return (
     <>
       <Button type="link" disabled={pending} onClick={onBack}>
@@ -530,6 +532,11 @@ function SkillVersions({
             </Space>
           ) : (
             <p>{copy('此技能没有可下载的版本')}</p>
+          )}
+          {chosenChangelog && (
+            <p className="skill-install-changelog">
+              {copy('本版说明：{{text}}', { text: chosenChangelog })}
+            </p>
           )}
         </>
       )}
