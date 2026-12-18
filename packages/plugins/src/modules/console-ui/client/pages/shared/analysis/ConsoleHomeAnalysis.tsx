@@ -8,7 +8,7 @@ import { Button, Dropdown, InlineTabs, Skeleton } from '@keeco/components/basic'
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard } from '@keeco/components/advanced/MetricCard';
 import type { UsageBreakdown, UsageSummary, UsageTotals } from '@keeco/shared/api';
-import { formatTokens, formatYuan } from '@keeco/shared/domain';
+import { formatSecondsAsDuration, formatTokens, formatYuan } from '@keeco/shared/domain';
 import { withRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import {
   successRate,
@@ -101,6 +101,8 @@ export function homeUsageFigures({
     // Failed deliveries also leave usage incomplete, even when nothing is pending.
     (usage?.meta?.failedDeliveryEvents ?? 0) > 0 &&
       `投递失败 ${usage?.meta?.failedDeliveryEvents ?? 0} 次。`,
+    (usage?.meta?.sourceLagSeconds ?? 0) > 0 &&
+      `数据滞后 ${formatSecondsAsDuration(usage?.meta?.sourceLagSeconds ?? 0)}。`,
     cost && Boolean(totals?.unpricedRequestCount) && '部分请求缺少价格。',
     cost && Boolean(totals?.unconvertedRequestCount) && '部分请求缺少结算汇率。',
     cost &&
