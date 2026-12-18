@@ -291,6 +291,12 @@ function officeCommands(value: unknown, language: string): unknown {
     setTodo: interfaceCopy('设置待办', {}, language),
     setParagraphList: interfaceCopy('设置段落列表', {}, language),
     insertSectionBreak: interfaceCopy('插入分节符', {}, language),
+    setTableLayout: interfaceCopy('设置表格布局', {}, language),
+    setTableColumnWidth: interfaceCopy('设置表格列宽', {}, language),
+    setTableAutofit: interfaceCopy('设置表格自适应', {}, language),
+    setTableDefaultCellMargin: interfaceCopy('设置表格单元格边距', {}, language),
+    distributeTableColumns: interfaceCopy('平均分布表格列', {}, language),
+    insertColumnBreak: interfaceCopy('插入分栏符', {}, language),
     setSlideSize: interfaceCopy('设置幻灯片比例', {}, language),
     setElementOrder: interfaceCopy('调整对象层次', {}, language)
   };
@@ -365,7 +371,15 @@ function officeCommands(value: unknown, language: string): unknown {
     present: '存在',
     checked: '已完成',
     restart: '重新编号',
-    breakType: '分节类型'
+    breakType: '分节类型',
+    align: '对齐',
+    indentPt: '缩进',
+    widthPt: '列宽',
+    autofit: '自适应',
+    topPt: '上边距',
+    leftPt: '左边距',
+    bottomPt: '下边距',
+    rightPt: '右边距'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
