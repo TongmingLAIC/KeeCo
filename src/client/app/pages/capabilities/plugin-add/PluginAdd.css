@@ -199,7 +199,6 @@
   .keeco-button[data-button-type='primary']:not(:disabled) {
 }
 
-
 .theme-dark
   :is(.plugin-add-picker, .plugin-add-page)
   img:not(.plugin-add-linkee, .local-plugin-preview *) {

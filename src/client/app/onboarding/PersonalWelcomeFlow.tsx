@@ -1,13 +1,7 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
-import {
-  ActionCard,
-  Alert,
-  Button,
-  Modal,
-  PrimaryActionButton
-} from '@keeco/components/basic';
+import { ActionCard, Alert, Button, Modal, PrimaryActionButton } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { readConnectionCode, type ConnectionCode } from '@keeco/contracts';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';

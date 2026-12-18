@@ -200,7 +200,12 @@ export function PluginMarketSource({
         {communityAction && (
           <div className="plugin-add-row">
             <strong>{copy('社区账号')}</strong>
-            <Button presentation="inline-inherit" type="text" disabled={busy} onClick={communityAction.run}>
+            <Button
+              presentation="inline-inherit"
+              type="text"
+              disabled={busy}
+              onClick={communityAction.run}
+            >
               {communityAction.label === '关联社区账号'
                 ? copy('关联账号')
                 : copy(communityAction.label)}

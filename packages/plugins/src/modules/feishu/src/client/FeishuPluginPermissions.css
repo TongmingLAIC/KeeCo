@@ -251,16 +251,6 @@ body:has(.capabilities-workspace[data-default-theme])
   --keeco-color-split: var(--keeco-catalog-border);
   --keeco-color-bg-fill: var(--keeco-catalog-canvas);
 }
-.feishu-permission-section[data-mcp='true']
-  .feishu-permission-heading
-  [data-button-type='link']:enabled,
-.feishu-mcp-tabs [role='tab'][aria-selected='true'] {
-  color: var(--keeco-color-primary);
-}
-.feishu-mcp-review-dialog [data-button-type='primary']:enabled,
-.feishu-mcp-access [role='switch'][aria-checked='true']:enabled {
-  background: var(--keeco-color-primary);
-}
 .feishu-feature-mcp {
   display: flex;
   align-items: center;

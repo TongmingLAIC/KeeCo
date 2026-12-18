@@ -265,14 +265,13 @@
 .keeco-button.keeco-button-medium-text {
   font-weight: var(--keeco-weight-medium);
 }
-.keeco-button[data-button-type='primary']:enabled:not(.ant-btn-disabled) {
+.keeco-button[data-button-type='primary']:enabled:not(.ant-btn-disabled):not([data-danger]) {
   background: var(--keeco-primary-action-background, var(--ant-color-primary));
   color: var(--keeco-primary-action-foreground, var(--ant-color-text-light-solid));
-  box-shadow: var(--keeco-primary-action-shadow, none);
   border: var(--keeco-primary-action-border, 1px solid transparent);
   border-radius: var(--keeco-primary-action-radius, var(--keeco-radius-control));
 }
-.keeco-button[data-button-type='primary']:enabled:not(.ant-btn-disabled):hover {
+.keeco-button[data-button-type='primary']:enabled:not(.ant-btn-disabled):not([data-danger]):hover {
   background: var(--keeco-primary-action-hover-background, var(--ant-color-primary-hover));
 }
 .keeco-button.keeco-button-resource-filter[aria-pressed='false']:not(:hover) {

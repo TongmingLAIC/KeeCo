@@ -31,7 +31,11 @@ export function ButtonPresentationProvider({
   value: 'report-action' | 'connection-review-action';
   children: ReactNode;
 }) {
-  return <ButtonPresentationContext.Provider value={value}>{children}</ButtonPresentationContext.Provider>;
+  return (
+    <ButtonPresentationContext.Provider value={value}>
+      {children}
+    </ButtonPresentationContext.Provider>
+  );
 }
 
 const buttonVariants = {
