@@ -377,6 +377,37 @@ it('adds an item and shows what the ledger returns', async () => {
   );
 });
 
+it('shows the recorded outcome of an item alongside its title', async () => {
+  api.get.mockResolvedValue({
+    items: [
+      {
+        id: 'closed',
+        kind: 'commitment',
+        title: '周五前给财务回数字',
+        outcome: '已把季度数字发给了财务，等对方确认。',
+        state: 'done',
+        nextActor: 'owner',
+        counterpartContactId: null,
+        reviewAt: null,
+        dueAt: null,
+        trust: 'owner',
+        createdBy: 'conversation',
+        ignored: 0,
+        remindedAt: null,
+        remindReason: null,
+        revision: 2,
+        createdAt: '2026-12-09T01:00:00Z',
+        updatedAt: '2026-12-10T01:00:00Z',
+        closedAt: '2026-12-10T01:00:00Z'
+      }
+    ]
+  });
+  show(<KeeItems scope={[]} />);
+  // The outcome is durable data a run or the owner wrote; the list must not
+  // drop it, otherwise a closed item loses the record of what actually happened.
+  expect(await screen.findByText('已把季度数字发给了财务，等对方确认。')).toBeTruthy();
+});
+
 it('moves a bundled daily item to the device time zone before enabling it', async () => {
   vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
     timeZone: 'Asia/Shanghai'
