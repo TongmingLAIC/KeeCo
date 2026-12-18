@@ -104,7 +104,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 31L
+    private const val PROTOCOL_MINOR = 32L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -189,6 +189,8 @@ object KeecoNativeBridge {
         "session.detail",
         "session.planReview",
         "session.contextStatistics",
+        "session.feedback.get",
+        "session.feedback.save",
         "session.recover",
         "session.commands",
         "session.goals.list",
@@ -326,6 +328,8 @@ object KeecoNativeBridge {
         "session.detail" to "session.detail",
         "session.planReview" to "session.planReview",
         "session.contextStatistics" to "session.contextStatistics",
+        "session.feedback.get" to "session.feedback.get",
+        "session.feedback.save" to "session.feedback.save",
         "session.recover" to "session.recover",
         "session.commands" to "session.commands",
         "session.goals.list" to "session.goals.list",
@@ -703,6 +707,7 @@ object KeecoNativeBridge {
                 }
                 TrustedWire.write(payload)
             }
+            "session.feedback.get", "session.feedback.save",
             "session.recover", "session.goals.list", "session.goals.create", "session.goals.control" -> {
                 if (payload == null || !validSessionActionPayload(operation, payload)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
@@ -1358,6 +1363,15 @@ object KeecoNativeBridge {
             "session.recover" -> keys.size == 6 && sequence("inputSeq", 1L) &&
                 sequence("expectedRevision") && sequence("expectedControlRevision") &&
                 sequence("expectedPolicyRevision") && sequence("expectedEventHead")
+            "session.feedback.get" -> keys.size == 2 && bounded(payload["itemId"], 1, 2048)
+            "session.feedback.save" -> {
+                val input = payload["input"] as? Map<*, *> ?: return false
+                val reasons = input["reasons"] as? List<*> ?: return false
+                keys.size == 3 && bounded(payload["itemId"], 1, 2048) &&
+                    input.size == 3 && input["rating"] in setOf("up", "down") &&
+                    reasons.size <= 6 && reasons.all { bounded(it, 1, 40) } &&
+                    bounded(input["details"], 0, 4000)
+            }
             "session.goals.list" -> keys.size == 1
             "session.goals.create" -> keys.all {
                 it in setOf("sessionId", "creationToken", "draftId", "objective", "execution", "sourceInput",

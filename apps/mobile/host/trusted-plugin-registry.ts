@@ -337,7 +337,11 @@ export async function openTrustedPluginRegistry(input: {
   const policies: { ownerId: string; itemId: string; domain: PolicyDomain }[] = [];
   if (input.filesOwnerId)
     policies.push({ ownerId: input.filesOwnerId, itemId: input.filesOwnerId, domain: 'files' });
-  async function current(domain: Domain, capability?: string) {
+  async function current(
+    domain: Domain,
+    capability?: string,
+    verified?: Awaited<ReturnType<typeof identities>>
+  ) {
     const implementation = hosts.get(domain);
     if (
       !implementation?.active() ||
@@ -347,7 +351,7 @@ export async function openTrustedPluginRegistry(input: {
         ))
     )
       throw new Error('plugin_host_unavailable');
-    const identity = await identities();
+    const identity = verified ?? (await identities());
     await restore(domain);
     const bundle = available.get(domain)!;
     const installationId = await ensureInstallation(identity.actor, domain);
@@ -427,9 +431,11 @@ export async function openTrustedPluginRegistry(input: {
         []
       ).includes(tool.capability)
     )?.[0];
-  const resolveFor = async (principal: ExecutionPrincipal, tool: BoundTool) => {
-    const domain = domainFor(tool);
-    if (!domain) return undefined;
+  const componentUses = async (
+    principal: ExecutionPrincipal,
+    tools: readonly BoundTool[],
+    mode: 'resolve' | 'revalidate'
+  ) => {
     const { live, actor } = await identities();
     if (
       principal.subject.kind !== 'user' ||
@@ -442,39 +448,41 @@ export async function openTrustedPluginRegistry(input: {
       principal.peerAccess
     )
       throw new Error('plugin_owner_changed');
-    const use = await current(domain);
-    if (tool.component && JSON.stringify(tool.component) !== JSON.stringify(use.binding))
-      throw new Error('plugin_component_changed');
-    return use;
+    // Each host supplies one installation. Check every tool's pin against a fresh read per host.
+    const uses = new Map<Domain, Awaited<ReturnType<typeof current>>>();
+    for (const tool of tools) {
+      const domain = domainFor(tool);
+      if (!domain || (mode === 'revalidate' && !tool.component))
+        throw new Error('plugin_component_unavailable');
+      const use = uses.get(domain) ?? (await current(domain, undefined, { live, actor }));
+      if (tool.component && JSON.stringify(tool.component) !== JSON.stringify(use.binding))
+        throw new Error('plugin_component_changed');
+      uses.set(domain, use);
+    }
+    return [...uses.values()];
   };
   const components: NonNullable<ExecutionBindingAuthorityDeps['components']> = {
     async resolve(principal, tool) {
-      return (await resolveFor(principal, tool))?.binding;
+      if (!domainFor(tool)) return undefined;
+      return (await componentUses(principal, [tool], 'resolve'))[0]!.binding;
     },
     async revalidate(principal, tool) {
-      if (!tool.component || !(await resolveFor(principal, tool)))
-        throw new Error('plugin_component_unavailable');
+      await componentUses(principal, [tool], 'revalidate');
     },
     async withCommitGuard(principal, tools, task) {
       const guard = input.driver.withCommitGuard;
       if (!guard) throw new Error('plugin_commit_context_unavailable');
       const sealed = structuredClone({ principal, tools });
       const fingerprint = JSON.stringify(sealed);
-      const uses = [];
-      for (const tool of sealed.tools) {
-        if (!tool.component) throw new Error('plugin_component_unavailable');
-        const use = await resolveFor(sealed.principal, tool);
-        if (!use) throw new Error('plugin_component_unavailable');
-        uses.push(use);
-      }
-      const guards = await Promise.all(
-        uses.map((use) => store.componentUseGuard(use.actor.tenantId, use.binding))
-      );
       const verify = async () => {
         if (JSON.stringify({ principal, tools }) !== fingerprint)
           throw new Error('plugin_binding_changed');
-        for (const tool of sealed.tools) await components.revalidate(sealed.principal, tool);
+        return componentUses(sealed.principal, sealed.tools, 'revalidate');
       };
+      const uses = await verify();
+      const guards = await Promise.all(
+        uses.map((use) => store.componentUseGuard(use.actor.tenantId, use.binding))
+      );
       return guard.call(input.driver, guards, async () => {
         await verify();
         const result = await task();

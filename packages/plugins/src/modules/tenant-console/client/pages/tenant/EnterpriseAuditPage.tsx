@@ -2,7 +2,7 @@ import { EnterpriseResult } from './EnterpriseResult';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { ClipboardList, FileSearch, ListRestart, RefreshCw } from 'lucide-react';
+import { FileSearch, ListRestart, RefreshCw, ScrollText } from 'lucide-react';
 import {
   Button,
   ContentState,
@@ -43,9 +43,10 @@ function failureOf(error: unknown): Failure | undefined {
 
 const COVERAGE =
   '成员邀请、团队与成员归属、预算配额、企业角色、服务账号和 API Key 等身份与授权事件。';
-const NOT_COVERED = '成员停用与删除、模型授权、登录设置和能力策略的修改不在此记录。';
+const NOT_COVERED = '成员停用与删除、资源授权和登录设置的修改不在此记录。';
 
 const actionTitles: Record<string, string> = {
+  'account.management_session.issue': '进入管理控制台',
   'enterprise_code.issue': '生成成员邀请',
   'enterprise_code.revoke': '撤销成员邀请',
   'enterprise_code.redeem': '使用邀请加入企业',
@@ -69,6 +70,7 @@ const actionTitles: Record<string, string> = {
   'identity.service_accounts.update': '修改服务账号'
 };
 const resourceTypes: Record<string, string> = {
+  management_session: '管理会话',
   monthly_quota: '月度配额',
   enterprise_creator_review: '创作审核'
 };
@@ -406,6 +408,7 @@ export default function EnterpriseAuditPage() {
                   <tbody>
                     {rows.map((row) => {
                       const stamp = listTime(row.createdAt);
+                      const title = actionTitle(row.action);
                       const resource = shortId(row.resourceId);
                       const named = resourceName(row, directory);
                       const actor = actorOf(row, directory);
@@ -424,9 +427,11 @@ export default function EnterpriseAuditPage() {
                                 openRecord(row.id);
                               }}
                             >
-                              <ClipboardList size={17} aria-hidden /> {actionTitle(row.action)}
+                              <ScrollText size={17} aria-hidden /> {title}
                             </ListItemButton>
-                            <span className="enterprise-audit-code">{row.action}</span>
+                            {title !== row.action && (
+                              <span className="enterprise-audit-code">{row.action}</span>
+                            )}
                           </td>
                           <td className="enterprise-audit-actor" title={actor.email || undefined}>
                             <span className="enterprise-audit-field" aria-hidden>
@@ -438,8 +443,10 @@ export default function EnterpriseAuditPage() {
                             <span className="enterprise-audit-field" aria-hidden>
                               对象：
                             </span>
-                            {resourceLabel(row.resourceType)}
-                            <span className="enterprise-audit-code">{named || resource.short}</span>
+                            {named || resourceLabel(row.resourceType)}
+                            <span className="enterprise-audit-code">
+                              {named ? resourceLabel(row.resourceType) : resource.short}
+                            </span>
                           </td>
                           <td className="enterprise-audit-time">
                             <time dateTime={row.createdAt} title={stamp.full}>
@@ -501,7 +508,7 @@ export default function EnterpriseAuditPage() {
         title={
           <div className="enterprise-audit-heading">
             <span className="enterprise-detail-icon">
-              <ClipboardList size={21} aria-hidden />
+              <ScrollText size={21} aria-hidden />
             </span>
             <div role="heading" aria-level={2}>
               审计记录详情{entry && <small>{actionTitle(entry.action)}</small>}

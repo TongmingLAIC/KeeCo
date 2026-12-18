@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatSuccessPercent } from './platform-success-percent';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Activity, ChartColumn, ChevronRight, CircleCheck, RotateCw } from 'lucide-react';
+import { ChevronRight, CircleCheck, RotateCw } from 'lucide-react';
 import {
   ApiError,
   usageApi,
@@ -24,12 +24,13 @@ import {
 } from '@keeco/components/advanced';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
+import { usageMetricIcons } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
 import { rebaseAdminHref, withRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import { PLATFORM_USAGE_INSIGHT_SECTIONS as sections } from '@keeco/plugins/console-ui/client/pages/shared/UsageInsightHelpers';
 import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
 import { EnterpriseUsageTrend } from '@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend';
-import { PlatformUsageDetail, UsageMetricTabs } from './PlatformUsageDetail';
-import { PlatformUsageExport, UsageDialogTitle, usageDialogClasses } from './PlatformUsageExport';
+import { PlatformUsageDetail, UsageMetricTabs, usageRangeCaption } from './PlatformUsageDetail';
+import { PlatformUsageExport, UsageDialogTitle } from './PlatformUsageExport';
 import './PlatformUsagePage.css';
 
 type Metric = 'tokens' | 'cost' | 'requests';
@@ -142,7 +143,10 @@ export default function PlatformUsagePage() {
     trend = data?.trend ?? [],
     codes = t?.costByCurrency?.map((c) => c.currency) ?? [];
   const currency = codes.find((c) => c === query.get('currency')) ?? codes[0];
-  const incomplete = data?.meta?.healthStatus === 'degraded';
+  // A delivery failure also leaves usage incomplete, even when the server's
+  // healthStatus only reacts to pending deliveries.
+  const incomplete =
+    data?.meta?.healthStatus === 'degraded' || (data?.meta?.failedDeliveryEvents ?? 0) > 0;
   const summary = data ? exportData(data) : undefined;
   const number = numbers.format;
   const counts = summary?.summary;
@@ -165,7 +169,7 @@ export default function PlatformUsagePage() {
     else if (value === 'tokens') navigate(enterpriseUsage);
     else change({ metric: value });
   };
-  const goBack = () => change({ metric: '', view: '', usage_tenant: '' });
+  const goBack = () => change({ metric: '', view: '' });
   const periodCaption = formatUsageInsightExportPeriodCaption(period, date);
   const inTenThousands = metric === 'tokens' && trend.some((p) => p.totalTokens >= 10000);
   const chart = trend.map((point) => {
@@ -203,8 +207,8 @@ export default function PlatformUsagePage() {
   );
   const retry = () => void result.refetch();
   const generatedAt = data?.meta?.generatedAt ? new Date(data.meta.generatedAt) : null;
-  const tenantHref = (id: string) =>
-    rebaseAdminHref(withRouteQuery('/center/workspaces', { detail: id }), pathname);
+  const tenantList = rebaseAdminHref('/center/workspaces', pathname);
+  const tenantHref = (id: string) => withRouteQuery(tenantList, { detail: id });
 
   const subject = tenantId
     ? data?.byTenant?.find((row) => row.id === tenantId)?.label || '所选企业'
@@ -217,6 +221,11 @@ export default function PlatformUsagePage() {
         : groups[group] + '用量分布';
   const toolbar = (
     <>
+      {tenantId && (
+        <Button type="link" onClick={() => change({ usage_tenant: '' })}>
+          全部企业
+        </Button>
+      )}
       <UsageNaturalPeriodControl
         period={period}
         anchorDate={date}
@@ -265,7 +274,11 @@ export default function PlatformUsagePage() {
   );
   const actions = (
     <>
-      <Button variant={detail ? 'filled' : 'outlined'} onClick={() => setCache(true)}>
+      <Button
+        color={detail ? 'default' : 'primary'}
+        variant="filled"
+        onClick={() => setCache(true)}
+      >
         缓存明细{detail && <ChevronRight size={16} aria-hidden />}
       </Button>
       {!detail && <UsageMetricTabs metric={metric} onChange={choose} />}
@@ -326,7 +339,7 @@ export default function PlatformUsagePage() {
     {
       title: groups[group],
       dataIndex: 'label',
-      width: '26%',
+      width: detail ? '26%' : '27.3%',
       render: (label, row) =>
         group === 'byTenant' && label ? (
           <Link className="platform-usage-link" to={tenantHref(row.id)}>
@@ -361,9 +374,10 @@ export default function PlatformUsagePage() {
       dataIndex: 'unpricedRequestCount',
       render: (count?: number) => number(count ?? 0)
     });
-  if (!detail && group === 'byTenant')
+  const showTenantAction = !detail && group === 'byTenant';
+  if (showTenantAction)
     columns.push({
-      title: '操作',
+      title: <span>操作</span>,
       width: '19%',
       render: (_, row) => (row.label ? <Link to={tenantHref(row.id)}>查看明细</Link> : '—')
     });
@@ -377,6 +391,21 @@ export default function PlatformUsagePage() {
         sticky={false}
         scroll={{ x: detail ? 490 : 610 }}
         dataSource={rows}
+        onRow={(row) =>
+          showTenantAction && row.label
+            ? {
+                className: 'platform-usage-tenant-row',
+                onClick: (event) => {
+                  if (
+                    (event.target instanceof Element && event.target.closest('a')) ||
+                    window.getSelection()?.toString()
+                  )
+                    return;
+                  navigate(tenantList);
+                }
+              }
+            : {}
+        }
         pagination={{ pageSize: 20, hideOnSinglePage: true }}
         locale={{ emptyText: '所选周期暂无分布记录' }}
         columns={columns}
@@ -386,7 +415,7 @@ export default function PlatformUsagePage() {
   if (query.get('view') === 'download')
     return (
       <ProPageContainer surface="admin">
-        <PagePanel className="platform-usage-done">
+        <PagePanel className="platform-report-result" flush>
           <ContentState
             layout="fill"
             title="文件已开始下载"
@@ -447,6 +476,7 @@ export default function PlatformUsagePage() {
                   <strong>部分用量尚未完整汇总：</strong>
                   {[
                     `待投递 ${data.meta?.pendingDeliveryEvents ?? 0} 次`,
+                    `投递失败 ${data.meta?.failedDeliveryEvents ?? 0} 次`,
                     `缺少用量证据 ${t.missingUsageRequestCount ?? 0} 次`,
                     `未计价 ${t.unpricedRequestCount ?? 0} 次`,
                     `缺少汇率 ${t.unconvertedRequestCount ?? 0} 次`
@@ -455,61 +485,67 @@ export default function PlatformUsagePage() {
               </StatusNotice>
             )}
             {detail ? (
-              <PlatformUsageDetail
-                metric={metric}
-                title={title}
-                range={periodCaption + ' · 上海时间' + (tenantId ? ' · ' + subject : '')}
-                controls={toolbar}
-                onChange={choose}
-                footer={
-                  <>
-                    <Button variant="outlined" onClick={goBack}>
-                      返回用量分析
-                    </Button>
-                    <ManagementRouteButton type="primary" to={enterpriseUsage}>
-                      查看企业
-                    </ManagementRouteButton>
-                  </>
-                }
-                facts={
-                  metric === 'cost'
-                    ? [
-                        ['计价币种', currency ?? '—'],
-                        ['已计价', currency ? displayCost(t, currency) : '—'],
-                        ['请求数', number(t.requestCount)],
-                        ['未计价请求', number(t.unpricedRequestCount ?? 0)]
-                      ]
-                    : [
-                        ['请求数', number(t.requestCount)],
-                        ['成功请求', counts ? number(counts.successCount) : '—'],
-                        [
-                          '成功率',
-                          counts && t.requestCount
-                            ? formatSuccessPercent(counts.successCount, t.requestCount)
-                            : '—'
+              <>
+                <PlatformUsageDetail
+                  metric={metric}
+                  title={title}
+                  range={
+                    usageRangeCaption(data, periodCaption) +
+                    ' · 上海时间' +
+                    (tenantId ? ' · ' + subject : '')
+                  }
+                  controls={toolbar}
+                  onChange={choose}
+                  footer={
+                    <>
+                      <Button color="primary" variant="filled" onClick={goBack}>
+                        返回用量分析
+                      </Button>
+                      <ManagementRouteButton type="primary" to={enterpriseUsage}>
+                        查看企业
+                      </ManagementRouteButton>
+                    </>
+                  }
+                  facts={
+                    metric === 'cost'
+                      ? [
+                          ['计价币种', currency ?? '—'],
+                          ['已计价', currency ? displayCost(t, currency) : '—'],
+                          ['请求数', number(t.requestCount)],
+                          ['未计价请求', number(t.unpricedRequestCount ?? 0)]
                         ]
-                      ]
-                }
-                actions={actions}
-              >
-                {table}
-                <Disclosure className="platform-usage-more">
+                      : [
+                          ['请求数', number(t.requestCount)],
+                          ['成功请求', counts ? number(counts.successCount) : '—'],
+                          [
+                            '成功率',
+                            counts && t.requestCount
+                              ? formatSuccessPercent(counts.successCount, t.requestCount)
+                              : '—'
+                          ]
+                        ]
+                  }
+                  actions={actions}
+                >
+                  {table}
+                </PlatformUsageDetail>
+                <Disclosure>
                   <Disclosure.Summary>用量趋势</Disclosure.Summary>
                   {usageChart}
                 </Disclosure>
-              </PlatformUsageDetail>
+              </>
             ) : (
               <>
                 <MetricGrid label="平台用量概况">
                   <MetricCard
                     label={t.missingUsageRequestCount ? '已记录 Token' : 'Token 用量'}
-                    icon={ChartColumn}
+                    icon={usageMetricIcons.tokens}
                     value={formatTokens(t.totalTokens)}
                     meta={`输入 ${formatTokens(t.promptTokens)} · 输出 ${formatTokens(t.completionTokens)}`}
                   />
                   <MetricCard
                     label="费用"
-                    icon={Activity}
+                    icon={usageMetricIcons.cost}
                     value={cost}
                     to={withRouteQuery(pathname + search, { metric: 'cost' })}
                     meta={
@@ -524,7 +560,7 @@ export default function PlatformUsagePage() {
                   />
                   <MetricCard
                     label="请求数"
-                    icon={ChartColumn}
+                    icon={usageMetricIcons.requests}
                     value={number(t.requestCount)}
                     to={withRouteQuery(pathname + search, { metric: 'requests' })}
                     meta={counts && `其中 ${number(counts.successCount)} 次成功`}
@@ -557,9 +593,9 @@ export default function PlatformUsagePage() {
               onOk={() => setCache(false)}
               okText="完成"
               cancelText="取消"
+              cancelButtonProps={{ color: 'primary', variant: 'filled' }}
               overlaySize="prompt"
               className="platform-usage-modal"
-              classNames={usageDialogClasses}
             >
               <p className="platform-usage-note">
                 {periodCaption} · {subject}

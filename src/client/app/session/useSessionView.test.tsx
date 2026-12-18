@@ -661,6 +661,7 @@ describe('bounded Session history loading', () => {
         }
       });
       handlers.onServerError('SESSION_REVOKED');
+      handlers.onOpeningCursor('late-cursor');
     });
     expect(mocks.items.mock.calls[0][1].signal.aborted).toBe(true);
     await act(async () =>
@@ -672,6 +673,7 @@ describe('bounded Session history loading', () => {
       })
     );
     expect(result.current.state.connection).toBe('revoked');
+    expect(mocks.detail).toHaveBeenCalledTimes(1);
     expect(result.current.state.items).toEqual({});
     expect(result.current.state.previews).toEqual({});
   });
@@ -720,6 +722,104 @@ describe('bounded Session history loading', () => {
     );
     expect(result.current.state.itemsBehind).toBe(true);
     expect(result.current.state.cursor).toBe('new-event-cursor');
+  });
+
+  async function holdAdmission() {
+    const { sendSessionInput } = await import('./submission');
+    let accept!: () => void;
+    let refuse!: () => void;
+    vi.mocked(sendSessionInput).mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        accept = () =>
+          resolve({
+            status: 'accepted',
+            sessionId: 's1',
+            inputId: 'new',
+            disposition: 'scheduled',
+            commandReceiptId: 'receipt',
+            eventCursor: '101',
+            inputSeq: 2
+          });
+        refuse = () => reject(new ApiError(403, 'forbidden'));
+      })
+    );
+    return { accept, refuse };
+  }
+
+  it.each(['receipt', 'timeline'])(
+    'shows the outgoing message once until the projected row arrives (%s first)',
+    async (first) => {
+      const text = '再说一次';
+      const { accept } = await holdAdmission();
+      const previous = { ...item('input:old', 100), payload: { text } };
+      const row = { ...item('input:new', 101), payload: { text } };
+      mocks.items.mockResolvedValue({ items: first === 'receipt' ? [] : [previous], through: 100 });
+      const { result } = renderHook(() => useSessionView('s1'));
+      await waitFor(() => expect(result.current.state.status).toBe('ready'));
+      let submitted!: Promise<unknown>;
+      act(() => {
+        submitted = result.current.submit({ text, attachments: [] });
+      });
+      expect(result.current.outgoingMessage).toBe(text);
+      expect(result.current.submitting).toBe(true);
+      expect(result.current.state.items[row.itemId]).toBeUndefined();
+      const project = async () => {
+        mocks.items.mockResolvedValue({ items: [row], through: 101 });
+        await act(async () => result.current.refresh());
+        expect(result.current.outgoingMessage).toBeUndefined();
+        expect(result.current.state.items[row.itemId]).toEqual(row);
+      };
+      if (first === 'timeline') await project();
+      await act(async () => {
+        accept();
+        await submitted;
+      });
+      expect(result.current.submitting).toBe(false);
+      if (first === 'receipt') {
+        expect(result.current.outgoingMessage).toBe(text);
+        await project();
+      }
+      expect(result.current.outgoingMessage).toBeUndefined();
+    }
+  );
+
+  it('removes a refused message and keeps pending queue submissions out of the timeline', async () => {
+    mocks.items.mockResolvedValue({ items: [], through: 100 });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    for (const kind of ['advance', 'queue', 'steer'] as const) {
+      const { refuse } = await holdAdmission();
+      let submitted!: Promise<unknown>;
+      act(() => {
+        submitted = result.current.submit({ kind, text: '草稿', attachments: [] });
+      });
+      expect(result.current.outgoingMessage).toBe(kind === 'advance' ? '草稿' : undefined);
+      await act(async () => {
+        refuse();
+        expect(await submitted).toMatchObject({ ok: false });
+      });
+      expect(result.current.outgoingMessage).toBeUndefined();
+    }
+  });
+
+  it('clears an outgoing message on revocation even when admission completes later', async () => {
+    mocks.items.mockResolvedValue({ items: [], through: 100 });
+    const { accept } = await holdAdmission();
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    let submitted!: Promise<unknown>;
+    act(() => {
+      submitted = result.current.submit({ text: '手机消息', attachments: [] });
+    });
+    expect(result.current.outgoingMessage).toBe('手机消息');
+    act(() => mocks.stream.mock.calls[0]![2].onServerError('SESSION_REVOKED'));
+    expect(result.current.outgoingMessage).toBeUndefined();
+    await act(async () => {
+      accept();
+      await submitted;
+    });
+    expect(result.current.outgoingMessage).toBeUndefined();
+    expect(result.current.state.connection).toBe('revoked');
   });
 
   it.each(['/', '/session', '/session?project=project-id'])(
@@ -1502,6 +1602,126 @@ describe('bounded Session history loading', () => {
     expect(result.current.state.items.recent?.revision).toBe(2);
   });
 
+  const stepPage = (seq: number) => ({
+    items: [{ ...item(`step-${seq}`, seq), kind: 'call' as const, payload: { status: 'running' } }],
+    through: seq,
+    cursor: `cursor-${seq}`,
+    policyRevision: 1,
+    hasMore: false
+  });
+  const stepChanged = (seq: number) =>
+    mocks.stream.mock.calls[0][2].onEnvelope({
+      kind: 'events',
+      page: {
+        cursor: `cursor-${seq}`,
+        policyRevision: 1,
+        events: [{ type: 'call.updated', seq: String(seq), itemId: `step-${seq}`, payload: {} }]
+      }
+    });
+
+  it.each(['stream', 'snapshot', 'detail'])(
+    'closes the head-poll gap once when the %s arrives first',
+    async (first) => {
+      const running = { ...detail(), liveRun: { runId: 'r1', status: 'running' } };
+      mocks.detail
+        .mockResolvedValueOnce({ ...running, eventHead: first === 'detail' ? 101 : 100 })
+        .mockResolvedValue({ ...running, eventHead: 101 });
+      let finish!: (value: unknown) => void;
+      mocks.items
+        .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+        .mockResolvedValue(stepPage(101));
+      const { result } = renderHook(() => useSessionView('s1'));
+      await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
+      const head = () => mocks.stream.mock.calls[0][2].onOpeningCursor('cursor-101');
+      if (first === 'stream') act(head);
+      await act(async () => finish(stepPage(100)));
+      if (first !== 'stream') await act(async () => head());
+      await waitFor(() => expect(result.current.state.items['step-101']).toBeDefined());
+      expect(mocks.items.mock.calls[1][1]).toMatchObject({ after: 100 });
+      expect(mocks.items).toHaveBeenCalledTimes(2);
+      expect(mocks.stream).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('ignores a matching head and late stream callbacks from a different session', async () => {
+    mocks.detail.mockImplementation(async (id: string) => ({
+      ...detail(),
+      session: { ...detail().session, id }
+    }));
+    mocks.items.mockImplementation(async (id: string) => ({ items: [], through: 100, cursor: id }));
+    const { result, rerender } = renderHook(({ id }) => useSessionView(id), {
+      initialProps: { id: 's1' }
+    });
+    await waitFor(() => expect(result.current.state.session?.id).toBe('s1'));
+    const previous = mocks.stream.mock.calls[0][2];
+    act(() => previous.onOpeningCursor('s1'));
+    rerender({ id: 's2' });
+    await waitFor(() => expect(result.current.state.session?.id).toBe('s2'));
+    act(() => {
+      previous.onOpeningCursor('late');
+      stepChanged(101);
+    });
+    expect(mocks.detail).toHaveBeenCalledTimes(2);
+    expect(result.current.state.itemsBehind).toBe(false);
+  });
+
+  it('keeps a step newer than the refreshed item page even if detail already saw its sequence', async () => {
+    mocks.detail.mockResolvedValueOnce(detail()).mockResolvedValue({ ...detail(), eventHead: 101 });
+    let finish!: (value: unknown) => void;
+    mocks.items
+      .mockResolvedValueOnce(stepPage(100))
+      .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+      .mockResolvedValue(stepPage(101));
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    let refresh!: Promise<void>;
+    act(() => {
+      refresh = result.current.refresh();
+    });
+    await waitFor(() => expect(mocks.items).toHaveBeenCalledTimes(2));
+    vi.useFakeTimers();
+    act(() => stepChanged(101));
+    await act(() => vi.advanceTimersByTimeAsync(130));
+    await act(async () => {
+      finish(stepPage(100));
+      await refresh;
+    });
+    await act(() => vi.advanceTimersByTimeAsync(120));
+    expect(result.current.state.items['step-101']).toBeDefined();
+    expect(mocks.items.mock.calls[2][1]).toMatchObject({ after: 100 });
+    expect(mocks.detail).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the delta timer through a burst and rearms when React batches a fold and a new step', async () => {
+    let finish!: (value: unknown) => void;
+    mocks.items
+      .mockResolvedValueOnce(stepPage(100))
+      .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+      .mockResolvedValue(stepPage(103));
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    vi.useFakeTimers();
+    act(() => stepChanged(101));
+    await act(() => vi.advanceTimersByTimeAsync(80));
+    act(() => stepChanged(102));
+    await act(() => vi.advanceTimersByTimeAsync(40));
+    expect(mocks.items).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      finish({ ...stepPage(102), items: [...stepPage(101).items, ...stepPage(102).items] });
+      await Promise.resolve();
+      stepChanged(103);
+    });
+    await act(() => vi.advanceTimersByTimeAsync(120));
+    expect(mocks.items.mock.calls[2][1]).toMatchObject({ after: 102 });
+    expect(result.current.state.itemOrder).toEqual([
+      'step-100',
+      'step-101',
+      'step-102',
+      'step-103'
+    ]);
+    expect(mocks.detail).toHaveBeenCalledTimes(1);
+  });
+
   it('reads only the item delta when a run step changes, not the whole session detail', async () => {
     mocks.items.mockResolvedValueOnce({
       items: [item('recent', 100)],
@@ -1561,6 +1781,10 @@ describe('bounded Session history loading', () => {
     });
     const { result } = renderHook(() => useSessionView('s1'));
     await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    let finish!: (value: unknown) => void;
+    mocks.items.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    act(() => stepChanged(101));
+    await waitFor(() => expect(mocks.items).toHaveBeenCalledTimes(2));
     mocks.detail.mockResolvedValue(detail(2));
     mocks.items.mockResolvedValueOnce({
       items: [item('new-grant', 101)],
@@ -1570,7 +1794,10 @@ describe('bounded Session history loading', () => {
       policyRevision: 2
     });
     await act(() => result.current.refresh());
-    expect(mocks.items.mock.calls[1][1]).toMatchObject({ before: Number.MAX_SAFE_INTEGER });
+    expect(mocks.items.mock.calls[1][1].signal.aborted).toBe(true);
+    await act(async () => finish(stepPage(101)));
+    expect(mocks.items.mock.calls[2][1]).toMatchObject({ before: Number.MAX_SAFE_INTEGER });
+    expect(result.current.state.items['step-101']).toBeUndefined();
     expect(result.current.state.items['old-grant']).toBeUndefined();
     expect(result.current.state.items['new-grant']).toBeDefined();
   });

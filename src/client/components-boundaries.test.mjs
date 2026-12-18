@@ -1,5 +1,6 @@
 import pluginClientPaths from '../../scripts/lib/plugin-client-roots.cjs';
 import controlAudit from '../../scripts/audit/control-overrides.cjs';
+import { syncProductBrand } from '../../scripts/sync-product-brand.mjs';
 import assert from 'node:assert/strict';
 import { readFile, readdir, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,6 +21,24 @@ async function walk(dir) {
     )
   ).flat();
 }
+test('public and plugin brand assets match the originals', () => {
+  assert.deepEqual(syncProductBrand(), [], 'Run node scripts/sync-product-brand.mjs');
+});
+
+test('each shared brand asset has one named export', async () => {
+  const logos = path.join(root, 'shared/assets/logos');
+  const index = await readFile(path.join(logos, 'index.ts'), 'utf8');
+  const exports = [
+    ...index.matchAll(
+      /export\s*\{\s*default as \w+\s*\}\s*from ['"]\.\/([^'"]+\.(?:svg|png|webp))['"]/g
+    )
+  ].map(([, asset]) => asset);
+  const assets = (await walk(logos))
+    .filter((file) => /\.(svg|png|webp)$/.test(file))
+    .map((file) => path.relative(logos, file).split(path.sep).join('/'));
+  assert.deepEqual(exports.sort(), assets.sort());
+});
+
 test('KeeCo component entry points own UI dependencies and styling', async () => {
   const violations = [];
   const composerClasses = new Set(
@@ -46,6 +65,18 @@ test('KeeCo component entry points own UI dependencies and styling', async () =>
       if (tree !== 'components' && /navigator\.clipboard|document\.execCommand\s*\(/.test(source))
         violations.push(`${rel}: clipboard interactions must use the shared copy control/helper`);
       if (source.includes('@tlaic/shared')) violations.push(`${rel}: legacy shared alias`);
+      if (
+        !rel.startsWith('shared/assets/logos/') &&
+        /['"(][@./\w-]*assets\/logos\/[\w./-]+\.(svg|png|webp)\b/.test(source)
+      )
+        violations.push(`${rel}: import brand artwork from @keeco/shared/assets/logos`);
+      if (
+        rel !== 'shared/productBrand.ts' &&
+        /['"(](?:[@./\w-]*assets\/|\/)(?:keeco-logo|logo)(?:-light|-dark|-mark)?\.(svg|png)\b/.test(
+          source
+        )
+      )
+        violations.push(`${rel}: import KeeCo artwork from @keeco/shared/productBrand`);
       if (file.endsWith('.css')) {
         if (tree === 'components') continue;
         postcss.parse(source).walkRules((rule) => {

@@ -1,3 +1,5 @@
+import { SessionActionCard } from '@keeco/components/advanced/SessionActionCard';
+import { DeviceReview } from './DeviceReview';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import './DeviceApproval.css';
 import { approvalOptionsKey } from '@keeco/shared/pluginUI/permissionControl';
@@ -52,6 +54,82 @@ export function ApprovalCard({
       </ControlButton>
     </>
   );
+  const unavailable = request.unavailable && (
+    <StatusNotice as="p" tone="warning" className="sess-dock-error" role="alert">
+      {interfaceCopy('调用内容暂时无法读取')}
+    </StatusNotice>
+  );
+  const details = (
+    <>
+      {request.fileChange ? (
+        <ReviewContent
+          label={interfaceCopy('修改内容')}
+          sections={[
+            {
+              label: interfaceCopy('修改前'),
+              content: request.fileChange.before ?? interfaceCopy('文件尚不存在')
+            },
+            { label: interfaceCopy('修改后'), content: request.fileChange.after }
+          ]}
+        />
+      ) : null}
+      {request.fileContent !== undefined ? (
+        <ReviewContent
+          label={request.contentLabel ?? interfaceCopy('写入内容')}
+          sections={[{ content: request.fileContent }]}
+        />
+      ) : null}
+      {error ? (
+        <StatusNotice as="p" tone="error" className="sess-dock-error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
+    </>
+  );
+  const actions = allowTaskPermission ? (
+    <TaskPermissionAction
+      runId={request.runId}
+      callId={request.callId}
+      digest={request.requestDigest}
+      busy={busy || !!request.unavailable}
+      onAllowTask={(offerDigest) => onDecide('task', offerDigest)}
+      onOffer={setTaskOffer}
+    >
+      {decisions}
+    </TaskPermissionAction>
+  ) : (
+    <footer className="sess-dock-actions">{decisions}</footer>
+  );
+  if (request.provider && !request.device) {
+    const prefix = request.provider + ' · ';
+    const title = request.action.startsWith(prefix)
+      ? request.action.slice(prefix.length)
+      : request.action;
+    const fields = [
+      ...(request.target ? [{ label: interfaceCopy('操作对象'), value: request.target }] : []),
+      ...(request.fields ??
+        request.changes.map((value) => ({ label: interfaceCopy('操作参数'), value }))),
+      ...(request.executor ? [{ label: interfaceCopy('申请执行者'), value: request.executor }] : [])
+    ];
+    return (
+      <SessionActionCard
+        provider={request.provider}
+        title={title}
+        status={interfaceCopy('待确认')}
+        label={interfaceCopy('需要确认：{{v0}}', { v0: request.action })}
+        fields={fields}
+        pager={pager}
+        note={request.reason}
+        actions={actions}
+      >
+        {unavailable}
+        {request.more > 0 && (
+          <span>{interfaceCopy('另有 {{count}} 项', { count: request.more })}</span>
+        )}
+        {details}
+      </SessionActionCard>
+    );
+  }
   return (
     <article
       className="sess-dock-page"
@@ -76,12 +154,17 @@ export function ApprovalCard({
         {pager}
       </header>
       {request.executor && <p>{interfaceCopy('申请执行者：{{v0}}', { v0: request.executor })}</p>}
-      {request.unavailable && (
-        <StatusNotice as="p" tone="warning" className="sess-dock-error" role="alert">
-          {interfaceCopy('调用内容暂时无法读取')}
-        </StatusNotice>
-      )}
+      {unavailable}
       {request.reason ? <p className="sess-dock-reason">{request.reason}</p> : null}
+      {deviceActions && request.device?.operation && (
+        <DeviceReview
+          key={approvalOptionsKey(request.runId, request.callId, request.requestDigest)}
+          request={request}
+          busy={busy}
+          onDecide={onDecide}
+          {...(error ? { error } : {})}
+        />
+      )}
       {request.device && (
         <>
           {request.device.message && (
@@ -125,43 +208,8 @@ export function ApprovalCard({
           ) : null}
         </ul>
       ) : null}
-      {request.fileChange ? (
-        <ReviewContent
-          label={interfaceCopy('修改内容')}
-          sections={[
-            {
-              label: interfaceCopy('修改前'),
-              content: request.fileChange.before ?? interfaceCopy('文件尚不存在')
-            },
-            { label: interfaceCopy('修改后'), content: request.fileChange.after }
-          ]}
-        />
-      ) : null}
-      {request.fileContent !== undefined ? (
-        <ReviewContent
-          label={request.contentLabel ?? interfaceCopy('写入内容')}
-          sections={[{ content: request.fileContent }]}
-        />
-      ) : null}
-      {error ? (
-        <StatusNotice as="p" tone="error" className="sess-dock-error" role="alert">
-          {error}
-        </StatusNotice>
-      ) : null}
-      {allowTaskPermission ? (
-        <TaskPermissionAction
-          runId={request.runId}
-          callId={request.callId}
-          digest={request.requestDigest}
-          busy={busy || !!request.unavailable}
-          onAllowTask={(offerDigest) => onDecide('task', offerDigest)}
-          onOffer={setTaskOffer}
-        >
-          {decisions}
-        </TaskPermissionAction>
-      ) : (
-        <footer className="sess-dock-actions">{decisions}</footer>
-      )}
+      {details}
+      {actions}
     </article>
   );
 }

@@ -136,7 +136,7 @@ suite('unified capability authorization, isolated database', () => {
       expect(catalogue.capabilities.length).toBeGreaterThan(30);
       expect(catalogue.capabilities.every((c: { enabled: boolean }) => !c.enabled)).toBe(true);
       // Directory reads must not scale database round trips with tool count.
-      const checkContextReads = async (enterprisePolicyReads: 0 | 1) => {
+      const checkContextReads = async (enterpriseGrantReads: 0 | 1) => {
         const participationReads = vi.spyOn(permissions.participation, 'list');
         const queries = vi.spyOn(pool, 'query');
         try {
@@ -149,8 +149,8 @@ suite('unified capability authorization, isolated database', () => {
           expect(allContexts.capabilities.size).toBe(catalogue.capabilities.length);
           const statements = queries.mock.calls.map(([sql]) => queryText(sql));
           expect(
-            statements.filter((sql) => sql.includes('FROM capability_enterprise_policies'))
-          ).toHaveLength(enterprisePolicyReads);
+            statements.filter((sql) => sql.includes('JOIN enterprise_resource_grants'))
+          ).toHaveLength(enterpriseGrantReads);
           expect(
             statements.filter((sql) => sql.includes('FROM account_capability_settings'))
           ).toHaveLength(0);
@@ -395,14 +395,11 @@ suite('unified capability authorization, isolated database', () => {
         "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='tenant_admin'",
         [memberId]
       );
-      await permissions.setEnterprisePolicy(auth, {
-        tenantId,
-        capability: 'organization.people.search',
-        allowUse: true,
-        allowDelegation: true,
-        allowPersistent: true,
-        revision: 0
-      });
+      await pool.query(
+        `INSERT INTO enterprise_resource_grants(id,tenant_id,kind,resource_id,scope,subject_id,granted_by_account_id)
+         VALUES($1,$2,'Plugin','directory','tenant',$2,$3)`,
+        [newEntityId(), tenantId, owner.account_id]
+      );
       await checkContextReads(1);
       await bindWebTools(pool, run, [...knowledgeCapabilities, 'organization.people.search']);
       await allowWebApplication(pool, api.app, owner.cookie, owner.account_id, 'directory', [
@@ -480,17 +477,13 @@ suite('unified capability authorization, isolated database', () => {
         (await invoke('organization.people.search', { query: 'Directory', limit: 20, offset: 0 }))
           .items
       ).toHaveLength(1);
-      await pool.query(
-        `UPDATE capability_enterprise_policies SET allow_persistent=false,revision=revision+1,updated_by=$2 WHERE tenant_id=$1 AND capability='organization.people.search'`,
-        [tenantId, memberId]
-      );
       const taskOnlyOffer = (await permissions.offer(run, 'organization.people.search', {}))!;
       expect(taskOnlyOffer).toMatchObject({ canRemember: false });
       // The installation still permits this task, but cannot create a persistent grant.
       expect(await permissions.allows(auth, taskOnlyOffer, run)).toBe(true);
       await pool.query(
-        "UPDATE capability_enterprise_policies SET allow_use=false,revision=revision+1 WHERE tenant_id=$1 AND capability='organization.people.search'",
-        [tenantId]
+        "UPDATE enterprise_resource_grants SET revoked_at=now(), revoked_by_account_id=$2 WHERE tenant_id=$1 AND resource_id='directory'",
+        [tenantId, owner.account_id]
       );
       expect(await permissions.offer(run, 'organization.people.search', {})).toBeNull();
       expect(await permissions.allows(auth, taskOnlyOffer, run)).toBe(false);

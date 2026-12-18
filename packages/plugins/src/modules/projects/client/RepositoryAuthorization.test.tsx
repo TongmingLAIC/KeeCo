@@ -240,3 +240,99 @@ it('saves only checked Gitee repositories across pagination', async () => {
     repositoryIds: ['11']
   });
 });
+
+it('delivers verified consent once when the user checks the status before the next poll', async () => {
+  const onConnected = vi.fn();
+  const status = {
+    available: true,
+    title: 'GitHub',
+    phase: 'pending',
+    mode: 'github-app',
+    attemptId: 'grant'
+  };
+  state.get.mockResolvedValue(status);
+  render(
+    <RepositoryAuthorization
+      review={{ logo: null, onClose: vi.fn() }}
+      provider="github"
+      onConnected={onConnected}
+    />
+  );
+  const check = await screen.findByRole('button', { name: '检查状态' });
+  await waitFor(() => expect(state.get).toHaveBeenCalledTimes(2));
+  const connection = { connectionId: 'verified' };
+  state.get.mockResolvedValue({ ...status, phase: 'connected', connection });
+  fireEvent.click(check);
+  await waitFor(() => expect(onConnected).toHaveBeenCalledWith(connection));
+  expect(onConnected).toHaveBeenCalledTimes(1);
+  expect(state.command).not.toHaveBeenCalled();
+});
+
+it('keeps private token entry behind the catalog permission review', async () => {
+  state.get.mockResolvedValue({ available: false, permissionSummary: '仓库读写', phase: 'idle' });
+  render(
+    <RepositoryAuthorization
+      provider="github"
+      review={{ logo: null, onClose: vi.fn() }}
+      onConnected={vi.fn()}
+    />
+  );
+  await screen.findByText('仓库读写');
+  expect(screen.queryByLabelText('GitHub 个人访问令牌')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '使用访问令牌' }));
+  const input = await screen.findByLabelText('GitHub 个人访问令牌');
+  const submit = screen.getByRole('button', { name: '使用令牌连接' }) as HTMLButtonElement;
+  expect(input.getAttribute('type')).toBe('password');
+  expect(submit.disabled).toBe(true);
+  expect(submit.form).toBe(input.closest('form'));
+  expect(window.open).not.toHaveBeenCalled();
+  expect(state.command).not.toHaveBeenCalled();
+});
+
+it('rechecks catalog OAuth availability without starting consent', async () => {
+  state.get.mockResolvedValue({ available: false, phase: 'idle' });
+  render(
+    <RepositoryAuthorization
+      provider="github"
+      review={{ logo: null, onClose: vi.fn() }}
+      onConnected={vi.fn()}
+    />
+  );
+  const retry = await screen.findByRole('button', { name: '重新检查网页授权' });
+  state.get.mockResolvedValue({ available: true, mode: 'github-app', phase: 'idle' });
+  fireEvent.click(retry);
+  await screen.findByRole('button', { name: '选择仓库' });
+  expect(screen.queryByRole('button', { name: '使用访问令牌' })).toBeNull();
+  expect(window.open).not.toHaveBeenCalled();
+  expect(state.command).not.toHaveBeenCalled();
+});
+
+it('summarizes only selected repositories in the Gitee catalog review before saving', async () => {
+  state.get.mockResolvedValue({
+    available: true,
+    mode: 'gitee-selection',
+    phase: 'selection',
+    attemptId: 'gitee-catalog'
+  });
+  state.command.mockResolvedValue({
+    page: 1,
+    hasMore: false,
+    repositories: [{ externalId: '42', fullName: 'example/project' }]
+  });
+  render(
+    <RepositoryAuthorization
+      provider="gitee"
+      review={{ logo: null, onClose: vi.fn() }}
+      onConnected={vi.fn()}
+    />
+  );
+  const selected = await screen.findByRole('checkbox', { name: 'example/project' });
+  const save = screen.getByRole('button', { name: '保存选择' }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  fireEvent.click(selected);
+  expect(screen.getByRole('status').textContent).toContain('已选择 1 个仓库');
+  expect(save.disabled).toBe(false);
+  fireEvent.click(selected);
+  expect(save.disabled).toBe(true);
+  expect(state.command).toHaveBeenCalledTimes(1);
+});

@@ -357,7 +357,22 @@ export function selectRunCompaction(
   const assistants = messages.flatMap((message, index) =>
     message.role === 'assistant' ? [index] : []
   );
-  const keepFrom = overflow ? messages.length : (assistants.at(-2) ?? 0);
+  const lastAssistant = assistants.at(-1);
+  const recovering =
+    lastAssistant !== undefined &&
+    messages
+      .slice(lastAssistant + 1)
+      .some(
+        (message) =>
+          message.source.kind === 'runtime-notice' &&
+          message.source.outputRecovery?.afterMessageId === messages[lastAssistant]!.id
+      );
+  // A pending continuation needs its exact visible prefix and its dispatch boundary.
+  const keepFrom = overflow
+    ? recovering
+      ? lastAssistant
+      : messages.length
+    : (assistants.at(-2) ?? 0);
   const currentRuntimeContext = messages.findLastIndex(
     (message) => message.source.kind === 'runtime-context'
   );

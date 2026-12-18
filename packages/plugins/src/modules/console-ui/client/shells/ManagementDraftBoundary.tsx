@@ -33,11 +33,9 @@ const confirmLabels = {
 
 export function ManagementDraftBoundary({
   children,
-  enterprise = false,
   currentKey
 }: {
   children: ReactNode;
-  enterprise?: boolean;
   currentKey: string;
 }) {
   const toolbar = useContext(ManagementToolbarContext);
@@ -163,10 +161,8 @@ export function ManagementDraftBoundary({
       <Modal
         open={Boolean(decision)}
         overlaySize="compact"
-        className={enterprise ? 'management-draft-confirm' : undefined}
-        confirmationTone={
-          !enterprise || saving || decision?.operation === 'switchTab' ? undefined : 'danger'
-        }
+        className="management-draft-confirm"
+        confirmationTone={saving || decision?.operation === 'switchTab' ? undefined : 'danger'}
         title={saving ? '正在保存修改' : '有未保存的修改'}
         cancelText={decision?.operation === 'close' ? '保留页面' : '继续编辑'}
         okText={confirmLabels[decision?.operation ?? 'route']}

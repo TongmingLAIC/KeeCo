@@ -3,16 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { ChannelError, type ChannelEventHeaders } from '@keeco/channels';
 import { decodeFeishuEvent } from '@keeco/plugins/feishu/channels';
 
-/**
- * P19 batch 35: fidelity port of the legacy Go
- * `plugins/builtin/channel/feishu/protocol/protocol_test.go` golden vectors.
- * decodeFeishuEvent is the line-for-line port of the Go Decode/Normalize;
- * these tests pin the exact legacy behaviors (challenge echo, token check,
- * schema 2.0, app-id match, group-mention admission, encrypted callbacks,
- * replay window) so a later refactor cannot silently drift from the
- * deployed plugin contract.
- */
-
 const NO_HEADERS: ChannelEventHeaders = {
   timestamp: '',
   nonce: '',
@@ -97,7 +87,7 @@ function codeOf(error: unknown): string {
   return (error as ChannelError).code;
 }
 
-describe('decodeFeishuEvent — legacy protocol fidelity', () => {
+describe('decodeFeishuEvent', () => {
   it.each([undefined, null, '', '   '])(
     'rejects a missing or empty event app identity instead of adopting the configured app (%s)',
     (appId) => {
@@ -272,6 +262,83 @@ describe('decodeFeishuEvent — legacy protocol fidelity', () => {
       NOW
     );
     expect(noBot).toEqual({ ignored: 'bot_identity_unavailable' });
+  });
+
+  describe('message delivery', () => {
+    const credentials = {
+      appId: 'cli-app',
+      verificationToken: 'verify-token',
+      encryptKey: '',
+      botOpenId: 'ou-bot',
+      groupMentions: true,
+      timestampWindowSec: 300
+    };
+
+    function decode(
+      content: unknown,
+      options: { group?: boolean; eventId?: string; type?: string } = {}
+    ) {
+      const body = JSON.parse(
+        options.group
+          ? feishuGroupMentionEvent('', '@_user_1', 'ou-bot')
+          : feishuTextEvent('evt-message', 'p2p', 'post')
+      );
+      body.header.event_id = options.eventId ?? body.header.event_id;
+      body.event.message.message_type = options.type ?? 'post';
+      body.event.message.message_id = 'om_123';
+      body.event.message.content = JSON.stringify(content);
+      return decodeFeishuEvent(credentials, NO_HEADERS, Buffer.from(JSON.stringify(body)), NOW);
+    }
+
+    it('uses the same admission key for a message pushed under different event IDs', () => {
+      const text = { text: '准备周报' };
+      for (const eventId of ['evt-1', 'evt-2']) {
+        expect(decode(text, { type: 'text', eventId }).message?.providerEventId).toBe('om_123');
+      }
+      expect(codeOf(capture(() => decode(text, { type: 'text', eventId: '' })))).toBe(
+        'channel_invalid'
+      );
+    });
+
+    it('keeps the title, links, paragraphs and code without duplicating Markdown or exposing media keys', () => {
+      const post = {
+        title: '周报',
+        content: [
+          [
+            { tag: 'text', text: '参考' },
+            { tag: 'a', text: '文档', href: 'https://example.org/' }
+          ],
+          [{ tag: 'code_block', language: 'SQL', text: 'SELECT 1' }],
+          [{ tag: 'img', image_key: 'img_123' }]
+        ],
+        content_v2: [[{ tag: 'md', text: '参考文档' }]]
+      };
+      expect(decode(post).message).toMatchObject({
+        text: '周报\n参考[文档](https://example.org/)\n```SQL\nSELECT 1\n```',
+        accountId: 'cli-app',
+        providerUserId: 'open-id'
+      });
+    });
+
+    it('requires a matching at node for a group post and strips only the addressed bot', () => {
+      const ask = { tag: 'text', text: '请联系' };
+      const human = { tag: 'at', user_id: '@_user_10' };
+      const bot = { tag: 'at', user_id: '@_user_1' };
+      const options = { group: true };
+      expect(decode({ content: [[bot, ask, human]] }, options).message?.text).toBe(
+        '请联系@_user_10'
+      );
+      expect(
+        decode({ content: [[{ tag: 'text', text: '@_user_1' }, ask, human]] }, options)
+      ).toEqual({ ignored: 'bot_not_mentioned' });
+      expect(decode({ text: '@_user_10 请处理' }, { ...options, type: 'text' })).toEqual({
+        ignored: 'bot_not_mentioned'
+      });
+      expect(
+        decode({ content: [[bot], [{ tag: 'media', file_key: 'file_123' }]] }, options)
+      ).toEqual({ ignored: 'empty_message' });
+      expect(codeOf(capture(() => decode({ content: [null] })))).toBe('channel_invalid');
+    });
   });
 
   it('rejects schema 1.0 and a mismatched app id', () => {

@@ -131,7 +131,7 @@ try {
       "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='tenant_admin'",
       [memberId]
     );
-    console.log(`Isolated enterprise: /tenant/capability-policies?tid=${tenantId}`);
+    console.log(`Isolated enterprise: /tenant/resource-grants?tid=${tenantId}`);
   }
   if (process.argv.includes('--inventory')) {
     const cookies = response.headers['set-cookie'];

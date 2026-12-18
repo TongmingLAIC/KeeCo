@@ -2,10 +2,11 @@ import type { AccountPresentation } from '../../connections/client/AccountPresen
 import { ConnectServiceForm } from '../../connections/client/ConnectServiceForm';
 import { RepositoryAuthorization } from '../../projects/client/RepositoryAuthorization';
 import { RepositoryBrowserDialog } from '../../projects/client/RepositoryBrowserDialog';
-import logo from '@keeco/shared/assets/logos/communications/gitee.svg';
+import { giteeLogoUrl } from '@keeco/shared/assets/logos';
 export const giteeAccountPresentation: AccountPresentation = {
   title: 'Gitee',
-  icon: <img src={logo} alt="" />,
+  icon: <img src={giteeLogoUrl} alt="" />,
+  domain: 'gitee.com',
   connectorIds: ['gitee'],
   accessTitle: '代码仓库访问权限',
   resourceTitle: '代码仓库',

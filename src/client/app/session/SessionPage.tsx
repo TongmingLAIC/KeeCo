@@ -14,9 +14,10 @@ import {
 import { AgentDraftSessionActions } from './AgentDraftSessionActions';
 import { sessionTitle } from './sessionTitle';
 import { useConnectionRunId, useSessionConnectionRequests } from './useSessionConnectionRequests';
-import { Select } from '@keeco/components/basic';
+import { IconButton, Select } from '@keeco/components/basic';
 import { homeDeviceParams, isDesktopHome } from '../desktop/isDesktopHome';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
   SessionAccessProvider,
   useSessionApi,
@@ -105,9 +106,9 @@ import { useDocumentSplit } from '../pages/useDocumentSplit';
 import { DocumentCollaborationSync } from './DocumentCollaborationSync';
 import { SessionDocumentPane } from './SessionDocumentPane';
 import { SessionConversationPane } from './SessionConversationPane';
-import { MobileSessionActions, MobileSessionMore } from './MobileSessionActions';
+import { MobileSessionActions } from './MobileSessionActions';
 import sessionBack from '@keeco/shared/assets/mobile/session/back.svg';
-import sessionPanel from '@keeco/shared/assets/mobile/session/panelRight.svg';
+import newSessionIcon from '@keeco/shared/assets/mobile/squarePen.svg';
 import { SessionTabs, SessionTabStart } from './SessionTabs';
 import { InteractionView } from './InteractionView';
 import {
@@ -274,7 +275,10 @@ function SessionPageContent({
   const { requestLogin } = useAuthChallenge();
   const mobile = useMobileForm();
   const [actionsOpen, setActionsOpen] = useState(false);
-  const openActions = useCallback(() => setActionsOpen(true), []);
+  const openActions = useCallback((trigger: HTMLElement) => {
+    if (trigger instanceof HTMLButtonElement) workspaceOpener.current = trigger;
+    setActionsOpen(true);
+  }, []);
   const ownerSession = remoteSession && remoteSession.grantId === remoteSession.pairingId;
   const createDirectory = useRemoteSessionGroups(
     0,
@@ -470,8 +474,10 @@ function SessionPageContent({
     onOpen: (board) => setDrawing({ scope: workspaceScope, id: board?.id }),
     onError: setDocumentOpenError
   });
-  const [drawingPrefill, setDrawingPrefill] = useState<{
+  const [workspacePrefill, setWorkspacePrefill] = useState<{
     scope: string;
+    subject?: string;
+    oncePerNavigation?: boolean;
     text: string;
     files?: File[];
     attachmentIds?: string[];
@@ -479,7 +485,7 @@ function SessionPageContent({
   }>();
   useEffect(() => {
     setDrawing(undefined);
-    setDrawingPrefill((previous) => (previous?.scope === workspaceScope ? previous : undefined));
+    setWorkspacePrefill((previous) => (previous?.scope === workspaceScope ? previous : undefined));
   }, [workspaceScope]);
   const contributionUI = useSessionExtensions({
     scopeKey: workspaceScope,
@@ -1055,7 +1061,7 @@ function SessionPageContent({
   // A queued message the composer is editing in place.
   const [queueEdit, setQueueEdit] = useState<{ inputId: string; key: number }>();
   useEffect(() => {
-    if (creatorPrefill || artifactPrefill) setDrawingPrefill(undefined);
+    if (creatorPrefill || artifactPrefill) setWorkspacePrefill(undefined);
   }, [creatorPrefill, artifactPrefill]);
   const openArtifactSnapshot = useCallback(
     async (resourceId: string, versionRef: string) => {
@@ -1328,6 +1334,22 @@ function SessionPageContent({
     !remoteSession &&
     state.session?.lifecycle === 'open' &&
     ['owner', 'editor'].includes(state.role ?? '');
+  const referenceLink = useCallback(
+    (text: string) => {
+      if (!fileOwner) return;
+      setRetryPrefill(undefined);
+      setArtifactPrefill(undefined);
+      setCreatorPrefill(undefined);
+      setWorkspacePrefill({
+        scope: workspaceScope,
+        subject: fileOwner,
+        text,
+        key: createClientCorrelationToken(),
+        oncePerNavigation: true
+      });
+    },
+    [workspaceScope, fileOwner]
+  );
   const queueVisible =
     queuePresentation.queued.length > 0 ||
     appendedInputs.length > 0 ||
@@ -1653,7 +1675,7 @@ function SessionPageContent({
           onAsk={(text) => {
             setArtifactPrefill(undefined);
             setCreatorPrefill(undefined);
-            setDrawingPrefill({
+            setWorkspacePrefill({
               scope: workspaceScope,
               text,
               key: `business-use-${++creatorUseSequence.current}`
@@ -1687,7 +1709,7 @@ function SessionPageContent({
           onAsk={(text, files, attachmentIds) => {
             setArtifactPrefill(undefined);
             setCreatorPrefill(undefined);
-            setDrawingPrefill({
+            setWorkspacePrefill({
               scope: workspaceScope,
               text,
               files,
@@ -2052,6 +2074,12 @@ function SessionPageContent({
   const returnToDevice = () => {
     if (layout?.beforeNavigate?.() !== false) returnHome();
   };
+  const startNewSession = () => {
+    const start = sharedLayout?.requestNewSession ?? layout?.requestNewSession;
+    if (start) start();
+    else if (layout?.beforeNavigate?.() !== false)
+      navigate('/', { state: { newConversation: true } });
+  };
   const conversationActions = (
     <div
       className="sess-conversation-actions"
@@ -2149,22 +2177,15 @@ function SessionPageContent({
         />
       )}
       {mobileDetail ? (
-        <div className="sess-mobile-detail-actions">
-          <MobileSessionMore onOpen={openActions} />
-          {canOpenWorkspace && (
-            <ControlButton
-              type="text"
-              htmlType="button"
-              inline
-              shape="circle"
-              className="sess-icon-button"
-              ref={workspaceOpener}
-              aria-label={workspaceLabel}
-              onClick={openWorkspace}
-            >
-              <img alt="" src={sessionPanel} />
-            </ControlButton>
-          )}
+        <>
+          <IconButton
+            htmlType="button"
+            shape="circle"
+            className="sess-icon-button"
+            label={interfaceCopy('新建会话')}
+            icon={<img alt="" src={newSessionIcon} />}
+            onClick={startNewSession}
+          />
           <MobileSessionActions
             open={actionsOpen}
             onClose={() => setActionsOpen(false)}
@@ -2200,12 +2221,7 @@ function SessionPageContent({
                 icon: 'chat',
                 label: interfaceCopy(remoteSession ? '在本机新建会话' : '新会话'),
                 description: interfaceCopy('开始处理另一项任务'),
-                onClick: () => {
-                  const start = sharedLayout?.requestNewSession ?? layout?.requestNewSession;
-                  if (start) start();
-                  else if (layout?.beforeNavigate?.() !== false)
-                    navigate('/', { state: { newConversation: true } });
-                }
+                onClick: startNewSession
               },
               actionProject && {
                 icon: 'project',
@@ -2238,7 +2254,7 @@ function SessionPageContent({
                 : null
             ]}
           />
-        </div>
+        </>
       ) : canOpenWorkspace ? (
         <ControlButton
           type="text"
@@ -2465,6 +2481,7 @@ function SessionPageContent({
                         renderApprovalInteraction={renderApprovalInteraction}
                         sessionKey={sessionId ?? 'new'}
                         bottomRequest={bottomRequest}
+                        outgoingMessage={mobile ? session.outgoingMessage : undefined}
                         state={mainConversation}
                         hoistLivePlan
                         collaboration={timelineCollaboration}
@@ -2482,6 +2499,17 @@ function SessionPageContent({
                         olderHistoryFailed={session.olderHistoryFailed}
                         onLoadOlder={session.loadOlder}
                         onSurfaceApplied={() => void session.refresh()}
+                        onReferenceLink={
+                          currentSession &&
+                          fileOwner &&
+                          queueWritable &&
+                          !connectionRevoked &&
+                          !queueEdit &&
+                          !recovering &&
+                          !session.submitting
+                            ? referenceLink
+                            : undefined
+                        }
                         onOpenArtifact={
                           session.state.connection === 'revoked' ? undefined : openArtifact
                         }
@@ -2688,8 +2716,10 @@ function SessionPageContent({
                       prefill={
                         retryPrefill && retryPrefill.sessionId === sessionId
                           ? retryPrefill
-                          : drawingPrefill && drawingPrefill.scope === workspaceScope
-                            ? drawingPrefill
+                          : workspacePrefill &&
+                              workspacePrefill.scope === workspaceScope &&
+                              (!workspacePrefill.subject || workspacePrefill.subject === fileOwner)
+                            ? workspacePrefill
                             : creatorPrefill && creatorPrefill.sessionId === sessionId
                               ? creatorPrefill
                               : artifactPrefill && artifactPrefill.sessionId === sessionId
@@ -2894,7 +2924,7 @@ function SessionPageContent({
               onAsk={(text, files) => {
                 setArtifactPrefill(undefined);
                 setCreatorPrefill(undefined);
-                setDrawingPrefill({
+                setWorkspacePrefill({
                   scope: workspaceScope,
                   text,
                   files,

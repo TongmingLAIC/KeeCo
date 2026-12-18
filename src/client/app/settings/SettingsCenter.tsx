@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import { NavigationIcon, type NavigationIconName } from '@keeco/shared/icons/NavigationIcon';
 import { useState, type ReactNode } from 'react';
-import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { useSettingsReturn } from './useSettingsReturn';
 import {
   DesktopWindowProvider,
   useDesktopWindow
@@ -79,8 +80,8 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   const nativeMobile = !hostCapability('fullSettings');
   const compact = useMobileForm();
   const { user, status } = useAuth();
-  const navigate = useNavigate();
   const shell = useSharedSessionLayout();
+  const settingsReturn = useSettingsReturn(shell?.beforeNavigate);
   const localIdentity = hostCapability('localIdentity', user);
   const index = location.pathname === '/settings' && !location.search && !location.hash;
   const sidebar = useWorkspaceSidebar('settings');
@@ -108,10 +109,6 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
           ...item,
           // The first mobile level is the bare path, so the general panel needs its own address.
           href: compact && item.href === '/settings' ? '/settings?section=general' : item.href,
-          label:
-            compact && !index && item.id === activeId
-              ? settingsPageTitle(location.pathname, location.search, location.hash)
-              : item.label,
           detail: mobileIndex && details[item.id] && (
             <small className="mobile-settings-detail">{details[item.id]}</small>
           ),
@@ -125,9 +122,8 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
     <SettingsLayout
       mobile={{
         level: index ? 'index' : 'panel',
-        onBack: () => {
-          if (shell?.beforeNavigate?.() ?? true) navigate('/settings', { state: location.state });
-        },
+        onBack: settingsReturn.onBack,
+        backLabel: settingsReturn.label,
         indexTitle: (
           <span className="mobile-settings-title" data-android={androidPresentation() || undefined}>
             {interfaceCopy('设置')}
@@ -140,6 +136,10 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
             !localIdentity && <SettingsIdentity />
           )
       }}
+      {...(compact &&
+        !index && {
+          panelTitle: settingsPageTitle(location.pathname, location.search, location.hash)
+        })}
       hideHeading={location.pathname.startsWith('/settings/capabilities/')}
       title={interfaceCopy('设置')}
       navigationLabel={interfaceCopy('设置分类')}

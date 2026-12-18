@@ -67,6 +67,7 @@ export * from './management-routes.js';
 export * from './project-application-policy.js';
 export * from './detail-route.js';
 export * from './goal-routes.js';
+export * from './reply-feedback.js';
 export type { SessionStore } from './ports.js';
 export { encodeBase64UrlText, encodeBase64UrlBytes } from './codec.js';
 // Phase 5d execution lane: the context service (context snapshots/digests),

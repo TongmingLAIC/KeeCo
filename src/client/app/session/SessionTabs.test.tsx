@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import { SessionTabs, SessionTabStart } from './SessionTabs';
 import { useSessionTabs } from './useSessionTabs';
+import { ContentLoadingBoundary } from '@keeco/components/basic/ContentLoadingBoundary';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 const viewport = vi.hoisted(() => ({ compact: false }));
@@ -11,6 +13,35 @@ vi.mock('../../shared/hooks/useMobileForm', () => ({
 afterEach(() => {
   cleanup();
   viewport.compact = false;
+});
+
+it('keeps a restored conversation usable while a retained file pane is loading', () => {
+  viewport.compact = true;
+  render(
+    <ContentLoadingBoundary>
+      <input aria-label="消息输入" />
+      <SessionTabs
+        tabs={[
+          {
+            key: 'doc',
+            kind: 'document',
+            title: '报告.pptx',
+            file: { documentId: 'doc', name: '报告.pptx' }
+          }
+        ]}
+        active={null}
+        documentTabKey="doc"
+        full={false}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+        onHide={vi.fn()}
+        renderTab={() => null}
+        documentPane={<ContentState busy title="正在读取文件…" />}
+      />
+    </ContentLoadingBoundary>
+  );
+  expect(document.querySelector('.sess-tab-document[hidden] [aria-busy=true]')).toBeTruthy();
+  expect(screen.getByLabelText('消息输入').closest('[inert],[aria-hidden=true]')).toBeNull();
 });
 
 it('opens mobile goals and files without offering unavailable project tools', () => {

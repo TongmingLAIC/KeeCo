@@ -62,9 +62,7 @@
     background: var(--keeco-mobile-paper);
     box-shadow: var(--keeco-shadow-mobile);
   }
-  .peer-mobile-choices > .keeco-list-item-button {
-    width: 100%;
-  }
+  .peer-mobile-choices > .keeco-list-item-button.peer-mobile-row,
   .peer-mobile-choices > a,
   .peer-mobile-row {
     display: flex;

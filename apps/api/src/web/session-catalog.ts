@@ -9,7 +9,9 @@ import {
 } from '@keeco/execution-plane';
 import { SessionAgentProviders } from '@keeco/plugins/agents';
 import { SessionSkillProviders } from '@keeco/plugins/skills';
+import { grantedAgentReleaseIds } from '../agent-release-grants.js';
 import { CordisNativeManagement } from '../cordis-native-management.js';
+import { sessionSkillAccess, sessionPluginAccess } from './session-catalog-access.js';
 import { installedSkillCatalog } from '../installed-skill-catalog.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import {
@@ -163,7 +165,7 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
       await standardTransitionWork;
     });
   }
-  const readCordisCatalog = async (actor: { tenantId: string; userId: string }) => {
+  const readCordisCatalog = async (actor: SessionCatalogActor) => {
     if (!pool) throw new Error('cordis_plugin_catalog_unavailable');
     const unavailable =
       channelCredentialsReader && !options.channelAdapters
@@ -217,11 +219,11 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
           .find(Boolean);
         return capability ? [capability] : [];
       });
-    return [
+    return sessionPluginAccess(pool, actor, [
       ...withSessionExecutions(documents, views, capabilities),
       ...(d.standardMcpSession ? await d.standardMcpSession.catalog(actor) : []),
       ...(d.bundleSession ? await d.bundleSession.catalog(actor) : [])
-    ];
+    ]);
   };
   Object.defineProperty(d, 'readCordisCatalog', {
     value: readCordisCatalog,
@@ -230,15 +232,16 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
     writable: true
   });
   const installedForCatalog = async (actor: SessionCatalogActor) => {
-    if (!skills || !(await authorizeSkill(actor, 'workspace.access')))
+    if (!pool || !skills || !(await authorizeSkill(actor, 'workspace.access')))
       throw new Error('skill_catalog_unavailable');
     const auth = actor.authentication;
-    return installedSkillCatalog(
+    const catalog = await installedSkillCatalog(
       installedCatalogOptions,
       actor,
       auth ? { owner: { kind: 'account', id: auth.accountId }, authentication: auth } : null,
       await authorizeSkill(actor, 'plugin.read')
     );
+    return sessionSkillAccess(pool, actor, catalog);
   };
   await runtime.context.plugin({
     name: 'session-capability-providers',
@@ -258,13 +261,18 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
       ? { service, owner: { kind: 'account', id: actor.authentication.accountId } }
       : null;
   };
+  const sessionAgents = () =>
+    agentPlatform && agentLifecycle && pool
+      ? {
+          authoring: agentPlatform,
+          lifecycle: agentLifecycle,
+          grantedReleases: grantedAgentReleaseIds.bind(null, pool)
+        }
+      : null;
   const sessionDelegates = registeredSessionDelegates(
     runtime.context.sessionAgents,
     (actor) => sessionSkills.list(actor),
-    () =>
-      agentPlatform && agentLifecycle
-        ? { authoring: agentPlatform, lifecycle: agentLifecycle }
-        : null,
+    sessionAgents,
     { store: sessionCatalogStore, pins: () => later.workflowAgentPins }
   );
   const sessionCatalog = createSessionCatalog({
@@ -272,10 +280,7 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
       hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'workspace.access'),
     plugins: readCordisCatalog,
     skills: (actor) => sessionSkills.list(actor),
-    agents: () =>
-      agentPlatform && agentLifecycle
-        ? { authoring: agentPlatform, lifecycle: agentLifecycle }
-        : null,
+    agents: sessionAgents,
     store: sessionCatalogStore,
     community: async (actor) => {
       if (!standardPlugins || !runtime.context.get('linkeeCommunity')) return null;

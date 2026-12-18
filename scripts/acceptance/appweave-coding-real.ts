@@ -24,7 +24,8 @@ import type { Page } from 'playwright';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { SessionPluginSelection } from '@keeco/contracts';
+import { releasePluginDeclaration, type SessionPluginSelection } from '@keeco/contracts';
+import type { StandardRevision } from '@keeco/plugin-platform';
 import { configSchema } from '@keeco/config';
 import { allocateLoopbackPort } from '../../apps/desktop/src/config-bootstrap.js';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
@@ -309,7 +310,7 @@ try {
     {
       providerId: supplied.data.id,
       modelId: 'appweave-coding',
-      upstreamModelId: 'appweave-coding',
+      upstreamModelId: settings.modelConfig ? source.name : 'appweave-coding',
       name: source.name,
       protocol: 'openai.chat'
     },
@@ -459,7 +460,7 @@ try {
     if (!settings.site) {
       // The fixture stands in for a signed-in session with one cookie; no real credential is used.
       const admission = await browser.service.applicationResourceAdmission({
-        subjectId: owner.userId,
+        subjectId: owner.ownerId,
         resourceId: resource.resourceId,
         readOnly: true
       });
@@ -516,15 +517,35 @@ try {
       }
       await expectTurn(
         'skill',
-        `请用已完成业务模型 contextId=${contextId} 调用 skills.prepare，然后按实际任务书、模板和来源开发一个可执行的只读技能 fixture-items，版本0.1.0。网站baseUrl=${site}，使用现有登录会话 fetch GET /api/items。必须提交完整的SKILL.md、skill.json、src/index.ts、scripts/run.ts及引用的runtime文件，覆盖真实查询操作；src/index.ts 导出 operations，返回含runId/operationId/status/complete/data的原生OperationResult。输入schema为内联object，代码用原生fetch和ctx.site，不能依赖外部模块或本机凭据。读取并遵守任务schema，完成coverage和原生收卷，通过后调用 skills.install。必须真实使用织语工具完成，不使用终端。`
+        `请用已完成业务模型 contextId=${contextId} 调用 skills.prepare，然后按实际任务书、模板和来源开发一个可执行的只读技能 fixture-items，版本0.1.0。网站baseUrl=${site}，使用现有登录会话 fetch GET /api/items。必须提交完整的SKILL.md、skill.json、src/index.ts、scripts/run.ts及引用的runtime文件，覆盖真实查询操作；src/index.ts 导出 operations，按操作 ID 提供 async (input, ctx) 函数，返回含 runId（取自 ctx.runId）、operationId、status、complete 和 data 的原生 OperationResult。输入 schema 为内联 object，代码用全局 fetch 和 ctx.site.baseUrl，不能依赖外部模块或本机凭据。读取并遵守任务schema，完成coverage和原生收卷，通过后调用 skills.install。必须真实使用织语工具完成，不使用终端。`
       );
     }
     skillTask = await skillTaskId();
     installedPackage = await selected('appweave.');
     const installed = installedPackage.selection;
     assert('installationId' in installed, 'the generated plugin is installed for this user');
-    // Data that changes after generation proves the skill reads the site, not the capture.
-    if (!settings.site) itemName = '织语验收条目-' + randomBytes(8).toString('hex');
+    if (!settings.site) {
+      // A newly installed operation has no access until the fixture owner grants it.
+      // Never grant access automatically for the interactive, user-supplied site.
+      const installation = '/api/v1/standard-plugins/installations/' + installed.installationId;
+      const { revision } = await api<{ revision: StandardRevision }>(installation);
+      const declaration = releasePluginDeclaration(revision);
+      assert(declaration?.specVersion === '1.1');
+      assert.equal(installed.operations.length, 1);
+      const query = declaration.capabilities.find((cap) => cap.id === installed.operations[0]);
+      assert(query?.kind === 'tool' && query.effect === 'none' && query.permissions.length === 1);
+      const permission = query.permissions[0]!;
+      assert(permission.resourceType === 'session-browser' && permission.action === 'read');
+      const grant = await api<{ allowed: boolean }>(installation + '/access', {
+        digest: revision.digest,
+        capability: query.id,
+        choices: [{}],
+        allowed: true
+      });
+      assert(grant.allowed, 'the isolated item query needs permission to read the tab');
+      // Data that changes after generation proves the skill reads the site, not the capture.
+      itemName = '织语验收条目-' + randomBytes(8).toString('hex');
+    }
     before = requests.length;
     await expectTurn(
       'run',
@@ -632,7 +653,7 @@ try {
         'the generated operation uses the signed-in tab'
       );
       const admission = await browser.service.applicationResourceAdmission({
-        subjectId: owner.userId,
+        subjectId: owner.ownerId,
         resourceId: resource.resourceId,
         readOnly: true
       });

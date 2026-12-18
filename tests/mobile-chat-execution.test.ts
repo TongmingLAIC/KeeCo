@@ -124,6 +124,7 @@ class FakeAsyncEvents implements TrustedAsyncEventsFacility {
 
 /** Native-scheduled timers over Node, firing through the event pump. */
 class FakeTimers implements TrustedTimerFacility {
+  pauseIntervals = false;
   private nextId = 1;
   private readonly handles = new Map<number, ReturnType<typeof setTimeout | typeof setInterval>>();
 
@@ -132,6 +133,7 @@ class FakeTimers implements TrustedTimerFacility {
   start(kind: 'timeout' | 'interval', delayMs: number): number {
     const id = this.nextId++;
     const fire = (): void => {
+      if (this.pauseIntervals && kind === 'interval') return;
       this.events.deliver([{ kind: 'timer', id }]);
     };
     const handle =
@@ -169,6 +171,7 @@ class FakeTimers implements TrustedTimerFacility {
 /** One scripted provider response. */
 type ScriptedResponse =
   | { kind: 'sse'; mode: 'auto' | 'gated'; chunks: readonly (string | Buffer)[] }
+  | { kind: 'title'; mode: 'auto' | 'gated'; chunks: readonly string[] }
   | { kind: 'hold'; firstChunk: string }
   | { kind: 'hold-headers' }
   | { kind: 'status'; status: number };
@@ -186,11 +189,14 @@ interface FakeJob {
  */
 class FakeHttp implements TrustedHttpFacility {
   readonly opened: TrustedHttpOpenRequest[] = [];
+  readonly titles: { request: TrustedHttpOpenRequest; jobId: number }[] = [];
+  titleMode: 'auto' | 'gated' = 'auto';
   readonly cancelled: number[] = [];
   reads = 0;
   private readonly queue: ScriptedResponse[] = [];
   private readonly jobs = new Map<number, FakeJob>();
   private nextJobId = 1;
+  private lastChatJob = 0;
 
   constructor(private readonly events: FakeAsyncEvents) {}
 
@@ -200,8 +206,27 @@ class FakeHttp implements TrustedHttpFacility {
 
   open(request: TrustedHttpOpenRequest): { jobId: number } {
     const jobId = this.nextJobId++;
-    this.opened.push(request);
-    const response = this.queue.shift() ?? { kind: 'status', status: 500 };
+    let response: ScriptedResponse;
+    if (request.method === 'GET' && request.url.startsWith(PROVIDER_BASE_URL + '/models/')) {
+      response = { kind: 'status', status: 404 };
+    } else if (request.body?.includes('You name conversations.')) {
+      this.titles.push({ request, jobId });
+      const content = '标题：季度数据核对。';
+      const answer = request.url.endsWith('/messages')
+        ? { content: [{ type: 'text', text: content }], stop_reason: 'end_turn' }
+        : {
+            choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }]
+          };
+      response = {
+        kind: 'title',
+        mode: this.titleMode,
+        chunks: [JSON.stringify(answer)]
+      };
+    } else {
+      this.lastChatJob = jobId;
+      this.opened.push(request);
+      response = this.queue.shift() ?? { kind: 'status', status: 500 };
+    }
     this.jobs.set(jobId, { response, delivered: 0, done: false });
     // Headers arrive as the FIRST event, deferred — never a return value
     // (the realm's headers waiter registers after open() returns). A
@@ -220,7 +245,9 @@ class FakeHttp implements TrustedHttpFacility {
               kind: 'http_headers',
               jobId,
               status: 200,
-              headers: { 'content-type': 'text/event-stream' }
+              headers: {
+                'content-type': response.kind === 'title' ? 'application/json' : 'text/event-stream'
+              }
             }
       ]);
     }
@@ -230,8 +257,12 @@ class FakeHttp implements TrustedHttpFacility {
   read(jobId: number): void {
     const job = this.jobs.get(jobId);
     if (job === undefined || job.done) return;
-    this.reads += 1;
-    if (job.response.kind === 'sse' && job.response.mode === 'auto') this.step(jobId);
+    if (job.response.kind !== 'title') this.reads += 1;
+    if (
+      (job.response.kind === 'sse' || job.response.kind === 'title') &&
+      job.response.mode === 'auto'
+    )
+      this.step(jobId);
   }
 
   cancel(jobId: number): void {
@@ -284,7 +315,7 @@ class FakeHttp implements TrustedHttpFacility {
   }
 
   latestJobId(): number {
-    return this.nextJobId - 1;
+    return this.lastChatJob;
   }
 
   dispose(): void {
@@ -471,17 +502,18 @@ async function kickUntil(
 /** Provider + model + default preference through the REAL catalog service. */
 async function configureModel(
   host: TrustedEngineHost,
-  protocol?: 'anthropic.messages'
+  options: { protocol?: 'anthropic.messages'; baseUrl?: string; upstreamModelId?: string } = {}
 ): Promise<void> {
   const provider = await ok(host, 'model.provider.save', {
     providerKey: 'zai',
     name: 'Test Provider',
-    baseUrl: PROVIDER_BASE_URL,
+    baseUrl: options.baseUrl ?? PROVIDER_BASE_URL,
     apiKey: PROVIDER_API_KEY
   });
   await ok(host, 'model.model.save', {
     providerId: (provider['data'] as Record<string, unknown>)['id'],
-    ...(protocol ? { protocol } : {}),
+    ...(options.protocol ? { protocol: options.protocol } : {}),
+    ...(options.upstreamModelId ? { upstreamModelId: options.upstreamModelId } : {}),
     modelId: MODEL_ID,
     displayName: 'GLM Test'
   });
@@ -535,13 +567,169 @@ const settledPayloads = (poll: PollResult): Record<string, unknown>[] =>
 // -- the scenarios --------------------------------------------------------------
 
 describe('trusted chat execution slice (phase 5d full vertical)', () => {
+  it('publishes one generated title while the first answer is still streaming', async () => {
+    await withFile(async (path) => {
+      const engine = await freshChatHost(path, Date.now(), 'ios');
+      const { host, http } = engine;
+      try {
+        await ok(host, 'owner.bootstrap', null);
+        await configureModel(host);
+        http.enqueue({
+          kind: 'sse',
+          mode: 'gated',
+          chunks: [deltaChunk('已核对。') + finishChunk()]
+        });
+        const { submissionToken } = await ok(host, 'session.draft.create', null);
+        const input = { submissionToken, kind: 'advance', text: '帮我核对季度数据。' };
+        const { sessionId } = await ok(host, 'session.input.submit', input);
+        const id = String(sessionId);
+        await waitFor(() => http.reads > 0, 'answer stream');
+        await waitFor(
+          async () =>
+            (await pollEvents(host, id)).events.some(
+              (event) => event['type'] === 'session.renamed'
+            ),
+          'title before settlement'
+        );
+        const page = await pollEvents(host, id);
+        expect(settledPayloads(page)).toEqual([]);
+        expect(page.events).toContainEqual(
+          expect.objectContaining({
+            type: 'session.renamed',
+            payload: expect.objectContaining({ title: '季度数据核对', source: 'auto' })
+          })
+        );
+        expect(await ok(host, 'session.detail', { sessionId })).toMatchObject({
+          session: { title: '季度数据核对' }
+        });
+        expect(JSON.parse(http.titles[0]!.request.body!)).toMatchObject({
+          model: MODEL_ID,
+          messages: expect.arrayContaining([
+            expect.objectContaining({ role: 'user', content: expect.stringContaining(input.text) })
+          ])
+        });
+        await ok(host, 'session.input.submit', input);
+        http.step(http.latestJobId());
+        http.step(http.latestJobId());
+        await waitFor(
+          async () => settledPayloads(await pollEvents(host, id)).length === 1,
+          'answer'
+        );
+        expect(http.titles).toHaveLength(1);
+      } finally {
+        await engine.close();
+      }
+    });
+  }, 30_000);
+
+  it('settles without a scheduler tick and cancels a stalled title on suspend', async () => {
+    await withFile(async (path) => {
+      const engine = await freshChatHost(path, Date.now(), 'ios');
+      const { host, http } = engine;
+      try {
+        await ok(host, 'owner.bootstrap', null);
+        await configureModel(host);
+        http.titleMode = 'gated';
+        engine.timers.pauseIntervals = true;
+        http.enqueue({
+          kind: 'sse',
+          mode: 'auto',
+          chunks: [deltaChunk('已核对。') + finishChunk()]
+        });
+        const { submissionToken } = await ok(host, 'session.draft.create', null);
+        const { sessionId } = await ok(host, 'session.input.submit', {
+          submissionToken,
+          kind: 'advance',
+          text: '帮我核对季度数据。'
+        });
+        await waitFor(
+          async () => settledPayloads(await pollEvents(host, String(sessionId))).length === 1,
+          'answer before title'
+        );
+        expect(http.titles).toHaveLength(1);
+        await host.engine.suspend();
+        expect(http.cancelled).toContain(http.titles[0]!.jobId);
+      } finally {
+        await engine.close();
+      }
+    });
+  }, 30_000);
+
+  it('shows declared gateway reasoning before the answer and in the saved conversation', async () => {
+    await withFile(async (path) => {
+      const engine = await freshChatHost(path, Date.now(), 'ios');
+      const { host, http } = engine;
+      try {
+        await ok(host, 'owner.bootstrap', null);
+        await configureModel(host, {
+          baseUrl: 'https://keeco.tlaic.ac.cn/api/llm/v1',
+          upstreamModelId: 'tlaic-infra/deepseek-v4.1-flash'
+        });
+        const thinking = '核对大纲与页码。';
+        http.enqueue({
+          kind: 'sse',
+          mode: 'gated',
+          chunks: [
+            sseData({ choices: [{ index: 0, delta: { reasoning_content: thinking } }] }),
+            deltaChunk('已核对。') + finishChunk()
+          ]
+        });
+        const { submissionToken } = await ok(host, 'session.draft.create', null);
+        const { sessionId } = await ok(host, 'session.input.submit', {
+          submissionToken,
+          kind: 'advance',
+          text: '核对页码。'
+        });
+        await waitFor(() => http.reads > 0, 'stream start');
+        const id = String(sessionId);
+        expect(http.step(http.latestJobId())).toBe(true);
+        await vi.waitFor(async () => {
+          const poll = await pollEvents(host, id);
+          expect(poll.previews.map(({ frame }) => frame)).toMatchObject([
+            { contentKind: 'reasoning_summary', delta: thinking }
+          ]);
+          expect(settledPayloads(poll)).toEqual([]);
+        });
+        const open = await ok(host, 'session.events.poll', { sessionId, from: 'head' });
+        expect(open).toMatchObject({
+          previews: [
+            { frame: { chunkIndex: 0, contentKind: 'reasoning_summary', delta: thinking } }
+          ],
+          previewsTruncated: false
+        });
+        const resume = { sessionId, cursor: open.cursor, previewSeq: 0 };
+        expect((await ok(host, 'session.events.poll', resume)).previews).toEqual(open.previews);
+        expect(http.step(http.latestJobId())).toBe(true);
+        expect(http.step(http.latestJobId())).toBe(true);
+        await waitFor(
+          async () => settledPayloads(await pollEvents(host, id)).length === 1,
+          'answer'
+        );
+        for (const start of [resume, { sessionId, from: 'head' }]) {
+          const page = await ok(host, 'session.events.poll', start);
+          expect(page.previews).toEqual([]);
+          expect(page.previewPending).toBe(false);
+        }
+        const { items } = await ok(host, 'session.items', { sessionId });
+        expect(items).toContainEqual(
+          expect.objectContaining({
+            kind: 'agent_message',
+            payload: expect.objectContaining({ text: '已核对。', reasoningSummary: thinking })
+          })
+        );
+      } finally {
+        await engine.close();
+      }
+    });
+  }, 30_000);
+
   it('preserves Anthropic text across split bytes, previews, history and the next request', async () => {
     await withFile(async (path) => {
       const engine = await freshChatHost(path, Date.now(), 'ios');
       const { host, http } = engine;
       try {
         await ok(host, 'owner.bootstrap', null);
-        await configureModel(host, 'anthropic.messages');
+        await configureModel(host, { protocol: 'anthropic.messages' });
         const text = '演示文稿📊，本页展示季度增长情况。'.repeat(6);
         const thinking = '检查大纲与页码';
         const submit = async (question: string, answer: string, sessionId?: string) => {
@@ -579,7 +767,6 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
             body.length
           ];
           const chunks = cuts.slice(1).map((end, i) => body.subarray(cuts[i], end));
-          http.enqueue({ kind: 'status', status: 404 }); // No model metadata on this route.
           http.enqueue({ kind: 'sse', mode: 'auto', chunks });
           const { submissionToken } = await ok(host, 'session.draft.create', null);
           const input = { ...(sessionId ? { sessionId } : {}), kind: 'advance', text: question };
@@ -1040,6 +1227,9 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         await waitFor(() => engine.http.opened.length === 1, 'the model https request');
         observe.mockRestore();
         expect(receiptAtDispatch).toMatchObject({ ok: true, result: { sessionId, inputId } });
+        expect(await ok(engine.host, 'session.list', { historyOnly: true })).toMatchObject({
+          sessions: [{ sessionId, preview: USER_TEXT }]
+        });
         expect(
           await ok(engine.host, 'session.submission.status', { token: submissionToken })
         ).toMatchObject({ status: 'accepted', sessionId, inputId });
@@ -1140,6 +1330,24 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
           payload: { senderDevice: { id: owner?.['device_id'], label: owner?.['device_name'] } }
         });
         expect(items.map((item) => item['kind'])).toContain('agent_message');
+        const feedback = { rating: 'up', reasons: ['解决了我的问题'], details: '有帮助' };
+        const reply = {
+          sessionId,
+          itemId: items.find((item) => item['kind'] === 'agent_message')!['itemId']
+        };
+        expect(await ok(engine.host, 'session.feedback.get', reply)).toEqual({ feedback: null });
+        expect(
+          await ok(engine.host, 'session.feedback.save', { ...reply, input: feedback })
+        ).toMatchObject({
+          feedback: { ...feedback, id: expect.any(String) }
+        });
+        expect(
+          await ok(engine.host, 'session.feedback.save', {
+            sessionId,
+            itemId: items.find((item) => item['kind'] === 'user_message')!['itemId'],
+            input: feedback
+          })
+        ).toMatchObject({ ok: false, status: 404, code: 'reply_not_found' });
         expect(
           items.some(
             (item) =>
@@ -1226,15 +1434,42 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
           unknown
         >[];
         expect(sessions.map((session) => session['sessionId'])).toEqual([sessionId]);
+        expect(sessions[0]).not.toHaveProperty('preview');
+        const recent = () => ok(restarted.host, 'session.list', { historyOnly: true });
+        restarted.binding.execute("UPDATE sessions SET title='新的会话' WHERE id=?", [sessionId]);
+        expect(await recent()).toMatchObject({
+          sessions: [{ sessionId, title: '新的会话', preview: ANSWER, inputPreview: USER_TEXT }]
+        });
+        const search = () => ok(restarted.host, 'session.search', { query: '' });
+        expect(await search()).toMatchObject({
+          items: [{ id: sessionId, title: USER_TEXT, excerpt: ANSWER }]
+        });
 
         const history = await ok(restarted.host, 'session.history', { sessionId });
         const items = history['items'] as Record<string, unknown>[];
         expect(items.map((item) => item['kind'])).toContain('user_message');
         expect(items.map((item) => item['kind'])).toContain('agent_message');
+        expect(
+          await ok(restarted.host, 'session.feedback.get', {
+            sessionId,
+            itemId: items.find((item) => item['kind'] === 'agent_message')!['itemId']
+          })
+        ).toMatchObject({ feedback: { rating: 'up', details: '有帮助' } });
 
         const poll = await pollEvents(restarted.host, sessionId!);
         expect(settledPayloads(poll)[0]).toMatchObject({ status: 'succeeded' });
         expect(poll.previews).toEqual([]);
+        restarted.binding.execute(
+          'UPDATE session_memberships SET history_grant=0, history_from_input_seq=2 WHERE session_id=?',
+          [sessionId]
+        );
+        const restricted = (await recent()).sessions as object[];
+        expect(restricted).toHaveLength(1);
+        expect(restricted[0]).not.toHaveProperty('preview');
+        expect(restricted[0]).not.toHaveProperty('inputPreview');
+        expect(await search()).toMatchObject({
+          items: [{ id: sessionId, title: '新的会话', excerpt: '' }]
+        });
       } finally {
         await restarted.close();
       }
@@ -1370,24 +1605,41 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
     });
   }, 60_000);
 
-  it('pages every session through the real cursor beyond the 50-row bound', async () => {
+  it('includes visible previews across the 50-row history cursor, including untitled sessions', async () => {
     await withFile(async (path) => {
       const engine = await freshChatHost(path, Date.now());
       try {
         await ok(engine.host, 'owner.bootstrap', null);
         for (let index = 0; index < 55; index += 1) {
-          await ok(engine.host, 'session.create', { title: `chat-${index}` });
+          await ok(engine.host, 'session.create', { title: index === 0 ? '手动命名' : '新的会话' });
         }
+        const recent = await ok(engine.host, 'session.list', { historyOnly: true, limit: 6 });
+        expect(recent.sessions).toHaveLength(6);
+        for (const row of recent.sessions as object[]) expect(row).not.toHaveProperty('preview');
+        engine.binding.execute(
+          `INSERT INTO session_events
+            (session_id,seq,event_id,source_kind,source_id,source_event_id,actor_type,actor_id,
+             type,item_id,payload,occurred_at)
+           SELECT id,next_event_seq,'event:'||id,'session',id,'input:'||id,'human',owner_id,
+             'input.accepted','input:'||id,json_object('inputSeq',1,'excerpt','消息 '||id),updated_at
+           FROM sessions`,
+          []
+        );
         const seen: string[] = [];
         let cursor: string | undefined;
         for (;;) {
-          const page = (await ok(
-            engine.host,
-            'session.list',
-            cursor ? { cursor } : null
-          )) as Record<string, unknown>;
+          const page = await ok(engine.host, 'session.list', {
+            historyOnly: true,
+            limit: 50,
+            ...(cursor ? { cursor } : {})
+          });
           const sessions = page['sessions'] as Record<string, unknown>[];
-          expect(sessions.length).toBeGreaterThan(0);
+          expect(sessions).toHaveLength(cursor ? 5 : 50);
+          for (const session of sessions) {
+            expect(session.preview).toBe(`消息 ${session.sessionId}`);
+            if (session.title === '手动命名') expect(session).not.toHaveProperty('inputPreview');
+            else expect(session.inputPreview).toBe(session.preview);
+          }
           seen.push(...sessions.map((session) => String(session['sessionId'])));
           const next = page['nextCursor'];
           if (next === null || next === undefined || String(next) === '') break;
@@ -1713,14 +1965,21 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         );
         // FIRST poll: the OLDEST 24 frames, in order, with an explicit
         // pending marker — never a newest-only slice that skips early text.
-        let poll = await pollEvents(engine.host, sessionId);
+        let poll = (await ok(engine.host, 'session.events.poll', {
+          sessionId,
+          from: 'head'
+        })) as unknown as PollResult;
         expect(poll.previews).toHaveLength(24);
         expect(textPreviews(poll)).toEqual(pieces.slice(0, 24));
         expect(poll.previewPending).toBe(true);
         expect(poll.previewsTruncated).toBe(false);
         const firstBatchEnd = poll.nextPreviewSeq;
         // SECOND poll from the delivered cursor: the remaining six, done.
-        poll = await pollEvents(engine.host, sessionId, firstBatchEnd);
+        poll = (await ok(engine.host, 'session.events.poll', {
+          sessionId,
+          cursor: poll.cursor,
+          previewSeq: firstBatchEnd
+        })) as unknown as PollResult;
         expect(textPreviews(poll)).toEqual(pieces.slice(24));
         expect(poll.previewPending).toBe(false);
         expect(poll.previews[0]!.seq).toBe(firstBatchEnd + 1);
@@ -1778,6 +2037,15 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         // first 24), and the cursor covers only what was delivered.
         expect(textPreviews(poll)).toEqual(pieces.slice(4, 28));
         expect(poll.previewPending).toBe(true);
+        const open = await ok(engine.host, 'session.events.poll', { sessionId, from: 'head' });
+        expect(open.previewsTruncated).toBe(true);
+        const next = await ok(engine.host, 'session.events.poll', {
+          sessionId,
+          cursor: open.cursor,
+          previewSeq: open.nextPreviewSeq
+        });
+        expect(next.previewsTruncated).toBe(false);
+        expect(next.nextPreviewSeq).toBeGreaterThan(Number(open.nextPreviewSeq));
       } finally {
         await engine.close();
       }
@@ -1921,10 +2189,11 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
   // recovers the same durable input without admitting work while suspended.
   it('keeps the in-flight execution lane honest across suspend and resume', async () => {
     await withFile(async (path) => {
-      const engine = await freshChatHost(path, Date.now());
+      const engine = await freshChatHost(path, Date.now(), 'ios');
       try {
         await ok(engine.host, 'owner.bootstrap', null);
         await configureModel(engine.host);
+        engine.http.titleMode = 'gated';
         engine.http.enqueue({
           kind: 'sse',
           mode: 'gated',
@@ -1937,13 +2206,18 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
           text: '请在暂停后完成回答。'
         });
         const sessionId = String(submitted['sessionId']);
-        await waitFor(() => engine.http.opened.length === 1, 'the model https request');
+        await waitFor(
+          () => engine.http.opened.length === 1 && engine.http.titles.length === 1,
+          'the model and title requests'
+        );
         await engine.host.engine.suspend();
         expect(engine.host.engine.state()).toBe('suspended');
         // Admission is refused WHILE suspended — typed, no execution leak.
         const during = (await raw(engine.host, 'session.list', null)) as Settlement;
         expect(during.ok).toBe(false);
-        expect(engine.http.cancelled).toContain(1);
+        expect(engine.http.cancelled).toContain(engine.http.latestJobId());
+        expect(engine.http.cancelled).toContain(engine.http.titles[0]!.jobId);
+        engine.http.titleMode = 'auto';
         engine.http.enqueue({
           kind: 'sse',
           mode: 'auto',
@@ -1963,6 +2237,7 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         );
         const settled = settledPayloads(await pollEvents(engine.host, sessionId))[0]!;
         expect(settled['status']).toBe('succeeded');
+        expect(engine.http.titles).toHaveLength(1);
       } finally {
         await engine.close();
       }
@@ -2093,9 +2368,9 @@ it('captures the native detail event watermark before execution facts and clears
       expect(activePage['sessions']).toEqual([
         expect.objectContaining({ sessionId, liveRun: running['liveRun'] })
       ]);
-      engine.http.step(1);
+      engine.http.step(engine.http.latestJobId());
       await new Promise((resolve) => setTimeout(resolve, 10));
-      engine.http.step(1);
+      engine.http.step(engine.http.latestJobId());
       await waitFor(
         async () =>
           settledPayloads(await pollEvents(engine.host, sessionId)).some(

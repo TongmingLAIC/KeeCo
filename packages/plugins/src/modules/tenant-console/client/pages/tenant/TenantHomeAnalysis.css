@@ -1,6 +1,20 @@
-@container admin-content (min-width:768px) {
+.console-frame[data-surface='admin'] .console-home {
+  gap: var(--console-gap);
+}
+@container admin-content (min-width: 768px) {
+  .console-home .enterprise-home-trend-title,
+  .console-home .enterprise-home-trend-picker.keeco-button {
+  }
+  .console-home .enterprise-home-trend .keeco-management-range-preset {
+    min-width: calc(var(--console-header-height) - var(--keeco-space-1) / 2);
+    height: calc(var(--console-field-height) - var(--keeco-space-1));
+    min-height: calc(var(--console-field-height) - var(--keeco-space-1));
+  }
+  .console-home .enterprise-model-ranking .keeco-panel-header {
+    min-height: calc(var(--keeco-space-12) - var(--keeco-space-1) / 2);
+  }
   .console-home .enterprise-model-ranking .keeco-panel-header h2 {
-    font-size: var(--keeco-font-title);
+    font-size: var(--console-heading-size);
     font-weight: var(--keeco-weight-strong);
     line-height: var(--keeco-leading-title);
   }

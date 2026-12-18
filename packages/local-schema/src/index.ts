@@ -22,6 +22,7 @@ export { applyGenuiSchema } from './genui.js';
 export { applyMeetingAgendaSchema } from './meeting-agenda.js';
 export { applyMeetingSchema, meetingPartsSqliteMigration } from './meeting.js';
 export { applyModelPublicationRevisionSchema } from './model-publication-revisions.js';
+export { applyReplyFeedbackSchema } from './reply-feedback.js';
 export { applyResidentAgentsSchema, applyResidentBackgroundFence } from './resident-agents.js';
 export { applySessionMemorySchema } from './session-memory.js';
 export { applyNotificationsSchema } from './notifications.js';

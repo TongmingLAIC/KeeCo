@@ -7,31 +7,29 @@ export default function SettingsPage() {
   const location = useLocation();
   const compact = useMobileForm();
   const migratedHref = migratedSettingsHref(location.search);
-  if (migratedHref) return <Navigate to={migratedHref} replace />;
-  const requested = compact
-    ? new URLSearchParams(location.search).get('section') || 'general'
-    : settingsSectionFor(location.pathname, location.search, location.hash);
-  const section = [
-    'general',
-    'appearance',
-    'preferences',
-    'voice',
-    'performance',
-    'about'
-  ].includes(requested)
-    ? requested
-    : 'general';
+  if (migratedHref) return <Navigate to={migratedHref} state={location.state} replace />;
+  const group = settingsSectionFor('/settings', location.search, location.hash);
+  const detail = new URLSearchParams(location.search).get('section') ?? '';
+  const section =
+    compact &&
+    group === 'general' &&
+    ['appearance', 'preferences', 'voice', 'performance'].includes(detail)
+      ? detail
+      : group;
   return <UserTaskDefaultsSettingsPage section={section} />;
 }
 
 export function migratedSettingsHref(search: string): string | undefined {
-  switch (new URLSearchParams(search).get('section')) {
+  const params = new URLSearchParams(search);
+  switch (params.get('section')) {
     case 'authorizations':
       return '/settings/capabilities/plugins';
     case 'external-agents':
       return '/market/agents?tab=local';
     case 'models':
-      return '/settings/models';
+    case 'model-access':
+      params.delete('section');
+      return '/settings/models' + (params.size ? '?' + params : '');
     case 'plugins':
       return '/market/plugins';
     case 'skills':
@@ -46,8 +44,6 @@ export function migratedSettingsHref(search: string): string | undefined {
       return '/settings?section=about';
     case 'account':
       return '/profile';
-    case 'model-access':
-      return '/settings/models';
     case 'api-keys':
       return '/profile/api-keys';
     case 'notifications':

@@ -147,6 +147,18 @@ describe('PlatformUsagePage view switching', () => {
     expect(navigationType).toBe('REPLACE');
   });
 
+  it('retains the selected enterprise until returning to the platform scope', async () => {
+    usage.current.data = sampleData();
+    renderPage('/center/usage?metric=cost&period=week&date=2026-10-26&usage_tenant=tenant-1');
+    expect(await screen.findByText(/10[月/]26.*11[月/]1.*上海时间.*示例企业/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: '返回用量分析' }));
+    const search = new URLSearchParams(currentSearch);
+    expect(search.get('usage_tenant')).toBe('tenant-1');
+    expect(search.has('metric')).toBe(false);
+    fireEvent.click(await screen.findByRole('button', { name: '全部企业' }));
+    expect(currentSearch).toBe('?period=week&date=2026-10-26');
+  });
+
   it('opens the cache breakdown from the Token trend', async () => {
     usage.current.data = sampleData();
     renderPage('/center/usage?metric=tokens');
@@ -166,6 +178,15 @@ describe('PlatformUsagePage view switching', () => {
     fireEvent.click(retry);
     await waitFor(() => expect(usage.current.refetch).toHaveBeenCalled());
     expect(screen.getByText('平台用量读取失败')).toBeTruthy();
+  });
+
+  it('surfaces failed usage deliveries even when the server still reports healthy', async () => {
+    const data = sampleData();
+    data.meta = { ...data.meta!, failedDeliveryEvents: 3 };
+    usage.current.data = data;
+    renderPage('/center/usage?metric=tokens');
+    const notice = await screen.findByText(/投递失败 3 次/);
+    expect(notice.closest('[role="status"]')?.textContent).toContain('部分用量尚未完整汇总');
   });
 
   it('links each enterprise in the distribution to its record', async () => {

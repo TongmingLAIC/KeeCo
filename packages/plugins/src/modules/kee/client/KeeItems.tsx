@@ -376,6 +376,9 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
                         {formatAttentionSourceText(item.remindReason)}
                       </p>
                     )}
+                    {/* What actually happened is durable: a run proposes it and
+                        the owner can edit it. Show it rather than dropping it. */}
+                    {item.outcome && <p className="kee-item-outcome">{item.outcome}</p>}
                     <div className="kee-card-meta">
                       <KeeBadge tone={item.state === 'candidate' ? 'info' : 'neutral'}>
                         {copy(
@@ -404,6 +407,15 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
                         <time dateTime={item.dueAt} data-overdue={overdue || undefined}>
                           {copy(overdue ? '已逾期 · {{time}}' : '截止 {{time}}', {
                             time: time.format(new Date(item.dueAt))
+                          })}
+                        </time>
+                      )}
+                      {/* A closed item's own end time; updatedAt changes on every
+                          edit, so it cannot stand in for when the item ended. */}
+                      {!live.includes(item.state) && item.closedAt && (
+                        <time dateTime={item.closedAt}>
+                          {copy('结束于 {{time}}', {
+                            time: time.format(new Date(item.closedAt))
                           })}
                         </time>
                       )}

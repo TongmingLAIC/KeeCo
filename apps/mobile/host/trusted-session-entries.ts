@@ -1,9 +1,10 @@
 import { isDeviceSetupProtocol } from '@keeco/contracts/language-protocol';
-import type { SessionItemView } from '@keeco/contracts';
+import type { ReplyFeedbackInput, SessionItemView } from '@keeco/contracts';
 import {
   mobileModelStatusSchema,
   mobileSessionCreateSchema,
   mobileSessionEditSchema,
+  mobileSessionFeedbackPayloads,
   mobileSessionHistorySchema,
   mobileSessionListSchema
 } from '@keeco/contracts/mobile-native-bridge';
@@ -35,8 +36,12 @@ import {
   SessionEventReader,
   type SessionManagementContext,
   openSqliteSessionStore,
+  SqlReplyFeedbackStore,
+  visibleFeedbackReply,
+  type ReplyFeedbackStore,
   type SqlSessionStore,
   SqlSessionDelegationStore,
+  SqlSessionSearch,
   SqlProjects,
   openSqliteProjects,
   LocalSessionAdmission,
@@ -44,7 +49,7 @@ import {
   SessionItemProjection,
   setDefaultSessionsHash
 } from '@keeco/session/portable';
-import { applySessionDelegationSchema } from '@keeco/local-schema';
+import { applyReplyFeedbackSchema, applySessionDelegationSchema } from '@keeco/local-schema';
 import { sqliteEngine } from '@keeco/storage/driver';
 import {
   SqlModelCatalogStore,
@@ -101,6 +106,7 @@ export interface TrustedSessionStores {
   readonly projects: SqlProjects;
   readonly runs: SqliteRunStore;
   readonly sessions: SqlSessionStore;
+  readonly feedback: ReplyFeedbackStore;
   readonly catalog: SqlModelCatalogStore;
   /**
    * The credential resolver over the keystore-backed sealed box — the SAME
@@ -146,6 +152,8 @@ export async function openTrustedSessionStores(
     sessions: new PgMirroringSessionLedgerQueries(driver)
   });
   const sessions = await openSqliteSessionStore(driver);
+  await applyReplyFeedbackSchema(driver);
+  const feedback = new SqlReplyFeedbackStore(sqliteEngine(driver));
   const projects = await openSqliteProjects(driver);
   const admission = new LocalSessionAdmission(
     sqliteEngine(driver),
@@ -239,6 +247,7 @@ export async function openTrustedSessionStores(
   return {
     runs,
     sessions,
+    feedback,
     projects,
     admission,
     hydrateItems,
@@ -361,11 +370,17 @@ export function buildTrustedSessionEntries(
   const sessionList = sessionEntry(async (ctx, payload) => {
     const parsed = mobileSessionListSchema.safeParse(payload ?? {});
     if (!parsed.success) failInvalid('Invalid session.list query');
-    const page = await sessionListRoute.handler(ctx, {
-      params: {},
-      query: parsed.data,
-      body: undefined
-    });
+    const page = await sessionListRoute.handler(
+      {
+        ...ctx,
+        recentPreviews: (ids) =>
+          new SqlSessionSearch(stores().projects, ctx.workspaceId).recentPreviews(
+            { tenantId: ctx.tenantId, userId: ctx.actor.id },
+            ids
+          )
+      },
+      { params: {}, query: parsed.data, body: undefined }
+    );
     return {
       ...page,
       sessions: page.sessions.map(({ id, ...row }) => ({ sessionId: id, ...row }))
@@ -416,6 +431,35 @@ export function buildTrustedSessionEntries(
       return { sessionId: id, ...row, items };
     });
   });
+
+  const sessionFeedback = (operation: keyof typeof mobileSessionFeedbackPayloads) =>
+    sessionEntry(async (ctx, payload) => {
+      const parsed = mobileSessionFeedbackPayloads[operation].safeParse(payload);
+      if (!parsed.success) failInvalid('Invalid reply feedback request');
+      const {
+        sessionId,
+        itemId,
+        input
+      }: {
+        sessionId: string;
+        itemId: string;
+        input?: ReplyFeedbackInput;
+      } = parsed.data;
+      return ctx.withPermission('sessions.read', async () => {
+        const access = await sessionAccess(ctx, sessionId);
+        const { sessions, feedback } = stores();
+        const reference = { tenantId: ctx.tenantId, userId: ctx.actor.id, sessionId, itemId };
+        if (!access.ok || !(await visibleFeedbackReply(sessions, reference, access.access)))
+          throw new RouteError(404, 'reply_not_found', '回复不存在或无权访问。');
+        const result = input
+          ? await feedback.save(reference, input)
+          : await feedback.read(reference);
+        const current = await sessionAccess(ctx, sessionId);
+        if (!current.ok || !sameSessionAccess(access, current))
+          throw new RouteError(403, 'permission_denied', '会话权限已变更。');
+        return { feedback: result };
+      });
+    });
 
   const catalogMount = {
     invalid: refused(invalidModelCatalogRequest()),
@@ -534,6 +578,8 @@ export function buildTrustedSessionEntries(
     [sessionCreateRoute.operation, sessionCreate],
     [sessionPatchRoute.operation, sessionEdit],
     ['session.history', sessionHistory],
+    ['session.feedback.get', sessionFeedback('session.feedback.get')],
+    ['session.feedback.save', sessionFeedback('session.feedback.save')],
     [
       discoverOwnProviderModelsRoute.operation,
       trustedRouteEntry(discoverOwnProviderModelsRoute, {

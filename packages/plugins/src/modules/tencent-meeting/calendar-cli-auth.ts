@@ -210,8 +210,8 @@ export function createCalendarCliAuth(
               )
                 return {
                   profileId,
-                  phase: 'failed',
-                  ...(publicError.success
+                  phase: controller.signal.aborted ? 'cancelled' : 'failed',
+                  ...(!controller.signal.aborted && publicError.success
                     ? { error: publicError.data.calendarCliPublicMessage }
                     : {})
                 };

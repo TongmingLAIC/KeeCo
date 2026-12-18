@@ -57,6 +57,15 @@ spec:
           protocol: openai.chat
           operations: {model.language.generate: 1.0.0}
           discovery: {mode: manual}
+          parameterProfiles:
+            - models: [acme-pro]
+              profile:
+                revision: acme-chat-1
+                controls:
+                  - id: thinking.enabled
+                    label: Thinking
+                    widget: toggle
+                    bindings: [{target: body, path: enable_thinking}]
 `;
 
 const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>';
@@ -155,6 +164,9 @@ it('installs a Model service for the organization and registers it only while en
     expect(matchModelServiceEndpoint(address, actor.tenantId)?.service.id).toBe(
       'Model/acme/inference'
     );
+    expect(
+      matchModelServiceRoute(address, 'openai.chat', actor.tenantId)?.parameterProfiles
+    ).toMatchObject([{ models: ['acme-pro'], profile: { revision: 'acme-chat-1' } }]);
     const held = modelServiceDirectory.installed(actor.tenantId);
 
     const disabled = await post(`/installations/${installation.id}/disable`, {

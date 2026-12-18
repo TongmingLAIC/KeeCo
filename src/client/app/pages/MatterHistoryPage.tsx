@@ -8,6 +8,8 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Button, ContentState, Tag } from '@keeco/components/basic';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useAuth } from '@keeco/shared/auth';
+import type { MatterMemberView } from '@keeco/shared/api';
+import { MatterFactDetails, MatterFactStatus } from './matterFactPresentation';
 import {
   useMatter,
   useMatterEvents,
@@ -81,6 +83,19 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
     record.data.aggregates?.members.map((member) => [member.id, member.displayName])
   );
   const eventPage = events.data?.data ?? [];
+  // An event's actor is a business principal; resolve a human's name from the
+  // member directory and otherwise fall back to its kind.
+  const actorLabel = (actor: { type: string; id: string }) =>
+    names.get(actor.id) ||
+    interfaceCopy(
+      actor.type === 'agent'
+        ? '智能体'
+        : actor.type === 'workflow'
+          ? '工作流'
+          : actor.type === 'service'
+            ? '服务'
+            : '姓名未记录'
+    );
   return (
     <main className="matters-page matter-history" aria-label={interfaceCopy('历史事项详情')}>
       <Link to={back}>{interfaceCopy('返回历史事项')}</Link>
@@ -101,6 +116,15 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
         emptyTitle="暂无正文"
       >
         <p className="matter-history-body">{memory.data?.text}</p>
+        {memory.data && (
+          <p className="matter-history-muted">
+            {interfaceCopy('更新于 {{time}}', {
+              time: formatHistoryDate(memory.data.updatedAt)
+            })}
+            {names.get(memory.data.updatedBy) &&
+              ' · ' + interfaceCopy('由{{v0}}更新', { v0: names.get(memory.data.updatedBy) ?? '' })}
+          </p>
+        )}
       </HistorySection>
       <HistorySection
         title="事实与决定"
@@ -110,7 +134,18 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
       >
         <ul className="matter-history-list">
           {facts.data?.data.map((fact) => (
-            <li key={fact.factId}>{fact.summary || fact.key}</li>
+            <li key={fact.factId} className="matter-history-fact">
+              <div className="matter-history-fact-head">
+                <span className="matter-history-fact-summary">{fact.summary || fact.key}</span>
+                {fact.validity ? <MatterFactStatus validity={fact.validity} /> : null}
+              </div>
+              <MatterFactDetails
+                sourceRef={fact.sourceRef}
+                recordedAt={fact.recordedAt}
+                occurredAt={fact.occurredAt}
+                recordKey={fact.key}
+              />
+            </li>
           ))}
         </ul>
       </HistorySection>
@@ -124,6 +159,26 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
           {members.data?.data.map((member) => (
             <li key={member.principal.id}>
               {names.get(member.principal.id) || interfaceCopy('姓名未记录')}
+              <span className="matter-history-member-role">{memberRoleLabel(member.role)}</span>
+              {/* The archive records the full membership span, not only when someone left. */}
+              <span className="matter-history-member-joined">
+                {interfaceCopy('加入于 {{time}}', { time: formatHistoryDate(member.joinedAt) })}
+              </span>
+              {/* Who added this member, when that differs from the member themselves. */}
+              {member.addedBy.id !== member.principal.id && names.get(member.addedBy.id) && (
+                <span className="matter-history-member-added-by">
+                  {interfaceCopy('由{{v0}}添加', { v0: names.get(member.addedBy.id) ?? '' })}
+                </span>
+              )}
+              {/* A removed member keeps their record; show that they left rather
+                  than letting them read as still active. */}
+              {member.status === 'removed' && (
+                <span className="matter-history-member-left">
+                  {member.leftAt
+                    ? interfaceCopy('离开于 {{time}}', { time: formatHistoryDate(member.leftAt) })
+                    : interfaceCopy('已离开')}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -138,6 +193,9 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
           {eventPage.map((event) => (
             <li key={event.eventId}>
               <span>{event.payload.summary || interfaceCopy('事项更新')}</span>
+              {actorLabel(event.actor) && (
+                <span className="matter-history-event-actor">{actorLabel(event.actor)}</span>
+              )}
               <time dateTime={event.occurredAt}>{formatHistoryDate(event.occurredAt)}</time>
               {!event.payload.summary && (
                 <Disclosure>
@@ -200,6 +258,15 @@ function HistorySection({
       )}
     </section>
   );
+}
+const memberRoles: Record<MatterMemberView['role'], string> = {
+  owner: '负责人',
+  contributor: '参与者',
+  reviewer: '评审人',
+  observer: '观察者'
+};
+function memberRoleLabel(role: MatterMemberView['role']) {
+  return interfaceCopy(memberRoles[role] ?? role);
 }
 function formatHistoryDate(value: string) {
   const date = new Date(value);

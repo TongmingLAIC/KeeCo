@@ -57,7 +57,10 @@ import SessionCommandCatalog from './session/SessionCommandCatalog';
 import { StartupScreen, useStartupNavigation } from './StartupScreen';
 import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
 import { AppSitePreferencesContext } from './sitePreferences';
-import { isLocalOwner } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
+import { RouteReturnProvider } from '@keeco/shared/hooks/useRouteReturn';
+import { isMarketPath } from '@keeco/shared/menu/marketRoutes';
+import { isSettingsManagedPath } from './settings/settingsNavigation';
 
 const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
 const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
@@ -311,7 +314,16 @@ export default function AppRoot() {
                 </LoadFailureScope>
                 <Suspense fallback={<StartupScreen />}>
                   <SessionCommandCatalog>
-                    <RouteRecoveryOutlet />
+                    <RouteReturnProvider
+                      scope={JSON.stringify([authSubjectId(user), user?.tenantId, user?.id])}
+                      track={({ pathname }) =>
+                        isSettingsManagedPath(pathname) ||
+                        isMarketPath(pathname) ||
+                        pathname === '/authorizations'
+                      }
+                    >
+                      <RouteRecoveryOutlet />
+                    </RouteReturnProvider>
                   </SessionCommandCatalog>
                 </Suspense>
                 <NativeBrowserPool />

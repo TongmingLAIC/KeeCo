@@ -16,6 +16,7 @@ export interface WorkflowExecutionRouteOptions {
   platform: AgentPlatformStore;
   workflowRuntime?: WorkflowRuntime | null;
   wakeWorkflow?: () => void;
+  canRunWorkflow?(actor: Actor, workflowId: string, createdBy: string): Promise<boolean>;
   pendingAttestations?: (actor: Actor, executionIds: string[]) => Promise<Map<string, number>>;
   receiptMetadata?: (
     actor: Actor,
@@ -304,8 +305,10 @@ export function registerWorkflowExecutionRoutes(
     if (
       (runtimeRevisionId && !revision) ||
       !workflow ||
-      workflow.createdBy !== actor.userId ||
-      (workflowId && workflowId !== requestedWorkflowId)
+      (workflowId && workflowId !== requestedWorkflowId) ||
+      !(options.canRunWorkflow
+        ? await options.canRunWorkflow(actor, requestedWorkflowId, workflow.createdBy)
+        : workflow.createdBy === actor.userId)
     )
       return reply
         .code(404)

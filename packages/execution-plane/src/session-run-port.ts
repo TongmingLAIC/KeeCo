@@ -1,6 +1,7 @@
 import { externalAgentRunCapability } from '@keeco/contracts';
 import { catalogDelegateDigest } from '@keeco/agent-runtime';
 import { prepareAttachmentInput } from './attachment-understanding.js';
+import { sessionAttachmentOptions } from './attachment-text-window.js';
 import { authorizedExecutionGoal, type GoalExecutionStore } from './session-goal-execution.js';
 import { inheritedTaskMode } from './harness/task-mode.js';
 import { canProposeTaskHandoff } from './session-task-handoff.js';
@@ -2157,7 +2158,12 @@ export function createAgentRunSessionExecutionPort(options: {
           if (historical) attachmentInputs.set(historical.id, historical);
         }
         if (accepted) attachmentInputs.set(accepted.id, accepted);
-        let currentAttachmentPartial = false;
+        const attachmentOptions = sessionAttachmentOptions(
+          saved.tools,
+          new Set([...attachmentInputs.values()].flatMap((entry) => entry.attachmentVersionIds))
+            .size
+        );
+        let needsReader = false;
         const seenAttachments = new Set<string>();
         for (const attachmentInput of attachmentInputs.values())
           for (const attachmentId of attachmentInput.attachmentVersionIds) {
@@ -2224,6 +2230,7 @@ export function createAgentRunSessionExecutionPort(options: {
                   : work();
               prepared = await prepareAttachmentInput({
                 attachment,
+                ...attachmentOptions,
                 protocol:
                   saved.model?.routing?.protocol ?? saved.model?.routeProtocol ?? 'openai.chat',
                 ...(options.session.understandAttachment
@@ -2239,7 +2246,9 @@ export function createAgentRunSessionExecutionPort(options: {
                     }
                   : {})
               });
-            } catch {
+            } catch (error) {
+              if (error instanceof Error && error.message === 'attachment_reader_unavailable')
+                return { outcome: 'refused', reason: 'attachment_reader_unavailable' };
               return { outcome: 'refused', reason: 'attachment_understanding_failed' };
             }
             try {
@@ -2247,8 +2256,7 @@ export function createAgentRunSessionExecutionPort(options: {
             } catch {
               return { outcome: 'refused', reason: 'attachment_authorization_changed' };
             }
-            if (prepared.partial && accepted?.attachmentVersionIds.includes(attachmentId))
-              currentAttachmentPartial = true;
+            if (prepared.partial || goalFence) needsReader = true;
             if (options.session.resources && attachmentInput.id === accepted?.id) {
               const linked = await options.session.resources.link(
                 scope,
@@ -2294,13 +2302,10 @@ export function createAgentRunSessionExecutionPort(options: {
           )?.executionOptions ?? { approvalMode: 'on_demand' as const }
         );
         const initial = executionOptions.initialTools ?? [];
-        if (currentAttachmentPartial && initial.length < 16) {
-          const attachmentReaders = saved.tools
-            .filter((tool) => tool.sessionRole === 'attachmentReader')
-            .map((tool) => tool.capability);
-          const visible = [...new Set([...initial, ...attachmentReaders])];
-          if (visible.length > initial.length) executionOptions.initialTools = visible.slice(0, 16);
-        }
+        if (needsReader && attachmentOptions.reader)
+          executionOptions.initialTools = [
+            ...new Set([attachmentOptions.reader, ...initial])
+          ].slice(0, 16);
         if (
           input.runRole !== 'child' &&
           (!executionOptions.taskMode || executionOptions.taskMode === 'execute') &&

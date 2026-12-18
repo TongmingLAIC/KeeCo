@@ -42,6 +42,19 @@ spec:
           protocol: openai.chat
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
+          parameterProfiles: &chatProfiles
+            - models: [kimi-k3.1-pro, kimi-k3.1-pro-highspeed, kimi-k3]
+              profile:
+                revision: kimi-k3-chat-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options:
+                      - { value: low, label: 低 }
+                      - { value: high, label: 高 }
+                      - { value: max, label: 最高 }
+                    bindings: [{ target: body, path: reasoning_effort }]
           setup:
             order: 9
             suggestedModel: 'kimi-k3.1-pro'
@@ -90,6 +103,7 @@ spec:
           protocol: openai.chat
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, protocol: openai.models }
+          parameterProfiles: *chatProfiles
           setup:
             order: 27
             suggestedModel: kimi-k3.1-pro

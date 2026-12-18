@@ -262,6 +262,38 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     ]);
   });
 
+  it('signals private reasoning once per stream and clears it on reset and failure', async () => {
+    const suffix = 'thinking';
+    await bridgeRun(suffix);
+    previews.length = 0;
+    client.script = {
+      kind: 'fail',
+      deltas: [{ reasoning: 'private' }, { reasoning: 'thought' }],
+      error: 'provider_truncated'
+    };
+    const gate = Promise.withResolvers<void>();
+    client.waitBeforeResponse = gate.promise;
+    const pending = collect(streamOptions(suffix));
+    try {
+      await until(() => previews.length > 0);
+      expect(previews).toMatchObject([{ modelThinking: true, chunkIndex: 0, delta: '' }]);
+      expect(previewHub.currentModelStatuses(previewSessionId)).toEqual(previews);
+      const request = client.calls.at(-1)!;
+      request.onDelta?.({ reset: true });
+      await until(() => previews.at(-1)?.modelThinking === false);
+      expect(previewHub.currentModelStatuses(previewSessionId)).toEqual([]);
+      request.onDelta?.({ reasoning: 'replacement' });
+      await until(() => previews.at(-1)?.modelThinking === true);
+    } finally {
+      gate.resolve();
+      client.waitBeforeResponse = undefined;
+      await pending;
+    }
+    expect(previews.map((frame) => frame.modelThinking)).toEqual([true, false, true, false]);
+    expect(previews.every((frame) => frame.delta === '')).toBe(true);
+    expect(previewHub.currentModelStatuses(previewSessionId)).toEqual([]);
+  });
+
   it('delivers a large Unicode reasoning summary before settlement when lookup text is deferred', async () => {
     const suffix = 'lookup-reasoning-preview';
     await bridgeRun(suffix);

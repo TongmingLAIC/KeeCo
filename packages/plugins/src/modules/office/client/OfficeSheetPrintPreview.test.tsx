@@ -782,3 +782,31 @@ it('aligns the printed area left by default and centers it when horizontalCenter
   // printOptions@horizontalCentered centers the printed area on the page.
   expect(pages().classList.contains('is-horizontal-centered')).toBe(true);
 });
+
+it('centers the printed area vertically when verticalCentered is set', () => {
+  const onClose = vi.fn();
+  const { rerender } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const pages = () =>
+    screen
+      .getByRole('dialog', { name: '打印预览' })
+      .querySelector<HTMLElement>('.office-sheet-print-pages')!;
+  // Excel's default aligns the print area to the top margin.
+  expect(pages().classList.contains('is-vertical-centered')).toBe(false);
+  rerender(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, printOptions: { verticalCentered: true } } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  // printOptions@verticalCentered centers the printed area on the page vertically.
+  expect(pages().classList.contains('is-vertical-centered')).toBe(true);
+});

@@ -116,7 +116,7 @@ export function* splitSessionPreviewText(text: string): IterableIterator<string>
  * Transient preview frame: droppable, deduplicated by
  * item/attempt/epoch/chunkIndex, corrected by the committed item.
  */
-export const sessionPreviewFrameSchema = z.strictObject({
+const previewFrame = z.strictObject({
   sessionId: productSessionIdSchema,
   runId: sessionRunRefSchema,
   itemId: z.string().min(1),
@@ -134,9 +134,28 @@ export const sessionPreviewFrameSchema = z.strictObject({
   processRole: z.enum(['progress', 'control']).optional(),
   /** Latest model retry status; null clears the indicator for this dispatch. */
   modelRetry: sessionModelRetrySchema.nullable().optional(),
+  /** Status only. Private reasoning never enters the Session stream. */
+  modelThinking: z.boolean().optional(),
   delta: z.string().max(8192)
 });
-export type SessionPreviewFrame = z.infer<typeof sessionPreviewFrameSchema>;
+export type SessionPreviewFrame = z.infer<typeof previewFrame>;
+
+export function isSessionThinkingFrame(frame: SessionPreviewFrame) {
+  return (
+    typeof frame.modelThinking === 'boolean' &&
+    frame.itemId === `model-thinking:${frame.runId}:${frame.attemptId}` &&
+    (frame.anchorItemId?.startsWith(`native-call:${frame.runId}:`) ||
+      frame.anchorItemId?.startsWith('call:')) &&
+    frame.delta === '' &&
+    frame.modelRetry === undefined &&
+    !frame.contentKind &&
+    !frame.toolName
+  );
+}
+
+export const sessionPreviewFrameSchema = previewFrame.refine(
+  (frame) => frame.modelThinking === undefined || isSessionThinkingFrame(frame)
+);
 
 // ---- Items (semantic projection rows) ------------------------------------------------
 

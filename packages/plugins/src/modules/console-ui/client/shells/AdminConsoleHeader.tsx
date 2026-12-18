@@ -148,6 +148,7 @@ export function AdminConsoleHeader({
           >
             <Button
               type="text"
+              presentation="console-scope"
               className="console-header-scope"
               disabled={toolbar.busy}
               loading={toolbar.busy}

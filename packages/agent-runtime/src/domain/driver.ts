@@ -74,6 +74,7 @@ export interface DriverState {
   discoveredTools?: string[];
   modelRetryCount?: number;
   modelRetryNotBefore?: string;
+  outputRecovery?: { previousOutputTokens?: number; round: number; afterCallId?: string };
 }
 
 export const DRIVER_STATE_VERSION = 2;

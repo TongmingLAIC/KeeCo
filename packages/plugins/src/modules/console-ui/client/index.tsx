@@ -204,8 +204,8 @@ export default function AdminApp() {
   }, [resolvedThemeMode]);
 
   const path = canonicalAdminPathname(useLocation().pathname);
+  const tenantConsole = /^\/tenant(?:\/|$)/.test(path);
   const management = /^\/(?:tenant|center)(?:\/|$)/.test(path);
-  const tenant = /^\/tenant(?:\/|$)/.test(path);
   const platformAccent = /^\/center(?:\/|$)/.test(path)
     ? platformBrandAccent(branding, defaultBrandingProfile)
     : undefined;
@@ -274,7 +274,7 @@ export default function AdminApp() {
     <ConfigProvider
       density="management"
       modal={
-        tenant
+        management
           ? {
               classNames: ({ props }) => ({
                 wrapper: props.open ? 'enterprise-modal-open' : '',
@@ -290,7 +290,7 @@ export default function AdminApp() {
           : undefined
       }
       drawer={
-        tenant
+        management
           ? {
               classNames: {
                 section: 'enterprise-drawer-panel',
@@ -323,16 +323,19 @@ export default function AdminApp() {
             colorInfoBorder: themeCssVars['--keeco-color-progress-border']
           },
           ...(tooltipThemeComponents(resolvedThemeMode) ?? {}),
+          ...(tenantConsole && {
+            Table: { headerSplitColor: 'transparent', headerBorderRadius: 0 }
+          }),
           Menu: {
             itemSelectedBg: themeCssVars['--keeco-color-primary-soft'],
             itemSelectedColor: themePalette.primary,
             itemHoverBg: adminTokens.bgFill,
             itemColor: management ? adminTokens.textBody : adminTokens.textSecondary,
             itemHoverColor: adminTokens.textHeading,
-            subMenuItemBg: adminTokens.bgContainer,
+            subMenuItemBg: tenantConsole ? 'transparent' : adminTokens.bgContainer,
             itemBg: adminTokens.bgContainer,
-            itemBorderRadius: tenant ? 11 : 8,
-            subMenuItemBorderRadius: tenant ? 11 : 8,
+            itemBorderRadius: management ? 11 : 8,
+            subMenuItemBorderRadius: management ? 11 : 8,
             itemHeight: management ? 42 : 40,
             itemMarginInline: 0,
             itemMarginBlock: management ? 5 : 2,
@@ -360,6 +363,7 @@ export default function AdminApp() {
           colorBgElevated: adminTokens.bgElevated,
           colorFillTertiary: adminTokens.bgFill,
           colorTextBase: adminTokens.textHeading,
+          colorTextHeading: adminTokens.textHeading,
           colorText: adminTokens.textBody,
           colorTextSecondary: adminTokens.textSecondary,
           colorTextDescription: adminTokens.textSecondary,

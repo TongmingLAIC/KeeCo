@@ -10,7 +10,7 @@ import chevron from '@keeco/shared/assets/mobile/chevronRight.svg';
 import shield from '@keeco/shared/assets/mobile/welcome/shield-check.svg';
 import pen from '@keeco/shared/assets/mobile/welcome/square-pen.svg';
 import note from '@keeco/shared/assets/mobile/welcome/draft-note.svg';
-import glm from '@keeco/shared/assets/mobile/welcome/glm.svg';
+import { glmWelcomeLogoUrl } from '@keeco/shared/assets/logos/mobileModels';
 
 const options = {
   choice: [
@@ -123,7 +123,7 @@ export function MobileWelcomeModel({
           <img
             src={
               logo?.key === 'zhipu' || logo?.key === 'chatglm' || /^glm-/i.test(name ?? '')
-                ? glm
+                ? glmWelcomeLogoUrl
                 : logo?.src || model
             }
             alt=""

@@ -6,9 +6,9 @@
 }
 .tenant-catalog-columns {
   display: grid;
-  grid-template-columns: minmax(0, 27fr) minmax(0, 20fr) minmax(0, 19fr) minmax(0, 18fr) minmax(
+  grid-template-columns: minmax(0, 302fr) minmax(0, 204fr) minmax(0, 198fr) minmax(0, 182fr) minmax(
       0,
-      16fr
+      170fr
     );
   align-items: center;
   gap: var(--keeco-space-3);
@@ -28,7 +28,7 @@
   line-height: var(--keeco-leading-label);
 }
 .governance-page .keeco-panel .tenant-catalog-columns.tenant-catalog-record {
-  min-height: 6.1875rem;
+  min-height: var(--console-row-height);
   border-bottom: 1px solid var(--keeco-color-split);
   color: var(--keeco-color-text-body);
   font-size: var(--keeco-font-body);
@@ -50,14 +50,17 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--keeco-space-3);
+  gap: calc(var(--keeco-space-3) - 2px);
 }
-.tenant-catalog-title svg,
-.tenant-catalog-record:is(:hover, :focus-visible) strong {
+.tenant-catalog-title svg {
   color: var(--keeco-color-primary);
 }
+.tenant-catalog-record:is(:hover, :focus-visible) strong {
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
 .tenant-catalog-title strong {
-  color: var(--keeco-color-text-heading);
+  color: var(--keeco-color-primary);
   font-weight: var(--keeco-weight-medium);
 }
 .tenant-catalog-record small,
@@ -294,5 +297,44 @@
   }
   .keeco-plugin-disable.keeco-overlay-modal .enterprise-modal-actions > button:last-child {
     min-width: 6rem;
+  }
+}
+
+@container admin-content (min-width: 960px) {
+  .keeco-plugin-body .enterprise-detail-header {
+    margin-bottom: var(--keeco-space-2);
+  }
+  .keeco-plugin-detail .enterprise-detail-facts .keeco-field-grid[data-columns='1'] {
+    gap: 0;
+  }
+  .keeco-plugin-detail .keeco-plugin-edit {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .keeco-plugin-detail .keeco-plugin-edit label,
+  .keeco-plugin-detail
+    .keeco-panel:first-child
+    .enterprise-detail-facts
+    .keeco-field-grid[data-columns='1']
+    .keeco-field {
+    display: grid;
+    grid-template-columns: minmax(0, 22fr) minmax(0, 78fr);
+    gap: var(--keeco-space-2);
+    align-content: center;
+    align-items: center;
+    min-height: calc(var(--keeco-space-12) + var(--keeco-space-5));
+  }
+  .keeco-plugin-edit label + label {
+    border-top: 1px solid var(--keeco-color-split);
+  }
+  .keeco-plugin-related-actions {
+    display: grid;
+    gap: var(--keeco-space-1);
+  }
+  .keeco-plugin-related-actions > .keeco-button {
+    justify-content: flex-start;
+
+    min-height: calc(var(--keeco-space-12) - var(--keeco-space-1) / 2);
   }
 }

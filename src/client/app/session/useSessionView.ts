@@ -81,6 +81,8 @@ export interface SessionSubmitInput {
   /** Local browser tabs prepared for this send. Bind draft tabs before admitting its first Run. */
   websiteResourceIds?: string[];
   modelId?: string;
+  /** Local draft metadata carried across the first turn only. */
+  parameterScope?: string;
   externalAgent?: import('@keeco/contracts').ExternalAgentSelection;
   externalProjectGrantId?: string;
   agentId?: string;
@@ -128,6 +130,7 @@ export interface UseSessionViewResult {
   submitting: boolean;
   pendingFirstMessage?: string | undefined;
   acceptedFirstMessage?: string | undefined;
+  outgoingMessage?: string | undefined;
   controlError?: string;
   stop: () => Promise<void>;
   pause: () => Promise<void>;
@@ -190,8 +193,11 @@ export function useSessionView(
   const completeOpening = opening?.complete;
   const [pendingSend, setPendingSend] = useState<{
     identity: string;
+    actor: string;
     sessionId: string | null;
     text: string;
+    preview?: { policyRevision: number; through: number } | undefined;
+    inputId?: string;
   }>();
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
   const [streamScope, setStreamScope] = useState<string>();
@@ -206,9 +212,47 @@ export function useSessionView(
   activeSession.current = sessionId;
   const userId = user?.id;
   const identity = `${user?.tenantId}:${userId ?? 'guest'}${remoteSession ? ':' + remoteSessionKey(remoteSession) : ''}`;
-  const submitting =
-    !!pendingSend && pendingSend.identity === identity && pendingSend.sessionId === sessionId;
-  const pendingFirstMessage = submitting && !sessionId ? pendingSend.text : undefined;
+  const currentSend =
+    pendingSend?.identity === identity &&
+    pendingSend.actor === currentEntryActor &&
+    pendingSend.sessionId === sessionId
+      ? pendingSend
+      : undefined;
+  const submitting = !!currentSend && !currentSend.inputId;
+  const pendingFirstMessage = submitting && !sessionId ? currentSend.text : undefined;
+  const preview = currentSend?.preview;
+  const outgoingMessage = useMemo(() => {
+    if (
+      !preview ||
+      state.connection === 'revoked' ||
+      state.session?.id !== sessionId ||
+      state.session.policyRevision !== preview.policyRevision
+    )
+      return undefined;
+    if (currentSend.inputId)
+      return state.items[`input:${currentSend.inputId}`] ? undefined : currentSend.text;
+    // The stream can project the sender's message before the receipt arrives.
+    const projected = state.itemOrder.some((id) => {
+      const item = state.items[id];
+      if (item?.kind !== 'user_message' || Number(item.throughCursor) <= preview.through)
+        return false;
+      const payload = item.payload as { text?: string; excerpt?: string } | null;
+      return (payload?.text ?? payload?.excerpt) === currentSend.text;
+    });
+    return projected ? undefined : currentSend.text;
+  }, [
+    currentSend,
+    preview,
+    sessionId,
+    state.connection,
+    state.session,
+    state.itemOrder,
+    state.items
+  ]);
+  useEffect(() => {
+    if (pendingSend && (!currentSend || (pendingSend.inputId && !outgoingMessage)))
+      setPendingSend(undefined);
+  }, [pendingSend, currentSend, outgoingMessage]);
   const handoff =
     !remoteSession &&
     firstMessageHandoff?.sessionId === sessionId &&
@@ -231,6 +275,7 @@ export function useSessionView(
   const oldest = useRef<number | undefined>(undefined);
   const loadedPolicy = useRef<number | undefined>(undefined);
   const initialSnapshotReady = useRef(false);
+  const openingCursors = useRef<{ head?: string; page?: string }>({});
   const initialEnvelopes = useRef<SessionStreamEnvelope[]>([]);
   const [inheritedMessages, setInheritedMessages] = useState<SessionForkOriginView['messages']>([]);
   const [showForkOrigin, setShowForkOrigin] = useState(false);
@@ -253,6 +298,7 @@ export function useSessionView(
   const revokeAccess = useCallback(() => {
     accessEpoch.current += 1;
     accessRevoked.current = true;
+    setPendingSend(undefined);
     loadingRef.current?.controller.abort();
     loadingRef.current = null;
     itemsLoad.current?.abort();
@@ -267,6 +313,7 @@ export function useSessionView(
     oldest.current = undefined;
     loadedPolicy.current = undefined;
     initialSnapshotReady.current = false;
+    openingCursors.current = {};
     initialEnvelopes.current = [];
     nativeHasOlder.current = false;
     originBefore.current = 0;
@@ -381,6 +428,8 @@ export function useSessionView(
       const replace =
         watermark.current === undefined || loadedPolicy.current !== detail.session.policyRevision;
       if (replace) {
+        itemsLoad.current?.abort();
+        itemsLoad.current = null;
         olderLoad.current?.abort();
         olderLoad.current = null;
         setLoadingOlder(false);
@@ -457,12 +506,23 @@ export function useSessionView(
         type: 'detailLoaded',
         detail,
         items: merged,
+        through: nextWatermark,
         conversationEvents,
         accessRestored: true
       });
-      // An event received while detail/items were being read invalidates
-      // that in-flight snapshot even if its reported head is already equal.
-      if (sessionFactEvents.current !== factsAtStart) reloadRequested.current = true;
+      // Opening from the head skips the gap after a concurrent item read.
+      // Compare opaque cursors once, including when the head poll finishes last.
+      const { head } = openingCursors.current;
+      openingCursors.current = { page: snapshotCursor };
+      if (
+        sessionFactEvents.current !== factsAtStart ||
+        (head && snapshotCursor && head !== snapshotCursor) ||
+        (openingSnapshot &&
+          localTimeline &&
+          detail.liveRun &&
+          detail.eventHead > (nextWatermark ?? -1))
+      )
+        reloadRequested.current = true;
       initialSnapshotReady.current = true;
       const buffered = initialEnvelopes.current;
       initialEnvelopes.current = [];
@@ -520,6 +580,7 @@ export function useSessionView(
     oldest.current = undefined;
     loadedPolicy.current = undefined;
     initialSnapshotReady.current = false;
+    openingCursors.current = {};
     initialEnvelopes.current = [];
     // Subscribe alongside the initial read. Authorized frames stay buffered until
     // the snapshot is ready, including the first (non-replayable) text fragment.
@@ -550,11 +611,7 @@ export function useSessionView(
   // past the loaded watermark, not the session detail and input pages.
   const loadItems = useCallback(async () => {
     if (!sessionId || watermark.current === undefined) return;
-    if (loadingRef.current) {
-      reloadRequested.current = true;
-      return;
-    }
-    if (itemsLoad.current) return;
+    if (loadingRef.current || itemsLoad.current) return;
     const controller = new AbortController();
     itemsLoad.current = controller;
     const ticket = itemEvents.current;
@@ -601,8 +658,8 @@ export function useSessionView(
     if (again) void loadItems();
   }, [sessionId, identity, loadDetail, revokeAccess]);
 
-  // Resync watcher: resync notices and policy changes refetch the
-  // authoritative view; items-behind reads the item delta — never guessed state.
+  // React can batch a page and the next event, leaving itemsBehind true
+  // across commits. Rearm on a completed fold, never on each tail event.
   useEffect(() => {
     if (!sessionId || state.status !== 'ready') return;
     if (!state.needsResync && !state.itemsBehind) return;
@@ -616,7 +673,15 @@ export function useSessionView(
       state.needsResync ? 250 : 120
     );
     return () => window.clearTimeout(timer);
-  }, [state.needsResync, state.itemsBehind, state.status, sessionId, loadDetail, loadItems]);
+  }, [
+    state.needsResync,
+    state.itemsBehind,
+    state.items,
+    state.status,
+    sessionId,
+    loadDetail,
+    loadItems
+  ]);
 
   const loadOlder = useCallback(
     async (until?: 'question') => {
@@ -824,6 +889,12 @@ export function useSessionView(
     let stopped = false;
     const epoch = accessEpoch.current;
     let attempt = 0;
+    const current = () =>
+      !stopped &&
+      epoch === accessEpoch.current &&
+      !controller.signal.aborted &&
+      activeSession.current === sessionId &&
+      activeIdentity.current === identity;
     const interrupted = () => {
       const view = stateRef.current;
       const reachable =
@@ -842,15 +913,14 @@ export function useSessionView(
             sessionId,
             cursorRef.current,
             {
+              onOpeningCursor: (cursor) => {
+                if (!current() || !localTimeline || openingCursors.current.page === cursor) return;
+                if (!initialSnapshotReady.current || loadingRef.current)
+                  openingCursors.current.head = cursor;
+                else void loadDetail();
+              },
               onEnvelope: (envelope) => {
-                if (
-                  stopped ||
-                  epoch !== accessEpoch.current ||
-                  controller.signal.aborted ||
-                  activeSession.current !== sessionId ||
-                  activeIdentity.current !== identity
-                )
-                  return;
+                if (!current()) return;
                 if (envelope.kind === 'events') {
                   attempt = 0;
                   cursorRef.current = envelope.page.cursor;
@@ -866,13 +936,7 @@ export function useSessionView(
                 } else applyTailEnvelope(envelope);
               },
               onServerError: (code) => {
-                if (
-                  stopped ||
-                  epoch !== accessEpoch.current ||
-                  activeSession.current !== sessionId ||
-                  activeIdentity.current !== identity
-                )
-                  return;
+                if (!current()) return;
                 if (code === 'SESSION_REVOKED' || code === 'session_not_found') {
                   stopped = true;
                   revokeAccess();
@@ -965,7 +1029,21 @@ export function useSessionView(
         return { ok: false, error: '请输入内容后再发送。' };
       if (inflight.current) return { ok: false, error: '上一次发送仍在进行，请稍候。' };
       inflight.current = true;
-      setPendingSend({ identity, sessionId, text });
+      const actor = entryActor.current;
+      const preview =
+        sessionId &&
+        !remoteSession &&
+        kind === 'advance' &&
+        !input.reviewedPlan &&
+        !state.liveRun &&
+        !hasPendingSessionInput(state) &&
+        state.session?.id === sessionId &&
+        !state.session.dispatchPaused
+          ? { policyRevision: state.session.policyRevision, through: watermark.current ?? -1 }
+          : undefined;
+      const sending = { identity, actor, sessionId, text, preview };
+      setPendingSend(sending);
+      let receiptId: string | undefined;
       const projectId =
         !sessionId && !embeddedRef.current
           ? new URLSearchParams(location.search).get('project')
@@ -974,7 +1052,6 @@ export function useSessionView(
         ? `session:${remoteSession ? remoteSessionKey(remoteSession) : sessionId}`
         : (embeddedRef.current?.scope ?? (projectId ? `project:${projectId}` : 'new'));
       const key = userId ? `${userId}:${scope}` : '';
-      const actor = entryActor.current;
       try {
         let targetSessionId = sessionId;
         if (!remoteSession && !sessionId && input.websiteResourceIds?.length) {
@@ -1074,6 +1151,7 @@ export function useSessionView(
             result.sessionId,
             {
               modelId: input.modelId ?? 'auto',
+              parameterScope: input.parameterScope,
               knowledgeBaseIds: input.knowledgeBaseIds ?? [],
               plugins: input.plugins ?? [],
               executionOptions: input.executionOptions ?? {},
@@ -1114,7 +1192,9 @@ export function useSessionView(
         }
         // Same session: the tail delivers the facts; refresh the page so
         // queue/steer state stays exact even if the stream lags.
-        void loadDetail();
+        if (preview && result.disposition === 'scheduled' && result.sessionId === sessionId)
+          receiptId = result.inputId;
+        if (!accessRevoked.current) void loadDetail();
         return {
           ok: true,
           sessionId: result.sessionId,
@@ -1139,7 +1219,10 @@ export function useSessionView(
         };
       } finally {
         inflight.current = false;
-        setPendingSend(undefined);
+        setPendingSend((current) => {
+          if (current !== sending) return current;
+          return receiptId ? { ...sending, inputId: receiptId } : undefined;
+        });
       }
     },
     [
@@ -1154,6 +1237,7 @@ export function useSessionView(
       loadDetail,
       onAdmissionBlocked,
       state.liveRun,
+      state.inputs,
       state.session
     ]
   );
@@ -1386,6 +1470,7 @@ export function useSessionView(
       submitting,
       pendingFirstMessage,
       acceptedFirstMessage,
+      outgoingMessage,
       controlError,
       stop,
       pause,
@@ -1415,6 +1500,7 @@ export function useSessionView(
       submitting,
       pendingFirstMessage,
       acceptedFirstMessage,
+      outgoingMessage,
       controlError,
       stop,
       pause,

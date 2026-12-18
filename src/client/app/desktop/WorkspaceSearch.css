@@ -135,6 +135,11 @@
   .os-search-top-bar .keeco-mobile-top-bar-title {
     font-size: calc(var(--keeco-mobile-section) + 1px);
   }
+  .os-search-panel > .mobile-selection-heading {
+    box-sizing: border-box;
+    padding-top: var(--keeco-safe-top);
+    min-height: calc(var(--keeco-mobile-bar-height) + var(--keeco-safe-top));
+  }
   .os-search-input-row {
     gap: 10px;
     padding: 0;
@@ -305,14 +310,48 @@
       box-shadow: none;
       border-radius: 0;
     }
-    .os-search-result {
-      min-height: 81px;
+    .mobile-history-item {
+      border-radius: 0;
+    }
+    :where(.mobile-history-front) {
+      background: var(--keeco-mobile-canvas);
+    }
+    .os-search-result.keeco-list-item-button[data-variant='option'] {
+      min-height: 66px;
+      padding-block: var(--keeco-space-1);
       gap: var(--keeco-space-3);
       border-radius: 0;
+      .os-search-subject,
+      strong {
+        min-width: 0;
+      }
+      small {
+        font-size: var(--keeco-font-body);
+        line-height: var(--keeco-leading-body);
+      }
+    }
+    .mobile-history-front .os-search-result.keeco-list-item-button[data-variant='option'] {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      color: inherit;
+    }
+    .mobile-history-item + .mobile-history-item::before {
+      content: '';
+      position: absolute;
+      z-index: 1;
+      inset-inline: 0;
+      top: 0;
+      pointer-events: none;
+      border-top: 1px solid var(--keeco-mobile-split);
     }
     .os-search-result + .os-search-result {
       border-top: 1px solid var(--keeco-mobile-split);
     }
+  }
+  .os-search-panel[data-selecting]:has(input:focus-visible)
+    .mobile-history-front:has(.os-search-result[aria-selected='true']) {
+    background: var(--keeco-mobile-selected);
   }
   .os-search-group[data-scope='files'] .os-search-options {
     padding-block: 2px;

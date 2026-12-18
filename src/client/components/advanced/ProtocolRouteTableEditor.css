@@ -66,7 +66,8 @@
   border-bottom: 1px solid var(--keeco-color-split);
 }
 
-.protocol-route-card p {
+.protocol-route-card p,
+.protocol-route-card-strategy {
   display: flex;
   justify-content: space-between;
   gap: var(--keeco-space-4);
@@ -77,7 +78,8 @@
   color: var(--keeco-color-text-secondary);
 }
 
-.protocol-route-card strong {
+.protocol-route-card strong,
+.protocol-route-card-strategy > div {
   font-weight: var(--keeco-weight-regular);
   text-align: right;
   overflow-wrap: anywhere;

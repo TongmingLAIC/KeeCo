@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Bot } from 'lucide-react';
+import { UserRoundKey } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { App, Button, Drawer, Select, Switch, Disclosure } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -30,6 +30,7 @@ interface Props {
   disabled: boolean;
   onClose: () => void;
   children: ReactNode;
+  resourceAction?: ReactNode;
 }
 
 export function AgentGrantDrawer({
@@ -38,6 +39,7 @@ export function AgentGrantDrawer({
   tenantName,
   disabled,
   onClose,
+  resourceAction,
   children
 }: Props) {
   const { grant, release } = grantEntry;
@@ -159,7 +161,7 @@ export function AgentGrantDrawer({
   return (
     <Drawer
       open
-      title={<RecordOverlayTitle icon={Bot}>使用授权</RecordOverlayTitle>}
+      title={<RecordOverlayTitle icon={UserRoundKey}>使用授权</RecordOverlayTitle>}
       overlaySize="standard"
       onClose={() => {
         if (!update.isPending && !install.isPending) onClose();
@@ -292,15 +294,17 @@ export function AgentGrantDrawer({
           </div>
         </div>
         <StatusNotice tone={unavailable && !switching ? 'warning' : 'info'}>
-          {unavailable && !switching
-            ? '当前版本已失效。请选择其他已发布版本，或停用授权。'
-            : !enabled
-              ? '授权停用后，成员无法使用此智能体。'
-              : switching
-                ? '保存后请检查新版本的安装状态。旧版本的安装不会自动切换。'
-                : !grant.installationId
-                  ? '尚未安装授权版本。安装后，使用时仍会检查成员权限和企业资源策略。'
-                  : '已安装授权版本。只有授权范围内的成员才可使用，运行时仍需通过资源权限检查。'}
+          {unavailable && !switching ? (
+            '当前版本已失效。请选择其他已发布版本，或停用授权。'
+          ) : !enabled ? (
+            '授权停用后，成员无法使用此智能体。'
+          ) : switching ? (
+            '保存后请检查新版本的安装状态。旧版本的安装不会自动切换。'
+          ) : !grant.installationId ? (
+            '尚未安装授权版本。安装后可为成员分配资源使用权限。'
+          ) : (
+            <>已安装授权版本。使用时还会核对成员的资源授权。{resourceAction}</>
+          )}
         </StatusNotice>
         {error && (
           <StatusNotice role="alert" tone="error">

@@ -5,17 +5,26 @@ export const feishuModuleOperations = {
   documents: ['read-document', 'list-document-blocks'],
   'document-writing': ['create-document', 'append-paragraphs', 'replace-text-block'],
   wiki: ['list-wiki-spaces', 'get-wiki-node', 'list-wiki-nodes'],
-  drive: ['list-files'],
+  drive: ['list-files', 'search-documents'],
   sheets: ['read-sheet-range', 'cells-get', 'list-sheets'],
   base: ['read-base-records', 'table-list', 'field-list'],
-  tasks: ['read-task', 'get-my-tasks', 'get-related-tasks', 'search', 'list-tasklists'],
-  minutes: ['read-transcript', 'search', 'detail', 'artifacts'],
+  tasks: [
+    'read-task',
+    'get-my-tasks',
+    'get-related-tasks',
+    'feishu-task.search',
+    'list-tasklists',
+    'list-tasklist-tasks',
+    'list-subtasks'
+  ],
+  minutes: ['read-transcript', 'feishu-minutes.search', 'detail', 'artifacts'],
   whiteboard: ['read-nodes', 'export-source']
 } satisfies Record<string, string[]>;
 
-export function feishuModuleOfOperation(operation: string) {
-  return Object.entries(feishuModuleOperations).find(([, operations]) =>
-    operations.includes(operation)
+export function feishuModuleOfOperation(operation: string, connectorId: string) {
+  return Object.entries(feishuModuleOperations).find(
+    ([, operations]) =>
+      operations.includes(operation) || operations.includes(`${connectorId}.${operation}`)
   )?.[0];
 }
 
@@ -45,7 +54,20 @@ export interface FeishuConsentBinding {
   grantedScopes: readonly string[];
 }
 
+export interface FeishuMcpCatalogItem {
+  id: string;
+  name: string;
+  title: string;
+  service: string;
+  serviceTitle?: string;
+  risk: 'read' | 'write' | 'high-risk-write';
+  scopes: string[][];
+}
+
 export interface FeishuPermissionReport {
+  mcpCatalog?: FeishuMcpCatalogItem[];
+  mcpAuto?: boolean;
+  mcpCatalogStatus?: { source: 'builtin' | 'online' | 'cached'; checkedAt?: string };
   providerAppId?: string;
   userBinding?: FeishuConsentBinding;
   appBinding?: FeishuConsentBinding;

@@ -133,7 +133,6 @@
   padding-block-start: 0;
 
   .sess-history-tools {
-    flex: 1;
     margin-block: 0;
   }
   .sess-history-scroll {
@@ -647,5 +646,12 @@
   }
   .sess-history-content > .session-device-picker:last-child {
     padding-inline: 0;
+  }
+}
+
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .unified-workspace:has(.unified-surface:not([hidden]) .starmap-workspace[data-standalone])
+    > .sess-history-column {
+    display: none;
   }
 }

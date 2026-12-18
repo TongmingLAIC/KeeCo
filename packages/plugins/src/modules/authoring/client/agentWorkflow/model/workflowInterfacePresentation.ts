@@ -58,6 +58,7 @@ export function presentWorkflowTriggers(spec: WorkflowSpec): string[] {
     const label = interfaceCopy(TRIGGER_LABELS[trigger.kind] ?? trigger.kind);
     if (trigger.kind === 'http') return `${label} · ${trigger.http.method} ${trigger.http.path}`;
     if (trigger.kind === 'schedule') return `${label} · ${trigger.schedule.cron}`;
+    if (trigger.kind === 'webhook') return `${label} · ${trigger.webhook.path}`;
     return label;
   });
 }

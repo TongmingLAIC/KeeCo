@@ -18,7 +18,7 @@
   color: var(--keeco-mobile-accent);
   text-decoration: none;
 }
-.mobile-session-home:has(> .mobile-remote-list, .mobile-local-sessions) {
+.mobile-session-home:has(> .mobile-remote-list) {
   background: var(--keeco-mobile-canvas);
 }
 .mobile-home-list.mobile-remote-list {

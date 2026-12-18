@@ -21,8 +21,7 @@ import {
   modelServiceBinding,
   modelServiceDirectory,
   pinModelService,
-  type ModelServiceBinding,
-  type ModelServiceConnection
+  type ModelServiceBinding
 } from '@keeco/contracts/omniroute/model-service-setup';
 import {
   modelProviderQueryProtocols,
@@ -50,6 +49,11 @@ import type {
   RouteRecord
 } from './types.js';
 import { CatalogError, providerConnectionDigest, providerDiscoveryProtocol } from './types.js';
+import {
+  sessionParameters,
+  validateModelParameterProfiles,
+  type SessionParameters
+} from './model-parameters.js';
 import { modelPricingView } from './pricing-view.js';
 import { describeProviderInterfaces } from './provider-interfaces.js';
 import type { ListPage, ModelCatalogStore, RoutePatch } from './port.js';
@@ -204,7 +208,8 @@ export interface ProviderView {
   readonly updatedAt: string;
 }
 
-export interface ModelView extends AssetLocalization {
+export interface ModelView extends AssetLocalization, SessionParameters {
+  readonly sessionProtocol?: string;
   readonly catalogProviderId?: string;
   readonly providerName?: string;
   readonly modelAccessSource?: import('@keeco/contracts').ModelAccessSource | undefined;
@@ -238,7 +243,7 @@ export interface ModelView extends AssetLocalization {
 
 interface CatalogProviderView {
   readonly configured: boolean;
-  readonly connection: ModelServiceConnection | undefined;
+  readonly connection: ProviderRecord | undefined;
   readonly providerName: string | undefined;
   readonly catalogProviderId: string | undefined;
   readonly snapshots: readonly ProviderCapabilitySnapshot[];
@@ -610,11 +615,14 @@ export class ModelCatalogService {
     )
       throw new CatalogError('modelhub_conflict', 409, '供应商连接已变更，请重新获取模型。');
     await this.store.saveProviderCapabilities?.(provider, {
-      protocol: providerDiscoveryProtocol(provider, protocol),
+      protocol: language,
       models: Object.fromEntries(
-        models.flatMap(({ upstreamModelId, providerCapabilities }) =>
-          providerCapabilities?.length ? [[upstreamModelId, providerCapabilities] as const] : []
-        )
+        models
+          .filter((model) => model.providerCapabilities?.length || model.effort)
+          .map(({ upstreamModelId, providerCapabilities = [], effort }) => [
+            upstreamModelId,
+            effort ? { capabilities: providerCapabilities, effort } : providerCapabilities
+          ])
       )
     });
     return models;
@@ -667,6 +675,7 @@ export class ModelCatalogService {
         `provider ${input.providerId} not found in this scope`
       );
     requireRegisteredEndpoint(input.protocol ?? 'openai.chat', provider);
+    validateModelParameterProfiles(input.protocolCapabilities, input.protocol ?? 'openai.chat');
     const record: ModelRecord = {
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -747,6 +756,7 @@ export class ModelCatalogService {
       ...(options.status !== undefined ? { status: options.status } : {}),
       ...(options.page !== undefined ? { page: options.page } : {})
     });
+    await syncModelServicePolicy(this.store, actor.tenantId);
     const providerViews = new Map<string, Promise<CatalogProviderView>>();
     return Promise.all(
       rows.map(async (row) => {
@@ -760,6 +770,7 @@ export class ModelCatalogService {
         );
         return {
           ...this.modelView(row),
+          ...(await this.sessionView(row, routes, providerViews)),
           ...this.providerCapabilityView(row, routes, snapshots),
           nativeProtocols: [...new Set(routes.map((route) => route.protocol))]
         };
@@ -963,6 +974,7 @@ export class ModelCatalogService {
       );
       visible.push({
         ...this.modelView(row),
+        ...(await this.sessionView(row, routes, providerViews)),
         ...(providerName ? { providerName } : {}),
         ...(catalogProviderId ? { catalogProviderId } : {}),
         ...this.providerCapabilityView(row, routes, snapshots),
@@ -979,6 +991,34 @@ export class ModelCatalogService {
     return visible;
   }
 
+  private async sessionView(
+    row: ModelRecord,
+    routes: readonly RouteRecord[],
+    cache: Map<string, Promise<CatalogProviderView>>
+  ) {
+    for (const route of routes) {
+      if (!lookupProtocol(route.protocol)?.modelClient) continue;
+      const { configured, connection, snapshots } = await this.catalogProvider(
+        row.tenantId,
+        route.providerId,
+        cache
+      );
+      if (!configured || !connection || !protocolAllowsProvider(route.protocol, connection))
+        continue;
+      return {
+        sessionProtocol: route.protocol,
+        ...(await sessionParameters(
+          this.store,
+          connection,
+          route,
+          row.protocolCapabilities,
+          snapshots
+        ))
+      };
+    }
+    return {};
+  }
+
   private catalogProvider(
     tenantId: string,
     providerId: string,
@@ -988,7 +1028,10 @@ export class ModelCatalogService {
     const cached = cache.get(key);
     if (cached) return cached;
     const value = this.store.getProvider(tenantId, providerId).then(async (provider) => ({
-      configured: provider?.status === 'active' && Boolean(provider.credentialRef),
+      configured:
+        provider?.status === 'active' &&
+        Boolean(provider.credentialRef) &&
+        modelServiceBinding(provider)?.state !== 'unavailable',
       connection: provider ?? undefined,
       providerName: provider?.name,
       catalogProviderId: provider ? connectionModelServiceSetup(provider)?.id : undefined,
@@ -1014,8 +1057,11 @@ export class ModelCatalogService {
             route.providerId === row.providerId &&
             route.upstreamModelId === row.upstreamModelId
         )
-      )
-        snapshot.models[row.upstreamModelId]?.forEach((capability) => capabilities.add(capability));
+      ) {
+        const entry = snapshot.models[row.upstreamModelId]!;
+        const reported = 'capabilities' in entry ? entry.capabilities : entry;
+        reported.forEach((capability) => capabilities.add(capability));
+      }
     }
     return capabilities.size ? { providerCapabilities: [...capabilities] } : {};
   }
@@ -1023,6 +1069,19 @@ export class ModelCatalogService {
   async updateModel(actor: CatalogActor, id: string, input: ModelUpdateInput): Promise<ModelView> {
     const prior = await this.mustSeeModel(actor, id);
     const { protocol, ...patch } = input;
+    if (patch.protocolCapabilities != null || (protocol && prior.protocolCapabilities)) {
+      const current =
+        protocol ??
+        (await this.store.listRoutes(actor.tenantId, id)).find(
+          (route) => route.routeKind === 'catalog_default'
+        )?.protocol;
+      validateModelParameterProfiles(
+        patch.protocolCapabilities === undefined
+          ? prior.protocolCapabilities
+          : patch.protocolCapabilities,
+        current ?? 'openai.chat'
+      );
+    }
     if (input.providerId !== undefined || protocol !== undefined) {
       const provider =
         input.providerId !== undefined

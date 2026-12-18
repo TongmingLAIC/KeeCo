@@ -8,6 +8,7 @@ import { sealModelDispatchInput } from '@keeco/harness';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
+  createSessionModelReceiptProjector,
   hydrateSessionItems,
   projectSessionModelMessage,
   readLegacySessionModelMessage,
@@ -232,7 +233,13 @@ describe('one reply per actual model dispatch', () => {
           [run.runId, at, JSON.stringify(receipt), at]
         );
         const evidence = new SqlSessionMessageEvidenceSource(sqliteEngine(database));
-        const recovered = new SessionModelMessages(evidence, ledger, store);
+        const projectionLedger = {
+          loadProgressCorrelations: ledger.loadProgressCorrelations.bind(ledger),
+          async loadCorrelations(): Promise<never> {
+            throw new Error('sqlite_result_limit');
+          }
+        };
+        const recovered = new SessionModelMessages(evidence, projectionLedger, store);
         await recovered.reconcile(scope, sessionId);
         await recovered.reconcile(scope, sessionId);
         await new SessionItemProjection({ store }).advance(scope, sessionId);
@@ -253,6 +260,8 @@ describe('one reply per actual model dispatch', () => {
         });
         expect(hydrated[0]?.payload).toMatchObject({ text: '', reasoningSummary: summary });
         expect(JSON.stringify(hydrated)).not.toMatch(/private|我先查询目录/);
+        const commit = createSessionModelReceiptProjector(store, runs, projectionLedger);
+        expect(await commit(run.runId, 'lookup')).toBe(true);
       } finally {
         await database.close();
       }

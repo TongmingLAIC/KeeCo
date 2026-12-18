@@ -576,6 +576,8 @@
     },
     "tenant": {
       "sandboxes": "Sandbox 治理",
+      "enterpriseUsage": "企業用量分析",
+      "enterpriseAudit": "企業稽核記錄",
       "enterpriseIntegration": "企業整合",
       "defaultPassword": "預設初始密碼",
       "speechRecognition": "語音辨識"

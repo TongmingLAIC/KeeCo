@@ -39,6 +39,12 @@ const modelDescriptorManagementOperation = (path: string, method: string): boole
   method === 'POST' &&
   /^\/api\/v1\/models\/[^/]+\/(?:descriptor-revisions|store-publications)$/.test(path);
 
+const enterpriseManagementTarget = (path: string, method: string): boolean =>
+  enterpriseAuthoringOperation(path) ||
+  skillManagementOperation(path, method) ||
+  modelDescriptorManagementOperation(path, method) ||
+  (method === 'GET' && path === '/api/v1/model-services/connections');
+
 /** Explicit control-plane families, including semantic reads carried by POST.
  * Personal authoring is resource-scoped and still uses its domain owner check.
  * Permission-backed operations also enforce cloudOperationProfile. */
@@ -57,7 +63,7 @@ export function managementOperation(path: string): boolean {
     /^\/api\/v1\/interactions\/(?:ops|enterprise-attach-endpoints|enterprise-devices|computer-use)(?:\/|$)/.test(
       path
     ) ||
-    /^\/api\/v1\/(?:identity|users|teams|org|quota|billing|websearch|gateway|gateway-keys|audit|login-events|usage|ops|observability|monitor|sandboxes|settings|capability-permission-policies|agent-center|model-specs|model-hub|protocol-specs|a2a-peers)(?:\/|$)/.test(
+    /^\/api\/v1\/(?:identity|users|teams|org|quota|billing|websearch|gateway|gateway-keys|audit|login-events|usage|ops|observability|monitor|sandboxes|settings|enterprise-resource-grants|agent-center|model-specs|model-hub|protocol-specs|a2a-peers)(?:\/|$)/.test(
       path
     )
   );
@@ -110,9 +116,7 @@ export function registerManagementCredentials<A>(
             connectionSetupOperation(path) ||
             path.startsWith('/api/v1/system/') ||
             ((/^\/api\/v1\/plugin-resources(?:\/|$)/.test(path) ||
-              enterpriseAuthoringOperation(path) ||
-              skillManagementOperation(path, request.method) ||
-              modelDescriptorManagementOperation(path, request.method)) &&
+              enterpriseManagementTarget(path, request.method)) &&
               new URL(request.url, 'http://request.local').searchParams.has('enterpriseId')) ||
             /^\/api\/v1\/(?:workflows\/authorization-mode|mcp\/(?:approvals|input-requests)|imports\/ecosystem)(?:\/|$)/.test(
               path
@@ -209,12 +213,10 @@ export function registerManagementCredentials<A>(
           reply.raw.once('finish', clear);
           reply.raw.once('close', clear);
         }
-        const explicitAuthoringTarget =
-          (enterpriseAuthoringOperation(path) ||
-            skillManagementOperation(path, request.method) ||
-            modelDescriptorManagementOperation(path, request.method)) &&
+        const explicitTarget =
+          enterpriseManagementTarget(path, request.method) &&
           new URL(request.url, 'http://request.local').searchParams.has('enterpriseId');
-        if ((managementOperation(path) || explicitAuthoringTarget) && !context.scope) {
+        if ((managementOperation(path) || explicitTarget) && !context.scope) {
           // Preserve authentication-before-authorization for anonymous requests.
           const account = await principal(request);
           await reply.code(account ? 403 : 401).send({
@@ -237,12 +239,9 @@ export function registerManagementCredentials<A>(
         .code(403)
         .send({ error: { code: 'management_denied', message: '管理授权已失效。' } });
     const query = request.query as { tenantId?: unknown; enterpriseId?: unknown };
-    const enterpriseTarget =
-      enterpriseAuthoringOperation(request.url.split('?')[0]!) ||
-      skillManagementOperation(request.url.split('?')[0]!, request.method) ||
-      modelDescriptorManagementOperation(request.url.split('?')[0]!, request.method)
-        ? query.enterpriseId
-        : undefined;
+    const enterpriseTarget = enterpriseManagementTarget(request.url.split('?')[0]!, request.method)
+      ? query.enterpriseId
+      : undefined;
     const target = query.tenantId;
     if (
       (scope.tenantId && target !== undefined && target !== scope.tenantId) ||

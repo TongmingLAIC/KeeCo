@@ -3,9 +3,6 @@
   flex-wrap: wrap;
   gap: var(--keeco-space-1) var(--keeco-space-4);
 }
-.computer-guide-checks th:nth-child(2) {
-  width: 39%;
-}
 .computer-guide-columns.device-console-facts {
   grid-template-columns: repeat(2, auto minmax(0, 1fr));
   align-items: start;
@@ -38,18 +35,8 @@
 .computer-guide-setting {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--keeco-space-4);
-}
-.computer-guide-setting strong {
-  color: var(--keeco-color-text-heading);
-  font-weight: var(--keeco-weight-medium);
-}
-.computer-guide-setting p {
-  margin: var(--keeco-space-1) 0 0;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  line-height: var(--keeco-leading-label);
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
 }
 .computer-guide-setting-note {
   margin: var(--keeco-space-3) 0 0;
@@ -93,7 +80,7 @@
     display: flex;
     align-items: center;
     padding-block: var(--keeco-space-3);
-    min-height: calc(var(--keeco-space-12) + var(--keeco-space-4));
+    min-height: calc(var(--keeco-space-12) + var(--keeco-space-6));
     border-bottom: 1px solid var(--keeco-color-split);
   }
 }

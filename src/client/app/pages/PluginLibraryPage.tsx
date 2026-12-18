@@ -1,3 +1,5 @@
+import { PluginGuidePage, guideHref, useGuides } from './capabilities/PluginGuide';
+import { useDirectoryReturn } from './capabilities/useDirectoryReturn';
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { bundledCatalogOwnsLifecycle } from '../plugins/catalog/bundledDetail';
@@ -58,11 +60,12 @@ import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { RuntimePluginManagement } from '../plugins/RuntimePluginManagement';
 import { runtimePluginControlsKey, runtimePluginsApi } from '@keeco/shared/api/runtimePlugins';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
-import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
+import { externalAgentIcon } from '@keeco/shared/assets/logos/coding-agents';
 import { ScopedCatalogContext } from '@keeco/shared/pluginUI/scopedCatalog';
 import { useScopedPluginCatalog } from '../plugins/catalog/scopedPlugins';
 import { useAuth } from '@keeco/shared/auth';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import { hasPermission } from '@keeco/shared/auth/rbac';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
@@ -70,7 +73,7 @@ import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/inter
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, History, Plus, SlidersHorizontal } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { marketAgentEditorHref } from '../../shared/menu/marketRoutes';
 import {
   catalogAccountConnectionHref,
@@ -119,8 +122,10 @@ import { McpRegistrationDialog } from './McpRegistrationDialog';
 import { McpRegistry, useMcpRegistry } from './McpRegistry';
 import { PluginCatalogStatus, catalogStatus, catalogStatusLabel } from './PluginCatalogStatus';
 import {
+  pluginCatalogKey,
   belongsToPackage,
   arrangePluginShelves,
+  isCollaborationPlugin,
   catalogSections,
   cordisRowKey,
   isPluginPurpose,
@@ -132,7 +137,11 @@ import {
   preferredInstall,
   setPluginEnabled
 } from './pluginEnablement';
-import { CatalogEnableSwitch, PluginEnableSwitch } from './PluginEnableSwitch';
+import {
+  CatalogEnableSwitch,
+  PluginActivationSwitch,
+  PluginEnableSwitch
+} from './PluginEnableSwitch';
 import { PluginHomeFavoriteButton } from './PluginHomeFavorite';
 import { homePanelScope, useHomePanels } from '@keeco/shared/pluginUI/homePanels';
 import { favoriteOwnsPanel } from '@keeco/shared/systemAppearance/homeFavorites';
@@ -144,8 +153,18 @@ import {
 } from './pluginInstallationActions';
 import { PluginMark } from './PluginLibraryMark';
 import './PluginLibraryPage.css';
+import { pluginSummary } from '@keeco/components/advanced/market/pluginSummary';
+import {
+  CollaborationBanner,
+  PluginImportFooter,
+  PluginSearch,
+  PluginTags,
+  PluginViewToggle
+} from './capabilities/DesktopPluginCatalog';
+import chevron from './capabilities/artwork/chevron.svg';
+import { PluginFilterEmpty } from './capabilities/PluginFilterEmpty';
 import { loadAuthoredAgents } from './authoredAgents';
-import { capabilityOriginLabel, presentOriginOptions } from './capabilityOrigin';
+import { capabilityOriginLabel, packageOrigin, presentOriginOptions } from './capabilityOrigin';
 import {
   localText,
   packageKeywords,
@@ -244,6 +263,8 @@ export function PluginLibraryPage({
   const updateKeys = new Set(updates.data?.packageKeys);
   const go = useNavigate();
   const location = useLocation();
+  const { back, previous, returnedFrom } = useRouteReturn();
+  const returnToList = useDirectoryReturn();
   const [urlParams, setParams] = useSearchParams();
   const [pendingFilters, setPendingFilters] = useState<{
     base: URLSearchParams;
@@ -379,13 +400,19 @@ export function PluginLibraryPage({
       },
       settings ? `/settings/capabilities/${category}` : `/market/${category}`
     );
-  const change = (values: Record<string, string | null>, replace = false) => {
+  const change = (values: Record<string, string | null>) => {
     const next = new URLSearchParams(capabilityHref(params, values, '').slice(1));
     setPendingFilters({ base: urlParams, next });
-    setParams(next, { replace, state: location.state });
+    setParams(next, { replace: true, state: location.state });
   };
-  const navigate = (packageKey?: string) =>
-    go(href(packageKey ?? null, false), { state: location.state });
+  const openRelated = (to: string) => {
+    if (to === location.pathname + location.search) return;
+    if (previous && previous.pathname + previous.search === to && back()) return;
+    const origin = location.state?.marketReturnTo;
+    if (origin && origin.pathname + (origin.search ?? '') === to)
+      go(to, { replace: true, state: origin.state });
+    else go(to, { state: marketDetailOrigin(location) });
+  };
   const operate = async (run: () => Promise<void>, pkg?: Package) => {
     if (busy) return;
     setBusy(true);
@@ -434,6 +461,7 @@ export function PluginLibraryPage({
         }
       );
     else await installImportedPlugin(pkg);
+    setSource(false);
     if (!management)
       go(
         capabilityHref(
@@ -676,8 +704,16 @@ export function PluginLibraryPage({
     JSON.stringify(resourceScope),
     search
   );
-  const installedOnly = management || !!frameworkOrigin || view === 'installed';
   const isPluginDirectory = category === 'plugins';
+  const desktopPlugins = isPluginDirectory && !mobile && !management;
+  const displayGuides = desktopPlugins && language.startsWith('zh');
+  const guides = useGuides(displayGuides);
+  const shortDescriptions = new Map(
+    guides.data?.filter((entry) => !entry.parent).map((entry) => [entry.key, entry.summary])
+  );
+  const pluginRows = desktopPlugins && !community && params.get('layout') === 'list';
+  const collaboration = desktopPlugins && !pluginRows && view === 'collaboration';
+  const installedOnly = management || !!frameworkOrigin || view === 'installed' || pluginRows;
   const pluginSettings =
     isPluginDirectory && !!requestedPackage && params.get('panel') === 'settings';
   const builtinEnablement = (pkg: Package, name: string) => {
@@ -685,7 +721,9 @@ export function PluginLibraryPage({
     const control = pkg.runtimeControl;
     if (control)
       return (
-        <CatalogEnableSwitch
+        <PluginActivationSwitch
+          key={control.key}
+          confirmDisable={desktopPlugins && isLocalOwner(user) && 'catalog'}
           name={name}
           checked={control.active}
           busy={busy || control.status === 'changing'}
@@ -715,7 +753,8 @@ export function PluginLibraryPage({
         />
       );
   };
-  const status = browsing ? (params.get('status') ?? '') : '';
+  // Management lists installed plugins. The previous card filter is restored on return.
+  const status = browsing && !pluginRows ? (params.get('status') ?? '') : '';
   const readCordis =
     isPluginDirectory && !management && !community && !!selected?.startsWith('cordis:');
   const cordisQuery = useQuery({
@@ -751,8 +790,11 @@ export function PluginLibraryPage({
       : '';
   const showsOrigin = (origin: CapabilityOrigin) => !sourceFilter || sourceFilter === origin;
   const sourceTerm = search.trim().toLocaleLowerCase();
+  const showGuide = desktopPlugins && !selected && !externalSelected && params.has('guide');
   const readEnterprise =
+    !showGuide &&
     !!query.data?.connections.enterprise &&
+    !collaboration &&
     isLocalOwner(user) &&
     category !== 'mcp' &&
     !management &&
@@ -925,11 +967,15 @@ export function PluginLibraryPage({
     { purpose, origin: sourceFilter, search, status },
     packageStatus
   );
-  // Shelves only change how plugin cards are grouped. Purpose tags stay the filters.
   const sections = isPluginDirectory
     ? arrangePluginShelves(
         purposeSections.flatMap((section) => section.rows),
-        language
+        language,
+        collaboration
+          ? 'collaboration'
+          : desktopPlugins && search.trim() && !pluginRows
+            ? 'search'
+            : 'shelves'
       )
     : purposeSections;
   const cordisProduct = cordisDetail && catalog.find((pkg) => belongsToPackage(cordisDetail, pkg));
@@ -1023,6 +1069,7 @@ export function PluginLibraryPage({
     options.length || group || actions ? (
       <ListToolbar divided className="plugin-catalog-tag-bar" actions={actions}>
         <MarketplaceTagFilter
+          presentation={desktopPlugins ? 'catalog' : undefined}
           ariaLabel={copy('分类')}
           value={group ?? ''}
           options={[allCategories, ...options]}
@@ -1045,24 +1092,32 @@ export function PluginLibraryPage({
       search: null,
       source: null,
       status: null,
-      ...(registry && view === 'connected' ? { view: null, section: null } : {})
+      ...(collaboration ||
+      (desktopPlugins && view === 'installed') ||
+      (registry && view === 'connected')
+        ? { view: null, section: null }
+        : {})
     });
   const state = location.state as { pluginFocus?: string; pluginScroll?: number } | null;
+  const restoration = returnedFrom?.state?.pluginFocus ? returnedFrom.state : state;
+  const visit = returnedFrom?.key ?? location.key;
   const list = useRef<HTMLDivElement>(null);
   const focus = useRef<string | null>(null);
-  const mcpBack = useMarketDetailBack(() =>
-    go(viewHref(null), { replace: true, state: location.state })
-  );
+  const returnTo = (fallback: string) => {
+    if (!back()) go(fallback, { replace: true, state });
+  };
+  const returnToDirectory = () => returnTo(href(null));
+  const mcpBack = useMarketDetailBack(() => returnTo(viewHref(null)));
   useLayoutEffect(() => {
-    if (selected || externalSelected || !state?.pluginFocus || focus.current === location.key)
+    if (selected || externalSelected || !restoration?.pluginFocus || focus.current === visit)
       return;
     const row = [
       ...(list.current?.querySelectorAll<HTMLAnchorElement>('[data-plugin-key]') ?? [])
-    ].find((a) => a.dataset.pluginKey === state.pluginFocus);
+    ].find((a) => a.dataset.pluginKey === restoration.pluginFocus);
     if (!row) return;
-    focus.current = location.key;
+    focus.current = visit;
     const scroller = list.current?.closest('.capabilities-content');
-    if (scroller) scroller.scrollTop = state.pluginScroll ?? 0;
+    if (scroller) scroller.scrollTop = restoration.pluginScroll ?? 0;
     row.focus({ preventScroll: true });
   }, [
     selected,
@@ -1073,8 +1128,8 @@ export function PluginLibraryPage({
     installedSkillsQuery.data,
     registryQuery.data,
     cordisQuery.data,
-    state,
-    location.key
+    restoration,
+    visit
   ]);
   const context = (key: string) => ({
     pluginFocus: key,
@@ -1082,10 +1137,12 @@ export function PluginLibraryPage({
   });
   const manage = (pkg: Package) => {
     const focus = selected ? state : context(pkg.packageKey);
-    if (isPluginDirectory && !management)
-      go('/settings/capabilities/plugins', {
-        state: { ...focus, catalog: location.pathname + location.search }
-      });
+    if (isPluginDirectory && !management) {
+      if (!returnToList('/settings/capabilities/plugins'))
+        go('/settings/capabilities/plugins', {
+          state: { ...focus, catalog: location.pathname + location.search + location.hash }
+        });
+    } else if (selected) openRelated(href(pkg.packageKey, true));
     else go(href(pkg.packageKey, true), { state: focus });
   };
   if (skillDirectory && requestedGroup === 'linked')
@@ -1113,6 +1170,7 @@ export function PluginLibraryPage({
     return (
       <Navigate
         replace
+        state={state}
         to={capabilityHref(
           new URLSearchParams(),
           { plugin: originPackage.packageKey, digest: originPackage.digest },
@@ -1192,6 +1250,7 @@ export function PluginLibraryPage({
       return (
         <Navigate
           replace
+          state={state}
           to={
             catalogConnectionManagementHref(
               detail.packageKey,
@@ -1205,6 +1264,7 @@ export function PluginLibraryPage({
       return (
         <Navigate
           replace
+          state={state}
           to={capabilityHref(
             new URLSearchParams(),
             { plugin: detail.packageKey, digest: detail.digest },
@@ -1219,7 +1279,7 @@ export function PluginLibraryPage({
     pinned.installationId &&
     pinned.member
   )
-    return <Navigate replace to={inventoryHref(pinned)} />;
+    return <Navigate replace state={state} to={inventoryHref(pinned)} />;
   if (
     inventoryCategory &&
     detail &&
@@ -1243,7 +1303,7 @@ export function PluginLibraryPage({
           { plugin: detail.packageKey, digest: detail.digest },
           '/market/plugins'
         );
-    return <Navigate replace to={to} />;
+    return <Navigate replace state={state} to={to} />;
   }
   if (selected && params.get('tab') === 'permissions')
     return (
@@ -1358,12 +1418,16 @@ export function PluginLibraryPage({
       : registry
         ? copy('搜索服务名称或地址')
         : copy('搜索{{v0}}', { v0: copy(label) });
-  const searchField = (
+  const setSearch = (q: string) =>
+    change({ q, search: null, ...(collaboration ? { view: null } : {}) });
+  const searchField = desktopPlugins ? (
+    <PluginSearch label={searchLabel} value={search} onChange={setSearch} />
+  ) : (
     <div className="application-search">
       <UnifiedSearchInput
         aria-label={searchLabel}
         value={search}
-        onChange={(q) => change({ q, search: null }, true)}
+        onChange={setSearch}
         placeholder={searchLabel}
       />
     </div>
@@ -1385,16 +1449,48 @@ export function PluginLibraryPage({
   const communityAction = {
     label: canBrowseCommunity ? '浏览灵玑社区' : '关联社区账号',
     // An unlinked account authorizes in place; browsing the community still changes views.
-    run: () => (canBrowseCommunity ? go(viewHref('community')) : setCommunityDrawer(true))
+    run: () => {
+      if (!canBrowseCommunity) return setCommunityDrawer(true);
+      setSource(false);
+      go(viewHref('community'));
+    }
   };
   const sourceOptions = [
     { value: '', label: copy('全部') },
     ...presentOriginOptions(offeredSources)
   ];
   // A source and the installed view answer different questions, so choosing one keeps the other.
-  const installedView = installedOnly && !management && !frameworkOrigin;
-  // A source with nothing yet says what is missing and offers the one step that can fill it.
-  const sourceOnly = !!sourceFilter && !search && !group && !status && !installedView;
+  const installedView = view === 'installed' && !management && !frameworkOrigin;
+  const showBanner =
+    desktopPlugins &&
+    !pluginRows &&
+    !installedView &&
+    !community &&
+    !sourceFilter &&
+    !group &&
+    !search &&
+    !status &&
+    candidates.some(isCollaborationPlugin);
+  const filteredPlugins =
+    desktopPlugins &&
+    !search &&
+    !group &&
+    !pluginRows &&
+    !community &&
+    !collaboration &&
+    (status ||
+      (sourceFilter && installedView) ||
+      sourceFilter === 'enterprise' ||
+      (sourceFilter === 'community' && !canBrowseCommunity));
+  const emptyInstalled =
+    desktopPlugins &&
+    (installedView || pluginRows) &&
+    !search &&
+    !group &&
+    !status &&
+    !sourceFilter;
+  const sourceOnly =
+    !!sourceFilter && !search && !group && !status && !installedView && !pluginRows;
   const connectedEnterpriseSource = readEnterprise && sourceFilter === 'enterprise';
   const defaultSourceEmptyTitle = sourceFilter
     ? sourceEmptyTitles[sourceFilter][category]
@@ -1437,7 +1533,7 @@ export function PluginLibraryPage({
       group: null,
       section: null,
       ...(installedView ? {} : { view: null }),
-      ...(value ? {} : { status: null })
+      ...(value || desktopPlugins ? {} : { status: null })
     });
   // "Installed" spans the enabled and disabled states, so it opens the installed view of the same row.
   const statusPills = [
@@ -1450,11 +1546,19 @@ export function PluginLibraryPage({
   ];
   const openStatus = (value: string) => {
     if (value === 'installed') {
-      go(viewHref(installedView ? null : 'installed'));
+      go(
+        viewHref(
+          installedView && !pluginRows ? null : 'installed',
+          pluginRows ? { layout: null } : {}
+        )
+      );
       return;
     }
     change({
-      ...(community ? { view: null, section: null } : {}),
+      ...(pluginRows ? { layout: null } : {}),
+      ...(community || collaboration || (desktopPlugins && installedView)
+        ? { view: null, section: null }
+        : {}),
       status: value && value !== status ? value : null
     });
   };
@@ -1564,7 +1668,14 @@ export function PluginLibraryPage({
         )}
     </>
   );
-  const page = externalSelected ? (
+  const page = showGuide ? (
+    <ProPageContainer
+      title={false}
+      className="application-store plugin-library-page plugin-catalog-surface"
+    >
+      <PluginGuidePage params={params} packages={catalog} statusOf={packageStatus} />
+    </ProPageContainer>
+  ) : externalSelected ? (
     <ProPageContainer title={false} className="application-store plugin-library-page">
       {error && (
         <StatusNotice as="p" tone="error" role="alert">
@@ -1608,8 +1719,8 @@ export function PluginLibraryPage({
             product={cordisProduct}
             productHref={cordisProductHref}
             onBack={() => {
-              if (moduleFromRoot) go(href(cordisRowKey(cordisRoot)), { state });
-              else go(moduleFromProduct ? cordisProductHref : href(null), { state });
+              if (moduleFromRoot) returnTo(href(cordisRowKey(cordisRoot)));
+              else returnTo(moduleFromProduct ? cordisProductHref : href(null));
             }}
           />
         ) : selectedSource ? (
@@ -1618,7 +1729,7 @@ export function PluginLibraryPage({
             row={selectedSource}
             busy={busy}
             onEnable={toggleInstalledSkill}
-            onBack={() => go(href(null), { state })}
+            onBack={returnToDirectory}
           />
         ) : detail?.resource ? (
           <PublishedPluginResourceRecord
@@ -1630,12 +1741,12 @@ export function PluginLibraryPage({
             category={category}
             management={management}
             onManage={() => manage(detail)}
-            onDetail={() => navigate(detail.packageKey)}
+            onDetail={() => openRelated(href(detail.packageKey, false))}
             installations={resourceInstalls(detail).filter(
               (row) => !params.has('installation') || row.id === params.get('installation')
             )}
             scope={resourceScope}
-            onBack={() => go(href(null), { state })}
+            onBack={returnToDirectory}
           />
         ) : pinned && inventoryCategory === 'skills' ? (
           <StandaloneSkillRecord
@@ -1645,11 +1756,11 @@ export function PluginLibraryPage({
             busy={busy || query.isError}
             installation={installationControl(pinned.installationId)}
             onEnable={(enabled) => enableInventory(pinned, enabled)}
-            onBack={() => go(href(null), { state })}
+            onBack={returnToDirectory}
           />
         ) : detail && inventoryCategory && legacyMembers.length ? (
           <>
-            <Button onClick={() => go(href(null), { state })}>{copy(labels.back)}</Button>
+            <Button onClick={returnToDirectory}>{copy(labels.back)}</Button>
             {inventoryCategory === 'mcp' ? (
               <McpDiscoveryServices
                 rows={legacyMembers}
@@ -1689,11 +1800,18 @@ export function PluginLibraryPage({
               {...(pinnedSettings &&
                 selectedInstall && { pinnedInstallation: selectedInstall.installation.id })}
               management={management || pluginSettings}
-              onBack={() =>
-                pluginSettings ? change({ panel: null }, true) : go(href(null), { state })
+              onBack={
+                pluginSettings
+                  ? () => returnTo(capabilityHref(params, { panel: null }, base))
+                  : returnToDirectory
               }
-              onManage={() => (isPluginDirectory ? change({ panel: 'settings' }) : manage(detail))}
-              onDetail={() => navigate(detail.packageKey)}
+              onManage={() => {
+                if (pluginSettings) return;
+                if (isPluginDirectory)
+                  openRelated(capabilityHref(params, { panel: 'settings' }, base));
+                else manage(detail);
+              }}
+              onDetail={() => openRelated(href(detail.packageKey, false))}
               onInstall={(endpoint) => void installPackage(detail, endpoint)}
               builtinEnablement={builtinEnablement(detail, pluginName(detail, language))}
               enablement={
@@ -1718,7 +1836,7 @@ export function PluginLibraryPage({
             />
           </ScopedCatalogContext.Provider>
         ) : selectionQuery.isError ? (
-          <Button onClick={() => go(href(null), { state })}>{copy('返回目录')}</Button>
+          <Button onClick={returnToDirectory}>{copy('返回目录')}</Button>
         ) : (
           <ContentState
             busy={selectionQuery.isFetching || scopedCatalog.grants.loading}
@@ -1727,11 +1845,28 @@ export function PluginLibraryPage({
                 ? '正在读取目录'
                 : '找不到此资源'
             )}
-            actions={<Button onClick={() => go(href(null), { state })}>{copy('返回目录')}</Button>}
+            actions={<Button onClick={returnToDirectory}>{copy('返回目录')}</Button>}
           />
         )
+      ) : desktopPlugins && importing ? (
+        catalogFeedback
+      ) : desktopPlugins && source && query.data?.capabilities.import ? (
+        <>
+          {catalogFeedback}
+          <PluginMarketSource
+            busy={busy}
+            operate={operate}
+            install={install}
+            onBack={() => setSource(false)}
+            communityAction={communityAction}
+          />
+        </>
       ) : (
-        <div ref={list} className="plugin-directory">
+        <div
+          ref={list}
+          className="plugin-directory"
+          data-catalog={desktopPlugins ? (pluginRows ? 'list' : 'cards') : undefined}
+        >
           <CatalogHeader
             title={
               management
@@ -1747,16 +1882,19 @@ export function PluginLibraryPage({
             }
             leading={
               mcpPageTitle && (
-                <MarketDetailBack
-                  placement="heading"
-                  onBack={() => go(viewHref(null), { replace: true, state: location.state })}
-                />
+                <MarketDetailBack placement="heading" onBack={() => returnTo(viewHref(null))} />
               )
             }
             back={mcpPageTitle ? mcpBack : undefined}
             actions={
               management ? (
-                <Button variant="outlined" onClick={() => go(href(null, false))}>
+                <Button
+                  variant="outlined"
+                  onClick={() => {
+                    if (!returnToList(`/market/${category}`))
+                      go(href(null, false), { state: marketDetailOrigin(location) });
+                  }}
+                >
                   {copy('浏览目录')}
                 </Button>
               ) : searchInToolbar ? undefined : (
@@ -1795,40 +1933,67 @@ export function PluginLibraryPage({
                       ? () => openMcpView('discover')
                       : skillDirectory && hasFrameworks
                         ? () =>
-                            change({
-                              view: 'discover',
-                              section: null,
-                              ...discoverFilters,
-                              status: null,
-                              panel: null,
-                              panelQuery: null
-                            })
+                            go(
+                              viewHref('discover', {
+                                ...discoverFilters,
+                                panel: null,
+                                panelQuery: null
+                              }),
+                              {
+                                state: location.state
+                              }
+                            )
                         : undefined
                   }
                 />
               )
             }
           />
+          {showBanner && (
+            <CollaborationBanner
+              active={collaboration}
+              onToggle={() => change({ view: collaboration ? null : 'collaboration' })}
+            />
+          )}
           {mcpDirectory ? (
             mcpToolbar
           ) : !management ? (
             <ListToolbar
-              divided
+              divided={!desktopPlugins}
               className="plugin-catalog-tag-bar"
-              // Source sits on the left and status on the right: they answer different questions.
               actions={
-                <MarketplaceTagFilter
-                  ariaLabel={copy('状态')}
-                  value={community ? '' : installedView ? 'installed' : status}
-                  options={statusPills}
-                  onChange={openStatus}
-                />
+                <>
+                  <MarketplaceTagFilter
+                    presentation={desktopPlugins ? 'catalog' : undefined}
+                    ariaLabel={copy('状态')}
+                    value={community || pluginRows ? '' : installedView ? 'installed' : status}
+                    options={statusPills}
+                    onChange={openStatus}
+                  />
+                  {desktopPlugins && !community && (
+                    <PluginViewToggle
+                      rows={pluginRows}
+                      onToggle={() =>
+                        change({
+                          layout: pluginRows ? null : 'list',
+                          ...(collaboration ? { view: null } : {})
+                        })
+                      }
+                    />
+                  )}
+                </>
               }
             >
               {searchInToolbar && searchField}
               <MarketplaceTagFilter
+                presentation={desktopPlugins ? 'catalog' : undefined}
                 ariaLabel={copy('来源')}
-                value={community ? '' : sourceFilter}
+                value={
+                  community
+                    ? ''
+                    : sourceFilter ||
+                      (collaboration || pluginRows || (desktopPlugins && search) ? 'none' : '')
+                }
                 options={sourceOptions}
                 onChange={openSource}
               />
@@ -1889,7 +2054,7 @@ export function PluginLibraryPage({
               frameworkOwner={hasFrameworks ? frameworkOwner : undefined}
             />
           )}
-          {source && !management && query.data?.capabilities.import && (
+          {source && !management && !desktopPlugins && query.data?.capabilities.import && (
             <>
               <Button type="text" onClick={() => setSource(false)}>
                 {copy('收起市场')}
@@ -2025,9 +2190,15 @@ export function PluginLibraryPage({
                     heading={copy(skillRegistry ? '已登记技能' : '已安装')}
                   />
                 )}
-                {/* One group needs no heading of its own. */}
                 {sections.map(({ key, label, rows }) => (
-                  <CapabilityList key={key} title={copy(label)} heading={sections.length > 1}>
+                  <CapabilityList
+                    key={key}
+                    title={copy(label)}
+                    heading={sections.length > 1}
+                    controls={
+                      desktopPlugins && <span className="plugin-group-count">{rows.length}</span>
+                    }
+                  >
                     {rows.map(({ name, pkg }) => {
                       const keywords =
                         isPluginDirectory && !pkg.localizedTags
@@ -2036,6 +2207,19 @@ export function PluginLibraryPage({
                       const installations = installs(pkg);
                       const hasInstall = installations.length > 0;
                       const enablement = builtinEnablement(pkg, name);
+                      const summary =
+                        (displayGuides &&
+                          !pkg.generatedBy &&
+                          (pkg.origin === 'builtin' || (!pkg.origin && pkg.builtin)) &&
+                          shortDescriptions.get(pluginCatalogKey(pkg))) ||
+                        localText(pkg.summary, language) ||
+                        pkg.originalVersion ||
+                        pkg.packageKey;
+                      const needsAccount =
+                        desktopPlugins &&
+                        pkg.packageKey === communityPackage &&
+                        connection.data?.enabled &&
+                        !connection.data.account;
                       const scoped = scopedCatalog.presentation.get(pkg.packageKey);
                       const updateAvailable = scoped?.update || updateKeys.has(pkg.packageKey);
                       const panelPlugin = {
@@ -2064,29 +2248,42 @@ export function PluginLibraryPage({
                               go(href(pkg.packageKey), { state: context(pkg.packageKey) });
                             }
                           }}
-                          description={
-                            localText(pkg.summary, language) ||
-                            pkg.originalVersion ||
-                            pkg.packageKey
+                          description={desktopPlugins ? pluginSummary(summary, language) : summary}
+                          status={
+                            needsAccount && (
+                              <span className="plugin-needs-account">{copy('待配置')}</span>
+                            )
                           }
+                          interactiveMeta={desktopPlugins && keywords.length > 3}
                           meta={
                             updateAvailable || keywords.length ? (
                               <>
                                 {updateAvailable && (
                                   <PluginCatalogStatus state="update-available" />
                                 )}
-                                {keywords.length > 0 && (
-                                  <GlobalTagList
-                                    labels={keywords}
-                                    max={isPluginDirectory ? 3 : 2}
-                                    size="small"
-                                  />
-                                )}
+                                {keywords.length > 0 &&
+                                  (desktopPlugins ? (
+                                    <PluginTags keywords={keywords} />
+                                  ) : (
+                                    <GlobalTagList
+                                      labels={keywords}
+                                      max={isPluginDirectory ? 3 : 2}
+                                      size="small"
+                                    />
+                                  ))}
                               </>
                             ) : undefined
                           }
                           actions={
                             <>
+                              {pluginRows && (
+                                <span className="plugin-row-source">
+                                  {scoped?.source ??
+                                    (key === 'linkee'
+                                      ? copy('灵玑')
+                                      : capabilityOriginLabel(packageOrigin(pkg)))}
+                                </span>
+                              )}
                               {!pkg.platformState && hasInstall && (
                                 <PluginMarketActions
                                   name={name}
@@ -2130,12 +2327,13 @@ export function PluginLibraryPage({
                                 )}
                               {!pkg.platformState && !hasInstall && !enablement && (
                                 <IconButton
+                                  presentation="catalog-install"
                                   label={copy('安装{{v0}}', { v0: name })}
                                   icon={<Plus size={18} />}
                                   disabled={busy || query.isError}
                                   onClick={() =>
                                     pkg.resource
-                                      ? navigate(pkg.packageKey)
+                                      ? go(href(pkg.packageKey, false), { state: location.state })
                                       : void installPackage(pkg)
                                   }
                                 />
@@ -2146,6 +2344,7 @@ export function PluginLibraryPage({
                                 !bundledCatalogOwnsLifecycle(pkg) &&
                                 preferredInstall(installations) && (
                                   <PluginEnableSwitch
+                                    catalog={desktopPlugins}
                                     row={describeInstall(
                                       preferredInstall(installations)!,
                                       pkg.hostRequirement
@@ -2190,6 +2389,9 @@ export function PluginLibraryPage({
                                     }}
                                   />
                                 )}
+                              {pluginRows && (
+                                <img className="plugin-row-chevron" src={chevron} alt="" />
+                              )}
                             </>
                           }
                         />
@@ -2215,6 +2417,25 @@ export function PluginLibraryPage({
               })}
             </p>
           )}
+          {desktopPlugins &&
+            browsing &&
+            !community &&
+            !collaboration &&
+            !sourceFilter &&
+            !status &&
+            !installedView &&
+            !pluginRows &&
+            !search &&
+            !group && (
+              <Link className="plugin-guide-directory" to={guideHref()}>
+                {copy('插件与服务')}
+              </Link>
+            )}
+          {(collaboration || (desktopPlugins && sourceOnly && sourceFilter === 'user')) &&
+            resultCount > 0 &&
+            query.data?.capabilities.import && (
+              <PluginImportFooter busy={busy} onImport={() => setImporting(true)} />
+            )}
           {browsing &&
             !catalogLoading &&
             !enterpriseIssue &&
@@ -2238,22 +2459,36 @@ export function PluginLibraryPage({
             (!showLocal ||
               (externalDirectory.catalog.settled &&
                 !!external &&
-                !externalDirectory.catalog.error)) && (
+                !externalDirectory.catalog.error)) &&
+            (filteredPlugins ? (
+              <PluginFilterEmpty
+                source={sourceFilter}
+                status={status}
+                hasSourcePlugins={candidates.some((pkg) => showsOrigin(packageOrigin(pkg)))}
+                canBrowseCommunity={canBrowseCommunity}
+                openEnterprise={openEnterpriseConnection}
+                openCommunity={communityAction.run}
+                clear={clearFilters}
+              />
+            ) : (
               <ContentState
+                className={desktopPlugins ? 'plugin-directory-empty' : ''}
                 title={
-                  sourceOnly && sourceEmptyTitle
-                    ? sourceEmptyTitle
-                    : copy(
-                        search || group || status || sourceFilter
-                          ? isPluginDirectory
-                            ? '没有匹配的插件'
-                            : '没有匹配的结果'
-                          : skillRegistry
-                            ? '暂无已登记的技能'
-                            : skillDiscovery
-                              ? '暂无市场技能'
-                              : '此分类暂无可用内容'
-                      )
+                  emptyInstalled
+                    ? copy('暂无已安装的插件')
+                    : sourceOnly && sourceEmptyTitle
+                      ? sourceEmptyTitle
+                      : copy(
+                          search || group || status || sourceFilter
+                            ? isPluginDirectory
+                              ? '没有匹配的插件'
+                              : '没有匹配的结果'
+                            : skillRegistry
+                              ? '暂无已登记的技能'
+                              : skillDiscovery
+                                ? '暂无市场技能'
+                                : '此分类暂无可用内容'
+                        )
                 }
                 description={
                   sourceOnly && connectedEnterpriseSource
@@ -2261,16 +2496,20 @@ export function PluginLibraryPage({
                     : undefined
                 }
                 actions={
-                  sourceOnly ? (
+                  emptyInstalled ? (
+                    <Button onClick={() => go(viewHref(null, { layout: null }))}>
+                      {copy('查看全部插件')}
+                    </Button>
+                  ) : sourceOnly ? (
                     sourceFilter ? (
                       sourceEmptyAction(sourceFilter)
                     ) : null
-                  ) : search || group || status || sourceFilter ? (
+                  ) : search || group || status || sourceFilter || collaboration ? (
                     <Button onClick={clearFilters}>{copy('清除筛选')}</Button>
                   ) : undefined
                 }
               />
-            )}
+            ))}
         </div>
       )}
       {category === 'mcp' && connectorOpen && (
@@ -2296,6 +2535,8 @@ export function PluginLibraryPage({
       )}
       {importing && (
         <StandardPluginImportModal
+          page={desktopPlugins}
+          installations={query.data?.installations}
           skillOnly={skillDirectory}
           onClose={() => setImporting(false)}
           onImported={(pkg, installError) => {
@@ -2369,11 +2610,7 @@ export function PluginLibraryPage({
                       : undefined
                   }
                 >
-                  <img
-                    className="capability-mark"
-                    src={agent.icon ?? externalAgentIcons[agent.provider]}
-                    alt=""
-                  />
+                  <img className="capability-mark" src={externalAgentIcon(agent)} alt="" />
                   <span>{agent.name}</span>
                 </SidebarLink>
               ))}

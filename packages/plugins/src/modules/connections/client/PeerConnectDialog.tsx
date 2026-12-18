@@ -1,3 +1,4 @@
+import { pluginDialogSlots } from '@keeco/components/advanced/market/PluginWorkspaceDialog';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Copy, ScanLine, Share2 } from 'lucide-react';
@@ -362,6 +363,7 @@ function HostingPeerConnectDialog({
   return (
     <>
       <Modal
+        classNames={pluginDialogSlots}
         title={
           <span className="connection-flow-title">
             {interfaceCopy(pairingId || requests.length ? '设备配对' : '连接设备')}

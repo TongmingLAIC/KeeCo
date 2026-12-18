@@ -4,13 +4,23 @@ import { installDocumentResourceBudget } from '@keeco/document/portable';
 import { DocxFormatEngine, XlsxFormatEngine, installOfficePlatform } from '@keeco/office/reader';
 import { displayList, openDocument, parseZip, renderSvg } from '@keeco/office-kernel';
 import type { DocxBlock, XlsxSheet } from '@keeco/shared/api/types/office';
+import { officeSheetTabs } from './officeSheetEditing';
 
 export type BytesFormat = 'docx' | 'xlsx' | 'pptx';
-export type PageRequest = { page: number; row: number; column: number };
+export type PageRequest = {
+  page: number;
+  row: number;
+  column: number;
+  sheetId?: string;
+  overview?: boolean;
+};
 export type BytesPage = {
   targets: string[];
   blocks?: DocxBlock[];
+  sheets?: XlsxSheet[];
   sheet?: XlsxSheet;
+  width?: number;
+  height?: number;
   svg?: string;
 };
 
@@ -30,7 +40,8 @@ function inflate(data: Uint8Array, max: number, expected?: number) {
 
 export function openOfficeBytes(
   format: BytesFormat,
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  mobile = false
 ): (request: PageRequest) => BytesPage {
   const { entries } = parseZip(bytes);
   if (
@@ -61,10 +72,15 @@ export function openOfficeBytes(
     const slides = opened.model.slides;
     const targets = slides.map((_, i) => String(i + 1));
     if (!slides.length) return () => ({ targets: [] });
-    return ({ page }) => {
+    return ({ page, overview }) => {
+      if (overview)
+        return { targets, width: opened.model.pageWidthEmu, height: opened.model.pageHeightEmu };
       const slide = slides[page];
       if (!slide) throw new Error('未找到幻灯片');
-      return { targets, svg: renderSvg(displayList(opened.model, slide.slideId, opened.parts)) };
+      return {
+        targets: mobile ? [] : targets,
+        svg: renderSvg(displayList(opened.model, slide.slideId, opened.parts))
+      };
     };
   }
   if (format === 'docx') {
@@ -72,11 +88,22 @@ export function openOfficeBytes(
     return () => ({ targets: [], blocks });
   }
   const engine = new XlsxFormatEngine();
-  const sheets = (engine.inspect(bytes).metadata.sheets as XlsxSheet[]).map(
-    ({ name, sheetId }) => ({ name, sheetId })
+  const catalog = engine.inspect(bytes).metadata.sheets as XlsxSheet[];
+  const sheets = (mobile ? officeSheetTabs(catalog).visible : catalog).map(
+    ({ name, sheetId, rowCount, columnCount, rightToLeft }) => ({
+      name,
+      sheetId,
+      rowCount,
+      columnCount,
+      rightToLeft,
+      cells: []
+    })
   );
-  return ({ page, row, column }) => {
-    const sheetId = sheets[page]?.sheetId;
+  return ({ page, row, column, overview, sheetId: selected }) => {
+    if (overview && sheets.length) return { targets: [], sheets };
+    const sheetId = mobile
+      ? sheets.find((item) => item.sheetId === selected)?.sheetId
+      : sheets[page]?.sheetId;
     if (!sheetId) throw new Error('未找到工作表');
     const window = engine.inspect(bytes, {
       sheetId,
@@ -86,7 +113,7 @@ export function openOfficeBytes(
       columnCount: 10
     });
     return {
-      targets: sheets.map((sheet) => sheet.name),
+      targets: mobile ? [] : sheets.map((sheet) => sheet.name),
       sheet: (window.metadata.sheets as XlsxSheet[]).find((sheet) => sheet.sheetId === sheetId)
     };
   };

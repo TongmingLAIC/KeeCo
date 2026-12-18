@@ -6,6 +6,7 @@ import { filePreviewByteLimit } from '@keeco/shared/domain/artifactPayload';
 import {
   Fragment,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -13,6 +14,8 @@ import {
   type ReactNode
 } from 'react';
 import { Button, Select } from '@keeco/components/basic';
+import { MobileSlides } from './MobileSlides';
+import { MobileWorkbook } from './MobileWorkbook';
 import { fileReadFailure, type FileAccessFailure } from '@keeco/shared/domain/fileAccess';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { isSourceDocumentFormat } from '@keeco/shared/domain/documentFormat';
@@ -43,6 +46,7 @@ import {
 import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { FileDownloadButton } from './FileDownloadButton';
 import {
+  OfficeViewActive,
   useOfficeViewState,
   useOfficeScrollRestore,
   officeScrollSchema,
@@ -90,9 +94,11 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
       scroll: emptyOfficeScroll
     }));
   const container = useRef<HTMLElement>(null);
-  const [foreground, setForeground] = useState(() => !globalThis.document.hidden);
+  const [visible, setVisible] = useState(() => !globalThis.document.hidden);
+  const viewActive = useContext(OfficeViewActive);
+  const foreground = viewActive && visible;
   useEffect(() => {
-    const changed = () => setForeground(!globalThis.document.hidden);
+    const changed = () => setVisible(!globalThis.document.hidden);
     globalThis.document.addEventListener('visibilitychange', changed);
     return () => globalThis.document.removeEventListener('visibilitychange', changed);
   }, []);
@@ -101,7 +107,10 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
   const mobile = useMobileForm();
   const offset = mobile ? 0 : offsets.at(-1)!;
   useEffect(() => {
-    if (!foreground) return;
+    if (!foreground) {
+      if (!viewActive) setDocument(undefined);
+      return;
+    }
     const controller = new AbortController();
     let active = true;
     setDocument(undefined);
@@ -184,7 +193,17 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
       active = false;
       controller.abort();
     };
-  }, [documentId, attachmentId, requestKey, attempt, offset, foreground, mobile, onLoadFailure]);
+  }, [
+    documentId,
+    attachmentId,
+    requestKey,
+    attempt,
+    offset,
+    foreground,
+    viewActive,
+    mobile,
+    onLoadFailure
+  ]);
   const restored = useOfficeScrollRestore(
     container,
     reading.scroll,
@@ -193,29 +212,35 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
   );
   const inspect = document?.result?.inspect;
   const source = isSourceDocumentFormat(document?.format);
-  const targets =
-    inspect?.slides?.map((slide, index) => ({ value: slide.slideId, label: `${index + 1}` })) ??
-    // Hidden worksheets have no tab in the grid, so the reader's page picker
-    // lists only the visible ones too.
-    officeSheetTabs(inspect?.sheets ?? []).visible.map((sheet) => ({
-      value: sheet.name,
-      label: sheet.name
-    }));
+  const sheets = officeSheetTabs(inspect?.sheets ?? []).visible;
+  const slides = inspect?.slides;
+  const targets = mobile
+    ? []
+    : (slides?.map((slide, index) => ({ value: slide.slideId, label: String(index + 1) })) ??
+      sheets.map((sheet) => ({ value: sheet.name, label: sheet.name })));
   const activeTarget = targets.some((item) => item.value === target) ? target : targets[0]?.value;
   const loadBlob = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, slideId = activeTarget) => {
       if (!document) throw new Error(interfaceCopy('文档尚未打开'));
       const rendered = await invokeOffice(
         'render',
         {
           documentId: document.documentId,
           targetVersion: document.version,
-          ...(activeTarget ? { slideId: activeTarget } : {})
+          ...(slideId ? { slideId } : {})
         },
         undefined,
         signal
       );
-      if (rendered.documentId !== document.documentId || rendered.version !== document.version)
+      if (
+        rendered.documentId !== document.documentId ||
+        rendered.version !== document.version ||
+        rendered.digest !== document.digest ||
+        (slideId &&
+          rendered.result &&
+          'slideId' in rendered.result &&
+          rendered.result.slideId !== slideId)
+      )
         throw new Error(interfaceCopy('文档已更新，请重新载入'));
       const result = rendered.result;
       if (result?.svg) return new Blob([result.svg], { type: 'image/svg+xml' });
@@ -231,6 +256,10 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
     },
     [document, activeTarget]
   );
+  const readSlide = useCallback(
+    (index: number, signal: AbortSignal) => loadBlob(signal, slides![index]!.slideId),
+    [loadBlob, slides]
+  );
   const [previewError, setPreviewError] = useState('');
   useEffect(() => setPreviewError(''), [document, activeTarget]);
   const failed = useCallback(
@@ -243,6 +272,49 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
     },
     [onLoadFailure]
   );
+  const readWindow = useCallback(
+    async (sheet: XlsxSheet, row: number, column: number, signal: AbortSignal) => {
+      if (!document) throw new Error(interfaceCopy('文档尚未打开'));
+      try {
+        const view = await invokeOffice(
+          'inspect',
+          {
+            documentId: document.documentId,
+            target: {
+              sheetId: sheet.sheetId,
+              rowStart: row,
+              columnStart: column,
+              rowCount: Math.min(40, 1048577 - row),
+              columnCount: Math.min(10, 16385 - column)
+            }
+          },
+          undefined,
+          signal
+        );
+        if (
+          view.documentId !== document.documentId ||
+          view.version !== document.version ||
+          view.digest !== document.digest
+        )
+          throw new Error(interfaceCopy('文档已更新，请重新载入'));
+        const next = officeSheetTabs(view.result?.inspect?.sheets ?? []).visible.find(
+          (item) => item.sheetId === sheet.sheetId
+        );
+        if (!next) throw new Error(interfaceCopy('文档内容未完整载入，请刷新'));
+        return next;
+      } catch (cause) {
+        const { message, access } = fileReadFailure(cause);
+        if (!signal.aborted && access) failed(message, access);
+        throw cause;
+      }
+    },
+    [document, failed]
+  );
+  const refresh = () => {
+    setOffsets([0]);
+    setAttempt((value) => value + 1);
+  };
+  if (!viewActive) return null;
   return (
     <section
       ref={container}
@@ -251,48 +323,50 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
         if (restored()) setReading((previous) => ({ ...previous, scroll }));
       }}
       className="office-readonly-preview"
+      data-mobile-document={mobile || undefined}
       aria-label={interfaceCopy('文档预览：{{v0}}', { v0: name })}
     >
-      <div className="office-readonly-actions">
-        <span>{interfaceCopy('只读')}</span>
-        {allowDelivery && document && !previewError ? (
-          <FileDownloadButton
-            share
-            entry={{
-              id: document.documentId,
-              name,
-              kind: 'document',
-              mediaType: '',
-              sizeBytes: 0,
-              version: document.version,
-              updatedAt: ''
-            }}
-          />
-        ) : null}
-        {targets.length > 1 && (
-          <Select
-            aria-label={interfaceCopy('选择页面或工作表')}
-            value={activeTarget}
-            options={targets}
-            onChange={setTarget}
-          />
-        )}
-        <Button
-          type="text"
-          onClick={() => {
-            setOffsets([0]);
-            setAttempt((value) => value + 1);
-          }}
-        >
-          {interfaceCopy('刷新')}
-        </Button>
-      </div>
+      {!mobile && (
+        <div className="office-readonly-actions">
+          <span>{interfaceCopy('只读')}</span>
+          {allowDelivery && document && !previewError ? (
+            <FileDownloadButton
+              share
+              entry={{
+                id: document.documentId,
+                name,
+                kind: 'document',
+                mediaType: '',
+                sizeBytes: 0,
+                version: document.version,
+                updatedAt: ''
+              }}
+            />
+          ) : null}
+          {targets.length > 1 && (
+            <Select
+              aria-label={interfaceCopy('选择页面或工作表')}
+              value={activeTarget}
+              options={targets}
+              onChange={setTarget}
+            />
+          )}
+          <Button type="text" onClick={refresh}>
+            {interfaceCopy('刷新')}
+          </Button>
+        </div>
+      )}
       {error || previewError ? (
         <StatusNotice as="p" tone="error" role="alert">
           {error || previewError}
+          {mobile && (
+            <Button type="text" onClick={refresh}>
+              {interfaceCopy('重试')}
+            </Button>
+          )}
         </StatusNotice>
       ) : null}
-      {!document && !error ? (
+      {foreground && !document && !error ? (
         <ContentState layout="fill" busy loadingSize={40} title={interfaceCopy('正在读取文件…')} />
       ) : null}
       {document && source && typeof inspect?.text === 'string' ? (
@@ -331,15 +405,35 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
           notes={inspect?.notes}
         />
       ) : document?.format === 'xlsx' && foreground ? (
-        <SheetWindowReader
-          key={activeTarget}
-          document={document}
-          sheet={inspect?.sheets?.find((sheet) => sheet.name === activeTarget)}
-        />
+        mobile ? (
+          <MobileWorkbook
+            key={document.digest}
+            sheets={sheets}
+            partial={!!inspect?.partial}
+            readWindow={readWindow}
+          />
+        ) : (
+          <SheetWindowReader
+            key={activeTarget}
+            document={document}
+            sheet={sheets.find((sheet) => sheet.name === activeTarget)}
+          />
+        )
+      ) : mobile && document?.format === 'pptx' && slides && foreground ? (
+        !previewError && (
+          <MobileSlides
+            key={document.digest}
+            count={slides.length}
+            width={inspect?.pageWidthEmu}
+            height={inspect?.pageHeightEmu}
+            readSlide={readSlide}
+            onFailure={failed}
+          />
+        )
       ) : document && !source && foreground ? (
         <RenderedPreview loadBlob={loadBlob} onFailure={failed} />
       ) : null}
-      {inspect?.partial && !source ? (
+      {inspect?.partial && !source && !(mobile && document?.format === 'xlsx') ? (
         <StatusNotice as="p" tone="info" role="status">
           {mobile ? interfaceCopy('请在电脑端查看') : interfaceCopy('部分内容未载入')}
         </StatusNotice>
@@ -692,7 +786,7 @@ function SheetWindowReader({ document, sheet }: { document: OfficeDocument; shee
         </StatusNotice>
       ) : null}
       <SheetReader sheet={shown} />
-      <div className="office-readonly-actions">
+      <div className="office-readonly-actions office-sheet-navigation">
         <Button
           type="text"
           disabled={position.row === 1}

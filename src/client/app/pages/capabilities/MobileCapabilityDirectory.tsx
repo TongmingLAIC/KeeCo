@@ -1,3 +1,5 @@
+import { settingsEntryState } from '../../settings/settingsNavigation';
+import { useDirectoryReturn } from './useDirectoryReturn';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -6,6 +8,7 @@ import {
 } from '@keeco/components/advanced/market/MarketDetailBack';
 import { Button, ContentState, IconButton, UnifiedSearchInput } from '@keeco/components/basic';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
+import { useRouteReturn, useRouteScroll } from '@keeco/shared/hooks/useRouteReturn';
 import { MobileFilterGroup } from '@keeco/components/mobile/MobileFilterGroup';
 import { MobileTopBar } from '@keeco/components/mobile/MobileTopBar';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
@@ -37,7 +40,15 @@ export function CapabilityScreen({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const back = useMarketDetailBack(() => navigate(fallback), copy('返回'));
+  const returnToDirectory = useDirectoryReturn();
+  const back = useMarketDetailBack(
+    () =>
+      navigate(fallback, {
+        replace: true,
+        state: fallback === '/settings' ? location.state : undefined
+      }),
+    copy('返回')
+  );
   const parts = {
     title: (
       <span className="mobile-capabilities-title" data-android={androidPresentation() || undefined}>
@@ -50,11 +61,12 @@ export function CapabilityScreen({
         htmlType="button"
         label={copy('设置')}
         icon={<img alt="" src={settings} />}
-        onClick={() =>
-          navigate(settingsHref, {
-            state: { settingsReturnTo: location.pathname + location.search }
-          })
-        }
+        onClick={() => {
+          if (!returnToDirectory(settingsHref))
+            navigate(settingsHref, {
+              state: settingsEntryState(location)
+            });
+        }}
       />
     ) : (
       <></>
@@ -129,10 +141,11 @@ function DirectoryLink({
 }) {
   const location = useLocation();
   const ref = useRef<HTMLAnchorElement>(null);
+  const { returnedFrom } = useRouteReturn();
+  const focus = returnedFrom?.state?.marketReturnTo?.state ?? location.state;
   useLayoutEffect(() => {
-    if (location.state?.focusCapability === item.id)
-      ref.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [item.id, location.key, location.state]);
+    if (focus?.focusCapability === item.id) ref.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [item.id, location.key, focus]);
   const origin = marketDetailOrigin({
     ...location,
     state: { ...location.state, focusCapability: item.id }
@@ -168,6 +181,7 @@ export function MobileCapabilityDirectory({
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const sections = useMobileCapabilitySections();
+  const returnToDirectory = useDirectoryReturn();
   const management = location.pathname.startsWith('/settings/');
   const installed = management || params.get('view') === 'installed';
   const connected = category === 'mcp';
@@ -187,13 +201,19 @@ export function MobileCapabilityDirectory({
       (!query || item.matches(query)) &&
       (state === 'active' ? item.active : state === 'inactive' ? !item.active : true)
   );
+  const list = useRouteScroll<HTMLElement>('.mobile-directory-content', results.length > 0);
   const [name, owned, placeholder, view, empty] = directoryNames[category];
   const grid = category === 'agents' && !installed;
   const path = '/market/' + category;
   const settingsHref =
     category === 'agents' ? '/settings/models' : '/settings/capabilities/plugins';
   const browse = (
-    <Link to={path} replace>
+    <Link
+      to={path}
+      replace={!management}
+      state={management ? marketDetailOrigin(location) : location.state}
+      onClick={(event) => returnToDirectory(path, event)}
+    >
       {copy(category === 'agents' ? '浏览智能体目录' : '浏览目录')}
     </Link>
   );
@@ -225,6 +245,7 @@ export function MobileCapabilityDirectory({
       footer={!installed && action}
     >
       <section
+        ref={list}
         className="mobile-directory-list"
         data-category={category}
         data-installed={installed || undefined}

@@ -17,6 +17,7 @@ import {
   type SubscriptionPlan
 } from '@keeco/contracts';
 import type { SqliteDatabase, SqliteStatement, SqliteValue } from '@keeco/storage';
+import { defineTable } from '@keeco/storage/driver';
 import { z } from 'zod';
 import type {
   LocalActor,
@@ -49,12 +50,37 @@ function readPlan(row: Record<string, SqliteValue>): SubscriptionPlan {
 const columns = 'id,name,sources,focus,days,orientation,version';
 const sourceColumns = 'id,name,listing';
 
+export const knowledgeLinkeeDeliveryTable = defineTable({
+  name: 'knowledge_linkee_delivery',
+  columns: {
+    tenant_id: { type: 'text' },
+    owner_id: { type: 'text' },
+    origin: { type: 'text' },
+    installation_id: { type: 'text' },
+    session_id: { type: 'text', nullable: true },
+    last_edition: { type: 'text', nullable: true }
+  },
+  unique: [['tenant_id', 'owner_id', 'origin']]
+});
+
 function readSource(row: Record<string, SqliteValue>) {
   return {
     id: String(row.id),
     name: String(row.name),
     listing: String(row.listing)
   };
+}
+
+export async function initializeLinkeeDelivery(db: Pick<SqliteDatabase, 'migrate'>) {
+  await db.migrate('knowledge-linkee-delivery', 1, [
+    {
+      sql: `CREATE TABLE knowledge_linkee_delivery (
+          tenant_id TEXT NOT NULL, owner_id TEXT NOT NULL, origin TEXT NOT NULL,
+          installation_id TEXT NOT NULL, session_id TEXT, last_edition TEXT,
+          PRIMARY KEY(tenant_id,owner_id,origin)
+        )`
+    }
+  ]);
 }
 
 export class KnowledgeSubscriptionPlans {
@@ -100,6 +126,7 @@ export class KnowledgeSubscriptionPlans {
   ) {}
 
   async initialize() {
+    await initializeLinkeeDelivery(this.db);
     await this.db.migrate('knowledge-subscription-plans', 1, [
       {
         sql: `CREATE TABLE knowledge_subscription_plans (
@@ -588,12 +615,13 @@ export class KnowledgeSubscriptionPlans {
   list(actor: LocalActor) {
     return this.admitted(actor, async () => {
       const customSources = await this.customSources(actor.ownerId);
+      const builtins = await this.builtinSources();
       return {
-        sources: [
-          ...new Set(
-            [...(await this.builtinSources()), ...customSources].map((source) => source.name)
-          )
-        ],
+        sources: [...new Set([...builtins, ...customSources].map((source) => source.name))],
+        builtinSources: builtins.map(({ name, listing }) => ({
+          name,
+          hostname: new URL(listing).hostname
+        })),
         ...(customSources.length ? { customSources } : {}),
         videoAvailable: await this.videoAvailable(),
         plans: (

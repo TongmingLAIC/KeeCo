@@ -27,11 +27,12 @@ export function applyOutputAllowance(
   options: {
     explicit?: number | undefined;
     capacity?: number | null | undefined;
+    defaultOutputTokens?: number | undefined;
     /** The output field a route declares its server reads, when it differs from the protocol's. */
     outputTokens?: 'max_tokens' | 'max_completion_tokens' | undefined;
   } = {}
 ): Record<string, unknown> {
-  const { explicit, capacity } = options;
+  const { explicit, capacity, defaultOutputTokens = DEFAULT_MAX_TOKENS } = options;
   if (protocol === 'gemini.generate_content') {
     const config = asRecord(body.generationConfig);
     if (
@@ -43,7 +44,7 @@ export function applyOutputAllowance(
       ...body,
       generationConfig: {
         ...config,
-        maxOutputTokens: explicit ?? resolveOutputAllowance(capacity, DEFAULT_MAX_TOKENS)
+        maxOutputTokens: explicit ?? resolveOutputAllowance(capacity, defaultOutputTokens)
       }
     };
   }
@@ -65,5 +66,5 @@ export function applyOutputAllowance(
         ? 'max_completion_tokens'
         : 'max_tokens';
   if (explicit === undefined && body[field] !== undefined) return body;
-  return { ...body, [field]: explicit ?? resolveOutputAllowance(capacity, DEFAULT_MAX_TOKENS) };
+  return { ...body, [field]: explicit ?? resolveOutputAllowance(capacity, defaultOutputTokens) };
 }

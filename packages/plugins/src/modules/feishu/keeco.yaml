@@ -4,13 +4,13 @@ metadata:
   name: feishu
   version: 1.0.0
   title: 飞书
-  description: 连接飞书后，可以在会话里读写飞书文档、浏览知识库和云盘，读取电子表格与多维表格，查看任务，并管理日历日程。个人功能使用你授权的飞书账号；部署在企业服务器时，还可以接入机器人消息和组织通讯录。创建或修改文档、修改日程、发送消息这类写操作需要单独授权。
+  description: 连接飞书，在会话里查询人员、群聊、消息、邮件和妙记，协作文档与表格，管理任务和日程。按账号授权 MCP 工具，单独启用内容写入和本人发信。企业可配置机器人和通讯录同步。
   purpose: integrations
   section: apps
   i18n:
     en:
       title: Feishu
-      description: After connecting Feishu, read and write Feishu documents, browse wikis and Drive folders, read spreadsheets and Base records, look up tasks and manage calendar events in a conversation. Personal features use your own authorized Feishu account; on an enterprise server the plugin can also carry bot messages and the organization directory. Writes, such as creating or editing documents, changing events or sending messages, need a separate grant.
+      description: Connect Feishu to find people, chats, messages, mail and Minutes, collaborate on documents and spreadsheets, and manage tasks and calendars. Authorize MCP tools per account, with separate controls for changes and sending messages. Organizations can configure bots and directory sync.
   tags:
     zh-CN:
       - 文档
@@ -45,6 +45,170 @@ spec:
         - oauth-pkce
         - client-credentials
       scopes:
+        mail:user_mailbox.message.address:read:
+          title: 读取邮件收发地址
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        mail:user_mailbox.message.body:read:
+          title: 读取邮件正文
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        mail:user_mailbox.message.subject:read:
+          title: 读取邮件主题
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        mail:user_mailbox.message:readonly:
+          title: 读取邮件信息
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        mail:user_mailbox.folder:read:
+          title: 读取邮箱文件夹
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:message.send_as_user:
+          title: 以用户身份发送消息
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:message:
+          title: 获取与发送单聊和群聊消息
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:message.group_msg:get_as_user:
+          title: 以用户身份获取群聊消息
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:message.p2p_msg:get_as_user:
+          title: 以用户身份获取单聊消息
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:message:readonly:
+          title: 获取单聊和群聊消息
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        search:message:
+          title: 搜索消息
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        base:record:create:
+          title: 创建多维表格记录
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        sheets:spreadsheet:create:
+          title: 创建电子表格
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        docs:document:copy:
+          title: 复制云文档
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        space:folder:create:
+          title: 创建云盘文件夹
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        task:comment:writeonly:
+          title: 添加任务评论
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        task:personnel:writeonly:
+          title: 修改任务成员
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        task:tasklist:writeonly:
+          title: 修改任务清单
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        calendar:calendar.event:create:
+          title: 创建日程
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:chat.members:read:
+          title: 读取群成员
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        calendar:calendar.free_busy:read:
+          title: 查询日历忙闲
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        docs:document.comment:create:
+          title: 添加文档评论
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        board:whiteboard:node:create:
+          title: 创建画板节点
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        docs:document.media:upload:
+          title: 上传文档图片和附件
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        wiki:node:create:
+          title: 创建知识库节点
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        docs:document.comment:read:
+          title: 读取文档评论
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        docs:document.media:download:
+          title: 下载文档图片和附件
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:chat:read:
+          title: 查看群信息
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        contact:contact.base:readonly:
+          title: 获取通讯录基本信息
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        contact:user:search:
+          title: 搜索用户
+          dataClasses:
+            - personal-read
+            - enterprise-read
         calendar:calendar:read:
           title: 读取日历
           dataClasses:
@@ -147,6 +311,10 @@ spec:
             - personal-write
             - enterprise-write
             - external-write
+        search:docs:read:
+          title: 搜索可访问的云文档
+          dataClasses:
+            - personal-read
         space:document:retrieve:
           title: 读取文件夹清单
           dataClasses:
@@ -284,6 +452,606 @@ spec:
             - enterprise-read
             - enterprise-write
             - external-write
+        # MCP catalog scopes
+        approval:approval:read:
+          title: approval:approval:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        approval:instance:read:
+          title: approval:instance:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        approval:instance:write:
+          title: approval:instance:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        approval:task:read:
+          title: approval:task:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        approval:task:write:
+          title: approval:task:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        attendance:task:readonly:
+          title: attendance:task:readonly
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        base:app:update:
+          title: base:app:update
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        bitable:app:
+          title: bitable:app
+          dataClasses:
+            - personal-read
+            - enterprise-read
+            - personal-write
+            - enterprise-write
+            - external-write
+        bitable:bitable:
+          title: bitable:bitable
+          dataClasses:
+            - personal-read
+            - enterprise-read
+            - personal-write
+            - enterprise-write
+            - external-write
+        calendar:calendar.calendar:readonly:
+          title: calendar:calendar.calendar:readonly
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        calendar:calendar.event:writeonly:
+          title: calendar:calendar.event:writeonly
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        calendar:calendar:create:
+          title: calendar:calendar:create
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        calendar:calendar:delete:
+          title: calendar:calendar:delete
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        calendar:calendar:update:
+          title: calendar:calendar:update
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        docs:doc:
+          title: docs:doc
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+            - personal-read
+            - enterprise-read
+        docs:doc:readonly:
+          title: docs:doc:readonly
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        docs:document.comment:delete:
+          title: docs:document.comment:delete
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        docs:document.comment:update:
+          title: docs:document.comment:update
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        docs:document.comment:write_only:
+          title: docs:document.comment:write_only
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        docs:permission.member:auth:
+          title: docs:permission.member:auth
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        docs:permission.member:create:
+          title: docs:permission.member:create
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        docs:permission.member:transfer:
+          title: docs:permission.member:transfer
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        docs:permission.setting:read:
+          title: docs:permission.setting:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        docs:permission.setting:write_only:
+          title: docs:permission.setting:write_only
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        drive:file:
+          title: drive:file
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+            - personal-read
+            - enterprise-read
+        drive:file:upload:
+          title: drive:file:upload
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        drive:file:view_record:readonly:
+          title: drive:file:view_record:readonly
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        drive:quota_detail:read_one:
+          title: drive:quota_detail:read_one
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:chat:
+          title: im:chat
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+            - personal-read
+            - enterprise-read
+        im:chat.group_info:readonly:
+          title: im:chat.group_info:readonly
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:chat.managers:write_only:
+          title: im:chat.managers:write_only
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:chat.members:write_only:
+          title: im:chat.members:write_only
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:chat.membership_application:read:
+          title: im:chat.membership_application:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:chat.membership_application:write:
+          title: im:chat.membership_application:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:chat.moderation:read:
+          title: im:chat.moderation:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:chat.nickname:read:
+          title: im:chat.nickname:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:chat.nickname:write:
+          title: im:chat.nickname:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:chat.user_setting:read:
+          title: im:chat.user_setting:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:chat.user_setting:write:
+          title: im:chat.user_setting:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:chat:moderation:write_only:
+          title: im:chat:moderation:write_only
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:chat:readonly:
+          title: im:chat:readonly
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:chat:update:
+          title: im:chat:update
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:feed_group_v1:read:
+          title: im:feed_group_v1:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:feed_group_v1:write:
+          title: im:feed_group_v1:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:message.history:readonly:
+          title: im:message.history:readonly
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:message.pins:read:
+          title: im:message.pins:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:message.pins:write_only:
+          title: im:message.pins:write_only
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:message.reactions:read:
+          title: im:message.reactions:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:message.reactions:write_only:
+          title: im:message.reactions:write_only
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:message:basic:
+          title: im:message:basic
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:message:get_as_user:
+          title: im:message:get_as_user
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        im:message:recall:
+          title: im:message:recall
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:message:update:
+          title: im:message:update
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        mail:event:
+          title: mail:event
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+            - personal-read
+            - enterprise-read
+        mail:user_mailbox:
+          title: mail:user_mailbox
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        mail:user_mailbox.folder:write:
+          title: mail:user_mailbox.folder:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+            - personal-read
+            - enterprise-read
+        mail:user_mailbox.mail_contact:read:
+          title: mail:user_mailbox.mail_contact:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        mail:user_mailbox.mail_contact:write:
+          title: mail:user_mailbox.mail_contact:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+            - personal-read
+            - enterprise-read
+        mail:user_mailbox.message:modify:
+          title: mail:user_mailbox.message:modify
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+            - personal-read
+            - enterprise-read
+        mail:user_mailbox.message:send:
+          title: mail:user_mailbox.message:send
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        mail:user_mailbox.rule:read:
+          title: mail:user_mailbox.rule:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        mail:user_mailbox.rule:write:
+          title: mail:user_mailbox.rule:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+            - personal-read
+            - enterprise-read
+        mail:user_mailbox:readonly:
+          title: mail:user_mailbox:readonly
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        mindnote:node:create:
+          title: mindnote:node:create
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        mindnote:node:read:
+          title: mindnote:node:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        minutes:minutes:
+          title: minutes:minutes
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        minutes:minutes:readonly:
+          title: minutes:minutes:readonly
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        okr:okr.content:readonly:
+          title: okr:okr.content:readonly
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        okr:okr.content:writeonly:
+          title: okr:okr.content:writeonly
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        okr:okr.period:readonly:
+          title: okr:okr.period:readonly
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        okr:okr.setting:read:
+          title: okr:okr.setting:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        profile:user_profile:read:
+          title: profile:user_profile:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        sheets:spreadsheet.meta:read:
+          title: sheets:spreadsheet.meta:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        sheets:spreadsheet.meta:write_only:
+          title: sheets:spreadsheet.meta:write_only
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        sheets:spreadsheet:read:
+          title: sheets:spreadsheet:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        sheets:spreadsheet:write_only:
+          title: sheets:spreadsheet:write_only
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        slides:presentation:create:
+          title: slides:presentation:create
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        slides:presentation:read:
+          title: slides:presentation:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        slides:presentation:screenshot:
+          title: slides:presentation:screenshot
+          dataClasses:
+            - personal-read
+            - enterprise-read
+            - personal-write
+            - enterprise-write
+            - external-write
+        slides:presentation:update:
+          title: slides:presentation:update
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        slides:presentation:write_only:
+          title: slides:presentation:write_only
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        task:comment:delete:
+          title: task:comment:delete
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        task:comment:read:
+          title: task:comment:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        task:comment:write:
+          title: task:comment:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+            - personal-read
+            - enterprise-read
+        task:custom_field:read:
+          title: task:custom_field:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        task:custom_field:write:
+          title: task:custom_field:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+            - personal-read
+            - enterprise-read
+        task:custom_field:writeonly:
+          title: task:custom_field:writeonly
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        task:section:delete:
+          title: task:section:delete
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        task:section:read:
+          title: task:section:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        task:section:write:
+          title: task:section:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+            - personal-read
+            - enterprise-read
+        task:section:writeonly:
+          title: task:section:writeonly
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        task:task:delete:
+          title: task:task:delete
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        task:tasklist:delete:
+          title: task:tasklist:delete
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        task:tasklist:write:
+          title: task:tasklist:write
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+            - personal-read
+            - enterprise-read
+        vc:meeting.meetingevent:read:
+          title: vc:meeting.meetingevent:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        vc:meeting:readonly:
+          title: vc:meeting:readonly
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        wiki:member:create:
+          title: wiki:member:create
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        wiki:member:retrieve:
+          title: wiki:member:retrieve
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        wiki:member:update:
+          title: wiki:member:update
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        wiki:node:copy:
+          title: wiki:node:copy
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        wiki:space:read:
+          title: wiki:space:read
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        wiki:space:write_only:
+          title: wiki:space:write_only
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
       authorizationScopes:
         - offline_access
       authorizationScopesByMethod:
@@ -296,6 +1064,7 @@ spec:
         origins:
           - https://open.feishu.cn
           - https://accounts.feishu.cn
+          - https://mcp.feishu.cn
   publicActions:
     calendar.list-calendars:
       order: 1
@@ -460,6 +1229,15 @@ spec:
             title: Browse a Drive folder
             description: List the files and folders inside a selected Feishu Drive folder, or the root folder when no folder is selected.
             requirements: Connect a Feishu user account and grant Drive folder access.
+    feishu-drive.search-documents:
+      order: 37
+      requirements: 授权搜索个人账号可访问的云文档，读取内容另需对应权限。
+      metadata:
+        i18n:
+          en:
+            title: Find Feishu files
+            description: Search by keyword for files you can access. Returns titles, types and file tokens.
+            requirements: Allow file search for your account. Reading the contents requires separate access.
     feishu-sheets.read-sheet-range:
       order: 18
       requirements: 连接个人飞书账号，并授权电子表格读取。
@@ -520,8 +1298,8 @@ spec:
       metadata:
         i18n:
           en:
-            title: Read a task by GUID
-            description: Read one Feishu task by its GUID, including its summary, due time and completion state; take the GUID from get-my-tasks or search.
+            title: View task details
+            description: See a task’s title, description, due date and completion status.
             requirements: Connect a Feishu user account and grant Task read access.
     feishu-task.get-my-tasks:
       order: 25
@@ -529,8 +1307,8 @@ spec:
       metadata:
         i18n:
           en:
-            title: List my tasks
-            description: List tasks assigned to the connected account, optionally filtered by completion and time.
+            title: View tasks assigned to me
+            description: Filter assigned tasks by title, completion status, creation date or due date.
             requirements: Connect a Feishu user account and grant Task read access.
     feishu-task.get-related-tasks:
       order: 26
@@ -538,8 +1316,8 @@ spec:
       metadata:
         i18n:
           en:
-            title: List related tasks
-            description: List tasks related to the connected account as creator, assignee or follower.
+            title: View related tasks
+            description: See tasks you created, are assigned to or follow.
             requirements: Connect a Feishu user account and grant Task read access.
     feishu-task.search:
       order: 27
@@ -556,9 +1334,27 @@ spec:
       metadata:
         i18n:
           en:
-            title: List tasklists
-            description: List the Feishu tasklists visible to the connected account.
+            title: View task lists
+            description: Find task lists your account can access.
             requirements: Connect a Feishu user account and grant Tasklist read access.
+    feishu-task.list-tasklist-tasks:
+      order: 31
+      requirements: 连接个人飞书账号，并授权任务清单读取。
+      metadata:
+        i18n:
+          en:
+            title: View tasks in a list
+            description: See tasks in a selected list and filter by creation date or completion status.
+            requirements: Connect a Feishu user account and grant Tasklist read access.
+    feishu-task.list-subtasks:
+      order: 32
+      requirements: 连接个人飞书账号，并授权任务读取。
+      metadata:
+        i18n:
+          en:
+            title: View subtasks
+            description: See a task’s immediate subtasks and filter by completion status.
+            requirements: Connect a Feishu user account and grant Task read access.
     feishu-minutes.read-transcript:
       order: 29
       requirements: 连接个人飞书账号，并授权妙记转写读取。
@@ -613,6 +1409,474 @@ spec:
             title: Extract whiteboard diagram source
             description: Extract the Mermaid or PlantUML source from a Feishu whiteboard.
             requirements: Connect a Feishu user account and grant whiteboard read access.
+    feishu-mcp.search-user:
+      order: 38
+      requirements: 连接飞书个人账号，授权并启用 MCP 人员查询。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 搜索同事
+            description: 通过飞书远程 MCP，以当前账号搜索同事。
+            requirements: 连接飞书个人账号，授权并启用 MCP 人员查询。
+          en:
+            title: Search for colleagues
+            description: Search for colleagues via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.get-user:
+      order: 39
+      requirements: 连接飞书个人账号，授权并启用 MCP 人员查询。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看人员信息
+            description: 通过飞书远程 MCP，以当前账号查看人员信息。
+            requirements: 连接飞书个人账号，授权并启用 MCP 人员查询。
+          en:
+            title: Look up a user
+            description: Look up a user via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.search-doc:
+      order: 40
+      requirements: 连接飞书个人账号，授权并启用 MCP 文档阅读。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 搜索云文档与知识库
+            description: 通过飞书远程 MCP，以当前账号搜索云文档与知识库。
+            requirements: 连接飞书个人账号，授权并启用 MCP 文档阅读。
+          en:
+            title: Search documents and wikis
+            description: Search documents and wikis via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.list-docs:
+      order: 41
+      requirements: 连接飞书个人账号，授权并启用 MCP 文档阅读。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 列出知识库文档
+            description: 通过飞书远程 MCP，以当前账号列出知识库文档。
+            requirements: 连接飞书个人账号，授权并启用 MCP 文档阅读。
+          en:
+            title: List wiki documents
+            description: List wiki documents via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.fetch-doc:
+      order: 42
+      requirements: 连接飞书个人账号，授权并启用 MCP 文档阅读。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 读取云文档内容
+            description: 通过飞书远程 MCP，以当前账号读取云文档内容。
+            requirements: 连接飞书个人账号，授权并启用 MCP 文档阅读。
+          en:
+            title: Read document content
+            description: Read document content via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.fetch-file:
+      order: 43
+      requirements: 连接飞书个人账号，授权并启用 MCP 文档阅读。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 下载文档素材
+            description: 通过飞书远程 MCP，以当前账号下载文档素材。
+            requirements: 连接飞书个人账号，授权并启用 MCP 文档阅读。
+          en:
+            title: Download document media
+            description: Download document media via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.get-comments:
+      order: 44
+      requirements: 连接飞书个人账号，授权并启用 MCP 文档阅读。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看文档评论
+            description: 通过飞书远程 MCP，以当前账号查看文档评论。
+            requirements: 连接飞书个人账号，授权并启用 MCP 文档阅读。
+          en:
+            title: Read document comments
+            description: Read document comments via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.create-doc:
+      order: 45
+      requirements: 连接飞书个人账号，授权并启用 MCP 文档写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 创建云文档
+            description: 通过飞书远程 MCP，以当前账号创建云文档。
+            requirements: 连接飞书个人账号，授权并启用 MCP 文档写入。
+          en:
+            title: Create a document
+            description: Create a document via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.update-doc:
+      order: 46
+      requirements: 连接飞书个人账号，授权并启用 MCP 文档写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 更新云文档
+            description: 通过飞书远程 MCP，以当前账号更新云文档。
+            requirements: 连接飞书个人账号，授权并启用 MCP 文档写入。
+          en:
+            title: Update a document
+            description: Update a document via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.add-comments:
+      order: 47
+      requirements: 连接飞书个人账号，授权并启用 MCP 文档写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 添加文档评论
+            description: 通过飞书远程 MCP，以当前账号添加文档评论。
+            requirements: 连接飞书个人账号，授权并启用 MCP 文档写入。
+          en:
+            title: Add a document comment
+            description: Add a document comment via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.im-v1-chat-search:
+      order: 48
+      requirements: 连接飞书个人账号，授权并启用 MCP 群聊查询。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 搜索群聊
+            description: 通过插件内置的飞书 MCP，以当前账号搜索群聊。
+            requirements: 连接飞书个人账号，授权并启用 MCP 群聊查询。
+          en:
+            title: Search group chats
+            description: Search group chats via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.im-v1-chat-members-get:
+      order: 49
+      requirements: 连接飞书个人账号，授权并启用 MCP 群聊查询。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看群成员
+            description: 通过插件内置的飞书 MCP，以当前账号查看群成员。
+            requirements: 连接飞书个人账号，授权并启用 MCP 群聊查询。
+          en:
+            title: List chat members
+            description: List chat members via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.calendar-v4-freebusy-list:
+      order: 50
+      requirements: 连接飞书个人账号，授权并启用 MCP 忙闲查询。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查询日历忙闲
+            description: 通过插件内置的飞书 MCP，以当前账号查询日历忙闲。
+            requirements: 连接飞书个人账号，授权并启用 MCP 忙闲查询。
+          en:
+            title: Check calendar availability
+            description: Check calendar availability via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.calendar-v4-calendar-event-create:
+      order: 51
+      requirements: 连接飞书个人账号，授权并启用 MCP 日程写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 创建日程
+            description: 通过插件内置的飞书 MCP，以当前账号创建日程。
+            requirements: 连接飞书个人账号，授权并启用 MCP 日程写入。
+          en:
+            title: Create a calendar event
+            description: Create a calendar event via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.task-v2-task-create:
+      order: 52
+      requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 创建任务
+            description: 通过插件内置的飞书 MCP，以当前账号创建任务。
+            requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+          en:
+            title: Create a task
+            description: Create a task via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.task-v2-task-patch:
+      order: 53
+      requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 编辑或完成任务
+            description: 通过插件内置的飞书 MCP，以当前账号编辑或完成任务。
+            requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+          en:
+            title: Edit or complete a task
+            description: Edit or complete a task via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.task-v2-task-subtask-create:
+      order: 54
+      requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 创建子任务
+            description: 通过插件内置的飞书 MCP，以当前账号创建子任务。
+            requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+          en:
+            title: Create a subtask
+            description: Create a subtask via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.task-v2-tasklist-create:
+      order: 55
+      requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 创建任务清单
+            description: 通过插件内置的飞书 MCP，以当前账号创建任务清单。
+            requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+          en:
+            title: Create a task list
+            description: Create a task list via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.task-v2-task-add-tasklist:
+      order: 56
+      requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 将任务加入清单
+            description: 通过插件内置的飞书 MCP，以当前账号将任务加入清单。
+            requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+          en:
+            title: Add a task to a list
+            description: Add a task to a list via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.task-v2-task-add-members:
+      order: 57
+      requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 添加任务成员
+            description: 通过插件内置的飞书 MCP，以当前账号添加任务成员。
+            requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+          en:
+            title: Add task members
+            description: Add task members via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.task-v2-comment-create:
+      order: 58
+      requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 发表任务评论
+            description: 通过插件内置的飞书 MCP，以当前账号发表任务评论。
+            requirements: 连接飞书个人账号，授权并启用 MCP 任务写入。
+          en:
+            title: Comment on a task
+            description: Comment on a task via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.drive-v1-file-create-folder:
+      order: 59
+      requirements: 连接飞书个人账号，授权并启用 MCP 云盘写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 创建文件夹
+            description: 通过插件内置的飞书 MCP，以当前账号创建文件夹。
+            requirements: 连接飞书个人账号，授权并启用 MCP 云盘写入。
+          en:
+            title: Create a folder
+            description: Create a folder via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.drive-v1-file-copy:
+      order: 60
+      requirements: 连接飞书个人账号，授权并启用 MCP 云盘写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 复制文件
+            description: 通过插件内置的飞书 MCP，以当前账号复制文件。
+            requirements: 连接飞书个人账号，授权并启用 MCP 云盘写入。
+          en:
+            title: Copy a file
+            description: Copy a file via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.sheets-v3-spreadsheet-sheet-find:
+      order: 61
+      requirements: 连接飞书个人账号，授权并启用 MCP 表格查询。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查找单元格
+            description: 通过插件内置的飞书 MCP，以当前账号查找单元格。
+            requirements: 连接飞书个人账号，授权并启用 MCP 表格查询。
+          en:
+            title: Find cells
+            description: Find cells via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.bitable-v1-app-table-record-search:
+      order: 62
+      requirements: 连接飞书个人账号，授权并启用 MCP 表格查询。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 筛选多维表格记录
+            description: 通过插件内置的飞书 MCP，以当前账号筛选多维表格记录。
+            requirements: 连接飞书个人账号，授权并启用 MCP 表格查询。
+          en:
+            title: Search Base records
+            description: Search Base records via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.sheets-v3-spreadsheet-create:
+      order: 63
+      requirements: 连接飞书个人账号，授权并启用 MCP 电子表格写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 创建电子表格
+            description: 通过插件内置的飞书 MCP，以当前账号创建电子表格。
+            requirements: 连接飞书个人账号，授权并启用 MCP 电子表格写入。
+          en:
+            title: Create a spreadsheet
+            description: Create a spreadsheet via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.sheets-v3-spreadsheet-sheet-replace:
+      order: 64
+      requirements: 连接飞书个人账号，授权并启用 MCP 电子表格写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 替换单元格文本
+            description: 通过插件内置的飞书 MCP，以当前账号替换单元格文本。
+            requirements: 连接飞书个人账号，授权并启用 MCP 电子表格写入。
+          en:
+            title: Replace cell text
+            description: Replace cell text via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.bitable-v1-app-table-record-create:
+      order: 65
+      requirements: 连接飞书个人账号，授权并启用 MCP 多维表格写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 新增多维表格记录
+            description: 通过插件内置的飞书 MCP，以当前账号新增多维表格记录。
+            requirements: 连接飞书个人账号，授权并启用 MCP 多维表格写入。
+          en:
+            title: Create a Base record
+            description: Create a Base record via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.bitable-v1-app-table-record-update:
+      order: 66
+      requirements: 连接飞书个人账号，授权并启用 MCP 多维表格写入。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 更新多维表格记录
+            description: 通过插件内置的飞书 MCP，以当前账号更新多维表格记录。
+            requirements: 连接飞书个人账号，授权并启用 MCP 多维表格写入。
+          en:
+            title: Update a Base record
+            description: Update a Base record via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.search-v2-message-create:
+      order: 67
+      requirements: 连接飞书个人账号，授权并启用 MCP 消息搜索。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 搜索可见消息
+            description: 通过插件内置的飞书 MCP，以当前账号搜索可见消息。
+            requirements: 连接飞书个人账号，授权并启用 MCP 消息搜索。
+          en:
+            title: Search visible messages
+            description: Search visible messages via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.im-v1-message-get:
+      order: 68
+      requirements: 连接飞书个人账号，授权并启用 MCP 消息阅读。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看单条消息
+            description: 通过插件内置的飞书 MCP，以当前账号查看单条消息。
+            requirements: 连接飞书个人账号，授权并启用 MCP 消息阅读。
+          en:
+            title: Read a message
+            description: Read a message via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.im-v1-message-list:
+      order: 69
+      requirements: 连接飞书个人账号，授权并启用 MCP 消息阅读。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看会话和话题历史
+            description: 通过插件内置的飞书 MCP，以当前账号查看会话和话题历史。
+            requirements: 连接飞书个人账号，授权并启用 MCP 消息阅读。
+          en:
+            title: Read chat and thread history
+            description: Read chat and thread history via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.im-v1-message-create:
+      order: 70
+      requirements: 连接飞书个人账号，授权并启用 MCP 消息发送。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 发送飞书文本消息
+            description: 通过插件内置的飞书 MCP，以当前账号发送飞书文本消息。
+            requirements: 连接飞书个人账号，授权并启用 MCP 消息发送。
+          en:
+            title: Send a text message
+            description: Send a text message via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.mail-v1-user-mailbox-folder-list:
+      order: 71
+      requirements: 连接飞书个人账号，授权并启用 MCP 邮箱阅读。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看我的邮箱文件夹
+            description: 通过插件内置的飞书 MCP，以当前账号查看我的邮箱文件夹。
+            requirements: 连接飞书个人账号，授权并启用 MCP 邮箱阅读。
+          en:
+            title: List my mail folders
+            description: List my mail folders via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.mail-v1-user-mailbox-message-list:
+      order: 72
+      requirements: 连接飞书个人账号，授权并启用 MCP 邮箱阅读。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 列出我的邮件
+            description: 通过插件内置的飞书 MCP，以当前账号列出我的邮件。
+            requirements: 连接飞书个人账号，授权并启用 MCP 邮箱阅读。
+          en:
+            title: List my email messages
+            description: List my email messages via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-mcp.mail-v1-user-mailbox-message-get:
+      order: 73
+      requirements: 连接飞书个人账号，授权并启用 MCP 邮箱阅读。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看我的邮件
+            description: 通过插件内置的飞书 MCP，以当前账号查看我的邮件。
+            requirements: 连接飞书个人账号，授权并启用 MCP 邮箱阅读。
+          en:
+            title: Read my email
+            description: Read my email via Feishu MCP with the connected account.
+            requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
   operationGroups:
     calendar:
       order: 1
@@ -693,14 +1957,15 @@ spec:
     drive:
       order: 7
       title: 云盘
-      description: 浏览个人云盘文件夹和其中的文件。
+      description: 按关键词查找可访问的资料，或浏览云盘文件夹。
       metadata:
         i18n:
           en:
             title: Drive
-            description: Browse Feishu Drive folders and their files.
+            description: Find accessible files by keyword or browse Feishu Drive folders.
       operations:
         - feishu-drive.list-files
+        - feishu-drive.search-documents
     sheets:
       order: 8
       title: 电子表格
@@ -730,18 +1995,20 @@ spec:
     tasks:
       order: 10
       title: 任务
-      description: 读取飞书任务、任务清单和任务搜索结果。
+      description: 搜索任务，查看任务清单、子任务和完成情况。
       metadata:
         i18n:
           en:
             title: Tasks
-            description: Read Feishu tasks, tasklists and task search results.
+            description: Search tasks and review lists, subtasks and completion status.
       operations:
         - feishu-task.read-task
         - feishu-task.get-my-tasks
         - feishu-task.get-related-tasks
         - feishu-task.search
         - feishu-task.list-tasklists
+        - feishu-task.list-tasklist-tasks
+        - feishu-task.list-subtasks
     minutes:
       order: 11
       title: 妙记
@@ -768,6 +2035,192 @@ spec:
       operations:
         - feishu-whiteboard.read-nodes
         - feishu-whiteboard.export-source
+    mcp-people:
+      order: 13
+      title: MCP 人员查询
+      description: 搜索同事，查看通讯录中可见的人员信息。
+      metadata:
+        i18n:
+          en:
+            title: MCP people
+            description: Find colleagues and look up visible profiles.
+      operations:
+        - feishu-mcp.search-user
+        - feishu-mcp.get-user
+    mcp-documents:
+      order: 14
+      title: MCP 文档阅读
+      description: 查找、阅读云文档，下载素材和查看评论。
+      metadata:
+        i18n:
+          en:
+            title: MCP document reading
+            description: Find and read documents, download media and read comments.
+      operations:
+        - feishu-mcp.search-doc
+        - feishu-mcp.list-docs
+        - feishu-mcp.fetch-doc
+        - feishu-mcp.fetch-file
+        - feishu-mcp.get-comments
+    mcp-writing:
+      order: 15
+      title: MCP 文档写入
+      description: 创建、编辑云文档和添加全文评论。
+      metadata:
+        i18n:
+          en:
+            title: MCP document writing
+            description: Create and edit documents and add comments.
+      operations:
+        - feishu-mcp.create-doc
+        - feishu-mcp.update-doc
+        - feishu-mcp.add-comments
+    mcp-chats:
+      order: 16
+      title: MCP 群聊查询
+      description: 按关键词查找群聊，查看群成员。
+      metadata:
+        i18n:
+          en:
+            title: MCP chats
+            description: Search chats and list members.
+      operations:
+        - feishu-mcp.im-v1-chat-search
+        - feishu-mcp.im-v1-chat-members-get
+    mcp-schedule:
+      order: 17
+      title: MCP 忙闲查询
+      description: 查询指定时段的日历忙闲。
+      metadata:
+        i18n:
+          en:
+            title: MCP availability
+            description: Check availability over a time range.
+      operations:
+        - feishu-mcp.calendar-v4-freebusy-list
+    mcp-calendar-writing:
+      order: 18
+      title: MCP 日程写入
+      description: 在指定日历创建日程。
+      metadata:
+        i18n:
+          en:
+            title: MCP event creation
+            description: Create events on a selected calendar.
+      operations:
+        - feishu-mcp.calendar-v4-calendar-event-create
+    mcp-tasks-writing:
+      order: 19
+      title: MCP 任务写入
+      description: 创建、编辑或完成任务，管理清单、成员和评论。
+      metadata:
+        i18n:
+          en:
+            title: MCP task changes
+            description: Manage tasks, lists, members and comments.
+      operations:
+        - feishu-mcp.task-v2-task-create
+        - feishu-mcp.task-v2-task-patch
+        - feishu-mcp.task-v2-task-subtask-create
+        - feishu-mcp.task-v2-tasklist-create
+        - feishu-mcp.task-v2-task-add-tasklist
+        - feishu-mcp.task-v2-task-add-members
+        - feishu-mcp.task-v2-comment-create
+    mcp-drive-writing:
+      order: 20
+      title: MCP 云盘写入
+      description: 创建文件夹、复制文件。
+      metadata:
+        i18n:
+          en:
+            title: MCP drive changes
+            description: Create folders and copy files.
+      operations:
+        - feishu-mcp.drive-v1-file-create-folder
+        - feishu-mcp.drive-v1-file-copy
+    mcp-tables:
+      order: 21
+      title: MCP 表格查询
+      description: 查找单元格和筛选多维表格记录。
+      metadata:
+        i18n:
+          en:
+            title: MCP spreadsheet queries
+            description: Find cells and search Base records.
+      operations:
+        - feishu-mcp.sheets-v3-spreadsheet-sheet-find
+        - feishu-mcp.bitable-v1-app-table-record-search
+    mcp-sheets-writing:
+      order: 22
+      title: MCP 电子表格写入
+      description: 创建电子表格或替换单元格文本。
+      metadata:
+        i18n:
+          en:
+            title: MCP spreadsheet changes
+            description: Create spreadsheets and replace cell text.
+      operations:
+        - feishu-mcp.sheets-v3-spreadsheet-create
+        - feishu-mcp.sheets-v3-spreadsheet-sheet-replace
+    mcp-base-writing:
+      order: 23
+      title: MCP 多维表格写入
+      description: 新增或更新多维表格记录。
+      metadata:
+        i18n:
+          en:
+            title: MCP Base changes
+            description: Create or update Base records.
+      operations:
+        - feishu-mcp.bitable-v1-app-table-record-create
+        - feishu-mcp.bitable-v1-app-table-record-update
+    mcp-message-search:
+      order: 24
+      title: MCP 消息搜索
+      description: 搜索可见消息，返回匹配的消息 ID。
+      metadata:
+        i18n:
+          en:
+            title: MCP message search
+            description: Find matching message IDs.
+      operations:
+        - feishu-mcp.search-v2-message-create
+    mcp-messages:
+      order: 25
+      title: MCP 消息阅读
+      description: 读取已授权的单聊、群聊和话题内容。
+      metadata:
+        i18n:
+          en:
+            title: MCP message reading
+            description: Read authorized direct messages, group messages and threads.
+      operations:
+        - feishu-mcp.im-v1-message-get
+        - feishu-mcp.im-v1-message-list
+    mcp-messages-writing:
+      order: 26
+      title: MCP 消息发送
+      description: 以当前账号向指定同事或群聊发送文本。
+      metadata:
+        i18n:
+          en:
+            title: MCP message sending
+            description: Send a text message as the connected user to a colleague or group.
+      operations:
+        - feishu-mcp.im-v1-message-create
+    mcp-mail:
+      order: 27
+      title: MCP 邮箱阅读
+      description: 查看当前账号的邮件文件夹、邮件列表和正文。
+      metadata:
+        i18n:
+          en:
+            title: MCP mail reading
+            description: Read the connected user’s folders, messages and message content.
+      operations:
+        - feishu-mcp.mail-v1-user-mailbox-folder-list
+        - feishu-mcp.mail-v1-user-mailbox-message-list
+        - feishu-mcp.mail-v1-user-mailbox-message-get
   operations:
     calendar.list-calendars:
       kind: application
@@ -1240,8 +2693,8 @@ spec:
       activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
-      title: 浏览云盘文件夹
-      description: 列出指定云盘文件夹中的文件和子文件夹；省略 folderToken 时列出根目录。
+      title: 浏览文件夹
+      description: 列出云盘根目录或指定文件夹中的文件与子文件夹。
       connector: feishu-drive
       operation: list-files
       effect: none
@@ -1262,13 +2715,40 @@ spec:
               - drive:drive:readonly
             drive:drive:
               - drive:drive
+    feishu-drive.search-documents:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 搜索云文档
+      description: 按关键词查找有权访问的资料，返回标题、文件类型和标识。
+      connector: feishu-drive
+      operation: search-documents
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/drive-search-documents
+      permissions:
+        feishu.drive-search:
+          resourceType: feishu.drive-search
+          action: search-documents
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            search:docs:read:
+              - search:docs:read
+            drive:drive:readonly:
+              - drive:drive:readonly
+            drive:drive:
+              - drive:drive
     feishu-sheets.read-sheet-range:
       kind: connector
       activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
-      title: 读取飞书电子表格范围
-      description: 读取电子表格中指定范围的单元格值；range 的工作表部分必须是 sheet_id，例如 74670c!A1:B2。
+      title: 读取单元格范围
+      description: 查看指定工作表中一段单元格的值。
       connector: feishu-sheets
       operation: read-sheet-range
       effect: none
@@ -1295,8 +2775,8 @@ spec:
       kind: connector
       entry: keeco-feishu
       version: 1.0.0
-      title: 读取飞书电子表格单元格
-      description: 读取指定范围的单元格值和公式；range 的工作表部分必须是 sheet_id，例如 74670c!A1:B2。
+      title: 查看单元格与公式
+      description: 读取选定区域的数值和公式。
       connector: feishu-sheets
       operation: cells-get
       effect: none
@@ -1324,8 +2804,8 @@ spec:
       activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
-      title: 列出飞书电子表格的子表
-      description: 列出电子表格的子表，包括 sheet_id、标题、行列数、冻结和隐藏状态。
+      title: 查看工作表列表
+      description: 列出工作表的名称、行列数、冻结和隐藏状态。
       connector: feishu-sheets
       operation: list-sheets
       effect: none
@@ -1353,7 +2833,7 @@ spec:
       activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
-      title: 读取飞书多维表格记录
+      title: 查看数据表记录
       description: 读取多维表格指定数据表的记录，包含每条记录的字段值。
       connector: feishu-base
       operation: read-base-records
@@ -1377,8 +2857,8 @@ spec:
       kind: connector
       entry: keeco-feishu
       version: 1.0.0
-      title: 列出飞书多维表格的数据表
-      description: 列出多维表格的数据表，包括 table_id 和名称。
+      title: 查看数据表列表
+      description: 列出多维表格中的数据表及其名称。
       connector: feishu-base
       operation: table-list
       effect: none
@@ -1399,8 +2879,8 @@ spec:
       kind: connector
       entry: keeco-feishu
       version: 1.0.0
-      title: 列出飞书多维表格的字段
-      description: 列出多维表格指定数据表的字段，包括字段名、类型和主字段标记。
+      title: 查看字段
+      description: 查看字段名、类型和主字段标记。
       connector: feishu-base
       operation: field-list
       effect: none
@@ -1422,8 +2902,8 @@ spec:
       activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
-      title: 按 GUID 读取飞书任务详情
-      description: 按 GUID 读取单个飞书任务详情，包含摘要、截止时间和完成状态；GUID 来自 get-my-tasks 或 search 的返回结果。
+      title: 查看任务详情
+      description: 查看指定任务的标题、说明、截止时间和完成情况。
       connector: feishu-task
       operation: read-task
       effect: none
@@ -1445,8 +2925,8 @@ spec:
       activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
-      title: 列出分配给我的飞书任务
-      description: 列出分配给当前账号的任务，可按完成状态和时间过滤。
+      title: 查看分配给我的任务
+      description: 按标题、完成状态、创建时间或截止时间筛选我负责的任务。
       connector: feishu-task
       operation: get-my-tasks
       effect: none
@@ -1468,8 +2948,8 @@ spec:
       activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
-      title: 列出与我相关的飞书任务
-      description: 列出与当前账号相关的任务，覆盖创建、负责和关注三种关系。
+      title: 查看相关任务
+      description: 查看我创建、负责或关注的任务。
       connector: feishu-task
       operation: get-related-tasks
       effect: none
@@ -1491,8 +2971,8 @@ spec:
       activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
-      title: 搜索飞书任务
-      description: 按关键词搜索飞书任务，可按创建人、负责人、关注人、完成状态和截止时间过滤。
+      title: 搜索任务
+      description: 按关键词搜索任务，可按创建人、负责人、关注人、完成状态或截止时间筛选。
       connector: feishu-task
       operation: search
       effect: none
@@ -1514,8 +2994,8 @@ spec:
       activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
-      title: 列出飞书任务清单
-      description: 列出当前账号可见的飞书任务清单。
+      title: 查看任务清单
+      description: 查看当前账号可以访问的任务清单。
       connector: feishu-task
       operation: list-tasklists
       effect: none
@@ -1532,6 +3012,52 @@ spec:
           scopeAlternatives:
             task:tasklist:read:
               - task:tasklist:read
+    feishu-task.list-tasklist-tasks:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看清单中的任务
+      description: 查看指定清单中的任务，可按创建时间或完成状态筛选。
+      connector: feishu-task
+      operation: list-tasklist-tasks
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/task-list-tasklist-tasks
+      permissions:
+        feishu.tasklist:
+          resourceType: feishu.tasklist
+          action: list-tasklist-tasks
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:tasklist:read:
+              - task:tasklist:read
+    feishu-task.list-subtasks:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看子任务
+      description: 查看指定任务下的直接子任务，可按完成状态筛选。
+      connector: feishu-task
+      operation: list-subtasks
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/task-list-subtasks
+      permissions:
+        feishu.task:
+          resourceType: feishu.task
+          action: list-subtasks
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:task:read:
+              - task:task:read
     feishu-minutes.read-transcript:
       kind: connector
       entry: keeco-feishu
@@ -1624,7 +3150,7 @@ spec:
       kind: connector
       entry: keeco-feishu
       version: 1.0.0
-      title: 读取飞书画板节点
+      title: 查看画板内容
       description: 读取画板的原始节点结构。
       connector: feishu-whiteboard
       operation: read-nodes
@@ -1646,7 +3172,7 @@ spec:
       kind: connector
       entry: keeco-feishu
       version: 1.0.0
-      title: 提取飞书画板图表源码
+      title: 提取图表源码
       description: 提取画板中的 Mermaid 或 PlantUML 源码。
       connector: feishu-whiteboard
       operation: export-source
@@ -2040,3 +3566,927 @@ spec:
               - approval:instance
             approval:approval:
               - approval:approval
+    feishu-mcp.search-user:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 搜索同事
+      description: 通过飞书远程 MCP（search-user）搜索同事。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: search-user
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: search-user
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            contact:user:search:
+              - contact:user:search
+    feishu-mcp.get-user:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看人员信息
+      description: 通过飞书远程 MCP（get-user）查看人员信息。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: get-user
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: get-user
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            contact:contact.base:readonly:
+              - contact:contact.base:readonly
+              - contact:user.base:readonly
+    feishu-mcp.search-doc:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 搜索云文档与知识库
+      description: 通过飞书远程 MCP（search-doc）搜索云文档与知识库。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: search-doc
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: search-doc
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            search:docs:read:
+              - search:docs:read
+              - wiki:wiki:readonly
+    feishu-mcp.list-docs:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 列出知识库文档
+      description: 通过飞书远程 MCP（list-docs）列出知识库文档。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: list-docs
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: list-docs
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            wiki:wiki:readonly:
+              - wiki:wiki:readonly
+    feishu-mcp.fetch-doc:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取云文档内容
+      description: 通过飞书远程 MCP（fetch-doc）读取云文档内容。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: fetch-doc
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: fetch-doc
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            docx:document:readonly:
+              - docx:document:readonly
+              - task:task:read
+              - im:chat:read
+    feishu-mcp.fetch-file:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 下载文档素材
+      description: 通过飞书远程 MCP（fetch-file）下载文档素材。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: fetch-file
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: fetch-file
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            docs:document.media:download:
+              - docs:document.media:download
+              - board:whiteboard:node:read
+    feishu-mcp.get-comments:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看文档评论
+      description: 通过飞书远程 MCP（get-comments）查看文档评论。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: get-comments
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: get-comments
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            docs:document.comment:read:
+              - docs:document.comment:read
+              - contact:contact.base:readonly
+    feishu-mcp.create-doc:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 创建云文档
+      description: 通过飞书远程 MCP（create-doc）创建云文档。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: create-doc
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: create-doc
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            docx:document:create:
+              - docx:document:create
+              - wiki:node:read
+              - wiki:node:create
+              - docs:document.media:upload
+              - board:whiteboard:node:create
+              - docx:document:write_only
+              - docx:document:readonly
+    feishu-mcp.update-doc:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 更新云文档
+      description: 通过飞书远程 MCP（update-doc）更新云文档。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: update-doc
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: update-doc
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            docx:document:create:
+              - docx:document:create
+              - wiki:node:read
+              - wiki:node:create
+              - docs:document.media:upload
+              - board:whiteboard:node:create
+              - docx:document:write_only
+              - docx:document:readonly
+    feishu-mcp.add-comments:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 添加文档评论
+      description: 通过飞书远程 MCP（add-comments）添加文档评论。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: add-comments
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: add-comments
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            docs:document.comment:create:
+              - docs:document.comment:create
+    feishu-mcp.im-v1-chat-search:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 搜索群聊
+      description: 通过插件内置的飞书 MCP（im.v1.chat.search）搜索群聊。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: im-v1-chat-search
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: im-v1-chat-search
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            im:chat:read:
+              - im:chat:read
+    feishu-mcp.im-v1-chat-members-get:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看群成员
+      description: 通过插件内置的飞书 MCP（im.v1.chatMembers.get）查看群成员。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: im-v1-chat-members-get
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: im-v1-chat-members-get
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            im:chat.members:read:
+              - im:chat.members:read
+    feishu-mcp.calendar-v4-freebusy-list:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查询日历忙闲
+      description: 通过插件内置的飞书 MCP（calendar.v4.freebusy.list）查询日历忙闲。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: calendar-v4-freebusy-list
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: calendar-v4-freebusy-list
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            calendar:calendar.free_busy:read:
+              - calendar:calendar.free_busy:read
+    feishu-mcp.calendar-v4-calendar-event-create:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 创建日程
+      description: 通过插件内置的飞书 MCP（calendar.v4.calendarEvent.create）创建日程。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: calendar-v4-calendar-event-create
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: calendar-v4-calendar-event-create
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            calendar:calendar.event:create:
+              - calendar:calendar.event:create
+    feishu-mcp.task-v2-task-create:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 创建任务
+      description: 通过插件内置的飞书 MCP（task.v2.task.create）创建任务。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: task-v2-task-create
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: task-v2-task-create
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:task:writeonly:
+              - task:task:writeonly
+            task:task:write:
+              - task:task:write
+    feishu-mcp.task-v2-task-patch:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 编辑或完成任务
+      description: 通过插件内置的飞书 MCP（task.v2.task.patch）编辑或完成任务。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: task-v2-task-patch
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: task-v2-task-patch
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:task:writeonly:
+              - task:task:writeonly
+            task:task:write:
+              - task:task:write
+    feishu-mcp.task-v2-task-subtask-create:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 创建子任务
+      description: 通过插件内置的飞书 MCP（task.v2.taskSubtask.create）创建子任务。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: task-v2-task-subtask-create
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: task-v2-task-subtask-create
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:task:writeonly:
+              - task:task:writeonly
+            task:task:write:
+              - task:task:write
+    feishu-mcp.task-v2-tasklist-create:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 创建任务清单
+      description: 通过插件内置的飞书 MCP（task.v2.tasklist.create）创建任务清单。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: task-v2-tasklist-create
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: task-v2-tasklist-create
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:tasklist:writeonly:
+              - task:tasklist:writeonly
+    feishu-mcp.task-v2-task-add-tasklist:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 将任务加入清单
+      description: 通过插件内置的飞书 MCP（task.v2.task.addTasklist）将任务加入清单。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: task-v2-task-add-tasklist
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: task-v2-task-add-tasklist
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:task:write:
+              - task:task:write
+    feishu-mcp.task-v2-task-add-members:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 添加任务成员
+      description: 通过插件内置的飞书 MCP（task.v2.task.addMembers）添加任务成员。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: task-v2-task-add-members
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: task-v2-task-add-members
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:personnel:writeonly:
+              - task:personnel:writeonly
+    feishu-mcp.task-v2-comment-create:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 发表任务评论
+      description: 通过插件内置的飞书 MCP（task.v2.comment.create）发表任务评论。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: task-v2-comment-create
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: task-v2-comment-create
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:comment:writeonly:
+              - task:comment:writeonly
+    feishu-mcp.drive-v1-file-create-folder:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 创建文件夹
+      description: 通过插件内置的飞书 MCP（drive.v1.file.createFolder）创建文件夹。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: drive-v1-file-create-folder
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: drive-v1-file-create-folder
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            space:folder:create:
+              - space:folder:create
+    feishu-mcp.drive-v1-file-copy:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 复制文件
+      description: 通过插件内置的飞书 MCP（drive.v1.file.copy）复制文件。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: drive-v1-file-copy
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: drive-v1-file-copy
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            docs:document:copy:
+              - docs:document:copy
+    feishu-mcp.sheets-v3-spreadsheet-sheet-find:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查找单元格
+      description: 通过插件内置的飞书 MCP（sheets.v3.spreadsheetSheet.find）查找单元格。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: sheets-v3-spreadsheet-sheet-find
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: sheets-v3-spreadsheet-sheet-find
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            sheets:spreadsheet:readonly:
+              - sheets:spreadsheet:readonly
+    feishu-mcp.bitable-v1-app-table-record-search:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 筛选多维表格记录
+      description: 通过插件内置的飞书 MCP（bitable.v1.appTableRecord.search）筛选多维表格记录。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: bitable-v1-app-table-record-search
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: bitable-v1-app-table-record-search
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            base:record:retrieve:
+              - base:record:retrieve
+    feishu-mcp.sheets-v3-spreadsheet-create:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 创建电子表格
+      description: 通过插件内置的飞书 MCP（sheets.v3.spreadsheet.create）创建电子表格。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: sheets-v3-spreadsheet-create
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: sheets-v3-spreadsheet-create
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            sheets:spreadsheet:create:
+              - sheets:spreadsheet:create
+    feishu-mcp.sheets-v3-spreadsheet-sheet-replace:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 替换单元格文本
+      description: 通过插件内置的飞书 MCP（sheets.v3.spreadsheetSheet.replace）替换单元格文本。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: sheets-v3-spreadsheet-sheet-replace
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: sheets-v3-spreadsheet-sheet-replace
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            sheets:spreadsheet:
+              - sheets:spreadsheet
+    feishu-mcp.bitable-v1-app-table-record-create:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 新增多维表格记录
+      description: 通过插件内置的飞书 MCP（bitable.v1.appTableRecord.create）新增多维表格记录。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: bitable-v1-app-table-record-create
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: bitable-v1-app-table-record-create
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            base:record:create:
+              - base:record:create
+    feishu-mcp.bitable-v1-app-table-record-update:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 更新多维表格记录
+      description: 通过插件内置的飞书 MCP（bitable.v1.appTableRecord.update）更新多维表格记录。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: bitable-v1-app-table-record-update
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: bitable-v1-app-table-record-update
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            base:record:update:
+              - base:record:update
+    feishu-mcp.search-v2-message-create:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 搜索可见消息
+      description: 通过插件内置的飞书 MCP（search.v2.message.create）搜索可见消息。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: search-v2-message-create
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: search-v2-message-create
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            search:message:
+              - search:message
+    feishu-mcp.im-v1-message-get:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看单条消息
+      description: 通过插件内置的飞书 MCP（im.v1.message.get）查看单条消息。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: im-v1-message-get
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: im-v1-message-get
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            im:message.p2p_msg:get_as_user:
+              - im:message.p2p_msg:get_as_user
+              - im:message:readonly
+            im:message.group_msg:get_as_user:
+              - im:message.group_msg:get_as_user
+              - im:message:readonly
+    feishu-mcp.im-v1-message-list:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看会话和话题历史
+      description: 通过插件内置的飞书 MCP（im.v1.message.list）查看会话和话题历史。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: im-v1-message-list
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: im-v1-message-list
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            im:message.p2p_msg:get_as_user:
+              - im:message.p2p_msg:get_as_user
+              - im:message:readonly
+            im:message.group_msg:get_as_user:
+              - im:message.group_msg:get_as_user
+              - im:message:readonly
+    feishu-mcp.im-v1-message-create:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 发送飞书文本消息
+      description: 通过插件内置的飞书 MCP（im.v1.message.create）发送飞书文本消息。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: im-v1-message-create
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: im-v1-message-create
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            im:message:
+              - im:message
+              - im:message.send_as_user
+    feishu-mcp.mail-v1-user-mailbox-folder-list:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看我的邮箱文件夹
+      description: 通过插件内置的飞书 MCP（mail.v1.userMailboxFolder.list）查看我的邮箱文件夹。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: mail-v1-user-mailbox-folder-list
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: mail-v1-user-mailbox-folder-list
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            mail:user_mailbox.folder:read:
+              - mail:user_mailbox.folder:read
+    feishu-mcp.mail-v1-user-mailbox-message-list:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 列出我的邮件
+      description: 通过插件内置的飞书 MCP（mail.v1.userMailboxMessage.list）列出我的邮件。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: mail-v1-user-mailbox-message-list
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: mail-v1-user-mailbox-message-list
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            mail:user_mailbox.message:readonly:
+              - mail:user_mailbox.message:readonly
+    feishu-mcp.mail-v1-user-mailbox-message-get:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看我的邮件
+      description: 通过插件内置的飞书 MCP（mail.v1.userMailboxMessage.get）查看我的邮件。先省略 arguments 查询参数，再按 inputSchema 传入 arguments 执行。
+      connector: feishu-mcp
+      operation: mail-v1-user-mailbox-message-get
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: mail-v1-user-mailbox-message-get
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            mail:user_mailbox.message:readonly:
+              - mail:user_mailbox.message:readonly
+              - mail:user_mailbox.message.subject:read
+              - mail:user_mailbox.message.body:read
+              - mail:user_mailbox.message.address:read
+    feishu-mcp.discover:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 发现飞书工具
+      description: 按当前账号授权发现飞书 MCP 工具，覆盖审批、考勤打卡、日历、通讯录、云空间、即时通讯、邮箱、思维笔记、妙记、OKR、电子表格、幻灯片、任务、视频会议、知识库等领域。传 query 搜索任务分组、参会人、云盘权限等，省略参数分页列出。传 name 查看参数定义，再按 capability 调用。
+      connector: feishu-mcp
+      operation: discover
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-discover
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: discover
+          connection: feishu
+          identities:
+            - user
+    feishu-mcp.catalog-read:
+      kind: connector
+      activity: resourceRead
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 调用飞书查询工具
+      description: 先通过 discover 获取工具名和参数定义，只读查询。
+      connector: feishu-mcp
+      operation: catalog-read
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-catalog-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: catalog-read
+          connection: feishu
+          identities:
+            - user
+    feishu-mcp.catalog-write:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 调用飞书写入工具
+      description: 先通过 discover 获取工具名和参数定义，确认目标与内容后写入。
+      connector: feishu-mcp
+      operation: catalog-write
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-catalog-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: catalog-write
+          connection: feishu
+          identities:
+            - user
+    feishu-mcp.catalog-sensitive:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 调用飞书高风险写入工具
+      description: 先通过 discover 获取工具名和参数定义，确认收件人、删除、审批或权限变更的影响后再执行。
+      connector: feishu-mcp
+      operation: catalog-sensitive
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/mcp-catalog-call
+      permissions:
+        feishu.mcp:
+          resourceType: feishu.mcp
+          action: catalog-sensitive
+          connection: feishu
+          identities:
+            - user

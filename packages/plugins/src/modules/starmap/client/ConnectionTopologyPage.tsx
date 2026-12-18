@@ -1,7 +1,7 @@
 import { type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, List, MousePointer2, Network, RefreshCw } from 'lucide-react';
-import { useHref, useLinkClickHandler } from 'react-router-dom';
+import { useHref, useLinkClickHandler, useLocation, useSearchParams } from 'react-router-dom';
 import type {
   PeerConnectionsStatus,
   StarmapAgentDirectory,
@@ -58,6 +58,8 @@ import {
 } from '@keeco/plugins/connections/client/catalogDetail';
 import { useStarmapBack } from './marketRoute';
 import './ConnectionTopology.css';
+import { StarmapNetwork, networkViews, observationTime, type NetworkView } from './StarmapNetwork';
+import './StarmapNetwork.css';
 import { DeviceTopology } from './DeviceTopology';
 import { groupDirectoryMessage } from './starmapGroupDirectoryMessage';
 
@@ -73,10 +75,12 @@ export function MobileConnectionManagement({ local }: { local: boolean }) {
 function StarmapHeader({
   embedded,
   summary,
+  navigation,
   ...props
 }: Parameters<typeof StarmapConnectionActions>[0] & {
   embedded: boolean;
   summary: string | undefined;
+  navigation?: ReactNode;
 }) {
   const { path, replace, onBack } = useStarmapBack();
   const href = useHref(path);
@@ -91,7 +95,10 @@ function StarmapHeader({
             {copy('KeeCo 织星')}
           </span>
         ) : (
-          copy('KeeCo 织星')
+          <span className="starmap-brand">
+            <img src={new URL('../icon.svg', import.meta.url).href} width="36" height="36" alt="" />
+            {copy('KeeCo 织星')}
+          </span>
         )
       }
       back={embedded ? undefined : { onBack, label: copy('返回') }}
@@ -108,7 +115,8 @@ function StarmapHeader({
       description={embedded ? undefined : summary}
       actions={
         <>
-          {host && (
+          {navigation}
+          {host && !navigation && (
             <span
               className="starmap-host-status"
               data-host-tone={host.tone}
@@ -139,6 +147,19 @@ export default function ConnectionTopologyPage({
 }) {
   const language = useInterfaceLanguage();
   const viewId = useId();
+  const compact = useMobileForm();
+  const standalone = workspace === 'page' && !compact;
+  const [params, setParams] = useSearchParams();
+  const route = useLocation();
+  const management = useConnectionManagement();
+  const requested = standalone ? params.get('network') : null;
+  const network = requested === 'manage' || requested === 'diagnostics' ? requested : 'overview';
+  function navigateNetwork(next: NetworkView) {
+    const search = new URLSearchParams(params);
+    if (next === 'overview') search.delete('network');
+    else search.set('network', next);
+    setParams(search, { state: route.state });
+  }
   const scope = useContext(ManagementScopeContext);
   const toolbar = useContext(ManagementToolbarContext);
   const enterprise = !local && workspace === 'embedded' && Boolean(scope?.tenantId);
@@ -446,6 +467,7 @@ export default function ConnectionTopologyPage({
     selected && edge ? (
       <ConnectionTopologyDetails
         edge={edge}
+        onManage={standalone ? () => management.manage('devices') : undefined}
         check={check.mutate}
         checking={check.isPending}
         checkFailed={
@@ -578,7 +600,12 @@ export default function ConnectionTopologyPage({
           data-view={view}
         >
           <div className="starmap-canvas-toolbar">
-            {workspace && !enterprise ? (
+            {standalone && path.length === 0 && !expanded.size && !edge ? (
+              <div className="starmap-section-name">
+                <h2>{copy(view === 'graph' ? '连接拓扑' : '连接列表')}</h2>
+                <span>{summary}</span>
+              </div>
+            ) : workspace && !enterprise ? (
               <StarmapTrail
                 path={path}
                 canReset={Boolean(path.length || expanded.size || edge)}
@@ -609,6 +636,7 @@ export default function ConnectionTopologyPage({
                 onClick={() => refresh.mutate()}
               />
               <StarmapSearch
+                standalone={standalone}
                 enterprise={enterprise}
                 byId={allById}
                 language={language}
@@ -680,6 +708,7 @@ export default function ConnectionTopologyPage({
               />
             ) : view === 'graph' ? (
               <ConnectionTopologyGraph
+                standalone={standalone}
                 fitOverview={enterprise}
                 current={current}
                 neighbors={visible}
@@ -693,6 +722,8 @@ export default function ConnectionTopologyPage({
               />
             ) : (
               <StarmapDirectory
+                standalone={standalone}
+                observedAt={peer.data?.observedAt}
                 current={current}
                 neighbors={visible}
                 directoryStates={groups.states}
@@ -702,6 +733,20 @@ export default function ConnectionTopologyPage({
                 onInspect={inspect}
                 onSelect={activate}
               />
+            )}
+            {standalone && view === 'graph' && !pending && (
+              <>
+                {peer.data?.observedAt && (
+                  <time className="starmap-observation" dateTime={peer.data.observedAt}>
+                    {copy('最近检测')} {observationTime(peer.data.observedAt, language)}
+                  </time>
+                )}
+                <div className="starmap-legend">
+                  <span>{copy('已连接')}</span>
+                  <span>{copy('企业授权')}</span>
+                  <span>{copy('最近不可达')}</span>
+                </div>
+              </>
             )}
             {workspace && view === 'graph' && !pending && !expanded.size && !selection && (
               <p className="starmap-canvas-guide">
@@ -831,18 +876,81 @@ export default function ConnectionTopologyPage({
     </section>
   );
   if (!workspace) return content;
+  if (workspace === 'embedded' && !enterprise && !compact) {
+    return (
+      <section className="starmap-workspace starmap-authorization" data-embedded>
+        <h2>{copy('连接与授权')}</h2>
+        <div className="starmap-authorization-card">
+          <Network aria-hidden size={21} />
+          <div>
+            <strong>{current.name}</strong>
+            <p>
+              {pending
+                ? copy('正在读取连接…')
+                : (summary ?? copy('连接状态暂未更新，正在自动重试。'))}
+            </p>
+          </div>
+          <ConnectionManagement local={local} {...management} />
+        </div>
+        {supplySources.length > 0 && (
+          <EnterpriseSupply sources={supplySources} recipient={current.name} language={language} />
+        )}
+      </section>
+    );
+  }
   return (
-    <div className="starmap-workspace" data-embedded={workspace === 'embedded' || undefined}>
+    <div
+      className="starmap-workspace"
+      data-standalone={standalone || undefined}
+      data-embedded={workspace === 'embedded' || undefined}
+    >
       <StarmapHeader
         embedded={workspace === 'embedded'}
-        summary={summary}
+        summary={standalone ? undefined : summary}
+        standalone={standalone}
+        navigation={
+          standalone && (
+            <nav className="starmap-navigation" aria-label={copy('KeeCo 织星')}>
+              {(Object.keys(networkViews) as NetworkView[]).map((key) => (
+                <Button
+                  key={key}
+                  type="text"
+                  presentation="navigation-tab"
+                  aria-current={key === network ? 'page' : undefined}
+                  onClick={() => navigateNetwork(key)}
+                >
+                  {copy(networkViews[key])}
+                </Button>
+              ))}
+            </nav>
+          )
+        }
         local={local}
         peer={peer.isError ? undefined : peer.data}
         peerUnavailable={unavailable}
         enterpriseUnavailable={account.isError}
         webAvailable={!account.isError && account.data?.mode === 'cloud'}
       />
-      {content}
+      {network === 'overview' ? (
+        content
+      ) : (
+        <StarmapNetwork
+          {...base}
+          view={network}
+          local={local}
+          peer={peer.data}
+          checking={check.isPending}
+          failed={Boolean(retrying || unavailable)}
+          checkError={check.error?.message}
+          check={(id) => check.mutate(id)}
+          reset={() => navigateNetwork('overview')}
+          inspect={(edge) => {
+            navigateNetwork('overview');
+            if (edge) activate({ kind: 'edge', id: edge.id });
+            else inspect(current);
+          }}
+        />
+      )}
     </div>
   );
 }

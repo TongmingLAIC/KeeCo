@@ -5,6 +5,7 @@ import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
+import { sha256BytesHex } from '@keeco/contracts/sha256';
 import { openComposition, mobileProfile } from '@keeco/plugins/composition/portable';
 import { OFFICE_DEPLOYMENT_INSTALLATION, type OfficeHost } from '@keeco/plugins/documents/portable';
 import { mapDomainError, officePlatform } from '@keeco/office/portable';
@@ -141,6 +142,59 @@ it('assembles the shared Office owner, persists all three formats, exports and f
     mounted = await open();
     for (const documentId of ids)
       expect(await read('inspect', { documentId })).toMatchObject({ documentId, version: 1 });
+
+    const documentId = ids[2]!;
+    const inspect = () =>
+      read('inspect', { documentId }) as Promise<{
+        version: number;
+        digest: string;
+        result: { slides: { slideId: string }[] };
+      }>;
+    const first = await inspect();
+    const afterSlideId = first.result.slides[0]!.slideId;
+    const title = '第二页验证';
+    await mounted.host.invokeWithContext(
+      {
+        actor,
+        installationId: OFFICE_DEPLOYMENT_INSTALLATION,
+        callId: 'insert',
+        turnId: 'test',
+        source: 'human'
+      },
+      'transact',
+      JSON.stringify({
+        documentId,
+        baseVersion: first.version,
+        baseDigest: first.digest,
+        commands: [{ type: 'insertSlide', clientRef: 'second', title, afterSlideId }]
+      }),
+      'insert'
+    );
+    const view = await inspect();
+    expect(view.version).toBe(2);
+    const { slideId } = view.result.slides[1]!;
+    const source = { documentId, targetVersion: view.version };
+    const rendered = (await read('render', { ...source, slideId })) as {
+      result: { svg: string; preview: { attachmentId: string; digest: string; sizeBytes: number } };
+    };
+    const revision = { documentId, version: view.version, digest: view.digest };
+    expect(rendered).toMatchObject({
+      ...revision,
+      result: { slideId, preview: { mediaType: 'image/svg+xml' } }
+    });
+    const { svg, preview } = rendered.result;
+    const { content } = await mounted.attachments.attachments.read(actor, preview.attachmentId);
+    expect(sha256BytesHex(content)).toBe(preview.digest);
+    expect(content.length).toBe(preview.sizeBytes);
+    expect(new TextDecoder().decode(content)).toEqual(svg);
+    expect(svg).toContain('<svg');
+    expect(svg).toContain(title);
+    const exported = (await read('export', source, 'export-second')) as { attachmentId: string };
+    const file = await mounted.attachments.attachments.read(actor, exported.attachmentId);
+    expect(exported).toMatchObject({
+      ...revision,
+      result: { contentDigest: `sha256:${sha256BytesHex(file.content)}` }
+    });
     current = { ...owner, scope: { ...owner.scope, userId: newEntityId() } };
     expect(await read('inspect', { documentId: ids[0] })).toMatchObject({ ok: false, status: 404 });
   } finally {

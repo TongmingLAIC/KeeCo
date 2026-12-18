@@ -1,6 +1,6 @@
 import { localizedAsset, type ExternalAgentAvailability } from '@keeco/contracts';
 import type { AgentInputComposerAgent } from '@keeco/components/advanced';
-import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
+import { externalAgentIcon } from '@keeco/shared/assets/logos/coding-agents';
 
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -49,7 +49,7 @@ export function externalAgentOptions(
       id: `external:${agent.provider}`,
       name: externalAgentDisplay(agent).name,
       aliases: agent.aliases,
-      iconUrl: agent.icon ?? externalAgentIcons[agent.provider],
+      iconUrl: externalAgentIcon(agent),
       description: externalAgentDisplay(agent).description
     }));
 }

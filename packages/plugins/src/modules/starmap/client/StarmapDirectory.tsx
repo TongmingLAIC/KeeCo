@@ -12,7 +12,7 @@ import {
   Plus
 } from 'lucide-react';
 import { Button, IconButton, ListItemButton } from '@keeco/components/basic';
-import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   topologyRoles,
   topologyRelationship,
@@ -20,6 +20,7 @@ import {
   type TopologyNode,
   type TopologySelection
 } from './connectionTopology';
+import { observationTime } from './StarmapNetwork';
 import { TopologyNodeIcon } from './TopologyNodeIcon';
 import { TopologyStatus } from './TopologyStatus';
 import { groupDirectoryMessage } from './starmapGroupDirectoryMessage';
@@ -36,6 +37,8 @@ const lanes = [
 ] as const;
 
 interface DirectoryProps extends ConnectionTopology {
+  standalone?: boolean;
+  observedAt?: string;
   selection: TopologySelection | null;
   expanded: ReadonlySet<string>;
   directoryStates: ReadonlyMap<string, GroupDirectoryState>;
@@ -46,9 +49,11 @@ interface DirectoryProps extends ConnectionTopology {
 
 function ConnectionLines({
   entry,
+  standalone,
   selection,
   onSelect
-}: { entry: Entry } & Pick<DirectoryProps, 'selection' | 'onSelect'>) {
+}: { entry: Entry } & Pick<DirectoryProps, 'selection' | 'onSelect' | 'standalone'>) {
+  const language = useInterfaceLanguage();
   return (
     <div className="starmap-dir-links">
       {entry.edges.map((edge) => (
@@ -72,6 +77,11 @@ function ConnectionLines({
               {edge.protocol && <small>{edge.protocol}</small>}
             </span>
             <TopologyStatus edge={edge} />
+            {standalone && (
+              <time className="starmap-col" dateTime={edge.observedAt}>
+                {observationTime(edge.observedAt, language)}
+              </time>
+            )}
           </span>
         </ListItemButton>
       ))}
@@ -82,6 +92,8 @@ function ConnectionLines({
 export function StarmapDirectory({
   current,
   neighbors,
+  standalone,
+  observedAt,
   selection,
   expanded,
   directoryStates,
@@ -90,6 +102,7 @@ export function StarmapDirectory({
   onSelect
 }: DirectoryProps) {
   const prefix = useId();
+  const language = useInterfaceLanguage();
   const children = new Map<string, Entry[]>();
   for (const entry of neighbors) {
     const parent = entry.node.parentId;
@@ -247,14 +260,32 @@ export function StarmapDirectory({
               </span>
             </span>
           </ListItemButton>
-          <ConnectionLines entry={entry} selection={selection} onSelect={onSelect} />
-          {!agent && (
-            <IconButton
+          {standalone && <span className="starmap-col">{copy(topologyRoles[node.role])}</span>}
+          <ConnectionLines
+            standalone={standalone}
+            entry={entry}
+            selection={selection}
+            onSelect={onSelect}
+          />
+          {standalone && !agent ? (
+            <Button
+              presentation="inline-link"
               className="starmap-dir-info"
-              label={copy('节点详情')}
-              icon={<Info size={17} />}
+              type="link"
               onClick={() => onInspect(node)}
-            />
+            >
+              {copy('节点详情')}
+            </Button>
+          ) : (
+            !agent && (
+              <IconButton
+                presentation="inline-link"
+                className="starmap-dir-info"
+                label={copy('节点详情')}
+                icon={<Info size={17} />}
+                onClick={() => onInspect(node)}
+              />
+            )
           )}
         </div>
         {!agent && directory(node)}
@@ -270,6 +301,13 @@ export function StarmapDirectory({
   return (
     <ul className="starmap-directory" aria-label={copy('节点列表')}>
       <li className="starmap-dir-origin">
+        {standalone && (
+          <div className="starmap-grid-header" aria-hidden>
+            {['实体', '类型', '连接方式', '状态', '最近检测', '操作'].map((item) => (
+              <span key={item}>{copy(item)}</span>
+            ))}
+          </div>
+        )}
         <div className="starmap-dir-origin-bar">
           <ListItemButton
             variant="row"
@@ -294,6 +332,20 @@ export function StarmapDirectory({
               </span>
             </span>
           </ListItemButton>
+          {standalone && (
+            <>
+              <span className="starmap-col">
+                {copy(current.kind === 'device' ? '本机' : '服务节点')}
+              </span>
+              <span className="starmap-col">{copy('本地')}</span>
+              <span className="starmap-col">
+                {copy(current.kind === 'device' ? '当前设备' : '当前服务')}
+              </span>
+              <time className="starmap-col" dateTime={observedAt}>
+                {observationTime(observedAt, language)}
+              </time>
+            </>
+          )}
           {sections.length > 0 && (
             <nav className="starmap-dir-index" aria-label={copy('连接关系')}>
               {sections.map(({ role, entries, icon: Icon }) => (
@@ -317,12 +369,24 @@ export function StarmapDirectory({
               ))}
             </nav>
           )}
-          <IconButton
-            className="starmap-dir-info"
-            label={copy('节点详情')}
-            icon={<Info size={17} />}
-            onClick={() => onInspect(current)}
-          />
+          {standalone ? (
+            <Button
+              presentation="inline-link"
+              className="starmap-dir-info"
+              type="link"
+              onClick={() => onInspect(current)}
+            >
+              {copy('节点详情')}
+            </Button>
+          ) : (
+            <IconButton
+              presentation="inline-link"
+              className="starmap-dir-info"
+              label={copy('节点详情')}
+              icon={<Info size={17} />}
+              onClick={() => onInspect(current)}
+            />
+          )}
         </div>
         {directory(current)}
         {sections.length > 0 && (

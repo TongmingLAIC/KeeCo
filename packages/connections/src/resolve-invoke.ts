@@ -21,6 +21,7 @@ import {
 } from '@keeco/contracts';
 import type {
   ConnectorDefinition,
+  ConnectorExec,
   ConnectorRegistry,
   ProviderDefinition,
   SealedCallAuthority
@@ -28,6 +29,7 @@ import type {
 import { hostRequirementDenial } from './registry.js';
 import { readDisabledConnectionModules } from './module-access.js';
 import {
+  bindPublicCatalogFetch,
   EgressError,
   runWithAuthorizedFetch,
   type EgressService,
@@ -253,22 +255,22 @@ export class ConnectionInvocationService {
   private async assertModuleEnabled(
     provider: ProviderDefinition,
     connection: ConnectionIndexRecord,
+    connector: ConnectorDefinition,
     operation: OperationManifest
   ) {
-    const group = provider.hooks.permissionModule?.(operation.id);
-    if (
-      group &&
-      (
-        await readDisabledConnectionModules(
-          this.options.credentials,
-          connection.tenantId,
-          connection.connectionId,
-          undefined,
-          provider.hooks.defaultDisabledModules
-        )
-      ).includes(group)
-    )
+    const group = provider.hooks.permissionModule?.(operation.id, connector.id);
+    if (!group && !connector.includeGrant) return [];
+    const disabled = await readDisabledConnectionModules(
+      this.options.credentials,
+      connection.tenantId,
+      connection.connectionId,
+      undefined,
+      provider.hooks.defaultDisabledModules,
+      provider.hooks.defaultModuleParent
+    );
+    if (group && disabled.includes(group))
       throw new ConnectionInvokeError('connection_scope', '此账号已在 KeeCo 停用该模块。');
+    return disabled;
   }
 
   private now(): Date {
@@ -513,7 +515,7 @@ export class ConnectionInvocationService {
     ];
     // Explicitly disabled operations remain a resource restriction even when
     // the credential is also expired; reconnecting cannot enable the operation.
-    await this.assertModuleEnabled(provider, connection, operation);
+    await this.assertModuleEnabled(provider, connection, connector, operation);
     if (connection.enabledOperations.length && !connection.enabledOperations.includes(operation.id))
       throw new ConnectionInvokeError('connection_scope', '该连接未启用此操作');
     assertCredentialIdentity(operation, provider, connection);
@@ -866,7 +868,8 @@ export class ConnectionInvocationService {
       throw new ConnectionInvokeError('connection_forbidden', '连接不存在或不属于当前归属');
     if (connection.status === 'revoked' || connection.status === 'revoke_pending')
       throw new ConnectionInvokeError('connection_reauth', '连接已断开或正在断开');
-    await this.assertModuleEnabled(provider, connection, operation);
+    const { authMethod, providerAppId, externalAccountId } = connection;
+    await this.assertModuleEnabled(provider, connection, connector, operation);
     if (connection.status === 'reauth_required')
       throw new ConnectionInvokeError('connection_reauth', '连接需要重新授权');
     if (provider.hooks.credentialSourceAllowed?.({ authMethod: connection.authMethod }) === false)
@@ -932,7 +935,6 @@ export class ConnectionInvocationService {
       throw new ConnectionInvokeError('authorization_refused', '操作授权已过期');
 
     const boundary = new EffectBoundary(input.markEffectStarted);
-    let currentDecisionId = decision.decisionId;
     let egressFailure: Error | null = null;
     const credentialKeyOf = credentialKey('connection', connection.connectionId);
     const validateResourceAuthority = async (): Promise<void> => {
@@ -957,7 +959,9 @@ export class ConnectionInvocationService {
       }
       assertImplementation();
     };
-    const validateCredentialAuthority = async (beforeRefresh = false): Promise<number> => {
+    let grant: ConnectorExec['grant'];
+    const validateCredentialAuthority = async (beforeRefresh = false) => {
+      if (egressFailure) throw egressFailure;
       await checkProvider?.();
       assertImplementation();
       let resourceFailure: unknown;
@@ -985,18 +989,22 @@ export class ConnectionInvocationService {
         JSON.stringify(live.obligations) !== JSON.stringify(decision.obligations)
       )
         throw new ConnectionInvokeError('authorization_refused', '操作授权已更新，请重新调用');
-      currentDecisionId = live.decisionId;
       const current = await this.options.store.connectionOf(connection.connectionId);
       if (!current || current.status !== 'active')
         throw new ConnectionInvokeError('connection_reauth', '连接已断开或需要重新授权');
-      await this.assertModuleEnabled(provider, current, operation);
+      const disabled = await this.assertModuleEnabled(provider, current, connector, operation);
       if (provider.hooks.credentialSourceAllowed?.({ authMethod: current.authMethod }) === false)
         throw new ConnectionInvokeError('connection_reauth', '此授权来源需要重新验证，请重新授权');
       assertCredentialIdentity(operation, provider, current);
       if (
-        current.tenantId !== connection.tenantId ||
-        current.userId !== connection.userId ||
-        current.providerId !== connector.provider
+        current.tenantId !== scope.tenantId ||
+        current.userId !== scope.userId ||
+        current.providerId !== connector.provider ||
+        (connector.includeGrant &&
+          (current.connectionId !== resolved.connectionId ||
+            current.authMethod !== authMethod ||
+            current.providerAppId !== providerAppId ||
+            current.externalAccountId !== externalAccountId))
       )
         throw new ConnectionInvokeError('connection_forbidden', '连接归属已改变');
       if (
@@ -1020,13 +1028,26 @@ export class ConnectionInvocationService {
         throw new ConnectionInvokeError('authorization_refused', '操作授权已过期');
       assertImplementation();
       if (resourceFailure) throw resourceFailure;
-      return current.credentialRevision;
+      // A nested tool may depend on a narrower grant than its enclosing operation.
+      if (connector.includeGrant && !beforeRefresh) {
+        const liveGrant = Object.freeze({
+          grantedScopes: Object.freeze([...new Set(current.grantedScopes)].sort()),
+          disabledModules: Object.freeze(disabled),
+          enabledOperations: Object.freeze([...new Set(current.enabledOperations)].sort())
+        });
+        if (grant && JSON.stringify(grant) !== JSON.stringify(liveGrant))
+          throw new ConnectionInvokeError('connection_scope', '连接权限已变更，请重新调用。');
+        grant ??= liveGrant;
+      }
+      if (egressFailure) throw egressFailure;
+      return { revision: current.credentialRevision, authorizationDecisionId: live.decisionId };
     };
     // An expired credential may be refreshed, but never before both authorities
     // admit this operation. Only this pre-refresh check tolerates its expiry.
     if (input.validateResourceAuthority) await validateCredentialAuthority(true);
-    // Selection never exchanges a grant. Preserve the existing path without a root hook.
     if (connection.expiresAt && this.now().getTime() >= Date.parse(connection.expiresAt)) {
+      if (connector.includeGrant && !input.validateResourceAuthority)
+        await validateCredentialAuthority(true);
       const refreshed = await this.options.refresh?.refresh({
         tenantId: connection.tenantId,
         connectionId: connection.connectionId,
@@ -1041,52 +1062,75 @@ export class ConnectionInvocationService {
       revision: number;
       authorizationDecisionId: string;
     }> => {
-      const revision = await validateCredentialAuthority();
+      const { revision } = await validateCredentialAuthority();
       const payload = await this.options.credentials.readRecord(
         connection.tenantId,
         credentialKeyOf
       );
       if (payload === undefined)
         throw new ConnectionInvokeError('connection_reauth', '连接凭据缺失，请重新授权');
-      if ((await validateCredentialAuthority()) !== revision)
+      const live = await validateCredentialAuthority();
+      if (live.revision !== revision)
         throw new ConnectionInvokeError('connection_reauth', '连接授权已更新，请重新调用');
-      return { credential: payload, revision, authorizationDecisionId: currentDecisionId };
+      return { credential: payload, ...live };
     };
     const readCredential = async (): Promise<unknown> => (await readSnapshot()).credential;
-    const fetch = this.options.egress.bind({
+    const egressScope = {
       tenantId: connection.tenantId,
       connectionId: connection.connectionId,
       provider,
       operation,
       call: input.call,
-      ...(input.activity ? { activity: input.activity } : {}),
       authorizationDecisionId: decision.decisionId,
+      onFailure: (error: EgressError) => {
+        egressFailure = error;
+      },
+      obligations: decision.obligations,
+      signal
+    };
+    const fetch = this.options.egress.bind({
+      ...egressScope,
+      ...(input.activity ? { activity: input.activity } : {}),
       markEffectStarted: () => {
         assertImplementation();
         boundary.mark();
       },
-      onFailure: (error) => {
-        egressFailure = error;
-      },
-      obligations: decision.obligations,
       credential: { read: readCredential, readSnapshot },
-      ...(this.options.refresh ? { refresh: this.options.refresh } : {}),
-      signal
+      ...(this.options.refresh ? { refresh: this.options.refresh } : {})
     });
     let output: unknown;
     try {
       await validateCredentialAuthority();
       assertImplementation();
-      output = await runWithAuthorizedFetch(fetch, () =>
+      const catalogFetch = connector.publicCatalog
+        ? bindPublicCatalogFetch(this.options.egress, connector.publicCatalog, {
+            ...egressScope,
+            validate: async () => {
+              try {
+                return await validateCredentialAuthority();
+              } catch (error) {
+                egressFailure =
+                  error instanceof Error
+                    ? error
+                    : new ConnectionInvokeError('authorization_refused', '目录读取授权已失效');
+                throw egressFailure;
+              }
+            },
+            currentDecisionId: (live) => live.authorizationDecisionId
+          })
+        : undefined;
+      output = await runWithAuthorizedFetch(catalogFetch ? [fetch, catalogFetch] : fetch, () =>
         abortable(
           connector.invoke(operation.id, input.input, {
             fetch,
+            ...(catalogFetch ? { catalogFetch } : {}),
             signal,
             markEffectStarted: () => {
               assertImplementation();
               boundary.mark();
             },
             authority: input.call,
+            ...(grant ? { grant } : {}),
             ...(connector.needsSecret
               ? {
                   secret: async () => {

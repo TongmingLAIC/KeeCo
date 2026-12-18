@@ -1,15 +1,8 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import {
-  ActionCard,
-  Alert,
-  Button,
-  Input,
-  Modal,
-  PrimaryActionButton,
-  theme
-} from '@keeco/components/basic';
+import { useEffect, useRef, useState } from 'react';
+import { ActionCard, Alert, Button, Modal, PrimaryActionButton } from '@keeco/components/basic';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import { readConnectionCode, type ConnectionCode } from '@keeco/contracts';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { canReadClipboardText, readTextFromClipboard } from '@keeco/components/basic/copyText';
@@ -25,9 +18,30 @@ import clipboard from '@keeco/shared/assets/mobile/welcome/clipboard.svg';
 import invitation from '@keeco/shared/assets/mobile/welcome/enterprise-icon.svg';
 import help from '@keeco/shared/assets/mobile/welcome/enterprise-help.svg';
 import shield from '@keeco/shared/assets/mobile/welcome/shield-check.svg';
-import { ArrowLeft, ScanLine, Check, type LucideIcon } from 'lucide-react';
+import { ScanLine } from 'lucide-react';
+import { useAppSitePreferences } from '../sitePreferences';
+import { defaultThemePackageId } from '@keeco/shared/theme';
+import personalMark from '@keeco/shared/assets/mobile/welcome/personal.png';
+import modelMark from '@keeco/shared/assets/mobile/welcome/model.png';
+import deviceMark from '@keeco/shared/assets/mobile/devices/connection.png';
+import enterpriseMark from '@keeco/shared/assets/mobile/welcome/enterprise.png';
+import readyMark from '@keeco/shared/assets/mobile/welcome/ready.png';
+import desktopClose from '@keeco/shared/assets/mobile/sidebar/close.svg';
+import desktopCloseDark from './artwork/close-dark.svg';
+import mark from './artwork/mark.svg';
+import markDark from './artwork/mark-dark.svg';
+import backIcon from './artwork/back.svg';
+import profileIcon from './artwork/profile.svg';
+import teamIcon from './artwork/team.svg';
+import modelIcon from './artwork/model.svg';
+import desktopIcon from './artwork/desktop.svg';
+import linkIcon from './artwork/link.svg';
+import nextIcon from './artwork/next.svg';
+import layersIcon from './artwork/layers.svg';
+import usersIcon from './artwork/users.svg';
+import connectedIcon from './artwork/connected.svg';
+import alertIcon from './artwork/alert.svg';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { SystemScanDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
 import { nativeCodeScanner } from '../../shared/scan/codeScanner';
 import { ConnectionConfirmation } from '@keeco/plugins/connections/client/ConnectionConfirmation';
@@ -70,7 +84,9 @@ export function PersonalWelcomeFlow({
 }: PersonalWelcomeFlowProps) {
   useInterfaceLanguage();
   const mobile = useMobileForm();
-  const { token } = theme.useToken();
+  const { resolvedThemeMode, themePackageId } = useAppSitePreferences();
+  const dark = resolvedThemeMode === 'dark';
+  const startupClass = `keeco-startup keeco-startup-${themePackageId === defaultThemePackageId ? 'brand' : themePackageId}`;
   const [step, setStep] = useState<Step>(initialStep);
   const [modelVisited, setModelVisited] = useState(initialStep === 'model');
   const [connected, setConnected] = useState(false);
@@ -92,8 +108,18 @@ export function PersonalWelcomeFlow({
   const alive = useRef(true);
   const request = useRef(0);
   const clipboardRequest = useRef(0);
+  const canScan = Boolean(nativeCodeScanner());
   const showPaste = mobile && step === 'enterprise' && canReadClipboardText();
   const ready = connected || modelState === 'available';
+  const activeStep = ready ? 'ready' : step;
+  const stepMark = {
+    choice: dark ? markDark : mark,
+    personal: personalMark,
+    enterprise: enterpriseMark,
+    device: deviceMark,
+    model: modelMark,
+    ready: readyMark
+  }[activeStep];
   const previous = step === 'model' || step === 'device' ? 'personal' : 'choice';
   const back = () => {
     if (busy || checking) return;
@@ -150,7 +176,9 @@ export function PersonalWelcomeFlow({
   }, []);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
-    const surface = heading.current?.closest('.personal-welcome');
+    const surface = heading.current?.closest(
+      '.personal-welcome-body, .personal-welcome:not([data-desktop])'
+    );
     if (surface) surface.scrollTop = 0;
   }, [step, ready, review]);
   useEffect(() => {
@@ -194,20 +222,10 @@ export function PersonalWelcomeFlow({
       if (alive.current && request.current === current) setChecking(false);
     }
   };
-  const style = {
-    '--welcome-text': token.colorText,
-    '--welcome-muted': token.colorTextSecondary,
-    '--welcome-line': token.colorBorderSecondary,
-    '--welcome-accent': token.colorPrimary,
-    '--welcome-success': token.colorSuccess,
-    '--welcome-error': token.colorError,
-    '--welcome-surface': token.colorBgContainer,
-    '--welcome-hover': token.colorFillTertiary
-  } as CSSProperties;
   const choice = (
     label: string,
     next: Step,
-    Icon: LucideIcon,
+    icon: string,
     description: string,
     action: string,
     detail?: string
@@ -225,14 +243,18 @@ export function PersonalWelcomeFlow({
           )}
         </>
       }
-      icon={<Icon size={28} />}
+      icon={<img src={icon} alt="" />}
       action={interfaceCopy(action)}
-      emphasis={next === 'personal' || next === 'model'}
+      emphasis={next === 'model' || next === (dark ? 'enterprise' : 'personal')}
       onClick={() => go(next)}
     />
   );
   const content = (
-    <div className="personal-welcome" data-step={ready ? 'ready' : step} style={style}>
+    <div
+      className={!mobile && !dialog ? `personal-welcome ${startupClass}` : 'personal-welcome'}
+      data-desktop={!mobile || undefined}
+      data-step={activeStep}
+    >
       {mobile && (
         <div className="welcome-bar" data-android={androidPresentation() || undefined}>
           {step !== 'choice' && !ready ? (
@@ -292,19 +314,16 @@ export function PersonalWelcomeFlow({
           {step !== 'choice' && !ready && (
             <Button
               className="personal-welcome-back"
+              presentation="onboarding-back"
               type="text"
-              icon={<ArrowLeft size={18} />}
+              icon={<img src={backIcon} alt="" />}
               disabled={busy || checking}
-              onClick={() => go(step === 'model' || step === 'device' ? 'personal' : 'choice')}
+              onClick={() => go(previous)}
             >
               {interfaceCopy('上一步')}
             </Button>
           )}
-          {ready && (
-            <span className="personal-welcome-success">
-              <Check size={34} strokeWidth={2.5} aria-hidden />
-            </span>
-          )}
+          <img className="personal-welcome-mark" src={stepMark} alt="" />
           <h1 ref={heading} tabIndex={-1}>
             {interfaceCopy(title)}
           </h1>
@@ -322,19 +341,26 @@ export function PersonalWelcomeFlow({
           ) : (
             <dl className="personal-welcome-result" role="status">
               <div>
-                <dt>{interfaceCopy('默认模型')}</dt>
+                <dt>
+                  <img src={layersIcon} alt="" />
+                  {interfaceCopy('默认模型')}
+                </dt>
                 <dd className="personal-welcome-connected">
-                  <i />
+                  <img src={connectedIcon} alt="" />
                   {interfaceCopy('已连接')}
                 </dd>
               </div>
               <div>
-                <dt>{interfaceCopy('使用范围')}</dt>
+                <dt>
+                  <img src={usersIcon} alt="" />
+                  {interfaceCopy('使用范围')}
+                </dt>
                 <dd>{interfaceCopy('当前用户')}</dd>
               </div>
             </dl>
           )}
           <PrimaryActionButton
+            presentation="onboarding"
             mobileAction={mobile ? 'primary' : undefined}
             size="large"
             block
@@ -370,14 +396,14 @@ export function PersonalWelcomeFlow({
               {choice(
                 '个人使用',
                 'personal',
-                spectrumIcons.profile,
+                profileIcon,
                 '使用自己的模型，或连接已有设备',
                 '开始设置'
               )}
               {choice(
                 '连接企业资源',
                 'enterprise',
-                spectrumIcons.workspace,
+                teamIcon,
                 '使用组织提供的模型与设备',
                 '连接企业'
               )}
@@ -388,7 +414,7 @@ export function PersonalWelcomeFlow({
               {choice(
                 '配置模型',
                 'model',
-                spectrumIcons.model,
+                modelIcon,
                 '选择供应商并填写 API Key',
                 '配置模型',
                 '使用自己的模型服务'
@@ -396,7 +422,7 @@ export function PersonalWelcomeFlow({
               {choice(
                 '连接设备',
                 'device',
-                spectrumIcons.desktop,
+                desktopIcon,
                 '连接已运行 KeeCo 的设备',
                 '连接设备',
                 '按授权使用设备上的资源'
@@ -419,6 +445,7 @@ export function PersonalWelcomeFlow({
             <div hidden={step !== 'model'}>
               <ModelSetupWizard
                 embedded
+                welcome={!mobile}
                 storageKey={storageKey}
                 canConfigure={step === 'model'}
                 onBusyChange={setBusy}
@@ -436,7 +463,13 @@ export function PersonalWelcomeFlow({
               {step === 'device' && (
                 <ol className="personal-welcome-instructions">
                   <li>{interfaceCopy('在另一台设备打开「设备名片」')}</li>
-                  <li>{interfaceCopy('扫描二维码，或粘贴设备名片内容')}</li>
+                  <li>
+                    {interfaceCopy(
+                      mobile || canScan
+                        ? '扫描二维码，或粘贴设备名片内容'
+                        : '复制设备名片内容，粘贴到下方'
+                    )}
+                  </li>
                 </ol>
               )}
               {step === 'enterprise' && !mobile && (
@@ -478,14 +511,17 @@ export function PersonalWelcomeFlow({
                 </>
               ) : step === 'enterprise' && !mobile && !showInvitationForm ? (
                 <div className="personal-welcome-actions">
-                  {nativeCodeScanner() && (
+                  {canScan && (
                     <Button type="primary" onClick={() => setScanning(true)}>
                       {interfaceCopy('扫一扫')}
                     </Button>
                   )}
-                  <Button variant="outlined" onClick={() => setShowInvitationForm(true)}>
+                  <PrimaryActionButton
+                    presentation="onboarding"
+                    onClick={() => setShowInvitationForm(true)}
+                  >
                     {interfaceCopy('使用已有邀请')}
-                  </Button>
+                  </PrimaryActionButton>
                 </div>
               ) : (
                 <form
@@ -498,7 +534,7 @@ export function PersonalWelcomeFlow({
                     event.preventDefault();
                     clipboardRequest.current++;
                     setConnectionError('');
-                    if (!connectionValue.trim() && nativeCodeScanner()) {
+                    if (!connectionValue.trim() && canScan) {
                       setScanning(true);
                       return;
                     }
@@ -512,7 +548,13 @@ export function PersonalWelcomeFlow({
                         setReview(parsed);
                       else setConnection(parsed);
                     } catch {
-                      setConnectionError('连接内容无效，请扫描或粘贴完整的连接码或邀请链接。');
+                      setConnectionError(
+                        canScan || mobile
+                          ? '连接内容无效，请扫描或粘贴完整的连接码或邀请链接。'
+                          : step === 'enterprise'
+                            ? '连接内容无效，请粘贴完整的连接码或企业邀请链接。'
+                            : '连接内容无效，请粘贴完整的设备名片。'
+                      );
                     }
                   }}
                 >
@@ -525,11 +567,15 @@ export function PersonalWelcomeFlow({
                         : '连接码'
                     )}
                   </label>
-                  <Input
+                  <TextInput
                     id="welcome-connection"
-                    className="welcome-input"
+                    presentation="onboarding"
                     size="large"
                     autoComplete="off"
+                    prefix={mobile ? undefined : <img src={linkIcon} alt="" />}
+                    status={connectionError ? 'error' : undefined}
+                    aria-invalid={Boolean(connectionError)}
+                    aria-describedby={connectionError ? 'welcome-connection-error' : undefined}
                     value={connectionValue}
                     onChange={(event) => {
                       clipboardRequest.current++;
@@ -540,7 +586,7 @@ export function PersonalWelcomeFlow({
                       step === 'enterprise' ? '粘贴连接码或企业邀请链接' : '粘贴设备名片内容'
                     )}
                     suffix={
-                      showPaste || nativeCodeScanner() ? (
+                      showPaste || canScan ? (
                         <>
                           {showPaste && (
                             <IconButton
@@ -561,7 +607,7 @@ export function PersonalWelcomeFlow({
                               }}
                             />
                           )}
-                          {nativeCodeScanner() && (
+                          {canScan && (
                             <IconButton
                               surface={mobile && step === 'enterprise' ? 'soft' : undefined}
                               label={interfaceCopy('扫一扫')}
@@ -592,6 +638,8 @@ export function PersonalWelcomeFlow({
                       as="p"
                       tone="error"
                       role="alert"
+                      id="welcome-connection-error"
+                      icon={mobile ? undefined : <img src={alertIcon} alt="" />}
                       className="personal-welcome-connection-error"
                     >
                       {interfaceCopy(connectionError)}
@@ -608,14 +656,15 @@ export function PersonalWelcomeFlow({
                     </Button>
                   )}
                   <PrimaryActionButton
+                    presentation="onboarding"
                     mobileAction={mobile ? 'primary' : undefined}
                     size="large"
                     block
                     htmlType="submit"
-                    disabled={checking || (!connectionValue.trim() && !nativeCodeScanner())}
+                    disabled={checking || (!connectionValue.trim() && !canScan)}
                   >
                     {interfaceCopy(
-                      !connectionValue.trim() && nativeCodeScanner()
+                      !connectionValue.trim() && canScan
                         ? '扫一扫'
                         : step === 'enterprise'
                           ? '继续'
@@ -626,7 +675,7 @@ export function PersonalWelcomeFlow({
               )}
               {step === 'device' && (
                 <p className="personal-welcome-connection-note">
-                  {interfaceCopy('连接成功后，检查设备资源授权与默认模型')}
+                  {interfaceCopy('连接成功后，检查设备资源授权与默认模型。')}
                 </p>
               )}
               {connectionStatus && <Alert type="warning" title={interfaceCopy(connectionStatus)} />}
@@ -646,8 +695,15 @@ export function PersonalWelcomeFlow({
                 </p>
               ) : (
                 step === 'device' && (
-                  <Button type="link" disabled={checking} onClick={() => go('model')}>
+                  <Button
+                    type="link"
+                    className="personal-welcome-alternative"
+                    presentation="onboarding-alternative"
+                    disabled={checking}
+                    onClick={() => go('model')}
+                  >
                     {interfaceCopy('改为配置本机模型')}
+                    {!mobile && <img src={nextIcon} alt="" />}
                   </Button>
                 )
               )}
@@ -670,6 +726,21 @@ export function PersonalWelcomeFlow({
         <Modal
           open={!scanning && !selecting && !connection}
           headerHidden
+          rootClassName={mobile ? undefined : startupClass}
+          classNames={
+            mobile
+              ? undefined
+              : {
+                  wrapper: 'personal-welcome-viewport',
+                  mask: 'personal-welcome-mask',
+                  container: 'personal-welcome-panel',
+                  body: 'personal-welcome-body',
+                  close: 'personal-welcome-close'
+                }
+          }
+          closeIcon={
+            mobile ? undefined : <img src={dark ? desktopCloseDark : desktopClose} alt="" />
+          }
           title={mobile ? undefined : interfaceCopy(title)}
           aria-label={interfaceCopy(title)}
           footer={null}

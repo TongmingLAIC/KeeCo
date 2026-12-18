@@ -1,3 +1,5 @@
+import { modelAuthorityOf } from '../packages/execution-plane/src/model-authority.js';
+import { parameterProfileOf } from '@keeco/model-adapters/providers/parameters';
 import { reasoningProfile } from './fixtures/model-parameters.js';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -57,7 +59,9 @@ interface Captured {
 
 const servers: Server[] = [];
 
-async function loopbackProvider(): Promise<{ baseUrl: string; requests: Captured[] }> {
+async function loopbackProvider(
+  maximum?: number
+): Promise<{ baseUrl: string; requests: Captured[] }> {
   const requests: Captured[] = [];
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
@@ -70,6 +74,15 @@ async function loopbackProvider(): Promise<{ baseUrl: string; requests: Captured
         tier: request.headers['x-model-tier'] as string | undefined,
         body: raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
       });
+      if (maximum && Number(requests.at(-1)!.body.max_tokens) > maximum) {
+        response.writeHead(400, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            error: { code: '1210', message: `max_tokens参数非法：限制数值范围[1,${maximum}]` }
+          })
+        );
+        return;
+      }
       respondJson(response, {
         choices: [
           {
@@ -112,7 +125,7 @@ const ADMIN: CatalogActor = {
   managementScope: 'platform'
 };
 
-async function makeCatalog(): Promise<{
+async function makeCatalog(fetchImpl: typeof fetch = fetch): Promise<{
   store: ModelCatalogStore;
   service: ModelCatalogService;
   credentials: ProviderCredentialResolver;
@@ -124,7 +137,7 @@ async function makeCatalog(): Promise<{
   const service = new ModelCatalogService(
     store,
     credentials,
-    new ProviderProbe({ store, credentials, fetchImpl: fetch }),
+    new ProviderProbe({ store, credentials, fetchImpl }),
     new TenantScopeModelAccessPolicy(store)
   );
   return { store, service, credentials };
@@ -217,6 +230,9 @@ it.each([
   ['https://api.sophnet.com/v1', 'DeepSeek-Flash', true],
   ['https://www.sophnet.com/api/open-apis/v1', 'sophnet/DeepSeek-Flash', true],
   ['https://api.deepseek.com/v1', 'deepseek-flash', true],
+  ['https://keeco.tlaic.ac.cn/api/llm/v1', 'tlaic-infra/deepseek-v4.1-flash', true],
+  ['https://keeco.tlaic.ac.cn/api/llm/v1', 'other/deepseek-v4.1-flash', false],
+  ['https://proxy.example/v1', 'tlaic-infra/deepseek-v4.1-flash', false],
   ['https://proxy.example/v1', 'DeepSeek-Flash', false],
   ['https://api.sophnet.com/v1', 'other-model', false]
 ] as const)(
@@ -278,6 +294,90 @@ it.each([
     expect(await client.generate(input)).toEqual(expected);
   }
 );
+
+it('plans ordinary and Harness session output on the bound reasoning route', async () => {
+  const { store, service, credentials } = await makeCatalog();
+  const server = await loopbackProvider(98_304);
+  await seed(service, {
+    baseUrl: server.baseUrl,
+    upstreamModelId: 'deepseek-v4.1-flash',
+    apiKey: 'fixture'
+  });
+  const sealed = await sealCurrentDigest(store);
+  const origin = invocation(sealed.digest, sealed.modelCatalogId);
+  const session = { ...origin, sessionId: 'session' };
+  const client = createDispatchModelClient({
+    store,
+    credentials,
+    policy: new TenantScopeModelAccessPolicy(store),
+    fallbackPrincipal: { tenantId: 't1', userId: 'user-a' },
+    resolveDefaultIdentifier: resolveDefault
+  });
+  const input = { transcript: [{ role: 'user' as const, content: '检查文档' }], tools: [] };
+  await client.generate(input);
+  await client.generate({ ...input, invocation: session, diagnosticPurpose: 'session-title' });
+  await client.generate({ ...input, invocation: session });
+  await client.generate({ ...input, invocation: origin, acceptTruncatedOutput: true });
+  await client.generate({ ...input, invocation: session, previousOutputTokens: 65_536 });
+  await client.generate({ ...input, invocation: session, previousOutputTokens: 65_536 });
+  await client.generate({
+    ...input,
+    invocation: { ...session, modelGenerationParameters: { maxOutputTokens: 2_048 } },
+    previousOutputTokens: 65_536
+  });
+  await store.updateModel('t1', sealed.modelCatalogId, { maxOutputTokens: 8_192 });
+  await client.generate({ ...input, invocation: session });
+  expect(server.requests.map(({ body }) => body.max_tokens)).toEqual([
+    25_600, 25_600, 65_536, 65_536, 131_072, 98_304, 98_304, 2_048, 8_192
+  ]);
+});
+
+it('recognizes only prepared partial documents and leaves room for counted input', async () => {
+  const { store, service, credentials } = await makeCatalog();
+  const server = await loopbackProvider();
+  await seed(service, { baseUrl: server.baseUrl, apiKey: 'fixture' });
+  const sealed = await sealCurrentDigest(store);
+  await store.updateModel('t1', sealed.modelCatalogId, { contextLength: 80_000 });
+  let size = 1_000;
+  const client = createDispatchModelClient({
+    store,
+    credentials,
+    policy: new TenantScopeModelAccessPolicy(store),
+    fallbackPrincipal: { tenantId: 't1', userId: 'user-a' },
+    resolveDefaultIdentifier: resolveDefault,
+    readMedia: async (_, source) => ({ kind: 'inline', mediaType: source.mediaType, data: 'eA==' }),
+    contextBudget: {
+      counter: {
+        execution: 'local',
+        count: async () => ({
+          scope: 'provider-input',
+          version: '1',
+          method: 'fixture',
+          lowerBound: size,
+          upperBound: size
+        })
+      }
+    }
+  });
+  const text = JSON.stringify({ coverage: 'partial', text: 'x'.repeat(96 * 1024 - 128) });
+  const request: ModelGenerateRequest = {
+    transcript: [{ role: 'user', content: text }],
+    tools: [],
+    invocation: { ...invocation(sealed.digest, sealed.modelCatalogId), sessionId: 'session' }
+  };
+  await client.generate(request);
+  request.transcript[0]!.contentParts = [
+    {
+      type: 'text',
+      text,
+      source: { kind: 'attachment', mediaType: 'text/plain', attachmentId: 'doc' }
+    }
+  ];
+  await client.generate(request);
+  size = 60_000;
+  await client.generate(request);
+  expect(server.requests.map(({ body }) => body.max_tokens)).toEqual([25_600, 65_536, 20_000]);
+});
 
 describe('dispatch model client: sealed semantics verified at the final resolution (round-4 defect 3)', () => {
   it.each(['same', 'copied', 'changed-principal'] as const)(
@@ -988,4 +1088,177 @@ describe('dispatch parameter profile authority', () => {
       ).rejects.toThrow('model_parameter_profile_drift');
     }
   );
+});
+
+describe('Model service parameter profiles', () => {
+  it.each(['openai.chat', 'openai.responses'] as const)(
+    'offers and sends only the controls of the active %s route',
+    async (protocol) => {
+      const { store, service, credentials } = await makeCatalog();
+      await seed(service, {
+        baseUrl: 'https://api.deepseek.com/v1',
+        upstreamModelId: 'deepseek-flash',
+        apiKey: 'fixture'
+      });
+      const { modelCatalogId } = await sealCurrentDigest(store);
+      if (protocol === 'openai.responses') {
+        const providerId = (await store.getModel('t1', modelCatalogId))!.providerId;
+        await service.createManualRoute(ADMIN, {
+          modelCatalogId,
+          providerId,
+          protocol,
+          upstreamModelId: 'deepseek-flash',
+          priority: 200
+        });
+      }
+      const [row] = await service.listModelsForUser(ADMIN, 'execution');
+      const { sessionParameterProfile: profile } = row!;
+      expect(row!.sessionProtocol).toBe(protocol);
+      expect(profile?.controls[0]?.options?.map((option) => option.value)).toEqual([
+        'none',
+        'low',
+        'high',
+        'max'
+      ]);
+      expect(row!.protocolCapabilities).toBeNull();
+      const policy = new TenantScopeModelAccessPolicy(store);
+      const principal = { tenantId: 't1', userId: 'user-a' };
+      const resolved = await modelAuthorityOf(store, policy, credentials).resolveAuthorized(
+        principal,
+        modelCatalogId
+      );
+      expect(parameterProfileOf(protocol, resolved.protocolCapabilities)).toEqual(profile);
+      const requests: Record<string, unknown>[] = [];
+      const client = createDispatchModelClient({
+        store,
+        credentials,
+        policy,
+        fallbackPrincipal: principal,
+        resolveDefaultIdentifier: resolveDefault,
+        fetchImpl: async (url, init) => {
+          requests.push(JSON.parse(String(init?.body)));
+          return Response.json(
+            String(url).endsWith('/responses')
+              ? {
+                  status: 'completed',
+                  output: [{ type: 'message', content: [{ type: 'output_text', text: 'ok' }] }]
+                }
+              : { choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] }
+          );
+        }
+      });
+      const digest = modelSemanticDigest({ ...resolved, identifier: 'gpt-loopback' });
+      const context = {
+        ...invocation(digest, modelCatalogId),
+        modelRouting: resolved.routing!,
+        modelParameterProfileDigest: parameterProfileDigest(profile!)!
+      };
+      const unconfigured = await modelAuthorityOf(store, policy, credentials).resolveAuthorized(
+        principal,
+        modelCatalogId,
+        undefined,
+        undefined,
+        false
+      );
+      expect(unconfigured.protocolCapabilities).toBeNull();
+      await client.generate({
+        transcript: [],
+        tools: [],
+        invocation: {
+          ...invocation(digest, modelCatalogId),
+          modelRouting: resolved.routing!
+        }
+      });
+      expect(requests[0]).not.toHaveProperty('reasoning_effort');
+      expect(requests[0]).not.toHaveProperty('reasoning');
+      const selected = { ...context, modelParameters: { 'reasoning.effort': 'max' } };
+      await client.generate({ transcript: [], tools: [], invocation: selected });
+      const chat = protocol === 'openai.chat';
+      expect(requests[1]).toMatchObject(
+        chat ? { reasoning_effort: 'max' } : { reasoning: { effort: 'max' } }
+      );
+      expect(requests[1]).not.toHaveProperty(chat ? 'reasoning' : 'reasoning_effort');
+      await service.updateModel(ADMIN, modelCatalogId, {
+        protocolCapabilities: {
+          [protocol]: { parameterProfile: { revision: 'off', controls: [] } }
+        }
+      });
+      await expect(
+        client.generate({ transcript: [], tools: [], invocation: selected })
+      ).rejects.toThrow('model_parameter_profile_drift');
+      expect(requests).toHaveLength(2);
+    }
+  );
+
+  it('prefers an explicit model override over discovered effort, then uses the exact route preset', async () => {
+    let levels = ['low', 'high'];
+    const { store, service, credentials } = await makeCatalog(async () =>
+      Response.json({
+        data: ['deepseek-flash', 'new-model'].map((id) => ({
+          id,
+          effort: { supported_levels: levels, default_level: 'high' }
+        }))
+      })
+    );
+    await seed(service, {
+      baseUrl: 'https://api.deepseek.com',
+      upstreamModelId: 'deepseek-flash',
+      apiKey: 'fixture'
+    });
+    const [record] = await store.listModels('t1', {});
+    const { providerId, id } = record!;
+    const other = await service.createModel(ADMIN, {
+      providerId,
+      modelId: 'new',
+      upstreamModelId: 'new-model',
+      name: 'New'
+    });
+    const view = async (modelId = id) =>
+      (await service.listModels(ADMIN, 'platform')).find((row) => row.id === modelId)!;
+    const efforts = async (modelId?: string) =>
+      (await view(modelId)).sessionParameterProfile?.controls[0]?.options?.map(
+        (option) => option.value
+      );
+    expect(await efforts(other.id)).toBeUndefined();
+    await service.discoverModels(ADMIN, providerId);
+    expect(await efforts()).toEqual(['none', 'low', 'high']);
+    expect(await efforts(other.id)).toEqual(['low', 'high']);
+    const authority = modelAuthorityOf(store, new TenantScopeModelAccessPolicy(store), credentials);
+    const discovered = async () => {
+      const resolved = await authority.resolveAuthorized(
+        { tenantId: 't1', userId: 'user-a' },
+        other.id
+      );
+      return parameterProfileOf('openai.chat', resolved.protocolCapabilities);
+    };
+    expect(await discovered()).toEqual((await view(other.id)).sessionParameterProfile);
+    levels = ['high', 'max'];
+    await service.discoverModels(ADMIN, providerId);
+    expect(await efforts(other.id)).toEqual(['high', 'max']);
+    expect(await discovered()).toEqual((await view(other.id)).sessionParameterProfile);
+    const override = { 'openai.chat': { parameterProfile: reasoningProfile } };
+    await service.updateModel(ADMIN, id, { protocolCapabilities: override });
+    expect(await view()).toMatchObject({ protocolCapabilities: override });
+    expect(await efforts()).toBeUndefined();
+    await expect(
+      service.updateModel(ADMIN, id, {
+        protocolCapabilities: { 'openai.responses': { parameterProfile: reasoningProfile } }
+      })
+    ).rejects.toMatchObject({ code: 'modelhub_invalid_request' });
+    await service.updateModel(ADMIN, id, { protocolCapabilities: {} });
+    expect(await efforts()).toEqual(['none', 'high', 'max']);
+    await service.updateModel(ADMIN, id, { protocol: 'openai.responses' });
+    expect(await efforts()).toEqual(['none', 'low', 'high', 'max']);
+    levels = ['bad/level'];
+    await service.discoverModels(ADMIN, providerId);
+    expect(await efforts(other.id)).toBeUndefined();
+    expect(await discovered()).toBeNull();
+    await service.updateModel(ADMIN, id, { protocol: 'openai.chat' });
+    expect(await efforts()).toEqual(['none', 'low', 'high', 'max']);
+    await service.updateProvider(ADMIN, providerId, {
+      baseUrl: 'https://example.invalid/v1',
+      apiKey: 'new-fixture'
+    });
+    expect(await efforts()).toBeUndefined();
+  });
 });

@@ -112,6 +112,7 @@ import { sessionModelMessageItemId } from '../session-messages.js';
 import {
   canIssueRoutineLookup,
   SessionLookupPreview,
+  sessionThinkingPreview,
   lookupPreviewTurn,
   selectedToolArgumentsSchema,
   modelFacingToolSchema,
@@ -403,6 +404,7 @@ export interface SessionPreviewPort {
     readonly contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
     readonly toolName?: string;
     readonly modelRetry?: SessionModelRetry | null;
+    readonly modelThinking?: boolean;
     readonly delta: string;
   }): void;
 }
@@ -3270,8 +3272,22 @@ function attachDurableDispatch(
       let retryActive = false;
       let retryEndsWithRun = false;
       let retryChunkIndex = 0;
+      const thinking =
+        preview && !internalReview
+          ? sessionThinkingPreview((frame) => {
+              preview.publish({
+                runId: ownership.runId,
+                itemId: `model-thinking:${ownership.runId}:${attemptId}`,
+                anchorItemId: `native-call:${ownership.runId}:${callId}`,
+                attemptId,
+                streamEpoch: attemptId,
+                ...frame
+              });
+            })
+          : undefined;
       const publishRetry = (progress: SessionModelRetry | null) => {
         if (!preview || (progress === null ? !retryActive : hold.lost)) return;
+        if (progress) thinking?.('reset');
         retryActive = progress !== null;
         try {
           preview.publish({
@@ -3342,6 +3358,7 @@ function attachDurableDispatch(
           }
           if (chunk.type === 'finish') {
             if (finishArrived) continue;
+            thinking?.('output');
             finishArrived = true;
             // The adapter contract turns provider failures into terminal
             // error/aborted FINISH chunks (never a throw). The receipt must
@@ -3430,6 +3447,29 @@ function attachDurableDispatch(
             if (reads) settled.visibleFileReads = reads;
             if (usage !== undefined) settled.usage = usageChunkToUsage(usage);
             settled.finish = chunk.reason;
+            if (
+              chunk.reason.kind === 'stop' &&
+              settled.text &&
+              !settled.toolCalls.length &&
+              !internalReview &&
+              options.requestBoundary &&
+              preparedInputEntryProtocol(options)
+            ) {
+              const anchor = options.requestBoundary.messageId;
+              const notice = options.messages.findLast(
+                (message) =>
+                  message.source?.kind === 'runtime-notice' &&
+                  message.source.outputRecovery?.afterMessageId === anchor
+              )?.source;
+              if (
+                notice?.kind === 'runtime-notice' &&
+                notice.outputRecovery?.fromBoundarySeq !== undefined
+              )
+                settled.continuedFromCallId = boundaryCallId(
+                  ownership.runtimeSessionId,
+                  notice.outputRecovery.fromBoundarySeq
+                );
+            }
             receiptAttempted = true;
             await commitDispatchReceipt(
               ledger,
@@ -3462,6 +3502,7 @@ function attachDurableDispatch(
             continue;
           }
           if (chunk.type === 'stream-reset') {
+            thinking?.('reset');
             lookupPreview = new SessionLookupPreview(lookupTurn);
             retractToolDrafts();
             if (previewChunkIndex)
@@ -3472,6 +3513,10 @@ function attachDurableDispatch(
             previewEpoch = `${attemptId}:retry:${++clearedBlocks}`;
             previewChunkIndex = 0;
           }
+          if (chunk.type === 'reasoning-delta' && chunk.text)
+            thinking?.(chunk.publicSummary ? 'output' : 'reasoning');
+          if ((chunk.type === 'text-delta' && chunk.text) || chunk.type === 'tool-call-delta')
+            thinking?.('output');
           if (
             (chunk.type === 'text-delta' ||
               (chunk.type === 'reasoning-delta' && chunk.publicSummary)) &&
@@ -3680,6 +3725,7 @@ function attachDurableDispatch(
         }
         throw error;
       } finally {
+        thinking?.('output');
         if (!retryEndsWithRun) publishRetry(null);
         modelTimings.delete(options);
         hold.retrySelection?.close(attemptId);

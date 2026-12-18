@@ -53,6 +53,11 @@
   gap: 0;
   padding: 0;
 }
+.keeco-list-item-button[data-variant='media-row'] {
+  gap: 0;
+  padding: 0;
+  color: var(--keeco-color-on-media);
+}
 
 /* Search results share one selected state for pointer and combobox navigation. */
 .keeco-list-item-button[data-variant='option'] {

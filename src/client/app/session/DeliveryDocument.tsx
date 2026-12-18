@@ -9,7 +9,7 @@ import {
   type PluginDeliveryLayout,
   type PluginDeliverySource
 } from '@keeco/contracts';
-import { Button, IconButton } from '@keeco/components/basic';
+import { Button, Disclosure, IconButton } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import {
   AttachmentDownload,
@@ -17,7 +17,14 @@ import {
   attachmentDownloadUrl,
   type DeliveryMedia
 } from './SessionMedia';
+import { KnowledgeDelivery } from '@keeco/plugins/knowledge-subscription/client';
 import './deliveryDocument.css';
+
+export interface LocalDelivery {
+  sessionId: string;
+  time?: string | undefined;
+  archived: boolean;
+}
 
 const layoutNames: Record<PluginDeliveryLayout, string> = {
   paper: '报纸版式',
@@ -107,11 +114,17 @@ function Citation({ source }: { source: PluginDeliverySource }) {
 export function DeliveryDocument({
   document,
   title,
+  brief,
   media
 }: {
   document: PluginDeliveryDocument;
   title: string;
   media?: DeliveryMedia;
+  brief?: LocalDelivery & {
+    planId?: string | undefined;
+    artifactId: string;
+    installationId: string;
+  };
 }) {
   const [choice, setChoice] = useState<PluginDeliveryLayout | null>(rememberedLayout);
   const suggested = pluginDeliveryLayouts.find((layout) => layout === document.layout);
@@ -135,6 +148,129 @@ export function DeliveryDocument({
       // Without storage the choice still holds for this reading.
     }
   };
+  const controls = (
+    <div className="sess-pub-layouts" role="group" aria-label={copy('版式')}>
+      {pluginDeliveryLayouts.map((option) => (
+        <IconButton
+          key={option}
+          type="text"
+          label={copy(layoutNames[option])}
+          icon={layoutIcons[option]}
+          active={layout === option}
+          aria-pressed={layout === option}
+          onClick={() => choose(option)}
+        />
+      ))}
+    </div>
+  );
+  const body = (
+    <ol className="sess-pub-items">
+      {document.items.map((item, index) => {
+        const citations = cited(item);
+        const image = item.image && (
+          <SessionImage
+            src={attachmentDownloadUrl(item.image.artifactId)}
+            caption={
+              item.image.credit ? copy('配图：{{v0}}', { v0: item.image.credit }) : copy('来源配图')
+            }
+          />
+        );
+        return (
+          <li key={index} className="sess-pub-item">
+            <div className="sess-pub-item-head">
+              {document.items.length > 1 && (
+                <span className="sess-pub-number" aria-hidden="true">
+                  {String(index + 1).padStart(2, '0')}
+                  {layout === 'cards' && (
+                    <small>/{String(document.items.length).padStart(2, '0')}</small>
+                  )}
+                </span>
+              )}
+              <div className="sess-pub-item-titles">
+                {item.tag && <span className="sess-pub-tag">{item.tag}</span>}
+                <h4 className="sess-pub-headline">{item.headline}</h4>
+                {item.deck && <p className="sess-pub-item-deck">{item.deck}</p>}
+              </div>
+              {brief &&
+                layout === 'paper' &&
+                citations.map((source) => (
+                  <a
+                    key={source.id}
+                    href={source.url}
+                    title={source.title || source.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="brief-origin"
+                  >
+                    {source.publisher || source.title || source.id}
+                    <ArrowUpRight size={14} aria-hidden />
+                  </a>
+                ))}
+            </div>
+            {brief && layout === 'paper' && image ? (
+              <Disclosure className="brief-photo">
+                <Disclosure.Summary>{copy('查看配图')}</Disclosure.Summary>
+                {image}
+              </Disclosure>
+            ) : (
+              image
+            )}
+            {layout === 'cards' ? (
+              <FoldedBody text={item.body}>{story(item.body)}</FoldedBody>
+            ) : (
+              <div className="sess-pub-body">{story(item.body)}</div>
+            )}
+            {(!brief || layout === 'cards') && citations.length > 0 && (
+              <div className="sess-pub-citations">
+                <span className="sess-pub-citations-label">{copy('来源')}</span>
+                <ul className="sess-pub-citation-list">
+                  {citations.map((source) => (
+                    <Citation key={source.id} source={source} />
+                  ))}
+                </ul>
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+  if (brief)
+    return (
+      <section
+        className="sess-message-bubble sess-delivery sess-pub"
+        data-layout={layout}
+        aria-label={title}
+        data-subscription
+      >
+        <KnowledgeDelivery
+          delivery={brief}
+          document={document}
+          controls={controls}
+          downloads={
+            copyFile && (
+              <AttachmentDownload id={copyFile.artifactId} name={copyFile.fileName}>
+                {copy('下载简报')}
+              </AttachmentDownload>
+            )
+          }
+          citations={
+            <>
+              <ul className="sess-pub-citation-list">
+                {document.sources.map((source) => (
+                  <Citation key={source.id} source={source} />
+                ))}
+              </ul>
+              {media?.evidenceId && (
+                <AttachmentDownload id={media.evidenceId}>{copy('来源证据')}</AttachmentDownload>
+              )}
+            </>
+          }
+        >
+          {body}
+        </KnowledgeDelivery>
+      </section>
+    );
   return (
     <section
       className="sess-message-bubble sess-delivery sess-pub"
@@ -146,73 +282,13 @@ export function DeliveryDocument({
           {media?.name && <span className="sess-pub-brand">{media.name}</span>}
           {meta && <span className="sess-pub-meta">{meta}</span>}
         </div>
-        <div className="sess-pub-layouts" role="group" aria-label={copy('版式')}>
-          {pluginDeliveryLayouts.map((option) => (
-            <IconButton
-              key={option}
-              type="text"
-              label={copy(layoutNames[option])}
-              icon={layoutIcons[option]}
-              active={layout === option}
-              aria-pressed={layout === option}
-              onClick={() => choose(option)}
-            />
-          ))}
-        </div>
+        {controls}
       </header>
       <div className="sess-pub-head">
         <h3 className="sess-pub-title">{document.title}</h3>
         {document.deck && <p className="sess-pub-deck">{document.deck}</p>}
       </div>
-      <ol className="sess-pub-items">
-        {document.items.map((item, index) => {
-          const citations = cited(item);
-          return (
-            <li key={index} className="sess-pub-item">
-              <div className="sess-pub-item-head">
-                {document.items.length > 1 && (
-                  <span className="sess-pub-number" aria-hidden="true">
-                    {String(index + 1).padStart(2, '0')}
-                    {layout === 'cards' && (
-                      <small>/{String(document.items.length).padStart(2, '0')}</small>
-                    )}
-                  </span>
-                )}
-                <div className="sess-pub-item-titles">
-                  {item.tag && <span className="sess-pub-tag">{item.tag}</span>}
-                  <h4 className="sess-pub-headline">{item.headline}</h4>
-                  {item.deck && <p className="sess-pub-item-deck">{item.deck}</p>}
-                </div>
-              </div>
-              {item.image && (
-                <SessionImage
-                  src={attachmentDownloadUrl(item.image.artifactId)}
-                  caption={
-                    item.image.credit
-                      ? copy('配图：{{v0}}', { v0: item.image.credit })
-                      : copy('来源配图')
-                  }
-                />
-              )}
-              {layout === 'cards' ? (
-                <FoldedBody text={item.body}>{story(item.body)}</FoldedBody>
-              ) : (
-                <div className="sess-pub-body">{story(item.body)}</div>
-              )}
-              {citations.length > 0 && (
-                <div className="sess-pub-citations">
-                  <span className="sess-pub-citations-label">{copy('来源')}</span>
-                  <ul className="sess-pub-citation-list">
-                    {citations.map((source) => (
-                      <Citation key={source.id} source={source} />
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+      {body}
       {(copyFile || media?.evidenceId) && (
         <footer className="sess-pub-footer">
           {copyFile && (

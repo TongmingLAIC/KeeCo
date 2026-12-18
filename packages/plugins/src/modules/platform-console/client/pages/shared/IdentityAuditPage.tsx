@@ -1,8 +1,15 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronRight, History, RefreshCw, TriangleAlert } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronRight,
+  History,
+  RefreshCw,
+  ScrollText,
+  TriangleAlert
+} from 'lucide-react';
 import {
   ListItemButton,
   Button,
@@ -11,14 +18,15 @@ import {
   Modal,
   UnifiedSearchInput
 } from '@keeco/components/basic';
-import { DataTable } from '@keeco/components';
+import { DataTable, type DataTableProps } from '@keeco/components';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { ApiError, auditApi, type AuditEntry } from '@keeco/shared/api';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { formatFullDateTime } from '@keeco/shared/domain';
+import { PlatformReportSummary } from './PlatformReportSummary';
 import { AuditDetailDrawer } from './AuditDetailDrawer';
-import { auditRecordTitle } from '@keeco/plugins/console-ui/client/pages/shared/auditDisplay';
+import { platformAuditTitle } from './platformAuditDisplay';
 import './IdentityAuditPage.css';
 
 const PAGE_SIZE = 50;
@@ -39,6 +47,15 @@ function sameFilters(left: Filters, right: Filters) {
   return (Object.keys(filterKeys) as (keyof Filters)[]).every(
     (key) => (left[key]?.trim() ?? '') === (right[key]?.trim() ?? '')
   );
+}
+
+function auditQuery(source: URLSearchParams) {
+  const query = new URLSearchParams();
+  for (const key of [...Object.values(filterKeys), 'auditOffset']) {
+    const value = source.get(key);
+    if (value !== null) query.set(key, value);
+  }
+  return query;
 }
 
 function auditId(value: string | undefined, fallback = '未记录') {
@@ -78,16 +95,46 @@ const fields = [
   ['resourceId', '对象 ID', '输入完整对象 ID', 256]
 ] as const;
 
+function relatedAudit(filters: Filters, rows: AuditEntry[], complete: boolean, timezone: string) {
+  const { resourceType, resourceId, tenantId, action } = filters;
+  const id = resourceId || tenantId;
+  const isTenant = resourceId ? resourceType === 'tenant' : Boolean(tenantId);
+  const name = isTenant && rows.find((row) => row.tenantId === id && row.tenantName)?.tenantName;
+  const facts: [string, ReactNode][] = [];
+  if (id) facts.push(['筛选范围', resourceId ? '关联对象' : '所属企业']);
+  for (const [key, label] of fields) {
+    const value = filters[key];
+    if (!value) continue;
+    if (name && resourceId && key === 'resourceType') continue;
+    if (name && key === (resourceId ? 'resourceId' : 'tenantId'))
+      facts.push(['关联对象', <span title={value}>{name}</span>]);
+    else facts.push([label, value]);
+  }
+  if (action && complete) facts.push(['匹配记录', rows.length + ' 条']);
+  facts.push(['时区', timezone]);
+  return {
+    title: name || id || platformAuditTitle(action ?? ''),
+    subtitle: resourceId
+      ? '按对象类型和对象标识查询'
+      : tenantId
+        ? '按所属企业查询'
+        : '筛选动作 · ' + action,
+    facts
+  };
+}
+
 function AuditFilters({
   filters,
   invalid,
   related,
-  onApply
+  onApply,
+  onFilter
 }: {
   filters: Filters;
   invalid: boolean;
   related: boolean;
   onApply: (filters: Filters) => void;
+  onFilter: (filters: Filters) => void;
 }) {
   const [action, setAction] = useState(filters.action ?? '');
   const [draft, setDraft] = useState<Filters>();
@@ -102,7 +149,9 @@ function AuditFilters({
     applied.current = next;
     setAction(next.action ?? '');
     setDraft(undefined);
-    onApply(next);
+    if (draft && (next.action?.trim() || next.tenantId?.trim() || next.resourceId?.trim()))
+      onFilter(next);
+    else onApply(next);
   };
   useEffect(() => {
     if (draft || action.trim() === (applied.current.action?.trim() ?? '')) return;
@@ -117,7 +166,7 @@ function AuditFilters({
   return (
     <>
       {related ? (
-        <Button type="text" className="platform-related-action" onClick={open}>
+        <Button type="text" onClick={open}>
           更多筛选
           <ChevronRight size={16} aria-hidden />
         </Button>
@@ -129,11 +178,12 @@ function AuditFilters({
                 清除筛选
               </Button>
             )}
-            <Button variant="outlined" onClick={open}>
+            <Button color="primary" variant="filled" onClick={open}>
               更多筛选
             </Button>
             <UnifiedSearchInput
               className="identity-audit-action-query"
+              presentation="navigation"
               aria-label="按动作代码筛选"
               placeholder="按动作代码筛选"
               allowClear
@@ -160,12 +210,13 @@ function AuditFilters({
           destroyOnHidden
           title={
             <div className="platform-detail-heading">
-              <History size={18} aria-hidden />
-              筛选审计记录
+              <ScrollText size={20} aria-hidden />
+              <strong>筛选审计记录</strong>
             </div>
           }
           onCancel={() => setDraft(undefined)}
           cancelText="取消"
+          cancelButtonProps={{ color: 'primary', variant: 'filled' }}
           okText="筛选"
           onOk={() => submit(draft)}
         >
@@ -317,10 +368,7 @@ export default function IdentityAuditPage() {
   };
   const restoreOrigin = () => {
     pendingFocus.current = search.get('auditReturnFocus') ?? '';
-    const origin = new URLSearchParams(search.get('auditOrigin') ?? '');
-    for (const key of [...origin.keys()])
-      if (!Object.values(filterKeys).some((param) => param === key) && key !== 'auditOffset')
-        origin.delete(key);
+    const origin = auditQuery(new URLSearchParams(search.get('auditOrigin') ?? ''));
     for (const [key, value] of search) if (!key.startsWith('audit')) origin.set(key, value);
     setSelected(undefined);
     setSearch(origin);
@@ -333,48 +381,73 @@ export default function IdentityAuditPage() {
   const requestedPage = Math.floor(offset / PAGE_SIZE) + 1;
   const shownPage = Math.floor(shownOffset / PAGE_SIZE) + 1;
 
-  const related = search.has('auditOrigin') && !blocking;
+  const paged = shownOffset > 0 || shownHasMore;
+  const related =
+    search.has('auditOrigin') &&
+    !blocking &&
+    (filters.resourceId || filters.tenantId || filters.action)
+      ? relatedAudit(filters, rows, !paged && (query.isSuccess || showCommitted), timezone)
+      : undefined;
+  const drillDown = (next: Filters) => {
+    const origin = auditQuery(new URLSearchParams(search.get('auditOrigin') ?? search));
+    apply(next, { origin: origin.toString(), focus: search.get('auditReturnFocus') ?? entry?.id });
+  };
   const filterControls = (
     <AuditFilters
       filters={filters}
       invalid={failure === 'invalid'}
-      related={related}
+      related={Boolean(related)}
       onApply={apply}
+      onFilter={drillDown}
     />
   );
-  const relatedTitle = filters.action
-    ? auditRecordTitle(filters.action)
-    : filters.tenantId
-      ? rows[0]?.tenantName || filters.tenantId
-      : (filters.resourceType === 'tenant' &&
-          rows[0]?.tenantId === filters.resourceId &&
-          rows[0]?.tenantName) ||
-        filters.resourceId;
-  const drillDown = (next: Filters) => {
-    const origin = new URLSearchParams(search.get('auditOrigin') ?? search.toString());
-    origin.delete('auditReturnFocus');
-    origin.delete('auditOrigin');
-    apply(next, { origin: origin.toString(), focus: search.get('auditReturnFocus') ?? entry?.id });
+  type Column = NonNullable<DataTableProps<AuditEntry>['columns']>[number];
+  const actionColumn: Column = {
+    title: '动作',
+    width: related ? '25%' : '27.3%',
+    render: (_, row) => (
+      <ListItemButton
+        variant="cell"
+        className="identity-audit-action"
+        data-audit-row={row.id}
+        title={row.action}
+        aria-label={platformAuditTitle(row.action) + ' · ' + row.action}
+        onClick={() => openRow(row.id)}
+      >
+        {!related && <History size={18} aria-hidden />}
+        {platformAuditTitle(row.action)}
+      </ListItemButton>
+    )
+  };
+  const dateColumn: Column = {
+    title: '时间',
+    width: related ? '25%' : '18.75%',
+    render: (_, row) => (
+      <time title={formatFullDateTime(row.createdAt) + ' · ' + timezone} dateTime={row.createdAt}>
+        {new Date(row.createdAt).toLocaleDateString(undefined, {
+          month: 'long',
+          day: 'numeric'
+        })}
+      </time>
+    )
   };
   const unauthorized = failure === 'unauthorized';
   return (
     <ProPageContainer surface="admin">
-      <div className={related ? 'identity-audit-page platform-related' : 'identity-audit-page'}>
+      <div
+        className={
+          related ? 'identity-audit-page platform-related platform-report' : 'identity-audit-page'
+        }
+      >
         <PagePanel
           flush
           title={
             unauthorized ? undefined : related ? (
               <span className="platform-detail-heading">
-                <History size={20} aria-hidden />
+                <ScrollText size={23} aria-hidden />
                 <span>
-                  <strong>{relatedTitle}</strong>
-                  <small>
-                    {filters.action
-                      ? '筛选动作 · ' + filters.action
-                      : filters.tenantId
-                        ? '按企业查询'
-                        : '按对象类型和对象标识查询'}
-                  </small>
+                  <strong>{related.title}</strong>
+                  <small>{related.subtitle}</small>
                 </span>
               </span>
             ) : (
@@ -397,7 +470,7 @@ export default function IdentityAuditPage() {
               </>
             )
           }
-          className={unauthorized ? 'identity-audit identity-audit-expired' : 'identity-audit'}
+          className={unauthorized ? 'identity-audit platform-report-result' : 'identity-audit'}
           aria-busy={busy || undefined}
         >
           {pageFailed && (
@@ -435,6 +508,7 @@ export default function IdentityAuditPage() {
             />
           ) : failure === 'unauthorized' ? (
             <ContentState
+              layout="fill"
               tone="warning"
               icon={<TriangleAlert size={32} aria-hidden />}
               title="登录状态已过期"
@@ -442,7 +516,8 @@ export default function IdentityAuditPage() {
               actions={
                 <>
                   <Button
-                    variant="outlined"
+                    color="primary"
+                    variant="filled"
                     onClick={() => navigate(pathname.replace(/\/audit\/?$/, '') || '/')}
                   >
                     返回首页
@@ -495,40 +570,10 @@ export default function IdentityAuditPage() {
                 rowClassName={() => 'identity-audit-row'}
                 onRow={(row) => ({ onClick: () => openRow(row.id) })}
                 columns={[
-                  {
-                    title: '动作',
-                    width: related ? '30%' : '26%',
-                    render: (_, row) => (
-                      <ListItemButton
-                        variant="cell"
-                        className="identity-audit-action"
-                        data-audit-row={row.id}
-                        title={row.action}
-                        aria-label={auditRecordTitle(row.action) + ' · ' + row.action}
-                        onClick={() => openRow(row.id)}
-                      >
-                        {!related && <History size={18} aria-hidden />}
-                        {auditRecordTitle(row.action)}
-                      </ListItemButton>
-                    )
-                  },
-                  {
-                    title: '时间',
-                    width: related ? '22%' : '19%',
-                    render: (_, row) => (
-                      <time
-                        title={formatFullDateTime(row.createdAt) + ' · ' + timezone}
-                        dateTime={row.createdAt}
-                      >
-                        {new Date(row.createdAt).toLocaleDateString(undefined, {
-                          month: 'long',
-                          day: 'numeric'
-                        })}
-                      </time>
-                    )
-                  },
+                  ...(related ? [dateColumn, actionColumn] : [actionColumn, dateColumn]),
                   {
                     title: '企业',
+                    width: related ? undefined : '18.25%',
                     render: (_, row) =>
                       row.tenantName ? (
                         <span title={row.tenantId}>{row.tenantName}</span>
@@ -549,8 +594,8 @@ export default function IdentityAuditPage() {
                     ? []
                     : [
                         {
-                          title: '操作',
-                          width: '18%',
+                          title: <span>操作</span>,
+                          width: '19%',
                           render: (_: unknown, row: AuditEntry) => (
                             <Button type="link" onClick={() => openRow(row.id)}>
                               查看详情
@@ -562,13 +607,13 @@ export default function IdentityAuditPage() {
               />
             )
           )}
-          {!blocking && (query.isSuccess || showCommitted) && (
+          {!blocking && (!related || paged) && (query.isSuccess || showCommitted) && (
             <div className="platform-table-footer">
               <span>
                 {shownOffset || shownHasMore ? '第 ' + shownPage + ' 页 · ' : ''}当前显示{' '}
                 {rows.length} 条记录
               </span>
-              {(shownOffset > 0 || shownHasMore) && (
+              {paged && (
                 <div className="identity-audit-paging-actions">
                   {shownHasMore && nextExceeds && <span>已到查询范围上限，请缩小查询条件。</span>}
                   <Button
@@ -591,36 +636,21 @@ export default function IdentityAuditPage() {
           )}
           {related && (
             <div className="identity-audit-return">
+              <Button
+                presentation="inline-inherit"
+                type="text"
+                icon={<ArrowLeft size={16} aria-hidden />}
+                onClick={restoreOrigin}
+              >
+                返回
+              </Button>
               <Button type="primary" onClick={restoreOrigin}>
                 返回原查询
               </Button>
             </div>
           )}
         </PagePanel>
-        {related && (
-          <PagePanel title="相关信息">
-            <dl className="platform-fields">
-              {fields.map(
-                ([key, label]) =>
-                  filters[key] && (
-                    <div key={key}>
-                      <dt>{label}</dt>
-                      <dd>{filters[key]}</dd>
-                    </div>
-                  )
-              )}
-              <div>
-                <dt>本页记录</dt>
-                <dd>{rows.length} 条</dd>
-              </div>
-              <div>
-                <dt>时区</dt>
-                <dd>{timezone}</dd>
-              </div>
-            </dl>
-            {filterControls}
-          </PagePanel>
-        )}
+        {related && <PlatformReportSummary facts={related.facts} actions={filterControls} />}
       </div>
       <AuditDetailDrawer
         entry={entry}

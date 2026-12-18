@@ -141,13 +141,18 @@ function markerShape(
   cx: number,
   cy: number,
   color: string,
-  outline?: string
+  outline?: string,
+  outlineWidth?: number
 ): string {
   const r = Math.max(1, size / 2);
   // c:marker/c:spPr/a:ln colours the marker's ring separately from its fill;
   // without one the ring matches the fill (the previous behaviour).
   const ring = outline ?? color;
-  const stroke = `fill="${color}" stroke="${ring}" stroke-width="1"`;
+  // a:ln@w is the ring stroke width in pt; px is 4/3 of it.
+  const ringWidth = outlineWidth !== undefined ? ((outlineWidth * 4) / 3).toFixed(2) : '1';
+  const stroke = `fill="${color}" stroke="${ring}" stroke-width="${ringWidth}"`;
+  // Stroke-only glyphs (x, star, plus, dash) keep their fill="none" form.
+  const lineStroke = `fill="none" stroke="${ring}" stroke-width="${ringWidth === '1' ? '1.5' : ringWidth}"`;
   switch (symbol) {
     case 'square':
       return `<rect x="${(cx - r).toFixed(2)}" y="${(cy - r).toFixed(2)}" width="${(2 * r).toFixed(2)}" height="${(2 * r).toFixed(2)}" ${stroke}/>`;
@@ -156,17 +161,84 @@ function markerShape(
     case 'triangle':
       return `<polygon points="${cx.toFixed(2)},${(cy - r).toFixed(2)} ${(cx + r).toFixed(2)},${(cy + r).toFixed(2)} ${(cx - r).toFixed(2)},${(cy + r).toFixed(2)}" ${stroke}/>`;
     case 'x':
-      return `<path d="M${(cx - r).toFixed(2)},${(cy - r).toFixed(2)}L${(cx + r).toFixed(2)},${(cy + r).toFixed(2)}M${(cx + r).toFixed(2)},${(cy - r).toFixed(2)}L${(cx - r).toFixed(2)},${(cy + r).toFixed(2)}" fill="none" stroke="${ring}" stroke-width="1.5"/>`;
+      return `<path d="M${(cx - r).toFixed(2)},${(cy - r).toFixed(2)}L${(cx + r).toFixed(2)},${(cy + r).toFixed(2)}M${(cx + r).toFixed(2)},${(cy - r).toFixed(2)}L${(cx - r).toFixed(2)},${(cy + r).toFixed(2)}" ${lineStroke}/>`;
     case 'star':
     case 'plus':
-      return `<path d="M${cx.toFixed(2)},${(cy - r).toFixed(2)}V${(cy + r).toFixed(2)}M${(cx - r).toFixed(2)},${cy.toFixed(2)}H${(cx + r).toFixed(2)}" fill="none" stroke="${ring}" stroke-width="1.5"/>`;
+      return `<path d="M${cx.toFixed(2)},${(cy - r).toFixed(2)}V${(cy + r).toFixed(2)}M${(cx - r).toFixed(2)},${cy.toFixed(2)}H${(cx + r).toFixed(2)}" ${lineStroke}/>`;
     case 'dot':
       return `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${Math.max(0.8, r * 0.5).toFixed(2)}" ${stroke}/>`;
     case 'dash':
-      return `<path d="M${(cx - r).toFixed(2)},${cy.toFixed(2)}H${(cx + r).toFixed(2)}" fill="none" stroke="${ring}" stroke-width="1.5"/>`;
+      return `<path d="M${(cx - r).toFixed(2)},${cy.toFixed(2)}H${(cx + r).toFixed(2)}" ${lineStroke}/>`;
     default:
       return `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${r.toFixed(2)}" ${stroke}/>`;
   }
+}
+
+/** c:errBars half-length per point, from c:errValType and c:val. fixedVal is
+ *  c:val absolute units, stdErr the series standard error, stdDev scales the
+ *  sample deviation by c:val, percentage scales each point by c:val percent. */
+function errorBarHalfLength(
+  errorBar: NonNullable<DisplayChart['series'][number]['errorBar']>,
+  measured: number[]
+): (value: number) => number {
+  const { type, value: amount } = errorBar;
+  const mean = measured.length ? measured.reduce((a, b) => a + b, 0) / measured.length : 0;
+  const variance =
+    measured.length > 1
+      ? measured.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (measured.length - 1)
+      : 0;
+  const deviation = Math.sqrt(variance);
+  return (value: number): number => {
+    switch (type) {
+      case 'stdErr':
+        return measured.length > 0 ? deviation / Math.sqrt(measured.length) : 0;
+      case 'stdDev':
+        return deviation * (amount ?? 1);
+      case 'percentage':
+        return Math.abs(value) * ((amount ?? 5) / 100);
+      default:
+        return amount ?? 0;
+    }
+  };
+}
+
+/** c:errBarType "plus"/"minus" draws a one-sided whisker: plus keeps only the
+ *  upper half (from the value up), minus only the lower half, both keeps all. */
+function errorBarEnds(
+  value: number,
+  whisker: number,
+  direction: 'both' | 'plus' | 'minus' | undefined
+): { high: number; low: number } {
+  const high = direction === 'minus' ? value : value + whisker;
+  const low = direction === 'plus' ? value : value - whisker;
+  return { high, low };
+}
+
+/** c:errBars: a stem between the two ends of the whisker, with a cap at each
+ *  drawn end running perpendicular to the stem. A one-sided whisker caps only
+ *  its far end (the value end sits on the point). */
+function errorBarWhisker(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  color: string,
+  capStart = true,
+  capEnd = true,
+  strokeWidth = 1
+): string {
+  const cap = 4;
+  const width = strokeWidth.toFixed(2);
+  const vertical = Math.abs(x1 - x2) < Math.abs(y1 - y2);
+  const capLine = (cx: number, cy: number) =>
+    vertical
+      ? `<line x1="${(cx - cap).toFixed(2)}" y1="${cy.toFixed(2)}" x2="${(cx + cap).toFixed(2)}" y2="${cy.toFixed(2)}" stroke="${color}" stroke-width="${width}"/>`
+      : `<line x1="${cx.toFixed(2)}" y1="${(cy - cap).toFixed(2)}" x2="${cx.toFixed(2)}" y2="${(cy + cap).toFixed(2)}" stroke="${color}" stroke-width="${width}"/>`;
+  return (
+    `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${color}" stroke-width="${width}"/>` +
+    (capStart ? capLine(x1, y1) : '') +
+    (capEnd ? capLine(x2, y2) : '')
+  );
 }
 
 /** Solve an n×n linear system with Gaussian elimination; undefined when the
@@ -218,7 +290,10 @@ function trendlineFit(
   type: 'linear' | 'exp' | 'log' | 'poly' | 'power' | 'movingAvg',
   order: number | undefined,
   period: number | undefined,
-  samples: Array<{ index: number; value: number }>
+  samples: Array<{ index: number; value: number }>,
+  forward = 0,
+  backward = 0,
+  intercept?: number
 ): Array<{ index: number; value: number }> | undefined {
   const n = samples.length;
   if (type === 'movingAvg') {
@@ -267,6 +342,13 @@ function trendlineFit(
         return coeffs.reduce((sum, c, power) => sum + c * index ** power, 0);
       }
       default: {
+        // c:intercept pins the y-intercept: slope = Σx(y-b)/Σx² with b fixed.
+        if (intercept !== undefined) {
+          const sumXX = xs.reduce((a, x) => a + x * x, 0);
+          if (sumXX === 0) return NaN;
+          const slope = xs.reduce((a, x, i) => a + x * (ys[i]! - intercept), 0) / sumXX;
+          return slope * index + intercept;
+        }
         const fit = linearFit(xs, ys);
         return fit ? fit.slope * index + fit.intercept : NaN;
       }
@@ -277,9 +359,50 @@ function trendlineFit(
     if (ys.some((y) => y <= 0)) return undefined;
   }
   if (type === 'log' && xs.some((x) => x + 1 <= 0)) return undefined;
-  const out = samples.map((s) => ({ index: s.index, value: at(s.index) }));
+  // c:forward/c:backward extend the fitted curve past the first/last data point.
+  const indices = [
+    ...Array.from({ length: Math.max(0, Math.floor(backward)) }, (_, i) => xs[0]! - backward + i),
+    ...samples.map((s) => s.index),
+    ...Array.from({ length: Math.max(0, Math.floor(forward)) }, (_, i) => xs[n - 1]! + i + 1)
+  ];
+  const out = indices.map((index) => ({ index, value: at(index) }));
   if (out.some((point) => !Number.isFinite(point.value))) return undefined;
   return out;
+}
+
+/** c:trendline/c:dispEqn + c:dispRSqr: the fitted equation and/or R² shown
+ *  beside the trendline. Only the linear fit has a printable slope/intercept;
+ *  other types show R² alone. */
+function trendlineLabelText(
+  type: 'linear' | 'exp' | 'log' | 'poly' | 'power' | 'movingAvg',
+  samples: Array<{ index: number; value: number }>,
+  fitted: Array<{ index: number; value: number }>,
+  dispEqn: boolean,
+  dispRSqr: boolean
+): string | undefined {
+  const xs = samples.map((s) => s.index);
+  const ys = samples.map((s) => s.value);
+  const parts: string[] = [];
+  if (dispEqn && type === 'linear') {
+    const fit = linearFit(xs, ys);
+    if (fit) {
+      const round = (n: number) => Math.round(n * 1000) / 1000;
+      const sign = fit.intercept < 0 ? '-' : '+';
+      parts.push(`y = ${round(fit.slope)}x ${sign} ${round(Math.abs(fit.intercept))}`);
+    }
+  }
+  if (dispRSqr) {
+    const mean = ys.reduce((a, b) => a + b, 0) / ys.length;
+    const ssTot = ys.reduce((a, y) => a + (y - mean) ** 2, 0);
+    const byIndex = new Map(fitted.map((f) => [f.index, f.value]));
+    const ssRes = samples.reduce((a, s) => {
+      const pred = byIndex.get(s.index);
+      return pred === undefined ? a : a + (s.value - pred) ** 2;
+    }, 0);
+    const r2 = ssTot > 0 ? 1 - ssRes / ssTot : 1;
+    parts.push(`R² = ${Math.round(r2 * 1000) / 1000}`);
+  }
+  return parts.length ? parts.join('  ') : undefined;
 }
 
 /** Ordinary least-squares line y = slope·x + intercept. */
@@ -421,26 +544,48 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const categorySlot = (index: number) => (reversedCategory ? groupsForSlot - 1 - index : index);
   const zeroX = valueX(0),
     zeroY = valueY(0);
+  // The category axis crosses the value axis at zero (c:crosses autoZero, the
+  // default), so on a column/line chart it rides the zero line. For all-positive
+  // data that is the bottom edge (unchanged); for all-negative data the zero line
+  // is the top edge, so the axis and its labels move there instead of staying at
+  // the bottom. c:valAx/c:crossesAt overrides the crossing value. c:crosses=max
+  // still pins it to the top. Bar charts keep their left-hand axis; mixed-sign
+  // data keeps the bottom axis with a separate zero line.
+  const crossesAt = chart.categoryAxisCrossesAt;
+  const categoryAxisLineY =
+    crossesAt !== undefined && crossesAt > min && crossesAt < max
+      ? valueY(crossesAt)
+      : chart.categoryAxisAtMin === true
+        ? y + h
+        : max <= 0 && min < 0
+          ? y
+          : y + h;
+  // True when the category axis is not on the bottom edge (so its labels sit
+  // above it like a far-end axis).
+  const categoryAxisRaised = categoryAxisLineY < y + h - 0.5;
   const axisColor = chart.axisLabelStyle?.color ?? ink;
   const categoryColor = chart.categoryLabelStyle?.color ?? axisColor;
   const dataColor = chart.dataLabelStyle?.color ?? ink;
   const titleColor = chart.titleStyle?.color ?? ink;
   const legendColor = chart.legendStyle?.color ?? ink;
+  // c:chartSpace/c:txPr sets the chart-wide default font; a per-part txPr wins.
+  const defaultFont = chart.chartTextStyle?.fontFamily ?? 'Arial';
+  const defaultEaFont = chart.chartTextStyle?.eaFontFamily;
   const axisFont = cssFontFamily(
-    chart.axisLabelStyle?.fontFamily ?? 'Arial',
-    chart.axisLabelStyle?.eaFontFamily
+    chart.axisLabelStyle?.fontFamily ?? defaultFont,
+    chart.axisLabelStyle?.eaFontFamily ?? defaultEaFont
   );
   const categoryFont = cssFontFamily(
-    chart.categoryLabelStyle?.fontFamily ?? 'Arial',
-    chart.categoryLabelStyle?.eaFontFamily
+    chart.categoryLabelStyle?.fontFamily ?? defaultFont,
+    chart.categoryLabelStyle?.eaFontFamily ?? defaultEaFont
   );
   const titleFont = cssFontFamily(
-    chart.titleStyle?.fontFamily ?? 'Arial',
-    chart.titleStyle?.eaFontFamily
+    chart.titleStyle?.fontFamily ?? defaultFont,
+    chart.titleStyle?.eaFontFamily ?? defaultEaFont
   );
   const legendFont = cssFontFamily(
-    chart.legendStyle?.fontFamily ?? 'Arial',
-    chart.legendStyle?.eaFontFamily
+    chart.legendStyle?.fontFamily ?? defaultFont,
+    chart.legendStyle?.eaFontFamily ?? defaultEaFont
   );
   const axisStroke = chart.axisLineColor ?? '#94A3B8';
   const categoryAxisStroke = chart.categoryAxisLineColor ?? axisStroke;
@@ -562,40 +707,57 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   });
   // Axis captions (c:catAx/c:title, c:valAx/c:title). On a column chart the
   // value-axis title runs vertically at the far left and the category-axis
-  // title sits under the category labels; a bar chart swaps them.
-  const axisTitleAttrs = `text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}"`;
-  const verticalTitle = (text: string, cx: number, cy: number) =>
-    `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" transform="rotate(-90 ${cx.toFixed(2)} ${cy.toFixed(2)})" ${axisTitleAttrs}>${escape(text)}</text>`;
-  const horizontalTitle = (text: string, cx: number, cy: number) =>
-    `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" ${axisTitleAttrs}>${escape(text)}</text>`;
+  // title sits under the category labels; a bar chart swaps them. A caption's
+  // own c:title/c:txPr overrides the axis tick-label style.
+  const titleAttrs = (style: DisplayChart['axisLabelStyle']) => {
+    const size = ((style?.fontSizePt ?? chart.axisLabelStyle?.fontSizePt ?? 10) * 4) / 3;
+    const color = style?.color ?? axisColor;
+    const font = cssFontFamily(
+      style?.fontFamily ?? chart.axisLabelStyle?.fontFamily ?? defaultFont,
+      style?.eaFontFamily ?? chart.axisLabelStyle?.eaFontFamily ?? defaultEaFont
+    );
+    return `text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(font)}"${chartTextWeight(style ?? chart.axisLabelStyle)} fill="${color}"`;
+  };
+  const verticalTitle = (text: string, cx: number, cy: number, attrs: string) =>
+    `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" transform="rotate(-90 ${cx.toFixed(2)} ${cy.toFixed(2)})" ${attrs}>${escape(text)}</text>`;
+  const horizontalTitle = (text: string, cx: number, cy: number, attrs: string) =>
+    `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" ${attrs}>${escape(text)}</text>`;
   // c:title/c:txPr/a:bodyPr@rot overrides the default orientation: 0° keeps the
   // caption horizontal, any other angle rotates it clockwise about its anchor.
-  const orientedTitle = (text: string, cx: number, cy: number, rotation: number | undefined) => {
+  const orientedTitle = (
+    text: string,
+    cx: number,
+    cy: number,
+    rotation: number | undefined,
+    attrs: string
+  ) => {
     if (rotation === undefined) return undefined;
     const transform =
       Math.abs(rotation) < 0.01
         ? ''
         : ` transform="rotate(${rotation} ${cx.toFixed(2)} ${cy.toFixed(2)})"`;
-    return `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}"${transform} ${axisTitleAttrs}>${escape(text)}</text>`;
+    return `<text x="${cx.toFixed(2)}" y="${cy.toFixed(2)}"${transform} ${attrs}>${escape(text)}</text>`;
   };
   const barChart = chart.kind === 'bar';
   if (chart.valueAxisTitle) {
+    const attrs = titleAttrs(chart.valueAxisTitleStyle);
     const cx = barChart ? x + w / 2 : item.x + geometry.axisTitleLine * 0.5;
     const cy = barChart ? y + h + geometry.axisPx * 1.1 + geometry.axisTitleLine : y + h / 2;
     body +=
-      orientedTitle(chart.valueAxisTitle, cx, cy, chart.valueAxisTitleRotation) ??
+      orientedTitle(chart.valueAxisTitle, cx, cy, chart.valueAxisTitleRotation, attrs) ??
       (barChart
-        ? horizontalTitle(chart.valueAxisTitle, cx, cy)
-        : verticalTitle(chart.valueAxisTitle, cx, cy));
+        ? horizontalTitle(chart.valueAxisTitle, cx, cy, attrs)
+        : verticalTitle(chart.valueAxisTitle, cx, cy, attrs));
   }
   if (chart.categoryAxisTitle) {
+    const attrs = titleAttrs(chart.categoryAxisTitleStyle);
     const cx = barChart ? item.x + geometry.axisTitleLine * 0.5 : x + w / 2;
     const cy = barChart ? y + h / 2 : y + h + geometry.categoryBaseline + geometry.axisTitleLine;
     body +=
-      orientedTitle(chart.categoryAxisTitle, cx, cy, chart.categoryAxisTitleRotation) ??
+      orientedTitle(chart.categoryAxisTitle, cx, cy, chart.categoryAxisTitleRotation, attrs) ??
       (barChart
-        ? verticalTitle(chart.categoryAxisTitle, cx, cy)
-        : horizontalTitle(chart.categoryAxisTitle, cx, cy));
+        ? verticalTitle(chart.categoryAxisTitle, cx, cy, attrs)
+        : horizontalTitle(chart.categoryAxisTitle, cx, cy, attrs));
   }
   // A deleted category axis drops both its line and its labels; tickLblPos=none
   // keeps the line but hides the labels, matching PowerPoint.
@@ -624,6 +786,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             ? x + w + 4
             : item.x + 4 - offsetExtra
           : x + ((slotIndex + 0.5) * w) / chart.categories.length;
+        // A raised category axis (all-negative at the top edge, or c:crossesAt
+        // lifting it) takes its labels with it: above the axis at the top, or
+        // just below it when it crosses mid-plot. crosses=min pins it back to the
+        // bottom, so it is no longer "at top".
+        const atTop =
+          !horizontal && categoryAxisLineY <= y + 0.5 && chart.categoryAxisAtMin !== true;
         // tickLblPos high/low places the labels at the far end of the axis: the
         // top of a column chart's category axis, or the right of a bar's.
         const labelY = horizontal
@@ -631,14 +799,20 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             (slotIndex * h) / chart.categories.length +
             (farEnd ? -geometry.categoryPx * 0.2 : geometry.categoryPx * 0.8) +
             lineIndex * geometry.categoryLineHeight
-          : farEnd
-            ? y - geometry.categoryPx * 0.4 + lineIndex * geometry.categoryLineHeight
-            : y +
-              h +
-              geometry.categoryBaseline +
-              offsetExtra +
-              lineIndex * geometry.categoryLineHeight +
-              (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
+          : farEnd || atTop
+            ? categoryAxisLineY -
+              geometry.categoryPx * 0.4 +
+              lineIndex * geometry.categoryLineHeight
+            : categoryAxisRaised
+              ? categoryAxisLineY +
+                geometry.categoryPx * 0.9 +
+                lineIndex * geometry.categoryLineHeight
+              : y +
+                h +
+                geometry.categoryBaseline +
+                offsetExtra +
+                lineIndex * geometry.categoryLineHeight +
+                (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
         // c:catAx/c:lblAlgn: ctr (default), l (start) or r (end) within the slot.
         const anchor = horizontal
           ? 'start'
@@ -647,7 +821,14 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             : chart.categoryLabelAlign === 'r'
               ? 'end'
               : 'middle';
-        body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${anchor}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}"${chartTextWeight(chart.categoryLabelStyle)} fill="${categoryColor}">${escape(line)}</text>`;
+        // c:catAx/c:txPr/a:bodyPr@rot rotates each category tick label about its
+        // own anchor.
+        const rot = chart.categoryLabelRotation;
+        const labelTransform =
+          rot !== undefined && Math.abs(rot) >= 0.01
+            ? ` transform="rotate(${rot} ${labelX.toFixed(2)} ${labelY.toFixed(2)})"`
+            : '';
+        body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}"${labelTransform} text-anchor="${anchor}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}"${chartTextWeight(chart.categoryLabelStyle)} fill="${categoryColor}">${escape(line)}</text>`;
       });
     });
   if (axisScale) {
@@ -659,15 +840,21 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const valueAxisFar = horizontal && chart.valueAxisAtMax === true;
     // Category-axis major gridlines run perpendicular to the category axis:
     // vertical on a column chart, horizontal on a bar chart. They fall on the
-    // category boundaries, including both plot edges.
+    // category boundaries (both plot edges), or on the category centres when
+    // c:crossBetween is midCat.
+    const midCategory = chart.categoryAxisMidCategory === true;
     if (chart.showCategoryGridlines) {
       const count = Math.max(1, chart.categories.length);
-      for (let index = 0; index <= count; index++) {
+      // Boundaries: 0..count fractions; midCat: count centres.
+      const fractions = midCategory
+        ? Array.from({ length: count }, (_, index) => (index + 0.5) / count)
+        : Array.from({ length: count + 1 }, (_, index) => index / count);
+      for (const fraction of fractions) {
         if (horizontal) {
-          const py = y + (index / count) * h;
+          const py = y + fraction * h;
           body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${categoryGridStroke}" stroke-width="${categoryGridStrokeWidth.toFixed(2)}"${categoryGridDash}/>`;
         } else {
-          const px = x + (index / count) * w;
+          const px = x + fraction * w;
           body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryGridStroke}" stroke-width="${categoryGridStrokeWidth.toFixed(2)}"${categoryGridDash}/>`;
         }
       }
@@ -682,21 +869,27 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const out = categoryTickMark === 'out' || categoryTickMark === 'cross';
       const into = categoryTickMark === 'in' || categoryTickMark === 'cross';
       const markSkip = chart.categoryTickMarkSkip;
-      for (let index = 0; index <= count; index++) {
+      // A tick on each category boundary (0 and the last included), or on each
+      // category centre when c:crossBetween is midCat.
+      const fractions = midCategory
+        ? Array.from({ length: count }, (_, index) => (index + 0.5) / count)
+        : Array.from({ length: count + 1 }, (_, index) => index / count);
+      fractions.forEach((fraction, index) => {
         // c:tickMarkSkip draws a tick every nth boundary (0 and the last always).
-        if (markSkip && index !== 0 && index !== count && index % markSkip !== 0) continue;
+        if (!midCategory && markSkip && index !== 0 && index !== count && index % markSkip !== 0)
+          return;
         if (horizontal) {
-          const py = y + (index / count) * h;
+          const py = y + fraction * h;
           const from = out ? x - 4 : x;
           const to = into ? x + 4 : x;
           body += `<line x1="${from.toFixed(2)}" y1="${py.toFixed(2)}" x2="${to.toFixed(2)}" y2="${py.toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
         } else {
-          const px = x + (index / count) * w;
-          const from = out ? y + h + 4 : y + h;
-          const to = into ? y + h - 4 : y + h;
+          const px = x + fraction * w;
+          const from = out ? categoryAxisLineY + 4 : categoryAxisLineY;
+          const to = into ? categoryAxisLineY - 4 : categoryAxisLineY;
           body += `<line x1="${px.toFixed(2)}" y1="${from.toFixed(2)}" x2="${px.toFixed(2)}" y2="${to.toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
         }
-      }
+      });
     }
     // A tick stub extends out from the axis line (out), into the plot (in) or
     // both ways (cross); majorTickMark=none draws none.
@@ -725,6 +918,15 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const minorTickMark = chart.valueAxis?.minorTickMark;
     const minorTickOut = minorTickMark === 'out' || minorTickMark === 'cross';
     const minorTickIn = minorTickMark === 'in' || minorTickMark === 'cross';
+    // c:minorGridlines/c:spPr overrides the major gridline colour/width/dash.
+    const minorGridStroke = chart.valueAxis?.minorGridlineColor ?? gridStroke;
+    const minorGridStrokeWidth =
+      chart.valueAxis?.minorGridlineWidth !== undefined
+        ? ((chart.valueAxis.minorGridlineWidth * 4) / 3).toFixed(2)
+        : gridStrokeWidth.toFixed(2);
+    const minorGridDash = chart.valueAxis?.minorGridlineDash
+      ? ` stroke-dasharray="${chart.valueAxis.minorGridlineDash}"`
+      : gridDash;
     if (
       (chart.valueAxis?.showMinorGridlines || minorTickMark) &&
       minorUnit !== undefined &&
@@ -741,7 +943,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (horizontal) {
           const px = valueX(rounded);
           if (chart.valueAxis?.showMinorGridlines)
-            body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}" opacity="0.5"${gridDash}/>`;
+            body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${minorGridStroke}" stroke-width="${minorGridStrokeWidth}" opacity="0.5"${minorGridDash}/>`;
           if (minorTickMark) {
             const from = minorTickOut ? y + h + 3 : y + h;
             const to = minorTickIn ? y + h - 3 : y + h;
@@ -750,7 +952,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         } else {
           const py = valueY(rounded);
           if (chart.valueAxis?.showMinorGridlines)
-            body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}" opacity="0.5"${gridDash}/>`;
+            body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${minorGridStroke}" stroke-width="${minorGridStrokeWidth}" opacity="0.5"${minorGridDash}/>`;
           if (minorTickMark) {
             const from = minorTickOut ? x - 3 : x;
             const to = minorTickIn ? x + 3 : x;
@@ -759,6 +961,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
       }
     }
+    // c:valAx/c:txPr/a:bodyPr@rot rotates each value tick label about its anchor.
+    const axisLabelRot = chart.axisLabelRotation;
+    const axisLabelTransform = (px: number, py: number) =>
+      axisLabelRot !== undefined && Math.abs(axisLabelRot) >= 0.01
+        ? ` transform="rotate(${axisLabelRot} ${px.toFixed(2)} ${py.toFixed(2)})"`
+        : '';
     for (const tick of axisScale.ticks) {
       if (horizontal) {
         const px = valueX(tick);
@@ -774,7 +982,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           const labelY = far ? y - geometry.axisPx * 0.35 : y + h + geometry.axisPx * 1.1;
           const label =
             chart.valueAxis?.labelsVisible !== false
-              ? `<text x="${px.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
+              ? `<text x="${px.toFixed(2)}" y="${labelY.toFixed(2)}"${axisLabelTransform(px, labelY)} text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
               : '';
           body += horizontalTick(px, axisEdgeY) + label;
         }
@@ -788,9 +996,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           // tickLblPos high/low moves only the labels there.
           const labelsRight = valueAxisRight || chart.valueAxis?.labelsAtFarEnd === true;
           const axisEdge = valueAxisRight ? x + w : x;
+          const labelX = axisEdge + (labelsRight ? geometry.axisGap : -geometry.axisGap);
+          const labelY = py + geometry.axisPx * 0.35;
           const label =
             chart.valueAxis?.labelsVisible !== false
-              ? `<text x="${(axisEdge + (labelsRight ? geometry.axisGap : -geometry.axisGap)).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="${labelsRight ? 'start' : 'end'}" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
+              ? `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}"${axisLabelTransform(labelX, labelY)} text-anchor="${labelsRight ? 'start' : 'end'}" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}"${chartTextWeight(chart.axisLabelStyle)} fill="${axisColor}">${formatChartAxisValue(tick, chart.valueAxis?.formatCode, chart.valueAxis?.displayUnit)}</text>`
               : '';
           body += verticalTick(axisEdge, py) + label;
         }
@@ -822,7 +1032,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     const valueLeftLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
     const valueBottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
     const categoryLeftLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
-    const categoryBottomLine = `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
+    const categoryBottomLine = `<line x1="${x.toFixed(2)}" y1="${categoryAxisLineY.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${categoryAxisLineY.toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"${categoryAxisDash}/>`;
     const valueRightLine = `<line x1="${(x + w).toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
     const valueTopLine = `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${y.toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"${axisDash}/>`;
     // c:valAx/c:crosses=max moves the category axis to the value axis's far end
@@ -910,6 +1120,79 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     series.pointColors?.[index] ??
     ((seriesIndex === 0 && (chart.pointColors?.[index] ?? chartPointColor(chart, index))) ||
       series.color);
+  // c:spPr/a:gradFill paints a mark with a gradient. Register one
+  // <linearGradient> each time a mark needs it.
+  let gradientSeq = 0;
+  const gradientDefs: string[] = [];
+  type ChartGradient = NonNullable<DisplayChart['series'][number]['gradient']>;
+  const paintGradient = (gradient: ChartGradient): string => {
+    const { stops, angleDeg } = gradient;
+    const id = `chart-grad-${gradientSeq++}`;
+    const angle = ((angleDeg % 360) * Math.PI) / 180;
+    const x2 = (Math.cos(angle) + 1) / 2;
+    const y2 = (Math.sin(angle) + 1) / 2;
+    const stopMarkup = stops
+      .map(
+        (stop) => `<stop offset="${(stop.offset * 100).toFixed(1)}%" stop-color="${stop.color}"/>`
+      )
+      .join('');
+    gradientDefs.push(
+      `<linearGradient id="${id}" x1="${(1 - x2).toFixed(3)}" y1="${(1 - y2).toFixed(3)}" x2="${x2.toFixed(3)}" y2="${y2.toFixed(3)}">${stopMarkup}</linearGradient>`
+    );
+    return `url(#${id})`;
+  };
+  const gradientPaint = (series: DisplayChart['series'][number], value: number): string | null => {
+    if (!series.gradient || series.noFill) return null;
+    const invert = series.invertNegative ?? chart.invertIfNegative;
+    if (invert && value < 0) return null;
+    return paintGradient(series.gradient);
+  };
+  // c:spPr/a:pattFill paints a mark with a hatch pattern; register one
+  // <pattern> each time a mark needs it.
+  let patternSeq = 0;
+  const patternDefs: string[] = [];
+  type ChartPattern = NonNullable<DisplayChart['series'][number]['pattern']>;
+  const paintPattern = (pattern: ChartPattern): string => {
+    const { preset, foreground, background } = pattern;
+    const id = `chart-patt-${patternSeq++}`;
+    const motif =
+      preset.includes('Horz') || preset.includes('dash')
+        ? `<rect x="0" y="3" width="8" height="2" fill="${foreground}"/>`
+        : preset.includes('vert') || preset.includes('Vert')
+          ? `<rect x="3" y="0" width="2" height="8" fill="${foreground}"/>`
+          : `<circle cx="2" cy="2" r="1.2" fill="${foreground}"/>`;
+    patternDefs.push(
+      `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="${background}"/>${motif}</pattern>`
+    );
+    return `url(#${id})`;
+  };
+  const patternPaint = (series: DisplayChart['series'][number], value: number): string | null => {
+    if (!series.pattern || series.noFill) return null;
+    const invert = series.invertNegative ?? chart.invertIfNegative;
+    if (invert && value < 0) return null;
+    return paintPattern(series.pattern);
+  };
+  // Every paint def the bars/slices registered, wrapped for a <defs> block. A
+  // chart branch returns through this so its gradients/patterns resolve.
+  const paintDefsPrefix = () => {
+    const defs = gradientDefs.concat(patternDefs);
+    return defs.length ? `<defs>${defs.join('')}</defs>` : '';
+  };
+  // A bar's paint: a series pattern or gradient wins over the flat colour when
+  // the bar is not a per-point override and not an inverted negative.
+  const barPaint = (
+    series: DisplayChart['series'][number],
+    seriesIndex: number,
+    index: number,
+    value: number
+  ): string => {
+    const color = barColor(series, seriesIndex, index);
+    if (color === series.color) {
+      const paint = patternPaint(series, value) ?? gradientPaint(series, value);
+      if (paint) return paint;
+    }
+    return barFill(color, value, series);
+  };
   // A bar/column's a:ln outline becomes the rect's stroke, including its dash.
   const barOutline = (series: DisplayChart['series'][number]) =>
     series.outlineColor
@@ -920,37 +1203,68 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     px: number,
     py: number,
     anchor: string,
-    style = chart.dataLabelStyle
+    style = chart.dataLabelStyle,
+    rotation = chart.dataLabelRotation,
+    fill = chart.dataLabelFill,
+    border: string | undefined = chart.dataLabelBorder,
+    legendKey: boolean | undefined = undefined,
+    borderWidth: number | undefined = undefined
   ) => {
     const size = ((style?.fontSizePt ?? 10) * 4) / 3;
     const color = style?.color ?? dataColor;
     const family = cssFontFamily(
-      style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? 'Arial',
-      style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
+      style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? defaultFont,
+      style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily ?? defaultEaFont
     );
-    const swatch = legendKeySwatch(String(value), px, py, anchor, size, color);
-    const background = labelBackground(String(value), px, py, anchor, size);
-    const transform = labelRotation(px, py);
+    const swatch = legendKeySwatch(
+      String(value),
+      px,
+      py,
+      anchor,
+      size,
+      color,
+      legendKey ?? chart.showLegendKey
+    );
+    const background = labelBackground(
+      String(value),
+      px,
+      py,
+      anchor,
+      size,
+      fill,
+      border,
+      borderWidth
+    );
+    const transform = labelRotation(px, py, rotation);
     return `${background}${swatch}<text x="${px.toFixed(2)}" y="${py.toFixed(2)}"${transform} text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${color}">${value}</text>`;
   };
-  // c:dLbls/c:txPr/a:bodyPr@rot rotates the data-label text about its anchor.
-  const labelRotation = (px: number, py: number) =>
-    chart.dataLabelRotation !== undefined && Math.abs(chart.dataLabelRotation) >= 0.01
-      ? ` transform="rotate(${chart.dataLabelRotation} ${px.toFixed(2)} ${py.toFixed(2)})"`
+  // c:dLbls/c:txPr/a:bodyPr@rot rotates the data-label text about its anchor; a
+  // per-point c:dLbl rotation overrides the block-level value.
+  const labelRotation = (px: number, py: number, rotation = chart.dataLabelRotation) =>
+    rotation !== undefined && Math.abs(rotation) >= 0.01
+      ? ` transform="rotate(${rotation} ${px.toFixed(2)} ${py.toFixed(2)})"`
       : '';
-  // c:dLbls/c:spPr paints a filled box behind a data label. Text width is
-  // estimated from the glyph count, matching the swatch and layout estimates.
+  // c:dLbls/c:spPr paints a filled (and optionally outlined) box behind a data
+  // label. Text width is estimated from the glyph count, matching the swatch and
+  // layout estimates.
   const labelBackground = (
     text: string,
     px: number,
     baseline: number,
     anchor: string,
-    size: number
+    size: number,
+    fill = chart.dataLabelFill,
+    border: string | undefined = chart.dataLabelBorder,
+    borderWidth: number | undefined = undefined
   ) => {
-    if (!chart.dataLabelFill || !text) return '';
+    if ((!fill && !border) || !text) return '';
     const width = text.length * size * 0.55 + 6;
     const left = anchor === 'middle' ? px - width / 2 : anchor === 'end' ? px - width : px;
-    return `<rect x="${left.toFixed(2)}" y="${(baseline - size).toFixed(2)}" width="${width.toFixed(2)}" height="${(size * 1.35).toFixed(2)}" fill="${chart.dataLabelFill}"/>`;
+    const strokeWidth = borderWidth ?? chart.dataLabelBorderWidth ?? 1;
+    const stroke = border
+      ? ` stroke="${border}" stroke-width="${((strokeWidth * 4) / 3).toFixed(2)}"`
+      : '';
+    return `<rect x="${left.toFixed(2)}" y="${(baseline - size).toFixed(2)}" width="${width.toFixed(2)}" height="${(size * 1.35).toFixed(2)}" fill="${fill ?? 'none'}"${stroke}/>`;
   };
   // c:showLegendKey puts a small colour swatch before a data label. Text width
   // is estimated from the glyph count so the swatch sits just left of the label.
@@ -960,16 +1274,22 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     baseline: number,
     anchor: string,
     size: number,
-    color: string
+    color: string,
+    enabled = chart.showLegendKey
   ) => {
-    if (!chart.showLegendKey || !text) return '';
+    if (!enabled || !text) return '';
     const width = text.length * size * 0.55;
     const left = anchor === 'middle' ? px - width / 2 : anchor === 'end' ? px - width : px;
     const swatch = size * 0.9;
     return `<rect x="${(left - swatch - 2).toFixed(2)}" y="${(baseline - swatch).toFixed(2)}" width="${swatch.toFixed(2)}" height="${swatch.toFixed(2)}" fill="${color}"/>`;
   };
   if (chart.kind === 'pie' || chart.kind === 'doughnut') {
-    const values = chart.series[0]?.values ?? [];
+    // c:dPt/c:delete val="1" removes a slice outright; the deleted value does
+    // not count towards the slice share either.
+    const deletedSlices = new Set(chart.series[0]?.deletedPoints ?? []);
+    const values = (chart.series[0]?.values ?? []).map((value, index) =>
+      deletedSlices.has(index) ? 0 : value
+    );
     const total = values.reduce((sum, value) => sum + Math.max(0, value), 0) || 1;
     // c:firstSliceAng rotates the first slice clockwise from 12 o'clock; the
     // renderer's baseline start is 12 o'clock (-π/2).
@@ -985,6 +1305,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       ? ` stroke="${chart.borderColor}" stroke-width="${(((chart.borderWidth ?? 0.75) * 4) / 3).toFixed(2)}"${chart.borderDash ? ` stroke-dasharray="${chart.borderDash}"` : ''} stroke-linejoin="round"`
       : '';
     values.forEach((value, index) => {
+      if (deletedSlices.has(index)) return;
       const sweep = (Math.max(0, value) / total) * Math.PI * 2;
       const next = angle + sweep;
       const large = sweep > Math.PI ? 1 : 0;
@@ -995,17 +1316,35 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const offset = (Math.max(0, explosion) / 100) * r;
       const sliceX = cx + offset * Math.cos(middle);
       const sliceY = cy + offset * Math.sin(middle);
-      const color =
+      const flatColor =
         chart.pointColors?.[index] ??
         chartPointColor(chart, index) ??
         chart.series[0]?.color ??
         '#4F81BD';
+      // A per-point c:dPt gradFill/patternFill paints just this slice. Otherwise
+      // a series gradFill/patternFill paints slices that keep the series colour;
+      // a per-point c:dPt colour (or varyColors) still wins.
+      const series = chart.series[0];
+      const pointGradient = chart.pointGradients?.[index];
+      const pointPattern = chart.pointPatterns?.[index];
+      const color =
+        (pointPattern
+          ? paintPattern(pointPattern)
+          : pointGradient
+            ? paintGradient(pointGradient)
+            : series && flatColor === series.color
+              ? (patternPaint(series, value) ?? gradientPaint(series, value))
+              : null) ?? flatColor;
       const path =
         `M${(sliceX + r * Math.cos(angle)).toFixed(2)},${(sliceY + r * Math.sin(angle)).toFixed(2)}A${r},${r} 0 ${large} 1 ${(sliceX + r * Math.cos(next)).toFixed(2)},${(sliceY + r * Math.sin(next)).toFixed(2)}` +
         (inner
           ? `L${(sliceX + inner * Math.cos(next)).toFixed(2)},${(sliceY + inner * Math.sin(next)).toFixed(2)}A${inner},${inner} 0 ${large} 0 ${(sliceX + inner * Math.cos(angle)).toFixed(2)},${(sliceY + inner * Math.sin(angle)).toFixed(2)}Z`
           : `L${sliceX},${sliceY}Z`);
-      body += `<path d="${path}" fill="${color}"${border}/>`;
+      // c:dPt/c:spPr/a:ln overrides this slice's border colour.
+      const sliceBorder = chart.pointBorders?.[index]
+        ? ` stroke="${chart.pointBorders[index]}" stroke-width="${(((chart.borderWidth ?? 0.75) * 4) / 3).toFixed(2)}" stroke-linejoin="round"`
+        : border;
+      body += `<path d="${path}" fill="${color}"${sliceBorder}/>`;
       const point = chart.pointLabels?.[index];
       const showValues = point ? point.showValues === true : chart.showValues === true;
       const showPercent = point ? point.showPercent === true : chart.showPercent === true;
@@ -1039,14 +1378,18 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (showLeader) {
           const rimX = sliceX + r * Math.cos(middle);
           const rimY = sliceY + r * Math.sin(middle);
-          body += `<line x1="${rimX.toFixed(2)}" y1="${rimY.toFixed(2)}" x2="${labelX.toFixed(2)}" y2="${labelY.toFixed(2)}" stroke="${chart.axisLineColor ?? '#94A3B8'}" stroke-width="1"/>`;
+          // c:leaderLines/c:spPr/a:ln colours/widths the connector; absent uses
+          // the axis grey at 1px.
+          const leaderStroke = chart.leaderLineColor ?? chart.axisLineColor ?? '#94A3B8';
+          const leaderWidth = (((chart.leaderLineWidth ?? 0.75) * 4) / 3).toFixed(2);
+          body += `<line x1="${rimX.toFixed(2)}" y1="${rimY.toFixed(2)}" x2="${labelX.toFixed(2)}" y2="${labelY.toFixed(2)}" stroke="${leaderStroke}" stroke-width="${leaderWidth}"/>`;
         }
         const style = point?.style ?? chart.dataLabelStyle;
         const size = ((style?.fontSizePt ?? 10) * 4) / 3;
         const colorText = style?.color ?? dataColor;
         const family = cssFontFamily(
-          style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? 'Arial',
-          style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
+          style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? defaultFont,
+          style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily ?? defaultEaFont
         );
         const parts: string[] = [];
         if (showValues) parts.push(dataLabelNumber(value, point?.format ?? chart.dataLabelFormat));
@@ -1059,16 +1402,28 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           (parts.length ? parts.join(point?.separator ?? chart.dataLabelSeparator ?? ' · ') : '');
         if (text) {
           const baseline = labelY + size * 0.35;
-          body += labelBackground(text, labelX, labelY, 'middle', size);
-          body += legendKeySwatch(text, labelX, labelY, 'middle', size, color);
-          body += `<text x="${labelX.toFixed(2)}" y="${baseline.toFixed(2)}"${labelRotation(labelX, baseline)} text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(text)}</text>`;
+          body += labelBackground(text, labelX, labelY, 'middle', size, point?.fill, point?.border);
+          body += legendKeySwatch(
+            text,
+            labelX,
+            labelY,
+            'middle',
+            size,
+            color,
+            point?.legendKey ?? chart.showLegendKey
+          );
+          body += `<text x="${labelX.toFixed(2)}" y="${baseline.toFixed(2)}"${labelRotation(labelX, baseline, point?.rotation)} text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}"${chartTextWeight(style)} fill="${colorText}">${escape(text)}</text>`;
         }
       }
       angle = next;
     });
-    return body + areaSuffix;
+    return paintDefsPrefix() + body + areaSuffix;
   }
-  if (min < 0) {
+  // A separate zero line marks where bars change sign. An all-negative column
+  // chart (or one crossing at zero) already has its category axis on the zero
+  // line, so skip the duplicate.
+  const zeroOnCategoryAxis = chart.kind !== 'bar' && (crossesAt === 0 || (max <= 0 && min < 0));
+  if (min < 0 && !zeroOnCategoryAxis) {
     body +=
       chart.kind === 'bar'
         ? `<path d="M${zeroX},${y}v${h}" fill="none" stroke="${axisStroke}"/>`
@@ -1097,6 +1452,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       let positiveBase = 0;
       let negativeBase = 0;
       drawable.forEach((series, seriesIndex) => {
+        // c:dPt/c:delete val="1" removes this bar from the series.
+        if (series.deletedPoints?.includes(index)) return;
         const value = stacked ? stackValue(series, index) : (series.values[index] ?? 0);
         const startValue = stacked ? (value >= 0 ? positiveBase : negativeBase) : 0;
         const endValue = stacked ? startValue + value : value;
@@ -1111,7 +1468,31 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const top = stacked ? groupTop : groupTop + seriesIndex * barH * (1 - overlap / 100);
         const barOpacity =
           series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-        body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${barFill(barColor(series, seriesIndex, index), value, series)}"${barOutline(series)}${barOpacity}/>`;
+        body += `<rect x="${left.toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${barPaint(series, seriesIndex, index, value)}"${barOutline(series)}${barOpacity}/>`;
+        // c:errBars on a horizontal bar: a whisker through the bar's value.
+        if (series.errorBar) {
+          const raw = series.values[index] ?? 0;
+          const whisker = errorBarHalfLength(
+            series.errorBar,
+            series.values.filter((v) => Number.isFinite(v))
+          )(raw);
+          if (whisker > 0) {
+            const direction = series.errorBar.direction;
+            const noCap = series.errorBar.noEndCap === true;
+            const { high, low } = errorBarEnds(endValue, whisker, direction);
+            const cy = top + barH / 2;
+            body += errorBarWhisker(
+              valueX(low),
+              cy,
+              valueX(high),
+              cy,
+              series.errorBar.color ?? series.color,
+              !noCap && direction !== 'minus',
+              !noCap && direction !== 'plus',
+              series.errorBar.width ?? 1
+            );
+          }
+        }
         const point = chart.pointLabels?.[index];
         const label = cartesianLabel(series, index, value);
         if (label) {
@@ -1139,12 +1520,17 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
             labelX,
             top + barH / 2 + geometry.dataPx * 0.35,
             anchor,
-            point?.style
+            point?.style,
+            point?.rotation,
+            point?.fill,
+            point?.border,
+            point?.legendKey,
+            point?.borderWidth
           );
         }
       });
     });
-    return body + areaSuffix;
+    return paintDefsPrefix() + body + areaSuffix;
   }
   const slot = w / groups;
   if (chart.kind === 'line' || chart.kind === 'area') {
@@ -1168,6 +1554,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       // segments. A stacked area always needs every category, so it keeps the
       // zero treatment.
       const blankSet = new Set(series.blanks ?? []);
+      // c:dPt/c:delete val="1" drops a line point as if the cell were blank.
+      for (const index of series.deletedPoints ?? []) blankSet.add(index);
       const blankMode = chart.blankMode ?? 'gap';
       const keepBlank = blankMode === 'zero' || (stacked && chart.kind === 'area');
       const segments: Array<Array<{ x: number; y: number }>> = [];
@@ -1224,10 +1612,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (chart.kind === 'area' && !series.noFill) {
           // a:alpha on the series fill sets the opacity; 0.35 is the default.
           const areaOpacity = (series.alpha ?? 0.35).toFixed(3);
+          // A series gradFill/patternFill paints the area; otherwise its colour.
+          const areaFill = patternPaint(series, 0) ?? gradientPaint(series, 0) ?? series.color;
           // A smoothed area's fill follows the same curve as its top edge.
           if (path && !stackBand) {
             const closeDown = `L${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)} L${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} Z`;
-            body += `<path d="${path} ${closeDown}" fill="${series.color}" opacity="${areaOpacity}"/>`;
+            body += `<path d="${path} ${closeDown}" fill="${areaFill}" opacity="${areaOpacity}"/>`;
           } else {
             const band = stackBand
               ? `${pointString} ${previousAreaPoints
@@ -1236,7 +1626,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
                   .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
                   .join(' ')}`
               : `${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}`;
-            body += `<polygon points="${band}" fill="${series.color}" opacity="${areaOpacity}"/>`;
+            body += `<polygon points="${band}" fill="${areaFill}" opacity="${areaOpacity}"/>`;
           }
         }
         // An area series' edge uses its a:ln colour when present, falling back to
@@ -1269,7 +1659,18 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
                 ? point.y + geometry.dataPx * 0.35
                 : point.y - geometry.dataPx * 0.6;
           const anchor = position === 'left' ? 'end' : position === 'right' ? 'start' : 'middle';
-          body += valueLabel(label, labelX, labelY, anchor, chart.pointLabels?.[index]?.style);
+          body += valueLabel(
+            label,
+            labelX,
+            labelY,
+            anchor,
+            chart.pointLabels?.[index]?.style,
+            chart.pointLabels?.[index]?.rotation,
+            chart.pointLabels?.[index]?.fill,
+            chart.pointLabels?.[index]?.border,
+            chart.pointLabels?.[index]?.legendKey,
+            chart.pointLabels?.[index]?.borderWidth
+          );
         });
       }
       // c:lineChart/c:dropLines drops a vertical line from each point to the
@@ -1291,13 +1692,19 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         // colour overrides the series marker colour at that index.
         points.forEach((point, index) => {
           if (!keepBlank && blankSet.has(index)) return;
+          // c:dPt/c:marker overrides this point's symbol and size.
+          const pointMarker = series.pointMarkers?.[index];
+          const pointSymbol = pointMarker?.symbol ?? markerSymbol;
+          const pointSize =
+            pointMarker?.sizePt !== undefined ? (pointMarker.sizePt * 4) / 3 : markerSize;
           body += markerShape(
-            markerSymbol,
-            markerSize,
+            pointSymbol,
+            pointSize,
             point.x,
             point.y,
             series.pointColors?.[index] ?? series.markerColor ?? chart.markerColor ?? series.color,
-            series.markerOutlineColor
+            series.markerOutlineColor,
+            series.markerOutlineWidth
           );
         });
       }
@@ -1306,56 +1713,80 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       // standard error, stdDev scales the sample deviation by c:val, percentage
       // scales each point by c:val percent.
       if (series.errorBar) {
-        const { type, value: amount } = series.errorBar;
-        const capWidth = 4;
+        const errorBar = series.errorBar;
         const measured = series.values.filter(
           (v, i) => Number.isFinite(v) && (!blankSet.has(i) || keepBlank)
         );
-        const mean = measured.length ? measured.reduce((a, b) => a + b, 0) / measured.length : 0;
-        const variance =
-          measured.length > 1
-            ? measured.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (measured.length - 1)
-            : 0;
-        const deviation = Math.sqrt(variance);
-        const halfLength = (value: number): number => {
-          switch (type) {
-            case 'stdErr':
-              return measured.length > 0 ? deviation / Math.sqrt(measured.length) : 0;
-            case 'stdDev':
-              return deviation * (amount ?? 1);
-            case 'percentage':
-              return Math.abs(value) * ((amount ?? 5) / 100);
-            default:
-              return amount ?? 0;
-          }
-        };
+        const halfLength = errorBarHalfLength(errorBar, measured);
+        const direction = errorBar.direction;
+        const noCap = errorBar.noEndCap === true;
         points.forEach((point, index) => {
           if (!keepBlank && blankSet.has(index)) return;
           const value = series.values[index] ?? 0;
           const whisker = halfLength(value);
           if (!(whisker > 0)) return;
-          const top = valueY(value + whisker);
-          const bottom = valueY(value - whisker);
-          body += `<line x1="${point.x.toFixed(2)}" y1="${top.toFixed(2)}" x2="${point.x.toFixed(2)}" y2="${bottom.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
-          body += `<line x1="${(point.x - capWidth).toFixed(2)}" y1="${top.toFixed(2)}" x2="${(point.x + capWidth).toFixed(2)}" y2="${top.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
-          body += `<line x1="${(point.x - capWidth).toFixed(2)}" y1="${bottom.toFixed(2)}" x2="${(point.x + capWidth).toFixed(2)}" y2="${bottom.toFixed(2)}" stroke="${series.color}" stroke-width="1"/>`;
+          const { high, low } = errorBarEnds(value, whisker, direction);
+          body += errorBarWhisker(
+            point.x,
+            valueY(high),
+            point.x,
+            valueY(low),
+            errorBar.color ?? series.color,
+            !noCap && direction !== 'minus',
+            !noCap && direction !== 'plus',
+            errorBar.width ?? 1
+          );
         });
       }
       // c:trendline: a dashed fit line through the series points. The type picks
       // the model; a poly fit curves through every category, the others draw a
       // straight (or moving-average) segment.
       if (series.trendline) {
-        const { type, order, period } = series.trendline;
+        const {
+          type,
+          order,
+          period,
+          color: trendColor,
+          width: trendWidth,
+          forward: trendForward,
+          backward: trendBackward,
+          intercept: trendIntercept,
+          dispEqn: trendDispEqn,
+          dispRSqr: trendDispRSqr
+        } = series.trendline;
         const samples = series.values
           .map((value, index) => ({ index, value }))
           .filter((sample) => !blankSet.has(sample.index) && Number.isFinite(sample.value));
-        const fitted = trendlineFit(type, order, period, samples);
+        const fitted = trendlineFit(
+          type,
+          order,
+          period,
+          samples,
+          trendForward ?? 0,
+          trendBackward ?? 0,
+          trendIntercept
+        );
         if (fitted) {
           const fittedPoints = fitted.map((point) => ({
             x: x + slot * (categorySlot(point.index) + 0.5),
             y: valueY(point.value)
           }));
-          body += `<polyline points="${fittedPoints.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}" fill="none" stroke="${series.color}" stroke-width="2" stroke-dasharray="6 3"/>`;
+          const strokeWidth = trendWidth !== undefined ? (trendWidth * 4) / 3 : 2;
+          body += `<polyline points="${fittedPoints.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')}" fill="none" stroke="${trendColor ?? series.color}" stroke-width="${strokeWidth.toFixed(2)}" stroke-dasharray="6 3"/>`;
+          // c:dispEqn/c:dispRSqr print the fitted equation and R² above the line.
+          if (trendDispEqn || trendDispRSqr) {
+            const label = trendlineLabelText(
+              type,
+              samples,
+              fitted,
+              !!trendDispEqn,
+              !!trendDispRSqr
+            );
+            if (label) {
+              const anchorPoint = fittedPoints[0]!;
+              body += `<text x="${anchorPoint.x.toFixed(2)}" y="${(anchorPoint.y - 4).toFixed(2)}" text-anchor="start" font-size="${(((chart.dataLabelStyle?.fontSizePt ?? 10) * 4) / 3).toFixed(2)}" font-family="${escape(defaultFont)}" fill="${trendColor ?? series.color}">${escape(label)}</text>`;
+            }
+          }
         }
       }
     });
@@ -1398,7 +1829,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         body += `<line x1="${cx.toFixed(2)}" y1="${valueY(high).toFixed(2)}" x2="${cx.toFixed(2)}" y2="${valueY(low).toFixed(2)}" stroke="${hiLowStroke}" stroke-width="1"/>`;
       }
     }
-    return body + areaSuffix;
+    return paintDefsPrefix() + body + areaSuffix;
   }
   const barW = slot / groupFactor;
   const groupWidth = barW * (stacked ? 1 : seriesCount - overlap / 100);
@@ -1424,6 +1855,8 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     let positiveBase = 0;
     let negativeBase = 0;
     drawable.forEach((series, seriesIndex) => {
+      // c:dPt/c:delete val="1" removes this column from the series.
+      if (series.deletedPoints?.includes(index)) return;
       const value = stacked ? stackValue(series, index) : (series.values[index] ?? 0);
       const startValue = stacked ? (value >= 0 ? positiveBase : negativeBase) : 0;
       const endValue = stacked ? startValue + value : value;
@@ -1436,7 +1869,31 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const height = Math.abs(end - start);
       const left = stacked ? groupLeft : groupLeft + seriesIndex * barW * (1 - overlap / 100);
       const barOpacity = series.alpha !== undefined ? ` opacity="${series.alpha.toFixed(3)}"` : '';
-      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${barFill(barColor(series, seriesIndex, index), value, series)}"${barOutline(series)}${barOpacity}/>`;
+      body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, start).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${barPaint(series, seriesIndex, index, value)}"${barOutline(series)}${barOpacity}/>`;
+      // c:errBars on a column: a whisker through the bar's value.
+      if (series.errorBar) {
+        const raw = series.values[index] ?? 0;
+        const whisker = errorBarHalfLength(
+          series.errorBar,
+          series.values.filter((v) => Number.isFinite(v))
+        )(raw);
+        if (whisker > 0) {
+          const direction = series.errorBar.direction;
+          const noCap = series.errorBar.noEndCap === true;
+          const { high, low } = errorBarEnds(endValue, whisker, direction);
+          const cx = left + barW / 2;
+          body += errorBarWhisker(
+            cx,
+            valueY(high),
+            cx,
+            valueY(low),
+            series.errorBar.color ?? series.color,
+            !noCap && direction !== 'minus',
+            !noCap && direction !== 'plus',
+            series.errorBar.width ?? 1
+          );
+        }
+      }
       const point = chart.pointLabels?.[index];
       const label = cartesianLabel(series, index, value);
       if (label) {
@@ -1452,11 +1909,22 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
               : position === 'inEnd'
                 ? end + (value < 0 ? -geometry.dataPx * 0.4 : geometry.dataPx)
                 : end + (value < 0 ? 12 : -3);
-        body += valueLabel(label, left + barW / 2, labelY, 'middle', point?.style);
+        body += valueLabel(
+          label,
+          left + barW / 2,
+          labelY,
+          'middle',
+          point?.style,
+          point?.rotation,
+          point?.fill,
+          point?.border,
+          point?.legendKey,
+          point?.borderWidth
+        );
       }
     });
   });
-  return body + areaSuffix;
+  return paintDefsPrefix() + body + areaSuffix;
 }
 function renderSmartArt(item: DisplayItem, art: DisplaySmartArt): string {
   const gap = 8;

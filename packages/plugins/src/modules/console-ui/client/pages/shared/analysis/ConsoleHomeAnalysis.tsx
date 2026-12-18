@@ -3,7 +3,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import dayjs from 'dayjs';
-import { Activity, ChevronDown, ChevronRight, Hash, House } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button, Dropdown, InlineTabs, Skeleton } from '@keeco/components/basic';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard } from '@keeco/components/advanced/MetricCard';
@@ -12,6 +12,7 @@ import { formatTokens, formatYuan } from '@keeco/shared/domain';
 import { withRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import {
   successRate,
+  usageMetricIcons,
   trendToPoints,
   type AnalysisRankItem,
   type AnalysisTrendMetric
@@ -97,6 +98,9 @@ export function homeUsageFigures({
   const feedback = [
     usage?.meta?.isRecalculating && '用量正在重新计算。',
     usage?.meta?.hasMissingEvents && '部分用量尚未归集。',
+    // Failed deliveries also leave usage incomplete, even when nothing is pending.
+    (usage?.meta?.failedDeliveryEvents ?? 0) > 0 &&
+      `投递失败 ${usage?.meta?.failedDeliveryEvents ?? 0} 次。`,
     cost && Boolean(totals?.unpricedRequestCount) && '部分请求缺少价格。',
     cost && Boolean(totals?.unconvertedRequestCount) && '部分请求缺少结算汇率。',
     cost &&
@@ -179,7 +183,7 @@ export function HomeCostMetric({ figures, to }: { figures: HomeUsageFigures; to?
   return (
     <MetricCard
       label="成本"
-      icon={House}
+      icon={usageMetricIcons.cost}
       loading={figures.firstRead}
       unavailable={!knownCost}
       value={knownCost ? formatYuan(Number(rawCost)) : undefined}
@@ -202,7 +206,7 @@ export function HomeTokensMetric({ figures, to }: { figures: HomeUsageFigures; t
   return (
     <MetricCard
       label="Token"
-      icon={Hash}
+      icon={usageMetricIcons.tokens}
       loading={figures.firstRead}
       unavailable={!knownTokens}
       value={knownTokens && totals ? formatHomeTokens(totals.totalTokens) : undefined}
@@ -229,7 +233,7 @@ export function HomeRequestsMetric({
   return (
     <MetricCard
       label="调用次数"
-      icon={Activity}
+      icon={usageMetricIcons.requests}
       tone="primary"
       loading={figures.firstRead}
       unavailable={!totals || pendingOnly}

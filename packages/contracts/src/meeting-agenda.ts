@@ -87,6 +87,7 @@ export interface AgendaCapabilities {
   manualCreate?: boolean;
   personalRecurrence?: boolean;
   externalSourcesAvailable?: boolean;
+  installedCalendarSources?: boolean;
   available: boolean;
   version: string;
   meetingSession: boolean;

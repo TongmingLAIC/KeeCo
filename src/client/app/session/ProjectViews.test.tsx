@@ -294,7 +294,10 @@ it('adds and removes pinned materials and surfaces revised sources honestly', as
   expect(
     await within(screen.getByRole('dialog', { name: '管理项目参考' })).findByText('需求说明.md')
   ).toBeTruthy();
-  expect(screen.getByText('markdown · 固定 v3 · 当前版本')).toBeTruthy();
+  expect(screen.getByText(/markdown · 固定 v3 · 当前版本/)).toBeTruthy();
+  // The pinned time is separate durable state; a reviewer needs to see when the
+  // reference was added, not only which version it pins.
+  expect(screen.getByText('加入于 2026/10/9')).toBeTruthy();
   // A revised source keeps the pinned version and says so — no silent swap.
   mocks.materials.mockResolvedValue({
     materials: [{ ...material, source: 'revised', currentVersion: 4 }]
@@ -303,7 +306,7 @@ it('adds and removes pinned materials and surfaces revised sources honestly', as
   expect(mocks.removeMaterial).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: /确\s*认/ }));
   await waitFor(() => expect(mocks.removeMaterial).toHaveBeenCalledWith(project.id, 'material-1'));
-  await screen.findByText('markdown · 固定 v3 · 已有新版本');
+  await screen.findByText(/markdown · 固定 v3 · 已有新版本/);
   // Adding opens the real file workspace picker and pins the chosen document.
   mocks.materials.mockResolvedValue({ materials: [] });
   fireEvent.click(screen.getByRole('button', { name: '引用文档' }));

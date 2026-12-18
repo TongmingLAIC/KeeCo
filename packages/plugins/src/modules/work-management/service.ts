@@ -199,7 +199,7 @@ export class WorkManagement {
       const ids = offer.scope.contextIds;
       const current = await permissions.contexts(source, operation);
       const actors = current.contexts
-        .filter((c) => ids.includes(c.id) && c.canRemember)
+        .filter((c) => ids.includes(c.id))
         .map((c) => ({ tenantId: c.tenantId, userId: c.id, kind: c.kind }));
       const sourceSession = await this.sessions.getSession(
         { tenantId: principal.tenantId },

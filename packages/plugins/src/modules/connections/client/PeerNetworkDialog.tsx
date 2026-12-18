@@ -1,3 +1,4 @@
+import { pluginDialogSlots } from '@keeco/components/advanced/market/PluginWorkspaceDialog';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -107,6 +108,7 @@ export function PeerNetworkDialog({
   return (
     <>
       <Modal
+        classNames={pluginDialogSlots}
         open
         title={<span className="connection-flow-title">{interfaceCopy('跨网络连接')}</span>}
         overlaySize="compact"

@@ -8,7 +8,6 @@ import {
   Disclosure,
   FilePicker,
   Button,
-  InlineTabs,
   Form,
   Grid,
   Input,
@@ -35,12 +34,14 @@ import {
   Activity,
   Check,
   ChevronRight,
-  ChartColumn,
   CircleX,
+  History,
   Info,
   Link2,
+  Play,
   RotateCw,
-  Route
+  Route,
+  TriangleAlert
 } from 'lucide-react';
 import {
   ApiError,
@@ -1562,7 +1563,12 @@ function WorkflowTrace({
       title="执行轨迹"
       className="execution-monitor-trace"
       extra={
-        <Tag className="execution-monitor-status" variant="filled" color={statusTagColor(label)}>
+        <Tag
+          className="execution-monitor-status tenant-list-badge"
+          data-tone={statusTagColor(label)}
+          variant="filled"
+          color={statusTagColor(label)}
+        >
           {label}
         </Tag>
       }
@@ -1630,7 +1636,7 @@ export default function AgentObservabilityPage() {
   const statusFilter = params.get('status') ?? '';
   const sourceFilter = params.get('source') ?? '';
   const period = params.get('period') || '';
-  const page = Math.max(1, Number(params.get('page')) || 1);
+  const requestedPage = Math.max(1, Math.trunc(Number(params.get('page'))) || 1);
   const cutoff =
     period === '24h' ? Date.now() - 86400000 : period === '7d' ? Date.now() - 7 * 86400000 : 0;
   const [paused, setPaused] = useState(false);
@@ -1712,6 +1718,7 @@ export default function AgentObservabilityPage() {
         )
     )
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id));
+  const page = Math.min(requestedPage, Math.max(1, Math.ceil(rows.length / MONITOR_PAGE_SIZE)));
   const listLoading = workflow.isLoading || native.isLoading;
   const moreAvailable = Boolean(native.hasNextPage || workflow.hasNextPage);
   const counts = {
@@ -1724,7 +1731,7 @@ export default function AgentObservabilityPage() {
       (current) => {
         const next = new URLSearchParams(current);
         for (const [key, value] of Object.entries(values)) {
-          if (value && value !== 'all') next.set(key, value);
+          if (value && (key === 'q' || value !== 'all')) next.set(key, value);
           else next.delete(key);
         }
         next.delete('page');
@@ -1890,7 +1897,12 @@ export default function AgentObservabilityPage() {
   const statusTag = (row: RunRow) => {
     const label = listStatus(row);
     return (
-      <Tag className="execution-monitor-status" variant="filled" color={statusTagColor(label)}>
+      <Tag
+        className="execution-monitor-status tenant-list-badge"
+        data-tone={statusTagColor(label)}
+        variant="filled"
+        color={statusTagColor(label)}
+      >
         {label}
       </Tag>
     );
@@ -1949,7 +1961,7 @@ export default function AgentObservabilityPage() {
         <MetricGrid label="运行概况">
           <MetricCard
             label={partial ? '已加载运行' : '全部运行'}
-            icon={Activity}
+            icon={History}
             loading={listLoading}
             value={loaded.length.toLocaleString()}
             unit="次"
@@ -1958,7 +1970,7 @@ export default function AgentObservabilityPage() {
           />
           <MetricCard
             label="运行中"
-            icon={Activity}
+            icon={Play}
             tone="primary"
             loading={listLoading}
             value={counts.running.toLocaleString()}
@@ -1968,7 +1980,7 @@ export default function AgentObservabilityPage() {
           />
           <MetricCard
             label="需要处理"
-            icon={ChartColumn}
+            icon={TriangleAlert}
             tone="primary"
             loading={listLoading}
             value={counts.attention.toLocaleString()}
@@ -1984,44 +1996,32 @@ export default function AgentObservabilityPage() {
           aria-label="运行记录"
         >
           <div className="execution-monitor-tab-header">
-            {traceRow ? (
-              <ViewTabs
-                id="execution-monitor-view"
-                panelId="execution-monitor-content"
-                label="运行视图"
-                appearance="segmented"
-                value={view}
-                onChange={(value) => update({ view: value })}
-                items={[
-                  { key: 'all', label: '全部运行' },
-                  { key: 'attention', label: '需要处理' }
-                ]}
-              />
-            ) : (
-              <InlineTabs
-                className="execution-monitor-tabs"
-                activeKey={view}
-                onChange={(value) => update({ view: value })}
-                items={[
-                  { key: 'all', label: '全部运行' },
-                  {
-                    key: 'attention',
-                    label: (
-                      <span className="execution-monitor-tab">
-                        需要处理
-                        {counts.attention > 0 && (
-                          <span className="execution-monitor-tab-count">{counts.attention}</span>
-                        )}
-                      </span>
-                    )
-                  }
-                ]}
-              />
-            )}
+            <ViewTabs
+              id="execution-monitor-view"
+              panelId="execution-monitor-content"
+              label="运行视图"
+              appearance="segmented"
+              value={view}
+              onChange={(value) => update({ view: value })}
+              items={[
+                { key: 'all', label: '全部运行' },
+                {
+                  key: 'attention',
+                  label: (
+                    <span className="execution-monitor-tab">
+                      需要处理
+                      {counts.attention > 0 && (
+                        <span className="execution-monitor-tab-count">{counts.attention}</span>
+                      )}
+                    </span>
+                  )
+                }
+              ]}
+            />
             <Link className="execution-monitor-failures" to={listHref({ status: 'failed' })}>
               查看失败运行
             </Link>
-            {traceRow && (
+            {!compact && (
               <>
                 <Button
                   type="text"
@@ -2038,10 +2038,10 @@ export default function AgentObservabilityPage() {
           </div>
           <div
             id="execution-monitor-content"
-            role={traceRow ? 'tabpanel' : undefined}
-            aria-labelledby={traceRow ? 'execution-monitor-view-' + view + '-tab' : undefined}
+            role="tabpanel"
+            aria-labelledby={'execution-monitor-view-' + view + '-tab'}
           >
-            <div id="execution-monitor-filters" hidden={!!traceRow && !filtersOpen}>
+            <div id="execution-monitor-filters" hidden={!compact && !filtersOpen}>
               <ListToolbar
                 className="execution-monitor-filters"
                 actions={
@@ -2222,7 +2222,7 @@ export default function AgentObservabilityPage() {
                       ? [
                           {
                             title: '运行名称',
-                            width: '25%',
+                            width: '29%',
                             render: (_, row) => (
                               <div
                                 className="execution-monitor-cell"
@@ -2240,12 +2240,12 @@ export default function AgentObservabilityPage() {
                           },
                           {
                             title: '发起来源',
-                            width: '15%',
+                            width: '12%',
                             render: (_, row) => sourceLines(row)[0]
                           },
                           {
                             title: '当前节点或原因',
-                            width: '25%',
+                            width: '24.5%',
                             render: (_, row) => {
                               const { node, reason } = activityLines(row);
                               if (row === traceRow && runningNodes.length)
@@ -2259,7 +2259,7 @@ export default function AgentObservabilityPage() {
                           },
                           {
                             title: '历时',
-                            width: '14%',
+                            width: '13.5%',
                             render: (_, row) => (
                               <span title={phaseNote(row)}>{formatElapsed(elapsedMs(row))}</span>
                             )

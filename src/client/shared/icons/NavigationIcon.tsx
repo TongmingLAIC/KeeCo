@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { Files } from 'lucide-react';
-import markUrl from '../assets/logo-mark.svg?inline';
+import { inlineMarkUrl } from '../productBrand';
 import { ProjectIcon } from './ProjectIcon';
 import './NavigationIcon.css';
 
@@ -62,7 +62,7 @@ export function NavigationIcon({
   size?: number;
 }) {
   const inline = name === 'projects' || name === 'files';
-  const mark = name === 'workspace-sidebar' ? markUrl : undefined;
+  const mark = name === 'workspace-sidebar' ? inlineMarkUrl : undefined;
   const style = {
     '--navigation-icon-size': `${size}px`,
     '--navigation-icon-default': inline

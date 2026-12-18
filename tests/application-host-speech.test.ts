@@ -11,6 +11,15 @@ describe('host speech subtitle boundary', () => {
     expect(cue.split('\n').every((line) => Array.from(line).length <= 18)).toBe(true);
     expect(cue.replaceAll('\n', '')).toBe(text);
   });
+  it('breaks at a pause instead of leaving the final punctuation on a separate line', () => {
+    expect(formatApplicationSpeechCue('先选择你关心的新闻来源，再填入关注点。')).toBe(
+      '先选择你关心的新闻来源，\n再填入关注点。'
+    );
+    const sentence = '这是一段没有停顿而且需要换行的长字幕。';
+    const cue = formatApplicationSpeechCue(sentence);
+    expect(cue).not.toMatch(/\n[。，]/);
+    expect(cue.replaceAll('\n', '')).toBe(sentence);
+  });
   it('keeps mixed narration and prevents model text from adding subtitle control lines', () => {
     const cue = formatApplicationSpeechCue('AI 简报\n\n<b>报道</b>{\\an8}内容');
     expect(cue).not.toMatch(/[<>{}\\]/);

@@ -13,6 +13,7 @@ import {
 export type CostMetric = 'tokens' | 'cost' | 'requests';
 
 export function CostTrend({
+  id,
   report,
   range,
   metric,
@@ -20,6 +21,7 @@ export function CostTrend({
   extra,
   note
 }: {
+  id: string;
   extra: ReactNode;
   note?: string;
   report: CostReport;
@@ -100,16 +102,17 @@ export function CostTrend({
           企业用量 · <span>{unit}</span>
         </>
       }
-      description={hourly ? '按小时统计' : '按天统计，点击某一天查看当日用量'}
       className="keeco-cost-trend"
       extra={extra}
     >
-      <EnterpriseUsageTrend
-        label={unit + '趋势'}
-        metric={metric}
-        data={data}
-        onSelect={hourly ? undefined : (i) => onDay(data[i]!.id)}
-      />
+      <div id={id} role="tabpanel" aria-labelledby={id + '-' + metric + '-tab'}>
+        <EnterpriseUsageTrend
+          label={unit + '趋势，' + (hourly ? '按小时统计' : '按天统计，点击某一天查看当日用量')}
+          metric={metric}
+          data={data}
+          onSelect={hourly ? undefined : (i) => onDay(data[i]!.id)}
+        />
+      </div>
       {note && <p className="keeco-cost-caption">{note}</p>}
     </PagePanel>
   );

@@ -318,6 +318,18 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
         },
         {
           runId: 'run-1',
+          callId: 'progress-review',
+          attemptId: 'review-attempt-2',
+          providerOrTool: 'catalog:model',
+          kind: 'model',
+          dispatchState: 'completed',
+          intentRecordedAt: '2026-09-30T00:00:02Z',
+          receiptRecordedAt: '2026-09-30T00:00:03Z',
+          receipt: { outcome: 'succeeded', result: { text: 'private review' } },
+          requestPurpose: 'tool-review'
+        },
+        {
+          runId: 'run-1',
           callId: 'bridge:run-1:settlement',
           attemptId: 'final',
           providerOrTool: 'bridge-settlement',
@@ -333,6 +345,7 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
     const events = (await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: 0 }))
       .events;
     expect(events.some((event) => event.type === 'call.updated')).toBe(false);
+    expect(events.some((event) => event.type === 'agent.message.committed')).toBe(false);
     expect(events.some((event) => event.type === 'run.settled')).toBe(true);
   });
 

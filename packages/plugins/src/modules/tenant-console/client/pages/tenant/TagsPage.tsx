@@ -53,7 +53,7 @@ import {
   useGlobalTagsTable,
   useUpdateGlobalTag
 } from '@keeco/shared/hooks';
-import { ArrowLeft, Layers } from 'lucide-react';
+import { ArrowLeft, Tag as TagIcon } from 'lucide-react';
 import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { EnterpriseDetailHeader } from './EnterpriseDetailHeader';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
@@ -552,7 +552,7 @@ export default function TagsPage() {
       dataIndex: 'label',
       key: 'label',
       search: false,
-      width: '25.6%',
+      width: '28.35%',
       sorter: true,
       render: (_dom, record) => (
         <div
@@ -571,7 +571,7 @@ export default function TagsPage() {
       dataIndex: 'type',
       key: 'type',
       search: false,
-      width: '19.2%',
+      width: '18.78%',
       render: (_dom, record) =>
         tagTypeOptions.find((item) => item.value === record.type)?.label ?? record.type
     },
@@ -580,7 +580,7 @@ export default function TagsPage() {
       dataIndex: 'colorTheme',
       key: 'colorTheme',
       search: false,
-      width: '18.6%',
+      width: '18.26%',
       render: (_dom, record) => tagThemeLabel(record)
     },
     {
@@ -588,7 +588,7 @@ export default function TagsPage() {
       dataIndex: 'usageCount',
       key: 'usageCount',
       search: false,
-      width: '17.2%',
+      width: '16.87%',
       sorter: true,
       render: (_dom, record) => <Text>{tagUsage(record.usageCount, usagePartial)}</Text>
     },
@@ -597,7 +597,7 @@ export default function TagsPage() {
       dataIndex: 'status',
       key: 'status',
       search: false,
-      width: '19.4%',
+      width: '17.74%',
       render: (_dom, record) => renderStatus(record)
     },
     {
@@ -766,6 +766,7 @@ export default function TagsPage() {
                 search={{
                   'aria-label': '搜索标签',
                   placeholder: '搜索标签',
+                  showSearchButton: false,
                   value: keywordDraft,
                   onChange: setKeywordDraft,
                   onSearch: (keyword) => applyTagQuery({ q: keyword })
@@ -1175,7 +1176,7 @@ function TagEditView({
           onFocus={revealFocusedField}
         >
           <EnterpriseDetailHeader
-            icon={Layers}
+            icon={TagIcon}
             title={pageTitle}
             meta={<Tag variant="filled">平台共享</Tag>}
             description={

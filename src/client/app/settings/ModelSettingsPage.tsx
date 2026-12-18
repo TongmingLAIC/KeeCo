@@ -2,6 +2,7 @@ import { ModelUsageHistory } from './ModelUsageHistory';
 import { ConfigProvider, IconButton, UnifiedSearchInput } from '@keeco/components/basic';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import plus from '@keeco/shared/assets/mobile/projects/plus.svg';
@@ -43,28 +44,24 @@ export default function ModelSettingsPage() {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { back, backTo } = useRouteReturn();
   const connect = params.get('connect');
   const fromSetup = location.state?.fromModelSetup === true;
   const openConnection = (choice?: string) => {
+    if (!choice && (shell?.beforeNavigate?.() === false || back())) return;
     const next = new URLSearchParams(params);
     next.set('tab', 'services');
     if (choice) next.set('connect', choice);
     else next.delete('connect');
     setParams(next, {
-      replace: compact || Boolean(connect),
+      replace: !choice || Boolean(connect && connect !== 'directory'),
       state: choice ? location.state : { ...location.state, fromModelSetup: false }
     });
   };
   const configure = () =>
     setParams(
       { tab: 'services', connect: 'directory' },
-      {
-        state: {
-          ...location.state,
-          fromModelSetup: true,
-          fromModelOverview: compact && !params.get('tab')
-        }
-      }
+      { state: { ...location.state, fromModelSetup: true } }
     );
   const requested = params.get('tab');
   const tabs = ['defaults', 'services', 'history', 'voice'] as const;
@@ -95,7 +92,16 @@ export default function ModelSettingsPage() {
       });
       void queryClient.invalidateQueries({ queryKey: startupModelKey(subjectId) });
     }
-    if (fromSetup) navigate(-(location.state?.modelSetupDepth ?? 1));
+    if (!fromSetup || shell?.beforeNavigate?.() === false) return;
+    const returned = backTo(({ pathname, search }) => {
+      const tab = new URLSearchParams(search).get('tab');
+      return pathname !== '/settings/models' || (tab !== 'services' && tab !== 'connected');
+    });
+    if (!returned)
+      navigate('/settings/models', {
+        replace: true,
+        state: { ...location.state, fromModelSetup: false }
+      });
   };
   const items = [
     { key: 'defaults', label: interfaceCopy('默认模型') },
@@ -116,10 +122,8 @@ export default function ModelSettingsPage() {
         : {
             label: interfaceCopy('返回'),
             onBack: () => {
-              if (!(shell?.beforeNavigate?.() ?? true)) return;
-              if (location.state?.fromModelOverview || location.state?.modelPage || fromSetup)
-                navigate(-1);
-              else navigate('/settings/models', { replace: true, state: location.state });
+              if (shell?.beforeNavigate?.() === false || back()) return;
+              navigate('/settings/models', { replace: true, state: location.state });
             }
           },
       actions:
@@ -138,7 +142,8 @@ export default function ModelSettingsPage() {
   );
   if ((active === 'history' || requested === 'routing') && !historyAvailable)
     return <Navigate replace to="/settings/models" state={location.state} />;
-  if (requested === 'routing') return <Navigate replace to={modelRoutingManagement.href} />;
+  if (requested === 'routing')
+    return <Navigate replace state={location.state} to={modelRoutingManagement.href} />;
   if (services)
     return (
       <ConfigProvider
@@ -171,7 +176,9 @@ export default function ModelSettingsPage() {
         fallback={
           <p role="status">
             {interfaceCopy('请在插件中启用语音与录制能力。')}{' '}
-            <Link to="/settings/capabilities/plugins">{interfaceCopy('管理插件')}</Link>
+            <Link to="/settings/capabilities/plugins" state={location.state}>
+              {interfaceCopy('管理插件')}
+            </Link>
           </p>
         }
       />
@@ -290,7 +297,7 @@ function ProviderSettingsConnection({
         chatSetup={fromSetup}
         onConnected={onSaved}
         onClose={() => {
-          openConnection('directory');
+          openConnection();
           requestAnimationFrame(() => {
             const section = services.current;
             const trigger =

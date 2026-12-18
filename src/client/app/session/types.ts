@@ -14,6 +14,8 @@
 export type SessionLifecycle = 'open' | 'archived' | 'tombstoned';
 
 export interface SessionSummary {
+  preview?: string;
+  inputPreview?: string;
   scheduledTask?: boolean;
   scheduledAt?: string;
   scheduledTaskId?: string;
@@ -228,6 +230,7 @@ export interface SessionEventsPageView {
 
 export interface SessionPreviewFrameView {
   modelRetry?: import('@keeco/contracts').SessionModelRetry | null;
+  modelThinking?: boolean;
   processRole?: 'progress' | 'control';
   /** `tool`: raw JSON arguments of a tool call the model is still writing. */
   contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';

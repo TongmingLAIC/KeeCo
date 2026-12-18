@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from 'react';
+import { useState, type ReactNode, type ComponentType } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ManagedConnection } from '@keeco/contracts';
 import { Button, Select } from '@keeco/components/basic';
@@ -15,7 +15,9 @@ export type ServiceCredentialTarget = {
   provider: string;
   accountLabel: string;
 };
+export type AccountReview = { logo: ReactNode; onClose(): void };
 export interface ApplicationAuthorizationProps {
+  review?: AccountReview | undefined;
   provider: string;
   connectionId?: string | undefined;
   disabled?: boolean | undefined;
@@ -32,6 +34,7 @@ export function ConnectServiceForm({
   showTitle = true,
   onBusyChange,
   authorization: Authorization,
+  review,
   connectorOperation
 }: {
   disabled?: boolean | undefined;
@@ -42,6 +45,7 @@ export function ConnectServiceForm({
   showTitle?: boolean;
   onBusyChange?: ((busy: boolean) => void) | undefined;
   authorization?: ComponentType<ApplicationAuthorizationProps>;
+  review?: AccountReview | undefined;
   connectorOperation?: string;
 }) {
   const [selected, setSelected] = useState(connection?.provider ?? initialProvider ?? '');
@@ -128,6 +132,7 @@ export function ConnectServiceForm({
         !disabled &&
         (Authorization ? (
           <Authorization
+            review={review}
             provider={provider}
             connectionId={connection?.connectionId}
             disabled={disabled}

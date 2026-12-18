@@ -1,3 +1,4 @@
+import { HostGuideLink } from './capabilities/PluginGuide';
 import type { CordisInventoryEntry } from '@keeco/contracts';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -35,6 +36,7 @@ export function CordisCatalogRecord({
       backInlineLabel={copy('插件')}
       onBack={onBack}
       factsHeading={copy('关于')}
+      metadataLead={!row.package && row.entryId && <HostGuideLink entryId={row.entryId} />}
       facts={[
         {
           label: copy('分区'),

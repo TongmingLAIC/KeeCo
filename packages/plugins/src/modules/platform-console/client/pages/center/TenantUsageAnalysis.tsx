@@ -20,7 +20,7 @@ import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/Ma
 import { EnterpriseUsageTrend } from '@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend';
 import { type AnalysisTrendMetric } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
 import { PLATFORM_TENANT_ANALYSIS_SECTIONS } from '@keeco/plugins/console-ui/client/pages/shared/UsageInsightHelpers';
-import { PlatformUsageDetail, UsageMetricTabs } from './PlatformUsageDetail';
+import { PlatformUsageDetail, UsageMetricTabs, usageRangeCaption } from './PlatformUsageDetail';
 import './TenantUsageAnalysis.css';
 
 const MONTH = 'usage_month';
@@ -82,6 +82,10 @@ export function TenantUsageAnalysis({ onBack }: { onBack: () => void }) {
   };
   const denied = usage.error?.status === 401 || usage.error?.status === 403;
   const data = denied ? undefined : usage.data;
+  // A delivery failure also leaves usage incomplete, even when the server's
+  // hasMissingEvents only reacts to pending deliveries.
+  const failedDeliveries = data?.meta?.failedDeliveryEvents ?? 0;
+  const incomplete = Boolean(data?.meta?.hasMissingEvents) || failedDeliveries > 0;
   const tenantsReadable =
     tenants.data && tenants.error?.status !== 401 && tenants.error?.status !== 403;
   const options = tenantsReadable ? tenants.data : [];
@@ -128,17 +132,19 @@ export function TenantUsageAnalysis({ onBack }: { onBack: () => void }) {
           </Button>
         </StatusNotice>
       )}
-      {data?.meta?.hasMissingEvents && (
+      {incomplete && (
         <StatusNotice tone="warning">
           {tenantId ? '该企业部分用量尚未归集。' : '部分用量尚未归集。'}
+          {failedDeliveries > 0 && `投递失败 ${failedDeliveries} 次。`}
         </StatusNotice>
       )}
       <PlatformUsageDetail
         metric="tokens"
         onChange={onChange}
         title={thisMonth ? '本月企业用量' : '企业用量分析'}
-        range={
-          <div className="platform-tenant-usage-date">
+        range={usageRangeCaption(data, month) + ' · 上海时间'}
+        controls={
+          <>
             <DatePicker
               picker="month"
               className="platform-tenant-usage-month"
@@ -154,15 +160,12 @@ export function TenantUsageAnalysis({ onBack }: { onBack: () => void }) {
                 update(MONTH, next === currentMonth() ? '' : next);
               }}
             />
-            · 上海时间
-          </div>
-        }
-        controls={
-          (tenantId || !thisMonth) && (
-            <Button type="text" onClick={clearFilters}>
-              清除筛选
-            </Button>
-          )
+            {(tenantId || !thisMonth) && (
+              <Button type="text" onClick={clearFilters}>
+                清除筛选
+              </Button>
+            )}
+          </>
         }
         facts={[
           [
@@ -197,7 +200,7 @@ export function TenantUsageAnalysis({ onBack }: { onBack: () => void }) {
         ]}
         footer={
           <>
-            <Button variant="outlined" onClick={onBack}>
+            <Button color="primary" variant="filled" onClick={onBack}>
               返回列表
             </Button>
             {detailId && !denied && (

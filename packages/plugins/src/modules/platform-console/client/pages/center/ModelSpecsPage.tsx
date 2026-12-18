@@ -1,3 +1,4 @@
+import { canRetainQueryData, queryErrorPresentation } from '@keeco/components/basic/QueryState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useCan } from '@keeco/shared/auth';
 import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
@@ -21,12 +22,21 @@ import {
   Drawer,
   Disclosure,
   Dropdown,
+  Grid,
   IconButton,
   Table,
   Tabs,
   Tag
 } from '@keeco/components/basic';
-import { Activity, ChartColumn, ChevronRight, Ellipsis, Layers, RefreshCw } from 'lucide-react';
+import {
+  BadgeCheck,
+  ChevronRight,
+  Ellipsis,
+  Eye,
+  Layers,
+  RefreshCw,
+  SlidersHorizontal
+} from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 
@@ -55,7 +65,7 @@ const modelSourceOptions = [
 ] as const;
 
 const pageSizes = [10, 20, 50, 100];
-const settlementNote = '公开参考价格不作为当前供应商的实际结算价格。';
+const settlementNote = '参考价格只用于比对，结算金额请查看实际调用记录。';
 
 const modalityLabels: Record<string, string> = {
   text: '文本',
@@ -112,11 +122,6 @@ export function filterModelSpecs<T extends ModelSpecView>(
 
 export function formatOfficialTokenLimit(value: number): string {
   return value > 0 ? value.toLocaleString(interfaceLocale()) : '未公布';
-}
-
-/** Catalog, specification and price views all read this field. */
-export function assetIdentifier(asset: { id: string }): string {
-  return asset.id;
 }
 
 export function pageForAsset(ids: readonly string[], id: string, pageSize: number): number | null {
@@ -193,9 +198,11 @@ export function priceSourceEntries(
 
 export default function ModelSpecsPage() {
   const hub = useCommunityModelHub();
+  const compactList = Grid.useBreakpoint().lg === false;
+  const catalog = canRetainQueryData(hub.error) ? hub.data : undefined;
   const [params, setParams] = useSearchParams();
   const filters = filtersFromParams(params);
-  const models = hub.data?.catalog.models ?? [];
+  const models = catalog?.catalog.models ?? [];
   const rows = useMemo(
     () => filterModelSpecs(models, filters),
     [models, filters.keyword, filters.status, filters.modelSource]
@@ -203,7 +210,8 @@ export default function ModelSpecsPage() {
   const requestedId = params.get('asset')?.trim() || undefined;
   const view = assetView(params.get('view'));
   const pageSize = pageSizeFrom(params.get('size'));
-  const page = pageFrom(params.get('page'));
+  const requestedPage = pageFrom(params.get('page'));
+  const page = Math.min(requestedPage, Math.max(1, Math.ceil(rows.length / pageSize)));
   const selected = requestedId ? models.find((model) => model.id === requestedId) : undefined;
   const locatedPage = requestedId
     ? pageForAsset(
@@ -213,6 +221,7 @@ export default function ModelSpecsPage() {
       )
     : null;
   const alignedAsset = useRef<string | null>(null);
+  const restoreAssetFocus = useRef(false);
 
   useEffect(() => {
     if (view) {
@@ -231,8 +240,14 @@ export default function ModelSpecsPage() {
   useEffect(() => {
     if (!requestedId || view || locatedPage !== page) return;
     const row = document.querySelector(`[data-asset-id="${escapeCssIdent(requestedId)}"]`);
-    if (row && typeof row.scrollIntoView === 'function') {
-      row.scrollIntoView({ block: 'nearest' });
+    row?.scrollIntoView?.({ block: 'nearest' });
+    if (row && restoreAssetFocus.current) {
+      restoreAssetFocus.current = false;
+      queueMicrotask(() =>
+        row
+          .querySelector<HTMLButtonElement>('.platform-resource-name')
+          ?.focus({ preventScroll: true })
+      );
     }
   }, [requestedId, view, locatedPage, page, rows]);
 
@@ -254,10 +269,14 @@ export default function ModelSpecsPage() {
       false
     );
   };
-  const closeAsset = () => update({ view: null });
+  const closeAsset = () => {
+    restoreAssetFocus.current = locatedPage !== null;
+    update({ view: null });
+  };
 
-  const unconfigured = hub.error instanceof ApiError && hub.error.status === 503;
-  if (!hub.data)
+  const unavailable = hub.error instanceof ApiError && hub.error.status === 503;
+  const failure = hub.error instanceof ApiError ? queryErrorPresentation(hub.error) : undefined;
+  if (!catalog)
     return (
       <ProPageContainer surface="admin">
         <div className="keeco-model-page">
@@ -266,33 +285,33 @@ export default function ModelSpecsPage() {
             <ContentState
               className="platform-resource-state"
               busy={hub.isFetching}
-              tone={hub.error && !hub.isFetching && !unconfigured ? 'error' : 'neutral'}
-              icon={unconfigured || !hub.error ? <Layers size={40} aria-hidden /> : undefined}
+              tone={hub.error && !hub.isFetching && !unavailable ? 'error' : 'neutral'}
+              icon={unavailable || !hub.error ? <Layers size={40} aria-hidden /> : undefined}
               title={
                 hub.isFetching
                   ? '正在加载模型目录'
-                  : unconfigured
-                    ? '未配置模型库或暂时无法连接'
+                  : unavailable
+                    ? '社区模型目录暂时不可用'
                     : hub.error
-                      ? '模型目录加载失败'
+                      ? (failure?.message ?? '模型目录加载失败')
                       : '当前环境未接入模型目录'
               }
               description={
                 hub.isFetching
                   ? undefined
-                  : unconfigured
-                    ? '此部署没有配置社区模型库，或模型库暂时无法连接且没有本地缓存。由部署管理员配置模型库地址或恢复连接后，点击重新检查。'
+                  : unavailable
+                    ? '暂时无法连接社区模型库，且没有可用的本地缓存。请稍后重新检查。'
                     : hub.error
-                      ? '暂时无法读取社区模型库目录，请稍后重试。'
+                      ? (failure?.description ?? '暂时无法读取社区模型库目录，请稍后重试。')
                       : '这里会列出已接入的模型规格。请先向平台管理员确认目录配置。'
               }
               actions={
                 !hub.isFetching && (
                   <>
-                    {(!hub.error || unconfigured) && <ServiceInstancesLink />}
+                    {(!hub.error || unavailable) && <ServiceInstancesLink />}
                     {hub.error && (
                       <Button onClick={() => void hub.refetch()}>
-                        {unconfigured ? '重新检查' : '重试'}
+                        {unavailable ? '重新检查' : '重试'}
                       </Button>
                     )}
                   </>
@@ -303,8 +322,8 @@ export default function ModelSpecsPage() {
         </div>
       </ProPageContainer>
     );
-  const meta = hub.data.meta;
-  const catalogKnown = requestedId ? models.some((model) => model.id === requestedId) : true;
+  const meta = catalog.meta;
+  const catalogKnown = !requestedId || Boolean(selected);
   const filtered =
     filters.keyword.trim() !== '' || filters.status !== 'all' || filters.modelSource !== 'all';
   const statusCount = (status: ModelSpecView['status']) =>
@@ -329,7 +348,7 @@ export default function ModelSpecsPage() {
           />
           <MetricCard
             label="稳定"
-            icon={Activity}
+            icon={BadgeCheck}
             value={statusCount('stable').toLocaleString()}
             unit="个"
             meta="已正式发布"
@@ -337,7 +356,7 @@ export default function ModelSpecsPage() {
           />
           <MetricCard
             label="预览"
-            icon={ChartColumn}
+            icon={Eye}
             value={statusCount('preview').toLocaleString()}
             unit="个"
             meta={`另有 ${statusCount('deprecated').toLocaleString()} 个已弃用`}
@@ -358,6 +377,7 @@ export default function ModelSpecsPage() {
             actions={
               <UnifiedSearchInput
                 className="platform-resource-search"
+                presentation="resource-filter"
                 aria-label="搜索模型、发布方或能力"
                 placeholder="搜索模型规格"
                 value={filters.keyword}
@@ -398,13 +418,13 @@ export default function ModelSpecsPage() {
           <Table<CommunityModelAsset>
             rowKey="id"
             dataSource={rows}
-            scroll={{ x: 710 }}
+            scroll={compactList ? undefined : { x: 710 }}
             tableLayout="fixed"
             rowClassName={(record) =>
               record.id === requestedId && !view ? 'keeco-model-row-located' : 'keeco-model-row'
             }
             onRow={(record) => ({
-              'data-asset-id': assetIdentifier(record),
+              'data-asset-id': record.id,
               'aria-current': record.id === requestedId ? 'true' : undefined,
               onClick: (event) => {
                 const target = event.target as HTMLElement | null;
@@ -415,9 +435,9 @@ export default function ModelSpecsPage() {
             locale={{
               emptyText: (
                 <ContentState
-                  title={hub.data.catalog.models.length ? '没有符合条件的模型' : '目录暂无模型'}
+                  title={models.length ? '没有符合条件的模型' : '目录暂无模型'}
                   description={
-                    hub.data.catalog.models.length
+                    models.length
                       ? '调整搜索词或筛选条件后再试。'
                       : '社区模型库目录中还没有标准模型资产。'
                   }
@@ -450,24 +470,30 @@ export default function ModelSpecsPage() {
             columns={[
               {
                 title: '模型名称',
-                width: '30.6%',
+                width: compactList ? undefined : '32.2%',
                 render: (_, model) => (
                   <div className="keeco-model-identity-cell">
                     <PlatformResourceName
                       icon={Layers}
                       name={model.displayName || model.officialName || model.id}
-                      hint={model.id}
+                      hint={!view && model.id === requestedId ? undefined : model.id}
                       onOpen={() => openAsset(model.id)}
                     />
+                    {compactList && (
+                      <span className="keeco-model-meta">
+                        {published(model.publisher)} · {primaryCapability(model)}
+                      </span>
+                    )}
                     {!view && model.id === requestedId && model.displayName !== model.id && (
-                      <span className="keeco-model-asset-id">{assetIdentifier(model)}</span>
+                      <span className="keeco-model-asset-id">{model.id}</span>
                     )}
                   </div>
                 )
               },
               {
                 title: '发布方',
-                width: '24%',
+                width: '23.4%',
+                hidden: compactList,
                 render: (_, model) =>
                   model.publisher.trim() ? (
                     <Tag className="platform-model-publisher" variant="filled" color="success">
@@ -479,11 +505,13 @@ export default function ModelSpecsPage() {
               },
               {
                 title: '主要能力',
-                width: '22.5%',
-                render: (_, model) => published(model.modelFeatures[0] || model.modelTypes[0] || '')
+                width: '21.9%',
+                hidden: compactList,
+                render: (_, model) => primaryCapability(model)
               },
               {
                 title: '生命周期',
+                width: compactList ? 104 : undefined,
                 dataIndex: 'status',
                 render: (status: string) => <LifecycleTag status={status} />
               }
@@ -546,7 +574,7 @@ export default function ModelSpecsPage() {
             rootClassName="keeco-platform-drawer platform-record-overlay"
             title={
               <DetailSummary
-                icon={<Layers size={22} aria-hidden />}
+                icon={<SlidersHorizontal size={21} aria-hidden />}
                 title={view === 'spec' ? '模型资产详情' : '价格与来源'}
                 subtitle={selected?.displayName || selected?.officialName || requestedId}
                 meta={
@@ -557,7 +585,7 @@ export default function ModelSpecsPage() {
             onClose={closeAsset}
             footer={
               <div className="platform-record-actions">
-                <Button variant="outlined" onClick={closeAsset}>
+                <Button color="primary" variant="filled" onClick={closeAsset}>
                   取消
                 </Button>
                 <Button type="primary" onClick={closeAsset}>
@@ -589,6 +617,10 @@ export default function ModelSpecsPage() {
   );
 }
 
+function primaryCapability(model: CommunityModelAsset) {
+  return published(model.modelFeatures[0] || model.modelTypes[0] || '');
+}
+
 function ServiceInstancesLink() {
   const { pathname } = useLocation();
   const canViewInstances = useCan('tenant.manage');
@@ -612,7 +644,7 @@ function AssetDetail({
   view: 'spec' | 'prices';
   onView: (view: 'spec' | 'prices') => void;
 }) {
-  const id = assetIdentifier(asset);
+  const id = asset.id;
   const pricingNote = asset.pricingNote?.trim();
   const switchView = (next: 'spec' | 'prices') => (
     <Button
@@ -674,9 +706,7 @@ function AssetDetail({
                     { key: 'reference', label: '参考资料', value: switchView('prices') }
                   ]}
                 />
-                <StatusNotice>
-                  目录规格供查阅；实际可用能力和限额以已接入供应商配置为准。
-                </StatusNotice>
+                <StatusNotice>实际可用能力与限额由接入的供应商配置决定。</StatusNotice>
                 <Disclosure className="platform-record-extra">
                   <Disclosure.Summary>更多规格</Disclosure.Summary>
                   <FieldGrid
@@ -883,6 +913,7 @@ const priceUnits: Record<string, string> = {
 function LifecycleTag({ status, detail }: { status: string; detail?: boolean }) {
   return (
     <Tag
+      className={detail ? 'platform-record-status' : undefined}
       variant="filled"
       color={
         status === 'stable'

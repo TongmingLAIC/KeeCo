@@ -1,6 +1,7 @@
 import {
   type AssetI18n,
   type PluginCatalogTags,
+  type PluginDeclaration,
   parseResourceIcon,
   packageIconSource,
   componentAssetLocalization,
@@ -27,6 +28,7 @@ type Member = {
 };
 export type PreviewGroup = { label: string; members: Member[] };
 type PackageView = Member & {
+  revision?: { packageKey: string; digest: string };
   name: string;
   description: string;
   publisher?: string;
@@ -34,6 +36,7 @@ type PackageView = Member & {
   version: string | null;
   groups: PreviewGroup[];
   warnings: string[];
+  websiteHosts?: string[];
   assemblyOnly?: boolean;
   standaloneSkill?: boolean;
   /** The kind of the root resource in a keeco.yaml package. */
@@ -41,6 +44,20 @@ type PackageView = Member & {
 };
 export type LocalPluginEntry = { path: string; content: Uint8Array };
 type Entry = LocalPluginEntry;
+
+function declaredWebsites(declaration?: PluginDeclaration) {
+  if (declaration?.specVersion !== '1.1') return [];
+  // Use only validated HTTPS origins. Never display authentication URLs or query parameters.
+  const origins = (declaration.connections ?? []).flatMap((connection) =>
+    'endpoints' in connection ? connection.endpoints.origins : []
+  );
+  for (const capability of declaration.capabilities) {
+    for (const permission of capability.permissions) {
+      if (permission.request) origins.push(permission.request.origin);
+    }
+  }
+  return [...new Set(origins.map((origin) => new URL(origin).host))];
+}
 
 function publisher(manifest: Record<string, unknown>) {
   const author = manifest.author;
@@ -102,6 +119,8 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
       const supply = parsers.manifestPackageSupply(files, assembly);
       return {
         ...rootDisplay,
+        websiteHosts: declaredWebsites(releasePluginDeclaration(supply)),
+        revision: { packageKey: supply.packageKey, digest: supply.digest },
         version: supply.originalVersion,
         groups,
         warnings: [],
@@ -188,7 +207,9 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
               : {})
           }
         : display),
+      websiteHosts: declaredWebsites(declaration),
       name: declaration?.displayName ?? (display.name || supply.packageKey),
+      revision: { packageKey: supply.packageKey, digest: supply.digest },
       description: declaration?.summary ?? display.description ?? '',
       publisher: publisher(manifest),
       version: supply.originalVersion,
@@ -226,6 +247,7 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
   const display = format === 'skill' ? skills[0]! : documentAssetLocalization(manifest);
   return {
     ...display,
+    revision: { packageKey: pkg.name, digest: pkg.sourceDigest },
     name: display.name || pkg.name,
     description: display.description ?? '',
     publisher: publisher(manifest),

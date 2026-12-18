@@ -21,3 +21,16 @@
 .keeco-platform-console .platform-tenant-ranking .keeco-panel-extra > * {
   min-width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-3));
 }
+
+.keeco-platform-console .console-home .enterprise-home-trend {
+  --platform-toolbar: calc(var(--keeco-space-12) + var(--keeco-space-4));
+}
+.keeco-platform-console .enterprise-home-trend-title {
+  font-size: var(--platform-heading);
+}
+.keeco-platform-console .enterprise-home-trend > .keeco-panel-body {
+  padding: 0 var(--platform-pad) var(--keeco-space-3);
+}
+.keeco-platform-console .console-home .platform-dashboard-list tr:nth-child(1 of [data-row-key]) a {
+  color: var(--keeco-color-primary-on-soft);
+}

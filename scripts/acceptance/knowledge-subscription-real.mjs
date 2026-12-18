@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.ts';
+import { startSystemProxyHost } from '../../tests/fixtures/system-proxy.ts';
 import { openConnectedCodingModel } from './connected-coding-model.ts';
 
 const { values } = parseArgs({
@@ -38,8 +39,15 @@ const report = { passed: false, isolated: true, realModel: true, stages: [] };
 const stop = new AbortController();
 process.once('SIGTERM', () => stop.abort());
 process.once('SIGINT', () => stop.abort());
-let host, provider;
+let host, provider, systemHost;
 const save = () => writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2));
+async function close() {
+  const cleanup = await Promise.allSettled([save(), host?.close()]);
+  cleanup.push(...(await Promise.allSettled([provider?.close(), systemHost?.close()])));
+  await rm(root, { recursive: true, force: true });
+  const failed = cleanup.find((result) => result.status === 'rejected');
+  if (failed) throw failed.reason;
+}
 try {
   provider = await openConnectedCodingModel(values['connected-data-root'], values.model, {
     requireContextLength: false,
@@ -68,6 +76,9 @@ try {
       'pic1.zhimg.com'
     ]
   });
+  // Use the desktop's authenticated OS routing channel. Direct lookups can
+  // return a reserved VPN address that the public-source reader must reject.
+  if (!values.proxy) systemHost = await startSystemProxyHost();
   const key = randomBytes(32);
   host = await startPersonalLocal(
     configSchema.parse({
@@ -98,6 +109,9 @@ try {
       userTerminalHome: join(root, 'home'),
       hostKey: {
         id: 'knowledge-real',
+        ...(systemHost
+          ? { resolveSystemProxy: (url) => systemHost.provider.resolveSystemProxy(url) }
+          : {}),
         state: async () => 'available',
         current: async () => ({ keyId: 'isolated', key }),
         historical: async () => null,
@@ -156,6 +170,20 @@ try {
     }
   });
   await api('/api/self/v1/models/default', { defaultModelId: model.id });
+  // Session selection identifies the package. Only the installed bundle has the
+  // instance id that binds progress, delivery and the follow-up video.
+  const installed = await api('/api/v1/standard-plugins/builtins/knowledge-subscription/install', {
+    idempotencyKey: 'knowledge-acceptance-install'
+  });
+  if (installed.desiredState !== 'enabled')
+    await api(`/api/v1/standard-plugins/installations/${installed.id}/enable`, {
+      expectedControlVersion: installed.controlVersion
+    });
+  if (values['video-root'])
+    await api('/api/v1/knowledge-subscription/host-settings', {
+      ffmpeg: registration.configuration.ffmpeg,
+      ffprobe: registration.configuration.ffprobe
+    });
   const inventory = await api('/api/v1/session-plugins');
   const plugin = inventory.items.find(
     (row) => row.packageKey === 'knowledge-subscription'
@@ -250,7 +278,7 @@ try {
     (i) =>
       i.kind === 'agent_message' &&
       i.payload?.lastEventType === 'plugin.delivery' &&
-      i.payload.pluginDelivery?.installationId === plugin.installationId &&
+      i.payload.pluginDelivery?.installationId === installed.id &&
       i.payload.pluginDelivery?.packageKey === 'knowledge-subscription' &&
       i.payload.pluginDelivery?.operation === 'knowledge.brief' &&
       i.payload.pluginDelivery?.partial === false &&
@@ -260,11 +288,12 @@ try {
     delivery?.process?.role === 'result',
     'Host delivery must remain visible as a result, not hidden in model reasoning'
   );
+  const deliveryBrief = delivery.payload.pluginDelivery;
   assert(
     window.items.some(
       (item) =>
         item.payload?.lastEventType === 'plugin.progress' &&
-        item.payload.pluginProgress?.installationId === plugin.installationId &&
+        item.payload.pluginProgress?.installationId === installed.id &&
         item.payload.pluginProgress?.operation === 'knowledge.brief' &&
         item.payload.runId === delivery.payload.runId &&
         item.payload.callId === delivery.payload.callId
@@ -315,7 +344,7 @@ try {
       delivery = videoWindow.items.find(
         (i) =>
           i.payload?.lastEventType === 'plugin.delivery' &&
-          i.payload.pluginDelivery?.installationId === plugin.installationId &&
+          i.payload.pluginDelivery?.installationId === installed.id &&
           i.payload.pluginDelivery?.packageKey === 'knowledge-subscription' &&
           i.payload.pluginDelivery?.operation === 'knowledge.video' &&
           i.payload.pluginDelivery?.mediaType === 'video/mp4'
@@ -346,6 +375,8 @@ try {
       await writeFile(join(evidence, name), response.rawPayload);
     }
     const proof = JSON.parse(await readFile(join(evidence, 'video-evidence.json'), 'utf8'));
+    assert.equal(proof.briefId, deliveryBrief.artifactId);
+    assert.equal(proof.evidenceId, deliveryBrief.evidenceId);
     assert(
       proof.duration > 1 &&
         proof.streams.some((s) => s.codec === 'h264') &&
@@ -367,10 +398,7 @@ try {
   report.stack = error.stack;
   process.exitCode = 1;
 } finally {
-  await save();
-  await host?.close();
-  await provider?.close();
-  await rm(root, { recursive: true, force: true });
+  await close();
   console.log(
     JSON.stringify({ passed: report.passed, stages: report.stages, error: report.error, evidence })
   );

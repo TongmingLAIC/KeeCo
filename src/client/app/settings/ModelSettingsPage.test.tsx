@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { beforeEach, expect, it, onTestFinished, vi } from 'vitest';
+import { RouteReturnProvider } from '@keeco/shared/hooks/useRouteReturn';
 import { App } from '@keeco/components/basic';
 import {
   MobileShellActionBar,
@@ -9,9 +10,11 @@ import {
   MobileShellTopBar
 } from '@keeco/components/mobile/MobileShell';
 import ModelSettingsPage from './ModelSettingsPage';
+import * as connectionForm from '../onboarding/ModelConnectionForm';
 
 const state = vi.hoisted(() => ({
   native: false,
+  compact: true,
   providers: vi.fn(),
   models: vi.fn(),
   directory: vi.fn(),
@@ -30,6 +33,7 @@ vi.mock('@keeco/shared/api', async (load) => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  state.compact = true;
   state.providers.mockReturnValue({ data: [], isSuccess: true });
   state.models.mockReturnValue({ data: [], isSuccess: true });
   state.directory.mockReturnValue({ isSuccess: true });
@@ -38,7 +42,7 @@ vi.mock('@keeco/shared/hooks/modelServices', async (load) => ({
   ...(await load<typeof import('@keeco/shared/hooks/modelServices')>()),
   useModelServices: state.directory
 }));
-vi.mock('@keeco/shared/hooks/useMobileForm', () => ({ useMobileForm: () => true }));
+vi.mock('@keeco/shared/hooks/useMobileForm', () => ({ useMobileForm: () => state.compact }));
 vi.mock('@keeco/shared/api/mobileNativeTransport', () => ({
   hasMobileNativeCarrier: () => state.native
 }));
@@ -72,33 +76,93 @@ vi.mock('@keeco/shared/hooks', async (load) => ({
 function Location() {
   const location = useLocation();
   return (
-    <output aria-label="导航上下文">
+    <output aria-label="导航上下文" data-key={location.key}>
       {location.search + ' ' + location.state?.settingsReturnTo}
     </output>
   );
 }
 
-function setup(native: boolean, search = '', settingsReturnTo = '/projects') {
+function setup(native: boolean, search = '', settingsReturnTo = '/projects', from?: string) {
   state.native = native;
+  const target = { pathname: '/settings/models', search };
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <App>
-        <MemoryRouter
-          initialEntries={[{ pathname: '/settings/models', search, state: { settingsReturnTo } }]}
-        >
-          <MobileShellProvider>
-            <MobileShellTopBar title="模型" />
-            <ModelSettingsPage />
-            <MobileShellActionBar />
+        <MemoryRouter initialEntries={[from ?? { ...target, state: { settingsReturnTo } }]}>
+          <RouteReturnProvider>
+            <Routes>
+              <Route
+                path="/settings/models"
+                element={
+                  <MobileShellProvider>
+                    <MobileShellTopBar title="模型" />
+                    <ModelSettingsPage />
+                    <MobileShellActionBar />
+                  </MobileShellProvider>
+                }
+              />
+              <Route path="*" element={<Link to={target}>进入模型设置</Link>} />
+            </Routes>
             <Location />
-          </MobileShellProvider>
+          </RouteReturnProvider>
         </MemoryRouter>
       </App>
     </QueryClientProvider>
   );
 }
+
+it.each([
+  ['/session/example?device=local#messages', '?tab=services', '返回'],
+  ['/market/plugins?view=installed&q=model', '?tab=services&q=chat&model=registered', '返回'],
+  ['/session/example', '?tab=voice', '返回'],
+  ['/market', '?tab=services&provider=provider&edit=provider', '取消']
+])('returns directly to the original entry from %s via %s', (from, search, action) => {
+  savedConnection();
+  setup(true, search, undefined, from);
+  const entry = screen.getByLabelText('导航上下文');
+  const initialKey = entry.dataset.key;
+  fireEvent.click(screen.getByRole('link', { name: '进入模型设置' }));
+  fireEvent.click(screen.getByRole('button', { name: action }));
+  expect(screen.getByRole('link', { name: '进入模型设置' })).toBeTruthy();
+  expect(entry.dataset.key).toBe(initialKey);
+});
+
+it('restores the desktop directory entry when closing a connection dialog', () => {
+  state.compact = false;
+  setup(false, '?tab=services&connect=directory');
+  const entry = screen.getByLabelText('导航上下文');
+  const initialKey = entry.dataset.key;
+  fireEvent.click(screen.getByRole('button', { name: '自定义供应商' }));
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+  expect(entry.dataset.key).toBe(initialKey);
+  expect(entry.textContent).toBe('?tab=services&connect=directory /projects');
+});
+
+it('closes a directly loaded edit dialog without leaving the connection', () => {
+  savedConnection();
+  setup(true, '?tab=services&provider=provider&edit=provider');
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect(screen.getByLabelText('导航上下文').textContent).toBe(
+    '?tab=services&provider=provider /projects'
+  );
+});
+
+it('returns to the setup source after saving through the provider directory', () => {
+  const wizard = vi
+    .spyOn(connectionForm, 'ModelSetupWizard')
+    .mockImplementation(({ onConnected }) => (
+      <button onClick={() => onConnected?.(true)}>完成设置</button>
+    ));
+  onTestFinished(() => wizard.mockRestore());
+  setup(true, '?tab=voice');
+  fireEvent.click(screen.getByRole('button', { name: '添加模型服务' }));
+  fireEvent.click(screen.getByRole('link', { name: /自定义服务/ }));
+  fireEvent.click(screen.getByRole('button', { name: '完成设置' }));
+  expect(screen.getByLabelText('导航上下文').textContent).toBe('?tab=voice /projects');
+});
 
 function savedConnection() {
   state.providers.mockReturnValue({

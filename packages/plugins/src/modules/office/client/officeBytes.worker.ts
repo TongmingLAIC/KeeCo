@@ -4,7 +4,7 @@ self.onmessage = ({
   data
 }: MessageEvent<PageRequest & { format?: BytesFormat; bytes?: Uint8Array }>) => {
   try {
-    if (data.bytes && data.format) read = openOfficeBytes(data.format, data.bytes);
+    if (data.bytes && data.format) read = openOfficeBytes(data.format, data.bytes, data.overview);
     if (!read) throw new Error('文档尚未打开');
     self.postMessage({ result: read(data) });
   } catch (error) {

@@ -1,0 +1,58 @@
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .keeco-overlay-modal.keeco-overlay-prompt.keeco-compact-confirm {
+    --keeco-modal-compact-width: 25.25rem;
+    .keeco-confirm-symbol {
+      display: none;
+    }
+    .compact-confirm-surface {
+      border-radius: var(--keeco-radius-lg);
+      padding: 21px var(--keeco-space-6);
+    }
+    .compact-confirm-header {
+      margin: 0 0 14px;
+      padding: 0;
+      border: none;
+    }
+    .compact-confirm-title {
+      line-height: 32px;
+      padding-inline-end: var(--keeco-space-8);
+    }
+    .compact-confirm-close {
+      inset-block-start: 21px;
+      inset-inline-end: var(--keeco-space-6);
+    }
+    .compact-confirm-actions {
+      gap: 10px;
+      margin-top: 40px;
+      padding: 0;
+      border: none;
+      .keeco-button {
+        min-width: 76px;
+        min-height: 38px;
+      }
+      .keeco-button:last-child {
+        min-width: 104px;
+      }
+    }
+  }
+}
+.keeco-compact-confirm .keeco-compact-confirm-cancel,
+.keeco-compact-confirm .keeco-compact-confirm-danger {
+  font-weight: var(--keeco-weight-medium);
+  border-radius: var(--keeco-radius-md);
+}
+.keeco-compact-confirm .keeco-compact-confirm-cancel:enabled {
+  color: var(--keeco-catalog-accent);
+  border-color: var(--keeco-catalog-border);
+}
+.keeco-compact-confirm .keeco-compact-confirm-cancel:enabled:hover {
+  background: var(--keeco-catalog-tint);
+}
+.keeco-compact-confirm .keeco-compact-confirm-danger:enabled {
+  color: var(--keeco-color-on-media);
+  background: var(--keeco-catalog-danger);
+  border-color: transparent;
+}
+.keeco-compact-confirm .keeco-compact-confirm-danger:enabled:hover {
+  filter: brightness(1.08);
+}

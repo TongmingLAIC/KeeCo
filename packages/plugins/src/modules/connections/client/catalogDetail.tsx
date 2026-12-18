@@ -1,3 +1,4 @@
+import { pluginDrawerSlots } from '@keeco/components/advanced/market/PluginWorkspaceDialog';
 import { useContext, useId } from 'react';
 import { AccountConnectionControls } from '@keeco/shared/pluginUI/catalogDetail';
 import { useLocation, useSearchParams } from 'react-router-dom';
@@ -64,7 +65,11 @@ export function ConnectionManagement({
   );
   return (
     <>
-      <ConnectionActionButton variant="outlined" onClick={() => manage('devices')}>
+      <ConnectionActionButton
+        presentation="secondary-surface"
+        variant="outlined"
+        onClick={() => manage('devices')}
+      >
         {title}
       </ConnectionActionButton>
       {compact ? (
@@ -79,7 +84,14 @@ export function ConnectionManagement({
           </ConnectionActionPlacement.Provider>
         </BottomSheet>
       ) : (
-        <Drawer open={open} title={title} overlaySize="standard" destroyOnHidden onClose={onClose}>
+        <Drawer
+          classNames={pluginDrawerSlots}
+          open={open}
+          title={title}
+          overlaySize="standard"
+          destroyOnHidden
+          onClose={onClose}
+        >
           {content}
         </Drawer>
       )}

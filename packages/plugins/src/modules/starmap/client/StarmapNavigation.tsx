@@ -1,3 +1,4 @@
+import { pluginDialogSlots } from '@keeco/components/advanced/market/PluginWorkspaceDialog';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronRight, Search, Share2, Waypoints } from 'lucide-react';
 import { Button, ListItemButton, Modal, UnifiedSearchInput } from '@keeco/components/basic';
@@ -79,6 +80,7 @@ export function StarmapTrail({
 }
 
 export function StarmapSearch({
+  standalone,
   enterprise,
   byId,
   language,
@@ -88,6 +90,7 @@ export function StarmapSearch({
   onOpenChange,
   choose
 }: {
+  standalone?: boolean;
   enterprise?: boolean;
   byId: ReadonlyMap<string, TopologyNode>;
   language: string;
@@ -147,6 +150,7 @@ export function StarmapSearch({
       <Button
         ref={trigger}
         variant="text"
+        presentation={standalone ? 'search-trigger' : undefined}
         className="starmap-search-trigger"
         aria-haspopup="dialog"
         aria-label={copy('查找节点')}
@@ -156,10 +160,13 @@ export function StarmapSearch({
           onOpenChange(true);
         }}
       >
-        <span className="starmap-search-label">{copy('查找节点')}</span>
+        <span className="starmap-search-label">
+          {copy(standalone ? '搜索实体、群或成员' : '查找节点')}
+        </span>
       </Button>
       {open && (
         <Modal
+          classNames={pluginDialogSlots}
           open
           title={
             enterprise ? (

@@ -1,3 +1,13 @@
+.enterprise-usage-table {
+  border-end-start-radius: var(--console-panel-radius);
+  border-end-end-radius: var(--console-panel-radius);
+  overflow: clip;
+}
+@container admin-content (min-width: 768px) {
+  .enterprise-usage-table tbody > tr > td {
+    height: var(--console-row-height);
+  }
+}
 .enterprise-usage-object,
 .enterprise-usage-tokens {
   display: grid;

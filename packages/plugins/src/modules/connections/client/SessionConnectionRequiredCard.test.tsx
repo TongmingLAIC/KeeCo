@@ -228,3 +228,21 @@ it('shows provider scope titles while submitting the original scope identifiers 
     expect(mocks.begin).toHaveBeenCalledWith(expect.objectContaining({ requestedScopes: ['repo'] }))
   );
 });
+
+it('does not offer reauthorization after a selected request expires', () => {
+  render(
+    <Card
+      value={{
+        ...request,
+        status: 'selected',
+        expiresAt: '2000-01-01T00:00:00Z',
+        selection: { kind: 'local', connectionId: 'work' }
+      }}
+      respond={vi.fn()}
+    />
+  );
+  expect(screen.getByRole('status').textContent).toBe('连接请求已过期');
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(mocks.begin).not.toHaveBeenCalled();
+});

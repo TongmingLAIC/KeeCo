@@ -66,6 +66,47 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
   return turn;
 };
 
+it('interleaves late tool receipts with mobile summaries without moving a question or replaying work', () => {
+  const summary = (id: string, second: number) =>
+    item(id, 'agent_message', {
+      runId: 'r1',
+      callId: id,
+      status: 'succeeded',
+      reasoningSummary: id,
+      reasoningSummaryLength: id.length,
+      timelineAt: `2026-10-02T00:00:0${second}Z`
+    });
+  const rows = [
+    summary('before', 1),
+    summary('after', 4),
+    item('edit', 'call', {
+      runId: 'r1',
+      tool: 'office.use',
+      status: 'failed',
+      timelineAt: '2026-10-02T00:00:03Z'
+    }),
+    item('question', 'question', { runId: 'r1', answered: true, status: 'succeeded' }),
+    call('next'),
+    end('r1', 'failed')
+  ];
+  const value = state(rows);
+  value.conversationEvents = rows.map((row, index) => ({
+    eventId: `event-${index}`,
+    seq: String(index + 1),
+    type: row.kind === 'question' ? 'question.answered' : 'item.updated',
+    itemId: row.itemId,
+    occurredAt: '2026-10-02T00:00:12Z',
+    process: row.process!
+  }));
+  const snapshot = assembleSessionConversation(value);
+  const turn = onlyTurn(
+    presentationEntries(value, snapshot, new Set(['run:r1']), [], undefined, undefined, true)
+  );
+  expect(ids(turn.process?.entries)).toEqual(['before', 'edit', 'after', 'question', 'next']);
+  expect(ids(turn.incomplete?.steps)).toEqual(['before', 'edit', 'after', 'question', 'next']);
+  expect(snapshot.nodes.map((node) => node.key)).toEqual(rows.map((row) => row.itemId));
+});
+
 it.each([2, undefined])(
   'keeps a plugin checkpoint in the run answering the current input (%s)',
   (answeringInputSeq) => {

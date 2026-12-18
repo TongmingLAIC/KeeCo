@@ -160,7 +160,16 @@ it.each(['unconfigured', 'brief', 'video'])(
           (await host.app.inject({ url, headers: { host: headers.host, origin } })).statusCode
         ).toBe(401);
         const initial = await host.app.inject({ url, headers });
-        expect(initial.json()).toEqual({ sources, plans: [], videoAvailable: false });
+        const hostnames =
+          mode === 'unconfigured'
+            ? ['www.qbitai.com', 'www.jiqizhixin.com', 'www.infoq.cn']
+            : ['example.org', 'example.org', 'other.example.net'];
+        expect(initial.json()).toEqual({
+          sources,
+          builtinSources: sources.map((name, index) => ({ name, hostname: hostnames[index] })),
+          plans: [],
+          videoAvailable: false
+        });
         // A plan may only reference sources that are in the catalog.
         expect((await save({ ...body, sources: ['目录外的来源'] })).statusCode).toBe(409);
         const saved = await save(body);

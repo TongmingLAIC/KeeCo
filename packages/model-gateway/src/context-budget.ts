@@ -1,6 +1,11 @@
+import { modelParameterCapabilities } from './catalog/model-parameters.js';
+import { sessionOutputTokens } from '@keeco/contracts/language-protocol';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import {
+  ATTACHMENT_TURN_BYTES,
   assessContextBudget,
   contextInputDigest,
+  estimateSerializedTextTokens,
   ContextCapacityError,
   validateModelDispatch,
   validateModelCallBudget,
@@ -32,7 +37,7 @@ export interface ContextBudgetPolicy {
 export function contextModelCapacityOf(binding: AuthorizedNativeBinding): ContextModelCapacity {
   const assistantReasoning = parameterProfileOf(
     binding.route.protocol,
-    binding.model.protocolCapabilities
+    modelParameterCapabilities(binding)
   )?.assistantReasoning;
   return {
     modelId: binding.model.id,
@@ -43,6 +48,80 @@ export function contextModelCapacityOf(binding: AuthorizedNativeBinding): Contex
     maxOutputTokens: binding.model.maxOutputTokens,
     ...(assistantReasoning ? { assistantReasoning } : {})
   };
+}
+
+function partialDocument(text: string): boolean {
+  if (!text.startsWith('{')) return false;
+  try {
+    return JSON.parse(text)?.coverage === 'partial';
+  } catch {
+    return false;
+  }
+}
+
+/** A reasoning hint can affect generation length only, never the publication of model deltas. */
+export function sessionGenerationLimit(
+  request: ModelGenerateRequest,
+  binding: AuthorizedNativeBinding,
+  count?: ContextTokenCount | null
+): number | undefined {
+  const invocation = request.invocation;
+  if (
+    !invocation ||
+    (!invocation.sessionId && !request.acceptTruncatedOutput) ||
+    (request.diagnosticPurpose && request.diagnosticPurpose !== 'model')
+  )
+    return undefined;
+  const parameters = invocation.modelParameters;
+  const thinking = parameters?.['thinking.enabled'];
+  const effort = parameters?.['reasoning.effort'];
+  const budget = parameters?.['thinking.budget'];
+  const { model, route } = binding;
+  const reasoning =
+    thinking !== false &&
+    effort !== 'none' &&
+    budget !== 0 &&
+    (thinking === true ||
+      effort !== undefined ||
+      budget !== undefined ||
+      ('modelFeatures' in model && model.modelFeatures.includes('reasoning')) ||
+      /(?:^|[/:])deepseek-(?:reasoner|flash|v4(?:\.\d+)?-(?:flash|pro))(?:-\d+)?$/i.test(
+        route.upstreamModelId
+      ) ||
+      request.transcript.some((entry) => entry.role === 'assistant' && entry.reasoning));
+  let documentBytes = 0;
+  let partial = false;
+  for (const entry of request.transcript) {
+    for (const part of entry.contentParts ?? []) {
+      if (part.type !== 'text' || part.source?.kind !== 'attachment') continue;
+      const bytes = utf8ByteLength(part.text);
+      documentBytes += bytes;
+      partial ||= bytes <= ATTACHMENT_TURN_BYTES && partialDocument(part.text);
+    }
+  }
+  const window = model.contextLength;
+  let inputTokens = count?.upperBound;
+  if (window && !count) {
+    // Estimates only guide the requested allowance. Admission still requires a real bound.
+    const estimate = estimateSerializedTextTokens({
+      instructions: request.instructions,
+      tools: request.tools,
+      transcript: request.transcript.map(({ contentParts, content, ...message }) => ({
+        ...message,
+        content: contentParts ?? content
+      }))
+    });
+    inputTokens = Math.min(estimate, Math.floor(window * 0.8));
+  }
+  return sessionOutputTokens({
+    maxOutputTokens: model.maxOutputTokens,
+    contextWindowTokens: window,
+    inputTokens,
+    reasoning,
+    documentTokens: Math.ceil(documentBytes / 4),
+    partialDocument: partial,
+    previousOutputTokens: request.previousOutputTokens
+  });
 }
 
 export async function checkModelContextBudget(
@@ -67,22 +146,21 @@ export async function checkModelContextBudget(
   });
   const selectedDestination = destination();
   const inputParameters = (current: ModelGenerateRequest) => ({
+    previousOutputTokens: current.previousOutputTokens,
     generation: current.invocation?.modelGenerationParameters,
     responseFormat: current.responseFormat,
     selections: current.invocation?.modelParameters,
-    profile: binding.model.protocolCapabilities
+    profile: modelParameterCapabilities(binding)
   });
   const selectedParameters = structuredClone(inputParameters(request));
   const inputDigest = contextInputDigest(request);
-  const reservedOutputTokens =
-    resolveOutputAllowance(
-      model.maxOutputTokens,
-      callBudget?.maxOutputTokens,
-      requestedOutputTokens,
-      request.invocation?.modelGenerationParameters?.maxOutputTokens
-    ) ??
-    policy.reservedOutputTokens ??
-    null;
+  const explicitOutputTokens = resolveOutputAllowance(
+    model.maxOutputTokens,
+    callBudget?.maxOutputTokens,
+    requestedOutputTokens,
+    request.invocation?.modelGenerationParameters?.maxOutputTokens
+  );
+  let generationOutputTokens: number | undefined;
   // A successful assessment belongs to these exact facts, including ad-hoc
   // calls without a ContextPack. Reuse this guard at every HTTP attempt.
   const deepEqual = requireDefaultAgentProtocolDeepEqual();
@@ -90,6 +168,8 @@ export async function checkModelContextBudget(
     if (contextInputDigest(current) !== inputDigest)
       throw new Error('context_budget_input_changed');
     if (!deepEqual.deepStrictEqual(inputParameters(current), selectedParameters))
+      throw new Error('context_budget_parameters_changed');
+    if (current.contextBudget?.generationOutputTokens !== generationOutputTokens)
       throw new Error('context_budget_parameters_changed');
     if (!deepEqual.deepStrictEqual(current.callBudget, callBudget))
       throw new ModelCallBudgetError('model_call_budget_changed');
@@ -146,8 +226,13 @@ export async function checkModelContextBudget(
   }
   request.signal?.throwIfAborted();
   assertUnchanged(request);
+  if (explicitOutputTokens === undefined)
+    generationOutputTokens = sessionGenerationLimit(request, binding, count);
+  const reservedOutputTokens =
+    explicitOutputTokens ?? policy.reservedOutputTokens ?? generationOutputTokens ?? null;
   const assessment: ContextBudgetAssessment = {
     ...assessContextBudget(request, model, count, reservedOutputTokens),
+    ...(generationOutputTokens !== undefined ? { generationOutputTokens } : {}),
     ...(counting ? { counting } : {})
   };
   // Observability gets a copy, never the decision used for authorization.
