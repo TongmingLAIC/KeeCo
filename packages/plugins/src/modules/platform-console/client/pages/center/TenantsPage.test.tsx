@@ -8,6 +8,9 @@ const { tenant, quota, suspend, create, rename, updateQuota } = vi.hoisted(() =>
   tenant: {
     id: 'company-1',
     name: '示例科技',
+    tenantIdentifier: 'demo-tech',
+    enterpriseDomain: 'demo.example.com',
+    managerEmails: ['ops@demo.example.com'],
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     status: 'active',
@@ -160,6 +163,15 @@ describe('platform tenant actions', () => {
       body: { reason: '合同暂停', acknowledged: true }
     });
     expect(screen.queryByRole('link', { name: '进入控制台' })).toBeNull();
+  });
+
+  it('shows the tenant identifier, enterprise domain and manager emails in the record details', async () => {
+    open();
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByText(/标识与时间/));
+    expect(dialog.getByText('demo-tech')).toBeTruthy();
+    expect(dialog.getByText('demo.example.com')).toBeTruthy();
+    expect(dialog.getByText('ops@demo.example.com')).toBeTruthy();
   });
 
   it('saves the quota in cents and uses the server response for the result', async () => {
