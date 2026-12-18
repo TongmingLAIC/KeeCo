@@ -108,6 +108,23 @@ it('keeps the full directory and custom setup reachable beside the desktop welco
   expect(onChange).not.toHaveBeenCalled();
 });
 
+it('keeps the full directory and custom setup reachable beside the desktop welcome shortcuts', () => {
+  const onChange = vi.fn();
+  const onOpenSettings = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ProviderDirectory welcome onOpenSettings={onOpenSettings} onChange={onChange} />
+    </QueryClientProvider>
+  );
+  const directory = within(screen.getByRole('region', { name: '模型供应商' }));
+  expect(directory.getAllByRole('button')).toHaveLength(9);
+  fireEvent.click(directory.getByRole('button', { name: '更多供应商' }));
+  expect(onOpenSettings).toHaveBeenCalledWith('directory');
+  fireEvent.click(directory.getByRole('button', { name: '自定义供应商' }));
+  expect(onOpenSettings).toHaveBeenCalledWith('custom');
+  expect(onChange).not.toHaveBeenCalled();
+});
+
 it('retries the saved connection list without blocking new connections', async () => {
   vi.mocked(selfMaasProvidersApi.list)
     .mockRejectedValueOnce(new ApiError(503, 'Unavailable'))
