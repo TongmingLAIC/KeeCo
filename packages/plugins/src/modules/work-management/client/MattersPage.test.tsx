@@ -307,16 +307,26 @@ it('shows a fact’s validity and where and when it was recorded', () => {
       sourceRef: 'message-12',
       recordedAt: '2026-09-06T10:00:00Z',
       occurredAt: '2026-09-05T08:00:00Z',
+      recordedById: 'owner',
       validity: 'pending_verification'
     }
   ];
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 0,
+    openTodoCount: 0,
+    pendingDecisionCount: 0,
+    memberCount: 1,
+    members: [{ id: 'owner', displayName: '王工', role: 'owner' }]
+  };
   page('/matter?matterId=matter-1');
   expect(screen.getByText('交付日期为 9 月 15 日')).toBeTruthy();
   expect(screen.getByText('待核验')).toBeTruthy();
-  // Source and recorded time live behind the disclosure, next to the fact.
+  // Source, recorder and recorded time live behind the disclosure, next to the fact.
   fireEvent.click(screen.getByText('来源与时间'));
   expect(screen.getByText('message-12')).toBeTruthy();
   expect(screen.getByText('delivery_date')).toBeTruthy();
+  expect(screen.getByText('记录人')).toBeTruthy();
+  expect(screen.getByText('王工')).toBeTruthy();
   expect(screen.getByText('记录时间')).toBeTruthy();
   expect(screen.getByText('发生时间')).toBeTruthy();
 });
