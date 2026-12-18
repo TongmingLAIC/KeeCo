@@ -191,6 +191,15 @@ describe('PlatformUsagePage view switching', () => {
     expect(notice.closest('[role="status"]')?.textContent).toContain('部分用量尚未完整汇总');
   });
 
+  it('shows how far the oldest undelivered event lags behind', async () => {
+    const data = sampleData();
+    data.meta = { ...data.meta!, healthStatus: 'degraded', sourceLagSeconds: 5400 };
+    usage.current.data = data;
+    renderPage('/center/usage?metric=tokens');
+    const notice = await screen.findByText(/数据滞后 1 小时 30 分钟/);
+    expect(notice.closest('[role="status"]')?.textContent).toContain('部分用量尚未完整汇总');
+  });
+
   it('links each enterprise in the distribution to its record', async () => {
     usage.current.data = sampleData();
     renderPage('/center/usage?metric=tokens&group=byTenant');
