@@ -200,6 +200,19 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
     expect(screen.queryByText('浏览器资源')).toBeNull();
   });
 
+  it('names a requested resource in the summary instead of its raw status', async () => {
+    statusApi.status.mockResolvedValue({
+      ...healthyStatus,
+      resources: {
+        ...healthyStatus.resources,
+        counts: [...healthyStatus.resources.counts, { status: 'requested', count: 1 }]
+      }
+    });
+    openPage();
+    await waitFor(() => expect(screen.getByText(/已请求 1/)).toBeDefined());
+    expect(screen.queryByText(/requested 1/)).toBeNull();
+  });
+
   it('renders the honest not-yet-swept zero state', async () => {
     statusApi.status.mockResolvedValue({
       ...healthyStatus,
