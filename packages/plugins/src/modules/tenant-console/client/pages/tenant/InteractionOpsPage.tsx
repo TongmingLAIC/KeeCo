@@ -33,6 +33,7 @@ import { AvailabilityFacts } from './InteractionAvailability';
 import './InteractionOpsPage.css';
 
 const labels: Record<string, string> = {
+  requested: '已请求',
   provisioning: '准备中',
   ready: '就绪',
   active: '使用中',
@@ -68,6 +69,7 @@ function Identifier({ value }: { value: string }) {
 
 type Resource = InteractionOpsStatus['resources']['live'][number];
 const statusColors: Record<string, string> = {
+  requested: 'default',
   provisioning: 'processing',
   ready: 'success',
   active: 'processing',
