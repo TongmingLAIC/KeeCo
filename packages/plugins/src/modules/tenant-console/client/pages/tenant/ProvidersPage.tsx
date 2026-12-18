@@ -1996,6 +1996,11 @@ export function ProviderModelRows({
                   推理
                 </Tag>
               )}
+              {model.contextLength != null && (
+                <Text type="secondary" className="provider-model-context">
+                  上下文 {model.contextLength.toLocaleString(interfaceLocale())}
+                </Text>
+              )}
             </div>
             <Tag
               bordered={false}

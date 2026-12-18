@@ -252,7 +252,7 @@ describe('model discovery actions', () => {
       <ProviderModelRows
         models={[
           { id: 'vision-model', displayName: '看图模型', vision: true },
-          { id: 'thinker', displayName: '推理模型', reasoning: true }
+          { id: 'thinker', displayName: '推理模型', reasoning: true, contextLength: 128000 }
         ]}
         search=""
         configuredModelIDs={new Set()}
@@ -263,6 +263,7 @@ describe('model discovery actions', () => {
     );
     expect(screen.getByText('视觉')).toBeTruthy();
     expect(screen.getByText('推理')).toBeTruthy();
+    expect(screen.getByText(/上下文 128,000/)).toBeTruthy();
   });
 });
 
