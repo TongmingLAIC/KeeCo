@@ -2106,6 +2106,7 @@ export const mobileDeviceAccess: Partial<Record<MobileDeviceAction, MobilePermis
   'sms.read': 'sms',
   'mms.read': 'sms',
   'calls.read': 'calls',
+  'alarm.set': 'alarms',
   'notification.schedule': 'notifications',
   'systemNotifications.read': 'notification-access',
   'settings.set': 'settings-write',

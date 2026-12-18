@@ -1517,3 +1517,70 @@ final class KeeDeviceRequest {
     }
   }
 }
+
+protocol KeeDeviceExtension: AnyObject {
+  static var actions: [String] { get }
+  init(_ request: KeeDeviceRequest)
+  func start()
+  func cancel()
+}
+
+final class KeeDeviceRequest {
+  private weak var service: KeeDeviceFacilities?
+  private weak var job: KeeDeviceFacilities.Job?
+  private(set) weak var host: UIViewController?
+  let action: String
+  let input: [String: Any]
+  let bytes: Data
+  let approved: Bool
+
+  fileprivate init(_ service: KeeDeviceFacilities, _ job: KeeDeviceFacilities.Job, _ host: UIViewController) {
+    self.service = service
+    self.job = job
+    self.host = host
+    action = job.action
+    input = job.input
+    bytes = service.locked { job.bytes }
+    approved = job.approved
+  }
+
+  var alive: Bool {
+    guard let job, let service else { return false }
+    return service.locked { job.alive && job.result["status"] as? String == "pending" }
+  }
+
+  func present(_ controller: UIViewController) {
+    guard let service, let job, alive else { return }
+    guard let host, service.presenter() === host else { finish("failed", "foreground_required"); return }
+    service.show(controller, job, host)
+  }
+
+  func confirm(_ title: String, _ review: KeeDeviceReview, _ proceed: @escaping () -> Void) {
+    guard let service, let job, let host, alive else { return }
+    if approved { proceed(); return }
+    service.confirm(job, host, title, review) { [weak self] in
+      if self?.alive == true { proceed() }
+    }
+  }
+
+  func finish(_ status: String, _ code: String? = nil) {
+    guard let job, alive else { return }
+    service?.finish(job, status, code)
+  }
+
+  func complete(_ data: [String: Any]) {
+    guard let job, alive else { return }
+    service?.completeData(job, ["status": "completed", "data": data])
+  }
+
+  func file(_ data: Data, _ mime: String, _ name: String) {
+    guard let service, let job, alive else { return }
+    guard action == "document.scan", input["format"] as? String == "pdf", mime == "application/pdf",
+      !data.isEmpty, data.count <= 16 * 1024 * 1024 else { finish("failed", "invalid_pdf"); return }
+    service.locked {
+      guard job.alive else { return }
+      job.bytes = data
+      service.completeData(job, ["status": "completed", "mediaType": mime, "name": name, "sizeBytes": data.count])
+    }
+  }
+}

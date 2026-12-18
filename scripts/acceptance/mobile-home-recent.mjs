@@ -148,7 +148,7 @@ try {
   const editor = conversation.getByRole('textbox', { name: '消息输入' });
   await editor.waitFor();
   await page.goBack();
-  await search.waitFor();
+  await add.waitFor();
   assert.equal(await input.inputValue(), '返回后继续整理本周安排');
   await page.reload();
   await first.waitFor();

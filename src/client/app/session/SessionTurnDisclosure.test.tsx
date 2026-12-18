@@ -296,17 +296,33 @@ it.each([true, false])(
     expect(hidden('计划.md')).toBe(false);
     view.rerender(timeline(2));
     const group = () => view.container.querySelector<HTMLButtonElement>('[data-process-activity]')!;
-    expect(group().getAttribute('aria-expanded')).toBe(String(!desktop));
-    expect(hidden('计划.md')).toBe(desktop);
-    expect(hidden('进度.md')).toBe(desktop);
+    expect(group().getAttribute('aria-expanded')).toBe('true');
+    expect(hidden('计划.md')).toBe(false);
+    expect(hidden('进度.md')).toBe(false);
     fireEvent.click(group());
     view.rerender(timeline(3));
-    expect(hidden('结论.md')).toBe(!desktop);
+    expect(hidden('结论.md')).toBe(true);
     fireEvent.click(group());
     view.rerender(timeline(3, true));
+    expect(hidden('进度.md')).toBe(false);
+    expect(turnButton().getAttribute('aria-expanded')).toBe('true');
+    view.rerender(
+      <SessionConversationPane desktop={desktop} onMobileActions={desktop ? undefined : vi.fn()}>
+        <SessionTimeline
+          {...props}
+          state={snapshot([
+            records('DSH')[0]!,
+            ...calls,
+            ...records('DSH').slice(2),
+            record('next', 'user_message', { inputSeq: 2, text: '继续核对' })
+          ])}
+        />
+      </SessionConversationPane>
+    );
     expect(hidden('进度.md')).toBe(true);
+    expect(hidden('先核对来源')).toBe(false);
     fireEvent.click(turnButton());
-    expect(hidden('进度.md')).toBe(desktop);
+    expect(hidden('进度.md')).toBe(false);
   }
 );
 

@@ -1826,6 +1826,35 @@ export function openTrustedDevice(
     }
     return recipientsUnchanged() ? { current, component, sensitivity, recipientsUnchanged } : null;
   };
+  const accessFor = async (run: RunRecord, action: MobileDeviceAction) => {
+    const current = await actor();
+    if (
+      run.tenantId !== current.tenantId ||
+      run.input.principal?.subject.kind !== 'user' ||
+      run.input.principal.subject.id !== current.userId
+    )
+      throw new Error('device_account_changed');
+    const component = run.binding?.tools.find(
+      (tool) => tool.capability === `device.${action}`
+    )?.component;
+    if (!component) throw new Error('device_plugin_binding_required');
+    const sensitivity = mobileDeviceSensitivity[action];
+    if (sensitivity === 'L2' && stores) {
+      const { models } = mobileDeviceScopes.recipients.parse(
+        await stores.scopes.read(current.ownerId, 'recipients')
+      );
+      const model = run.binding?.model;
+      if (
+        models &&
+        !(
+          model &&
+          (models.includes(model.identifier) || models.includes(model.modelCatalogId ?? ''))
+        )
+      )
+        return null;
+    }
+    return { current, component, sensitivity };
+  };
   const tools: BuiltinToolContribution[] = (
     Object.keys(mobileDeviceActions) as MobileDeviceAction[]
   )

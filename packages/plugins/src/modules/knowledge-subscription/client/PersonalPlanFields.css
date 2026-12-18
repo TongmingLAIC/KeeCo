@@ -1,6 +1,6 @@
 .personal-plan-dialog {
   --plan-ink: var(--keeco-catalog-heading);
-  --plan-blue: var(--keeco-catalog-accent);
+  --plan-blue: var(--keeco-color-primary-on-soft);
   --plan-muted: var(--keeco-catalog-secondary);
   --plan-border: var(--keeco-catalog-border);
 
@@ -106,15 +106,20 @@
     min-height: 24px;
     height: 24px;
   }
-  .knowledge-source-options [aria-pressed='true'] {
-    color: var(--plan-blue);
-    background: var(--keeco-catalog-tint);
+  .personal-plan-time {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--keeco-space-3);
+    .plan-control {
+      min-width: 148px;
+      flex: 1;
+    }
+    input[type='time'] {
+      width: 120px;
+    }
   }
-  .plan-control svg {
+  small {
     color: var(--plan-muted);
-  }
-  .knowledge-source-options {
-    max-height: 180px;
-    overflow-y: auto;
+    font-size: 13px;
   }
 }

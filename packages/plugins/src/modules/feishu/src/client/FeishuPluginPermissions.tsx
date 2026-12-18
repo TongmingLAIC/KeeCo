@@ -856,7 +856,6 @@ function PersonalAccounts({
               <Button
                 variant="outlined"
                 onClick={() => {
-                  setReviewAccount(undefined);
                   requestDisable(documentAccess);
                 }}
               >
@@ -875,7 +874,6 @@ function PersonalAccounts({
             if (busy) return;
             setDisableTarget(undefined);
             setError('');
-            setReviewAccount(singleAccount?.id);
           }}
           onConfirm={() => void confirmDisable()}
         />

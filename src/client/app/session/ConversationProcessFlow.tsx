@@ -1,4 +1,4 @@
-import { useContext, useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { ChatProcessGroup } from '@keeco/components/advanced/conversation/dsh/ChatProcessGroup';
 import '@keeco/components/advanced/conversation/dsh/host.css';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -9,7 +9,6 @@ import {
   type ConversationProcessGroup
 } from './conversationProcessGroups';
 import { QuestionResultSequence } from './QuestionResultSequence';
-import { MobileSessionActionsContext } from './SessionConversationPane';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { ChangeFileChips } from './ChangeFileChips';
 import {
@@ -135,7 +134,6 @@ export default function ConversationProcessFlow({
   urgent: (entry: TimelineEntry) => boolean;
   parallelGroup: (entry: TimelineEntry) => string | undefined;
 }) {
-  const mobile = useContext(MobileSessionActionsContext);
   const grouping = useRef<ConversationProcessGroups | null>(null);
   grouping.current ??= new ConversationProcessGroups();
   const flow = grouping.current.replace(

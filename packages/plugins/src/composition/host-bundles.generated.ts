@@ -46357,6 +46357,73 @@ export const hostBundles: Record<
                   permissions: [{ resourceType: 'device', action: 'appAlarm.cancel' }],
                   operation: 'appAlarm.cancel',
                   availability: 'host'
+                },
+                {
+                  kind: 'application',
+                  id: 'maps.search',
+                  entry: 'keeco-system-location',
+                  version: '1.0.0',
+                  title: '搜索地图地点',
+                  description:
+                    '在 iOS 上将地名或地址交给 Apple 地图搜索，返回最多 5 个地点的名称、地址和坐标，供你核对。',
+                  input: {
+                    $schema: 'https://json-schema.org/draft/2020-12/schema',
+                    type: 'object',
+                    properties: { query: { type: 'string', minLength: 1, maxLength: 200 } },
+                    required: ['query'],
+                    additionalProperties: false
+                  },
+                  effect: 'external-unknown',
+                  permissions: [{ resourceType: 'device', action: 'maps.search' }],
+                  operation: 'maps.search',
+                  availability: 'host'
+                },
+                {
+                  kind: 'application',
+                  id: 'maps.route',
+                  entry: 'keeco-system-location',
+                  version: '1.0.0',
+                  title: '估算路线',
+                  description:
+                    '在 iOS 上使用 Apple 地图估算从当前位置驾车或步行到指定坐标的距离和耗时。',
+                  input: {
+                    $schema: 'https://json-schema.org/draft/2020-12/schema',
+                    type: 'object',
+                    properties: {
+                      latitude: { type: 'number', minimum: -90, maximum: 90 },
+                      longitude: { type: 'number', minimum: -180, maximum: 180 },
+                      mode: { type: 'string', enum: ['drive', 'walk'] }
+                    },
+                    required: ['latitude', 'longitude', 'mode'],
+                    additionalProperties: false
+                  },
+                  effect: 'external-unknown',
+                  permissions: [{ resourceType: 'device', action: 'maps.route' }],
+                  operation: 'maps.route',
+                  availability: 'host'
+                },
+                {
+                  kind: 'application',
+                  id: 'maps.open',
+                  entry: 'keeco-system-location',
+                  version: '1.0.0',
+                  title: '打开地图路线',
+                  description: '在 iOS 上将目的地和出行方式交给 Apple 地图，由你确认是否开始导航。',
+                  input: {
+                    $schema: 'https://json-schema.org/draft/2020-12/schema',
+                    type: 'object',
+                    properties: {
+                      latitude: { type: 'number', minimum: -90, maximum: 90 },
+                      longitude: { type: 'number', minimum: -180, maximum: 180 },
+                      mode: { type: 'string', enum: ['drive', 'walk'] }
+                    },
+                    required: ['latitude', 'longitude', 'mode'],
+                    additionalProperties: false
+                  },
+                  effect: 'external-unknown',
+                  permissions: [{ resourceType: 'device', action: 'maps.open' }],
+                  operation: 'maps.open',
+                  availability: 'host'
                 }
               ]
             }
