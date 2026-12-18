@@ -6,7 +6,6 @@ import type { A2AInboundService } from './server.js';
 import { A2A_PRINCIPAL_STATE_KEY } from './server.js';
 import { isA2ATransportPrincipal, type A2AAuthorizationPort } from './authz.js';
 import { A2A_SERVER_ERROR } from './types.js';
-import { sleep } from './mapping.js';
 
 /** Minimal JSON-RPC response envelope (structural; the SDK type is not exported). */
 interface RpcEnvelope {
@@ -353,25 +352,73 @@ function terminateSseResponse(res: ServerResponse, mode: 'destroy' | 'end'): voi
   else res.end();
 }
 
+function raceNextOrHeartbeat<T>(
+  pending: Promise<IteratorResult<T, void>>,
+  ms: number,
+  signal: AbortSignal
+): Promise<IteratorResult<T, void> | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise<IteratorResult<T, void> | null>((resolve, reject) => {
+    let settled = false;
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(null);
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(null);
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+    pending.then(
+      (result) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(result);
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error);
+      }
+    );
+  });
+}
+
 async function streamSse(
   res: ServerResponse,
   events: AsyncGenerator<RpcEnvelope, void, undefined>,
   signal: AbortSignal
 ): Promise<void> {
-  res.writeHead(200, SSE_HEADERS);
-  let open = true;
-  res.on('close', () => {
+  let open = !res.destroyed && !res.writableEnded;
+  const onClose = (): void => {
     open = false;
-  });
+  };
+  res.on('close', onClose);
   try {
+    if (!open) {
+      terminateSseResponse(res, 'destroy');
+      return;
+    }
+    res.writeHead(200, SSE_HEADERS);
     // EXACTLY ONE pull is outstanding at any moment, held ACROSS heartbeat
     // ticks: creating a new next() after a timeout would queue a second pull
     // while the first is still pending, and the event the abandoned pull
     // receives would be silently discarded — event loss. The heartbeat only
     // re-checks consumer/abort state; it never touches the pull.
     let pending = events.next();
+    pending.catch(() => undefined);
     for (;;) {
-      const next = await Promise.race([pending, sleep(50, signal).then(() => null)]);
+      const next = await raceNextOrHeartbeat(pending, 50, signal);
       if (next === null) {
         if (!open) return terminateSseResponse(res, 'destroy'); // consumer gone
         if (signal.aborted) return terminateSseResponse(res, 'end'); // closing
@@ -386,6 +433,7 @@ async function streamSse(
         return terminateSseResponse(res, 'destroy');
       }
       pending = events.next(); // pull again only AFTER the event was consumed
+      pending.catch(() => undefined);
     }
     res.end();
   } catch {
@@ -399,10 +447,11 @@ async function streamSse(
         })}\n\n`
       );
     }
-    // Every exit terminates the response — including this one (abort during
-    // close, generator failure): the client stream must end, never hang.
+    // Every exit terminates the response — including this one (generator
+    // failure): the client stream must end, never hang.
     terminateSseResponse(res, open ? 'end' : 'destroy');
   } finally {
+    res.off('close', onClose);
     // Ensure the generator's finally blocks run even when the consumer left.
     // This is part of the tracked lifecycle: close() waits for it.
     await events.return(undefined).catch(() => undefined);
