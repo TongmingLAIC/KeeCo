@@ -19,7 +19,10 @@ describe('presentMonitorEvent', () => {
     ['resource.unlinked', '移除资源关联'],
     ['content.relation', '内容关联更新'],
     ['control.acknowledged', '控制指令已确认'],
-    ['context.snapshot', '上下文快照']
+    ['context.snapshot', '上下文快照'],
+    ['input.source_changed', '输入来源已变更'],
+    ['decision.recorded', '决策已记录'],
+    ['memory.used', '使用了记忆']
   ])('names the %s event in Chinese instead of its raw type', (type, label) => {
     expect(presentMonitorEvent(event(type)).title).toBe(label);
   });
