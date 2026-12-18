@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { App as AntdApp, ConfigProvider, Form } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import ModelDetailPage from './ModelDetailPage';
+import ModelDetailPage, { modalityText } from './ModelDetailPage';
 import type { ProtocolRouteGraphVerifyResult } from '@keeco/shared/api';
 import { ModelNativeCapabilitiesFields } from '@keeco/components/advanced/ModelNativeCapabilitiesFields';
 
@@ -531,5 +531,11 @@ describe('ModelDetailPage', () => {
       </AntdApp>
     );
     expect(screen.queryByText('候选路由')).toBeNull();
+  });
+});
+
+describe('modalityText', () => {
+  it('names the document modality instead of its raw code', () => {
+    expect(modalityText(['text', 'image', 'document'])).toBe('文本、图像、文档');
   });
 });
