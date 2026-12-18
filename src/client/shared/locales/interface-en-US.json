@@ -10268,6 +10268,7 @@
   "结束字符位置": "End character",
   "结束当前会话": "End the current session",
   "结束当前执行路径": "End the current execution path",
+  "结束于 {{time}}": "Ended {{time}}",
   "结束接管": "End manual control",
   "结束日期": "End date",
   "结束时间": "End time",
