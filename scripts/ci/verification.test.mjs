@@ -237,7 +237,10 @@ test('every impact scope strictly requires selected jobs and rejects unplanned s
   assert.equal(backendMatrix('client').length, 4);
   for (const scope of ['system', 'client']) {
     const workers = backendMatrix(scope).map(({ worker }) => worker);
-    assert.deepEqual(workers, Array.from({ length: workers.length }, (_, index) => index + 1));
+    assert.deepEqual(
+      workers,
+      Array.from({ length: workers.length }, (_, index) => index + 1)
+    );
   }
   assert.equal(scopePolicy('docs')['client-builds'], false);
   assert.equal(scopePolicy('client')['client-builds'], true);
