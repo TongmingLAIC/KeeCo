@@ -33,6 +33,7 @@ import { rebaseAdminHref, withRouteQuery } from '@keeco/shared/menu/consoleRoute
 import { PLATFORM_USAGE_INSIGHT_SECTIONS as sections } from '@keeco/plugins/console-ui/client/pages/shared/UsageInsightHelpers';
 import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
 import { EnterpriseUsageTrend } from '@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend';
+import { formatDuration } from '../ops/services/service-metric';
 import { PlatformUsageDetail, UsageMetricTabs, usageRangeCaption } from './PlatformUsageDetail';
 import { PlatformUsageExport, UsageDialogTitle } from './PlatformUsageExport';
 import './PlatformUsagePage.css';
@@ -494,6 +495,9 @@ export default function PlatformUsagePage() {
                   {[
                     `待投递 ${data.meta?.pendingDeliveryEvents ?? 0} 次`,
                     `投递失败 ${data.meta?.failedDeliveryEvents ?? 0} 次`,
+                    ...((data.meta?.sourceLagSeconds ?? 0) > 0
+                      ? [`数据滞后 ${formatDuration(data.meta?.sourceLagSeconds)}`]
+                      : []),
                     `缺少用量证据 ${t.missingUsageRequestCount ?? 0} 次`,
                     `未计价 ${t.unpricedRequestCount ?? 0} 次`,
                     `缺少汇率 ${t.unconvertedRequestCount ?? 0} 次`
