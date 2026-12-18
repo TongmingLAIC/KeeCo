@@ -252,6 +252,7 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
   if (event.messageType !== 'text' && event.messageType !== 'post')
     return { ignored: 'unsupported_message_type' };
   const botKeys = new Set<string>();
+  let matchedBotMention = false;
   if (event.chatType !== 'p2p') {
     if (event.chatType !== 'group' || !credentials.groupMentions)
       return { ignored: 'group_chat_not_enabled' };
@@ -260,8 +261,10 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
       throw new ChannelError('channel_invalid', 'Invalid Feishu message mentions.');
     for (const entry of event.mentions) {
       const key = asText(entry?.key);
-      if (entry?.id?.open_id === credentials.botOpenId && /^@_user_\d+$/.test(key))
-        botKeys.add(key);
+      if (entry?.id?.open_id === credentials.botOpenId) {
+        if (/^@_user_\d+$/.test(key)) botKeys.add(key);
+        else if (key === '') matchedBotMention = true;
+      }
     }
   }
   let content: Record<string, unknown>;
@@ -273,7 +276,7 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
   } catch {
     throw new ChannelError('channel_invalid', 'Feishu message content is not valid JSON.');
   }
-  let mentioned = false;
+  let mentioned = matchedBotMention;
   const mention = (key: string) => {
     if (!botKeys.has(key)) return key;
     mentioned = true;
