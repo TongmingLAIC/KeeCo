@@ -781,6 +781,42 @@ it('names Word table structural edits instead of leaking raw command and field n
   });
 });
 
+it('names Word note, page number and caption edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'insertFootnote', blockId: 'p1', at: 5, text: '脚注内容' },
+          { type: 'insertPageNumber', target: 'footer' },
+          { type: 'insertCaption', afterBlockId: 'p1', label: '图', text: '示例' },
+          { type: 'setBookmark', blockId: 'p1', start: 0, count: 2, name: '锚点' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'insertFootnote',
+    'insertPageNumber',
+    'insertCaption',
+    'setBookmark',
+    'target'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '插入脚注', 位置: 5, 正文: '脚注内容' },
+      { 操作: '插入页码', 目标: '页脚' },
+      { 操作: '插入题注', 题注标签: '图', 正文: '示例' },
+      { 操作: '设置书签', 起始位置: 0, 数量: 2, 名称: '锚点' }
+    ]
+  });
+});
+
 it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
   const commands = JSON.stringify([
     {
