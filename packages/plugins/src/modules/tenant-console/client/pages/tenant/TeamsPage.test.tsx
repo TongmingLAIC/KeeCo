@@ -1,0 +1,90 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { App as AntdApp } from 'antd';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
+import TeamsPage from './TeamsPage';
+
+const { members } = vi.hoisted(() => ({
+  members: {
+    data: {
+      members: [
+        {
+          id: 'member-1',
+          tenantId: 'Tenant123456',
+          email: 'li@example.com',
+          displayName: '李工',
+          status: 'active',
+          roles: ['member'],
+          externalRoles: [],
+          teamIds: [],
+          teamNames: [],
+          monthlyTokens: 0,
+          monthlyCostCents: 0,
+          quotaTokenLimit: 0,
+          quotaCostLimitYuan: 0,
+          quotaWarningThresholds: [],
+          quotaOveragePolicy: 'block',
+          quotaStatus: 'active',
+          apiKeyCount: 4,
+          runningAgentCount: 0,
+          risks: [],
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z'
+        }
+      ]
+    },
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn()
+  }
+}));
+
+vi.mock('@keeco/shared/auth', async () => ({
+  ...(await vi.importActual('@keeco/shared/auth')),
+  useCan: () => true
+}));
+
+vi.mock('@keeco/shared/hooks', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMembersGovernance: () => members,
+  useTeams: () => ({ data: [], isLoading: false, isFetching: false, isError: false }),
+  useCreateTeam: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateTeam: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteTeam: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useMoveTeamMembers: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useRemoveTeamMember: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpsertQuotaPolicy: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useTenantUsage: () => ({ data: undefined, error: null, isLoading: false })
+}));
+
+describe('TeamsPage member detail', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  afterEach(cleanup);
+
+  it('shows how many active API keys a member holds', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AntdApp>
+          <ManagementToolbarContext.Provider
+            value={{ name: '星河科技', busy: false, chooseScope: vi.fn(async () => undefined) }}
+          >
+            <MemoryRouter initialEntries={['/tenant/teams?tid=Tenant123456']}>
+              <TeamsPage />
+            </MemoryRouter>
+          </ManagementToolbarContext.Provider>
+        </AntdApp>
+      </QueryClientProvider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '管理成员 李工' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('活跃 API Key')).toBeTruthy();
+    expect(dialog.getByText('4 个')).toBeTruthy();
+  });
+});
