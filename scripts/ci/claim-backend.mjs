@@ -37,15 +37,14 @@ export function completedBatches(plan, planDigest, previous, attempt) {
   return done;
 }
 
-// Only worker 1 writes grants. Each requester has at most one outstanding ticket.
+// Keep assignments independent of GitHub's job start order.
 export function batchesForWorker(names, worker, workerCount) {
   assert(Number.isInteger(worker) && worker >= 1 && worker <= workerCount);
   return names.filter((_, index) => index % workerCount === worker - 1);
 }
 
-// On a failed-job rerun, the original dispatcher may not be scheduled. Its
-// durable grants identify each worker's unfinished work. Only worker 1 can
-// recover work it had not yet granted when its own job was interrupted.
+// A failed-job rerun keeps the original ownership and skips batches with
+// validated receipts from earlier attempts.
 export function retryBatches(names, done, worker, workerCount) {
   return batchesForWorker(names, worker, workerCount).filter((name) => !done.has(name));
 }
