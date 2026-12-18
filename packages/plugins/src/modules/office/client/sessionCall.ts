@@ -245,6 +245,12 @@ function officeCommands(value: unknown, language: string): unknown {
     deleteRows: interfaceCopy('删除行', {}, language),
     deleteColumns: interfaceCopy('删除列', {}, language),
     insertCells: interfaceCopy('插入单元格', {}, language),
+    setPageOrientation: interfaceCopy('设置页面方向', {}, language),
+    setPaperSize: interfaceCopy('设置纸张大小', {}, language),
+    setPageScale: interfaceCopy('设置打印缩放', {}, language),
+    setPrintArea: interfaceCopy('设置打印区域', {}, language),
+    setPrintTitles: interfaceCopy('设置打印标题', {}, language),
+    setRowHidden: interfaceCopy('隐藏或显示行', {}, language),
     setSlideSize: interfaceCopy('设置幻灯片比例', {}, language),
     setElementOrder: interfaceCopy('调整对象层次', {}, language)
   };
@@ -286,11 +292,19 @@ function officeCommands(value: unknown, language: string): unknown {
     atRow: '起始行',
     atCol: '起始列',
     count: '数量',
-    shift: '移动方向'
+    shift: '移动方向',
+    orientation: '页面方向',
+    paperSize: '纸张大小',
+    scale: '缩放比例',
+    hidden: '隐藏'
   };
   const shiftValues: Record<string, string> = {
     right: interfaceCopy('右移', {}, language),
     down: interfaceCopy('下移', {}, language)
+  };
+  const orientationValues: Record<string, string> = {
+    portrait: interfaceCopy('纵向', {}, language),
+    landscape: interfaceCopy('横向', {}, language)
   };
   return commands.map((command) => {
     const visible = record(officeContent(command));
@@ -302,7 +316,9 @@ function officeCommands(value: unknown, language: string): unknown {
               ? (actions[entry] ?? entry)
               : key === 'shift' && typeof entry === 'string'
                 ? (shiftValues[entry] ?? entry)
-                : entry
+                : key === 'orientation' && typeof entry === 'string'
+                  ? (orientationValues[entry] ?? entry)
+                  : entry
           ])
         )
       : command;
