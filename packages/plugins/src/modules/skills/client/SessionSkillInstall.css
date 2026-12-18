@@ -1,6 +1,10 @@
-.skill-install-updated {
+.skill-install-updated,
+.skill-install-changelog {
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
+}
+.skill-install-changelog {
+  white-space: pre-wrap;
 }
 
 .skill-install-search {
