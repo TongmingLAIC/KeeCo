@@ -845,6 +845,42 @@ it('names Word todo, list and section break edits instead of leaking raw command
   });
 });
 
+it('names Word table layout and split edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setTableLayout', blockId: 'p1', align: 'center', indentPt: 6 },
+          { type: 'setTableColumnWidth', blockId: 'p1', column: 0, widthPt: 120 },
+          { type: 'setTableAutofit', blockId: 'p1', autofit: false },
+          { type: 'setTableDefaultCellMargin', blockId: 'p1', topPt: 0, leftPt: 5 }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setTableLayout',
+    'setTableColumnWidth',
+    'setTableAutofit',
+    'widthPt',
+    'autofit'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置表格布局', 对齐: 'center', 缩进: 6 },
+      { 操作: '设置表格列宽', 列: 0, 列宽: 120 },
+      { 操作: '设置表格自适应', 自适应: false },
+      { 操作: '设置表格单元格边距', 上边距: 0, 左边距: 5 }
+    ]
+  });
+});
+
 it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
   const commands = JSON.stringify([
     {
