@@ -136,4 +136,38 @@ describe('LoginEventsPage', () => {
     expect(drawer.getByText('req-1')).toBeTruthy();
     expect(drawer.getByText('剩余尝试次数')).toBeTruthy();
   });
+
+  it('explains a Feishu sign-in that failed on its OAuth state', async () => {
+    loginEventsHook.mockReturnValue([
+      {
+        id: 'login-2',
+        userId: 'member-a',
+        account: 'user@example.org',
+        occurredAt: new Date(Date.now() - 10000).toISOString(),
+        method: 'feishu',
+        result: 'failure',
+        reason: 'oauth_state_invalid',
+        ipAddress: '192.0.2.31',
+        surface: 'app',
+        browser: 'Chrome',
+        operatingSystem: 'macOS',
+        deviceType: 'desktop',
+        failureCount: 1,
+        remainingAttempts: 4,
+        userAgent: 'Test browser',
+        requestId: 'req-2'
+      }
+    ]);
+    render(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/console/login-events?tid=Tenant123456']}>
+          <LoginEventsPage />
+        </MemoryRouter>
+      </AntdApp>
+    );
+    fireEvent.click(await screen.findByText('user@example.org'));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByText('登录状态已失效，请重试')).toBeTruthy();
+    expect(drawer.queryByText('登录未完成')).toBeNull();
+  });
 });

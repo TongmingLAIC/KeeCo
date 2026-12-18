@@ -472,7 +472,13 @@ const reasonLabels: Record<string, string> = {
   tenant_inactive: '工作区已停用',
   login_access_unavailable: '账号没有可用的登录权限',
   email_domain_not_allowed: '邮箱域名不允许登录',
-  login_locked: '错误次数过多，账号已临时锁定'
+  login_locked: '错误次数过多，账号已临时锁定',
+  account_unavailable: '账号暂不可用',
+  bound_user_inactive: '绑定的成员已停用',
+  feishu_disabled: '飞书登录未启用',
+  oauth_state_invalid: '登录状态已失效，请重试',
+  oauth_origin_invalid: '登录来源校验失败',
+  feishu_registration_failed: '飞书账号注册失败'
 };
 
 function loginReasonLabel(reason: string) {
