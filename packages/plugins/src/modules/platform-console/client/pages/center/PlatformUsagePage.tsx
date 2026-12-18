@@ -143,7 +143,10 @@ export default function PlatformUsagePage() {
     trend = data?.trend ?? [],
     codes = t?.costByCurrency?.map((c) => c.currency) ?? [];
   const currency = codes.find((c) => c === query.get('currency')) ?? codes[0];
-  const incomplete = data?.meta?.healthStatus === 'degraded';
+  // A delivery failure also leaves usage incomplete, even when the server's
+  // healthStatus only reacts to pending deliveries.
+  const incomplete =
+    data?.meta?.healthStatus === 'degraded' || (data?.meta?.failedDeliveryEvents ?? 0) > 0;
   const summary = data ? exportData(data) : undefined;
   const number = numbers.format;
   const counts = summary?.summary;
@@ -448,6 +451,7 @@ export default function PlatformUsagePage() {
                   <strong>部分用量尚未完整汇总：</strong>
                   {[
                     `待投递 ${data.meta?.pendingDeliveryEvents ?? 0} 次`,
+                    `投递失败 ${data.meta?.failedDeliveryEvents ?? 0} 次`,
                     `缺少用量证据 ${t.missingUsageRequestCount ?? 0} 次`,
                     `未计价 ${t.unpricedRequestCount ?? 0} 次`,
                     `缺少汇率 ${t.unconvertedRequestCount ?? 0} 次`
