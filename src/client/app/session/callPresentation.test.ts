@@ -503,6 +503,36 @@ it('preserves actual spreadsheet values and formulas while hiding worksheet addr
   expect(view.technical).toBe(receipt);
 });
 
+it('names row and column structural edits instead of leaking their raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 3,
+        commands: JSON.stringify([
+          { type: 'insertRows', sheetId: 's1', atRow: 3, count: 2 },
+          { type: 'deleteColumns', sheetId: 's1', atCol: 2, count: 1 },
+          { type: 'insertCells', sheetId: 's1', range: 'B2:C3', shift: 'down' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('insertRows');
+  expect(JSON.stringify(view.input)).not.toContain('deleteColumns');
+  expect(JSON.stringify(view.input)).not.toContain('atRow');
+  expect(JSON.stringify(view.input)).not.toContain('atCol');
+  expect(view.input).toEqual({
+    基于版本: 3,
+    修改内容: [
+      { 操作: '插入行', 起始行: 3, 数量: 2 },
+      { 操作: '删除列', 起始列: 2, 数量: 1 },
+      { 操作: '插入单元格', 单元格区域: 'B2:C3', 移动方向: '下移' }
+    ]
+  });
+});
+
 it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
   const commands = JSON.stringify([
     {
