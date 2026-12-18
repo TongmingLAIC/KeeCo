@@ -12,7 +12,7 @@ import { getRecentDays } from './analysisTimeRange';
 
 afterEach(cleanup);
 
-function usageSummary(failedDeliveryEvents: number): UsageSummary {
+function usageSummary(failedDeliveryEvents: number, sourceLagSeconds = 0): UsageSummary {
   return {
     from: '2026-11-01T00:00:00.000Z',
     to: '2026-12-01T00:00:00.000Z',
@@ -30,7 +30,7 @@ function usageSummary(failedDeliveryEvents: number): UsageSummary {
     meta: {
       generatedAt: '2026-11-05T04:30:00.000Z',
       dataFreshnessSeconds: null,
-      sourceLagSeconds: 0,
+      sourceLagSeconds,
       isRecalculating: false,
       hasMissingEvents: false,
       pendingDeliveryEvents: 0,
@@ -52,6 +52,20 @@ it('reports failed usage deliveries even when nothing is pending', () => {
     </MemoryRouter>
   );
   expect(screen.getByText(/投递失败 3 次/)).toBeTruthy();
+});
+
+it('reports how far the oldest undelivered event lags behind', () => {
+  const figures = homeUsageFigures({
+    usage: usageSummary(0, 5400),
+    range: getRecentDays(7),
+    loading: false
+  });
+  render(
+    <MemoryRouter>
+      <HomeUsageFeedback figures={figures} />
+    </MemoryRouter>
+  );
+  expect(screen.getByText(/数据滞后 1 小时 30 分钟/)).toBeTruthy();
 });
 
 it('keeps denied usage inside its own panels and offers a retry', () => {

@@ -137,6 +137,18 @@ export function formatMillisecondsAsSeconds(milliseconds: number): string {
   })} s`;
 }
 
+/** Coarse elapsed-time label, e.g. 5400 → 「1 小时 30 分钟」. */
+export function formatSecondsAsDuration(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (days > 0) return `${days} 天 ${hours} 小时`;
+  if (hours > 0) return `${hours} 小时 ${minutes} 分钟`;
+  if (minutes > 0) return `${minutes} 分钟`;
+  return `${total} 秒`;
+}
+
 export function formatTokenWindow(tokens: string | number | null | undefined): string {
   if (typeof tokens === 'string') {
     const raw = tokens.trim();
