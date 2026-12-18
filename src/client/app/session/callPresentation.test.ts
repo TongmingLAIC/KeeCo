@@ -712,6 +712,36 @@ it('names sheet display toggles instead of leaking raw command and field names',
   });
 });
 
+it('names outline and remaining view edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 9,
+        commands: JSON.stringify([
+          { type: 'setRowOutline', sheetId: 's1', row: '3:5', level: 2 },
+          { type: 'setOutlineSummaryBelow', sheetId: 's1', summaryBelow: false },
+          { type: 'setSheetRuler', sheetId: 's1', show: true },
+          { type: 'setSheetZoomToFit', sheetId: 's1', fit: true }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['setRowOutline', 'setOutlineSummaryBelow', 'setSheetRuler', 'summaryBelow'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 9,
+    修改内容: [
+      { 操作: '设置行分级', 行: '3:5', 级别: 2 },
+      { 操作: '设置分级汇总在下方', 汇总在下方: false },
+      { 操作: '显示标尺', 显示: true },
+      { 操作: '设置缩放适应窗口', 适应窗口: true }
+    ]
+  });
+});
+
 it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
   const commands = JSON.stringify([
     {
