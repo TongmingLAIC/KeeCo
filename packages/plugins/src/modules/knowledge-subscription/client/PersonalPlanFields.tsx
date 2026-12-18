@@ -1,17 +1,19 @@
-import { useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Clock3 } from 'lucide-react';
+import { BriefGlyph as Glyph } from './BriefGlyph';
+import expand from './video/expand.svg';
 import type { SubscriptionPlan } from '@keeco/contracts';
 import { Button, Input, Select, TextArea } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import './PersonalPlanFields.css';
 
+export type SchedulePreference = { weekdays: boolean; time: string };
 type Draft = Pick<SubscriptionPlan, 'name' | 'sources' | 'focus' | 'days' | 'orientation'>;
 
 export function PersonalPlanFields({
   draft,
   change,
   id,
-  sourceOptions,
+  chooseSources,
+  editing,
   available,
   orientationOptions,
   schedule,
@@ -20,13 +22,14 @@ export function PersonalPlanFields({
   draft: Draft;
   change(value: Draft): void;
   id: string;
-  sourceOptions: ReactNode;
+  chooseSources(): void;
+  editing: boolean;
   available: string[];
   orientationOptions: { value: Draft['orientation']; label: string }[];
-  schedule: boolean;
-  setSchedule(value: boolean): void;
+  schedule: SchedulePreference | undefined;
+  setSchedule(value?: SchedulePreference): void;
 }) {
-  const [choosing, setChoosing] = useState(false);
+  const suffix = <img src={expand} alt="" />;
   return (
     <div className="personal-plan">
       <p>{copy('写下想关注的主题和要求，选择公开来源和回溯天数。')}</p>
@@ -56,20 +59,13 @@ export function PersonalPlanFields({
         <div className="personal-plan-heading">
           <strong>{copy('公开来源')}</strong>
           <span>{draft.sources.length} / 12</span>
-          <Button
-            type="link"
-            aria-expanded={choosing}
-            aria-controls={id + '-sources'}
-            onClick={() => setChoosing(!choosing)}
-          >
+          <Button type="link" aria-haspopup="dialog" onClick={chooseSources}>
             {copy('管理来源')}
-            {choosing ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            <Glyph name="more" />
           </Button>
         </div>
-        <div id={id + '-sources'}>
-          {choosing ? (
-            sourceOptions
-          ) : draft.sources.length ? (
+        <div>
+          {draft.sources.length ? (
             <div className="personal-plan-chips">
               {draft.sources.map((source) => (
                 <span key={source}>
@@ -79,7 +75,7 @@ export function PersonalPlanFields({
               ))}
             </div>
           ) : (
-            <Button type="text" className="personal-plan-choose" onClick={() => setChoosing(true)}>
+            <Button type="text" className="personal-plan-choose" onClick={chooseSources}>
               {copy('选择来源')}
             </Button>
           )}
@@ -90,6 +86,7 @@ export function PersonalPlanFields({
           <label htmlFor={id + '-days'}>{copy('最近天数')}</label>
           <Select
             className="plan-control"
+            suffixIcon={suffix}
             id={id + '-days'}
             value={draft.days}
             showSearch={{ optionFilterProp: 'label' }}
@@ -104,6 +101,7 @@ export function PersonalPlanFields({
           <label htmlFor={id + '-orientation'}>{copy('输出形式')}</label>
           <Select
             className="plan-control"
+            suffixIcon={suffix}
             id={id + '-orientation'}
             value={draft.orientation}
             options={[{ label: copy('视频画幅'), options: orientationOptions }]}
@@ -120,20 +118,46 @@ export function PersonalPlanFields({
           />
         </div>
       </div>
-      <div>
-        <label htmlFor={id + '-time'}>{copy('生成时间')}</label>
-        <Select
-          className="plan-control"
-          id={id + '-time'}
-          prefix={<Clock3 size={17} aria-hidden />}
-          value={schedule ? 'schedule' : 'manual'}
-          options={[
-            { value: 'manual', label: copy('手动生成') },
-            { value: 'schedule', label: copy('保存后设置定时任务') }
-          ]}
-          onChange={(value) => setSchedule(value === 'schedule')}
-        />
-      </div>
+      {!editing && (
+        <div>
+          <label htmlFor={id + '-time'}>{copy('生成时间')}</label>
+          <div className="personal-plan-time">
+            <Select
+              className="plan-control"
+              id={id + '-time'}
+              prefix={<Glyph name="clock" />}
+              suffixIcon={suffix}
+              value={!schedule ? 'manual' : schedule.weekdays ? 'weekdays' : 'daily'}
+              options={[
+                { value: 'manual', label: copy('手动生成') },
+                { value: 'weekdays', label: copy('每周一至周五') },
+                { value: 'daily', label: copy('每天') }
+              ]}
+              onChange={(value) =>
+                setSchedule(
+                  value === 'manual'
+                    ? undefined
+                    : { weekdays: value === 'weekdays', time: schedule?.time ?? '08:30' }
+                )
+              }
+            />
+            {schedule && (
+              <Input
+                type="time"
+                required
+                aria-label={copy('生成时间')}
+                value={schedule.time}
+                onChange={(e) => setSchedule({ ...schedule, time: e.target.value })}
+              />
+            )}
+          </div>
+          {schedule && (
+            <small>
+              {copy('保存后设置定时任务')} · {Intl.DateTimeFormat().resolvedOptions().timeZone}
+            </small>
+          )}
+        </div>
+      )}
     </div>
   );
 }

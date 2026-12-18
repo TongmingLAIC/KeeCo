@@ -55,6 +55,8 @@ export function confirmLocalFolder(
     footer { margin-top: auto; padding-top: 8px; justify-content: flex-end; }
     button { font: inherit; color: ButtonText; background: ButtonFace; border: 1px solid GrayText;
       border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+    button[data-choice="trust"] { color: #fff; background: #3264d6; border-color: transparent; }
+    button[data-choice="trust"]:hover { background: #2a55b8; }
     button:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
     .close { border: 0; background: transparent; color: inherit; font-size: 22px; line-height: 1;
       width: 30px; height: 30px; padding: 0; }

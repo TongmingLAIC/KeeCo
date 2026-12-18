@@ -82,6 +82,27 @@ spec:
 
 各 `services.<modality>.routes` 声明端点、上游协议和操作版本。`discovery.mode` 使用 `list` 查询目录，或使用 `manual` 录入上游模型 ID。列表端点须同源且声明适用的凭据选项。目录协议包括单页的 `openai.models`、`ark.language-models`、使用 `after_id` 的 `anthropic.models` 和使用 `pageToken` 的 `gemini.models`。`ark.language-models` 从方舟目录发现 LLM 和 VLM。智谱 Coding Plan 的推理和目录各有登记端点。 [智谱清单](../../../../packages/plugins/src/modules/model-services/zhipu/keeco.yaml)
 
+在 `services.language.routes.<路由>` 下用 `parameterProfiles` 声明会话输入框控件。每个上游模型 ID 在同一路由内只能精确匹配一次。宿主渲染 `select`、`toggle` 和 `integer`，按 `bindings` 写入该协议允许的请求体字段。`values` 可将选项值映射为接口值。以下示例适用于 `openai.chat`。
+
+```yaml
+parameterProfiles:
+  - models: [atlas-chat]
+    profile:
+      revision: '1'
+      controls:
+        - id: reasoning.effort
+          label: 推理强度
+          widget: select
+          options:
+            - { value: medium, label: 标准 }
+            - { value: high, label: 高 }
+          bindings: [{ target: body, path: reasoning_effort }]
+```
+
+在同一端点通过 `openai.models` 列出模型的 `openai.chat` 路由可开启 `discoverEffort: true`。宿主优先使用模型手动配置的参数，其次采用目录中该模型的 `effort.supported_levels` 和 `effort.default_level`，最后使用清单中的推理档位。
+
+要单独配置某个模型，在桌面或 Web 的「设置 → 模型」中编辑个人模型，把上例的 `profile` 对象转成 JSON 填入「会话参数（JSON）」。该配置保存在 `protocolCapabilities[协议].parameterProfile`，仅覆盖当前协议。留空可恢复继承，填入 `{"revision":"1","controls":[]}` 可关闭该协议的控件。
+
 `modelQueries` 和 `usageQueries` 分别声明服务的模型目录与用量接口。每项填写 `endpoint`、`credential`、`protocol` 和精确的 `version`。协议注册表定义固定端点、方法、认证、范围和分页。方舟基础模型目录用普通 API Key 查询可见版本，推理接入点查询声明了独立 IAM 凭据和签名。OpenRouter 的 `current-key` 返回当前 Key 的累计及按 UTC 周期报告的积分用量。OpenAI 与 Anthropic 的组织报告声明了管理密钥和各自的时间格式。 [方舟 Models API](https://console.volcengine.com/ark/region%3Acn-beijing/docs/models-api) · [方舟鉴权](https://console.volcengine.com/ark/region%3Acn-beijing/docs/base-url-and-authentication) · [OpenRouter Key API](https://openrouter.ai/docs/api/reference/limits) · [OpenAI Usage API](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/completions) · [Anthropic Usage API](https://platform.claude.com/docs/en/manage-claude/usage-cost-api)
 
 `metadata.icon` 可填包内图片路径、内联 SVG 或 base64 图片，安装或构建时转为内联图片，不接受外部 URL。`metadata.i18n.<语言>.title`、`endpoints.<id>.i18n.<语言>.title` 和 `credentials.<id>.i18n.<语言>.label` 提供其他界面语言的服务名、接入方式名和凭据名。`presentation.mark` 引用宿主图标库，`presentation.featured` 让服务排在连接向导前列。

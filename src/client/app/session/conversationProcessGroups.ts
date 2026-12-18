@@ -80,23 +80,17 @@ export class ConversationProcessGroups {
         const key = conversationEntryKey(entry);
         const item = entry.kind === 'item' ? entry.item : undefined;
         const call = item?.kind === 'call' ? presentCall(item.payload) : undefined;
-        const message = item?.kind === 'agent_message' ? record(item.payload) : undefined;
-        const discoveryNote =
-          message?.accompaniesToolDiscovery === true &&
-          message.phase !== 'final_answer' &&
-          message.status === 'succeeded';
         const standalone =
           actionable(entry) ||
-          (!discoveryNote &&
-            (entry.kind === 'preview'
-              ? !toolPreviews.has(key)
-              : (entry.item.kind === 'agent_message'
-                  ? !foldReplies
-                  : ['user_message', 'question'].includes(entry.item.kind) ||
-                    (entry.item.kind === 'plan' && !foldReplies)) ||
-                (item?.kind === 'call' && hasPendingApproval(item.payload)) ||
-                ['model', 'plugin', 'skill', 'context'].includes(item?.process?.kind ?? '') ||
-                item?.process?.role === 'result'));
+          (entry.kind === 'preview'
+            ? !toolPreviews.has(key)
+            : (entry.item.kind === 'agent_message'
+                ? !foldReplies
+                : ['user_message', 'question'].includes(entry.item.kind) ||
+                  (entry.item.kind === 'plan' && !foldReplies)) ||
+              (item?.kind === 'call' && hasPendingApproval(item.payload)) ||
+              ['model', 'plugin', 'skill', 'context'].includes(item?.process?.kind ?? '') ||
+              item?.process?.role === 'result');
         const args = record(call?.input) ?? {};
         const invocation = call
           ? {

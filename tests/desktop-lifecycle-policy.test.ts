@@ -29,7 +29,9 @@ async function withDesktopHost(
     syncReminders: () => Promise<void>;
     webContents: EventEmitter;
     activity: () => unknown[];
-    invoke: (channel: string, childFrame?: boolean) => unknown;
+    setStartupDark: (dark: unknown, childFrame?: boolean) => unknown;
+    startup: string[];
+    dismissPoster: ReturnType<typeof vi.fn>;
     settingsPath: string;
     acquireCaptureWakeLock: () => void;
     showWindow: () => void;
@@ -55,6 +57,17 @@ async function withDesktopHost(
   const expire = vi.fn<() => void>();
   let syncReminders!: () => Promise<void>;
   const noop = () => undefined;
+  const startup: string[] = [];
+  const dismissPoster = vi.fn();
+  vi.doMock('../apps/desktop/src/startup-poster.js', () => ({
+    startStartupPoster: (
+      ...args: Parameters<typeof import('../apps/desktop/src/startup-poster.js').startStartupPoster>
+    ) => {
+      startup.push('poster');
+      args[5]('klein');
+      return dismissPoster;
+    }
+  }));
   let backgroundThrottling = true;
   let windowUrl = '';
   const webContents = Object.assign(new EventEmitter(), {
@@ -80,12 +93,13 @@ async function withDesktopHost(
     isVisible = () => true;
     isMinimized = () => false;
     loadURL = async (url: string) => {
+      if (url === origin + '/') startup.push('workspace');
       windowUrl = url;
     };
     show = () => this.emit('show');
     focus = noop;
   }
-  const handlers = new Map<string, (event: unknown) => unknown>();
+  const handlers = new Map<string, (event: unknown, arg?: unknown) => unknown>();
   let appHidden = false;
   const powerMonitor = Object.assign(new EventEmitter(), {
     isOnBatteryPower: () => false,
@@ -179,7 +193,9 @@ async function withDesktopHost(
     ...(await importOriginal<typeof import('../apps/desktop/src/backend-supervisor.js')>()),
     probeBrowserEnvironment: async () => ({}),
     BackendSupervisor: class {
-      start = async () => {};
+      start = async () => {
+        startup.push('service');
+      };
       drain = async () => ({ clean: true });
       snapshot = noop;
     }
@@ -228,13 +244,18 @@ async function withDesktopHost(
       syncReminders,
       webContents,
       settingsPath: join(root, 'desktop-settings.json'),
-      invoke: (channel, childFrame) =>
-        handlers.get(channel)!({
-          sender: webContents,
-          senderFrame: childFrame
-            ? { parent: webContents.mainFrame, url: windowUrl }
-            : webContents.mainFrame
-        }),
+      startup,
+      dismissPoster,
+      setStartupDark: (dark, childFrame) =>
+        handlers.get(HOST_IPC.setStartupDark)!(
+          {
+            sender: webContents,
+            senderFrame: childFrame
+              ? { parent: webContents.mainFrame, url: windowUrl }
+              : webContents.mainFrame
+          },
+          dark
+        ),
       activity: () =>
         webContents.send.mock.calls
           .filter(([channel]) => channel === HOST_IPC.windowActivityChanged)
@@ -269,6 +290,7 @@ async function withDesktopHost(
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.doUnmock('electron');
+    vi.doUnmock('../apps/desktop/src/startup-poster.js');
     vi.doUnmock('../apps/desktop/src/cache-maintenance.js');
     vi.doUnmock('../apps/desktop/src/updates.js');
     vi.doUnmock('../apps/desktop/src/config-bootstrap.js');
@@ -281,28 +303,24 @@ async function withDesktopHost(
   }
 }
 
-it.runIf(process.platform === 'darwin' || process.platform === 'win32')(
-  'loads the workspace before offering a single poster and counts only the displayed id',
-  async () => {
-    await withDesktopHost(
-      async ({ invoke, settingsPath }) => {
-        await expect(invoke(HOST_IPC.getStartupPromotion, true)).rejects.toThrow('host_ipc_denied');
-        await invoke(HOST_IPC.startupPromotionShown);
-        const id = await invoke(HOST_IPC.getStartupPromotion);
-        expect(id).toBe(process.platform === 'darwin' ? 'klein' : 'compute');
-        expect(await invoke(HOST_IPC.getStartupPromotion)).toBeNull();
-        expect((await readDesktopSettings(settingsPath)).startupPromotion).toBeUndefined();
-        const shownAt = Date.now();
-        await invoke(HOST_IPC.startupPromotionShown);
-        vi.advanceTimersByTime(1000);
-        await invoke(HOST_IPC.startupPromotionShown);
-        expect((await readDesktopSettings(settingsPath)).startupPromotion).toEqual({ id, shownAt });
-      },
-      undefined,
-      { firstLaunch: true }
-    );
-  }
-);
+it('starts the service and workspace without waiting for the desktop poster', async () => {
+  await withDesktopHost(
+    async ({ startup, dismissPoster, setStartupDark, settingsPath }) => {
+      expect(startup).toEqual(['poster', 'service', 'workspace']);
+      expect(dismissPoster).not.toHaveBeenCalled();
+      await expect(setStartupDark(true, true)).rejects.toThrow('host_ipc_denied');
+      await expect(setStartupDark(1)).rejects.toThrow('invalid_theme');
+      await setStartupDark(true);
+      expect(dismissPoster).toHaveBeenCalledOnce();
+      expect(await readDesktopSettings(settingsPath)).toMatchObject({
+        startupDark: true,
+        startupPromotion: { id: 'klein', shownAt: Date.now() }
+      });
+    },
+    undefined,
+    { firstLaunch: true }
+  );
+});
 
 describe('desktop power pause and window activity lifecycle', () => {
   it('defers periodic cache maintenance if the screen locks during DesktopHost.start', async () => {

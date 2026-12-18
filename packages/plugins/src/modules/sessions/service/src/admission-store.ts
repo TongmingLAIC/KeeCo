@@ -111,6 +111,7 @@ export interface SqlSessionAdmissionOptions {
   runLedger?: boolean;
   /** A human submission may move an idle session onto this host. */
   adopt?: boolean;
+  ignoreAttachedNotes?: boolean;
 }
 
 type Row = Record<string, EngineValue>;
@@ -326,6 +327,7 @@ export class SqlSessionAdmission implements SessionAdmissionStore {
   private readonly dialect: 'pg' | 'sqlite';
   private readonly ledger: boolean;
   private readonly adopt: boolean;
+  private readonly ignoreAttachedNotes: boolean;
   private draftBindingKnown = false;
   private delegationsKnown = false;
 
@@ -339,6 +341,7 @@ export class SqlSessionAdmission implements SessionAdmissionStore {
     this.dialect = options.discussionDialect;
     this.ledger = options.runLedger ?? options.runs instanceof SqlAdmissionRunPort;
     this.adopt = options.adopt ?? false;
+    this.ignoreAttachedNotes = options.ignoreAttachedNotes ?? false;
   }
 
   private async decide<T>(key: string, attempt: () => Promise<T>): Promise<T> {
@@ -1907,6 +1910,7 @@ export class SqlSessionAdmission implements SessionAdmissionStore {
          }
          ${live.length ? `OR scan.id IN (${marks(live)})` : ''}
          OR EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=scan.id AND i.tenant_id=scan.tenant_id
+           ${this.ignoreAttachedNotes ? "AND NOT (i.status='attached' AND i.kind='context')" : ''}
            AND (i.status IN ('runtime_received','applied')
              OR (i.status='accepted' AND i.claim IS NULL)
              OR ((NOT scan.dispatch_paused OR i.queue_position < 0)

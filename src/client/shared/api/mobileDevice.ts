@@ -7,6 +7,7 @@ import {
   type MobileDeviceAction,
   type MobileDeviceResult
 } from '@keeco/contracts/mobile-device';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 /** What the device can do now, and whether another app has shared something that is waiting. */
 async function describeMobileDevice(
@@ -73,7 +74,7 @@ export async function performMobileDeviceAction(
         !['pending', 'cancelled', 'completed', 'opened', 'failed'].includes(result.status)
       )
         throw new Error('手机操作已失效，请重试。');
-      if (result.status === 'failed') throw new Error(deviceErrorMessage(result.code));
+      if (result.status === 'failed') throw new Error(deviceErrorMessage(result.code, action));
       if (result.status !== 'pending') return result;
       await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
     }
@@ -83,7 +84,27 @@ export async function performMobileDeviceAction(
   }
 }
 
-export function deviceErrorMessage(code?: string): string {
+const operationFailures: Record<string, string> = {
+  authentication_unavailable: '当前无法验证身份，请检查设备锁屏密码设置',
+  authentication_failed: '设备身份验证失败，请重新验证',
+  target_changed: '联系人或日程已变更，请重新核对',
+  scan_too_large: '扫描件超过 16 MB，请减少页数',
+  invalid_pdf: '请选择可打印的 PDF 文件',
+  invalid_pass: '请选择有效的钱包票证文件',
+  route_unavailable: '当前无法估算路线，请检查定位和网络后重试',
+  maps_unavailable: '无法打开地图'
+};
+
+export function deviceOperationFailure(code: unknown, action?: string): string | undefined {
+  if (action === 'maps.search' && (code === 'maps_unavailable' || code === 'route_unavailable'))
+    return interfaceCopy('当前无法搜索地点，请检查网络后重试');
+  if (typeof code === 'string' && Object.hasOwn(operationFailures, code))
+    return interfaceCopy(operationFailures[code]!);
+}
+
+export function deviceErrorMessage(code?: string, action?: MobileDeviceAction): string {
+  const message = deviceOperationFailure(code, action);
+  if (message) return message;
   switch (code) {
     case 'permission_denied':
       return '未获得所需系统权限，请在系统设置中允许后重试。';

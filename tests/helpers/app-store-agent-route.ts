@@ -7,18 +7,19 @@ export async function publishAgentThroughRoot(
   enterpriseId?: string,
   dependency?: { publicationDigest: string; itemId: string; versionId: string }
 ) {
+  const name = dependency ? 'Native store with skill' : 'Native store publication';
   const created = await app.inject({
     method: 'POST',
     url: `/api/v1/agents${enterpriseId ? `?enterpriseId=${enterpriseId}` : ''}`,
     headers,
     payload: {
-      name: 'Native store publication',
+      name,
       spec: {
         apiVersion: 'agent.tlaic.io/v1alpha1',
         kind: 'Agent',
         metadata: {
           key: dependency ? 'native-store-with-skill' : 'native-store-publication',
-          name: 'Native store publication'
+          name
         },
         ...(dependency
           ? {

@@ -92,7 +92,7 @@
     var(--keeco-color-primary-soft) 55%,
     var(--keeco-color-bg-container)
   );
-  color: var(--keeco-color-primary);
+  color: var(--keeco-color-primary-on-soft);
   border-radius: var(--keeco-radius-md);
 }
 [data-risk='high-risk-write'] .feishu-mcp-symbol {

@@ -128,7 +128,7 @@ import {
   type StartupTimes
 } from './startup-diagnostic.js';
 import { StartupLog, type StartupLogView } from './startup-log.js';
-import { readStartupPromotion } from './startup-promotion.js';
+import { startStartupPoster } from './startup-poster.js';
 import {
   darkStartupBackground,
   fatalPageUrl,
@@ -318,7 +318,8 @@ class DesktopHost {
   private readonly clientAssets = app.isPackaged
     ? join(process.resourcesPath, 'dist', 'client')
     : fileURLToPath(new URL('../../../public/', import.meta.url));
-  private startupPromotion: { candidate?: Promise<string | null>; id?: string } | null = null;
+  private startupDark = false;
+  private dismissStartupPoster?: () => void;
   private startupAssets: StartupAssets = { logo: '', controls: '', recoveryStyles: '' };
   private startupLog: StartupLog | null = null;
   private recoveryPage: {
@@ -357,6 +358,7 @@ class DesktopHost {
     const settings = await readDesktopSettings(this.settingsPath);
     // The system preference rather than app.getLocale(): only the Chinese and English
     // Chromium locales are packaged, so getLocale() reports en-US for every other language.
+    this.startupDark = settings.startupDark === true;
     this.language = settings.language ?? desktopLanguage(app.getPreferredSystemLanguages()[0]);
     // Packaged apps use their bundle icon; the npm development host otherwise
     // keeps Electron's default Dock icon. Leave its keychain identity untouched.
@@ -461,12 +463,13 @@ class DesktopHost {
             started: this.startupTimes
           });
         } else {
-          const [logo, silk, styles] = await Promise.all([
+          const [logo, brush, silk, styles] = await Promise.all([
             readFile(join(this.clientAssets, 'logo.svg'), 'base64').catch(() => ''),
+            readFile(join(this.clientAssets, 'startup/brush.svg'), 'base64').catch(() => ''),
             readFile(join(this.clientAssets, 'startup/silk.webp'), 'base64').catch(() => ''),
             readFile(join(this.clientAssets, 'keeco-startup.css'), 'utf8').catch(() => '')
           ]);
-          url = startupPageUrl(this.language, { ...this.startupAssets, logo, silk }, styles);
+          url = startupPageUrl(this.language, { ...this.startupAssets, logo, brush, silk }, styles);
         }
         if (this.quitting || window.isDestroyed()) return;
         await window.loadURL(url);
@@ -606,17 +609,25 @@ class DesktopHost {
       this.startupAttempt === 1 &&
       this.window &&
       this.language === 'zh-CN' &&
+      !this.startupDark &&
       !nativeTheme.shouldUseDarkColors &&
       !this.pendingConnectionLink &&
       !this.pendingAgendaEvent &&
       lastRestart !== null &&
       Date.now() - lastRestart >= RENDERER_RESTART_COOLDOWN_MS
     ) {
-      this.startupPromotion = {
-        candidate: readStartupPromotion(this.clientAssets, platform, settings.startupPromotion, {
-          preview: !app.isPackaged
-        })
-      };
+      this.dismissStartupPoster = startStartupPoster(
+        this.window,
+        this.clientAssets,
+        platform,
+        settings.startupPromotion,
+        !app.isPackaged,
+        (id) => {
+          void this.saveSettings({ startupPromotion: { id, shownAt: Date.now() } }).catch(() =>
+            this.log('startup_promotion_save_failed')
+          );
+        }
+      );
     }
     if (platform === 'darwin' || platform === 'win32') {
       const trusted = new Set(settings.trustedLocalFolders ?? []);
@@ -691,7 +702,7 @@ class DesktopHost {
         const window = this.window;
         if (!window || window.isDestroyed() || this.quitting || !this.origin) return;
         this.pendingAgendaEvent = eventId;
-        this.startupPromotion = null;
+        this.dismissStartupPoster?.();
         this.show();
         this.flushAgendaNavigation();
       }
@@ -1040,7 +1051,7 @@ class DesktopHost {
     window.webContents.on('render-process-gone', () => this.nativeBrowser.hideAll());
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
       if (mainFrame && !inPlace) {
-        if (this.startupComplete) this.startupPromotion = null;
+        if (this.startupComplete) this.dismissStartupPoster?.();
         this.nativeBrowser.hideAll();
         navigation++;
         this.localFiles?.close();
@@ -1053,7 +1064,7 @@ class DesktopHost {
       this.windowActivityTracker.reset();
     });
     window.webContents.on('render-process-gone', () => {
-      this.startupPromotion = null;
+      this.dismissStartupPoster?.();
       this.windowActivityTracker.reset();
       this.localFiles?.close();
       this.setMenuReady(false);
@@ -1074,7 +1085,7 @@ class DesktopHost {
       this.cancelRendererExitConfirmation?.();
       this.cancelRendererExitConfirmation = null;
       this.window = null;
-      this.startupPromotion = null;
+      this.dismissStartupPoster?.();
       if (!this.quitting) this.requestQuit('main-window-closed');
     });
     window.webContents.on('render-process-gone', (_event, details) => {
@@ -1225,6 +1236,7 @@ class DesktopHost {
           navigate: (path) => {
             const window = this.window;
             if (!window || window.isDestroyed() || this.quitting) return;
+            this.dismissStartupPoster?.();
             this.show();
             window.webContents.send(HOST_IPC.navigate, path);
           },
@@ -1461,7 +1473,7 @@ class DesktopHost {
 
   private async reportFatal(error: unknown, settings: DesktopSettings): Promise<void> {
     if (this.quitting) return;
-    this.startupPromotion = null;
+    this.dismissStartupPoster?.();
     this.startupComplete = false;
     const code =
       error instanceof DesktopBootstrapError
@@ -1798,23 +1810,13 @@ class DesktopHost {
       return this.nativeBrowser.present(input);
     });
 
-    ipcMain.handle(HOST_IPC.getStartupPromotion, async (event) => {
+    ipcMain.handle(HOST_IPC.setStartupDark, async (event, dark: unknown) => {
       this.assertSender(guard(event) && event.senderFrame === event.sender.mainFrame);
-      const offer = this.startupPromotion;
-      if (!offer?.candidate || this.quitting) return null;
-      const candidate = offer.candidate;
-      delete offer.candidate;
-      const id = await candidate;
-      if (!id || this.startupPromotion !== offer) return null;
-      offer.id = id;
-      return id;
-    });
-    ipcMain.handle(HOST_IPC.startupPromotionShown, async (event) => {
-      this.assertSender(guard(event) && event.senderFrame === event.sender.mainFrame);
-      const id = this.startupPromotion?.id;
-      if (!id || this.quitting) return;
-      this.startupPromotion = null;
-      await this.saveSettings({ startupPromotion: { id, shownAt: Date.now() } });
+      if (typeof dark !== 'boolean') throw new Error('invalid_theme');
+      if (dark === this.startupDark) return;
+      this.startupDark = dark;
+      if (dark) this.dismissStartupPoster?.();
+      await this.saveSettings({ startupDark: dark });
     });
 
     ipcMain.handle(HOST_IPC.getLanguage, (event: IpcMainInvokeEvent) => {
@@ -2109,7 +2111,7 @@ class DesktopHost {
       const service = readDesktopConnectionLink(arg);
       if (!service) continue;
       this.pendingConnectionLink = desktopConnectionLink(service);
-      this.startupPromotion = null;
+      this.dismissStartupPoster?.();
       this.flushConnectionLink();
       break;
     }
@@ -2157,6 +2159,7 @@ class DesktopHost {
   }
 
   private async closeRenderersForQuit(): Promise<void> {
+    this.dismissStartupPoster?.();
     const main = this.window;
     const closed = Promise.all(
       [main].map(async (window) => {

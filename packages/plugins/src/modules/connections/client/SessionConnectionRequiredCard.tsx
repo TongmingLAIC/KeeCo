@@ -105,18 +105,18 @@ export function SessionConnectionRequiredCard({
       actions={
         actionable && (
           <>
-            {!fixed && candidates.length > 0 && (
-              <Button variant="outlined" disabled={busy} onClick={() => setDialog({})}>
-                {interfaceCopy('连接其他账号')}
-              </Button>
-            )}
             {!fixed && (
               <Button
-                type="text"
+                className="keeco-decision-cancel"
                 disabled={busy}
                 onClick={() => void onRespond({ kind: 'dismissed' })}
               >
                 {interfaceCopy('取消本次调用')}
+              </Button>
+            )}
+            {!fixed && candidates.length > 0 && (
+              <Button variant="outlined" disabled={busy} onClick={() => setDialog({})}>
+                {interfaceCopy('连接其他账号')}
               </Button>
             )}
             <PrimaryActionButton

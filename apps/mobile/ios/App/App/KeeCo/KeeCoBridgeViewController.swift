@@ -72,7 +72,10 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
 
   private var navigationProxy: KeeNavigationDelegateProxy?
   private weak var hostPlugin: KeeCoHostPlugin?
-  deinit { hostPlugin?.invalidateDocumentTransfers() }
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+    hostPlugin?.invalidateDocumentTransfers()
+  }
   private var uiProxy: KeeUIDelegateProxy?
   /**
    * The installed sender-authenticated message guard. Read-only assembly
@@ -164,11 +167,8 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
    * `nativePromise` delivery to the KeeCoHost plugin's `request` method
    * (no fetch fallback, no native HTTP, no SQL, no raw-entry surface).
    *
-   * Phase 5c-ios adds the OPTIONAL, finite event surface `onEvent(listener)`
-   * (shared bridge v1.4): a Set-backed concurrent listener registry whose
-   * unsubscribe is idempotent, carrying ONLY the typed host-initiated push
-   * `{kind:'ime.visibility',open:Boolean}` — never a generic event channel.
-   * The push enters the document through the fixed, non-writable
+   * Change hints carry no route, session data or authority. Keyboard state
+   * enters the document through the fixed, non-writable
    * `window.__keecoNativeIME` callback, called ONLY by the container
    * (`notifyNativeIMEVisibility`) with a strict boolean; the facade's JS
    * side forwards nothing that is not exactly `true`/`false`. On subscribe
@@ -199,6 +199,7 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
         });
       }
       var facade = Object.freeze({
+        changeHints: true,
         request: function (envelope) {
           if (typeof Capacitor !== 'object' || Capacitor === null
               || typeof Capacitor.nativePromise !== 'function') {
@@ -253,6 +254,13 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
         deliver({ kind: 'ime.visibility', open: open });
       }
       try {
+        Object.defineProperty(window, '__keecoNativeChange', {
+          value: function (kind) {
+            if (kind === 'todo.opened' || kind === 'session.changed' || kind === 'session.preview') {
+              deliver({ kind: kind });
+            }
+          }
+        });
         Object.defineProperty(window, '__keecoNativeIME', {
           value: forwardNativeIME,
           writable: false,
@@ -482,6 +490,10 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
           })
       hostPlugin = plugin
       concreteBridge.registerPluginInstance(plugin)
+      for name in ["KeeCoSessionChanged", "KeeCoTodoOpened"] {
+        NotificationCenter.default.addObserver(self, selector: #selector(nativeChange(_:)),
+          name: Notification.Name(name), object: nil)
+      }
     } else {
       // Bridge unreachable in this pinned version's shape: deny
       // everything rather than leave upstream's unrestricted handler.
@@ -496,6 +508,14 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
       controller.add(denyAll, name: Self.bridgeMessageName)
       messageGuard = denyAll
     }
+  }
+
+  @objc private func nativeChange(_ notification: Notification) {
+    guard let web = webView, let url = web.url,
+      navigationPolicy.allowedOrigins.allows(url) else { return }
+    let kind = notification.name.rawValue == "KeeCoTodoOpened" ? "todo.opened"
+      : notification.userInfo?["preview"] as? Bool == true ? "session.preview" : "session.changed"
+    web.evaluateJavaScript("window.__keecoNativeChange?.('\(kind)')", completionHandler: nil)
   }
 
   // MARK: - IME evidence (phase 5c-ios)

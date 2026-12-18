@@ -14,7 +14,7 @@ import {
   settleTurn,
   usageFromUnknown
 } from './parse.js';
-import { parseJsonData } from './sse.js';
+import type { JsonSseFrame } from './sse.js';
 import { geminiTools, joinedInstructions, toGeminiContents } from './transcript.js';
 import type {
   AdapterGenerateRequest,
@@ -85,7 +85,7 @@ function parseGeminiBody(body: Record<string, unknown>): ProviderTurn {
 }
 
 async function consumeGeminiSse(
-  frames: AsyncIterable<{ event: string; data: string }>,
+  frames: AsyncIterable<JsonSseFrame>,
   onDelta?: AdapterGenerateRequest['onDelta'],
   _wireBody?: Record<string, unknown>,
   onMediaProgress?: () => void
@@ -96,7 +96,7 @@ async function consumeGeminiSse(
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'gemini');
   for await (const frame of frames) {
-    const payload = parseJsonData(frame.data);
+    const { payload } = frame;
     if (!payload) continue;
     usage = mergeUsage(usage, usageFromUnknown(payload['usageMetadata'], 'gemini'));
     if (!asRecord(asArray(payload.candidates)?.[0])) continue;

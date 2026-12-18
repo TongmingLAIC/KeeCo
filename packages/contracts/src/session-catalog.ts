@@ -4,6 +4,12 @@ export const catalogAssetKind = z.enum(['plugin', 'skill', 'mcp', 'agent']);
 export type CatalogAssetKind = z.infer<typeof catalogAssetKind>;
 
 export const sessionCatalogQuery = z.strictObject({
+  reviewRequests: z
+    .boolean()
+    .describe(
+      'Use true only to help an administrator review pending enterprise resource requests. Returns the protected review page instead of catalog results. Does not approve anything.'
+    )
+    .optional(),
   kind: catalogAssetKind.describe('Restrict results to one asset kind.').optional(),
   query: z
     .string()
@@ -16,7 +22,9 @@ export const sessionCatalogQuery = z.strictObject({
     .optional(),
   source: z
     .enum(['host', 'market'])
-    .describe('host searches installed products; market searches what can be installed.')
+    .describe(
+      'host checks visible resources and their current state. market searches listings, which alone do not establish installation or access.'
+    )
     .default('host'),
   limit: z
     .number()
@@ -35,6 +43,8 @@ export const sessionCatalogTarget = z.strictObject({
 });
 export type SessionCatalogTarget = z.infer<typeof sessionCatalogTarget>;
 export interface SessionCatalogItem {
+  setup?: 'install' | 'enable' | 'configure' | 'authorize' | 'contact-admin' | 'manage-grant';
+  grantUrl?: string;
   use?:
     | { tool: 'catalog.consult' }
     | { tool: 'skill.read'; name: string }
@@ -48,12 +58,21 @@ export interface SessionCatalogItem {
   id: string;
   name: string;
   description: string;
-  status: 'ready' | 'setup-required' | 'not-installed' | 'listed' | 'unavailable';
+  status:
+    | 'ready'
+    | 'setup-required'
+    | 'not-installed'
+    | 'disabled'
+    | 'unauthorized'
+    | 'listed'
+    | 'unavailable';
+  admissionReason?: 'enterprise_grant_required';
   url: string;
   revision?: string;
 }
 
 export interface SessionCatalogResult {
+  reviewUrl?: string;
   items: SessionCatalogItem[];
   unavailableSources: string[];
   hasMore: boolean;
@@ -80,6 +99,15 @@ const kindWords: Record<CatalogAssetKind, string> = {
   mcp: 'mcp',
   agent: 'agent agents 智能体'
 };
+
+const categoryTerms = new Set(Object.values(kindWords).flatMap((terms) => terms.split(' ')));
+export function isCatalogKindQuery(query: string): boolean {
+  return query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .every((term) => categoryTerms.has(term));
+}
 
 /**
  * Deterministic catalog match shared by the host catalog and live session assets.

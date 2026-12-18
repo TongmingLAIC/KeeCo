@@ -4,6 +4,7 @@ export interface GuideItem {
   title: string;
   description: string;
   operations?: string;
+  preview?: string;
 }
 
 export interface PluginGuide {

@@ -137,11 +137,7 @@ import {
   preferredInstall,
   setPluginEnabled
 } from './pluginEnablement';
-import {
-  CatalogEnableSwitch,
-  PluginActivationSwitch,
-  PluginEnableSwitch
-} from './PluginEnableSwitch';
+import { PluginActivationSwitch, PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginHomeFavoriteButton } from './PluginHomeFavorite';
 import { homePanelScope, useHomePanels } from '@keeco/shared/pluginUI/homePanels';
 import { favoriteOwnsPanel } from '@keeco/shared/systemAppearance/homeFavorites';
@@ -167,6 +163,7 @@ import { loadAuthoredAgents } from './authoredAgents';
 import { capabilityOriginLabel, packageOrigin, presentOriginOptions } from './capabilityOrigin';
 import {
   localText,
+  packageDisplay,
   packageKeywords,
   pluginCatalog,
   pluginDirectoryEntry,
@@ -174,7 +171,7 @@ import {
   suppliesCategory,
   type PluginPackage as Package
 } from './pluginLibraryPresentation';
-import { usePluginCatalog, usePublishedCatalog } from './usePluginCatalog';
+import { usePluginCatalog, usePublishedCatalog, useSessionGrantRequired } from './usePluginCatalog';
 import { PluginLibraryRecord } from './PluginLibraryRecord';
 import { PluginMarketActions } from './PluginMarketActions';
 import { PluginMarketSource } from './PluginMarketSource';
@@ -284,6 +281,9 @@ export function PluginLibraryPage({
   const canBrowseCommunity = !connection.isError && canAccessCommunityMarkets(connection.data);
   const communityNow = useCommunityTime();
   const scopedCatalog = useScopedPluginCatalog(category === 'plugins' && !management && !community);
+  const needsSessionGrant = useSessionGrantRequired(
+    category === 'plugins' && !management && !community
+  );
   const frameworkOwner =
     category === 'skills' && isLocalOwner(user) && !management
       ? `local-owner:${user.ownerId}`
@@ -384,7 +384,8 @@ export function PluginLibraryPage({
     plugin: string | null,
     settings = management,
     tab: string | null = plugin && plugin === selected ? params.get('tab') : null,
-    digest = plugin && plugin === selected ? params.get('digest') : null
+    digest = plugin && plugin === selected ? params.get('digest') : null,
+    detailParams?: Record<string, string>
   ) =>
     capabilityHref(
       params,
@@ -396,7 +397,14 @@ export function PluginLibraryPage({
         ...(params.get('panel') === 'settings' || memberPanel ? { panel: null } : {}),
         ...(plugin && plugin === selected
           ? {}
-          : { installation: null, member: null, service: null, packageId: null, connections: null })
+          : {
+              installation: null,
+              member: null,
+              service: null,
+              packageId: null,
+              connections: null
+            }),
+        ...detailParams
       },
       settings ? `/settings/capabilities/${category}` : `/market/${category}`
     );
@@ -711,6 +719,14 @@ export function PluginLibraryPage({
   const shortDescriptions = new Map(
     guides.data?.filter((entry) => !entry.parent).map((entry) => [entry.key, entry.summary])
   );
+  const cardSummary = (pkg: Package) =>
+    (displayGuides &&
+      !pkg.generatedBy &&
+      packageOrigin(pkg) === 'builtin' &&
+      shortDescriptions.get(pluginCatalogKey(pkg))) ||
+    localText(pkg.summary, language) ||
+    pkg.originalVersion ||
+    pkg.packageKey;
   const pluginRows = desktopPlugins && !community && params.get('layout') === 'list';
   const collaboration = desktopPlugins && !pluginRows && view === 'collaboration';
   const installedOnly = management || !!frameworkOrigin || view === 'installed' || pluginRows;
@@ -813,7 +829,8 @@ export function PluginLibraryPage({
   });
   const enterpriseIssue =
     readEnterprise && sourceFilter === 'enterprise' && enterpriseDirectory.status !== 'ready';
-  const catalogReady = Boolean(query.data || resources.data);
+  const loadingPlugins = desktopPlugins && query.isPending;
+  const catalogReady = !loadingPlugins && Boolean(query.data || resources.data);
   const external = category === 'agents' ? externalDirectory.records : undefined;
   const localCandidates = external?.filter((agent) => !installedOnly || agent.installed);
   const selectedProtocol = group?.startsWith('protocol:') ? group.slice('protocol:'.length) : null;
@@ -964,7 +981,7 @@ export function PluginLibraryPage({
   } = catalogSections(
     candidates,
     language,
-    { purpose, origin: sourceFilter, search, status },
+    { purpose, origin: sourceFilter, search, status, ...(desktopPlugins && { cardSummary }) },
     packageStatus
   );
   const sections = isPluginDirectory
@@ -1008,7 +1025,7 @@ export function PluginLibraryPage({
     enterpriseDirectory.matches.length;
   const catalogLoading =
     browsing &&
-    resultCount === 0 &&
+    (loadingPlugins || resultCount === 0) &&
     (query.isPending ||
       scopedCatalog.grants.loading ||
       resources.isLoading ||
@@ -1788,6 +1805,7 @@ export function PluginLibraryPage({
             <PluginLibraryRecord
               key={JSON.stringify([selected, management, pluginSettings])}
               pkg={detail}
+              needsSessionGrant={needsSessionGrant(detail)}
               updateAvailable={
                 updateKeys.has(detail.packageKey) &&
                 standardPackages.some(
@@ -1865,6 +1883,23 @@ export function PluginLibraryPage({
           ref={list}
           className="plugin-directory"
           data-catalog={desktopPlugins ? (pluginRows ? 'list' : 'cards') : undefined}
+          onKeyDown={(event) => {
+            if (
+              !desktopPlugins ||
+              event.key !== 'Escape' ||
+              event.defaultPrevented ||
+              event.nativeEvent.isComposing ||
+              !(event.target instanceof Element) ||
+              !event.target.closest('.capabilities-main') ||
+              event.target.closest('[role="dialog"], [role="menu"], [aria-expanded="true"]')
+            )
+              return;
+            if (search) setSearch('');
+            else if (pluginRows) change({ layout: null });
+            else if (collaboration || status || sourceFilter || installedView) clearFilters();
+            else return;
+            event.preventDefault();
+          }}
         >
           <CatalogHeader
             title={
@@ -2203,15 +2238,9 @@ export function PluginLibraryPage({
                           : packageKeywords(pkg, category, language);
                       const installations = installs(pkg);
                       const hasInstall = installations.length > 0;
+                      const grantRequired = needsSessionGrant(pkg);
                       const enablement = builtinEnablement(pkg, name);
-                      const summary =
-                        (displayGuides &&
-                          !pkg.generatedBy &&
-                          (pkg.origin === 'builtin' || (!pkg.origin && pkg.builtin)) &&
-                          shortDescriptions.get(pluginCatalogKey(pkg))) ||
-                        localText(pkg.summary, language) ||
-                        pkg.originalVersion ||
-                        pkg.packageKey;
+                      const summary = cardSummary(pkg);
                       const needsAccount =
                         desktopPlugins &&
                         pkg.packageKey === communityPackage &&
@@ -2219,6 +2248,27 @@ export function PluginLibraryPage({
                         !connection.data.account;
                       const scoped = scopedCatalog.presentation.get(pkg.packageKey);
                       const updateAvailable = scoped?.update || updateKeys.has(pkg.packageKey);
+                      const cardHref = href(
+                        pkg.packageKey,
+                        management,
+                        null,
+                        null,
+                        desktopPlugins && packageOrigin(pkg) === 'builtin'
+                          ? packageDisplay(pkg)?.detailParams
+                          : undefined
+                      );
+                      const framedIcon =
+                        desktopPlugins &&
+                        (pkg.packageKey === communityPackage || !!pkg.declaredConnections?.length);
+                      const mark = <PluginMark pkg={pkg} />;
+                      const availability = (
+                        <>
+                          {grantRequired && (
+                            <PluginCatalogStatus state="enterprise-grant-required" />
+                          )}
+                          {updateAvailable && <PluginCatalogStatus state="update-available" />}
+                        </>
+                      );
                       const panelPlugin = {
                         packageKey: pkg.packageKey,
                         hostKey: pkg.hostKey ?? pkg.builtin,
@@ -2228,10 +2278,12 @@ export function PluginLibraryPage({
                         <CapabilityListItem
                           key={pkg.packageKey}
                           name={name}
-                          icon={<PluginMark pkg={pkg} />}
+                          icon={
+                            framedIcon ? <span className="plugin-account-mark">{mark}</span> : mark
+                          }
                           focusKey={pkg.packageKey}
                           link={{
-                            to: href(pkg.packageKey),
+                            to: cardHref,
                             onClick: (event) => {
                               if (
                                 event.button ||
@@ -2242,22 +2294,24 @@ export function PluginLibraryPage({
                               )
                                 return;
                               event.preventDefault();
-                              go(href(pkg.packageKey), { state: context(pkg.packageKey) });
+                              go(cardHref, { state: context(pkg.packageKey) });
                             }
                           }}
                           description={desktopPlugins ? pluginSummary(summary, language) : summary}
                           status={
-                            needsAccount && (
-                              <span className="plugin-needs-account">{copy('待配置')}</span>
-                            )
+                            <>
+                              {needsAccount && !pluginRows && (
+                                <span className="plugin-needs-account">{copy('待配置')}</span>
+                              )}
+                              {desktopPlugins && availability}
+                            </>
                           }
                           interactiveMeta={desktopPlugins && keywords.length > 3}
                           meta={
-                            updateAvailable || keywords.length ? (
+                            (!desktopPlugins && (grantRequired || updateAvailable)) ||
+                            keywords.length ? (
                               <>
-                                {updateAvailable && (
-                                  <PluginCatalogStatus state="update-available" />
-                                )}
+                                {!desktopPlugins && availability}
                                 {keywords.length > 0 &&
                                   (desktopPlugins ? (
                                     <PluginTags keywords={keywords} />
@@ -2278,11 +2332,15 @@ export function PluginLibraryPage({
                                   {scoped?.source ??
                                     (key === 'linkee'
                                       ? copy('灵玑')
-                                      : capabilityOriginLabel(packageOrigin(pkg)))}
+                                      : packageOrigin(pkg) === 'builtin'
+                                        ? copy('KeeCo 内置')
+                                        : capabilityOriginLabel(packageOrigin(pkg)))}
+                                  {needsAccount && <> · {copy('待配置')}</>}
                                 </span>
                               )}
                               {!pkg.platformState && hasInstall && (
                                 <PluginMarketActions
+                                  needsSessionGrant={grantRequired}
                                   name={name}
                                   pkg={pkg}
                                   installations={
@@ -2364,7 +2422,8 @@ export function PluginLibraryPage({
                                 )}
                               {pkg.resource &&
                                 resourceInstalls(pkg).some(canTogglePublishedResource) && (
-                                  <CatalogEnableSwitch
+                                  <PluginActivationSwitch
+                                    confirmDisable={desktopPlugins && 'catalog'}
                                     name={name}
                                     checked={resourceInstalls(pkg).some(
                                       (row) => row.desiredState === 'enabled'
@@ -2407,15 +2466,21 @@ export function PluginLibraryPage({
               label={copy('正在读取目录')}
             />
           )}
-          {browsing && !skillRegistry && !management && !mcpServiceList && resultCount > 0 && (
-            <p className="plugin-directory-count">
-              {copy(isPluginDirectory ? '共 {{count}} 个插件' : '共 {{count}} 项', {
-                count: resultCount
-              })}
-            </p>
-          )}
+          {browsing &&
+            !loadingPlugins &&
+            !skillRegistry &&
+            !management &&
+            !mcpServiceList &&
+            resultCount > 0 && (
+              <p className="plugin-directory-count">
+                {copy(isPluginDirectory ? '共 {{count}} 个插件' : '共 {{count}} 项', {
+                  count: resultCount
+                })}
+              </p>
+            )}
           {desktopPlugins &&
             browsing &&
+            !loadingPlugins &&
             !community &&
             !collaboration &&
             !sourceFilter &&

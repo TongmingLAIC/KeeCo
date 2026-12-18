@@ -250,6 +250,7 @@ const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   'model.settings.get',
   'model.settings.save',
   'model.provider.save',
+  'model.provider.importGateway',
   'model.model.save',
   'model.catalog',
   'model.check',

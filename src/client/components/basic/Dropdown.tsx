@@ -85,12 +85,14 @@ const ActionMenu = forwardRef<
 /** A menu anchored to its trigger; below the mobile breakpoint it opens as a bottom sheet. */
 function ResponsiveDropdown({
   actionHeader,
+  mobilePresentation,
   ...props
 }: DropdownProps & {
   actionHeader?: ActionHeader;
+  mobilePresentation?: 'sheet' | 'anchored';
 }) {
   const mobile = useMobileForm();
-  if (mobile) return <SheetDropdown {...props} />;
+  if (mobile && mobilePresentation !== 'anchored') return <SheetDropdown {...props} />;
   if (!actionHeader) return <AntDropdown {...props} />;
   return (
     <AntDropdown

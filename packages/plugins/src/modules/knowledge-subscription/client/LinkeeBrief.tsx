@@ -10,6 +10,7 @@ import { Button, Drawer, Modal, StatusNotice } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
+import { BriefGlyph as Glyph } from './BriefGlyph';
 import './LinkeeBrief.css';
 
 const art = new URL('./linkee-brief.webp', import.meta.url).href;
@@ -17,36 +18,6 @@ type Issue = LinkeeIssue;
 type Directory = SubscriptionPlanDirectory &
   Partial<Omit<LinkeeBriefing, 'linkeeBrief'>> & { linkeeBrief?: unknown };
 const marks = ['pick', 'collect', 'verify', 'write', 'compose'] as const;
-function Glyph({
-  name
-}: {
-  name:
-    | 'close'
-    | 'personal'
-    | 'link'
-    | 'source'
-    | 'back'
-    | 'chevron'
-    | 'more'
-    | 'find'
-    | 'sparkles'
-    | 'book'
-    | 'external'
-    | 'open'
-    | 'done'
-    | 'check'
-    | 'edit'
-    | 'sources'
-    | (typeof marks)[number];
-}) {
-  return (
-    <img
-      alt=""
-      className="brief-glyph"
-      src={new URL(`./briefing/${name}.svg`, import.meta.url).href}
-    />
-  );
-}
 export function BriefSearch() {
   return (
     <Button
@@ -97,20 +68,15 @@ function useViewLink(value: 'linkee' | 'plans') {
 }
 
 function published(issue: Issue) {
-  if (!issue.publishedAt) {
-    if (!issue.periodEnd) return '';
-    // The publisher provides a calendar day, independent of the reader's time zone.
-    return new Date(issue.periodEnd).toLocaleDateString(interfaceLocale(), {
-      month: 'long',
-      day: 'numeric',
-      weekday: 'long',
-      timeZone: 'UTC'
-    });
-  }
-  return new Date(issue.publishedAt).toLocaleString(interfaceLocale(), {
-    dateStyle: 'medium',
-    timeStyle: 'short'
-  });
+  const value = issue.publishedAt ?? issue.periodEnd;
+  if (!value) return '';
+  // A publisher's calendar day is independent of the reader's time zone.
+  const zone = issue.publishedAt ? {} : { timeZone: 'UTC' };
+  const date = new Date(value);
+  return [
+    date.toLocaleDateString(interfaceLocale(), { month: 'long', day: 'numeric', ...zone }),
+    date.toLocaleDateString(interfaceLocale(), { weekday: 'long', ...zone })
+  ].join('　·　');
 }
 
 export function LinkeeCard({ directory }: { directory: Directory }) {
@@ -120,12 +86,22 @@ export function LinkeeCard({ directory }: { directory: Directory }) {
     <section className="knowledge-linkee-card">
       <div className="knowledge-line">
         <h3>{copy('灵玑快报')}</h3>
-        <Link {...link}>{copy(issue ? '查看本期' : '查看快报')}</Link>
+        <Link {...link}>
+          {copy(issue ? '查看本期' : '查看快报')}
+          <Glyph name="open" />
+        </Link>
       </div>
       <Link {...link} className="knowledge-inline">
-        <img src={art} width={84} height={64} alt="" />
+        <img src={art} width={114} height={88} alt="" />
         <div>
-          <small>{issue ? published(issue) : copy('灵玑早报')}</small>
+          <small>
+            {copy('灵玑早报')}
+            {issue?.publishedAt &&
+              '　·　' +
+                new Date(issue.publishedAt).toLocaleTimeString(interfaceLocale(), {
+                  timeStyle: 'short'
+                })}
+          </small>
           <strong>
             {issue?.title ?? copy(directory.unavailable ? '暂时无法读取快报' : '暂无可读期次')}
           </strong>
@@ -210,12 +186,13 @@ export function LinkeeBrief({
       : directory.linkeeBrief == null
         ? copy('社区发布新一期后，原文和来源将在这里展示。')
         : copy('本期内容不完整，暂时无法显示。');
-  const recordButton = (label: string) => (
-    <Button type="link" onClick={() => show('records')}>
-      {copy(label)}
-      <Glyph name={label === '查看记录' ? 'more' : 'chevron'} />
-    </Button>
-  );
+  const recordButton = (label: string) =>
+    issue && (
+      <Button type="link" onClick={() => show('records')}>
+        {copy(label)}
+        <Glyph name={label === '查看记录' ? 'more' : 'chevron'} />
+      </Button>
+    );
   const toggle = async () => {
     if (!updateDelivery || saving) return;
     save(true);
@@ -332,7 +309,10 @@ export function LinkeeBrief({
             </p>
           </div>
           {directory.sessionId && (
-            <Link className="brief-session" to={'/session/' + directory.sessionId}>
+            <Link
+              className="brief-session"
+              to={'/session/' + encodeURIComponent(directory.sessionId)}
+            >
               {copy('在会话中打开')}
             </Link>
           )}
@@ -343,10 +323,12 @@ export function LinkeeBrief({
           >
             {title}
           </Button>
-          <div className="knowledge-line">
-            <h3>{copy('本期制作')}</h3>
-            {recordButton('查看记录')}
-          </div>
+          {issue && (
+            <div className="knowledge-line">
+              <h3>{copy('本期制作')}</h3>
+              {recordButton('查看记录')}
+            </div>
+          )}
           {summary ? (
             <ul className="knowledge-record-summary">
               {summary.map(([icon, label, value]) => (
@@ -359,9 +341,7 @@ export function LinkeeBrief({
                 </li>
               ))}
             </ul>
-          ) : (
-            <p>{copy('暂无制作记录')}</p>
-          )}
+          ) : null}
           <div className="knowledge-customize">
             <strong className="knowledge-inline">
               <Glyph name="personal" />
@@ -395,7 +375,25 @@ export function LinkeeBrief({
           }
         >
           <div className="knowledge-form">
-            {issue && <p>{meta}</p>}
+            {issue && (
+              <p>
+                {[
+                  copy('灵玑早报'),
+                  issue.number && copy('第 {{v0}} 期', { v0: issue.number }),
+                  issue.publishedAt
+                    ? new Date(issue.publishedAt).toLocaleString(interfaceLocale(), {
+                        month: 'long',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit'
+                      })
+                    : published(issue),
+                  copy('已发布')
+                ]
+                  .filter(Boolean)
+                  .join('　·　')}
+              </p>
+            )}
             <div className="knowledge-inline knowledge-plan-summary">
               <Brand />
               <div>

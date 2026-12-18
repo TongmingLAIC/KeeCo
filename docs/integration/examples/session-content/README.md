@@ -28,6 +28,12 @@ node --import tsx --input-type=module -e "import { comparison, votes, selection 
 
 Figma 中用 `Info/*` 的 `View=Card` 实例填入回复的 `blocks`，卡头可原位展开。现有 A2UI 基础组件用弹窗显示详情。插件示例只展示信息，审批、连接和修改仍通过宿主已有入口完成。
 
+## 企业资源访问
+
+[会话与手机](https://www.figma.com/design/oJgZ0oxXBPGYHgCNITKQ7y/KeeCo?node-id=68-3940) · [组件状态](https://www.figma.com/design/oJgZ0oxXBPGYHgCNITKQ7y/KeeCo?node-id=69-4229) · [交互原型](https://www.figma.com/proto/oJgZ0oxXBPGYHgCNITKQ7y/KeeCo?node-id=70-4757&starting-point-node-id=70%3A4757) · [管理端审批](https://www.figma.com/design/oJgZ0oxXBPGYHgCNITKQ7y/KeeCo?node-id=70-4856)
+
+宿主根据当前会话的 `catalog.search` 结果展示操作卡。成员核对资源并填写用途后提交申请，管理员在企业管理中确认审批。`genui.publish` 不能代替这些操作。
+
 ## 独立音频
 
 用 `artifacts.write` 返回的音频 ID 构造 `delivery({ title: '海边实录', artifactId: audio.id })`。宿主验证附件来源和类型、确认会话权限并处理操作。波形、封面、章节、文字稿和版本关系不属于 `artifacts.deliver` 的入参。

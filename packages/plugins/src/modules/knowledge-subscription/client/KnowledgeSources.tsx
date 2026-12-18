@@ -1,17 +1,8 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  Circle,
-  CircleCheck,
-  ArrowUpRight,
-  FileCode2,
-  Globe,
-  Layers,
-  Link2,
-  ShieldCheck,
-  Sparkles,
-  X
-} from 'lucide-react';
+import { Circle } from 'lucide-react';
+import { BriefGlyph as Glyph } from './BriefGlyph';
+import checked from './video/checked.svg';
 import { Button, Checkbox, Drawer, Input, StatusNotice } from '@keeco/components/basic';
 import type { SubscriptionPlan, SubscriptionPlanDirectory } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -19,22 +10,18 @@ import { useKnowledgeSource } from './KnowledgeSourceDialog';
 import './KnowledgeSources.css';
 
 type Props = {
-  plan: SubscriptionPlan;
+  plan: Pick<SubscriptionPlan, 'name' | 'sources'>;
   directory: SubscriptionPlanDirectory;
-  selected: string[];
-  setSelected(values: string[]): void;
   saveSources(values: string[]): Promise<boolean>;
   saving: boolean;
   error: string;
   close(): void;
-  manage(): void;
+  manage?(): void;
 };
 
 export function KnowledgeSources({
   plan,
   directory,
-  selected,
-  setSelected,
   saveSources,
   saving,
   error,
@@ -42,6 +29,7 @@ export function KnowledgeSources({
   manage
 }: Props) {
   const id = useId();
+  const [selected, setSelected] = useState(plan.sources);
   const client = useQueryClient();
   const source = useKnowledgeSource(async (name) => {
     setSelected([...selected, name]);
@@ -63,7 +51,7 @@ export function KnowledgeSources({
     );
   const article = preview?.articles[0];
   const full = selected.length >= 12;
-  const rows = [...new Set([...plan.sources, ...selected, ...directory.sources])];
+  const rows = [...new Set([...plan.sources, ...directory.sources, ...selected])];
   const reset = () => {
     source.setPreview(undefined);
     source.setSelectedHosts([]);
@@ -76,7 +64,7 @@ export function KnowledgeSources({
       title={copy('管理来源')}
       rootClassName="knowledge-overlay knowledge-sources"
       overlaySize="standard"
-      closable={{ placement: 'end', closeIcon: <X size={18} /> }}
+      closable={{ placement: 'end', closeIcon: <Glyph name="close" /> }}
       classNames={{
         mask: 'ks-mask',
         header: 'ks-heading',
@@ -128,7 +116,7 @@ export function KnowledgeSources({
             maxLength={2048}
             disabled={busy}
             placeholder={copy('栏目、RSS 或 Atom 网址')}
-            prefix={<Link2 size={18} />}
+            prefix={<Glyph name="address" />}
             value={listing}
             onChange={(event) => {
               reset();
@@ -148,7 +136,7 @@ export function KnowledgeSources({
       {preview && (
         <section className="ks-preview" aria-live="polite">
           <div>
-            <CircleCheck size={16} />
+            <Glyph name="done" />
             <strong>{existing?.name || new URL(preview.listing).hostname}</strong>
             <small>{copy('公开栏目')}</small>
           </div>
@@ -156,7 +144,7 @@ export function KnowledgeSources({
           <div>
             <a href={article?.url ?? preview.listing} target="_blank" rel="noreferrer">
               {copy('打开原文')}
-              <ArrowUpRight size={16} />
+              <Glyph name="open" />
             </a>
             {existing &&
               (selected.includes(existing.name) ? (
@@ -233,7 +221,8 @@ export function KnowledgeSources({
           const hostname = url
             ? new URL(url).hostname
             : directory.builtinSources?.find((item) => item.name === name)?.hostname;
-          const Icon = [FileCode2, Sparkles, Layers][index] ?? Globe;
+          const icon =
+            (['web-source', 'ai-source', 'layers-source'] as const)[index] ?? 'globe-source';
           return (
             <Button
               type="text"
@@ -248,25 +237,27 @@ export function KnowledgeSources({
               }
             >
               <span className="ks-icon">
-                <Icon size={20} />
+                <Glyph name={icon} />
               </span>
               <span className="ks-name">
                 {name}
                 <small>{!enabled ? copy('不可用') : (hostname ?? copy('内置来源'))}</small>
               </span>
-              {active ? <CircleCheck size={18} /> : <Circle size={18} />}
+              {active ? <img src={checked} alt="" /> : <Circle size={18} />}
             </Button>
           );
         })}
       </div>
       {error && <StatusNotice tone="error">{error}</StatusNotice>}
-      <div className="ks-config">
-        <Button type="link" disabled={busy} onClick={manage}>
-          {copy('配置来源')}
-        </Button>
-      </div>
+      {manage && (
+        <div className="ks-config">
+          <Button type="link" disabled={busy} onClick={manage}>
+            {copy('配置来源')}
+          </Button>
+        </div>
+      )}
       <aside className="ks-note">
-        <ShieldCheck size={18} />
+        <Glyph name="trusted" />
         {copy('只读取你授权的公开来源。新增网址需先预览，简报会逐条保留原文。')}
       </aside>
     </Drawer>

@@ -16,6 +16,11 @@ export default {
     return {
       overview: {
         summary: copy('用原文、表格和实体关系回答数据问题。'),
+        featureLinks: [
+          path + '?view=sources&panel=ingest',
+          path + '?view=calculation',
+          path + '?view=citations'
+        ],
         highlights: [
           {
             key: 'ingest',

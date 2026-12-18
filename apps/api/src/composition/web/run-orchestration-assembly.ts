@@ -11,13 +11,13 @@ import {
   createGovernedAdHocModelCall,
   createNativeRunCompaction,
   createBridgedRunRouter,
+  createSessionPreviewPort,
   createSkillMetadataSource,
   nativeSessionHistoryContext,
   scanBridgeRecoverableRuns,
   sessionPluginComposition,
   type InstallationLifecycleSurface,
   type RunBindingReader,
-  type SessionPreviewPort,
   type createPersonalOptimizationServices,
   sessionCompactionEvents
 } from '@keeco/execution-plane';
@@ -90,53 +90,18 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
   // the ledger. The orchestrator mounts it on the bridge (the DSH loop's ask
   // gate); the run routes read/decide the same rows.
   const apiToolApprovals = pool ? new SqlRunToolApprovalPort(postgresEngine(pool)) : null;
-  // US06: the process-wide transient preview channel. Created BEFORE the
-  // orchestrator so the pool-gated session wiring below always binds the SAME
-  // hub instance the bridge publishes into. The port resolves each run's
-  // Product Session binding from the run ledger row (cached — a binding is
-  // immutable) and drops frames for unbound runs: preview is opt-in by
-  // binding, never fabricated.
   const sessionPreviewHub = new SharedSessionPreviewHub();
-  const previewRunBindings = new Map<string, string | null>();
-  const sessionPreviewPort: SessionPreviewPort | undefined = pool
-    ? {
-        publish: (frame) => {
-          void (async () => {
-            try {
-              let sessionId = previewRunBindings.get(frame.runId);
-              if (sessionId === undefined) {
-                const bound = await pool.query<{ session_id: string | null }>(
-                  'SELECT session_id FROM agent_runs WHERE id = $1',
-                  [frame.runId]
-                );
-                sessionId = bound.rows[0]?.session_id ?? null;
-                if (previewRunBindings.size > 8192) previewRunBindings.clear();
-                previewRunBindings.set(frame.runId, sessionId);
-              }
-              if (sessionId === null) return;
-              sessionPreviewHub.publish({
-                sessionId,
-                runId: frame.runId,
-                itemId: frame.itemId,
-                ...(frame.anchorItemId ? { anchorItemId: frame.anchorItemId } : {}),
-                attemptId: frame.attemptId,
-                streamEpoch: frame.streamEpoch,
-                chunkIndex: frame.chunkIndex,
-                contentKind: frame.contentKind,
-                ...(frame.toolName ? { toolName: frame.toolName.slice(0, 200) } : {}),
-                ...(frame.modelRetry !== undefined ? { modelRetry: frame.modelRetry } : {}),
-                ...(frame.modelThinking !== undefined
-                  ? { modelThinking: frame.modelThinking }
-                  : {}),
-                delta: frame.delta
-              });
-            } catch {
-              // Preview is droppable by contract — a lookup failure costs at
-              // most one transient frame, never a dispatch.
-            }
-          })();
+  const sessionPreviewPort = pool
+    ? createSessionPreviewPort({
+        hub: sessionPreviewHub,
+        readSessionId: async (runId) => {
+          const bound = await pool.query<{ session_id: string | null }>(
+            'SELECT session_id FROM agent_runs WHERE id = $1',
+            [runId]
+          );
+          return bound.rows[0]?.session_id ?? null;
         }
-      }
+      })
     : undefined;
   /** R03.1 lean reader: the run's scope + sealed binding from the run store. */
   const apiRunBindingReader: RunBindingReader | null = runStore ? runBindingReader(runStore) : null;

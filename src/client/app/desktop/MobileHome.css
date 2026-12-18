@@ -359,3 +359,25 @@
 .mobile-home-list:has(.mobile-todos) .keeco-todo-page-container {
   overflow: visible;
 }
+
+.mobile-home-actions .mobile-home-action-list {
+  width: min(184px, calc(100vw - 2 * var(--keeco-space-4)));
+  padding: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-lg);
+  box-shadow: var(--keeco-shadow-modal);
+}
+.mobile-home-actions .mobile-home-action-list .mobile-home-action {
+  min-height: var(--keeco-space-12);
+  padding-inline: var(--keeco-space-4);
+  font-size: var(--keeco-mobile-section);
+  font-weight: var(--keeco-weight-medium);
+}
+.mobile-home-actions .mobile-home-action:not([aria-disabled='true']) {
+  color: var(--keeco-mobile-ink);
+}
+.mobile-home-actions .mobile-home-action .mobile-home-action-icon {
+  margin-inline-end: var(--keeco-space-3);
+}
+.mobile-home-action[aria-disabled='true'] .mobile-line-icon {
+  opacity: 0.35;
+}

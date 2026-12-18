@@ -1,4 +1,6 @@
-import { record, decodeCallValue } from '@keeco/shared/pluginUI/callValues';
+import { capabilityNames as names } from '@keeco/shared/pluginUI/capabilityNames';
+export { capabilityName } from '@keeco/shared/pluginUI/capabilityNames';
+import { clip, record, decodeCallValue } from '@keeco/shared/pluginUI/callValues';
 export { record, decodeCallValue } from '@keeco/shared/pluginUI/callValues';
 import { z } from 'zod';
 import {
@@ -188,71 +190,6 @@ export function callPresentationRole(value: unknown): 'call' | 'skill-context' |
     return 'skill-context';
   return 'call';
 }
-const names: Record<string, string> = {
-  执行图已封存: '准备工作流',
-  'model.generate': '生成回复',
-  'agent.plan': '更新计划',
-  'catalog.search': '查找能力',
-  'tools.load': '查看可用能力',
-  'capabilities.search': '查看可用能力',
-  'agent.result': '读取完整结果',
-  'memory.read': '读取记忆',
-  'memory.write': '保存记忆',
-  'text.normalize': '规范化文本',
-  'meeting.transcript.read': '读取会议原文',
-  'meeting.transcript.wait': '等待新增转写',
-  'meeting.notes.update': '更新会议记录',
-  'session.question': '询问用户',
-  'session.delegate': '分派子任务',
-  'session.delegations': '查看子任务进度',
-  'session.resource.read': '读取资料',
-  'session.resource.link': '添加参考资料',
-  'session.surface.publish': '展示交互内容',
-  'session.title': '更新会话标题',
-  'knowledge.retrieve': '检索知识库',
-  'skill.read': '阅读操作指南',
-  'skills-admin.get_skill_revision': '读取技能版本',
-  'web.search': '搜索网页',
-  'web.fetch': '阅读网页',
-  'files.scan': '查找文件',
-  'files.read': '读取文件',
-  'files.write': '编辑文件',
-  'files.list': '浏览个人文件',
-  'project.read': '查看项目信息',
-  'project.search': '查找项目',
-  'project.materials.list': '查看项目资料',
-  'project.material.read': '读取项目资料',
-  'workspace.files.list': '浏览工作区文件',
-  'workspace.files.read': '读取工作区文件',
-  'workspace.files.glob': '按模式查找工作区文件',
-  'workspace.files.search': '搜索工作区内容',
-  'workspace.files.write': '写入工作区文件',
-  'workspace.files.edit': '修改工作区文件',
-  'workspace.files.observe': '检查工作区目录版本',
-  'workspace.files.mkdir': '新建工作区文件夹',
-  'workspace.files.move': '移动工作区文件',
-  'workspace.files.copy': '复制工作区文件',
-  'workspace.files.remove': '删除工作区文件',
-  'workspace.files.remove_node': '删除工作区文件与目录',
-  'project.process.run': '运行项目命令',
-  'project.process.review': '查看项目执行记录',
-  'agenda.events.read': '读取日程',
-  'agenda.events.create': '创建日程',
-  'session.current': '查看当前会话',
-  'session.search': '查找会话',
-  'session.messages.read': '读取会话消息',
-  'agent.finish': '提交任务结果',
-  read_file: '读取文件',
-  write_file: '编辑文件',
-  apply_patch: '修改文件',
-  exec_command: '运行命令',
-  'shell.execute': '运行命令'
-};
-/** The conversation label of a built-in capability. Tools that name themselves on each call stay unnamed. */
-export function capabilityName(identity: string | undefined): string | undefined {
-  const name = identity ? names[currentCapabilityId(identity)] : undefined;
-  return name ? interfaceCopy(name) : undefined;
-}
 function readableToolName(name: string | undefined, language: string): string | undefined {
   const known = name && names[currentCapabilityId(name)];
   if (known) return interfaceCopy(known, {}, language);
@@ -376,6 +313,48 @@ function callPermissionNotice(
   return undefined;
 }
 
+export function isDiscoveryTool(tool: string | undefined): boolean {
+  return tool === 'tools.load' || tool === 'catalog.search' || tool === 'capabilities.search';
+}
+
+function discoveryResult(output: unknown, language: string): string | undefined {
+  const result = record(output);
+  if (!result) return undefined;
+  if (typeof result.reviewUrl === 'string') return interfaceCopy('可查看授权申请', {}, language);
+  if (Array.isArray(result.modules)) {
+    let count = 0;
+    for (const module of result.modules) {
+      const operations = record(module)?.operations;
+      if (typeof operations !== 'number' || !Number.isSafeInteger(operations) || operations < 0)
+        return undefined;
+      count += operations;
+    }
+    return interfaceCopy('{{v0}} 个工具', { v0: count }, language);
+  }
+  if (Array.isArray(result.unavailableSources) && result.unavailableSources.includes('catalog'))
+    return interfaceCopy('能力目录暂不可用', {}, language);
+  const matches = result.items ?? result.loadedTools ?? result.operations ?? result.tools;
+  if (!Array.isArray(matches)) return undefined;
+  const operations = record(result.operations)?.names;
+  if (
+    matches.length > 0 &&
+    matches === result.items &&
+    !result.hasMore &&
+    !(Array.isArray(operations) && operations.length) &&
+    matches.every((item) => record(item)?.admissionReason === 'enterprise_grant_required')
+  )
+    return interfaceCopy('企业未授权', {}, language);
+  const count = matches.length || (Array.isArray(operations) ? operations.length : 0);
+  return interfaceCopy(
+    '{{v0}} 个匹配{{v1}}',
+    {
+      v0: result.hasMore === true && count > 0 ? `${count}+` : count,
+      v1: ''
+    },
+    language
+  );
+}
+
 export function presentCall(value: unknown, language = i18n.language) {
   const payload = record(value) ?? {};
   const receiptValue = decode(payload.receipt ?? payload.detail);
@@ -408,14 +387,16 @@ export function presentCall(value: unknown, language = i18n.language) {
       ? migrateToolDisplay(record(payload.toolDisplay)!)
       : payload.toolDisplay
   );
-  const activity = parsedActivity.success ? parsedActivity.data : undefined;
+  const discovery = isDiscoveryTool(identity);
+  const recordedActivity = parsedActivity.success ? parsedActivity.data : undefined;
+  const activity = discovery ? undefined : recordedActivity;
   const activityTitle = localizedAssetField(activity, 'name', language);
   const activityName =
     opaqueTool && activityTitle.includes(opaqueTool)
       ? undefined
       : readableToolName(activityTitle, language);
   const toolDisplay =
-    activity?.toolDisplay ?? (parsedDisplay.success ? parsedDisplay.data : undefined);
+    recordedActivity?.toolDisplay ?? (parsedDisplay.success ? parsedDisplay.data : undefined);
   const reportedVerdict =
     activity?.outcome ?? sessionActivitySchema.shape.outcome.safeParse(payload.toolOutcome).data;
   const office = Boolean(officeReceipt);
@@ -479,7 +460,7 @@ export function presentCall(value: unknown, language = i18n.language) {
                 mcpLabel ??
                 fallbackToolLabel(tool, language)));
   const semanticAction = declaredAction ?? fileActivity;
-  const category = ['tools.load', 'capabilities.search'].includes(identity)
+  const category = discovery
     ? 'discovery'
     : identity === 'model.generate'
       ? 'model'
@@ -495,13 +476,7 @@ export function presentCall(value: unknown, language = i18n.language) {
                 ? 'model'
                 : identity.startsWith('memory.')
                   ? 'memory'
-                  : [
-                        'web.search',
-                        'knowledge.retrieve',
-                        'files.scan',
-                        'tools.load',
-                        'capabilities.search'
-                      ].includes(identity)
+                  : ['web.search', 'knowledge.retrieve', 'files.scan'].includes(identity)
                     ? 'search'
                     : identity === 'web.fetch'
                       ? 'web'
@@ -587,6 +562,15 @@ export function presentCall(value: unknown, language = i18n.language) {
       : Object.hasOwn(nativeOutput, 'value')
         ? nativeOutput.value
         : nativeOutput.content;
+  }
+  // Discovery receipts include callable schemas and instructions for the next model step.
+  const query = discovery ? (recordedActivity?.query ?? args?.query) : undefined;
+  const discoveryQuery = typeof query === 'string' ? clip(query, 200) : undefined;
+  const discoverySummary =
+    discovery && status === 'succeeded' ? discoveryResult(output, language) : undefined;
+  if (discovery) {
+    input = discoveryQuery ? { query: discoveryQuery } : undefined;
+    output = discoverySummary;
   }
   const callResult = output;
   if (mcp) output = mcpOutput(mcp.result);
@@ -813,13 +797,15 @@ export function presentCall(value: unknown, language = i18n.language) {
               .filter(Boolean)
               .join(' ')
           : typeof target === 'string'
-            ? summary
+            ? discoveryQuery
+              ? `“${discoveryQuery}”`
+              : summary
             : undefined,
     resultSummary: verdict
       ? localizedAssetField(verdict, 'summary', language) || undefined
       : fileActivity
         ? matchSummary
-        : activity?.result,
+        : (discoverySummary ?? activity?.result),
     resultTone: verdict?.tone,
     resultUnconfirmed: verdict?.tone === 'warning' || producerValue?.ok === false,
     permissionNotice:
@@ -850,7 +836,9 @@ export function presentCall(value: unknown, language = i18n.language) {
               superseded: interfaceCopy('已由新输入接续', {}, language)
             }[status]),
     input,
-    inputPresentation: office ? officeInputPresentation(input, language) : input,
+    inputPresentation: office
+      ? officeInputPresentation(input, language)
+      : (discoveryQuery ?? input),
     output,
     callResult,
     changeStat: changeStat.success ? changeStat.data : undefined,

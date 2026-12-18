@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { preflightPersonalDisk } from '@keeco/storage/local';
 import {
   PERSONAL_DISK_POLICY_MIN_FREE_CEILING_BYTES,
   PERSONAL_DISK_POLICY_MIN_FREE_FLOOR_BYTES,
@@ -102,6 +103,32 @@ describe('data: personal local storage dataroot', () => {
     }
   });
 
+  it('skips occupancy only for startup with guaranteed headroom', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-disk-preflight-'));
+    try {
+      await writeFile(join(root, 'blob'), 'abc');
+      const small = { minFreeFloorBytes: 1, minFreeCeilingBytes: 2 };
+      expect(await preflightPersonalDisk(root, small)).toEqual({
+        tier: 'ok',
+        writeReservationBytes: 0
+      });
+      expect((await measurePersonalDataCapacity(root, small)).dataDirBytes).toBe(3);
+      const limit = Number.MAX_SAFE_INTEGER;
+      const constrained = await preflightPersonalDisk(root, {
+        minFreeFloorBytes: limit,
+        minFreeCeilingBytes: limit
+      });
+      expect(constrained).toMatchObject({
+        dataDirBytes: 3,
+        dataDirBytesComplete: true,
+        warned: true
+      });
+      expect(constrained.writeReservationBytes).toBeGreaterThan(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('measures dataRoot occupancy from real files, skipping symlinks', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'keeco-local-occupancy-'));
     try {
@@ -169,16 +196,10 @@ describe('data: personal disk policy thresholds (feat/disk-policy)', () => {
     // critical as a subset of warn.
     const smallRequirement = { minFreeFloorBytes: 1024, minFreeCeilingBytes: GIB };
     expect(
-      classifyPersonalDiskCapacity(
-        { freeBytes: 1024, dataDirBytes: 0 },
-        smallRequirement
-      ).tier
+      classifyPersonalDiskCapacity({ freeBytes: 1024, dataDirBytes: 0 }, smallRequirement).tier
     ).toBe('ok');
     expect(
-      classifyPersonalDiskCapacity(
-        { freeBytes: 1023, dataDirBytes: 0 },
-        smallRequirement
-      ).tier
+      classifyPersonalDiskCapacity({ freeBytes: 1023, dataDirBytes: 0 }, smallRequirement).tier
     ).toBe('critical');
     // Ceiling-clamped project: the critical line caps with it (0.25 × 32 GiB = 8 GiB).
     expect(

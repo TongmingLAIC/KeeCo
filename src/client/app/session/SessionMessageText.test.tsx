@@ -322,6 +322,18 @@ describe('session answer formatting', () => {
     }
   });
 
+  it('preserves literal prose and open code when formatting arrives mid-stream', () => {
+    for (const sample of [
+      '开始输出 English  示例 &amp; **加粗**',
+      'More at www.example.org and https://example.org',
+      'Contact team@example.org',
+      'Heading\n---\n\n继续 [链接](/session)',
+      '```c++\n\n\tif (a < b) return `<br>`;\n\n```\n\nDone',
+      '```\n<script>1</script>\r\n```'
+    ])
+      expectStreamingParity(sample, [1]);
+  });
+
   it('freezes settled blocks during streaming without splitting inside fenced code blocks', async () => {
     const { createStreamingMarkdownSplitState, splitStreamingMarkdown } =
       await import('./streamingMarkdownBlocks');

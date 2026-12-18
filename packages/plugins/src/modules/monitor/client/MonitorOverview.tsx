@@ -223,10 +223,14 @@ function decisionCounts(runs: MonitorRunMetrics[]) {
 
 export function MonitorOverview({
   report,
-  onOpen
+  onOpen,
+  callFilter,
+  clearCallFilter
 }: {
   report: MonitorPerformance;
-  onOpen: (run: MonitorRunMetrics, filter?: DecisionFilter) => void;
+  callFilter?: 'model' | 'tool' | undefined;
+  clearCallFilter?: () => void;
+  onOpen: (run: MonitorRunMetrics, filter?: DecisionFilter | 'model' | 'tool') => void;
 }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<keyof typeof statuses>('all');
@@ -242,6 +246,7 @@ export function MonitorOverview({
   const term = search.trim().toLowerCase();
   const items = report.runs.filter(
     (r) =>
+      (!callFilter || (callFilter === 'model' ? r.modelCalls : r.toolCalls) > 0) &&
       (!active || (active === 'decision' ? r.decisions?.length : decisionCounts([r]).fallback)) &&
       (!term ||
         r.title.toLowerCase().includes(term) ||
@@ -302,6 +307,11 @@ export function MonitorOverview({
       <div className="mon-bar mon-records">
         <div className="mon-inline">
           <h2>{copy('任务记录')}</h2>
+          {callFilter && (
+            <DataViewButton kind="filter" size="small" aria-pressed onClick={clearCallFilter}>
+              {copy(callFilter === 'model' ? '模型调用' : '工具调用')} ×
+            </DataViewButton>
+          )}
           <DataViewButton
             kind="summary"
             size="small"
@@ -371,7 +381,7 @@ export function MonitorOverview({
             variant="row"
             key={run.runId}
             className="mon-columns mon-row"
-            onClick={() => onOpen(run, active)}
+            onClick={() => onOpen(run, active ?? callFilter)}
           >
             <span className="mon-inline mon-name">
               <TaskIcon run={run} />
@@ -432,6 +442,7 @@ export function MonitorOverview({
           <Button
             type="link"
             onClick={() => {
+              if (callFilter) clearCallFilter?.();
               setFilter('all');
               setSearch('');
               setPage(0);
@@ -445,7 +456,7 @@ export function MonitorOverview({
         <Legend other />
         <div className="mon-inline">
           <span role="status">
-            {filter === 'all' && !term
+            {filter === 'all' && !term && !callFilter
               ? copy('已加载 {{count}} 项任务。', { count: items.length })
               : copy('匹配 {{count}} 项任务', { count: items.length })}
           </span>

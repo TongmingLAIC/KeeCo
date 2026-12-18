@@ -60,6 +60,7 @@ const READY_CAPABILITIES: Record<string, boolean> = {
 
 function installCarrier(handler: (call: CarrierCall, key: string) => unknown): {
   calls: CarrierCall[];
+  carrier: object;
 } {
   const calls: CarrierCall[] = [];
   const carrier = {
@@ -76,7 +77,7 @@ function installCarrier(handler: (call: CarrierCall, key: string) => unknown): {
       })
   };
   vi.stubGlobal('__keecoNativeBridge', carrier);
-  return { calls };
+  return { calls, carrier };
 }
 
 const describeResult = (
@@ -1617,6 +1618,37 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
     expect(calls.every((call) => call.operation === 'host.describe')).toBe(true);
   });
 
+  it('only sends a gateway ticket to a supporting phone host and never falls back to HTTP', async () => {
+    const path = '/api/self/v1/maas/providers/import-gateway-key';
+    const input = {
+      origin: 'https://gateway.example',
+      ticket: 'a'.repeat(43),
+      name: 'KeeCo',
+      providerKey: 'setup-test'
+    };
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    await expect(apiCommand(path, input)).rejects.toMatchObject({ status: 503 });
+    expect(fetch).not.toHaveBeenCalled();
+    const older = installCarrier((_call, key) => describeResult(key, READY_CAPABILITIES, 32));
+    await expect(apiCommand(path, input)).rejects.toMatchObject({ status: 503 });
+    expect(older.calls.map(({ operation }) => operation)).toEqual(['host.describe']);
+    const provider = { id: 'p-1', apiKeyPreview: null };
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key, READY_CAPABILITIES, 33)
+        : resultEnvelope(key, { ok: true, status: 201, body: { data: provider } })
+    );
+    await expect(apiCommand(path, { ...input, providerId: 'existing' })).rejects.toMatchObject({
+      status: 400
+    });
+    expect(await apiCommand(path, input)).toEqual({ data: provider });
+    expect(calls.filter((call) => call.operation !== 'host.describe')).toEqual([
+      { operation: 'model.provider.importGateway', payload: input }
+    ]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('answers the personal provider and model routes with the shared route answers', async () => {
     const provider = { id: 'p-1', providerKey: 'zai', apiKeyPreview: null };
     const { calls } = installCarrier((call, key) =>
@@ -2180,6 +2212,12 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
       previewPending: body.previewPending ?? false,
       previewsTruncated: body.previewsTruncated ?? false
     });
+    const last = previewFrame('。', 2);
+    const next = {
+      ...previewFrame('继续', 0),
+      itemId: `message:${RUN}:call-2`,
+      anchorItemId: 'call:call-2'
+    };
     const script = [
       outcome({
         events: [event(1)],
@@ -2197,7 +2235,24 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
         nextPreviewSeq: 5,
         previewsTruncated: true
       }),
-      outcome({ cursor: 'cur-2', nextPreviewSeq: 5 })
+      outcome({
+        cursor: 'cur-3',
+        events: [
+          {
+            ...event(2),
+            source: { kind: 'run', id: RUN, eventId: 'evt-2' },
+            type: 'agent.message.committed',
+            itemId: last.itemId,
+            payload: { runId: RUN, callId: 'call-1', status: 'succeeded' }
+          }
+        ],
+        previews: [
+          { seq: 6, frame: last },
+          { seq: 7, frame: next }
+        ],
+        nextPreviewSeq: 7
+      }),
+      outcome({ cursor: 'cur-3', nextPreviewSeq: 7 })
     ];
     installCarrier((call, key) => {
       if (call.operation !== 'session.events') return describeResult(key);
@@ -2238,9 +2293,20 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
     expect(onOpeningCursor).toHaveBeenCalledExactlyOnceWith('cur-1');
     expect(polls[1]).toEqual({ sessionId: SID, cursor: 'cur-1', previewSeq: 1 });
     expect(polls[2]).toEqual({ sessionId: SID, cursor: 'cur-2', previewSeq: 5 });
+    expect(polls[3]).toEqual({ sessionId: SID, cursor: 'cur-3', previewSeq: 7 });
 
-    const kinds = envelopes.map((envelope) => envelope.kind);
-    expect(kinds).toEqual(['events', 'preview', 'resync_required', 'preview', 'heartbeat']);
+    expect(envelopes.slice(0, 4).map((envelope) => envelope.kind)).toEqual([
+      'events',
+      'preview',
+      'resync_required',
+      'preview'
+    ]);
+    expect(envelopes.slice(4)).toMatchObject([
+      { kind: 'preview', frame: last },
+      { kind: 'events', page: { cursor: 'cur-3' } },
+      { kind: 'preview', frame: next },
+      { kind: 'heartbeat' }
+    ]);
     // The events page crossed as ONE SessionStreamEnvelope with its cursor and
     // the FULL typed event row (decimal-string seq, source, actor).
     expect(envelopes[0]).toMatchObject({
@@ -2299,6 +2365,60 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
     } finally {
       await response?.body?.cancel();
     }
+  });
+
+  it('coalesces native hints across opening and in-flight reads, then closes on revocation', async () => {
+    vi.useFakeTimers();
+    let notify!: (event: { kind: string }) => void;
+    const off = vi.fn();
+    const cursors: unknown[] = [];
+    let release!: () => void;
+    const { carrier } = installCarrier((call, key) => {
+      if (call.operation !== 'session.events') return describeResult(key);
+      cursors.push(call.payload?.cursor);
+      const page = resultEnvelope(key, {
+        events: [],
+        previews: [],
+        cursor: String(cursors.length),
+        policyRevision: 1
+      });
+      if (cursors.length === 1) notify({ kind: 'session.changed' });
+      if (cursors.length === 2)
+        return new Promise((resolve) => {
+          release = () => resolve(page);
+        });
+      return cursors.length === 5 ? resultEnvelope(key, null) : page;
+    });
+    Object.assign(carrier, {
+      changeHints: true,
+      onEvent(listener: typeof notify) {
+        notify = listener;
+        return off;
+      }
+    });
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/sessions/${SID}/events?stream=1`
+    );
+    await vi.advanceTimersByTimeAsync(1);
+    notify({ kind: 'session.preview' });
+    notify({ kind: 'session.changed' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(cursors).toEqual([undefined, '1']);
+    release();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(cursors).toEqual([undefined, '1', '2']);
+    notify({ kind: 'todo.opened' });
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(cursors).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(cursors).toEqual([undefined, '1', '2', '3']);
+    notify({ kind: 'session.changed' });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(cursors).toEqual([undefined, '1', '2', '3', '4']);
+    expect(off).toHaveBeenCalledOnce();
+    await response?.body?.cancel();
+    expect(off).toHaveBeenCalledOnce();
   });
 
   it('backs off quiet native reads and wakes immediately after accepted input', async () => {

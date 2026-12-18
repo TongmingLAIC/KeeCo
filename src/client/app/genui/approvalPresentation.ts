@@ -1,3 +1,4 @@
+import { approvalFieldLabels } from '@keeco/shared/pluginUI/permissionControl';
 import { deviceApproval, deviceOutcome } from './deviceApproval';
 import { officeApproval } from '@keeco/plugins/documents/client/sessionCall';
 import { automationApproval } from '@keeco/plugins/automation/client/sessionApproval';
@@ -32,33 +33,6 @@ import type { ApprovalRequest } from '@keeco/shared/pluginUI/permissionControl';
 
 const MAX_CHANGES = 4;
 
-const FIELD_LABELS: Record<string, string> = {
-  path: '文件',
-  title: '标题',
-  method: '方法',
-  branch: '分支',
-  head: '来源分支',
-  base: '目标分支',
-  repo: '代码仓库',
-  repository: '代码仓库',
-  documentId: '文档',
-  document_id: '文档',
-  filePath: '文件',
-  url: '网址',
-  query: '搜索',
-  request: '任务内容',
-  command: '命令',
-  cmd: '命令',
-  cwd: '目录',
-  content: '内容',
-  text: '内容',
-  message: '内容',
-  expectedVersion: '文件版本',
-  oldString: '查找文字',
-  newString: '替换为',
-  replaceAll: '替换全部匹配内容'
-};
-
 function toolFields(input: unknown) {
   const fields = record(input);
   if (!fields) {
@@ -66,12 +40,13 @@ function toolFields(input: unknown) {
     return text ? [{ label: '', value: text }] : [];
   }
   return Object.entries(fields).flatMap(([key, value]) => {
-    if (!Object.hasOwn(FIELD_LABELS, key) || value === null || typeof value === 'object') return [];
+    if (!Object.hasOwn(approvalFieldLabels, key) || value === null || typeof value === 'object')
+      return [];
     let text = textOf(value);
     if (key === 'repo' && typeof fields.owner === 'string' && fields.owner && text) {
       text = fields.owner + ' / ' + text;
     }
-    return text ? [{ label: interfaceCopy(FIELD_LABELS[key]!), value: text }] : [];
+    return text ? [{ label: interfaceCopy(approvalFieldLabels[key]!), value: text }] : [];
   });
 }
 
@@ -93,7 +68,10 @@ export function describeApproval(
   const parameters = decodeCallValue(receipt?.parameters);
   const name = record(payload?.agentProfile)?.name;
   let reason = request.reason;
-  if (typeof approval?.explanation === 'string' && approval.explanation.trim())
+  if (request.device && approval?.reason === 'operation-confirmation') {
+    if (typeof approval.explanation === 'string' && approval.explanation.trim())
+      request.device.reviewNote = approval.explanation;
+  } else if (typeof approval?.explanation === 'string' && approval.explanation.trim())
     reason = approval.explanation;
   else if (approval?.reason === 'mandatory-confirmation')
     reason = interfaceCopy('此操作需要逐次确认。') + reason;
@@ -144,7 +122,7 @@ function describeApprovalDetails(
       callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
       requestDigest: approval.requestDigest,
       category: 'device',
-      reason: reasonOf(mode),
+      reason: '',
       changes: [],
       more: 0,
       ...(mode ? { mode } : {}),
@@ -165,11 +143,8 @@ function describeApprovalDetails(
       target: cwd,
       category: 'command',
       ...(mode ? { mode } : {}),
-      reason: interfaceCopy('项目文件操作会读写此文件夹。'),
-      changes: [
-        interfaceCopy('项目') + ' · ' + String(file.projectId),
-        interfaceCopy('网络') + ' · ' + hosts
-      ],
+      reason: interfaceCopy('脚本将在当前会话的工作范围内执行，文件改动会直接保存。'),
+      changes: [interfaceCopy('网络') + ' · ' + hosts],
       more: 0,
       fileContent: file.script,
       contentLabel: interfaceCopy('脚本')
@@ -294,6 +269,7 @@ function describeApprovalDetails(
   }
   const document = officeApproval(item, items, view);
   const target = document?.target ?? view.subject;
+  const documentId = !document && (file?.documentId ?? file?.document_id);
   const fields = document
     ? []
     : toolFields(view.input).filter(({ value }) => !target || value !== target);
@@ -316,6 +292,9 @@ function describeApprovalDetails(
         }
       : {}),
     ...(target ? { target } : {}),
+    ...(typeof documentId === 'string' && documentId && documentId !== target
+      ? { reviewIdentifiers: [{ label: interfaceCopy('文档'), value: documentId }] }
+      : {}),
     category: document ? 'edit' : view.category,
     ...(mode ? { mode } : {}),
     reason: reasonOf(mode, document?.effect),
@@ -324,7 +303,7 @@ function describeApprovalDetails(
     ...(changes.length > MAX_CHANGES || changes.some((line) => line.includes('…'))
       ? {
           fileContent: document
-            ? JSON.stringify(view.input, null, 2)
+            ? JSON.stringify(view.inputPresentation, null, 2)
             : fields.map(({ label, value }) => (label ? label + '：' + value : value)).join('\n'),
           contentLabel: interfaceCopy('操作参数')
         }

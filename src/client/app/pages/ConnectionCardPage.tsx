@@ -462,7 +462,20 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
           <strong>{pair.label}</strong>
           <p>{interfaceCopy('请求连接此设备，文件和会话需另行授权。')}</p>
           <ConnectionVerification code={pair.verificationCode} />
-          <div className="connection-card-tools">
+          <div className="keeco-decision-actions">
+            <Button
+              className="keeco-decision-cancel"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await peerCommand('decide', { pairingId: pair.id, approve: false });
+                  await status.refetch();
+                  setNotice('已拒绝连接');
+                })
+              }
+            >
+              {interfaceCopy('拒绝')}
+            </Button>
             <Button
               type="primary"
               loading={busy}
@@ -477,19 +490,6 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
               }
             >
               {interfaceCopy('一致，允许连接')}
-            </Button>
-            <Button
-              variant="outlined"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await peerCommand('decide', { pairingId: pair.id, approve: false });
-                  await status.refetch();
-                  setNotice('已拒绝连接');
-                })
-              }
-            >
-              {interfaceCopy('拒绝')}
             </Button>
           </div>
         </div>

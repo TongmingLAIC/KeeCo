@@ -71,8 +71,7 @@ function inferences(
 /** Rebuilt from the run's own receipts on every inference, like the plan reminder.
  * It fires once at least one silent inference follows the last word the user could read and
  * the silence has lasted PROGRESS_REMINDER_SILENCE_MS. `remindedAt` is when this run was last
- * reminded, so the reminder repeats no sooner than a full span after it.
- * Text beside only a routine lookup is not published, so it does not count as heard. */
+ * reminded, so the reminder repeats no sooner than a full span after it. */
 export function nativeProgressReminder(
   runId: string,
   calls: readonly CallCorrelationRecord[],

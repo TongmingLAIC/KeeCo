@@ -50,6 +50,51 @@
   color: var(--keeco-color-error-on-soft, var(--ant-color-error));
 }
 
+.keeco-decision-actions {
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: var(--keeco-space-2);
+}
+.keeco-decision-actions > .keeco-button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.keeco-decision-cancel
+  ~ .keeco-button.ant-btn-color-primary.ant-btn-variant-solid:not(:disabled):not(
+    .ant-btn-disabled
+  ) {
+  color: var(--keeco-color-on-media);
+  background: var(--keeco-mobile-gradient, var(--keeco-color-decision));
+  border-color: transparent;
+  box-shadow: none;
+  &:is(:hover, :focus-visible) {
+    filter: brightness(0.94);
+  }
+  &:active {
+    filter: brightness(0.88);
+  }
+}
+.keeco-button.ant-btn.keeco-decision-cancel:not(:disabled):not(.ant-btn-disabled) {
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-fill);
+  border-color: transparent;
+  box-shadow: none;
+  &:is(:hover, :focus-visible) {
+    color: var(--keeco-color-text-heading);
+    background: var(--ant-color-fill-secondary);
+  }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .keeco-decision-actions > .keeco-button {
+    min-height: var(--keeco-touch-target);
+    flex: 1 1 auto;
+    &:last-child {
+      flex-grow: 2;
+    }
+  }
+}
+
 .keeco-button.ant-btn[data-hover-style='highlight']:not(:disabled):not(.ant-btn-disabled) {
   color: inherit;
 }
@@ -194,7 +239,7 @@
     font-size: var(--keeco-mobile-section);
     font-weight: var(--keeco-weight-medium);
     overflow-wrap: anywhere;
-    &:not(.ant-btn-color-dangerous) {
+    &:not(.ant-btn-color-dangerous):not(.keeco-decision-cancel) {
       border: none;
       box-shadow: none;
       color: var(--keeco-mobile-accent);

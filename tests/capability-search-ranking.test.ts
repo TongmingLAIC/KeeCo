@@ -7,6 +7,7 @@ import {
 } from '@keeco/contracts';
 import { agentRuntimeTools, searchToolCatalog } from '@keeco/plugins/sessions';
 import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
+import { createSessionCatalog } from '../apps/api/src/session-catalog.js';
 
 const manual =
   'Reference manual. ' +
@@ -27,6 +28,90 @@ const load = (query: string, limit?: number, loaded?: string[]) =>
   ).loadedTools;
 
 describe('operation search', () => {
+  it('keeps the requested object ahead of unrelated suffixes and loaded alternatives', () => {
+    const catalog = [
+      { id: 'device.maps.search', description: '搜索地点' },
+      { id: 'device.notification.schedule', description: 'Use alarm.set for alarms.' },
+      { id: 'device.contact.create' },
+      { id: 'device.calendar.create' },
+      { id: 'device.photo.save', description: '保存照片' },
+      { id: 'device.photos.read', description: '查找相册中的照片' },
+      { id: 'device.alarm.set', description: '设置闹钟' },
+      { id: 'device.reminder.create' }
+    ];
+    for (const [query, first] of [
+      ['搜索图片 照片 search photos', 'device.photos.read'],
+      ['photo search', 'device.photos.read'],
+      ['device search photos', 'device.photos.read'],
+      ['create alarm clock wake up', 'device.alarm.set'],
+      ['set alarm reminder schedule', 'device.alarm.set']
+    ] as const) {
+      for (const tools of [catalog, catalog.toReversed()]) {
+        const { loadedTools } = searchToolCatalog(tools, { query });
+        expect(loadedTools[0]).toBe(first);
+        expect(loadedTools).not.toContain('device.maps.search');
+        expect(loadedTools).not.toContain('device.notification.schedule');
+      }
+    }
+    expect(
+      searchToolCatalog(
+        catalog,
+        { query: 'create alarm', limit: 20 },
+        {
+          loaded: new Set(['device.alarm.set'])
+        }
+      ).loadedTools
+    ).toEqual(['device.alarm.set']);
+    expect(searchToolCatalog(catalog, { query: 'create reminders' }).loadedTools[0]).toBe(
+      'device.reminder.create'
+    );
+  });
+
+  it('requires independent purpose evidence before expanding a multiword query', () => {
+    const tools = [
+      { id: 'meeting.notes.update' },
+      { id: 'device.timer.start' },
+      ...Array.from({ length: 22 }, (_, i) => ({
+        id: 'example' + i + '.read',
+        inputSchema: { properties: { at: { format: 'date-time' } } }
+      }))
+    ];
+    for (const query of [
+      'current date time timezone clock now',
+      'current time now timezone clock read',
+      '查询时间日期 now time'
+    ]) {
+      expect(searchToolCatalog(tools, { query, limit: 20 }).loadedTools).toEqual([]);
+    }
+    for (const query of ['date', 'up', 'time'])
+      expect(searchToolCatalog(tools.slice(0, 2), { query }).loadedTools).toEqual([]);
+    expect(
+      searchToolCatalog(
+        [...tools, { id: 'example.clock.read', description: 'Current time and timezone' }],
+        { query: 'current date time timezone clock now', limit: 20 }
+      ).loadedTools
+    ).toEqual(['example.clock.read']);
+  });
+
+  it('distinguishes localized objects from shared actions even on a subsequent search', () => {
+    const catalog = [
+      { id: 'places.search', description: '搜索地点。' },
+      { id: 'photos.read', description: '搜索相册中的图片和照片。' },
+      { id: 'records.export', description: '导出记录。' },
+      { id: 'billing.download', description: '导出本月账单。' }
+    ];
+    for (const [query, target] of [
+      ['搜索图片 照片', 'photos.read'],
+      ['搜索地点', 'places.search'],
+      ['导出账单', 'billing.download']
+    ] as const) {
+      expect(
+        searchToolCatalog(catalog, { query, limit: 10 }, { loaded: new Set([target]) }).loadedTools
+      ).toEqual([target]);
+    }
+    expect(searchToolCatalog(catalog, { query: '搜索' }).loadedTools).toContain('places.search');
+  });
+
   it('reaches an English operation name from an everyday Chinese action word', () => {
     expect(load('导出')).toEqual(['office.export']);
     expect(load('打开网页')).toEqual(['browser.open']);
@@ -147,6 +232,42 @@ describe('operation search', () => {
 });
 
 describe('tools.load authorization', () => {
+  it('bounds fuzzy loads after authorization without clipping explicit names or nested inventories', async () => {
+    const names = Array.from({ length: 5 }, (_, i) => 'device.library.read' + i);
+    const catalog = [...names, 'device.library2.read', 'device.maps.read'].map((id) => ({ id }));
+    const tool = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: {
+        maxSearchTools: 3,
+        describeCapability: () => null,
+        filterDiscoverable: async (_run, ids) => new Set(ids.filter((id) => id !== names[0]))
+      }
+    }).find((t) => t.id === 'tools.load')!;
+    const run = {
+      binding: { tools: catalog.map((t) => ({ capability: t.id })) }
+    } as unknown as RunRecord;
+    const invoke = (input: Record<string, unknown>) =>
+      tool.run(tool.schema.parse(input), run, undefined, {
+        callId: 'search',
+        toolCatalog: catalog
+      });
+    const available = names.slice(1);
+    for (const limit of [undefined, 2, 20]) {
+      expect(await invoke({ query: 'library', limit })).toMatchObject({
+        loadedTools: available.slice(0, Math.min(3, limit ?? 3)),
+        hasMore: true
+      });
+    }
+    expect(await invoke({ names: available })).toMatchObject({
+      loadedTools: available,
+      hasMore: false
+    });
+    expect(await invoke({ module: 'device.library' })).toEqual({
+      module: 'device.library',
+      operations: available
+    });
+  });
+
   const tools = [
     { id: 'records.export', description: 'Export a document to a file.' },
     {
@@ -299,6 +420,28 @@ describe('catalog.search', () => {
   } as unknown as RunRecord;
   const invoke = (query: string) => search.run(search.schema.parse({ query }), run);
 
+  it('offers only the verified review page and no request data when helping an administrator', async () => {
+    const reviewUrl = '/console/resource-grants?tid=tenant&requests=pending';
+    const lookup = vi
+      .fn()
+      .mockResolvedValue({ reviewUrl, items: [], hasMore: false, unavailableSources: [] });
+    const live = vi.fn();
+    const tool = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: { describeCapability: () => null, searchAssets: lookup, liveSessionAssets: live }
+    }).find((entry) => entry.id === 'catalog.search')!;
+    expect(tool.sideEffect).toBe('none');
+    const input = tool.schema.parse({ reviewRequests: true });
+    expect(await tool.run(input, run)).toMatchObject({
+      items: [],
+      reviewUrl,
+      nextAction: expect.stringContaining('explicitly approve or reject')
+    });
+    lookup.mockResolvedValueOnce({ items: [], hasMore: false, unavailableSources: [] });
+    expect(await tool.run(input, run)).not.toHaveProperty('reviewUrl');
+    expect(live).not.toHaveBeenCalled();
+  });
+
   const rankedCatalog = (
     rows: SessionCatalogItem[],
     tools: ModelToolSpec[],
@@ -350,6 +493,146 @@ describe('catalog.search', () => {
       match: 'operations',
       items: [],
       operations: { tool: 'tools.load', names: ['browser.open'] }
+    });
+  });
+
+  it('distinguishes an installed product awaiting an enterprise grant from usable alternatives', async () => {
+    const catalog = createSessionCatalog({
+      allowed: async () => true,
+      canManageGrants: async (actor) => actor.userId === 'administrator',
+      plugins: async () => [
+        {
+          actions: [],
+          schemaVersion: 'keeco.plugin.display/v4',
+          release: null,
+          sessionModule: {
+            name: '@keeco/plugins/documents',
+            entryId: 'keeco-office',
+            capabilities: ['office.use'],
+            inject: [],
+            provide: [],
+            configurable: false
+          },
+          product: {
+            sourceNamespace: 'bundled',
+            packageKey: 'office',
+            name: 'Office',
+            summary: '',
+            publisher: 'KeeCo',
+            publisherOrigin: 'first-party',
+            distributionSource: 'bundled',
+            delivery: 'builtin-static',
+            sceneTags: [],
+            contracts: []
+          },
+          context: {
+            kind: 'enterprise',
+            health: 'available',
+            installation: 'installed',
+            admission: 'session_unavailable',
+            admissionReason: 'enterprise_grant_required'
+          }
+        }
+      ],
+      skills: vi.fn(),
+      agents: () => null,
+      community: async () => null
+    });
+    const query = { kind: 'plugin', query: 'Office', source: 'host', limit: 8 } as const;
+    const { items } = await catalog({ tenantId: 'tenant', userId: 'member' }, query);
+    expect(items[0]).not.toHaveProperty('grantUrl');
+    const find = rankedCatalog([...items, product], [{ id: 'example.export' }]);
+    const result = await find({ kind: 'plugin' });
+    expect(result).toMatchObject({
+      items: [
+        { id: product.id, use: { tool: 'tools.load', names: ['example.export'] } },
+        {
+          id: 'office',
+          status: 'unauthorized',
+          setup: 'contact-admin',
+          admissionReason: 'enterprise_grant_required',
+          url: '/market/plugins?plugin=%40keeco%2Fplugins%2Fdocuments'
+        }
+      ],
+      nextAction: expect.stringContaining('enterprise administrator')
+    });
+    expect(result).not.toHaveProperty('items.1.use');
+    expect(result.nextAction).toContain('request card');
+    expect(await find({ limit: 1 })).not.toHaveProperty('nextAction');
+    const admin = await catalog({ tenantId: 'tenant', userId: 'administrator' }, query);
+    expect(await rankedCatalog(admin.items, [])(query)).toMatchObject({
+      items: [
+        {
+          status: 'unauthorized',
+          setup: 'manage-grant',
+          grantUrl: '/console/resource-grants?tid=tenant&kind=Plugin&q=Office'
+        }
+      ]
+    });
+  });
+
+  it('gives one verified remedy per blocked resource without offering its tools', async () => {
+    const rows: SessionCatalogItem[] = [
+      { ...product, kind: 'plugin', id: 'a', status: 'disabled' },
+      { ...product, kind: 'skill', id: 'b', status: 'not-installed' },
+      {
+        ...product,
+        kind: 'mcp',
+        id: 'c',
+        status: 'unauthorized',
+        admissionReason: 'enterprise_grant_required'
+      },
+      { ...product, kind: 'agent', id: 'd', status: 'unauthorized' },
+      { ...product, kind: 'mcp', id: 'e', status: 'setup-required' },
+      { ...product, id: 'f', status: 'unavailable' },
+      { ...product, id: 'g', status: 'listed' }
+    ];
+    const result = await rankedCatalog(rows, [{ id: 'example.export' }])({});
+    const items = result.items as SessionCatalogItem[];
+    expect(items.map((item) => item.setup)).toEqual([
+      'enable',
+      'install',
+      'contact-admin',
+      'authorize',
+      'configure',
+      undefined,
+      undefined
+    ]);
+    expect(items.every((item) => !item.use && !item.additionalUses)).toBe(true);
+    expect(result.nextAction).toContain('enterprise administrator');
+    expect(result.nextAction).toContain('Recheck');
+  });
+
+  it('stops catalog retries without inferring installation status or suggesting unavailable tools', async () => {
+    const tools = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: { describeCapability: () => null, searchAssets: async () => undefined }
+    });
+    const search = tools.find((tool) => tool.id === 'catalog.search')!;
+    const input = search.schema.parse({ query: 'Office' });
+    const bound = {
+      ...run,
+      binding: { tools: [{ capability: 'catalog.search' }, { capability: 'tools.load' }] }
+    } as unknown as RunRecord;
+    const result = await search.run(input, bound, undefined, {
+      callId: 'search',
+      toolCatalog: [{ id: 'catalog.search' }]
+    });
+    expect(result).toMatchObject({
+      items: [],
+      unavailableSources: ['catalog'],
+      nextAction: expect.stringContaining('Installation status is unknown')
+    });
+    expect(result.nextAction).not.toContain('tools.load');
+    const fallback = await search.run(input, bound);
+    expect(fallback.nextAction).toContain('Do not retry catalog.search');
+    expect(fallback.nextAction).toContain('tools.load once');
+    expect(fallback).not.toHaveProperty('operations');
+    const load = tools.find((tool) => tool.id === 'tools.load')!;
+    const empty = await load.run(load.schema.parse({ query: 'Office' }), bound);
+    expect(empty).toMatchObject({
+      loadedTools: [],
+      nextAction: expect.stringContaining('only if available and not already checked')
     });
   });
 

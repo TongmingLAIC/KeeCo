@@ -114,19 +114,25 @@ function RequestForm({ item, settled }: { item: Pending; settled(): Promise<unkn
         </StatusNotice>
       )}
       <div className="mcp-input-actions">
-        <Button
-          type="primary"
-          disabled={busy || !valid || !schema}
-          onClick={() => void act('accept')}
-        >
-          {interfaceCopy('提交补充信息')}
-        </Button>
-        <Button variant="outlined" disabled={busy} onClick={() => void act('decline')}>
-          {interfaceCopy('拒绝提供')}
-        </Button>
         <Button type="text" disabled={busy} onClick={() => void act('cancel')}>
           {interfaceCopy('取消此次请求')}
         </Button>
+        <div className="keeco-decision-actions">
+          <Button
+            className="keeco-decision-cancel"
+            disabled={busy}
+            onClick={() => void act('decline')}
+          >
+            {interfaceCopy('拒绝提供')}
+          </Button>
+          <Button
+            type="primary"
+            disabled={busy || !valid || !schema}
+            onClick={() => void act('accept')}
+          >
+            {interfaceCopy('提交补充信息')}
+          </Button>
+        </div>
       </div>
     </article>
   );

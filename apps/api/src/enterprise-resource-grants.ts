@@ -11,11 +11,20 @@ import {
   type EnterpriseResourceRef
 } from '@keeco/identity';
 import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
-import { pgTransaction, postgresTransactionEngine } from '@keeco/storage';
+import { postgresTransactionEngine } from '@keeco/storage';
 import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
 import { managementRequestContext } from './management-credentials.js';
+import {
+  decideResourceRequest,
+  pendingResourceRequests,
+  registerMemberResourceRequests,
+  resourceGrantTransaction,
+  reviewResourceRequest,
+  type RequestableResources
+} from './enterprise-resource-requests.js';
 
 const path = '/api/v1/enterprise-resource-grants';
+const requests = path + '/requests';
 const permission = 'capability.policy.manage';
 const id = z.string().trim().min(1).max(512);
 const target = z.strictObject({ tenantId: id });
@@ -89,7 +98,8 @@ async function createGrant(
   db: PoolClient,
   accountId: string,
   command: Command,
-  builtins: Map<string, Resource>
+  builtins: Map<string, Resource>,
+  applicant?: { accountId: string; linkedAt: string }
 ) {
   const { tenantId, kind, resourceId, scope, subjectId, binding } = command;
   if (!binding) {
@@ -126,7 +136,13 @@ async function createGrant(
         [tenantId, subjectId]
       )
     ).rows[0];
-    if (!subject?.linked_at_epoch) return false;
+    if (
+      !subject?.linked_at_epoch ||
+      (applicant &&
+        (subject.account_id !== applicant.accountId ||
+          subject.linked_at_epoch !== applicant.linkedAt))
+    )
+      return false;
   }
 
   const values = [
@@ -149,30 +165,57 @@ async function createGrant(
          OR subject_account_id IS DISTINCT FROM $7 OR subject_linked_at IS DISTINCT FROM $8)`,
     values
   );
-  await db.query(
+  const created = await db.query<{ id: string }>(
     `INSERT INTO enterprise_resource_grants
        (tenant_id,kind,resource_id,scope,subject_id,resource_binding,subject_account_id,
         subject_linked_at,granted_by_account_id,id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-     ON CONFLICT (tenant_id,kind,resource_id,scope,subject_id) WHERE revoked_at IS NULL DO NOTHING`,
+     ON CONFLICT (tenant_id,kind,resource_id,scope,subject_id) WHERE revoked_at IS NULL DO NOTHING RETURNING id`,
     [...values, newEntityId()]
   );
-  return true;
+  const grantId = created.rows[0]?.id;
+  if (!grantId) return null;
+  if (!applicant && kind !== 'Workflow') {
+    // A direct grant also resolves the covered applications. Revoking it must not reopen them.
+    await db.query(
+      `UPDATE enterprise_resource_requests r
+       SET status='approved', grant_id=$10, reviewed_at=now(), reviewed_by_account_id=$9
+       FROM identity_account_memberships m
+       WHERE r.tenant_id=$1 AND r.kind=$2 AND r.resource_id=$3 AND r.status='pending'
+         AND r.resource_binding IS NOT DISTINCT FROM $6
+         AND m.tenant_id=r.tenant_id AND m.account_id=r.subject_account_id AND m.user_id=r.subject_id
+         AND m.status='linked' AND m.linked_at_epoch=r.subject_linked_at AND (
+           $4='tenant' OR
+           ($4='user' AND m.user_id=$5 AND m.account_id=$7 AND m.linked_at_epoch=$8) OR
+           ($4='team' AND EXISTS (
+             SELECT FROM team_members tm WHERE tm.team_id=$5 AND tm.user_id=m.user_id FOR SHARE
+           ))
+         )`,
+      [...values, grantId]
+    );
+  }
+  return grantId;
 }
 
 export function registerEnterpriseResourceGrantRoutes(
   app: FastifyInstance,
   permissions: CapabilityPermissions,
-  canManage: (user: Member, permission: string) => Promise<boolean>
+  canManage: (user: Member, permission: string) => Promise<boolean>,
+  requestable?: RequestableResources
 ) {
   const handle = async (request: FastifyRequest, reply: FastifyReply) => {
     const query = target.safeParse(request.query);
+    const review =
+      request.routeOptions.url === requests + '/decide'
+        ? reviewResourceRequest.safeParse(request.body)
+        : null;
     const command =
-      request.method === 'GET'
+      request.method === 'GET' || review
         ? null
         : (request.routeOptions.url === path ? grant : revoke).safeParse(request.body);
     if (
       !query.success ||
+      (review && (!review.success || review.data.tenantId !== query.data.tenantId)) ||
       (command && (!command.success || command.data.tenantId !== query.data.tenantId))
     )
       return reply.code(400).send({ error: { code: 'invalid_resource_grant_request' } });
@@ -185,35 +228,67 @@ export function registerEnterpriseResourceGrantRoutes(
     if (!scope || scope.tenantId !== tenantId) return denied();
     const member = { id: scope.userId, tenantId };
     if (!(await canManage(member, permission))) return denied();
-    const result = await pgTransaction(permissions.pool, async (db) => {
-      const actor = await readResourceIdentity(db, { account: source, user: member }, true);
-      if (
-        !actor?.accountId ||
-        !actor.members.some(
-          (m) =>
-            m.id === member.id &&
-            m.tenant_id === tenantId &&
-            (m.kind === 'organization' || m.kind === 'team')
+    const result = await resourceGrantTransaction(
+      permissions.pool,
+      tenantId,
+      request.method !== 'GET',
+      async (db) => {
+        const actor = await readResourceIdentity(db, { account: source, user: member }, true);
+        if (
+          !actor?.accountId ||
+          !actor.members.some(
+            (m) =>
+              m.id === member.id &&
+              m.tenant_id === tenantId &&
+              (m.kind === 'organization' || m.kind === 'team')
+          )
         )
-      )
-        return null;
-      const directory = new SqlRoleDirectoryStore(postgresTransactionEngine(db));
-      if (!(await directory.effectivePermissions(tenantId, member.id)).includes(permission))
-        return null;
-      const data = command?.data;
-      if (data && 'id' in data) {
-        const revoked = await db.query(
-          `UPDATE enterprise_resource_grants SET revoked_at=now(),revoked_by_account_id=$3
+          return null;
+        const directory = new SqlRoleDirectoryStore(postgresTransactionEngine(db));
+        if (!(await directory.effectivePermissions(tenantId, member.id)).includes(permission))
+          return null;
+        const data = command?.data;
+        if (review) {
+          const builtins = builtinResources(permissions, member);
+          const accountId = actor.accountId;
+          return decideResourceRequest(
+            db,
+            accountId,
+            review.data,
+            builtins,
+            async (row) =>
+              (await createGrant(
+                db,
+                accountId,
+                {
+                  tenantId,
+                  kind: row.kind,
+                  resourceId: row.resourceId,
+                  ...(row.binding !== null && { binding: row.binding }),
+                  scope: 'user',
+                  subjectId: row.subjectId
+                },
+                builtins,
+                row
+              )) ?? false
+          );
+        }
+        if (data && 'id' in data) {
+          const revoked = await db.query(
+            `UPDATE enterprise_resource_grants SET revoked_at=now(),revoked_by_account_id=$3
            WHERE tenant_id=$1 AND id=$2 AND revoked_at IS NULL`,
-          [tenantId, data.id, actor.accountId]
-        );
-        return revoked.rowCount === 1;
+            [tenantId, data.id, actor.accountId]
+          );
+          return revoked.rowCount === 1;
+        }
+        const builtins = builtinResources(permissions, member);
+        if (request.routeOptions.url === requests)
+          return pendingResourceRequests(db, tenantId, builtins);
+        return data
+          ? (await createGrant(db, actor.accountId, data, builtins)) !== false
+          : catalog(db, tenantId, builtins);
       }
-      const builtins = builtinResources(permissions, member);
-      return data
-        ? createGrant(db, actor.accountId, data, builtins)
-        : catalog(db, tenantId, builtins);
-    });
+    );
     if (result === null) return denied();
     if (!result) return reply.code(409).send({ error: { code: 'resource_grant_conflict' } });
     return result === true ? { ok: true } : result;
@@ -221,4 +296,11 @@ export function registerEnterpriseResourceGrantRoutes(
   app.get(path, handle);
   app.post(path, handle);
   app.post(path + '/revoke', handle);
+  if (requestable) {
+    registerMemberResourceRequests(app, permissions.pool, requestable, (member) =>
+      builtinResources(permissions, member)
+    );
+    app.get(requests, handle);
+    app.post(requests + '/decide', handle);
+  }
 }

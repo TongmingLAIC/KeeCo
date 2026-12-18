@@ -11,10 +11,12 @@ export class LocalSessionAdmission extends SqlSessionAdmission {
   constructor(
     engine: StorageEngine,
     runs: SessionAdmissionRunPort,
-    project?: SessionAdmissionProjectPort
+    project?: SessionAdmissionProjectPort,
+    options: { ignoreAttachedNotes?: boolean } = {}
   ) {
     super(engine, {
       runs,
+      ignoreAttachedNotes: options.ignoreAttachedNotes ?? false,
       ...(project ? { project } : {}),
       peerGuard: peerAccessGuard,
       discussionDialect: 'sqlite'

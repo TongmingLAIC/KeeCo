@@ -69,6 +69,7 @@ export interface SessionRecoveryView {
 }
 
 export interface SessionView {
+  viewer?: { tenantId: string; userId: string };
   agentDraftTarget?: { agentId: string; version: number; tenantId: string };
   remoteAccess?: {
     deviceId: string;

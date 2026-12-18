@@ -344,6 +344,7 @@ export interface DesktopSettings {
   language?: 'zh-CN' | 'en-US';
   dataRoot: string | null;
   startupPromotion?: { id: string; shownAt: number };
+  startupDark?: boolean;
 }
 
 export async function readDesktopSettings(path: string): Promise<DesktopSettings> {
@@ -364,6 +365,7 @@ export async function readDesktopSettings(path: string): Promise<DesktopSettings
   const promotion = record.startupPromotion;
   return {
     v: 1,
+    ...(record.startupDark === true ? { startupDark: true } : {}),
     ...(promotion &&
     typeof promotion === 'object' &&
     'id' in promotion &&

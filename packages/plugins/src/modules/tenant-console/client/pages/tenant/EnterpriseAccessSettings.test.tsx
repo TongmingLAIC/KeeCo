@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { PendingResourceRequest } from '@keeco/contracts';
 import { apiGet, apiCommand, ApiError } from '@keeco/shared/api';
 import { App } from '@keeco/components/basic';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -58,6 +59,17 @@ vi.mock('@keeco/shared/auth', () => ({
   useCan: (permission: string) => !mock.modelOnly || permission === 'model.grant'
 }));
 const endpoint = '/api/v1/enterprise-resource-grants';
+const application: PendingResourceRequest = {
+  id: 'request',
+  kind: 'Plugin',
+  resourceId: 'plugin',
+  name: '文档处理',
+  applicant: '张三 · member@example.test',
+  subjectId: 'member',
+  reason: '整理项目报告',
+  createdAt: '2026-12-17T03:14:00Z'
+};
+let requests: PendingResourceRequest[];
 const directory = {
   tenantId: 'enterprise',
   resources: [
@@ -82,7 +94,12 @@ beforeEach(() => {
   mock.remove.mockReset();
   mock.failed = false;
   mock.modelOnly = false;
-  vi.mocked(apiGet).mockReset().mockResolvedValue(directory);
+  requests = [];
+  vi.mocked(apiGet)
+    .mockReset()
+    .mockImplementation(async (path) =>
+      path === endpoint + '/requests' ? { items: requests } : directory
+    );
   vi.mocked(apiCommand).mockReset().mockResolvedValue({ ok: true });
 });
 function mount(search = '') {
@@ -238,7 +255,108 @@ it('does not read other resource directories with only model management permissi
   mount();
   expect(button(/企业模型.*管理授权/)).toBeTruthy();
   expect(screen.getAllByText('管理授权')).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: /待审批申请/ })).toBeNull();
   expect(apiGet).not.toHaveBeenCalled();
+});
+
+it('requires capability policy management even when opening a specific request link', () => {
+  mock.modelOnly = true;
+  mount('&requests=pending&requestId=request');
+  expect(screen.getByText('需要资源授权管理权限')).toBeTruthy();
+  expect(apiGet).not.toHaveBeenCalled();
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('opens pending applications, confirms an applicant-only grant and refreshes both lists', async () => {
+  requests = [application];
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: /待审批申请（1）/ }));
+  expect(apiGet).toHaveBeenCalledWith(endpoint + '/requests', {
+    query: { tenantId: 'enterprise' },
+    signal: expect.any(AbortSignal)
+  });
+  fireEvent.click(await screen.findByRole('button', { name: /文档处理.*张三.*查看申请/ }));
+  expect(screen.getByText(application.reason)).toBeTruthy();
+  expect(screen.getByText('申请时间')).toBeTruthy();
+  expect(screen.getByText(/仅向申请人授权/)).toBeTruthy();
+  expect(screen.getByText(application.resourceId)).toBeTruthy();
+  fireEvent.click(button('通过申请'));
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.click(button('取消'));
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.click(button('通过申请'));
+  vi.mocked(apiGet).mockClear();
+  requests = [];
+  fireEvent.click(button('确认通过'));
+  expect(await screen.findByText('暂无待审批申请')).toBeTruthy();
+  expect(apiCommand).toHaveBeenCalledTimes(1);
+  expect(apiCommand).toHaveBeenCalledWith(
+    endpoint + '/requests/decide',
+    { tenantId: 'enterprise', id: 'request', decision: 'approve' },
+    { query: { tenantId: 'enterprise' } }
+  );
+  expect(apiGet).toHaveBeenCalledWith(
+    endpoint,
+    expect.objectContaining({ query: { tenantId: 'enterprise' } })
+  );
+  expect(apiGet).toHaveBeenCalledWith(endpoint + '/requests', expect.anything());
+});
+
+it('opens only the linked applicant, requires a rejection reason and retains it for retry', async () => {
+  requests = [{ ...application, id: 'other', subjectId: 'other', applicant: '李四' }, application];
+  vi.mocked(apiCommand).mockRejectedValueOnce(new Error('网络错误'));
+  mount('&requests=pending&requestId=request');
+  expect(await screen.findByText(application.applicant)).toBeTruthy();
+  expect(screen.queryByText('李四')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(button('拒绝申请'));
+  const reason = screen.getByRole('textbox', { name: '拒绝原因' });
+  expect(reason.getAttribute('maxlength')).toBe('500');
+  fireEvent.change(reason, { target: { value: '   ' } });
+  expect(button('确认拒绝').hasAttribute('disabled')).toBe(true);
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.change(reason, { target: { value: '  请补充项目名称  ' } });
+  fireEvent.click(button('确认拒绝'));
+  expect(await screen.findByText('网络错误')).toBeTruthy();
+  expect(screen.getByDisplayValue(/请补充项目名称/)).toBeTruthy();
+  requests = [];
+  fireEvent.click(button('确认拒绝'));
+  expect(await screen.findByText('暂无待审批申请')).toBeTruthy();
+  expect(apiCommand).toHaveBeenCalledTimes(2);
+  expect(apiCommand).toHaveBeenLastCalledWith(
+    endpoint + '/requests/decide',
+    {
+      tenantId: 'enterprise',
+      id: 'request',
+      decision: 'reject',
+      reason: '请补充项目名称'
+    },
+    { query: { tenantId: 'enterprise' } }
+  );
+});
+
+it('recovers after a failed request list read and refreshes without reloading the page', async () => {
+  vi.mocked(apiGet).mockRejectedValueOnce(new Error('网络错误'));
+  mount('&requests=pending');
+  fireEvent.click(await screen.findByRole('button', { name: '重新读取' }));
+  expect(await screen.findByText('暂无待审批申请')).toBeTruthy();
+  requests = [application];
+  fireEvent.click(button('刷新'));
+  expect(await screen.findByText(application.applicant)).toBeTruthy();
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('does not select a different pending application after a concurrent review', async () => {
+  requests = [application];
+  vi.mocked(apiCommand).mockRejectedValueOnce(new ApiError(409, 'conflict'));
+  mount('&requestId=request');
+  fireEvent.click(await screen.findByRole('button', { name: '通过申请' }));
+  requests = [{ ...application, id: 'other' }];
+  fireEvent.click(button('确认通过'));
+  expect(await screen.findByText('申请已处理或不存在')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: '通过申请' })).toBeNull();
+  expect(apiCommand).toHaveBeenCalledTimes(1);
 });
 
 it('blocks new grants when subjects cannot be loaded', () => {

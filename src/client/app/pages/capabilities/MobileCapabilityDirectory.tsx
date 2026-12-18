@@ -118,6 +118,7 @@ export type CapabilityEntry = {
   href: string;
   active: boolean;
   status: string;
+  warning?: string;
   subtitle?: string;
   source?: { key: string; name: string };
   matches: (term: string) => boolean;
@@ -157,9 +158,9 @@ function DirectoryLink({
         <strong>{item.name}</strong>
         {item.description && <small>{item.description}</small>}
       </span>
-      {showStatus && (
-        <span className="mobile-directory-state" data-active={item.active}>
-          {item.status}
+      {(showStatus || item.warning) && (
+        <span className="mobile-directory-state" data-active={item.active && !item.warning}>
+          {item.warning ?? item.status}
         </span>
       )}
       <img src={grid ? open : next} alt="" />
@@ -236,7 +237,8 @@ export function MobileCapabilityDirectory({
   const agentList = category === 'agents' && installed;
   const showStatus = !!state || (installed && !agentList);
   const filtering = !!(query || state || source);
-  const featured = !installed && !notice && !filtering && scope.find((item) => item.active);
+  const featured =
+    !installed && !notice && !filtering && scope.find((item) => item.active && !item.warning);
   return (
     <CapabilityScreen
       title={copy(catalogCopy[category].title)}

@@ -26,6 +26,8 @@ final class KeeDeviceData: KeeDeviceOperation {
   private let ref: String?
   private let calendars: [String]?
   private let kind: String?
+  private let countOnly: Bool
+  private let includeAlbums: Bool
   private let text: String
   private let notes: String?
   private let place: String?
@@ -40,8 +42,18 @@ final class KeeDeviceData: KeeDeviceOperation {
 
   init(_ action: String, _ input: [String: Any]) throws {
     guard KeeDeviceData.actions.contains(action) else { throw Failure.invalid }
+    if let flag = input["countOnly"] {
+      guard action == "photos.read", let value = flag as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID(),
+        !value.boolValue || input["cursor"] == nil else { throw Failure.invalid }
+      countOnly = value.boolValue
+    } else { countOnly = false }
+    if let flag = input["includeAlbums"] {
+      guard action == "photos.read", let value = flag as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID(),
+        !value.boolValue || (countOnly && input["album"] == nil) else { throw Failure.invalid }
+      includeAlbums = value.boolValue
+    } else { includeAlbums = false }
     var limit = 1, offset = 0
-    if KeeDeviceData.paged.contains(action) {
+    if KeeDeviceData.paged.contains(action) && (!countOnly || input["limit"] != nil) {
       guard let value = input["limit"] as? Int, (1...100).contains(value) else { throw Failure.invalid }
       limit = value
       if let cursor = input["cursor"] as? String {
@@ -82,56 +94,85 @@ final class KeeDeviceData: KeeDeviceOperation {
     if let phoneNumber { guard phone(phoneNumber) else { throw Failure.invalid } }
   }
 
+  private var mediaLabel: String { kind == "photo" ? "照片" : kind == "video" ? "视频" : "照片和视频" }
   var title: String {
     switch action {
-    case "calendar.read": return "读取手机日历"
-    case "contacts.read": return "读取手机通讯录"
-    case "calendars.read": return "读取日历列表"
-    case "event.create": return "直接新建日程"
+    case "calendar.read": return "查看日程"
+    case "contacts.read": return "查看联系人"
+    case "calendars.read": return "查看日历列表"
+    case "event.create": return "新建日程"
     case "event.delete": return "删除日程"
     case "contact.create": return "新建联系人"
     case "contact.delete": return "删除联系人"
-    case "photos.read": return "读取手机相册"
-    case "albums.read": return "读取相簿列表"
-    default: return "取用相册照片"
+    case "photos.read":
+      if includeAlbums { return kind == nil ? "统计照片、视频和相簿" : "统计\(mediaLabel)和相簿" }
+      return countOnly ? "统计\(mediaLabel)数量" : "查看\(mediaLabel)信息"
+    case "albums.read": return "查看相簿"
+    default: return "添加照片或视频"
     }
   }
   private var domain: String { action.hasPrefix("calendar") || action.hasPrefix("event.") ? "calendar" : action.hasPrefix("contact") ? "contacts" : "photos" }
+  private var needsFullCalendarAccess: Bool { action != "event.create" }
   var subject: String { domain == "calendar" ? "日历" : domain == "contacts" ? "通讯录" : "相册" }
   var identifies: Bool { action == "event.delete" || action == "contact.delete" }
   var available: Bool {
     guard identifies, access == .granted else { return true }
     return action == "event.delete" ? event != nil : contact != nil
   }
-  var scope: String {
-    if action == "photo.fetch" { return "相册中的一张照片" }
-    let range = "第 \(offset + 1)–\(offset + limit) 条"
-    let format = DateFormatter(); format.dateStyle = .medium; format.timeStyle = .short
+  var review: KeeDeviceReview {
+    let format = KeeDeviceData.reviewDate()
     switch action {
-    case "calendars.read": return "手机里的各个日历和所属账户\n" + range
-    case "albums.read": return "相册里的相簿和各自的数量\n" + range
+    case "photo.fetch": return .init("当前所选照片或视频", symbol: "photo", action: "添加附件")
+    case "calendars.read":
+      return .query("已授权的日历", symbol: "calendar", fields: [("可见信息", "日历名称和所属账户")])
+    case "albums.read":
+      return .query("已授权的相簿", symbol: "rectangle.stack", fields: [("可见信息", "相簿名称、照片和视频数量")])
     case "event.create":
-      guard let start, let end else { return text }
-      return ([text, format.string(from: start) + " — " + format.string(from: end)] + (place.map { [$0] } ?? []) + (notes.map { [$0] } ?? [])).joined(separator: "\n")
+      let period = start.flatMap { from in end.map { (allDay ? "全天 · " : "") + format.string(from: from) + " — " + format.string(from: $0) } }
+      return .init(text, symbol: "calendar.badge.plus", action: "添加日程",
+        fields: [("时间", period), ("地点", place), ("备注", notes)])
     case "event.delete":
-      guard access == .granted, let event else { return "日历里的一个日程。允许访问日历后，会再显示要删的是哪一个。" }
-      return [event.title ?? "", format.string(from: event.startDate) + " — " + format.string(from: event.endDate), event.calendar?.title ?? ""].joined(separator: "\n")
+      guard access == .granted, let event else {
+        return .init("允许访问日历后，再确认要删除的日程。", symbol: "calendar", action: "继续")
+      }
+      let period = format.string(from: event.item.startDate) + " — " + format.string(from: event.item.endDate)
+      let calendar = Self.reviewName(event.item.calendar?.title, id: event.item.calendar?.calendarIdentifier)
+      return .init(event.title, symbol: "calendar.badge.minus", action: "删除日程", fields: [("时间", period), ("日历", calendar)])
     case "contact.create":
-      return ([name ?? ""] + (organization.map { [$0] } ?? []) + phoneNumbers + emailAddresses).joined(separator: "\n")
+      return .init(name ?? "", symbol: "person.badge.plus", action: "添加联系人",
+        fields: [("单位", organization), ("电话", phoneNumbers.joined(separator: "\n")), ("邮箱", emailAddresses.joined(separator: "\n"))])
     case "contact.delete":
-      guard access == .granted, let contact else { return "通讯录里的一个联系人。允许访问通讯录后，会再显示要删的是谁。" }
-      return ([CNContactFormatter.string(from: contact, style: .fullName) ?? "", contact.organizationName] + contact.phoneNumbers.prefix(3).map { $0.value.stringValue }).filter { !$0.isEmpty }.joined(separator: "\n")
+      guard access == .granted, let contact else {
+        return .init("允许访问通讯录后，再确认要删除的联系人。", symbol: "person", action: "继续")
+      }
+      return .init(contact.summary, symbol: "person.badge.minus", action: "删除联系人")
+    case "photos.read":
+      let albumName = album.flatMap { Self.reviewName($0.localizedTitle, id: $0.localIdentifier) }
+      let source = ref == nil ? "已授权的\(mediaLabel)" : (albumName.map { "“\($0)”中的\(mediaLabel)" } ?? "指定相簿中的\(mediaLabel)")
+      let period = start == nil && end == nil ? nil : (start.map { format.string(from: $0) } ?? "最早") + " — " + (end.map { format.string(from: $0) } ?? "最新")
+      if countOnly {
+        return .init(source, symbol: "photo.on.rectangle", action: "允许统计", fields: [
+          ("拍摄时间", period), ("相簿信息", includeAlbums ? "名称和项目数量（最多 100 个相簿）" : nil)
+        ], hint: includeAlbums ? "仅统计数量，不提供单项信息或内容。" : "只返回数量，不提供单项信息或内容。")
+      }
+      let details = kind == "photo" ? "拍摄时间、地点、尺寸、收藏和截屏标记" : "拍摄时间、地点、尺寸、时长、收藏和截屏标记"
+      return .query(source, symbol: "photo.on.rectangle", fields: [("拍摄时间", period),
+        ("可见信息", "总数、" + details), ("媒体内容", "添加为附件时另行确认")])
     default: break
     }
-    if action == "photos.read" {
-      let what = kind == "photo" ? "照片" : kind == "video" ? "视频" : "照片和视频"
-      let period = start == nil && end == nil ? "全部" + what : (start.map { format.string(from: $0) } ?? "最早") + " — " + (end.map { format.string(from: $0) } ?? "最新") + "的" + what
-      return (ref == nil ? "" : "一个相簿里") + period + "\n拍摄时间、尺寸、时长和拍摄地点\n" + range
+    if let start, let end {
+      let source = calendars.map { ids -> String in
+        if access == .granted, !ids.isEmpty {
+          let names = ids.compactMap { Self.reviewName(events.calendar(withIdentifier: $0)?.title, id: $0) }
+          if names.count == ids.count { return names.joined(separator: "、") }
+        }
+        return "选定的 \(ids.count) 个日历"
+      } ?? "已授权的日历"
+      return .query(format.string(from: start) + " — " + format.string(from: end), symbol: "calendar",
+        fields: [("范围", source), ("可见信息", "日程标题、时间、地点和备注")])
     }
-    if let start, let end { return format.string(from: start) + " — " + format.string(from: end) + (calendars.map { "\n仅限你选定的 \($0.count) 个日历" } ?? "") + "\n" + range }
-    if let name { return "姓名包含“\(name)”的联系人\n" + range }
-    if let phoneNumber { return "号码为 \(phoneNumber) 的联系人\n" + range }
-    return "全部联系人\n" + range
+    let filter = name.map { "姓名匹配“\($0)”的联系人" } ?? phoneNumber.map { "号码为 \($0) 的联系人" } ?? "已授权的联系人"
+    return .query(filter, symbol: "person.2", fields: [("可见信息", "姓名、单位、电话和邮箱")])
   }
 
   /// The system's own answer. A write-only calendar grant cannot read, so it still needs a request.
@@ -140,7 +181,7 @@ final class KeeDeviceData: KeeDeviceOperation {
       let status = EKEventStore.authorizationStatus(for: .event)
       if #available(iOS 17.0, *) {
         if status == .fullAccess { return .granted }
-        if status == .writeOnly { return action == "event.create" ? .granted : .undetermined }
+        if status == .writeOnly { return needsFullCalendarAccess ? .undetermined : .granted }
       } else if status == .authorized { return .granted }
       return status == .notDetermined ? .undetermined : .refused
     }
@@ -157,9 +198,11 @@ final class KeeDeviceData: KeeDeviceOperation {
 
   func requestAccess(_ completion: @escaping (Bool) -> Void) {
     if domain == "calendar" {
-      if #available(iOS 17.0, *) { events.requestFullAccessToEvents { allowed, _ in completion(allowed) } }
-      else { events.requestAccess(to: .event) { allowed, _ in completion(allowed) } }
-    } else if domain == "contacts" { contacts.requestAccess(for: .contacts) { allowed, _ in completion(allowed) } }
+      if #available(iOS 17.0, *) {
+        if needsFullCalendarAccess { events.requestFullAccessToEvents { allowed, _ in completion(allowed) } }
+        else { events.requestWriteOnlyAccessToEvents { allowed, _ in completion(allowed) } }
+      } else { events.requestAccess(to: .event) { allowed, _ in completion(allowed) } }
+    } else if domain == "contacts" { contacts.requestAccess(for: .contacts) { _, error in completion(error == nil && self.access == .granted) } }
     else { PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in completion(status == .authorized || status == .limited) } }
   }
 
@@ -172,11 +215,11 @@ final class KeeDeviceData: KeeDeviceOperation {
     case "event.delete":
       guard let event else { throw Failure.invalid }
       // One occurrence. The rest of a repeating event stays.
-      try events.remove(event, span: .thisEvent, commit: true)
+      try events.remove(event.item, span: .thisEvent, commit: true)
       return [:]
     case "contact.create": return ["ref": try createContact()]
     case "contact.delete":
-      guard let contact, let removed = contact.mutableCopy() as? CNMutableContact else { throw Failure.invalid }
+      guard let contact, let removed = contact.item.mutableCopy() as? CNMutableContact else { throw Failure.invalid }
       let request = CNSaveRequest(); request.delete(removed)
       try contacts.execute(request)
       return [:]
@@ -193,16 +236,27 @@ final class KeeDeviceData: KeeDeviceOperation {
     clip(event.calendarItemIdentifier + "|" + String(Int64(event.startDate.timeIntervalSince1970 * 1000)), 512)
   }
   /// The one occurrence a ref names.
-  private var event: EKEvent? {
+  private var event: (item: EKEvent, title: String)? {
     guard let ref, let cut = ref.lastIndex(of: "|"), let ms = Double(ref[ref.index(after: cut)...]), ms >= 0, ms <= 4102444800000 else { return nil }
     let id = String(ref[..<cut]), at = Date(timeIntervalSince1970: ms / 1000)
-    return events.events(matching: events.predicateForEvents(withStart: at.addingTimeInterval(-1), end: at.addingTimeInterval(1), calendars: nil))
-      .first { $0.calendarItemIdentifier == id && KeeDeviceData.eventRef($0) == ref }
+    let window = events.predicateForEvents(withStart: at.addingTimeInterval(-1), end: at.addingTimeInterval(1), calendars: nil)
+    guard let item = events.events(matching: window).first(where: { $0.calendarItemIdentifier == id && Self.eventRef($0) == ref }),
+      let title = Self.reviewName(item.title, id: id), title != ref else { return nil }
+    return (item, title)
   }
-  private var contact: CNContact? {
-    guard let ref else { return nil }
-    let keys: [CNKeyDescriptor] = [CNContactFormatter.descriptorForRequiredKeys(for: .fullName), CNContactOrganizationNameKey as CNKeyDescriptor, CNContactPhoneNumbersKey as CNKeyDescriptor]
-    return try? contacts.unifiedContact(withIdentifier: ref, keysToFetch: keys)
+  private static let contactKeys: [CNKeyDescriptor] = [
+    CNContactFormatter.descriptorForRequiredKeys(for: .fullName), CNContactOrganizationNameKey as CNKeyDescriptor,
+    CNContactPhoneNumbersKey as CNKeyDescriptor, CNContactEmailAddressesKey as CNKeyDescriptor
+  ]
+  private var contact: (item: CNContact, summary: String)? {
+    guard let ref, let item = try? contacts.unifiedContact(withIdentifier: ref, keysToFetch: Self.contactKeys) else { return nil }
+    var fields = [CNContactFormatter.string(from: item, style: .fullName), item.organizationName]
+      .compactMap { Self.reviewName($0, id: item.identifier) }
+    let numbers = item.phoneNumbers.lazy.compactMap { Self.reviewName($0.value.stringValue, id: item.identifier) }.prefix(3)
+    fields += numbers
+    if numbers.isEmpty, let email = item.emailAddresses.lazy.compactMap({ Self.reviewName($0.value as String, id: item.identifier) }).first { fields.append(email) }
+    let summary = fields.joined(separator: "\n")
+    return summary.isEmpty ? nil : (item, summary)
   }
   private func createEvent() throws -> String {
     guard let start, let end, let calendar = events.defaultCalendarForNewEvents else { throw Failure.invalid }
@@ -247,10 +301,7 @@ final class KeeDeviceData: KeeDeviceOperation {
   }
 
   private func readContacts() throws -> [[String: Any]] {
-    let keys: [CNKeyDescriptor] = [
-      CNContactFormatter.descriptorForRequiredKeys(for: .fullName), CNContactOrganizationNameKey as CNKeyDescriptor,
-      CNContactPhoneNumbersKey as CNKeyDescriptor, CNContactEmailAddressesKey as CNKeyDescriptor
-    ]
+    let keys = Self.contactKeys
     var found: [CNContact] = []
     if let name { found = try contacts.unifiedContacts(matching: CNContact.predicateForContacts(matchingName: name), keysToFetch: keys) }
     else if let phoneNumber { found = try contacts.unifiedContacts(matching: CNContact.predicateForContacts(matching: CNPhoneNumber(stringValue: phoneNumber)), keysToFetch: keys) }
@@ -273,22 +324,50 @@ final class KeeDeviceData: KeeDeviceOperation {
     }
   }
 
-  private func readPhotos() throws -> [String: Any] {
+  private var album: PHAssetCollection? {
+    guard let ref, access == .granted, let identifier = Self.locked({ Self.identifiers[ref] }) else { return nil }
+    return PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [identifier], options: nil).firstObject
+  }
+
+  private func photoOptions(_ kind: String?) -> PHFetchOptions {
     let options = PHFetchOptions()
     var clauses: [String] = [], arguments: [Any] = []
     if let start { clauses.append("creationDate >= %@"); arguments.append(start as NSDate) }
     if let end { clauses.append("creationDate < %@"); arguments.append(end as NSDate) }
     clauses.append(kind == "photo" ? "mediaType == 1" : kind == "video" ? "mediaType == 2" : "(mediaType == 1 OR mediaType == 2)")
     options.predicate = NSPredicate(format: clauses.joined(separator: " AND "), argumentArray: arguments)
-    options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+    // A collection fetch can include shared assets that a library-wide fetch excludes.
+    if includeAlbums { options.includeAssetSourceTypes = .typeUserLibrary }
+    if !countOnly { options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)] }
+    return options
+  }
+
+  private func readPhotos() throws -> [String: Any] {
+    let options = photoOptions(kind)
+    if includeAlbums {
+      let permission = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+      // countOfAssets(with:) enumerates the fetch result. Use disjoint native predicates instead.
+      let images = kind == "video" ? 0 : PHAsset.fetchAssets(with: photoOptions("photo")).count
+      let videos = kind == "photo" ? 0 : PHAsset.fetchAssets(with: photoOptions("video")).count
+      let albums = images + videos == 0 ? [] : readAlbums(matching: options)
+      var counts: [String: Any] = [
+        "records": [[String: Any]](), "totalCount": images + videos, "photoCount": images,
+        "videoCount": videos, "albums": Array(albums.prefix(100))
+      ]
+      if albums.count > 100 { counts["truncated"] = true }
+      guard access == .granted, permission == PHPhotoLibrary.authorizationStatus(for: .readWrite)
+      else { throw Failure.refused("permission_denied") }
+      return counts
+    }
     let found: PHFetchResult<PHAsset>
-    if let ref {
-      guard let album = KeeDeviceData.locked({ KeeDeviceData.identifiers[ref] }).flatMap({ PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [$0], options: nil).firstObject }) else { throw Failure.invalid }
+    if ref != nil {
+      guard let album else { throw Failure.invalid }
       found = PHAsset.fetchAssets(in: album, options: options)
     } else { found = PHAsset.fetchAssets(with: options) }
+    if countOnly { return ["records": [[String: Any]](), "totalCount": found.count] }
     guard offset <= found.count else { throw Failure.invalid }
     let format = ISO8601DateFormatter(); format.formatOptions = [.withInternetDateTime]; format.timeZone = .current
-    var result: [String: Any] = ["records": (offset..<min(offset + limit, found.count)).map { index -> [String: Any] in
+    var result: [String: Any] = ["totalCount": found.count, "records": (offset..<min(offset + limit, found.count)).map { index -> [String: Any] in
       let asset = found.object(at: index)
       var record: [String: Any] = [
         "ref": KeeDeviceData.ref(asset.localIdentifier), "takenAt": format.string(from: asset.creationDate ?? Date(timeIntervalSince1970: 0)),
@@ -306,16 +385,29 @@ final class KeeDeviceData: KeeDeviceOperation {
     return result
   }
 
-  private func readAlbums() -> [[String: Any]] {
-    let media = PHFetchOptions(); media.predicate = NSPredicate(format: "mediaType == 1 OR mediaType == 2")
+  private func readAlbums(matching filter: PHFetchOptions? = nil) -> [[String: Any]] {
+    let media = filter ?? PHFetchOptions()
+    media.includeHiddenAssets = false
+    if filter == nil { media.predicate = NSPredicate(format: "mediaType == 1 OR mediaType == 2") }
     var albums: [[String: Any]] = []
-    for type in [PHAssetCollectionType.album, .smartAlbum] {
+    let types: [PHAssetCollectionType] = filter == nil ? [.album, .smartAlbum] : [.smartAlbum, .album]
+    for type in types {
       var group: [(String, String, Int)] = []
-      PHAssetCollection.fetchAssetCollections(with: type, subtype: .any, options: nil).enumerateObjects { album, _, _ in
+      PHAssetCollection.fetchAssetCollections(with: type, subtype: .any, options: nil).enumerateObjects { album, _, stop in
+        guard album.assetCollectionSubtype != .smartAlbumAllHidden else { return }
         let count = PHAsset.fetchAssets(in: album, options: media).count
         if count > 0 { group.append((album.localizedTitle ?? "", album.localIdentifier, count)) }
+        if filter != nil && albums.count + group.count > 100 { stop.pointee = true }
       }
-      albums += group.sorted { ($0.0, $0.1) < ($1.0, $1.1) }.map { ["ref": KeeDeviceData.ref($0.1), "title": KeeDeviceData.clip($0.0, 500), "count": min($0.2, 10_000_000)] }
+      for (title, identifier, count) in group.sorted(by: { ($0.0, $0.1) < ($1.0, $1.1) }) {
+        if filter == nil {
+          albums.append(["ref": Self.ref(identifier), "title": Self.clip(title, 500), "count": min(count, 10_000_000)])
+        } else {
+          let safeName = Self.reviewName(title, id: identifier) ?? "未命名相簿"
+          albums.append(["title": Self.clip(safeName, 500), "count": count])
+        }
+      }
+      if filter != nil && albums.count > 100 { break }
     }
     return albums
   }
@@ -323,25 +415,58 @@ final class KeeDeviceData: KeeDeviceOperation {
   /// The photo or video a fetch names, when a read in this process handed out its ref.
   var asset: PHAsset? {
     guard action == "photo.fetch", access == .granted, let ref, let identifier = KeeDeviceData.locked({ KeeDeviceData.identifiers[ref] }) else { return nil }
-    return PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject
+    guard let current = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject,
+      !current.isHidden else { return nil }
+    return current
   }
 
-  /// Blocking. A JPEG no longer than 2048 pixels on its long edge, without the original's metadata.
-  func photo() throws -> Data {
-    guard let asset, asset.mediaType == .image else { throw Failure.invalid }
+  static func imageEdge(_ asset: PHAsset) -> Int {
+    min(2048, max(asset.pixelWidth, asset.pixelHeight, 1))
+  }
+
+  var reviewedMedia: (asset: PHAsset, preview: UIImage)?
+
+  /// User approval is tied to the visible version, not just the library identifier.
+  func media(_ limit: Int) throws -> (Data, String, String) {
+    guard let reviewed = reviewedMedia else { throw Failure.invalid }
+    defer { reviewedMedia = nil }
+    func currentAsset() throws -> PHAsset {
+      guard let asset = self.asset, asset.localIdentifier == reviewed.asset.localIdentifier,
+        asset.mediaType == reviewed.asset.mediaType, asset.modificationDate == reviewed.asset.modificationDate,
+        asset.pixelWidth == reviewed.asset.pixelWidth, asset.pixelHeight == reviewed.asset.pixelHeight
+      else { throw Failure.refused("target_changed") }
+      return asset
+    }
+    let asset = try currentAsset()
+    let file: (Data, String, String)
+    if asset.mediaType == .video { file = try video(asset, limit) }
+    else {
+      guard asset.mediaType == .image else { throw Failure.invalid }
+      let image: UIImage
+      if asset.modificationDate != nil, let pixels = reviewed.preview.cgImage,
+        max(pixels.width, pixels.height) == Self.imageEdge(asset) {
+        image = reviewed.preview
+      } else { image = try photo(asset) }
+      guard let data = image.jpegData(compressionQuality: 0.85), !data.isEmpty else { throw Failure.invalid }
+      file = (data, "image/jpeg", "photo.jpg")
+    }
+    _ = try currentAsset()
+    return file
+  }
+
+  private func photo(_ asset: PHAsset) throws -> UIImage {
     let options = PHImageRequestOptions(); options.isSynchronous = true; options.deliveryMode = .highQualityFormat
     options.resizeMode = .exact; options.isNetworkAccessAllowed = true
-    let edge = CGFloat(min(2048, max(asset.pixelWidth, asset.pixelHeight, 1)))
+    let edge = CGFloat(Self.imageEdge(asset))
     var image: UIImage?
     PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: edge, height: edge), contentMode: .aspectFit, options: options) { result, _ in image = result }
-    guard let data = image?.jpegData(compressionQuality: 0.85), !data.isEmpty else { throw Failure.invalid }
-    return data
+    guard let image else { throw Failure.invalid }
+    return image
   }
 
   /// Blocking. The original file of a video, refused when it is larger than the limit.
-  func video(_ limit: Int) throws -> (Data, String, String) {
-    guard let asset, asset.mediaType == .video,
-      let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.type == .video || $0.type == .fullSizeVideo }) else { throw Failure.invalid }
+  private func video(_ asset: PHAsset, _ limit: Int) throws -> (Data, String, String) {
+    guard let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.type == .video || $0.type == .fullSizeVideo }) else { throw Failure.invalid }
     let options = PHAssetResourceRequestOptions(); options.isNetworkAccessAllowed = true
     var bytes = Data(), failed = false
     let done = DispatchSemaphore(value: 0)
@@ -370,6 +495,35 @@ final class KeeDeviceData: KeeDeviceOperation {
   }
 
   private static func label(_ value: String?) -> String { clip(value.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) }, 100) }
+  static func reviewDate(_ time: DateFormatter.Style = .short) -> DateFormatter {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "zh_CN")
+    formatter.dateStyle = .medium
+    formatter.timeStyle = time
+    return formatter
+  }
+
+  /// For native review only. Keep identifiers and original metadata intact in records and bookmarks.
+  static func reviewName(_ value: String?, id: String? = nil) -> String? {
+    guard let name = value?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
+      name.caseInsensitiveCompare(id ?? "") != .orderedSame,
+      name.range(of: "(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?:^|/)[0-9a-f]{32,64}(?:[./]|$)", options: .regularExpression) == nil
+    else { return nil }
+    return name
+  }
+
+  static func attachmentName(_ name: String?, id: String?, mediaType: String?) -> String {
+    let file = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let stem = (file as NSString).deletingPathExtension
+    if !file.contains("/"), !file.contains("\\"), file.rangeOfCharacter(from: .controlCharacters) == nil,
+      ![".", "..", "file"].contains(file), reviewName(stem, id: id) != nil, reviewName(file, id: id) != nil {
+      return file
+    }
+    let ext = (file as NSString).pathExtension
+    if ext.range(of: "^[a-zA-Z0-9]{1,12}$", options: .regularExpression) != nil { return "附件." + ext }
+    return mediaType.flatMap { UTType(mimeType: $0)?.preferredFilenameExtension }.map { "附件." + $0 } ?? "附件"
+  }
+
   /// The contract bounds text in UTF-16 units, as the trusted realm counts it.
   static func clip(_ value: String?, _ limit: Int) -> String {
     var text = Substring(value ?? "")
@@ -383,24 +537,54 @@ final class KeeDeviceData: KeeDeviceOperation {
 /// Shows the photo an agent asked for, so the person agrees to that image and no other.
 final class KeePhotoConfirm: UIViewController {
   private let asset: PHAsset
-  private let decide: (Bool) -> Void
+  private let decide: (UIImage?) -> Void
+  private let image = UIImageView()
+  private let caption = UILabel()
+  private let progress = UIProgressView(progressViewStyle: .default)
+  private let accept = UIButton(configuration: .filled())
+  private var request: PHImageRequestID?
   private var decided = false
-  init(_ asset: PHAsset, _ decide: @escaping (Bool) -> Void) {
+  private var failed = false
+  private(set) var previewReady = false
+  private var video: Bool { asset.mediaType == .video }
+
+  init(_ asset: PHAsset, _ decide: @escaping (UIImage?) -> Void) {
     self.asset = asset; self.decide = decide
     super.init(nibName: nil, bundle: nil)
   }
   required init?(coder: NSCoder) { nil }
+  deinit {
+    if let request { PHImageManager.default().cancelImageRequest(request) }
+  }
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .systemBackground
-    let title = UILabel(); title.text = asset.mediaType == .video ? "把这段视频交给当前任务？" : "把这张照片交给当前任务？"; title.font = .preferredFont(forTextStyle: .headline)
-    title.textAlignment = .center; title.numberOfLines = 0
-    let image = UIImageView(); image.contentMode = .scaleAspectFit
-    image.setContentHuggingPriority(.defaultLow, for: .vertical); image.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+    let title = UILabel()
+    title.text = video ? "视频预览" : "照片预览"
+    title.font = .preferredFont(forTextStyle: .title2)
+    title.accessibilityTraits = .header
+    caption.font = .preferredFont(forTextStyle: .subheadline)
+    caption.textColor = .secondaryLabel
+    for label in [title, caption] {
+      label.textAlignment = .center
+      label.numberOfLines = 0
+      label.adjustsFontForContentSizeCategory = true
+    }
+    image.contentMode = .scaleAspectFit
+    image.setContentHuggingPriority(.defaultLow, for: .vertical)
+    image.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+    image.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    image.isAccessibilityElement = true
+    image.accessibilityLabel = [title.text, asset.creationDate.map { KeeDeviceData.reviewDate().string(from: $0) }].compactMap { $0 }.joined(separator: " ")
     let cancel = UIButton(configuration: .gray(), primaryAction: UIAction(title: "取消") { [weak self] _ in self?.settle(false) })
-    let accept = UIButton(configuration: .filled(), primaryAction: UIAction(title: "继续") { [weak self] _ in self?.settle(true) })
-    let buttons = UIStackView(arrangedSubviews: [cancel, accept]); buttons.distribution = .fillEqually; buttons.spacing = 12
-    let stack = UIStackView(arrangedSubviews: [title, image, buttons]); stack.axis = .vertical; stack.spacing = 16
+    accept.addAction(UIAction { [weak self] _ in
+      guard let self else { return }
+      if self.failed { self.loadPreview() } else { self.settle(true) }
+    }, for: .touchUpInside)
+    let buttons = KeeDecisionButtons.row(cancel: cancel, accept: accept)
+    let stack = UIStackView(arrangedSubviews: [title, image, progress, caption, buttons])
+    stack.axis = .vertical
+    stack.spacing = 16
     stack.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(stack)
     let guide = view.layoutMarginsGuide
@@ -408,14 +592,62 @@ final class KeePhotoConfirm: UIViewController {
       stack.topAnchor.constraint(equalTo: guide.topAnchor, constant: 24), stack.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -16),
       stack.leadingAnchor.constraint(equalTo: guide.leadingAnchor), stack.trailingAnchor.constraint(equalTo: guide.trailingAnchor)
     ])
-    let options = PHImageRequestOptions(); options.isNetworkAccessAllowed = true
-    PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 1024, height: 1024), contentMode: .aspectFit, options: options) { result, _ in
-      if let result { image.image = result }
+    loadPreview()
+  }
+  private func loadPreview() {
+    failed = false
+    caption.text = "正在载入预览…"
+    progress.isHidden = true
+    accept.configuration?.title = video ? "添加视频" : "添加照片"
+    accept.isEnabled = false
+    let options = PHImageRequestOptions()
+    options.isNetworkAccessAllowed = true
+    options.deliveryMode = .opportunistic
+    options.resizeMode = .exact
+    options.progressHandler = { [weak self] value, _, _, _ in
+      DispatchQueue.main.async {
+        guard let self, !self.decided, self.request != nil else { return }
+        self.caption.text = "正在从 iCloud 载入预览…"
+        self.progress.isHidden = false
+        self.progress.progress = Float(value)
+      }
+    }
+    let edge = video ? 1024 : CGFloat(KeeDeviceData.imageEdge(asset))
+    request = PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: edge, height: edge),
+      contentMode: .aspectFit, options: options) { [weak self] result, info in
+      let degraded = info?[PHImageResultIsDegradedKey] as? Bool == true
+      let error = info?[PHImageErrorKey] != nil || info?[PHImageCancelledKey] as? Bool == true
+      DispatchQueue.main.async {
+        guard let self, !self.decided, self.request != nil else { return }
+        // PhotoKit may deliver a thumbnail first. Only the final rendition is eligible for sharing.
+        if degraded && !error {
+          if let result { self.image.image = result }
+          return
+        }
+        self.request = nil
+        self.progress.isHidden = true
+        guard let result, !error else {
+          self.failed = true
+          self.image.image = nil
+          self.caption.text = "无法载入预览，请检查网络和照片访问权限。"
+          self.accept.configuration?.title = "重试"
+          self.accept.isEnabled = true
+          return
+        }
+        self.image.image = result
+        self.caption.text = self.video ? "视频原件将作为附件发送到当前会话（最多 16 MB）。" : "照片将作为 JPEG 附件发送到当前会话。"
+        self.previewReady = true
+        self.accept.isEnabled = true
+      }
     }
   }
+  override func accessibilityPerformEscape() -> Bool { settle(false); return true }
   func settle(_ accepted: Bool) {
-    guard !decided else { return }
+    guard !decided, !accepted || previewReady else { return }
     decided = true
-    dismiss(animated: true) { self.decide(accepted) }
+    if let request { PHImageManager.default().cancelImageRequest(request) }
+    request = nil
+    let selected = accepted ? image.image : nil
+    dismiss(animated: true) { self.decide(selected) }
   }
 }

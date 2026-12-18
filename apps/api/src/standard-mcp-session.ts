@@ -114,7 +114,9 @@ export class StandardMcpSession {
           sessionInstallation: {
             id: row.installation.id,
             controlVersion: row.installation.controlVersion,
-            scopeKind: row.installation.scopeKind
+            scopeKind: row.installation.scopeKind,
+            desiredState: row.installation.desiredState,
+            observedState: row.installation.observedState
           },
           actions: [],
           context: {

@@ -34,6 +34,7 @@ import {
   SessionItemProjection,
   readingPositionOf,
   type ContextSection,
+  type ReadHistoryBudget,
   type ContextSnapshot,
   type SessionActorRef,
   type SessionExecutionPort,
@@ -303,6 +304,7 @@ export function createAgentRunSessionExecutionPort(options: {
   >;
   workspaceId: string;
   nativeTools: readonly string[];
+  readHistory?: ReadHistoryBudget;
   /** Discovered tools whose owners enforce the sealed document references. */
   documentReferenceTools?: readonly string[];
   /** Product-owned service lanes may narrow the discovered tool surface and budget. */
@@ -1731,6 +1733,9 @@ export function createAgentRunSessionExecutionPort(options: {
           input.runRole === 'child'
             ? { sections: [] }
             : await context.buildSnapshot(scope, session.id, {
+                ...(options.readHistory && !options.autoCompaction && !options.refreshHistory
+                  ? { readHistory: options.readHistory }
+                  : {}),
                 position: { ...position, audience: 'members' },
                 beforeInputSeq: accepted!.inputSeq,
                 planRunIds

@@ -156,6 +156,7 @@ import SurfaceRenderer from '../genui/SurfaceRenderer';
 import { HostQuestionReply } from './dsh/HostQuestionReply';
 import { QuestionResultSequence } from './QuestionResultSequence';
 import { ApprovalResult } from '../genui/ApprovalResult';
+import { clockResult, ClockResultsContext, DeviceClockResult } from '../genui/DeviceClockResult';
 import { approvalResultStatus } from '../genui/approvalPresentation';
 import SkillUpgradeItem from './SkillUpgradeItem';
 import ReplyFeedback from './ReplyFeedback';
@@ -178,7 +179,13 @@ import { useStreamReveal } from './useStreamReveal';
 import { observeMonitorReply } from '@keeco/shared/telemetry/monitorDelivery';
 import { firstTimelineEdgeAfter } from './sessionScrollGeometry';
 import type { UseSessionViewResult } from './useSessionView';
-import { orderedItems, previewText, previewPhase, type SessionViewState } from './sessionReducer';
+import {
+  orderedItems,
+  previewText,
+  previewPhase,
+  previewTail,
+  type SessionViewState
+} from './sessionReducer';
 import type {
   SessionForkOriginView,
   SessionItemView,
@@ -761,6 +768,7 @@ const StreamingAgentMessage = memo(function StreamingAgentMessage({
   text,
   epoch,
   summary,
+  tail,
   phase
 }: {
   sessionId: string | undefined;
@@ -770,6 +778,7 @@ const StreamingAgentMessage = memo(function StreamingAgentMessage({
   text: string;
   epoch: string;
   summary: string;
+  tail: string;
   phase: ReturnType<typeof previewPhase>;
 }) {
   const targets = useMemo(() => ({ message: { text, epoch } }), [text, epoch]);
@@ -784,11 +793,18 @@ const StreamingAgentMessage = memo(function StreamingAgentMessage({
       preview={fragment ?? ''}
       attentionSources={attentionSources}
       summaryPreview={summary}
+      partialText={tail}
       phase={phase}
       reasoningKey={reasoningKey}
     />
   ) : null;
 });
+
+function useKeepProcessHistory() {
+  const desktop = useContext(DesktopSessionContext);
+  const mobile = useContext(MobileSessionActionsContext);
+  return desktop || !!mobile;
+}
 
 function AgentMessageItem({
   item,
@@ -800,6 +816,7 @@ function AgentMessageItem({
   compactFailure = false,
   preview,
   summaryPreview,
+  partialText,
   reasoningKey,
   pageLabel,
   phase,
@@ -814,6 +831,7 @@ function AgentMessageItem({
   attentionSources?: boolean;
   preview?: string;
   summaryPreview?: string;
+  partialText?: string;
   reasoningKey?: string;
   pageLabel?: string | undefined;
   phase?: ReturnType<typeof previewPhase>;
@@ -821,7 +839,7 @@ function AgentMessageItem({
 }): JSX.Element {
   useInterfaceLanguage();
   const payload = item ? payloadOf(item) : {};
-  const mobile = !!useContext(MobileSessionActionsContext);
+  const keepProcessHistory = useKeepProcessHistory();
   const text = savedText ?? preview ?? payload.text ?? payload.summary;
   const hasReply = !!item && !!text && !memberReport && item.kind === 'agent_message';
   useEffect(
@@ -912,7 +930,8 @@ function AgentMessageItem({
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
       {reasoning &&
-      (!compactFailure || ((mobile || payload.interrupted) && payload.reasoningSummary)) ? (
+      (!compactFailure ||
+        ((keepProcessHistory || payload.interrupted) && payload.reasoningSummary)) ? (
         <ReasoningRow
           text={reasoning.trim() === String(text ?? '').trim() ? '' : reasoning}
           title={interfaceCopy('思考')}
@@ -926,7 +945,7 @@ function AgentMessageItem({
       ) : null}
       <div className="sess-message-bubble">
         {text && pageLabel && payload.phase !== 'final_answer' ? (
-          <Disclosure className="sess-reasoning">
+          <Disclosure className="sess-reasoning" open>
             <Disclosure.Summary>{pageLabel}</Disclosure.Summary>
             <SessionMessageText text={text} attentionSources={attentionSources} />
           </Disclosure>
@@ -944,6 +963,9 @@ function AgentMessageItem({
           knownFailureText(payload)
         ) : payload.status === 'canceled' || payload.status === 'cancelled' ? (
           interfaceCopy('已停止。')
+        ) : null}
+        {phase === 'recovering' && partialText ? (
+          <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>…{partialText}</div>
         ) : null}
       </div>
       {statusFlags}
@@ -1201,11 +1223,13 @@ function AgentTurn({
   background = false,
   compact = false,
   hoistLivePlan = false,
+  keepOpen = false,
   showInlineProgress = true
 }: {
   compact?: boolean;
   background?: boolean;
   hoistLivePlan?: boolean;
+  keepOpen?: boolean;
   showInlineProgress?: boolean;
   profile?: { name: string; avatarUrl?: string };
   toolPreviews?: ReadonlySet<string>;
@@ -1224,10 +1248,22 @@ function AgentTurn({
   items: readonly SessionItemView[];
   actions?: ReactNode;
 }): JSX.Element {
-  useInterfaceLanguage();
+  const language = useInterfaceLanguage();
   const desktop = useContext(DesktopSessionContext);
   const onMobileActions = useContext(MobileSessionActionsContext);
   const incomplete = turn.incomplete;
+  const entries = incomplete?.steps ?? turn.process?.entries ?? turn.inline;
+  const clocks = useMemo(() => {
+    const roots = entries.flatMap((entry) =>
+      entry.kind === 'item' && entry.item.kind === 'call' ? [entry.item] : []
+    );
+    return new Map(
+      callFamily(roots, items).flatMap((item) => {
+        const result = clockResult(item, language);
+        return result ? [[item.itemId, result] as const] : [];
+      })
+    );
+  }, [entries, items, language]);
   const fileAction = useTurnProjectFiles(projectId, turn.projectFiles, openProjectReceipt);
   const artifacts: Pick<SessionItemView, 'itemId' | 'sessionId' | 'payload'>[] = turn.files.flatMap(
     (entry) => (entry.kind === 'item' && entry.item.kind === 'artifact_version' ? [entry.item] : [])
@@ -1301,13 +1337,17 @@ function AgentTurn({
         }
       : undefined;
   const heading = !compact && !background && profile?.name ? profile : undefined;
-  return (
+  const content = (
     <article
       className="sess-turn"
       aria-label={interfaceCopy('{{v0}} 的回复', { v0: profile?.name || 'KeeCo' })}
       data-running={turn.running || undefined}
       data-reply-pending={
-        (turn.running && live.kind === 'running' && !showInlineProgress && !background) || undefined
+        (turn.running &&
+          (live.kind === 'running' || (live.kind === 'model' && !live.thinking)) &&
+          !showInlineProgress &&
+          !background) ||
+        undefined
       }
     >
       {heading && onMobileActions && (
@@ -1343,7 +1383,12 @@ function AgentTurn({
               if (entry.kind !== 'item') return [];
               if (entry.memberArrival || entry.item.kind === 'question') return renderEntry(entry);
               return callFamily([entry.item], items)
-                .filter((item) => item.kind === 'call' && approvalResultStatus(item.payload))
+                .filter(
+                  (item) =>
+                    item.kind === 'call' &&
+                    !clocks.has(item.itemId) &&
+                    approvalResultStatus(item.payload)
+                )
                 .map((item) => <ApprovalResult key={item.itemId} item={item} items={items} />);
             }}
           />
@@ -1352,6 +1397,8 @@ function AgentTurn({
       ) : (
         <ProcessDisclosure
           process={turn.process}
+          keepOpen={keepOpen}
+          reasoningTokens={runtime?.reasoningTokens}
           inline={turn.inline}
           answer={turn.answer}
           items={items}
@@ -1368,6 +1415,9 @@ function AgentTurn({
           groupActivity={groupActivity}
         />
       )}
+      {Array.from(clocks, ([id, result]) => (
+        <DeviceClockResult key={id} result={result} />
+      ))}
       {turn.surfaces.map((entry) => renderEntry(entry))}
       {fileCount > 0 ? (
         <ul
@@ -1403,6 +1453,7 @@ function AgentTurn({
       {!incomplete && actions}
     </article>
   );
+  return <ClockResultsContext.Provider value={clocks}>{content}</ClockResultsContext.Provider>;
 }
 
 const EMPTY_BACKGROUND_RUN_IDS: readonly string[] = [];
@@ -1478,6 +1529,7 @@ interface RunRuntimeRecord {
   modelOrder: number;
   inputTokens?: number | undefined;
   outputTokens?: number | undefined;
+  reasoningTokens?: number | undefined;
 }
 
 interface RoundLookupIndex {
@@ -1500,6 +1552,7 @@ function summarizeTurnRuntime(
   let modelOrder = -1;
   let inputTokens: number | undefined;
   let outputTokens: number | undefined;
+  let reasoningTokens = 0;
   const seenRunIds = new Set<string>();
   for (const runId of runIds) {
     if (seenRunIds.has(runId)) continue;
@@ -1516,14 +1569,21 @@ function summarizeTurnRuntime(
     if (entry.outputTokens !== undefined) {
       outputTokens = (outputTokens ?? 0) + entry.outputTokens;
     }
+    reasoningTokens += entry.reasoningTokens ?? 0;
   }
-  if (modelName === undefined && inputTokens === undefined && outputTokens === undefined) {
+  if (
+    modelName === undefined &&
+    inputTokens === undefined &&
+    outputTokens === undefined &&
+    !reasoningTokens
+  ) {
     return undefined;
   }
   return {
     ...(modelName !== undefined ? { modelName } : {}),
     ...(inputTokens !== undefined ? { inputTokens } : {}),
-    ...(outputTokens !== undefined ? { outputTokens } : {})
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(reasoningTokens ? { reasoningTokens } : {})
   };
 }
 
@@ -1537,7 +1597,8 @@ function sameTurnRuntimeSummary(
   return (
     a.modelName === b.modelName &&
     a.inputTokens === b.inputTokens &&
-    a.outputTokens === b.outputTokens
+    a.outputTokens === b.outputTokens &&
+    a.reasoningTokens === b.reasoningTokens
   );
 }
 
@@ -1641,28 +1702,33 @@ function buildRoundLookupIndex(
         const usage = record(detail?.usage);
         const prompt = usage?.promptTokens;
         const completion = usage?.completionTokens;
+        const reasoning = usage?.reasoningTokens;
         const input =
           typeof prompt === 'number' && Number.isFinite(prompt) && prompt >= 0 ? prompt : undefined;
         const output =
           typeof completion === 'number' && Number.isFinite(completion) && completion >= 0
             ? completion
             : undefined;
-        if (modelName !== undefined || input !== undefined || output !== undefined) {
-          const existing = runtimeByRunId.get(callRunId);
-          if (existing) {
-            if (modelName !== undefined) {
-              existing.modelName = modelName;
-              existing.modelOrder = index;
-            }
-            if (input !== undefined) existing.inputTokens = (existing.inputTokens ?? 0) + input;
-            if (output !== undefined) existing.outputTokens = (existing.outputTokens ?? 0) + output;
-          } else {
-            runtimeByRunId.set(callRunId, {
-              ...(modelName !== undefined ? { modelName, modelOrder: index } : { modelOrder: -1 }),
-              ...(input !== undefined ? { inputTokens: input } : {}),
-              ...(output !== undefined ? { outputTokens: output } : {})
-            });
+        const reasoningTokens =
+          typeof reasoning === 'number' && Number.isSafeInteger(reasoning) && reasoning > 0
+            ? reasoning
+            : 0;
+        if (
+          modelName !== undefined ||
+          input !== undefined ||
+          output !== undefined ||
+          reasoningTokens
+        ) {
+          const runtime: RunRuntimeRecord = runtimeByRunId.get(callRunId) ?? { modelOrder: -1 };
+          if (modelName !== undefined) {
+            runtime.modelName = modelName;
+            runtime.modelOrder = index;
           }
+          if (input !== undefined) runtime.inputTokens = (runtime.inputTokens ?? 0) + input;
+          if (output !== undefined) runtime.outputTokens = (runtime.outputTokens ?? 0) + output;
+          if (reasoningTokens)
+            runtime.reasoningTokens = (runtime.reasoningTokens ?? 0) + reasoningTokens;
+          runtimeByRunId.set(callRunId, runtime);
         }
       }
       const callView = presentCall(item.payload);
@@ -2076,6 +2142,7 @@ interface SessionRoundRowProps {
   presentation: 'full' | 'assistant' | 'member';
   hoistLivePlan: boolean;
   runningTurnKey?: string | undefined;
+  watchedRunId?: string | undefined;
   agentProfile?: { name: string; avatarUrl?: string } | undefined;
   callExtensions?: boolean | undefined;
   openBrowserResource?: ((resourceId: string) => Promise<void>) | undefined;
@@ -2654,7 +2721,7 @@ function buildRoundSlice(params: {
       if (preview.anchorItemId && stateItems[preview.anchorItemId]) {
         roundControlItems[preview.anchorItemId] = stateItems[preview.anchorItemId]!;
       }
-      for (const kind of ['text', 'reasoning_summary', 'tool'] as const) {
+      for (const kind of ['text', 'reasoning_summary', 'tool', 'tail'] as const) {
         const key = `${id}:${kind}`;
         if (key in receivedPreviews) receivedMap[key] = receivedPreviews[key]!;
       }
@@ -2798,6 +2865,7 @@ function areSessionRoundPropsEqual(
     prev.presentation === next.presentation &&
     prev.hoistLivePlan === next.hoistLivePlan &&
     prev.runningTurnKey === next.runningTurnKey &&
+    prev.watchedRunId === next.watchedRunId &&
     prev.agentProfile?.name === next.agentProfile?.name &&
     prev.agentProfile?.avatarUrl === next.agentProfile?.avatarUrl &&
     prev.callExtensions === next.callExtensions &&
@@ -2911,13 +2979,16 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
         return <ProcessNodeContent key={node.key} node={node} />;
     }
     if (entry.kind === 'turn') {
-      const turnRuntime = runtimeByTurnKey.get(entry.key);
+      const turnRuntime = entry.running
+        ? runtimeByTurnKey.get(entry.key)
+        : usageByTurnKey.get(entry.key);
       return (
         <AgentTurn
           key={entry.key}
           compact={presentation === 'assistant'}
           hoistLivePlan={hoistLivePlan}
           showInlineProgress={entry.key !== runningTurnKey}
+          keepOpen={!!props.watchedRunId && !!entry.runIds?.includes(props.watchedRunId)}
           background={
             entry.background ||
             (!entry.foregroundContinuation &&
@@ -2978,6 +3049,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
           attentionSources={!!round.head && payloadOf(round.head).origin === 'scheduled-task'}
           text={receivedPreviews[`${entry.itemId}:text`] ?? ''}
           summary={receivedPreviews[`${entry.itemId}:reasoning_summary`] ?? ''}
+          tail={receivedPreviews[`${entry.itemId}:tail`] ?? ''}
           phase={previewPhase(state, entry.itemId)}
         />
       ) : null;
@@ -3482,7 +3554,7 @@ export default function SessionTimeline({
   const remoteSession = useRemoteSession();
   const auth = useContext(AuthContext);
   const viewer = auth?.user;
-  const mobile = !!useContext(MobileSessionActionsContext);
+  const keepProcessHistory = useKeepProcessHistory();
   const canOpenLocalOffice =
     !draft &&
     !remoteSession &&
@@ -3866,7 +3938,7 @@ export default function SessionTimeline({
           connectionRequests,
           items,
           failureCards.taskReports,
-          mobile
+          keepProcessHistory
         ),
         collaboration?.members ?? [],
         state
@@ -3881,7 +3953,7 @@ export default function SessionTimeline({
       connectionRequests.length ? state : undefined,
       conversation,
       failureCards,
-      mobile,
+      keepProcessHistory,
       collaboration?.members,
       connectionRequests,
       items
@@ -3900,9 +3972,9 @@ export default function SessionTimeline({
     () =>
       Object.fromEntries<string>([
         ...Object.keys(state.previews).flatMap((id) =>
-          (['text', 'reasoning_summary', 'tool'] as const).map((kind): [string, string] => [
+          (['text', 'reasoning_summary', 'tool', 'tail'] as const).map((kind): [string, string] => [
             `${id}:${kind}`,
-            previewText(state, id, kind)
+            kind === 'tail' ? previewTail(state, id) : previewText(state, id, kind)
           ])
         )
       ]),
@@ -4078,6 +4150,11 @@ export default function SessionTimeline({
     liveTaskStatus(activeTurn.live ?? { kind: 'running' }) === 'running'
       ? activeTurn
       : undefined;
+  const liveId = activeTurn?.runIds?.at(-1) ?? awaitingRunId;
+  const [watchedRunId, setWatchedRunId] = useState<string>();
+  useEffect(() => {
+    if (liveId) setWatchedRunId(liveId);
+  }, [liveId]);
   // A question asked in one round splits into rounds of its own.
   const { grouped: rounds, unplaced } = useMemo(() => {
     const grouped: TimelineRoundData[] = [];
@@ -4717,6 +4794,7 @@ export default function SessionTimeline({
                       presentation={presentation}
                       hoistLivePlan={hoistLivePlan}
                       runningTurnKey={slice.isLive ? runningTurn?.key : undefined}
+                      watchedRunId={isLastRound ? watchedRunId : undefined}
                       agentProfile={agentProfile}
                       callExtensions={callExtensions}
                       openBrowserResource={

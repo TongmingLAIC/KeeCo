@@ -64,13 +64,6 @@
   color: var(--keeco-color-text-secondary);
 }
 
-.provider-app-selection-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--keeco-space-2);
-  flex-wrap: wrap;
-}
-
 @media (max-width: 767px) {
   .provider-app-selection-client-types {
     flex-direction: column;

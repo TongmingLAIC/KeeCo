@@ -22,6 +22,7 @@ import {
   orderedItems,
   pendingSteers,
   previewText,
+  previewTail,
   previewPhase,
   queuedInputs,
   sessionViewReducer,
@@ -254,6 +255,28 @@ describe('unified session view store', () => {
     });
     expect(state.previews[frame.itemId]).toBeUndefined();
     expect(conversationEntries(state)).toHaveLength(1);
+  });
+
+  it('isolates text after gaps from other channels, complete content and the final receipt', () => {
+    const state = reduce([{ type: 'detailLoaded', detail: detail([]), items: [] }]);
+    const partial: SessionViewState = {
+      ...state,
+      previews: {
+        reply: {
+          attemptId: 'a',
+          streamEpoch: 'e',
+          chunks: { 0: '开头', 2: '第', 3: '一段', 4: '摘要', 5: '第', 6: '二段', 8: '待补' },
+          chunkKinds: { 4: 'reasoning_summary' }
+        }
+      }
+    };
+    expect(previewText(partial, 'reply')).toBe('开头');
+    expect(previewTail(partial, 'reply')).toBe('第一段\n…第二段');
+    const saved = sessionViewReducer(partial, {
+      type: 'itemsLoaded',
+      items: [item('reply', 'agent_message', { text: '完整回复' })]
+    });
+    expect(previewTail(saved, 'reply')).toBe('');
   });
 
   it('keeps newer item revisions and the event watermark when an older refetch arrives', () => {
@@ -1034,6 +1057,40 @@ it('preserves state reference identity on no-op connection, heartbeat, preview_r
   expect(
     sessionViewReducer(revoked, { type: 'envelope', envelope: { kind: 'heartbeat', at: 't2' } })
   ).toBe(revoked);
+});
+
+it('retains only out-of-order chunks and rejects duplicates after filling gaps', () => {
+  const send = (state: SessionViewState, chunkIndex: number) =>
+    sessionViewReducer(state, {
+      type: 'envelope',
+      envelope: {
+        kind: 'preview',
+        frame: {
+          sessionId: 's1',
+          runId: 'r1',
+          itemId: 'reply',
+          attemptId: 'a',
+          streamEpoch: 'e',
+          chunkIndex,
+          delta: String(chunkIndex)
+        }
+      }
+    });
+  const base = reduce([{ type: 'detailLoaded', detail: detail([]), items: [] }]);
+  const partial = [0, 1, 3, 4, 6, 7].reduce(send, base);
+  expect(previewTail(partial, 'reply')).toBe('34\n…67');
+  const next = send(partial, 2);
+  expect(previewText(next, 'reply')).toBe('01234');
+  expect(previewTail(next, 'reply')).toBe('67');
+  expect(previewText(partial, 'reply')).toBe('01');
+  expect(previewTail(partial, 'reply')).toBe('34\n…67');
+  expect(send(next, 3)).toBe(next);
+  expect(send(next, 7)).toBe(next);
+  const complete = send(next, 5);
+  expect(previewText(complete, 'reply')).toBe('01234567');
+  expect(previewPhase(complete, 'reply')).toBe('streaming');
+  expect(complete.previews.reply?.chunks).toEqual({});
+  expect(complete.previews.reply?.chunkKinds).toEqual({});
 });
 
 it('assembles sequential and out-of-order multi-kind preview streams deterministically', () => {

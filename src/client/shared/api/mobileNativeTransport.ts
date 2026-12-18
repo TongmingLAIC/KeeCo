@@ -15,6 +15,7 @@ import {
 import { createClientCorrelationToken } from './idempotency';
 import { mobileNativeControlResponse } from './mobileNativeControl';
 import { mobileNativeReply } from './mobileNativeReply';
+import { deliverSessionPoll } from './sessionPoll';
 import { mobileNativeAttachmentResponse } from './mobileNativeAttachments';
 /**
  * Mobile trusted-host API transport (phase 5a, 2026-10-23).
@@ -85,6 +86,7 @@ import {
   createMobileNativeBridge,
   readNativeBridgeCarrier,
   mobileFilesPayloads,
+  mobileGatewayKeyImportSchema,
   mobileModelStatusSchema,
   mobileNavigationPayloads,
   mobileSessionListSchema,
@@ -98,6 +100,8 @@ import {
 /** Re-probe an un-ready host at most this often (readiness converges async). */
 const REPROBE_INTERVAL_MS = 500;
 const PREPARATION_DEADLINE_MS = 35_000;
+const isGatewayKeyImport = (route: string) =>
+  route === 'POST /api/self/v1/maas/providers/import-gateway-key';
 
 /** Sanitized local-owner view received from the trusted host. */
 interface NativeOwnerView {
@@ -405,6 +409,8 @@ const STREAM_IDLE_INTERVAL_MS = 5000;
 const sessionStreamWakes = new Map<string, Set<() => void>>();
 function wakeSessionStreams(sessionId: string) {
   for (const wake of sessionStreamWakes.get(sessionId) ?? []) wake();
+  if (typeof window !== 'undefined')
+    window.dispatchEvent(new Event('keeco:mobile-session-changed'));
 }
 /** Mirrors the desktop stream route: heartbeat every 15s while connected. */
 const STREAM_HEARTBEAT_MS = 15_000;
@@ -443,6 +449,7 @@ const STREAM_BUFFER_BYTES = 2 * 1024 * 1024;
  */
 async function sessionEventsStreamResponse(
   bridge: MobileNativeBridge,
+  carrier: MobileNativeBridgeCarrier,
   sessionId: string,
   startCursor: string | undefined,
   fromHead: boolean,
@@ -456,6 +463,9 @@ async function sessionEventsStreamResponse(
   let quietRounds = 0;
   let activeUntil = 0;
   let expectPreview = false;
+  let reading = true;
+  let wakePending = false;
+  let removeHints: (() => void) | undefined;
   let removeWake = () => {};
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
@@ -470,6 +480,11 @@ async function sessionEventsStreamResponse(
     if (closed) return;
     closed = true;
     removeWake();
+    try {
+      removeHints?.();
+    } catch {
+      // A detached carrier must not prevent cancellation of the read.
+    }
     if (pollTimer !== undefined) clearTimeout(pollTimer);
     if (heartbeatTimer !== undefined) clearInterval(heartbeatTimer);
     if (linked) signal?.removeEventListener('abort', forwardAbort);
@@ -538,21 +553,25 @@ async function sessionEventsStreamResponse(
       // forever.
       write({ kind: 'resync_required', reason: 'cursor_expired', policyRevision }, pageCursor);
     }
-    if (!resyncRequired && events.length > 0) {
-      // A durable-cursor resync emits the repair only (desktop parity); the
-      // reader reloads the log through its own snapshot path.
-      write(
-        {
-          kind: 'events',
-          page: { events, cursor: pageCursor, resyncRequired: false, policyRevision }
-        },
-        pageCursor
-      );
-    }
+    deliverSessionPoll(
+      events,
+      previews,
+      (entry) => {
+        if (isObject(entry)) write({ kind: 'preview', frame: entry['frame'] });
+      },
+      () => {
+        if (!resyncRequired && events.length > 0) {
+          write(
+            {
+              kind: 'events',
+              page: { events, cursor: pageCursor, resyncRequired: false, policyRevision }
+            },
+            pageCursor
+          );
+        }
+      }
+    );
     cursor = pageCursor;
-    for (const entry of previews) {
-      if (isObject(entry)) write({ kind: 'preview', frame: entry['frame'] });
-    }
     const nextPreviewSeq = outcome['nextPreviewSeq'];
     if (typeof nextPreviewSeq === 'number' && nextPreviewSeq > previewSeq) {
       previewSeq = nextPreviewSeq;
@@ -618,6 +637,10 @@ async function sessionEventsStreamResponse(
     }
   };
   const nextPollDelay = () => {
+    if (removeHints) {
+      if (expectPreview || Date.now() < activeUntil) return STREAM_POLL_INTERVAL_MS;
+      return STREAM_HEARTBEAT_MS;
+    }
     // A quiet read immediately leaves the high-frequency preview cadence.
     if (expectPreview) return STREAM_PREVIEW_INTERVAL_MS;
     if (Date.now() < activeUntil) return STREAM_POLL_INTERVAL_MS;
@@ -630,12 +653,52 @@ async function sessionEventsStreamResponse(
     if (closed || pollTimer !== undefined) return;
     pollTimer = setTimeout(() => {
       pollTimer = undefined;
+      reading = true;
+      wakePending = false;
       run(async () => {
         await pollBurst();
-        if (!closed) schedulePoll(nextPollDelay());
+        reading = false;
+        if (!closed) schedulePoll(wakePending ? 0 : nextPollDelay());
       });
     }, delay);
   };
+  // Subscribe before the opening read. A change during a read needs one
+  // follow-up from the new cursor, even when the read returned an empty page.
+  const wake = () => {
+    if (closed || wakePending) return;
+    wakePending = true;
+    if (reading) return;
+    if (pollTimer !== undefined) clearTimeout(pollTimer);
+    pollTimer = undefined;
+    schedulePoll(0);
+  };
+  if (!closed) {
+    const localWake = () => {
+      quietRounds = 0;
+      activeUntil = Date.now() + 30_000;
+      wake();
+    };
+    const listeners = sessionStreamWakes.get(sessionId) ?? new Set<() => void>();
+    listeners.add(localWake);
+    sessionStreamWakes.set(sessionId, listeners);
+    removeWake = () => {
+      listeners.delete(localWake);
+      if (!listeners.size) sessionStreamWakes.delete(sessionId);
+    };
+    if (carrier.changeHints === true && carrier.onEvent) {
+      try {
+        const off = carrier.onEvent((event) => {
+          if (event?.kind === 'session.changed' || event?.kind === 'session.preview') wake();
+        });
+        if (typeof off === 'function') {
+          if (closed) off();
+          else removeHints = off;
+        }
+      } catch {
+        // Use the original polling cadence if the event channel is unavailable.
+      }
+    }
+  }
   // PRE-POLL: prove the session is readable before a 200 stream exists, the
   // same place the desktop route proves access before streamTail.
   let opening: unknown;
@@ -712,25 +775,8 @@ async function sessionEventsStreamResponse(
           close();
           return;
         }
-        schedulePoll(hasBacklog(opening) ? 0 : nextPollDelay());
-        const wake = () => {
-          quietRounds = 0;
-          activeUntil = Date.now() + 30_000;
-          if (!tailBusy) {
-            if (pollTimer !== undefined) {
-              clearTimeout(pollTimer);
-              pollTimer = undefined;
-            }
-            schedulePoll(0);
-          }
-        };
-        const listeners = sessionStreamWakes.get(sessionId) ?? new Set<() => void>();
-        listeners.add(wake);
-        sessionStreamWakes.set(sessionId, listeners);
-        removeWake = () => {
-          listeners.delete(wake);
-          if (!listeners.size) sessionStreamWakes.delete(sessionId);
-        };
+        reading = false;
+        schedulePoll(wakePending || hasBacklog(opening) ? 0 : nextPollDelay());
         heartbeatTimer = setInterval(() => {
           // One heartbeat in flight at a time, and never queued behind a
           // busy tail (the poll lane keeps its own re-arming cadence).
@@ -870,6 +916,7 @@ export async function handleMobileNativeApiRequest(
     method !== 'POST' ||
     !(
       path.startsWith('/api/v1/connectors/devices/') ||
+      isGatewayKeyImport(`${method} ${path}`) ||
       path === '/api/v1/session-inputs' ||
       path === '/api/v1/session-drafts'
     )
@@ -911,10 +958,13 @@ async function dispatchMobileNativeRequest(
   // carrier at all (and a mid-flight abort is propagated from the handshake
   // and the request paths below, never converted into a 503 verdict).
   if (signal?.aborted) throw callerAborted();
-  // Re-read every call: no carrier ⇒ the original fetch path (web default,
-  // including local-session recover/replay), never a cached absence verdict.
+  const querySeparator = path.indexOf('?');
+  const barePath = querySeparator >= 0 ? path.slice(0, querySeparator) : path;
+  const route = `${method} ${barePath}`;
+  const importsGatewayKey = isGatewayKeyImport(route);
+  // A transfer ticket must never fall through to the web API if the carrier disappears.
   const carrier = readNativeBridgeCarrier(globalThis);
-  if (carrier === null) return null;
+  if (carrier === null) return importsGatewayKey ? unavailableResponse(barePath) : null;
 
   const readiness = await readTransportReadiness(carrier, signal);
   if (signal?.aborted) throw callerAborted();
@@ -929,12 +979,7 @@ async function dispatchMobileNativeRequest(
     ...(signal !== undefined ? { signal } : {}),
     timeoutMs: MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS
   };
-  // Query parameters travel appended to the path (apiURL); split them off
-  // for route matching and read the few the mapped routes consume.
-  const querySeparator = path.indexOf('?');
-  const barePath = querySeparator >= 0 ? path.slice(0, querySeparator) : path;
   const query = new URLSearchParams(querySeparator >= 0 ? path.slice(querySeparator + 1) : '');
-  const route = `${method} ${barePath}`;
   // A project folder binds the desktop host's filesystem. The native document
   // picker selects individual attachments and cannot supply that binding.
   if (route === 'GET /api/v1/session-folders') return jsonResponse(200, { available: false });
@@ -1533,6 +1578,7 @@ async function dispatchMobileNativeRequest(
       if (query.get('stream') === '1') {
         return await sessionEventsStreamResponse(
           bridge,
+          carrier,
           sessionId,
           streamCursor !== null && streamCursor.length > 0 ? streamCursor : undefined,
           fromHead,
@@ -1983,6 +2029,7 @@ async function dispatchMobileNativeRequest(
         | 'model.default.save'
         | 'model.settings.get'
         | 'model.provider.save'
+        | 'model.provider.importGateway'
         | 'model.model.save'
         | 'model.provider.discover',
       payload: import('@keeco/contracts/mobile-native-bridge').MobileNativePayload | null,
@@ -2045,6 +2092,12 @@ async function dispatchMobileNativeRequest(
         for (const name of names) if (body[name] != null) payload[name] = body[name];
       return payload as import('@keeco/contracts/mobile-native-bridge').MobileNativePayload;
     };
+    if (importsGatewayKey) {
+      if (readiness.minor < 33) return unavailableResponse(barePath);
+      const parsed = mobileGatewayKeyImportSchema.safeParse(body);
+      if (querySeparator >= 0 || !parsed.success) return invalidModelRequest();
+      return await routed('model.provider.importGateway', parsed.data, PREPARATION_DEADLINE_MS);
+    }
     if (route === 'POST /api/self/v1/maas/providers') {
       if (!isObject(body)) return invalidModelRequest();
       return routed(

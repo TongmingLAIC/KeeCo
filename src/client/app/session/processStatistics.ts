@@ -1,7 +1,7 @@
 /** Count visible calls by meaning and outcome. DSH owns group boundaries and live progress. */
 import { projectFileActivity } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { callClause, presentCall, record } from './callPresentation';
+import { callClause, isDiscoveryTool, presentCall, record } from './callPresentation';
 import type { ConversationProcessGroup } from './conversationProcessGroups';
 
 const activityLabels: Record<string, string> = {
@@ -31,7 +31,7 @@ export function activityLabelsFor(group: ConversationProcessGroup): Record<strin
     if (entry.kind !== 'item' || entry.item.kind !== 'call') continue;
     const tool = (entry.item.payload as { tool?: string } | null)?.tool;
     if (tool && projectFileActivity(tool) === 'fileFind') fileSearches++;
-    if (tool === 'tools.load' || tool === 'capabilities.search') discoveries++;
+    if (isDiscoveryTool(tool)) discoveries++;
   }
   for (const { kind, count } of group.summary.counts) {
     if (kind === 'search' && count === fileSearches) labels.search = '查找文件';

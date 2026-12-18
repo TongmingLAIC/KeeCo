@@ -332,14 +332,7 @@ describe('personal-local model execution (A2 model-target binding slice)', () =>
   });
 });
 
-describe('createPersonalLocalSessionPreviewPort (US06 preview twin)', () => {
-  /**
-   * Pure adapter semantics, mirrored from the API lane's inline
-   * sessionPreviewPort (app.ts): binding resolution from the run row (cached,
-   * immutable), drop for unbound runs, toolName truncation, total
-   * fire-and-forget. The hub's own bounded-buffer/dedup behavior belongs to
-   * the sessions builtin's suites; here the hub is a recording fake.
-   */
+describe('createPersonalLocalSessionPreviewPort', () => {
   type PreviewInput = Parameters<SessionPreviewPort['publish']>[0];
   const frame = (over: Partial<PreviewInput> = {}): PreviewInput => ({
     runId: 'run_p1',
@@ -401,8 +394,31 @@ describe('createPersonalLocalSessionPreviewPort (US06 preview twin)', () => {
     });
     // The binding is cached — a second frame re-uses it without re-reading.
     port.publish(frame({ chunkIndex: 1, delta: ' world' }));
-    await wait(10);
     expect(frames).toHaveLength(2);
+    expect(reads.count).toBe(1);
+  });
+
+  it('shares one binding lookup and isolates failed frames in publication order', async () => {
+    const reads = { count: 0 };
+    const seen: number[] = [];
+    const port = createPersonalLocalSessionPreviewPort({
+      runs: fakeRuns('sess_p1', reads),
+      hub: {
+        publish({ chunkIndex }) {
+          if (chunkIndex === 3) port.publish(frame({ chunkIndex: 9 }));
+          if (chunkIndex === 7) throw new Error('dropped');
+          seen.push(chunkIndex);
+        }
+      }
+    });
+    for (const chunkIndex of [3, 7, 6, 5]) port.publish(frame({ chunkIndex }));
+    expect(reads.count).toBe(1);
+    expect(seen).toEqual([]);
+    await wait(0);
+    expect(seen).toEqual([3, 6, 5, 9]);
+    expect(() => port.publish(frame({ chunkIndex: 7 }))).not.toThrow();
+    port.publish(frame({ chunkIndex: 10 }));
+    expect(seen).toEqual([3, 6, 5, 9, 10]);
     expect(reads.count).toBe(1);
   });
 
@@ -421,19 +437,25 @@ describe('createPersonalLocalSessionPreviewPort (US06 preview twin)', () => {
     expect(reads.count).toBe(1);
   });
 
-  it('never fails a dispatch: a throwing lookup costs at most one transient frame', async () => {
+  it('retries a failed lookup on the next publication without failing a dispatch', async () => {
     const { hub, frames } = recordingHub();
+    let reads = 0;
     const port = createPersonalLocalSessionPreviewPort({
       hub,
       runs: {
         getRun: async () => {
-          throw new Error('store exploded');
+          if (++reads === 1) throw new Error('store exploded');
+          return { sessionId: 'sess_p1' } as RunRecord;
         }
       }
     });
     expect(() => port.publish(frame())).not.toThrow();
-    await wait(10);
+    await wait(0);
     expect(frames).toHaveLength(0);
+    port.publish(frame({ chunkIndex: 1 }));
+    await wait(0);
+    expect(reads).toBe(2);
+    expect(frames).toMatchObject([{ sessionId: 'sess_p1', chunkIndex: 1 }]);
   });
 
   it('clears the whole binding cache when it exceeds capacity (re-resolve is free)', async () => {

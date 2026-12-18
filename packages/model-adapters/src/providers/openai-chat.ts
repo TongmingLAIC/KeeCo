@@ -14,7 +14,7 @@ import {
   toolCallIds,
   usageFromUnknown
 } from './parse.js';
-import { parseJsonData } from './sse.js';
+import type { JsonSseFrame } from './sse.js';
 import {
   joinedInstructions,
   openAiToolNameRestorer,
@@ -110,7 +110,7 @@ function parseOpenAiResponse(
 }
 
 async function consumeOpenAiSse(
-  frames: AsyncIterable<{ event: string; data: string }>,
+  frames: AsyncIterable<JsonSseFrame>,
   onDelta: AdapterGenerateRequest['onDelta'],
   callId: (wireId: unknown) => string,
   restoreToolName: (wireName: string) => string = (name) => name,
@@ -132,7 +132,7 @@ async function consumeOpenAiSse(
       done = true;
       break;
     }
-    const payload = parseJsonData(frame.data);
+    const { payload } = frame;
     if (!payload) continue;
     usage = usageFromUnknown(payload['usage'], 'openai') ?? usage;
     const choices = asArray(payload['choices']) ?? [];

@@ -83,7 +83,7 @@ export function AgentProtocolDialog({
       keyboard={!saving}
       footer={
         <>
-          <Button onClick={onClose} disabled={saving}>
+          <Button className="keeco-decision-cancel" onClick={onClose} disabled={saving}>
             {copy('取消')}
           </Button>
           <Button

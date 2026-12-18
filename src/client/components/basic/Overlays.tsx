@@ -65,7 +65,13 @@ export function overlayClass(kind: 'modal' | 'drawer', className?: string) {
 export function overlayButtonProps(props?: ButtonProps, primary = false): ButtonProps {
   return {
     ...props,
-    className: ['keeco-button', props?.className].filter(Boolean).join(' '),
+    className: [
+      'keeco-button',
+      !primary && !props?.danger && 'keeco-decision-cancel',
+      props?.className
+    ]
+      .filter(Boolean)
+      .join(' '),
     autoInsertSpace: false,
     type: 'text',
     color: props?.danger ? 'danger' : (props?.color ?? (primary ? 'primary' : 'default')),

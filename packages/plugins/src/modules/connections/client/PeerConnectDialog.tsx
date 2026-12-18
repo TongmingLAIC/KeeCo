@@ -462,7 +462,7 @@ function HostingPeerConnectDialog({
                   )}
                   {activePair.state === 'pending' && activePair.direction === 'outgoing' && (
                     <Button
-                      variant="outlined"
+                      className="keeco-decision-cancel"
                       disabled={busy}
                       onClick={() =>
                         void work(async () => {
@@ -476,6 +476,17 @@ function HostingPeerConnectDialog({
                       {interfaceCopy('取消请求')}
                     </Button>
                   )}
+                  <Button
+                    type={activePair.state === 'expired' ? 'default' : 'primary'}
+                    className={activePair.state === 'expired' ? 'keeco-decision-cancel' : undefined}
+                    disabled={busy}
+                    onClick={() => {
+                      onChanged();
+                      onClose();
+                    }}
+                  >
+                    {interfaceCopy(complete ? '完成' : '关闭')}
+                  </Button>
                   {activePair.state === 'expired' && (
                     <Button
                       type="primary"
@@ -493,16 +504,6 @@ function HostingPeerConnectDialog({
                       {interfaceCopy('重新配对')}
                     </Button>
                   )}
-                  <Button
-                    type={activePair.state === 'expired' ? 'default' : 'primary'}
-                    disabled={busy}
-                    onClick={() => {
-                      onChanged();
-                      onClose();
-                    }}
-                  >
-                    {interfaceCopy(complete ? '完成' : '关闭')}
-                  </Button>
                 </div>
               )}
             </>
@@ -780,7 +781,7 @@ function HostingPeerConnectDialog({
               {(!nativeCodeScanner() || code.trim()) && (
                 <div className="peer-connect-actions">
                   {!preview && (
-                    <Button disabled={busy} onClick={onClose}>
+                    <Button className="keeco-decision-cancel" disabled={busy} onClick={onClose}>
                       {interfaceCopy('取消')}
                     </Button>
                   )}
