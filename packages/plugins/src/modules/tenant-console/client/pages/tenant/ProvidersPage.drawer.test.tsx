@@ -246,6 +246,24 @@ describe('model discovery actions', () => {
       true
     );
   });
+
+  it('marks discovered models that report image input or thinking', () => {
+    render(
+      <ProviderModelRows
+        models={[
+          { id: 'vision-model', displayName: '看图模型', vision: true },
+          { id: 'thinker', displayName: '推理模型', reasoning: true }
+        ]}
+        search=""
+        configuredModelIDs={new Set()}
+        catalogReady
+        onAddModel={vi.fn()}
+        onViewModel={vi.fn()}
+      />
+    );
+    expect(screen.getByText('视觉')).toBeTruthy();
+    expect(screen.getByText('推理')).toBeTruthy();
+  });
 });
 
 describe('provider drawer save error', () => {
