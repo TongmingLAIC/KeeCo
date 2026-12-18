@@ -8746,6 +8746,7 @@
   "未识别的工具调用": "Unrecognized tool call",
   "未识别组件的降级展示": "Fallback for an unrecognized component",
   "未读": "Unread",
+  "共 {{v0}} 条未读": "{{v0}} unread",
   "未跟踪": "Untracked",
   "未载入的任务": "Task not loaded",
   "未达到节省阈值": "Below savings threshold",
