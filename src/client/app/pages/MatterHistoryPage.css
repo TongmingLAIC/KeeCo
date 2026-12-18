@@ -63,6 +63,16 @@
   list-style: none;
   padding: 0;
 }
+.matter-history-fact {
+  display: grid;
+  gap: var(--keeco-space-1);
+}
+.matter-history-fact-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+}
 .matter-history-events li {
   display: flex;
   flex-wrap: wrap;

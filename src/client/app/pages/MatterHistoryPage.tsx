@@ -9,6 +9,7 @@ import { Button, ContentState, Tag } from '@keeco/components/basic';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useAuth } from '@keeco/shared/auth';
 import type { MatterMemberView } from '@keeco/shared/api';
+import { MatterFactDetails, MatterFactStatus } from './matterFactPresentation';
 import {
   useMatter,
   useMatterEvents,
@@ -111,7 +112,17 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
       >
         <ul className="matter-history-list">
           {facts.data?.data.map((fact) => (
-            <li key={fact.factId}>{fact.summary || fact.key}</li>
+            <li key={fact.factId} className="matter-history-fact">
+              <div className="matter-history-fact-head">
+                <span className="matter-history-fact-summary">{fact.summary || fact.key}</span>
+                {fact.validity ? <MatterFactStatus validity={fact.validity} /> : null}
+              </div>
+              <MatterFactDetails
+                sourceRef={fact.sourceRef}
+                recordedAt={fact.recordedAt}
+                recordKey={fact.key}
+              />
+            </li>
           ))}
         </ul>
       </HistorySection>
