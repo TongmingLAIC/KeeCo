@@ -116,6 +116,7 @@ export function CapabilityListItem({
   identifier,
   description,
   meta,
+  interactiveMeta,
   source,
   actions,
   children,
@@ -129,6 +130,8 @@ export function CapabilityListItem({
   identifier?: string;
   description?: string;
   meta?: ReactNode;
+  /** A row with its own controls must stay outside the detail link. */
+  interactiveMeta?: boolean;
   source?: ReactNode;
   actions?: ReactNode;
   children?: ReactNode;
@@ -137,6 +140,7 @@ export function CapabilityListItem({
   onOpen?: () => void;
   focusKey?: string;
 }) {
+  const metadata = meta && <span className="capability-item-meta">{meta}</span>;
   const identity = (
     <>
       <span className="capability-item-icon" aria-hidden>
@@ -146,7 +150,7 @@ export function CapabilityListItem({
         <strong>{name}</strong>
         {status}
       </span>
-      {meta && <span className="capability-item-meta">{meta}</span>}
+      {!interactiveMeta && metadata}
       {(description || identifier) && (
         <span className="capability-item-body">
           {description && <span className="capability-item-summary">{description}</span>}
@@ -173,6 +177,7 @@ export function CapabilityListItem({
       ) : (
         <div className="capability-item-main">{identity}</div>
       )}
+      {interactiveMeta && metadata}
       {actions && (
         <div className="capability-item-actions">
           <ButtonDefaultType.Provider value="text">{actions}</ButtonDefaultType.Provider>

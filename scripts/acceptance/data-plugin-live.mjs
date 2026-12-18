@@ -172,6 +172,7 @@ try {
       }
       const response = await fetch(upstream.replace(/\/$/, '') + req.url, {
         method: 'POST',
+        redirect: 'error',
         signal: abort.signal,
         headers: {
           'content-type': 'application/json',
@@ -213,11 +214,13 @@ try {
         cookieName: `data_live_${root.split('-').at(-1)}`
       },
       personal: { dataRoot: root },
+      artifacts: { directory: join(root, 'attachments') },
       dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
       logging: { level: 'warn' }
     }),
     {
       admissionRuns: true,
+      userTerminalHome: join(root, 'home'),
       hostKey: {
         id: 'isolated-live-model',
         state: async () => 'available',
@@ -227,11 +230,11 @@ try {
       }
     }
   );
-  const login = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'data-live-model' });
+  const login = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'data-live-model' });
   const catalog = host.runtime.context.personalLocalModelCatalog.catalog;
   const providerId = newEntityId(),
     modelId = newEntityId(),
-    tenantId = login.tenantId;
+    tenantId = login.owner.tenantId;
   await catalog.createProvider({
     id: providerId,
     tenantId,

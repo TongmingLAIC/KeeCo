@@ -157,7 +157,7 @@ acceptance: try {
   await page.getByLabel('连接码或企业邀请', { exact: true }).fill('invalid-connection');
   await page.getByRole('button', { name: '继续', exact: true }).click();
   await page
-    .getByText('连接内容无效，请扫描或粘贴完整的连接码或邀请链接。', { exact: true })
+    .getByText('连接内容无效，请粘贴完整的连接码或企业邀请链接。', { exact: true })
     .waitFor();
   await page.getByRole('button', { name: '上一步' }).click();
   await page.getByRole('button', { name: '个人使用', exact: true }).focus();

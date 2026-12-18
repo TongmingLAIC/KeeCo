@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState, type Ref, type ReactNode } from 'react';
 import { Button, IconButton } from '@keeco/components/basic';
 import { pluginReferencesSchema, type PluginReference } from '@keeco/contracts';
-import { ChevronLeft, FileText, Settings2 } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, FileText, Settings2 } from 'lucide-react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MobileActionBar } from '../../mobile/MobileActionBar';
 import { MobileChromeScope, useMobilePageChrome } from '../../mobile/MobileShell';
 import { useMarketDetailBack } from './MarketDetailBack';
+import { pluginSummary } from './pluginSummary';
 import './PluginDetailLayout.css';
 
 import type { PluginDetailSection } from '@keeco/shared/pluginUI/catalogDetail';
@@ -112,6 +113,7 @@ export function CapabilityRecordHeader({
 }
 
 type PluginDetailLayoutProps = {
+  aboutDescription?: string;
   name: string;
   titleTags?: ReactNode;
   publisher?: ReactNode;
@@ -134,6 +136,7 @@ type PluginDetailLayoutProps = {
   showcase?: ReactNode;
   status?: ReactNode;
   resourceKind?: 'plugin' | 'skill' | 'agent' | 'mcp' | 'model';
+  catalogOverview?: boolean;
   backInlineLabel?: string;
   children?: ReactNode;
 };
@@ -152,6 +155,7 @@ export function PluginDetailLayout(props: PluginDetailLayoutProps) {
 }
 
 function PluginDetailDocument({
+  aboutDescription,
   name,
   titleTags,
   publisher,
@@ -172,6 +176,7 @@ function PluginDetailDocument({
   showcase,
   status,
   resourceKind = 'plugin',
+  catalogOverview,
   backInlineLabel,
   children
 }: PluginDetailLayoutProps) {
@@ -185,11 +190,9 @@ function PluginDetailDocument({
   } as const;
   const [detailTitle, bodyTitle] = labels[resourceKind];
   const lead =
-    resourceKind === 'plugin' && description && typeof Intl.Segmenter === 'function'
-      ? new Intl.Segmenter(language, { granularity: 'sentence' }).segment(description).containing(0)
-          ?.segment
-      : undefined;
-  const about = lead ? description?.slice(lead.length).trim() : undefined;
+    resourceKind === 'plugin' && description ? pluginSummary(description, language) : undefined;
+  const remainder = lead && description?.trimStart().slice(lead.length).trim();
+  const about = aboutDescription ?? (catalogOverview && remainder ? description : remainder);
   const links = references && pluginReferencesSchema.safeParse(references).data;
   const [managing, setManaging] = useState(false);
   const [visited, setVisited] = useState(false);
@@ -249,7 +252,13 @@ function PluginDetailDocument({
   ) : onBack ? (
     <IconButton
       label={catalogBack.label}
-      icon={<ChevronLeft size={20} aria-hidden />}
+      icon={
+        catalogOverview ? (
+          <ArrowLeft size={24} aria-hidden />
+        ) : (
+          <ChevronLeft size={20} aria-hidden />
+        )
+      }
       onClick={catalogBack.onBack}
     />
   ) : null;
@@ -272,7 +281,7 @@ function PluginDetailDocument({
         icon={icon}
         titleTags={titleTags}
         publisher={publisher}
-        description={lead?.trim() || description}
+        description={lead || description}
         status={status}
         headingRef={title}
         actions={

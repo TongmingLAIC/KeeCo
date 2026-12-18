@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { ConfigProvider, Form, Input } from 'antd';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { App, ConfigProvider } from 'antd';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContext';
@@ -13,7 +13,11 @@ import {
   type ProviderView
 } from '@keeco/shared/api';
 import { renderWithQueryClient } from '@keeco/shared/test/renderWithQueryClient';
-import { ProviderModelsTab, ProviderModelRows, ProviderSaveErrorAlert } from './ProvidersPage';
+import ProvidersPage, {
+  ProviderModelsTab,
+  ProviderModelRows,
+  ProviderSaveErrorAlert
+} from './ProvidersPage';
 
 describe('model discovery actions', () => {
   afterEach(cleanup);
@@ -66,6 +70,38 @@ describe('model discovery actions', () => {
       </AuthContext.Provider>
     );
   }
+  it('opens a linked provider and retains only non-secret edits when saving fails', async () => {
+    vi.spyOn(providersApi, 'list').mockResolvedValue({ data: [provider] });
+    vi.spyOn(catalogApi, 'list').mockResolvedValue({ data: [] });
+    vi.spyOn(providersApi, 'listProtocolChecks').mockResolvedValue({ data: [] });
+    const update = vi
+      .spyOn(providersApi, 'update')
+      .mockRejectedValue(new Error('服务器不可达：连接超时'));
+    renderWithQueryClient(
+      <App>
+        <MemoryRouter initialEntries={['/console/endpoints?tid=enterprise&provider=provider-a']}>
+          <ProvidersPage />
+        </MemoryRouter>
+      </App>
+    );
+    const address = await screen.findByDisplayValue(provider.baseUrl);
+    fireEvent.change(address, { target: { value: 'https://api.newaddress.example/v1' } });
+    const key = await screen.findByPlaceholderText('粘贴 API Key');
+    fireEvent.change(key, { target: { value: 'new-credential' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+    expect(await screen.findByText('服务器不可达：连接超时')).toBeTruthy();
+    expect(update).toHaveBeenCalledWith(
+      provider.id,
+      expect.objectContaining({ baseUrl: 'https://api.newaddress.example/v1' })
+    );
+    expect(address).toHaveProperty('value', 'https://api.newaddress.example/v1');
+    expect(key).toHaveProperty('value', '');
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    const directory = await screen.findByRole('table', { name: '供应商' });
+    expect(within(directory).getAllByRole('columnheader')).toHaveLength(5);
+    expect(within(directory).getByRole('button', { name: /检测 Batch provider/ })).toBeTruthy();
+  });
+
   it('keeps selections across searches, grants to the chosen team, and retries just the unfinished rows', async () => {
     vi.spyOn(providersApi, 'discoverModels').mockResolvedValue({
       data: [{ id: 'alpha' }, { id: 'beta' }, { id: 'text-embedding' }]
@@ -218,9 +254,6 @@ describe('provider drawer save error', () => {
   });
 
   it('shows inline error with reason after save failure, leaving inputs intact', () => {
-    // saveProvider sets saveError state and returns false without calling closeEditor,
-    // so the drawer stays open and form values are preserved. This component verifies
-    // the banner renders correctly when an error is present.
     render(
       <ConfigProvider>
         <ProviderSaveErrorAlert error="连接超时，请检查地址" />
@@ -237,69 +270,5 @@ describe('provider drawer save error', () => {
       </ConfigProvider>
     );
     expect(container.textContent).toBe('');
-  });
-});
-
-describe('provider edit draft preserved on save failure', () => {
-  afterEach(() => {
-    cleanup();
-  });
-
-  it('keeps input values after a failed API save and shows the inline error', async () => {
-    // Verifies the behavioral contract of ProvidersPage.saveProvider:
-    // when the API call rejects, the error is displayed inline and the form is NOT reset.
-    // The critical invariant: closeEditor() (which calls form.resetFields()) is never invoked
-    // in the catch branch — only setSaveError is called, returning false.
-    function SaveFailureHarness() {
-      const [form] = Form.useForm();
-      const [saveError, setSaveError] = useState<string | null>(null);
-
-      const handleSave = async () => {
-        try {
-          throw new Error('服务器不可达：连接超时');
-        } catch (err) {
-          // Mirrors ProvidersPage catch: set error state, do NOT call form.resetFields()
-          setSaveError((err as Error).message);
-          return false;
-        }
-      };
-
-      return (
-        <Form form={form} initialValues={{ baseUrl: 'https://api.example.com' }}>
-          <Form.Item name="baseUrl">
-            <Input aria-label="接口地址" />
-          </Form.Item>
-          <ProviderSaveErrorAlert error={saveError} />
-          <button type="button" onClick={() => void handleSave()}>
-            保存
-          </button>
-        </Form>
-      );
-    }
-
-    render(
-      <ConfigProvider>
-        <SaveFailureHarness />
-      </ConfigProvider>
-    );
-
-    // Modify the draft value
-    fireEvent.change(screen.getByRole('textbox', { name: '接口地址' }), {
-      target: { value: 'https://api.newaddress.com' }
-    });
-
-    // Trigger the failed save
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '保存' }));
-    });
-
-    // Error banner appears
-    expect(screen.getByText('保存失败，修改尚未生效。名称、地址和限额已保留。')).toBeTruthy();
-    expect(screen.getByText('服务器不可达：连接超时')).toBeTruthy();
-
-    // Draft value is preserved (form was NOT reset by closeEditor)
-    expect((screen.getByRole('textbox', { name: '接口地址' }) as HTMLInputElement).value).toBe(
-      'https://api.newaddress.com'
-    );
   });
 });

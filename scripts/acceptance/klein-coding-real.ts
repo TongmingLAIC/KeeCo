@@ -11,7 +11,6 @@ import type { SessionPluginSelection } from '@keeco/contracts';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { chromium, type Browser } from 'playwright';
 import { allocateLoopbackPort } from '../../apps/desktop/src/config-bootstrap.js';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
@@ -35,7 +34,7 @@ const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-klein-coding-'))
 const repository = join(root, 'records');
 const requests = {
   create:
-    '为这个网站做一个 KeeCo 插件：创建一条记录，缺少标题时让我在原网页填写，保存后核对记录。网站源码就是当前工作目录，网站已经在会话的标签里打开。用 Klein 生成草稿，把任务图、接口目录、证据和页面绑定保存到项目内的 klein/ 目录，以便重放。做好并安装。',
+    '为这个网站做一个 KeeCo 插件：创建一条记录，缺少标题时让我在原网页填写，保存后核对记录。网站源码就是当前工作目录，接口源码在 api/，网站已经在会话的标签里打开。可用站内现有的第 0 号示例记录做只读取证，禁止提交测试数据。用 Klein 生成草稿，把任务图、接口目录、证据和页面绑定保存到项目内的 klein/ 目录，以便重放。做好并安装。',
   start: '运行刚做好的插件，不传标题。',
   resume: '我已经在网页里填写并保存，标签也交还了，请继续核对。'
 };
@@ -53,7 +52,7 @@ const report = {
 };
 
 // The same site as tests/klein-installation.test.ts, with an independent write counter.
-const html = `<title>Records</title><form id="record"><label>Title<input name="title"></label><button>Save</button></form>
+const html = `<title>Records</title><a href="/records/0">Existing record #0</a><form id="record"><label>Title<input name="title"></label><button>Save</button></form>
 <button onclick="document.querySelector('input').value='Human record'; document.querySelector('form').requestSubmit()">Save example</button>
 <script>document.querySelector('form').onsubmit=async e=>{e.preventDefault();await fetch('/records',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:e.target.elements.namedItem('title').value})});};</script>`;
 const records = [{ title: 'Existing record' }];
@@ -82,7 +81,6 @@ const site = createServer(async (req, res) => {
   res.end(JSON.stringify(record ?? {}));
 });
 type Host = Awaited<ReturnType<typeof startPersonalLocal>>;
-let browser: Browser | undefined;
 let host: Host | undefined;
 // Assigned once the host is up; both stay usable while the host closes down.
 let api: <T>(url: string, payload?: object, expected?: number) => Promise<T> = async () => {
@@ -92,8 +90,9 @@ let activeRun = '';
 try {
   await mkdir(repository);
   await writeFile(join(repository, 'index.html'), html);
+  await mkdir(join(repository, 'api'));
   await writeFile(
-    join(repository, 'api.ts'),
+    join(repository, 'api/requests.ts'),
     [
       "import { client } from 'site-sdk';",
       "export const me = () => fetch('/me').then(r => r.json());",
@@ -113,11 +112,17 @@ try {
       personal: { dataRoot: join(root, 'data') },
       artifacts: { directory: join(root, 'attachments') },
       identity: { mode: 'local-default', localOrigin: origin, cookieName: 'klein_coding' },
-      browserUse: { launchRoot: join(root, 'browser'), headless: true },
+      browserUse: {
+        launchRoot: join(root, 'browser'),
+        headless: true,
+        devServices: [
+          { host: '127.0.0.1', port: Number(new URL(url).port), label: 'Isolated Klein website' }
+        ]
+      },
       logging: { level: 'error' }
     }),
     {
-      staticRoot: resolve('dist/client'),
+      userTerminalHome: join(root, 'home'),
       admissionRuns: true,
       hostKey: {
         id: 'klein-coding',
@@ -185,24 +190,30 @@ try {
   });
   await api('/api/self/v1/models/default', { defaultModelId: model.data.id });
 
-  // The ordinary composer binds the folder to the session.
-  browser = await chromium.launch();
-  const context = await browser.newContext({
-    locale: 'en-US',
-    viewport: { width: 1440, height: 960 }
-  });
-  await context.addCookies([{ url: origin, name: 'klein_coding', value: boot.token }]);
-  const page = await context.newPage();
-  await page.goto(origin + '/session');
-  await page.getByRole('button', { name: /打开扩展菜单|Open extensions menu/ }).click();
-  await page.getByRole('option', { name: /访问本地文件夹|Access local folders/ }).click();
-  await page.waitForURL(/\/session\/[a-f0-9-]{36}/);
-  const sessionId = new URL(page.url()).pathname.split('/').at(-1)!;
-  report.sessionId = sessionId;
-  const bound = await api<{ folder: { path: string } }>(
-    '/api/v1/sessions/' + sessionId + '/coding-folder'
+  // Klein loads sources from the session's project. A standalone coding-folder
+  // binding does not grant the project access required by the compiler.
+  const chosen = await api<{ selection: { token: string } }>(
+    '/api/v1/projects/local-folder/choose',
+    {}
   );
-  assert.equal(bound.folder.path, repository);
+  const { project } = await api<{ project: { id: string } }>(
+    '/api/v1/projects/local-folder/create',
+    {
+      name: 'Records',
+      selectionToken: chosen.selection.token,
+      commandKey: 'klein-fixture-project'
+    }
+  );
+  const { sessionId } = await api<{ sessionId: string }>(
+    '/api/v1/sessions',
+    {
+      commandKey: 'klein-fixture-session',
+      title: 'Records workflow',
+      projectId: project.id
+    },
+    201
+  );
+  report.sessionId = sessionId;
 
   const session = () => api<{ session: { mainRunId?: string } }>('/api/v1/sessions/' + sessionId);
   const plugin = async (packageKey: string) =>
@@ -211,13 +222,22 @@ try {
         '/api/v1/session-plugins'
       )
     ).items.find((item) => item.packageKey === packageKey)?.selection;
+  const owner = (await host.owners.current())!;
+  await host.pluginPlatform!.prepareLocalBundle?.(
+    { tenantId: owner.tenantId, subjectId: owner.userId, subjectKind: 'user' },
+    '@keeco/plugins/klein'
+  );
   const klein = await plugin('klein');
   assert(klein, 'Klein is not offered to this session');
-  const tab = await api<{ resourceId: string }>('/api/v1/interactions/resources', {
-    kind: 'browser',
-    sessionId,
-    url
-  });
+  const tab = await api<{ resourceId: string }>(
+    '/api/v1/interactions/resources',
+    {
+      kind: 'browser',
+      sessionId,
+      url
+    },
+    201
+  );
   const route = '/api/v1/interactions/' + tab.resourceId;
   await api(route + '/resume', {});
 
@@ -234,6 +254,7 @@ try {
         kind: 'advance',
         text: request,
         modelId: model.data.id,
+        executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' },
         plugins
       },
       202
@@ -243,7 +264,8 @@ try {
     const until = Date.now() + 20 * 60_000;
     while (Date.now() < until) {
       // The session still names the previous run until the new one is admitted.
-      if (!activeRun) activeRun = (await session()).session.mainRunId ?? '';
+      if (!activeRun || activeRun === previous)
+        activeRun = (await session()).session.mainRunId ?? '';
       if (activeRun && activeRun !== previous) {
         status = (await host!.runs!.store.getRun(activeRun))?.status ?? 'pending';
         if (!['pending', 'running', 'canceling'].includes(status)) break;
@@ -295,7 +317,8 @@ try {
     authored.includes('workspace.files.write') || authored.includes('workspace.files.edit'),
     'the model did not write the task with project files'
   );
-  for (const directory of await readdir(join(repository, 'klein')).catch(() => []))
+  const drafts = await readdir(join(repository, 'klein')).catch(() => []);
+  for (const directory of ['.', ...drafts])
     if (existsSync(join(repository, 'klein', directory, 'workflow.json')))
       report.workflowDirectory = directory;
   assert(report.workflowDirectory, 'no workflow directory was written under klein/');
@@ -310,7 +333,17 @@ try {
       'missing ' + name
     );
   const generated = await plugin('records');
-  assert(generated, 'the compiled plugin was not installed');
+  assert(generated && 'installationId' in generated, 'the compiled plugin was not installed');
+  assert.deepEqual(generated.operations, ['run_workflow']);
+  const installation = '/api/v1/standard-plugins/installations/' + generated.installationId;
+  const { revision } = await api<{ revision: { digest: string } }>(installation);
+  const grant = await api<{ allowed: boolean }>(installation + '/access', {
+    digest: revision.digest,
+    capability: 'run_workflow',
+    choices: [{}],
+    allowed: true
+  });
+  assert(grant.allowed, 'the isolated site workflow needs permission to run');
   report.verified.push(
     'model generated a Klein draft, saved it, validated, compiled and installed'
   );
@@ -339,7 +372,12 @@ try {
       }
     }
   });
-  await api(route + '/resume?workflow=true', {});
+  const { fence } = await api<{ fence: number }>(route + '/state');
+  const { continuation } = await api<{
+    continuation?: { installationId: string; sessionId: string };
+  }>(route + '/resume?workflow=true', { expectedFence: fence });
+  assert.equal(continuation?.installationId, generated.installationId);
+  assert.equal(continuation?.sessionId, sessionId);
   report.verified.push('no write before the person saved');
 
   await turn(requests.resume, [generated]);
@@ -363,7 +401,6 @@ try {
       ),
       { mode: 0o600 }
     ).catch(() => {});
-  await browser?.close();
   await host?.close();
   await provider.close();
   await new Promise<void>((done) => site.close(() => done()));

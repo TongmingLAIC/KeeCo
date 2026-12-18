@@ -1255,3 +1255,109 @@ it('binds calendar selection to an active, readable account and hides it while l
   expect(await screen.findByText('日历已停用，请先检查日历访问权限。')).toBeTruthy();
   expect(get).toHaveBeenCalledTimes(1);
 });
+
+it('checks an outstanding Feishu browser grant and retries only after an explicit request', async () => {
+  const actual = await vi.importActual<typeof dialogs>(
+    '@keeco/plugins/connections/client/GenericConnectionDialog'
+  );
+  const dialog = vi
+    .spyOn(dialogs, 'GenericConnectionDialog')
+    .mockImplementation(actual.GenericConnectionDialog);
+  const url = 'https://accounts.feishu.cn/oauth/v1/device/verify';
+  const pending = {
+    attemptId: 'grant',
+    status: 'pending',
+    requestedScopes: ['offline_access'],
+    step: {
+      kind: 'show-code',
+      verificationUri: url,
+      userCode: 'code-from-response',
+      intervalSec: 60
+    }
+  };
+  vi.mocked(apiGet)
+    .mockResolvedValueOnce({ identities: [], selectedId: null, account: null })
+    .mockResolvedValue({ ...pending, step: null, status: 'expired' });
+  vi.mocked(apiCommand)
+    .mockResolvedValueOnce(pending)
+    .mockResolvedValue({ ...pending, attemptId: 'retry-grant' });
+  vi.mocked(apiRequest).mockResolvedValue({ canceled: true });
+  try {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
+    await confirmReview();
+    const waiting = within(await screen.findByRole('dialog', { name: '正在连接飞书' }));
+    expect(
+      (await waiting.findByRole('link', { name: '打开飞书授权网页' })).getAttribute('href')
+    ).toBe(url);
+    expect(waiting.getByRole('status').textContent).toContain('code-from-response');
+    fireEvent.click(waiting.getByRole('button', { name: '检查状态' }));
+    const expired = within(await screen.findByRole('dialog', { name: '飞书授权未完成' }));
+    expect(expired.getByRole('alert').textContent).toContain('授权已过期');
+    expect(apiGet).toHaveBeenCalledWith('/api/v1/connections/attempts/grant');
+    expect(apiCommand).toHaveBeenCalledTimes(1);
+    fireEvent.click(expired.getByRole('button', { name: '重新授权' }));
+    const retried = within(await screen.findByRole('dialog', { name: '正在连接飞书' }));
+    await retried.findByRole('button', { name: '检查状态' });
+    expect(apiCommand).toHaveBeenCalledTimes(2);
+    fireEvent.click(retried.getByRole('button', { name: '取消' }));
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith('/api/v1/connections/attempts/retry-grant', {
+        method: 'DELETE'
+      })
+    );
+  } finally {
+    dialog.mockRestore();
+  }
+});
+
+it('reviews a single account in the plugin detail before opening permissions or disconnecting', async () => {
+  vi.mocked(apiGet).mockResolvedValue(base);
+  show(false, true);
+  fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
+  const review = within(await screen.findByRole('dialog', { name: '管理连接 · 飞书' }));
+  expect(review.getByText('张明')).toBeTruthy();
+  fireEvent.click(review.getByRole('button', { name: '断开连接' }));
+  const disconnect = within(await screen.findByRole('dialog', { name: '断开「张明」的连接？' }));
+  fireEvent.click(disconnect.getByRole('button', { name: '取消' }));
+  fireEvent.click(await screen.findByRole('button', { name: '管理权限' }));
+  expect(await screen.findByRole('switch', { name: '文档访问权限' })).toBeTruthy();
+  expect(apiCommand).not.toHaveBeenCalled();
+  expect(apiRequest).not.toHaveBeenCalled();
+});
+
+it('reviews document access on the current Feishu account, supports cancellation and retries the same local setting', async () => {
+  let disabledModules: string[] = [];
+  vi.mocked(apiGet).mockImplementation(async () => ({
+    ...base,
+    account: { ...base.account, scopes: ['docx:document'], disabledModules }
+  }));
+  vi.mocked(apiRequest)
+    .mockRejectedValueOnce(new Error('暂时无法保存'))
+    .mockImplementation(async () => {
+      disabledModules = ['documents'];
+    });
+  show(false, true);
+  fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
+  const open = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: '关闭文档访问' }));
+    return within(await screen.findByRole('dialog', { name: '关闭文档访问？' }));
+  };
+  const first = await open();
+  expect(first.getByRole('status').textContent).toContain('张明');
+  expect(first.getByText('飞书端的原授权和其他模块保持不变。')).toBeTruthy();
+  fireEvent.click(first.getByRole('button', { name: '取消' }));
+  expect(apiRequest).not.toHaveBeenCalled();
+  const second = await open();
+  fireEvent.click(second.getByRole('button', { name: '关闭访问' }));
+  expect((await second.findByRole('alert')).textContent).toContain('暂时无法保存');
+  fireEvent.click(second.getByRole('button', { name: '关闭访问' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(apiRequest).toHaveBeenCalledTimes(2);
+  expect(apiRequest).toHaveBeenLastCalledWith(
+    '/api/v1/standard-plugins/installations/installed/feishu-permissions',
+    { method: 'PATCH', body: { connectionId: identity.id, module: 'documents', enabled: false } }
+  );
+  expect(window.open).not.toHaveBeenCalled();
+  expect(apiCommand).not.toHaveBeenCalled();
+});

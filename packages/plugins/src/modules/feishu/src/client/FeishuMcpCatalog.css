@@ -171,10 +171,27 @@
     display: none;
   }
   .feishu-mcp-row {
+    min-height: 68px;
     padding-inline: 0;
     gap: var(--keeco-space-2);
   }
   .feishu-mcp-state {
     padding-inline: var(--keeco-space-2);
   }
+  .feishu-mcp-symbol {
+    width: 36px;
+    height: 36px;
+  }
+}
+.feishu-mcp-review .feishu-mcp-identity {
+  min-block-size: 62px;
+}
+.feishu-mcp-review-dialog .feishu-mcp-review > p[role='status'] {
+  padding: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-md);
+}
+.feishu-mcp-review[data-risk='high-risk-write'] .status-notice--warning,
+.feishu-mcp-access-review .status-notice--warning {
+  color: var(--keeco-color-warning-on-soft);
+  background: var(--keeco-color-warning-soft);
 }

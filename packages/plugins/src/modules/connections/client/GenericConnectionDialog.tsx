@@ -72,7 +72,8 @@ export function GenericConnectionDialog({
   onAppMissing,
   autoOpenAuthorization = false,
   authorizationWindow,
-  renderBrowserStep
+  renderBrowserStep,
+  renderBrowserFailure
 }: {
   open: boolean;
   onClose(): void;
@@ -104,7 +105,9 @@ export function GenericConnectionDialog({
   /** Open the provider page once, retaining a manual link for blocked popups. */
   autoOpenAuthorization?: boolean;
   authorizationWindow?: ReturnType<typeof reserveAuthorizationWindow> | null;
-  renderBrowserStep?: (url: string | null, userCode?: string) => ReactNode;
+  renderBrowserStep?: (url: string | null, userCode?: string, check?: () => void) => ReactNode;
+  renderBrowserFailure?:
+    ((message: string, retry: () => void, busy: boolean) => ReactNode) | undefined;
 }) {
   useInterfaceLanguage();
   const fieldId = useId();
@@ -202,7 +205,7 @@ export function GenericConnectionDialog({
   );
 
   const schedulePoll = useCallback(
-    (attemptId: string, intervalSec: number) => {
+    (attemptId: string, intervalSec: number, immediate = false) => {
       stopPolling();
       timerRef.current = setTimeout(
         async () => {
@@ -228,7 +231,7 @@ export function GenericConnectionDialog({
             if (attemptRef.current === attemptId) schedulePoll(attemptId, intervalSec);
           }
         },
-        Math.max(1, intervalSec) * 1000
+        immediate ? 0 : Math.max(1, intervalSec) * 1000
       );
     },
     [finishFromPoll, stopPolling]
@@ -489,7 +492,18 @@ export function GenericConnectionDialog({
     open && appRecovery === null && !completedFacts && !error && (!attempt || authorizationUrl)
       ? renderBrowserStep?.(
           authorizationUrl,
-          step?.kind === 'show-code' ? step.userCode : undefined
+          step?.kind === 'show-code' ? step.userCode : undefined,
+          attempt?.status === 'pending'
+            ? () => {
+                // Advance the existing timer without creating a second poll in parallel.
+                if (timerRef.current !== null && attemptRef.current === attempt.attemptId)
+                  schedulePoll(
+                    attempt.attemptId,
+                    step?.kind === 'show-code' ? step.intervalSec : 3,
+                    true
+                  );
+              }
+            : undefined
         )
       : null;
   const failureCopy: Record<string, string> = {
@@ -497,6 +511,17 @@ export function GenericConnectionDialog({
     cancelled: interfaceCopy('已取消连接'),
     expired: interfaceCopy('授权已过期')
   };
+
+  const terminal = attempt && ['failed', 'cancelled', 'expired'].includes(attempt.status);
+  const failure = terminal
+    ? (failureCopy[attempt.status] ?? interfaceCopy('连接未完成'))
+    : !attempt
+      ? error
+      : null;
+  const browserFailure =
+    open && appRecovery === null && !completedFacts && failure
+      ? renderBrowserFailure?.(failure, () => void retry(), busy)
+      : null;
 
   const content = (
     <div className="generic-connection-content">
@@ -574,10 +599,9 @@ export function GenericConnectionDialog({
             )}
           </div>
         </div>
-      ) : attempt &&
-        (attempt.status === 'failed' ||
-          attempt.status === 'cancelled' ||
-          attempt.status === 'expired') ? (
+      ) : browserFailure ? (
+        browserFailure
+      ) : terminal ? (
         <div className="generic-connection-dialog">
           <Alert type="error" title={failureCopy[attempt.status] ?? interfaceCopy('连接未完成')} />
           {attempt.failureCode ? (

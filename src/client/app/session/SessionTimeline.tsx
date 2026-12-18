@@ -2410,6 +2410,7 @@ function sameApprovalRequestList(
       left.callId !== right.callId ||
       left.requestDigest !== right.requestDigest ||
       left.action !== right.action ||
+      left.provider !== right.provider ||
       left.unavailable !== right.unavailable ||
       left.executor !== right.executor ||
       left.target !== right.target ||
@@ -2856,8 +2857,8 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
   } = props;
 
   const desktop = useContext(DesktopSessionContext);
-  const feedbackAvailable =
-    !useContext(AuthContext)?.user?.unavailableFeatures?.includes('sessionReplyFeedback');
+  const currentUser = useContext(AuthContext)?.user;
+  const feedbackAvailable = !currentUser?.unavailableFeatures?.includes('sessionReplyFeedback');
   const routed = useInRouterContext();
   const executionOf = (reply: SessionItemView): ReplyExecution | undefined => {
     if (
@@ -3053,6 +3054,23 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
               title={payload.title ?? interfaceCopy('插件结果')}
               text={payload.text ?? ''}
               {...(media ? { media } : {})}
+              {...(routed &&
+              !remoteSession &&
+              !draft &&
+              presentation === 'full' &&
+              currentUser &&
+              isLocalOwner(currentUser) &&
+              state.session?.id === item.sessionId &&
+              state.connection !== 'revoked' &&
+              payload.lastEventType === 'plugin.delivery'
+                ? {
+                    localDelivery: {
+                      sessionId: item.sessionId,
+                      time: item.process?.endedAt ?? undefined,
+                      archived: state.session.lifecycle === 'archived'
+                    }
+                  }
+                : {})}
               {...(payload.lastEventType === 'plugin.delivery' && payload.document !== undefined
                 ? { document: payload.document }
                 : {})}

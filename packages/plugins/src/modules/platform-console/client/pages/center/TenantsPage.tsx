@@ -32,7 +32,15 @@ import {
   Modal
 } from '@keeco/components/basic';
 import type { TableProps } from '@keeco/components/basic';
-import { ArrowUpRight, Building2, ChevronDown, Download, Ellipsis, RefreshCw } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Building2,
+  ChevronDown,
+  Download,
+  Ellipsis,
+  RefreshCw,
+  TriangleAlert
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type Key } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { rebaseAdminHref, tenantRoute } from '@keeco/shared/menu/consoleRoutes';
@@ -46,12 +54,13 @@ import { DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayou
 import { useRemoteTableState } from '@keeco/components';
 import { ManagementList, ManagementListSortIcon } from '@keeco/components/advanced/ManagementList';
 import { formatActivityDateTime } from '@keeco/shared/format';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 
 import { buildAuditActivitySummary } from '@keeco/plugins/console-ui/client/pages/shared/auditDisplay';
 import { type TenantDTO } from '@keeco/shared/api';
 import { useCan, useCurrentUser } from '@keeco/shared/auth';
 import { useManagementScopes } from '@keeco/shared/auth/useManagementScopes';
-import { formatCostByCurrency, formatTokens } from '@keeco/shared/domain';
+import { formatCost, formatTokens } from '@keeco/shared/domain';
 import { useCreateTenant, useSuspendTenant, useTenantsTable } from '@keeco/shared/hooks';
 import './TenantsPage.css';
 
@@ -74,7 +83,7 @@ interface FreezeForm {
 
 export default function TenantsPage() {
   const { message } = App.useApp();
-  const compactList = Grid.useBreakpoint().md === false;
+  const compactList = Grid.useBreakpoint().lg === false;
   const { pathname, search } = useLocation();
   const grants = useManagementScopes(useCurrentUser(), true);
   const canEnterConsole = (id: string) =>
@@ -102,7 +111,6 @@ export default function TenantsPage() {
     setSelectedTenantKeys([]);
   }, [filterSignature]);
   const [keywordDraft, setKeywordDraft] = useState(filters.keyword ?? '');
-  // Back/forward and 清除筛选 rewrite the URL keyword; the field follows it.
   useEffect(() => {
     setKeywordDraft(filters.keyword ?? '');
   }, [filters.keyword]);
@@ -113,7 +121,7 @@ export default function TenantsPage() {
       SEARCH_DEBOUNCE_MS
     );
     return () => window.clearTimeout(timer);
-  }, [keywordDraft]);
+  }, [keywordDraft, filters.keyword, filters.status, setSearchParams]);
   const filtered = Boolean(filters.keyword) || filters.status !== 'all';
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -150,9 +158,6 @@ export default function TenantsPage() {
   const [selecting, setSelecting] = useState(false);
   const [action, setAction] = useState<TenantRecordAction | null>(null);
   const [freezeTenant, setFreezeTenant] = useState<TenantDTO | null>(null);
-  // Only one row's 更多 menu is open at a time, and choosing an action from it
-  // always closes it (the stopPropagation below keeps rc-dropdown's own
-  // close-on-click from firing, so the open state is controlled explicitly).
   const [moreMenuFor, setMoreMenuFor] = useState<string | null>(null);
   const [createForm] = Form.useForm<TenantCreateForm>();
   const [freezeForm] = Form.useForm<FreezeForm>();
@@ -333,7 +338,7 @@ export default function TenantsPage() {
       ) : record.summary.monthlyCostCents === null ? (
         '费用未完整计价'
       ) : (
-        formatCostByCurrency(undefined, record.summary.monthlyCostCents)
+        directoryCost(record.summary.monthlyCostCents)
       ),
     usage: (record: TenantDTO) => {
       const summary = record.summary;
@@ -348,7 +353,7 @@ export default function TenantsPage() {
           <small>
             {summary.monthlyCostCents === null
               ? '费用未完整计价'
-              : formatCostByCurrency(undefined, summary.monthlyCostCents)}
+              : formatCost(summary.monthlyCostCents)}
           </small>
         </div>
       );
@@ -441,7 +446,7 @@ export default function TenantsPage() {
       title: '企业名称',
       dataIndex: 'name',
       key: 'name',
-      width: '25.5%',
+      width: '27.25%',
       sorter: true,
       sortIcon: ManagementListSortIcon,
       sortOrder:
@@ -451,19 +456,19 @@ export default function TenantsPage() {
     {
       title: '活跃成员',
       key: 'members',
-      width: '19.1%',
+      width: '18.75%',
       render: (_, record) => cells.members(record)
     },
     {
       title: '运行实例',
       key: 'instances',
-      width: '18.6%',
+      width: '18.25%',
       render: (_, record) => cells.instances(record)
     },
     {
       title: '本月费用',
       key: 'cost',
-      width: '17.2%',
+      width: '16.85%',
       render: (_, record) => cells.cost(record)
     },
     {
@@ -545,12 +550,13 @@ export default function TenantsPage() {
                   actions={
                     <>
                       {canManage && (
-                        <ManagementRouteButton color="default" variant="outlined" to={analysisHref}>
+                        <ManagementRouteButton color="primary" variant="filled" to={analysisHref}>
                           用量分析
                         </ManagementRouteButton>
                       )}
                       <UnifiedSearchInput
                         className="platform-resource-search"
+                        presentation="navigation"
                         aria-label="搜索企业名称或 ID"
                         placeholder="搜索企业"
                         allowClear
@@ -903,7 +909,11 @@ export default function TenantsPage() {
         onOk={() => createForm.submit()}
         confirmLoading={createTenant.isPending}
         closable={!createTenant.isPending}
-        cancelButtonProps={{ disabled: createTenant.isPending }}
+        cancelButtonProps={{
+          color: 'primary',
+          variant: 'filled',
+          disabled: createTenant.isPending
+        }}
         okText={createTenant.isPending ? '创建中…' : '创建企业'}
         cancelText="取消"
       >
@@ -950,8 +960,12 @@ export default function TenantsPage() {
         destroyOnHidden
         overlaySize="standard"
         okText={suspendTenant.isPending ? '冻结中…' : '确认冻结'}
-        okButtonProps={{ danger: true }}
-        cancelButtonProps={{ variant: 'outlined' }}
+        okButtonProps={{ danger: true, variant: 'filled' }}
+        cancelButtonProps={{
+          color: 'primary',
+          variant: 'filled',
+          disabled: suspendTenant.isPending
+        }}
         cancelText="取消"
         confirmLoading={suspendTenant.isPending}
         onCancel={requestCloseFreeze}
@@ -980,7 +994,7 @@ export default function TenantsPage() {
             />
           </Form.Item>
           <ImpactConfirmation />
-          <StatusNotice as="p" tone="error">
+          <StatusNotice as="p" tone="error" icon={<TriangleAlert size={17} aria-hidden />}>
             成员将无法访问平台服务。冻结后无法在控制台解除，请确认已通知相关成员。
           </StatusNotice>
         </Form>
@@ -1003,6 +1017,11 @@ export default function TenantsPage() {
       )}
     </ProPageContainer>
   );
+}
+
+function directoryCost(cents: number) {
+  if (cents % 100 !== 0 || interfaceLocale() !== 'zh-CN') return formatCost(cents);
+  return '¥' + (cents / 100).toLocaleString('zh-CN').replaceAll(',', '\u00a0');
 }
 
 function UnavailableStat() {
@@ -1045,7 +1064,7 @@ function FreezeImpact({ tenant }: { tenant: TenantDTO | null }) {
           value: tenant.summary
             ? tenant.summary.monthlyCostCents === null
               ? '费用未完整计价'
-              : formatCostByCurrency(undefined, tenant.summary.monthlyCostCents)
+              : formatCost(tenant.summary.monthlyCostCents)
             : undefined
         }
       ]}

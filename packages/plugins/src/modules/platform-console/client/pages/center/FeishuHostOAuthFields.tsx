@@ -11,10 +11,12 @@ import { UNSUPPORTED_REASON } from './loginHostForm';
 export function FeishuHostOAuthFields({
   form,
   hostname,
+  onlyLoginMethod,
   settings
 }: {
   form: FormInstance<HostOAuthFormValues>;
   hostname: string;
+  onlyLoginMethod?: boolean;
   settings: HostOAuthSettings;
 }) {
   const { t } = useTranslation();
@@ -77,7 +79,22 @@ export function FeishuHostOAuthFields({
       </Form.Item>
       <Form.Item label={t('loginHostDetailPage.feishuLoginTitle')}>
         <div className="feishu-setup-switch">
-          <Form.Item name="enabled" valuePropName="checked" noStyle>
+          <Form.Item
+            name="enabled"
+            valuePropName="checked"
+            noStyle
+            rules={
+              onlyLoginMethod
+                ? [
+                    {
+                      type: 'enum',
+                      enum: [true],
+                      message: interfaceCopy('请先启用密码登录，再关闭飞书登录。')
+                    }
+                  ]
+                : []
+            }
+          >
             <Switch aria-label={t('loginHostDetailPage.oauthEnable')} />
           </Form.Item>
           {enabled ? interfaceCopy('开启') : interfaceCopy('关闭')}
@@ -115,7 +132,7 @@ export function FeishuHostOAuthFields({
               }
             ]}
           >
-            <Input placeholder={`https://${hostname}/auth/callback?provider=feishu`} />
+            <Input placeholder={`https://${hostname}/auth/callback/feishu`} />
           </Form.Item>
           <Button
             type="link"

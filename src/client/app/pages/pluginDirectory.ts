@@ -228,8 +228,26 @@ function shelfRank(pkg: PluginPackage) {
   return index === -1 ? unranked : index;
 }
 
-/** Regroup an already filtered plugin list. Does not change which plugins match a purpose tag. */
-export function arrangePluginShelves(rows: CatalogRow[], language: string) {
+const collaborationKeys = ['whiteboard', 'sessions', 'feishu', 'todos', 'data', 'documents'];
+export function isCollaborationPlugin(pkg: PluginPackage) {
+  return packageOrigin(pkg) === 'builtin' && collaborationKeys.includes(pluginCatalogKey(pkg));
+}
+
+/** Regroup the filtered directory without changing source or installation status. */
+export function arrangePluginShelves(
+  rows: CatalogRow[],
+  language: string,
+  view: 'shelves' | 'search' | 'collaboration' = 'shelves'
+) {
+  if (view === 'collaboration') {
+    const plugins = rows.filter(({ pkg }) => isCollaborationPlugin(pkg));
+    plugins.sort(
+      (a, b) =>
+        collaborationKeys.indexOf(pluginCatalogKey(a.pkg)) -
+        collaborationKeys.indexOf(pluginCatalogKey(b.pkg))
+    );
+    return plugins.length ? [{ key: 'collaboration', label: '协作插件', rows: plugins }] : [];
+  }
   const grouped = new Map<PluginShelf, CatalogRow[]>();
   for (const row of rows) {
     const shelf = pluginShelf(row.pkg);
@@ -237,7 +255,7 @@ export function arrangePluginShelves(rows: CatalogRow[], language: string) {
     list.push(row);
     grouped.set(shelf, list);
   }
-  return shelfSequence.flatMap((key) => {
+  const shelves = shelfSequence.flatMap((key) => {
     const items = grouped.get(key);
     if (!items?.length) return [];
     items.sort((a, b) => {
@@ -246,6 +264,9 @@ export function arrangePluginShelves(rows: CatalogRow[], language: string) {
     });
     return [{ key, label: pluginShelves[key], rows: items }];
   });
+  return view === 'search' && shelves.length > 1
+    ? [{ key: 'search', label: '搜索结果', rows: shelves.flatMap((shelf) => shelf.rows) }]
+    : shelves;
 }
 
 export function packagePurpose(pkg: PluginPackage): PluginPurpose {

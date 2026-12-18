@@ -410,6 +410,20 @@ it.skipIf(!workflowRoot)(
         ])
       });
 
+      const badReference = structuredClone(workflow);
+      badReference.nodes[0]!.verify.arguments.id.from = 'step_output';
+      await save('workflow.json', badReference);
+      expect(await validate()).toMatchObject({
+        status: 'invalid',
+        errors: [
+          {
+            stage: 'graph',
+            code: 'UNRESOLVED_REFERENCE',
+            detail: 'step_output',
+            hint: expect.stringContaining('"from":"receipt"')
+          }
+        ]
+      });
       await save('workflow.json', workflow);
       expect(await validate()).toMatchObject({ status: 'awaiting_proposal' });
       const unobserved = JSON.parse(JSON.stringify(proposal)) as typeof proposal;

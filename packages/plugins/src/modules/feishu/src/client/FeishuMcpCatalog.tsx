@@ -121,6 +121,7 @@ function ToolRow({
         open={open}
         title={<span className="feishu-permission-title">{title}</span>}
         mobileCentered
+        rootClassName="feishu-mcp-review-dialog"
         overlaySize="picker"
         destroyOnHidden
         onCancel={() => setOpen(false)}
@@ -296,6 +297,17 @@ export function FeishuMcpCatalog({
       {!matches.length ? (
         <StatusNotice as="p" tone="neutral">
           {copy('没有匹配的工具，请调整关键词或筛选条件。')}
+          <Button
+            type="link"
+            onClick={() => {
+              setSearch('');
+              setRisk('all');
+              setStatus('all');
+              setPage(0);
+            }}
+          >
+            {copy('清除筛选')}
+          </Button>
         </StatusNotice>
       ) : (
         <ul className="feishu-mcp-tools">

@@ -241,6 +241,53 @@ describe('InteractionDock', () => {
     expect(onDecideApproval).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps provider facts, the original digest and decision together for plugin approval', async () => {
+    const pluginRequest: ApprovalRequest = {
+      ...request,
+      action: '飞书 · 追加段落',
+      provider: '飞书',
+      executor: '发布助手',
+      fields: [{ label: '内容', value: '修改：调整时间' }],
+      changes: ['内容：修改：调整时间'],
+      more: 0
+    };
+    const onDecideApproval = vi.fn().mockResolvedValue(undefined);
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[pluginRequest]}
+        onAnswer={vi.fn()}
+        onDecideApproval={onDecideApproval}
+      />
+    );
+    const card = within(screen.getByRole('article', { name: '需要确认：飞书 · 追加段落' }));
+    expect(card.getByRole('heading', { name: '追加段落' })).toBeTruthy();
+    for (const value of ['飞书', '发布助手', '修改：调整时间', pluginRequest.target!])
+      expect(card.getByText(value)).toBeTruthy();
+    fireEvent.click(await card.findByRole('button', { name: '仅本次允许' }));
+    await waitFor(() => expect(onDecideApproval).toHaveBeenCalledWith(pluginRequest, 'approved'));
+  });
+
+  it('blocks approval while a plugin receipt is unavailable and still allows rejection', async () => {
+    const missing = { ...request, provider: 'Gitee', unavailable: true };
+    const onDecideApproval = vi.fn().mockResolvedValue(undefined);
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[missing]}
+        onAnswer={vi.fn()}
+        onDecideApproval={onDecideApproval}
+      />
+    );
+    expect(await screen.findByRole('button', { name: '仅本次允许' })).toHaveProperty(
+      'disabled',
+      true
+    );
+    expect(screen.getByRole('alert').textContent).toContain('调用内容暂时无法读取');
+    fireEvent.click(screen.getByRole('button', { name: '拒绝' }));
+    await waitFor(() => expect(onDecideApproval).toHaveBeenCalledWith(missing, 'rejected'));
+  });
+
   it('keeps a failed decision on the card', async () => {
     render(
       <InteractionDock

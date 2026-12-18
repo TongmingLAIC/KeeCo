@@ -1,0 +1,187 @@
+.knowledge-schedule.brief-drawer .brief-content {
+  padding: 12px 32px 6px;
+}
+.knowledge-schedule .brief-content,
+.knowledge-schedule .brief-content > .content-loading-boundary,
+.knowledge-schedule .brief-content > .content-loading-boundary > .content-loading-body {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+}
+.knowledge-schedule .brief-content > .content-loading-boundary {
+  flex-shrink: 0;
+}
+@media (max-width: 767px) {
+  .knowledge-schedule.brief-drawer .brief-content {
+    padding-inline: 16px;
+  }
+}
+.knowledge-schedule-content {
+  display: flex;
+  padding-inline: 4px;
+  flex-direction: column;
+  flex-grow: 1;
+  min-width: 0;
+  color: var(--keeco-catalog-secondary);
+  font-size: var(--keeco-font-body);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.knowledge-schedule-content > p {
+  margin: 0 0 20px;
+}
+.knowledge-schedule-content > .knowledge-form {
+  color: var(--keeco-catalog-heading);
+  margin-block-end: 24px;
+}
+.knowledge-schedule .knowledge-schedule-content > .knowledge-schedule-next {
+  display: grid;
+  gap: 10px;
+  min-height: 140px;
+  padding: 20px;
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-catalog-tint);
+  color: var(--keeco-catalog-secondary);
+  white-space: pre-wrap;
+  text-decoration: none;
+}
+.knowledge-schedule-next strong {
+  color: var(--keeco-catalog-heading);
+  font-size: var(--keeco-font-title);
+}
+.knowledge-schedule-next .knowledge-inline {
+  color: var(--keeco-catalog-accent);
+  gap: 8px;
+}
+.knowledge-schedule-state {
+  font-size: var(--keeco-font-label);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.knowledge-schedule-state::before {
+  content: '';
+  height: 6px;
+  width: 6px;
+  border-radius: var(--keeco-radius-round);
+  background: currentColor;
+}
+.knowledge-schedule-content [data-enabled='true'] {
+  color: var(--keeco-color-success-on-soft);
+}
+.knowledge-schedule-values {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  grid-auto-rows: minmax(40px, auto);
+  column-gap: 16px;
+  margin: 10px 0 8px;
+}
+.knowledge-schedule-values :is(dt, button, a) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.knowledge-schedule-values dd {
+  margin: 0;
+  justify-self: end;
+  text-align: end;
+  color: var(--keeco-catalog-heading);
+}
+.knowledge-schedule .knowledge-schedule-values dd :is(button, a) {
+  font: inherit;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  min-height: 38px;
+  text-align: inherit;
+}
+.knowledge-schedule-content svg {
+  flex: none;
+}
+.knowledge-schedule-content :is(h3, p) {
+  margin-block-start: 0;
+}
+.knowledge-schedule-content h3 {
+  margin: 0;
+  font-size: var(--keeco-font-content);
+  color: var(--keeco-catalog-heading);
+}
+.knowledge-schedule-requirements,
+.knowledge-schedule-history {
+  padding: 16px 0;
+  border-top: 1px solid var(--keeco-catalog-border);
+}
+.knowledge-schedule-requirements p {
+  margin: 16px 0;
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-catalog-body);
+  white-space: pre-wrap;
+  line-height: 1.8;
+}
+.knowledge-schedule-requirements .knowledge-inline {
+  flex-wrap: wrap;
+}
+.knowledge-schedule
+  :is(.knowledge-schedule-requirements, .brief-actions)
+  [data-button-type]:not([data-button-type='primary']) {
+  color: var(--keeco-catalog-accent);
+  border-color: color-mix(
+    in srgb,
+    var(--keeco-catalog-accent) 17%,
+    var(--keeco-color-bg-container)
+  );
+}
+.knowledge-schedule :is(.knowledge-schedule-requirements, .brief-actions) [data-button-type] {
+  min-height: 38px;
+}
+.knowledge-schedule-history h3 {
+  margin-block-end: 16px;
+}
+.knowledge-schedule .knowledge-schedule-history > a {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-catalog-secondary);
+  text-decoration: none;
+}
+.knowledge-schedule-history b {
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-catalog-heading);
+}
+.knowledge-schedule-history time {
+  display: block;
+  margin-top: 3px;
+}
+.knowledge-schedule-icon {
+  display: grid;
+  height: 36px;
+  place-items: center;
+  border-radius: var(--keeco-radius-md);
+  background: color-mix(in srgb, var(--keeco-color-success) 12%, transparent);
+  color: var(--keeco-color-success-on-soft);
+}
+.knowledge-schedule-note {
+  margin-block-start: auto;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--keeco-catalog-canvas);
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-catalog-body);
+}
+.knowledge-schedule
+  :is(
+    .knowledge-schedule-next:hover strong,
+    .knowledge-schedule-values dd :is(button, a):hover,
+    .knowledge-schedule-history a:hover b
+  ) {
+  color: var(--keeco-catalog-accent);
+}

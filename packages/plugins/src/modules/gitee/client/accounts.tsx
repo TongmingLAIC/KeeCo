@@ -6,6 +6,7 @@ import { giteeLogoUrl } from '@keeco/shared/assets/logos';
 export const giteeAccountPresentation: AccountPresentation = {
   title: 'Gitee',
   icon: <img src={giteeLogoUrl} alt="" />,
+  domain: 'gitee.com',
   connectorIds: ['gitee'],
   accessTitle: '代码仓库访问权限',
   resourceTitle: '代码仓库',

@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Building2, ChevronDown, Globe2, Link2, Plus, QrCode, Radio, ScanLine } from 'lucide-react';
 import { desktopConnectionLink, type PeerConnectionsStatus } from '@keeco/contracts';
-import { Button, Dropdown, type MenuProps } from '@keeco/components/basic';
+import { Button, Dropdown } from '@keeco/components/basic';
 import { ConnectionActionButton } from '@keeco/components/advanced/market/PluginAccountRow';
 import { AccountConnectionCode } from '@keeco/plugins/connections/client/AccountConnectionCode';
 import { PeerConnectDialog } from '@keeco/plugins/connections/client/PeerConnectDialog';
@@ -18,18 +18,21 @@ import { accountConnectionQueryKey } from '@keeco/shared/hooks/useAccountConnect
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { StarmapAddDialog } from './StarmapAddDialog';
 import { nativeCodeScanner } from '@keeco/shared/scan/codeScanner';
 
 type ConnectionAction = 'scan' | 'code' | 'nearby' | 'remote' | 'invite' | 'enterprise';
 
 export function StarmapConnectionActions({
   local,
+  standalone,
   peer,
   peerUnavailable,
   enterpriseUnavailable,
   webAvailable
 }: {
   local: boolean;
+  standalone?: boolean;
   peer: PeerConnectionsStatus | undefined;
   peerUnavailable: boolean;
   enterpriseUnavailable: boolean;
@@ -38,7 +41,7 @@ export function StarmapConnectionActions({
   const client = useQueryClient();
   const management = useConnectionManagement();
   const compact = useMobileForm();
-  const [action, setAction] = useState<ConnectionAction | null>(null);
+  const [action, setAction] = useState<ConnectionAction | 'choose' | null>(null);
   const close = () => setAction(null);
   const refreshAccount = useCallback(() => {
     void client.invalidateQueries({ queryKey: accountConnectionQueryKey });
@@ -47,10 +50,12 @@ export function StarmapConnectionActions({
     void client.invalidateQueries({ queryKey: ['local-peer-connections'] });
   }, [client]);
 
+  const controls = <ConnectionManagement local={local} {...management} />;
+  const settings = standalone ? <div hidden>{controls}</div> : controls;
   if (!local)
     return (
       <>
-        <ConnectionManagement local={false} {...management} />
+        {settings}
         {webAvailable && !compact && window.location.protocol === 'https:' && (
           <Button href={desktopConnectionLink(window.location.origin)} variant="outlined">
             {copy('连接本机桌面应用')}
@@ -64,7 +69,7 @@ export function StarmapConnectionActions({
 
   const canInvite = peer?.available && !peer.clientOnly && hostCapability('peerHosting');
   const canJoinRemote = peer?.available && peer.clientOnly && peer.remoteAvailable;
-  const items: MenuProps['items'] = [
+  const items = [
     compact && canInvite
       ? {
           key: 'invite',
@@ -105,6 +110,7 @@ export function StarmapConnectionActions({
       : peerUnavailable
         ? {
             key: 'devices',
+            icon: <Radio size={16} />,
             label: copy('管理设备连接'),
             onClick: () => management.manage('devices')
           }
@@ -121,28 +127,56 @@ export function StarmapConnectionActions({
   ];
   return (
     <>
-      <ConnectionManagement local {...management} />
+      {settings}
       {canInvite && !compact && (
         <Button variant="outlined" icon={<QrCode size={16} />} onClick={() => setAction('invite')}>
           {copy('出示邀请')}
         </Button>
       )}
-      <Dropdown
-        rootClassName={compact ? 'keeco-sheet-actions' : undefined}
-        trigger={['click']}
-        placement="bottomRight"
-        menu={{ items }}
-      >
-        <ConnectionActionButton
-          type="primary"
-          mobileAction={compact ? 'primary' : undefined}
-          icon={<Plus size={16} />}
-          aria-label={copy('添加连接')}
-          aria-haspopup="menu"
+      {standalone ? (
+        <>
+          <Button
+            type="primary"
+            aria-haspopup="dialog"
+            icon={<Plus size={16} />}
+            onClick={() => setAction('choose')}
+          >
+            {copy('添加连接')}
+          </Button>
+          {action === 'choose' && (
+            <SystemScanDialog
+              open
+              startCamera={false}
+              onClose={close}
+              renderManualEntry={(preview, error) => (
+                <StarmapAddDialog
+                  close={close}
+                  preview={preview}
+                  error={error}
+                  options={items.filter((item) => !!item && item.key !== 'code')}
+                />
+              )}
+            />
+          )}
+        </>
+      ) : (
+        <Dropdown
+          rootClassName={compact ? 'keeco-sheet-actions' : undefined}
+          trigger={['click']}
+          placement="bottomRight"
+          menu={{ items }}
         >
-          {copy('添加连接')} <ChevronDown size={14} aria-hidden />
-        </ConnectionActionButton>
-      </Dropdown>
+          <ConnectionActionButton
+            type="primary"
+            mobileAction={compact ? 'primary' : undefined}
+            icon={<Plus size={16} />}
+            aria-label={copy('添加连接')}
+            aria-haspopup="menu"
+          >
+            {copy('添加连接')} <ChevronDown size={14} aria-hidden />
+          </ConnectionActionButton>
+        </Dropdown>
+      )}
       {(action === 'scan' || action === 'code') && (
         <SystemScanDialog
           open

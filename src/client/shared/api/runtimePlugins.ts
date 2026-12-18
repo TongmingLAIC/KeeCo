@@ -46,6 +46,7 @@ const governanceEntry = z.object({
   key: z.string(),
   name: z.string(),
   identifier: z.string(),
+  icon: z.string().optional(),
   entryId: z.string(),
   version: z.string(),
   source: z.string(),

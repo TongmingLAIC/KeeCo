@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import type { SafeWebTransport } from '@keeco/websearch';
+import { WebSearchError, type SafeWebTransport } from '@keeco/websearch';
 import { pluginNetworkReader } from '../../../composition/network-reader.js';
 import { KnowledgeSubscriptionError, type KnowledgeSubscriptionPlans } from './plans.js';
 import type { LocalActor } from '../../../composition/local-authority-contracts.js';
@@ -430,6 +430,8 @@ export class KnowledgeSubscriptionHost {
       signal,
       check
     );
+    // The worker receives only a generic failure. Keep network diagnostics on the host.
+    let addressDenied = false;
     try {
       const result = await previewKnowledgeSource({
         listing,
@@ -438,13 +440,22 @@ export class KnowledgeSubscriptionHost {
         host: {
           call(operation: string, value: unknown) {
             if (operation !== 'network.request') throw Error('knowledge_preview_network_only');
-            return reader(value);
+            return reader(value).catch((error: unknown) => {
+              if (
+                error instanceof WebSearchError &&
+                (error.reason === 'ssrf_blocked' || error.reason === 'dns_unavailable')
+              )
+                addressDenied = true;
+              throw error;
+            });
           }
         }
       });
       if (result.reason === 'listing')
         throw new KnowledgeSubscriptionError(
-          '无法读取这个栏目或订阅地址，请检查网址和网站访问状态。',
+          addressDenied
+            ? '无法确认来源使用公网地址。请检查网址、系统代理和 DNS 设置后重试。'
+            : '无法读取这个栏目或订阅地址，请检查网址和网站访问状态。',
           422
         );
       const parsed = knowledgeSourcePreview.safeParse({

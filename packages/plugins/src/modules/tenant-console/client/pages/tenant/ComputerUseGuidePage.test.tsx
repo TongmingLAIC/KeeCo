@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { ApiError } from '@keeco/shared/api/errors';
@@ -83,6 +83,32 @@ describe('Computer Use authorization', () => {
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
     expect(statusApi.setEnabled).toHaveBeenCalledWith(true, 2);
     expect(await screen.findByText('已允许当前账号使用电脑操作。')).toBeDefined();
+    expect(screen.getByText('已允许')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: '查看当前账号授权详情' }));
+    const detail = within(await screen.findByRole('dialog'));
+    expect(detail.getByText('开启')).toBeDefined();
+    expect(detail.queryByRole('link', { name: '资源授权' })).toBeNull();
+  });
+
+  it('can re-enable a disabled account from its detail using the same revision', async () => {
+    statusApi.status.mockResolvedValue({
+      ...grantedStatus,
+      setting: { enabled: false, revision: 8 }
+    });
+    statusApi.setEnabled.mockImplementation(async () => {
+      statusApi.status.mockResolvedValue({
+        ...grantedStatus,
+        setting: { enabled: true, revision: 9 }
+      });
+    });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: '查看当前账号授权详情' }));
+    const detail = within(await screen.findByRole('dialog'));
+    expect(detail.getByText('已停止电脑操作')).toBeDefined();
+    fireEvent.click(detail.getByRole('button', { name: '重新允许' }));
+    expect(await detail.findByText('已允许电脑操作')).toBeDefined();
+    expect(statusApi.setEnabled).toHaveBeenCalledWith(true, 8);
+    expect(detail.queryByRole('button', { name: '重新允许' })).toBeNull();
   });
 
   it('shows reported permissions, probe time and pinned driver details', async () => {
@@ -245,7 +271,7 @@ describe('Computer Use authorization', () => {
     expect(screen.queryByText('已授予')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     await screen.findByText('已通过');
-    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    fireEvent.click(screen.getByRole('button', { name: '刷新复检' }));
     await screen.findByText(/下方显示上次读取的状态/);
     expect(screen.getAllByText('已授予')).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: '重试' }));

@@ -576,6 +576,8 @@
     },
     "tenant": {
       "sandboxes": "Sandbox ガバナンス",
+      "enterpriseUsage": "企業の使用量分析",
+      "enterpriseAudit": "企業の監査ログ",
       "enterpriseIntegration": "企業連携",
       "defaultPassword": "初期パスワード",
       "speechRecognition": "音声認識"

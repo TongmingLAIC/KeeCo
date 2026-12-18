@@ -283,7 +283,8 @@ def summarize_articles(host: Host, articles: list[dict], request: str, *,
         "输出中文 JSON 对象 {\"title\":\"...\",\"items\":["
         "{\"title\":\"...\",\"text\":\"...\",\"sources\":[\"S1\"]}]}。"
         "每条必须引用资料中实际存在的来源 ID；正文用原创文字，区分事实和推断。"
-        "image_available 只表示来源配图能否合法下载，不是文章事实。"
+        "image_available 只表示是否已获取配图。配图和出处由系统添加。"
+        "正文只写文章内容，不说明配图状态、下载权限或授权结论。"
         "不输出 HTML、Markdown 或 URL。只要提供了资料，items 至少返回一条；"
         "资料不足以支持某项判断时，只摘录可核实事实并明确局限。"
         f"本期为 {now:%Y-%m-%d %H:%M}（北京时间）{slot}，"
@@ -329,8 +330,7 @@ def generate_brief(host: Host, sources: list[Source], request: str, *,
         checkpoint = render(cited_extracts(text_articles, mode, slot), text_articles)
         host.put_artifact("brief.partial.md", "text/markdown",
                           ("> 已采集的原文摘录；这是部分结果。\n\n" + checkpoint).encode())
-    # Download source images before summarization so the model can be told only
-    # whether a legal source image exists. It still cannot choose crawl targets.
+    # The model sees image availability, never crawl targets or licensing claims.
     with TemporaryDirectory(prefix="keeco-brief-images-") as folder:
         progress(host, "images", "正文采集已完成，正在按来源规则处理配图。")
         # Brief pass: one image per article. The remaining candidates stay in

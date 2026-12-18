@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Box, RefreshCw, SquareTerminal, TriangleAlert } from 'lucide-react';
+import {
+  Box,
+  ChevronRight,
+  Container,
+  RefreshCw,
+  SquareTerminal,
+  TriangleAlert
+} from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -38,7 +45,7 @@ function LaneFailure({ forbidden, retry }: { forbidden: boolean; retry: () => vo
   return (
     <PagePanel className="platform-lane-state">
       <ContentState
-        tone={forbidden ? 'warning' : 'error'}
+        tone="warning"
         icon={<TriangleAlert size={32} aria-hidden />}
         title={forbidden ? '当前账号没有查看权限' : '暂时无法读取运行状态'}
         description={
@@ -48,14 +55,16 @@ function LaneFailure({ forbidden, retry }: { forbidden: boolean; retry: () => vo
         }
         actions={
           <>
-            <Button
-              variant="outlined"
-              onClick={() => navigate(rebaseAdminHref('/center', pathname))}
-            >
-              返回首页
-            </Button>
+            {forbidden && (
+              <Button
+                variant="outlined"
+                onClick={() => navigate(rebaseAdminHref('/center', pathname))}
+              >
+                返回首页
+              </Button>
+            )}
             <Button type="primary" onClick={retry}>
-              {forbidden ? '重新加载' : '重试'}
+              重新加载
             </Button>
           </>
         }
@@ -89,6 +98,7 @@ export default function PlatformSandboxesPage() {
           <ExecutionLane
             key={lane.id}
             lane={lane}
+            laneCount={lanes.length}
             stale={Boolean(fleet.error)}
             refresh={() => void fleet.refetch()}
           />
@@ -98,15 +108,17 @@ export default function PlatformSandboxesPage() {
   );
 }
 
-type LaneView = 'detail' | 'diagnosis' | 'capabilities';
+type LaneView = 'detail' | 'diagnosis' | 'capabilities' | 'diagnosis-error';
 type Diagnostic = { result: LaneDiagnosis; at: string; lastSuccess?: string };
 
 function ExecutionLane({
   lane,
+  laneCount,
   stale,
   refresh
 }: {
   lane: LaneSummary;
+  laneCount: number;
   stale: boolean;
   refresh: () => void;
 }) {
@@ -114,7 +126,6 @@ function ExecutionLane({
   const detailQuery = useSandboxDetail('platform', lane.id);
   const diagnose = useSandboxDiagnose('platform');
   const [diagnosis, setDiagnosis] = useState<Diagnostic>();
-  const [failed, setFailed] = useState(false);
   const data = detailQuery.data && readLaneDetail(detailQuery.data);
   const detail = data?.id === lane.id ? data : undefined;
   const provider = detail?.provider || lane.provider;
@@ -153,7 +164,6 @@ function ExecutionLane({
         retry={() => {
           refresh();
           setDiagnosis(undefined);
-          setFailed(false);
           void detailQuery.refetch().then((response) => {
             if (response.isSuccess) diagnose.reset();
           });
@@ -174,7 +184,7 @@ function ExecutionLane({
             (name) => !result.checks.some((check) => check.name === name)
           )
         ) {
-          setFailed(pendingView.current);
+          if (pendingView.current) select('diagnosis-error');
           return;
         }
         const at = new Date().toISOString();
@@ -185,13 +195,14 @@ function ExecutionLane({
             ? at
             : previous?.lastSuccess
         }));
-        setFailed(false);
         if (pendingView.current) select('diagnosis');
       },
-      onError: (error) => setFailed(pendingView.current && !denied(error.status))
+      onError: (error) => {
+        if (pendingView.current && !denied(error.status)) select('diagnosis-error');
+      }
     });
   };
-  if (failed)
+  if (visible && view === 'diagnosis-error')
     return (
       <PagePanel className="platform-lane-state">
         <ContentState
@@ -201,21 +212,23 @@ function ExecutionLane({
           description={
             <>
               宿主暂未响应。检查连接后重新运行诊断。
-              <div>所在通道 · {title}</div>
-              {diagnosis?.lastSuccess && (
-                <div>最近成功 · {formatFullDateTime(diagnosis.lastSuccess)}</div>
-              )}
+              <dl className="platform-fields platform-lane-facts">
+                <div>
+                  <dt>所在通道</dt>
+                  <dd>{title}</dd>
+                </div>
+                {diagnosis?.lastSuccess && (
+                  <div>
+                    <dt>最近成功</dt>
+                    <dd>{formatFullDateTime(diagnosis.lastSuccess)}</dd>
+                  </div>
+                )}
+              </dl>
             </>
           }
           actions={
             <>
-              <Button
-                variant="outlined"
-                onClick={() => {
-                  setFailed(false);
-                  select();
-                }}
-              >
+              <Button variant="outlined" onClick={() => select()}>
                 返回列表
               </Button>
               <Button type="primary" loading={diagnose.isPending} onClick={run}>
@@ -233,6 +246,11 @@ function ExecutionLane({
   const network = detail?.networkPolicy ? label(networkLabels, detail.networkPolicy) : '—';
   const showCheck = () => (diagnosis ? select('diagnosis') : void run());
   const showList = () => select('capabilities');
+  const capabilityLink = (
+    <Button type="link" className="platform-lane-link" onClick={showList}>
+      查看列表 <ChevronRight size={16} aria-hidden />
+    </Button>
+  );
   const rows = [
     {
       name: '运行方式',
@@ -281,6 +299,7 @@ function ExecutionLane({
       <PagePanel
         flush
         title={title}
+        className="platform-lane-list"
         extra={
           <>
             <Button
@@ -312,7 +331,7 @@ function ExecutionLane({
           columns={[
             {
               title: '检查项',
-              width: '31%',
+              width: '32.3%',
               render: (_, row) => (
                 <ListItemButton variant="cell" className="platform-lane-name" onClick={row.open}>
                   <SquareTerminal size={18} aria-hidden />
@@ -320,7 +339,7 @@ function ExecutionLane({
                 </ListItemButton>
               )
             },
-            { title: '说明', dataIndex: 'description', width: '24%' },
+            { title: '说明', dataIndex: 'description', width: '23.4%' },
             {
               title: '状态',
               width: '22%',
@@ -342,15 +361,15 @@ function ExecutionLane({
         />
         <div className="platform-table-footer">当前显示 {rows.length} 条记录</div>
       </PagePanel>
-      {selected && (
+      {selected && (visible || laneCount === 1) && (
         <Drawer
           open
           onClose={() => select()}
-          rootClassName="keeco-platform-drawer"
+          rootClassName="keeco-platform-drawer platform-lane-drawer"
           destroyOnHidden
           title={
             <div className="platform-detail-heading">
-              <SquareTerminal size={18} aria-hidden />
+              <Container size={20} aria-hidden />
               <div>
                 <strong>
                   {showTools ? '可调用能力' : showDiagnosis ? '诊断结果' : '隔离环境详情'}
@@ -420,7 +439,7 @@ function ExecutionLane({
                       <dt>{copy?.title ?? check.name}</dt>
                       <dd>
                         <Tooltip title={copy ? (ok ? copy.ok : copy.degraded) : check.detail}>
-                          <Tag variant="filled" color={ok ? 'success' : 'warning'}>
+                          <Tag variant="filled" color={ok ? 'processing' : 'warning'}>
                             {ok ? '已通过' : '需关注'}
                           </Tag>
                         </Tooltip>
@@ -435,11 +454,7 @@ function ExecutionLane({
                 </div>
                 <div>
                   <dt>注册能力</dt>
-                  <dd>
-                    <Button type="link" onClick={showList}>
-                      查看列表
-                    </Button>
-                  </dd>
+                  <dd>{capabilityLink}</dd>
                 </div>
               </dl>
               {checks.some((check) => check.name === 'cleanup' && check.status === 'ok') && (
@@ -458,6 +473,7 @@ function ExecutionLane({
             />
           ) : (
             <>
+              <p>当前宿主配置了 {laneCount} 条隔离通道。</p>
               <dl className="platform-fields">
                 <div>
                   <dt>运行方式</dt>
@@ -465,7 +481,15 @@ function ExecutionLane({
                 </div>
                 <div>
                   <dt>系统级隔离</dt>
-                  <dd>{detail.osIsolation == null ? '—' : isolation ? '已验证' : '未验证'}</dd>
+                  <dd>
+                    {detail.osIsolation == null ? (
+                      '—'
+                    ) : (
+                      <Tag variant="filled" color={isolation ? 'processing' : 'warning'}>
+                        {isolation ? '已验证' : '未验证'}
+                      </Tag>
+                    )}
+                  </dd>
                 </div>
                 <div>
                   <dt>网络策略</dt>
@@ -477,11 +501,7 @@ function ExecutionLane({
                 </div>
                 <div>
                   <dt>可调用能力</dt>
-                  <dd>
-                    <Button type="link" onClick={showList}>
-                      查看列表
-                    </Button>
-                  </dd>
+                  <dd>{capabilityLink}</dd>
                 </div>
                 <div>
                   <dt>修复预览</dt>

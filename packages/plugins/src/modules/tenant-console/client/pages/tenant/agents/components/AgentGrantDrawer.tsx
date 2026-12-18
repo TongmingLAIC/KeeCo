@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Bot } from 'lucide-react';
+import { UserRoundKey } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { App, Button, Drawer, Select, Switch, Disclosure } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -161,7 +161,7 @@ export function AgentGrantDrawer({
   return (
     <Drawer
       open
-      title={<RecordOverlayTitle icon={Bot}>使用授权</RecordOverlayTitle>}
+      title={<RecordOverlayTitle icon={UserRoundKey}>使用授权</RecordOverlayTitle>}
       overlaySize="standard"
       onClose={() => {
         if (!update.isPending && !install.isPending) onClose();

@@ -362,3 +362,28 @@ it('keeps a connected account manageable when service discovery fails and restor
   fireEvent.click(section.getByRole('button', { name: '重试' }));
   expect(await section.findByRole('button', { name: '连接另一个账号' })).toBeTruthy();
 });
+
+it('shows catalog consent before starting Gitee authorization and cancels without sending credentials', async () => {
+  rows = [];
+  setup(false, true);
+  fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await dialog.findByRole('button', { name: '连接 Gitee' });
+  expect(dialog.getByText('初次连接仅启用仓库和分支读取。')).toBeTruthy();
+  fireEvent.click(dialog.getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(request.mock.calls.some(([, body]) => body?.action === 'start')).toBe(false);
+});
+
+it('reviews the selected service account and cancels disconnection without revoking access', async () => {
+  rows = [{ ...connection, status: 'active' }];
+  setup(false, true);
+  fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
+  const account = within(await screen.findByRole('dialog'));
+  expect(account.getByText('读取仓库')).toBeTruthy();
+  fireEvent.click(account.getByRole('button', { name: '断开连接' }));
+  const confirm = within(await screen.findByRole('dialog', { name: '断开「owner」的连接？' }));
+  fireEvent.click(confirm.getByRole('button', { name: '取消' }));
+  expect(request.mock.calls.some(([path]) => path.endsWith('/disconnect'))).toBe(false);
+  expect(account.getByText('读取仓库')).toBeTruthy();
+});

@@ -394,7 +394,7 @@ export function PluginConfigSection({
 }: PluginConfigSectionProps) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
 
   const [picker, setPicker] = useState<{ kind: PluginSource; source: PickerSource }>();
   /** Per-project operation-narrowing editor state inside the picker. */

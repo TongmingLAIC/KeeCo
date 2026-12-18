@@ -1,3 +1,4 @@
+import { pluginDialogSlots } from '@keeco/components/advanced/market/PluginWorkspaceDialog';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectAccountRow,
@@ -869,6 +870,7 @@ export function LocalPeerConnections({
         />
       )}
       <Modal
+        classNames={pluginDialogSlots}
         title={
           <span className="connection-flow-title">
             {interfaceCopy(

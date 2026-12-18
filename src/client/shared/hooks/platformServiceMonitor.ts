@@ -73,6 +73,7 @@ export interface ServiceMonitorResponse {
   node: { name: string };
   monitoring: {
     available: boolean;
+    intervalMs?: number;
     reason: string | null;
     since: string | null;
     lastSampleAt: string | null;
@@ -88,6 +89,8 @@ export interface MetricsRangePoint {
 
 export interface MetricsRangeResponse {
   service: string;
+  from?: number;
+  to?: number;
   status: ServiceCollectionStatus;
   statusReason?: string;
   since: string | null;
@@ -126,6 +129,8 @@ export function useServiceMetricsRange(
     queryFn: async () => {
       const raw = await apiQuery<{
         service: string;
+        from?: number;
+        to?: number;
         status: MetricsRangeResponse['status'];
         statusReason?: string;
         since: string | null;

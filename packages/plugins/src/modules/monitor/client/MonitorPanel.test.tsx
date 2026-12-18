@@ -129,13 +129,18 @@ it('filters task statistics and diagnostics by the executing agent, independentl
     ]
   });
   mount();
-  fireEvent.click(await screen.findByRole('button', { name: /筛选智能体/ }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: /审校 · writer-1/ }));
+  await screen.findByText('另一项任务');
+  fireEvent.click(await screen.findByRole('button', { name: /筛选任务/ }));
+  const filters = within(await screen.findByRole('dialog', { name: '筛选任务' }));
+  fireEvent.mouseDown(filters.getByRole('combobox', { name: '筛选智能体' }));
+  fireEvent.click(await screen.findByText(/审校 · writer-1 · 1/));
+  expect(screen.getByText('另一项任务')).toBeTruthy();
+  fireEvent.click(filters.getByRole('button', { name: '应用筛选' }));
   expect(screen.getByText('0 项成功 · 1 项失败 · 0 项取消')).toBeTruthy();
   expect(screen.queryByText('另一项任务')).toBeNull();
   expect(screen.queryByText('未署名任务')).toBeNull();
   fireEvent.click(screen.getByRole('link', { name: '效率诊断' }));
-  expect(screen.getByRole('button', { name: /筛选智能体 · 审校 · writer-1/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /筛选任务 · 审校 · writer-1/ })).toBeTruthy();
   expect(screen.getByRole('button', { name: '定位步骤 · ' + run.title })).toBeTruthy();
   expect(apiQuery).toHaveBeenCalledOnce();
 });
@@ -154,7 +159,7 @@ it('shows measured wall time, individual tool failures, costs and the source ses
       inheritTenantScope: false
     })
   );
-  expect(screen.getByRole('img', { name: '5 分钟及以上 · 1' })).toBeTruthy();
+  expect(screen.getByRole('img', { name: '≥ 60 秒 · 1' })).toBeTruthy();
   expect(apiQuery).toHaveBeenCalledOnce();
   fireEvent.click(title);
   const details = within(await screen.findByRole('region', { name: '任务详情' }));
@@ -195,8 +200,10 @@ it('clears prior data on revocation, retries and never carries a report across o
   expect(screen.getByRole('link', { name: '管理 System One' }).getAttribute('href')).toBe(
     '/market/plugins?plugin=%40keeco%2Fplugins%2Fsystem-one'
   );
-  fireEvent.click(screen.getByRole('button', { name: '统计范围' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '近 30 天' }));
+  fireEvent.click(screen.getByRole('button', { name: /筛选任务/ }));
+  const filter = within(await screen.findByRole('dialog', { name: '筛选任务' }));
+  fireEvent.click(filter.getByRole('button', { name: '查看近 30 天的全部任务' }));
+  fireEvent.click(filter.getByRole('button', { name: '应用筛选' }));
   await screen.findByText(run.title);
   expect(apiQuery).toHaveBeenLastCalledWith(
     '/api/v1/agent-activity/monitor',
@@ -224,9 +231,9 @@ it('refreshes live measurements, excludes unfinished tasks from the distribution
   mount();
   await screen.findByText('任务结束后会显示耗时分布。');
   expect(screen.getByText(/部分任务记录不完整/)).toBeTruthy();
-  expect(screen.queryByRole('img', { name: '5 分钟及以上 · 1' })).toBeNull();
+  expect(screen.queryByRole('img', { name: '≥ 60 秒 · 1' })).toBeNull();
   await act(() => vi.advanceTimersByTimeAsync(15_000));
-  await screen.findByRole('img', { name: '5 分钟及以上 · 1' });
+  await screen.findByRole('img', { name: '≥ 60 秒 · 1' });
   fireEvent.click(screen.getByRole('switch', { name: '自动刷新' }));
   await act(() => vi.advanceTimersByTimeAsync(30_000));
   expect(apiQuery).toHaveBeenCalledTimes(2);
@@ -483,7 +490,7 @@ it('aborts a pending detail on return and withdraws the dashboard on deactivatio
   fireEvent.click(await screen.findByText(run.title));
   const signal = vi.mocked(apiQuery).mock.calls[1]?.[1]?.signal;
   expect(signal?.aborted).toBe(false);
-  fireEvent.click(screen.getByRole('link', { name: '任务概览' }));
+  fireEvent.click(screen.getByRole('link', { name: '返回任务概览' }));
   expect(signal?.aborted).toBe(true);
   fireEvent.click(await screen.findByRole('button', { name: '加载更早任务' }));
   await screen.findByText('依赖服务暂不可用');
@@ -597,7 +604,7 @@ it('opens the precise reply across pages without loading recent runs and links b
   fireEvent.click(output);
   expect(info.getByText('#3 · reply:two:receipt')).toBeTruthy();
   expect(document.activeElement).toBe(output);
-  fireEvent.click(screen.getByRole('link', { name: '任务概览' }));
+  fireEvent.click(screen.getByRole('link', { name: '返回任务概览' }));
   await screen.findByText(run.title);
 });
 
@@ -813,4 +820,35 @@ it('filters decision fallbacks across tasks and opens the matching supervision r
   expect(info.getByText('分支判断把握不足，已交回原模型')).toBeTruthy();
   fireEvent.click(info.getByRole('button', { name: '查看模型调用' }));
   expect(info.getByText('workflow-model')).toBeTruthy();
+});
+
+it('commits the chosen comparison only on apply, then drills into tool usage', async () => {
+  vi.mocked(apiQuery).mockResolvedValue(report);
+  mount('/?monitorView=comparison');
+  const picker = await screen.findByRole('button', { name: /对比维度 · 时段/ });
+  fireEvent.click(picker);
+  const dialog = within(await screen.findByRole('dialog', { name: '对比维度' }));
+  fireEvent.mouseDown(dialog.getByRole('combobox', { name: '分组方式' }));
+  fireEvent.click(await screen.findByText('工具', { selector: '.ant-select-item-option-content' }));
+  expect(screen.queryByRole('button', { name: 'web.fetch' })).toBeNull();
+  fireEvent.click(dialog.getByRole('button', { name: '应用对比' }));
+  expect(await screen.findByRole('button', { name: 'web.fetch' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /对比维度 · 工具/ })).toBeTruthy();
+  expect(apiQuery).toHaveBeenCalledTimes(1);
+});
+
+it('counts each finished run in one time interval and omits ongoing tasks', async () => {
+  const durations = [4999, 5000, 10000, 20000, 30000, 60000];
+  vi.mocked(apiQuery).mockResolvedValueOnce({
+    ...report,
+    runs: [
+      ...durations.map((elapsedMs) => ({ ...run, runId: String(elapsedMs), elapsedMs })),
+      { ...run, runId: 'active', status: 'running', elapsedMs: 5000 }
+    ]
+  });
+  mount();
+  await screen.findByRole('img', { name: '< 5 秒 · 1' });
+  for (const label of ['5–10 秒', '10–20 秒', '20–30 秒', '30–60 秒', '≥ 60 秒']) {
+    expect(screen.getByRole('img', { name: label + ' · 1' })).toBeTruthy();
+  }
 });

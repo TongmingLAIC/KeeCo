@@ -1,3 +1,5 @@
+import { SessionActionCard } from '@keeco/components/advanced/SessionActionCard';
+import { ReviewContent } from '@keeco/components/basic/ReviewContent';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
@@ -20,8 +22,7 @@ export function AuthoringToolApprovals({
   sessionId: string;
   enabled: boolean;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
+  useInterfaceLanguage();
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const query = useQuery({
@@ -34,6 +35,7 @@ export function AuthoringToolApprovals({
     refetchInterval: enabled ? 1000 : false
   });
   const decide = async (approval: Approval, decision: 'approved' | 'rejected') => {
+    if (busy) return;
     setBusy(approval.callId);
     setError(undefined);
     try {
@@ -43,7 +45,7 @@ export function AuthoringToolApprovals({
       );
       await query.refetch();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '授权操作未完成');
+      setError(cause instanceof Error ? cause.message : interfaceCopy('操作失败，请重试。'));
     } finally {
       setBusy(undefined);
     }
@@ -53,22 +55,45 @@ export function AuthoringToolApprovals({
     return (
       <StatusNotice as="p" tone="error" role="alert">
         {interfaceCopy('工具授权读取失败，请刷新后重试。')}
+        <Button type="text" disabled={query.isFetching} onClick={() => void query.refetch()}>
+          {interfaceCopy('重试')}
+        </Button>
       </StatusNotice>
     );
   if (!query.data?.approvals.length) return null;
   return (
     <section aria-label={interfaceCopy('创建与优化的工具授权')}>
       {query.data.approvals.map((approval) => (
-        <div key={approval.callId}>
-          <strong>{approval.capability}</strong>
-          <pre>{JSON.stringify(approval.arguments, null, 2)}</pre>
-          <Button disabled={Boolean(busy)} onClick={() => void decide(approval, 'approved')}>
-            {interfaceCopy('允许本次操作')}
-          </Button>
-          <Button disabled={Boolean(busy)} onClick={() => void decide(approval, 'rejected')}>
-            {interfaceCopy('拒绝')}
-          </Button>
-        </div>
+        <SessionActionCard
+          key={approval.runId + ':' + approval.callId + ':' + approval.requestDigest}
+          provider={interfaceCopy('KeeCo 创作')}
+          title={interfaceCopy('工具授权')}
+          status={interfaceCopy(busy === approval.callId ? '正在处理…' : '待确认')}
+          fields={[{ label: interfaceCopy('工具'), value: approval.capability }]}
+          actions={
+            <>
+              <Button
+                variant="outlined"
+                disabled={Boolean(busy)}
+                onClick={() => void decide(approval, 'rejected')}
+              >
+                {interfaceCopy('拒绝')}
+              </Button>
+              <Button
+                type="primary"
+                disabled={Boolean(busy)}
+                onClick={() => void decide(approval, 'approved')}
+              >
+                {interfaceCopy('允许本次操作')}
+              </Button>
+            </>
+          }
+        >
+          <ReviewContent
+            label={interfaceCopy('操作参数')}
+            sections={[{ content: JSON.stringify(approval.arguments, null, 2) }]}
+          />
+        </SessionActionCard>
       ))}
       {error && (
         <StatusNotice as="p" tone="error" role="alert">

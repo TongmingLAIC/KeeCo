@@ -304,7 +304,15 @@ function evidenceGaps(proposal, order, catalog, evidence) {
 
 const stageError = (stage, error) => {
   const [code, ...detail] = String(error?.message ?? error).split(': ');
-  return { stage, code, ...(detail.length ? { detail: detail.join(': ') } : {}) };
+  const diagnostic = { stage, code, ...(detail.length ? { detail: detail.join(': ') } : {}) };
+  if (stage === 'graph' && code === 'UNRESOLVED_REFERENCE')
+    return {
+      ...diagnostic,
+      hint:
+        '引用仅含 from 和 path。表单核对写入回执时，在同一节点的 verify.arguments 使用 {"from":"receipt","path":"/id"}（路径按实际响应调整）。' +
+        '工作流输入用 input，表单字段用 fields。下游节点引用祖先输出时，将 from 设为 depends_on 链中实际的节点 id。'
+    };
+  return diagnostic;
 };
 const graphNodes = (order) => order.map(({ id, type, tool }) => ({ id, type, tool }));
 

@@ -34,6 +34,15 @@ const MAX_CHANGES = 4;
 
 const FIELD_LABELS: Record<string, string> = {
   path: '文件',
+  title: '标题',
+  method: '方法',
+  branch: '分支',
+  head: '来源分支',
+  base: '目标分支',
+  repo: '代码仓库',
+  repository: '代码仓库',
+  documentId: '文档',
+  document_id: '文档',
   filePath: '文件',
   url: '网址',
   query: '搜索',
@@ -50,17 +59,19 @@ const FIELD_LABELS: Record<string, string> = {
   replaceAll: '替换全部匹配内容'
 };
 
-function toolChanges(input: unknown): string[] {
+function toolFields(input: unknown) {
   const fields = record(input);
   if (!fields) {
-    const text = textOf(input);
-    return text ? [clip(text, 120)] : [];
+    const text = typeof input === 'string' ? input : '';
+    return text ? [{ label: '', value: text }] : [];
   }
   return Object.entries(fields).flatMap(([key, value]) => {
-    const text = typeof value === 'object' && value !== null ? '' : textOf(value);
-    return text && Object.hasOwn(FIELD_LABELS, key)
-      ? [`${interfaceCopy(FIELD_LABELS[key]!)}：${clip(text, 120)}`]
-      : [];
+    if (!Object.hasOwn(FIELD_LABELS, key) || value === null || typeof value === 'object') return [];
+    let text = textOf(value);
+    if (key === 'repo' && typeof fields.owner === 'string' && fields.owner && text) {
+      text = fields.owner + ' / ' + text;
+    }
+    return text ? [{ label: interfaceCopy(FIELD_LABELS[key]!), value: text }] : [];
   });
 }
 
@@ -283,15 +294,27 @@ function describeApprovalDetails(
   }
   const document = officeApproval(item, items, view);
   const target = document?.target ?? view.subject;
+  const fields = document
+    ? []
+    : toolFields(view.input).filter(({ value }) => !target || value !== target);
   const changes =
     document?.changes ??
-    toolChanges(view.input).filter((line) => !target || !line.endsWith(`：${target}`));
+    fields.map(({ label, value }) => (label ? label + '：' + clip(value, 120) : clip(value, 120)));
   return {
     itemId: item.itemId,
     runId: payload.runId,
     callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
     requestDigest: approval.requestDigest,
     action: view.label,
+    ...(!document && view.provider
+      ? {
+          provider: view.provider,
+          fields: fields.slice(0, MAX_CHANGES).map(({ label, value }) => ({
+            label: label || interfaceCopy('操作参数'),
+            value: clip(value, 120)
+          }))
+        }
+      : {}),
     ...(target ? { target } : {}),
     category: document ? 'edit' : view.category,
     ...(mode ? { mode } : {}),
@@ -300,7 +323,9 @@ function describeApprovalDetails(
     more: Math.max(0, changes.length - MAX_CHANGES),
     ...(changes.length > MAX_CHANGES || changes.some((line) => line.includes('…'))
       ? {
-          fileContent: document ? JSON.stringify(view.input, null, 2) : changes.join('\n'),
+          fileContent: document
+            ? JSON.stringify(view.input, null, 2)
+            : fields.map(({ label, value }) => (label ? label + '：' + value : value)).join('\n'),
           contentLabel: interfaceCopy('操作参数')
         }
       : {})

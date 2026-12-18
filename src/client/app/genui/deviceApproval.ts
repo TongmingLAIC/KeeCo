@@ -1,4 +1,8 @@
-import { mobileDeviceActions, mobileSettingLabels } from '@keeco/contracts/mobile-device';
+import {
+  mobileDeviceActions,
+  mobileSettingLabels,
+  type MobileDeviceAction
+} from '@keeco/contracts/mobile-device';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { formatFullDateTime } from '@keeco/shared/format';
 import type { ApprovalRequest } from '@keeco/shared/pluginUI/permissionControl';
@@ -8,6 +12,137 @@ const readHint = () =>
   interfaceCopy('允许后，还需要在手机上确认这次读取；首次读取时系统会询问是否允许访问。');
 
 export function deviceApproval(tool: unknown, input: unknown): Detail | undefined {
+  const detail = describeDeviceAction(tool, input);
+  if (!detail?.device || typeof tool !== 'string') return detail;
+  const action = tool.slice('device.'.length);
+  if (!Object.hasOwn(mobileDeviceActions, action)) return detail;
+  detail.device.operation = action as MobileDeviceAction;
+  if (action === 'location.read') {
+    detail.device.fields.push(
+      { label: interfaceCopy('使用范围'), value: interfaceCopy('本次查询') },
+      { label: interfaceCopy('接收方'), value: interfaceCopy('当前任务') }
+    );
+  }
+  if (action === 'media.pick') {
+    detail.device.fields.push(
+      { label: interfaceCopy('选择方式'), value: interfaceCopy('系统照片选择器') },
+      { label: interfaceCopy('读取范围'), value: interfaceCopy('仅本次选择的内容') }
+    );
+  }
+  if (action === 'contact.pick') {
+    detail.device.fields.unshift({
+      label: interfaceCopy('数据来源'),
+      value: interfaceCopy('系统通讯录')
+    });
+  }
+  if (action === 'music.read') {
+    const result = mobileDeviceActions['music.read'].safeParse(input);
+    if (result.success) {
+      detail.device.fields = [
+        ...(result.data.query ? [{ label: interfaceCopy('搜索'), value: result.data.query }] : []),
+        { label: interfaceCopy('曲目'), value: interfaceCopy('标题和时长') },
+        { label: interfaceCopy('艺人'), value: interfaceCopy('歌手名称') },
+        { label: interfaceCopy('专辑'), value: interfaceCopy('专辑名称') }
+      ];
+      detail.device.hint = interfaceCopy('只读取歌曲信息，音频文件仍保留在设备上。') + readHint();
+    }
+  }
+  if (action === 'folder.grant') {
+    detail.device.fields = [
+      { label: interfaceCopy('选择方式'), value: interfaceCopy('系统文件选择器') },
+      { label: interfaceCopy('访问范围'), value: interfaceCopy('选中的文件夹') },
+      { label: interfaceCopy('可用操作'), value: interfaceCopy('列出文件、取用资料') }
+    ];
+    detail.device.hint = interfaceCopy(
+      '只选择本次任务所需的文件夹。你可以随时撤回授权，每次列出或取用文件都需要在手机上确认。'
+    );
+  }
+  if (action === 'file.share') {
+    detail.device.fields.push({
+      label: interfaceCopy('分享目标'),
+      value: interfaceCopy('在系统分享面板中选择')
+    });
+  }
+  if (action === 'bluetooth.read') {
+    detail.device.fields = [
+      { label: interfaceCopy('读取范围'), value: interfaceCopy('已配对的设备') },
+      { label: interfaceCopy('包含信息'), value: interfaceCopy('设备名称和类型') }
+    ];
+    detail.device.hint = interfaceCopy('本次读取配对列表，不会连接设备或更改配对关系。');
+  }
+  if (action === 'steps.read' || action === 'usage.read' || action === 'calls.read') {
+    const parsed = mobileDeviceActions[action].safeParse(input);
+    if (parsed.success) {
+      const { startAt, endAt } = parsed.data;
+      if (action === 'usage.read' && startAt && endAt) {
+        detail.device.fields.push({
+          label: interfaceCopy('统计周期'),
+          value: [formatFullDateTime(startAt), formatFullDateTime(endAt)].join(' →\n')
+        });
+        return detail;
+      }
+      if (startAt)
+        detail.device.fields.push({
+          label: interfaceCopy('开始时间'),
+          value: formatFullDateTime(startAt)
+        });
+      if (endAt)
+        detail.device.fields.push({
+          label: interfaceCopy('结束时间'),
+          value: formatFullDateTime(endAt)
+        });
+    }
+  }
+  return detail;
+}
+
+function describeDeviceAction(tool: unknown, input: unknown): Detail | undefined {
+  if (
+    tool === 'device.media.pick' ||
+    tool === 'device.file.share' ||
+    tool === 'device.share.text'
+  ) {
+    const name =
+      tool === 'device.media.pick'
+        ? 'media.pick'
+        : tool === 'device.file.share'
+          ? 'file.share'
+          : 'share.text';
+    const pick = name === 'media.pick';
+    const action = interfaceCopy(pick ? '选择照片或视频' : '打开分享面板');
+    const parsed = mobileDeviceActions[name].safeParse(input);
+    if (!parsed.success) return { action, unavailable: true };
+    return {
+      action,
+      device: {
+        icon: 'mobile',
+        ...('text' in parsed.data ? { message: parsed.data.text } : {}),
+        fields: [
+          {
+            label: interfaceCopy('操作'),
+            value: interfaceCopy(
+              pick ? '选择照片或视频' : name === 'file.share' ? '分享文件' : '分享文本'
+            )
+          },
+          ...('attachmentId' in parsed.data
+            ? [
+                {
+                  label: interfaceCopy('附件编号末尾'),
+                  value: parsed.data.attachmentId.slice(-12)
+                }
+              ]
+            : [])
+        ],
+        hint: interfaceCopy(
+          pick
+            ? '仅会读取本次选择的媒体。'
+            : name === 'file.share'
+              ? '请在系统分享面板核对文件和接收方，无法确认时请取消。'
+              : '请在系统分享面板中选择接收方。'
+        )
+      }
+    };
+  }
   if (tool === 'device.sms.compose') {
     const action = interfaceCopy('打开系统短信');
     const result = mobileDeviceActions['sms.compose'].safeParse(input);
@@ -75,7 +210,14 @@ export function deviceApproval(tool: unknown, input: unknown): Detail | undefine
         icon,
         message: label ?? heading,
         fields: [
-          ...(time ? [{ label: interfaceCopy('时间'), value: formatFullDateTime(time) }] : []),
+          ...(time && name === 'reminder.create'
+            ? [
+                { label: interfaceCopy('日期'), value: formatFullDateTime(time).slice(0, 10) },
+                { label: interfaceCopy('提醒时间'), value: formatFullDateTime(time).slice(11) }
+              ]
+            : time
+              ? [{ label: interfaceCopy('时间'), value: formatFullDateTime(time) }]
+              : []),
           ...((notes ?? body) ? [{ label: interfaceCopy('备注'), value: notes ?? body }] : [])
         ],
         hint: direct(true)
@@ -93,6 +235,7 @@ export function deviceApproval(tool: unknown, input: unknown): Detail | undefine
         icon: 'calendar',
         message: event.title,
         fields: [
+          { label: interfaceCopy('全天'), value: interfaceCopy(event.allDay ? '是' : '否') },
           { label: interfaceCopy('开始时间'), value: formatFullDateTime(event.startAt) },
           { label: interfaceCopy('结束时间'), value: formatFullDateTime(event.endAt) },
           ...(event.location ? [{ label: interfaceCopy('地点'), value: event.location }] : []),
@@ -197,10 +340,19 @@ export function deviceApproval(tool: unknown, input: unknown): Detail | undefine
     const result = mobileDeviceActions[set ? 'settings.set' : 'settings.open'].safeParse(input);
     if (!result.success) return { action, unavailable: true };
     const value = 'value' in result.data ? result.data.value : undefined;
+    // Android separates display writes and notification policy access. Stream volume needs neither.
+    const key = result.data.key;
+    const settingsPermission =
+      key === 'display.brightness' || key === 'display.screen-timeout'
+        ? ('settings-write' as const)
+        : key === 'sound.ringer-mode' || key === 'focus.do-not-disturb'
+          ? ('do-not-disturb' as const)
+          : undefined;
     return {
       action,
       device: {
         icon: 'mobile' as const,
+        ...(set && settingsPermission ? { settingsPermission } : {}),
         fields: [
           {
             label: interfaceCopy('设置项'),
@@ -213,7 +365,9 @@ export function deviceApproval(tool: unknown, input: unknown): Detail | undefine
                   label: interfaceCopy('目标值'),
                   value:
                     typeof value === 'number'
-                      ? String(value)
+                      ? key === 'display.brightness'
+                        ? `${value}%`
+                        : String(value)
                       : interfaceCopy(settingValues[String(value)]!)
                 }
               ])

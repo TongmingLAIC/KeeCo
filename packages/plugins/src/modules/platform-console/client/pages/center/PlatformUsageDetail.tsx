@@ -1,9 +1,27 @@
 import type { ReactNode } from 'react';
-import { Building2, ChartColumn, Info } from 'lucide-react';
+import type { UsageSummary } from '@keeco/shared/api';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { ChartColumn } from 'lucide-react';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import type { AnalysisTrendMetric } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
+import { PlatformReportSummary } from '../shared/PlatformReportSummary';
 import './PlatformUsageDetail.css';
+
+export function usageRangeCaption(data: UsageSummary | undefined, fallback: string) {
+  if (!data) return fallback;
+  const start = Date.parse(data.from);
+  const end = Date.parse(data.to) - 1;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return fallback;
+  const generated = data.meta && Date.parse(data.meta.generatedAt);
+  const last = generated && generated >= start ? Math.min(end, generated) : end;
+  return new Intl.DateTimeFormat(interfaceLocale(), {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric'
+  }).formatRange(start, last);
+}
 
 export function UsageMetricTabs({
   metric,
@@ -52,12 +70,11 @@ export function PlatformUsageDetail({
   footer: ReactNode;
   children: ReactNode;
 }) {
-  const Icon = metric === 'tokens' ? Building2 : ChartColumn;
   return (
-    <div className="platform-related platform-usage-detail">
+    <div className="platform-related platform-report">
       <PagePanel className="platform-usage-list" flush>
         <header className="platform-detail-heading">
-          <Icon size={23} aria-hidden />
+          <ChartColumn size={23} aria-hidden />
           <div>
             <h1>{title}</h1>
             {range}
@@ -76,22 +93,11 @@ export function PlatformUsageDetail({
         </div>
         <footer>{footer}</footer>
       </PagePanel>
-      <PagePanel
-        className="platform-usage-summary"
+      <PlatformReportSummary
         title={metric === 'tokens' ? '相关信息' : '统计范围'}
-        extra={<Info size={17} aria-hidden />}
-        flush
-      >
-        <dl className="platform-fields platform-usage-facts">
-          {facts.map(([key, value]) => (
-            <div key={key}>
-              <dt>{key}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-        {actions && <div className="platform-usage-links">{actions}</div>}
-      </PagePanel>
+        facts={facts}
+        actions={actions}
+      />
     </div>
   );
 }
