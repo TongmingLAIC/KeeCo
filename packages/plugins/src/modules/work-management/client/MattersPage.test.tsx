@@ -313,6 +313,25 @@ it('shows when and by whom the archived record body was last updated', () => {
   expect(screen.getByText(/由王工更新/)).toBeTruthy();
 });
 
+it('shows the matter’s latest progress with actor and time', () => {
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 0,
+    openTodoCount: 0,
+    pendingDecisionCount: 0,
+    memberCount: 1,
+    members: [],
+    latestProgress: {
+      type: 'fact_added',
+      actorName: '王工',
+      summary: '确认交付日期',
+      at: '2026-09-07T10:00:00Z'
+    }
+  };
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText(/最近进展：确认交付日期/)).toBeTruthy();
+  expect(screen.getByText(/王工/)).toBeTruthy();
+});
+
 it('shows who triggered each archived history event', () => {
   mocks.events = [
     {

@@ -1610,6 +1610,7 @@
   "开始处理另一项任务": "Start another task",
   "项目空间": "Project space",
   "查看归档": "View archive",
+  "最近进展：{{v0}}": "Latest progress: {{v0}}",
   "最近产物": "Recent outputs",
   "最近打开": "Recently opened",
   "全部文件": "All files",
