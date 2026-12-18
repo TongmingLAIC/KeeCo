@@ -126,6 +126,10 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
             <li key={member.principal.id}>
               {names.get(member.principal.id) || interfaceCopy('姓名未记录')}
               <span className="matter-history-member-role">{memberRoleLabel(member.role)}</span>
+              {/* The archive records the full membership span, not only when someone left. */}
+              <span className="matter-history-member-joined">
+                {interfaceCopy('加入于 {{time}}', { time: formatHistoryDate(member.joinedAt) })}
+              </span>
               {/* A removed member keeps their record; show that they left rather
                   than letting them read as still active. */}
               {member.status === 'removed' && (

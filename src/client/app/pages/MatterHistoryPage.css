@@ -50,6 +50,7 @@
   line-height: var(--keeco-leading-body);
 }
 .matter-history-member-role,
+.matter-history-member-joined,
 .matter-history-member-left {
   margin-left: var(--keeco-space-2);
   color: var(--keeco-color-text-secondary);
