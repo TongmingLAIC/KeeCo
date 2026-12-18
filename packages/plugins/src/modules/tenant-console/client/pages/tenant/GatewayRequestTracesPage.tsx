@@ -751,7 +751,9 @@ const failureStageNames: Record<string, string> = {
   request_received: '网关接收',
   route_selected: '路由选择',
   provider: '供应商响应',
-  completed: '请求结束'
+  completed: '请求结束',
+  failed: '请求失败',
+  cancelled: '已取消'
 };
 
 function FailureSteps({ trace, onShow }: { trace: GatewayRequestTrace; onShow: () => void }) {
