@@ -39,13 +39,15 @@ function wireCallId(item: Record<string, unknown>): string {
   );
 }
 
-function parseResponsesBody(
+function extractResponsesBody(
   body: Record<string, unknown>,
   callId: (wireId: unknown) => string,
   restoreName: (name: string) => string
 ): ProviderTurn {
   const output = asArray(body['output']) ?? [];
   let content = '';
+  let reasoning = '';
+  let reasoningSummary = '';
   const parts: import('@keeco/agent-protocol').ModelContentPart[] = [];
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
   for (const raw of output) {
@@ -58,6 +60,29 @@ function parseResponsesBody(
         'openai.responses'
       )
     );
+    if (type === 'reasoning') {
+      for (const rawSummary of asArray(item['summary']) ?? []) {
+        const part = asRecord(rawSummary);
+        if (!part) continue;
+        const partType = typeof part['type'] === 'string' ? part['type'] : 'summary_text';
+        if (
+          (partType === 'summary_text' || partType === 'text') &&
+          typeof part['text'] === 'string'
+        )
+          reasoningSummary += part['text'];
+      }
+      for (const rawContent of asArray(item['content']) ?? []) {
+        const part = asRecord(rawContent);
+        if (!part) continue;
+        const partType = typeof part['type'] === 'string' ? part['type'] : 'reasoning_text';
+        if (
+          (partType === 'reasoning_text' || partType === 'text') &&
+          typeof part['text'] === 'string'
+        )
+          reasoning += part['text'];
+      }
+      continue;
+    }
     if (type === 'function_call') {
       if (typeof item['name'] === 'string')
         toolCalls.push({
@@ -96,13 +121,23 @@ function parseResponsesBody(
       'model provider did not complete the response',
       usage
     );
-  return settleTurn({
+  return {
     content: content || null,
     ...(parts.some((part) => part.type !== 'text') ? { contentParts: parts } : {}),
+    ...(reasoning ? { reasoning } : {}),
+    ...(reasoningSummary ? { reasoningSummary } : {}),
     toolCalls,
     finishReason,
     ...(usage ? { usage } : {})
-  });
+  };
+}
+
+function parseResponsesBody(
+  body: Record<string, unknown>,
+  callId: (wireId: unknown) => string,
+  restoreName: (name: string) => string
+): ProviderTurn {
+  return settleTurn(extractResponsesBody(body, callId, restoreName));
 }
 
 async function consumeResponsesSse(
@@ -112,6 +147,8 @@ async function consumeResponsesSse(
   restoreName: (name: string) => string
 ): Promise<ProviderTurn> {
   let content = '';
+  let reasoning = '';
+  let reasoningSummary = '';
   const calls = new Map<number, { wire: string; id: string; name: string; arguments: string }>();
   const itemIds = new Map<number, string>();
   let nextIndex = 0;
@@ -119,6 +156,15 @@ async function consumeResponsesSse(
   const streamedCallIds = new Set<string>();
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'openai');
+  const settledStreamedCalls = () =>
+    [...calls.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .filter(([, call]) => call.name)
+      .map(([, call]) => ({
+        id: call.id || callId(''),
+        name: restoreName(call.name),
+        arguments: call.arguments || '{}'
+      }));
   for await (const frame of frames) {
     const payload = parseJsonData(frame.data);
     if (!payload) {
@@ -127,6 +173,24 @@ async function consumeResponsesSse(
       continue;
     }
     const type = frame.event && frame.event !== 'message' ? frame.event : payload['type'];
+    if (
+      type === 'response.reasoning_summary_text.delta' &&
+      typeof payload['delta'] === 'string' &&
+      payload['delta']
+    ) {
+      reasoningSummary += payload['delta'];
+      onDelta?.({ reasoningSummary: payload['delta'] });
+      continue;
+    }
+    if (
+      type === 'response.reasoning_text.delta' &&
+      typeof payload['delta'] === 'string' &&
+      payload['delta']
+    ) {
+      reasoning += payload['delta'];
+      onDelta?.({ reasoning: payload['delta'] });
+      continue;
+    }
     if (type === 'response.output_text.delta' && typeof payload['delta'] === 'string') {
       content += payload['delta'];
       onDelta?.({ text: payload['delta'] as string });
@@ -223,27 +287,34 @@ async function consumeResponsesSse(
         usage
       );
     if (type === 'response.completed' || type === 'response.incomplete') {
-      const nested = parseResponsesBody(
+      const nested = extractResponsesBody(
         type === 'response.incomplete' ? { ...response, status: 'incomplete' } : response,
         callId,
         restoreName
       );
       const settledUsage = nested.usage ?? usage;
+      const settledReasoning = nested.reasoning || reasoning || undefined;
+      const settledReasoningSummary = nested.reasoningSummary || reasoningSummary || undefined;
+      const toolCalls = nested.toolCalls.length ? nested.toolCalls : settledStreamedCalls();
+      const finishReason =
+        nested.finishReason === 'stop' && toolCalls.length > 0 ? 'tool_calls' : nested.finishReason;
       return settleTurn({
         content: nested.content || content || null,
         ...(nested.contentParts ? { contentParts: nested.contentParts } : {}),
-        toolCalls: nested.toolCalls,
-        finishReason: nested.finishReason,
+        ...(settledReasoning ? { reasoning: settledReasoning } : {}),
+        ...(settledReasoningSummary ? { reasoningSummary: settledReasoningSummary } : {}),
+        toolCalls,
+        finishReason,
         ...(settledUsage ? { usage: settledUsage } : {})
       });
     }
   }
-  const toolCalls = [...calls.values()]
-    .filter((call) => call.id && call.name)
-    .map(({ id, name, arguments: args }) => ({ id, name: restoreName(name), arguments: args }));
+  const toolCalls = settledStreamedCalls();
   return settleTurn(
     {
       content: content || null,
+      ...(reasoning ? { reasoning } : {}),
+      ...(reasoningSummary ? { reasoningSummary } : {}),
       toolCalls,
       finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
       ...(usage ? { usage } : {})
