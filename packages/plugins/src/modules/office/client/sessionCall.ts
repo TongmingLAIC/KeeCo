@@ -240,6 +240,11 @@ function officeCommands(value: unknown, language: string): unknown {
     unmergeCells: interfaceCopy('取消合并单元格', {}, language),
     setAutoFilter: interfaceCopy('设置筛选', {}, language),
     freezePanes: interfaceCopy('冻结行列', {}, language),
+    insertRows: interfaceCopy('插入行', {}, language),
+    insertColumns: interfaceCopy('插入列', {}, language),
+    deleteRows: interfaceCopy('删除行', {}, language),
+    deleteColumns: interfaceCopy('删除列', {}, language),
+    insertCells: interfaceCopy('插入单元格', {}, language),
     setSlideSize: interfaceCopy('设置幻灯片比例', {}, language),
     setElementOrder: interfaceCopy('调整对象层次', {}, language)
   };
@@ -277,7 +282,15 @@ function officeCommands(value: unknown, language: string): unknown {
     frozenColumns: '冻结列数',
     toIndex: '目标位置',
     visibility: '可见性',
-    color: '颜色'
+    color: '颜色',
+    atRow: '起始行',
+    atCol: '起始列',
+    count: '数量',
+    shift: '移动方向'
+  };
+  const shiftValues: Record<string, string> = {
+    right: interfaceCopy('右移', {}, language),
+    down: interfaceCopy('下移', {}, language)
   };
   return commands.map((command) => {
     const visible = record(officeContent(command));
@@ -285,7 +298,11 @@ function officeCommands(value: unknown, language: string): unknown {
       ? Object.fromEntries(
           Object.entries(visible).map(([key, entry]) => [
             fields[key] ?? key,
-            key === 'type' && typeof entry === 'string' ? (actions[entry] ?? entry) : entry
+            key === 'type' && typeof entry === 'string'
+              ? (actions[entry] ?? entry)
+              : key === 'shift' && typeof entry === 'string'
+                ? (shiftValues[entry] ?? entry)
+                : entry
           ])
         )
       : command;
