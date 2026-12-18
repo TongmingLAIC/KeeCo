@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     principal: { type: 'human'; id: string };
     role: 'owner' | 'contributor' | 'reviewer' | 'observer';
     status: 'active' | 'removed';
+    addedBy: { type: 'human'; id: string };
     joinedAt: string;
     leftAt?: string | null;
   }>,
@@ -192,6 +193,7 @@ it('marks a member who left the matter instead of listing them as still active',
       principal: { type: 'human', id: 'owner' },
       role: 'owner',
       status: 'active',
+      addedBy: { type: 'human', id: 'owner' },
       joinedAt: '2026-08-01T09:00:00Z',
       leftAt: null
     },
@@ -199,6 +201,7 @@ it('marks a member who left the matter instead of listing them as still active',
       principal: { type: 'human', id: 'gone' },
       role: 'contributor',
       status: 'removed',
+      addedBy: { type: 'human', id: 'owner' },
       joinedAt: '2026-08-02T09:00:00Z',
       leftAt: '2026-09-07T09:00:00Z'
     }
@@ -209,6 +212,41 @@ it('marks a member who left the matter instead of listing them as still active',
   expect(screen.getAllByText(/加入于 2026/)).toHaveLength(2);
   expect(screen.getAllByText('参与者')).toHaveLength(1);
 });
+
+it('shows who added a member other than themselves', () => {
+  mocks.members = [
+    {
+      principal: { type: 'human', id: 'owner' },
+      role: 'owner',
+      status: 'active',
+      addedBy: { type: 'human', id: 'owner' },
+      joinedAt: '2026-08-01T09:00:00Z',
+      leftAt: null
+    },
+    {
+      principal: { type: 'human', id: 'invitee' },
+      role: 'contributor',
+      status: 'active',
+      addedBy: { type: 'human', id: 'owner' },
+      joinedAt: '2026-08-02T09:00:00Z',
+      leftAt: null
+    }
+  ];
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 0,
+    openTodoCount: 0,
+    pendingDecisionCount: 0,
+    memberCount: 2,
+    members: [
+      { id: 'owner', displayName: '王工', role: 'owner' },
+      { id: 'invitee', displayName: '李工', role: 'contributor' }
+    ]
+  };
+  page('/matter?matterId=matter-1');
+  // The self-added owner is not annotated; the invited member shows who added them.
+  expect(screen.getAllByText('由王工添加')).toHaveLength(1);
+});
+
 it('shows a fact’s validity and where and when it was recorded', () => {
   mocks.facts = [
     {

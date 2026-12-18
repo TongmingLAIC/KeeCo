@@ -51,6 +51,7 @@
 }
 .matter-history-member-role,
 .matter-history-member-joined,
+.matter-history-member-added-by,
 .matter-history-member-left {
   margin-left: var(--keeco-space-2);
   color: var(--keeco-color-text-secondary);
