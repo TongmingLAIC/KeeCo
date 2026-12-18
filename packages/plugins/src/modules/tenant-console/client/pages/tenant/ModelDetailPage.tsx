@@ -1640,10 +1640,11 @@ const modalityLabels: Record<string, string> = {
   text: '文本',
   image: '图像',
   audio: '音频',
-  video: '视频'
+  video: '视频',
+  document: '文档'
 };
 
-function modalityText(values: readonly string[] | undefined) {
+export function modalityText(values: readonly string[] | undefined) {
   if (!values?.length) return '—';
   return values.map((value) => modalityLabels[value] ?? value).join('、');
 }
