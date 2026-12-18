@@ -19,6 +19,7 @@ import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { skillHubApi } from './api/skillHub';
 import type { SkillHubAcquisitionView } from '@keeco/shared/api/types/skillHub';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
+import { formatFullDateTime } from '@keeco/shared/format';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
@@ -473,6 +474,9 @@ function SkillVersions({
     detail.data?.versions.filter(
       (v) => v.packageAvailable && (!asset.version || v.version === asset.version)
     ) ?? [];
+  // The upstream modification time is separate from the version list: a user
+  // choosing a version needs to know how stale the listing is.
+  const updated = detail.data?.lastModifiedAt ?? undefined;
   const [chosen, setChosen] = useState('');
   const version = available.some((v) => v.version === chosen)
     ? chosen
@@ -499,6 +503,11 @@ function SkillVersions({
         <>
           <h3>{display(detail.data).name}</h3>
           <p>{display(detail.data).description}</p>
+          {updated && (
+            <p className="skill-install-updated">
+              {copy('更新于 {{time}}', { time: formatFullDateTime(updated) })}
+            </p>
+          )}
           {available.length ? (
             <Space wrap>
               <Select
