@@ -17,6 +17,7 @@ import {
   type SubscriptionPlan
 } from '@keeco/contracts';
 import type { SqliteDatabase, SqliteStatement, SqliteValue } from '@keeco/storage';
+import { defineTable } from '@keeco/storage/driver';
 import { z } from 'zod';
 import type {
   LocalActor,
@@ -48,6 +49,19 @@ function readPlan(row: Record<string, SqliteValue>): SubscriptionPlan {
 }
 const columns = 'id,name,sources,focus,days,orientation,version';
 const sourceColumns = 'id,name,listing';
+
+export const knowledgeLinkeeDeliveryTable = defineTable({
+  name: 'knowledge_linkee_delivery',
+  columns: {
+    tenant_id: { type: 'text' },
+    owner_id: { type: 'text' },
+    origin: { type: 'text' },
+    installation_id: { type: 'text' },
+    session_id: { type: 'text', nullable: true },
+    last_edition: { type: 'text', nullable: true }
+  },
+  unique: [['tenant_id', 'owner_id', 'origin']]
+});
 
 function readSource(row: Record<string, SqliteValue>) {
   return {
