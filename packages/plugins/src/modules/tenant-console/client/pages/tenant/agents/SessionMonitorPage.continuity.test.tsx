@@ -154,4 +154,15 @@ describe('session monitor continuity', () => {
     expect(screen.getByText('对端操作可能仍在执行，不能显示为已取消。')).toBeTruthy();
     expect(screen.queryByText('已取消')).toBeNull();
   });
+
+  it('names a service-owned session instead of its raw owner type', async () => {
+    apiGet.mockResolvedValue({
+      ...events(true),
+      session: { ...session, ownerType: 'service', ownerName: null, ownerEmail: null }
+    });
+    renderPage('/tenant/session-monitor?tid=tenant-a&session=session-1');
+    fireEvent.click(await screen.findByText('会话时间与标识'));
+    expect(await screen.findByText('服务账号')).toBeTruthy();
+    expect(screen.queryByText('service')).toBeNull();
+  });
 });
