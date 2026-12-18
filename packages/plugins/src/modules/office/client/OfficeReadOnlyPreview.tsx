@@ -217,7 +217,13 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
   const targets = mobile
     ? []
     : (slides?.map((slide, index) => ({ value: slide.slideId, label: String(index + 1) })) ??
-      sheets.map((sheet) => ({ value: sheet.name, label: sheet.name })));
+      sheets.map((sheet) => ({
+        value: sheet.name,
+        label: sheet.name,
+        // sheetPr/tabColor paints the worksheet tab; the picker shows the same
+        // dot the snapshot and editor tabs do instead of dropping the color.
+        tabColor: sheet.tabColor
+      })));
   const activeTarget = targets.some((item) => item.value === target) ? target : targets[0]?.value;
   const loadBlob = useCallback(
     async (signal?: AbortSignal, slideId = activeTarget) => {
@@ -348,6 +354,26 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
               aria-label={interfaceCopy('选择页面或工作表')}
               value={activeTarget}
               options={targets}
+              optionRender={({ data }) =>
+                (data as { tabColor?: string }).tabColor ? (
+                  <span>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        display: 'inline-block',
+                        width: 8,
+                        height: 8,
+                        marginInlineEnd: 4,
+                        borderRadius: '50%',
+                        backgroundColor: (data as { tabColor?: string }).tabColor
+                      }}
+                    />
+                    {data.label}
+                  </span>
+                ) : (
+                  data.label
+                )
+              }
               onChange={setTarget}
             />
           )}
