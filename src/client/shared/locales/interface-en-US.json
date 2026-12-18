@@ -5962,6 +5962,7 @@
   "已置顶": "Pinned",
   "已获取": "Fetched",
   "已被替代": "Superseded",
+  "已由「{{v0}}」替代": "Replaced by “{{v0}}”",
   "已装载": "Loaded",
   "已装载插件": "Loaded plugins",
   "已观察页面": "Page observed",
