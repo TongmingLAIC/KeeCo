@@ -269,6 +269,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
       workspaceId: principal.workspaceId,
       ownerSubjectId: principal.id,
       ownerSubjectKind: principal.kind,
+      agentKey: this.agent.agentKey,
       ...(params.contextId ? { contextId: params.contextId } : {}),
       limit: requested
     });

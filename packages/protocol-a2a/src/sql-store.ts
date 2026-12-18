@@ -318,15 +318,18 @@ export class SqlA2AProtocolStore implements A2AProtocolStore {
     workspaceId: string;
     ownerSubjectId: string;
     ownerSubjectKind: 'user' | 'service';
+    agentKey?: string;
     contextId?: string;
     limit: number;
   }): Promise<A2ATaskBindingRecord[]> {
+    const agentKey = input.agentKey ?? null;
     const contextId = input.contextId ?? null;
     return (
       await this.rows(
         `SELECT * FROM a2a_task_bindings
          WHERE tenant_id = ? AND workspace_id = ? AND owner_subject_id = ?
            AND owner_subject_kind = ?
+           AND (CAST(? AS TEXT) IS NULL OR agent_key = ?)
            AND (CAST(? AS TEXT) IS NULL OR external_context_id = ?)
          ORDER BY created_at ASC
          LIMIT ?`,
@@ -335,6 +338,8 @@ export class SqlA2AProtocolStore implements A2AProtocolStore {
           input.workspaceId,
           input.ownerSubjectId,
           input.ownerSubjectKind,
+          agentKey,
+          agentKey,
           contextId,
           contextId,
           input.limit

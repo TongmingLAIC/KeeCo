@@ -787,9 +787,10 @@ export class A2AOutboundService {
         return { outcome: 'observed', snapshot, detail: null };
       } catch (error) {
         const classified = classifySendFailure(error);
-        if (classified.kind === 'refused') throw error;
-        const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-        return { outcome: 'unknown', snapshot: null, detail };
+        if (classified.kind === 'refused') {
+          throw new A2AOutboundRefusedError(String(classified.code), classified.message);
+        }
+        return { outcome: 'unknown', snapshot: null, detail: classified.detail };
       }
     } finally {
       leave();
