@@ -1,7 +1,6 @@
 .starmap-workspace[data-standalone]:not([data-embedded]) {
   container: starmap-page / inline-size;
   --starmap-gutter: clamp(24px, 3.33vw, 48px);
-  --keeco-color-primary: var(--keeco-catalog-accent);
   --keeco-color-text-body: var(--keeco-catalog-body);
   --keeco-color-text-heading: var(--keeco-catalog-heading);
   --keeco-color-text-secondary: var(--keeco-catalog-secondary);
@@ -53,12 +52,12 @@
 }
 
 .starmap-workspace[data-standalone] .keeco-page-actions [data-button-type='primary'] {
-  background: var(--keeco-catalog-action);
-  color: var(--keeco-color-on-media);
+  background: var(--keeco-primary-fill, var(--keeco-color-primary));
+  color: var(--keeco-color-on-primary);
   border: 0;
 }
 .starmap-workspace[data-standalone] .keeco-page-actions [data-button-type='default'] {
-  color: var(--keeco-catalog-accent);
+  color: var(--keeco-color-primary);
   border-color: var(--keeco-color-border);
 }
 .starmap-workspace[data-standalone] .connection-topology-surface {
@@ -233,7 +232,7 @@
   font-weight: var(--keeco-weight-strong);
 }
 .starmap-network [data-button-type='link'] {
-  color: var(--keeco-catalog-accent);
+  color: var(--keeco-color-primary);
   padding-inline: 0;
 }
 .starmap-authorization h2 {

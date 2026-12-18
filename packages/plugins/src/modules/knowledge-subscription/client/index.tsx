@@ -7,6 +7,7 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import {
   KnowledgePlanManager,
+  KnowledgeSettings,
   PlanLoadError,
   useKnowledgePlans
 } from './KnowledgeSubscriptionPlans';

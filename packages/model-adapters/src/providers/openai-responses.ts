@@ -49,10 +49,14 @@ function extractResponsesBody(
   let reasoningSummary = '';
   const parts: import('@keeco/agent-protocol').ModelContentPart[] = [];
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
-  for (const raw of output) {
+  for (const [index, raw] of output.entries()) {
     const item = asRecord(raw);
     if (!item) continue;
     const type = typeof item['type'] === 'string' ? (item['type'] as string) : '';
+    if (type === 'reasoning') {
+      summary.item(index, item);
+      continue;
+    }
     parts.push(
       ...outputContent(
         type === 'message' ? (asArray(item.content) ?? []) : [item],
@@ -112,6 +116,7 @@ function extractResponsesBody(
     );
   return {
     content: content || null,
+    ...(reasoningSummary ? { reasoningSummary } : {}),
     ...(parts.some((part) => part.type !== 'text') ? { contentParts: parts } : {}),
     ...(reasoningSummary ? { reasoningSummary } : {}),
     toolCalls,
@@ -129,7 +134,7 @@ function parseResponsesBody(
 }
 
 async function consumeResponsesSse(
-  frames: AsyncIterable<{ event: string; data: string }>,
+  frames: AsyncIterable<JsonSseFrame>,
   onDelta: AdapterGenerateRequest['onDelta'],
   callId: (wireId: unknown) => string,
   restoreName: (name: string) => string
@@ -141,6 +146,7 @@ async function consumeResponsesSse(
   const itemIds = new Map<number, string>();
   let nextIndex = 0;
   let ordered = true;
+  let canUseStreamedText = true;
   const streamedCallIds = new Set<string>();
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'openai');
@@ -154,7 +160,7 @@ async function consumeResponsesSse(
         arguments: call.arguments || '{}'
       }));
   for await (const frame of frames) {
-    const payload = parseJsonData(frame.data);
+    const { payload } = frame;
     if (!payload) {
       // A dropped frame may contain arguments or an earlier tool item.
       ordered = false;
