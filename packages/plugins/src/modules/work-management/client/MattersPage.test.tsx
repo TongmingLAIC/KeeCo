@@ -21,6 +21,14 @@ const mocks = vi.hoisted(() => ({
     joinedAt: string;
     leftAt?: string | null;
   }>,
+  facts: [] as Array<{
+    factId: string;
+    key: string;
+    summary: string;
+    sourceRef: string;
+    recordedAt: string;
+    validity: string;
+  }>,
   detail: vi.fn()
 }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -32,7 +40,7 @@ vi.mock('@keeco/shared/auth/authChallengeContext', () => ({
 vi.mock('@keeco/shared/hooks', () => ({
   useMatter: () => ({ data: mocks.data.data[0] }),
   useMatterMemory: () => ({ data: { text: '保留的历史正文' } }),
-  useMatterFacts: () => ({ data: { data: [] } }),
+  useMatterFacts: () => ({ data: { data: mocks.facts } }),
   useMatterMembers: () => ({ data: { data: mocks.members } }),
   useMatterEvents: () => ({ data: { data: [] } }),
   useMatters: (params: unknown, options: unknown) => {
@@ -43,7 +51,7 @@ vi.mock('@keeco/shared/hooks', () => ({
 vi.mock('@keeco/plugins/work-management/client/hooks', () => ({
   useMatter: () => ({ data: mocks.data.data[0] }),
   useMatterMemory: () => ({ data: { text: '保留的历史正文' } }),
-  useMatterFacts: () => ({ data: { data: [] } }),
+  useMatterFacts: () => ({ data: { data: mocks.facts } }),
   useMatterMembers: () => ({ data: { data: mocks.members } }),
   useMatterEvents: () => ({ data: { data: [] } }),
   useMatters: (params: unknown, options: unknown) => {
@@ -84,6 +92,7 @@ beforeEach(() => {
   mocks.status = 'authenticated';
   mocks.error = null;
   mocks.members = [];
+  mocks.facts = [];
   mocks.data = {
     data: [
       {
@@ -184,6 +193,27 @@ it('marks a member who left the matter instead of listing them as still active',
   expect(screen.getAllByText(/加入于 2026/)).toHaveLength(2);
   expect(screen.getAllByText('参与者')).toHaveLength(1);
 });
+it('shows a fact’s validity and where and when it was recorded', () => {
+  mocks.facts = [
+    {
+      factId: 'fact-1',
+      key: 'delivery_date',
+      summary: '交付日期为 9 月 15 日',
+      sourceRef: 'message-12',
+      recordedAt: '2026-09-06T10:00:00Z',
+      validity: 'pending_verification'
+    }
+  ];
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText('交付日期为 9 月 15 日')).toBeTruthy();
+  expect(screen.getByText('待核验')).toBeTruthy();
+  // Source and recorded time live behind the disclosure, next to the fact.
+  fireEvent.click(screen.getByText('来源与时间'));
+  expect(screen.getByText('message-12')).toBeTruthy();
+  expect(screen.getByText('delivery_date')).toBeTruthy();
+  expect(screen.getByText('记录时间')).toBeTruthy();
+});
+
 it('opens a direct historical link without starting or editing a workflow', () => {
   page('/matter?matterId=matter-1');
   expect(screen.getByText(/此事项已保留为只读历史/)).toBeTruthy();
