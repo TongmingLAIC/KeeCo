@@ -102,6 +102,9 @@ export function ModelVideoJobs({ modelId }: { modelId: string }) {
                   {labels[job.status] ?? job.status}
                   {job.cancelRequested && job.status !== 'cancelled' ? ' · 已请求取消' : ''}
                 </Tag>
+                {job.status === 'running' && job.progress != null && (
+                  <span className="model-video-progress">已生成 {job.progress}%</span>
+                )}
                 {job.errorCode && (
                   <StatusNotice as="span" tone="info">
                     {failures[job.errorCode] ?? '任务需要核对，请查看请求记录。'}
