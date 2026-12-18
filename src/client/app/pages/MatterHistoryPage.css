@@ -32,6 +32,24 @@
   line-height: var(--keeco-leading-body);
   margin-block: var(--keeco-space-3);
 }
+.matter-history-workspace {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3) var(--keeco-space-5);
+  margin-block: var(--keeco-space-3);
+  font-size: var(--keeco-font-label);
+}
+.matter-history-workspace div {
+  display: flex;
+  gap: var(--keeco-space-1);
+}
+.matter-history-workspace dt {
+  color: var(--keeco-color-text-secondary);
+}
+.matter-history-workspace dd {
+  margin: 0;
+  color: var(--keeco-color-text-body);
+}
 .matter-history-section {
   padding-block: var(--keeco-space-5);
   border-bottom: 1px solid var(--keeco-color-split);
