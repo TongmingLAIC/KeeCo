@@ -98,6 +98,9 @@ export function homeUsageFigures({
   const feedback = [
     usage?.meta?.isRecalculating && '用量正在重新计算。',
     usage?.meta?.hasMissingEvents && '部分用量尚未归集。',
+    // Failed deliveries also leave usage incomplete, even when nothing is pending.
+    (usage?.meta?.failedDeliveryEvents ?? 0) > 0 &&
+      `投递失败 ${usage?.meta?.failedDeliveryEvents ?? 0} 次。`,
     cost && Boolean(totals?.unpricedRequestCount) && '部分请求缺少价格。',
     cost && Boolean(totals?.unconvertedRequestCount) && '部分请求缺少结算汇率。',
     cost &&
