@@ -48,7 +48,8 @@ export async function migrationFile(version: string): Promise<string> {
 // Keep the permission matrix pinned while exercising today's account, role and audit stores.
 export async function migrateIdentityStoreDependencies(
   pool: Pool,
-  baseline: '0040' | '0049' | '0050'
+  baseline: '0040' | '0049' | '0050',
+  alreadyApplied: readonly string[] = []
 ): Promise<void> {
   for (const version of [
     '0041',
@@ -63,7 +64,8 @@ export async function migrateIdentityStoreDependencies(
     '0368',
     '0730'
   ]) {
-    if (version > baseline) await pool.query(await readFile(await migrationFile(version), 'utf8'));
+    if (version > baseline && !alreadyApplied.includes(version))
+      await pool.query(await readFile(await migrationFile(version), 'utf8'));
   }
 }
 
