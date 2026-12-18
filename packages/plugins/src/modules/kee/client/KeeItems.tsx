@@ -54,6 +54,11 @@ const stateLabels: Partial<Record<OwnerItem['state'], string>> = {
   dismissed: '没有记下',
   expired: '没有确认'
 };
+const nextActorLabels: Record<OwnerItem['nextActor'], string> = {
+  owner: '轮到你',
+  keebot: '等待 Kee',
+  other: '等待对方'
+};
 const eventLabels: Record<OwnerItemDetail['events'][number]['kind'], string> = {
   proposed: '提出',
   reminded: '提醒',
@@ -390,6 +395,11 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
                       {item.trust !== 'owner' && (
                         <KeeBadge tone="warning">
                           {copy(item.trust === 'member' ? '同事写的' : '外部内容')}
+                        </KeeBadge>
+                      )}
+                      {live.includes(item.state) && (
+                        <KeeBadge tone={item.nextActor === 'owner' ? 'info' : 'neutral'}>
+                          {copy(nextActorLabels[item.nextActor])}
                         </KeeBadge>
                       )}
                       {live.includes(item.state) && item.ignored >= ownerItemQuietAfter && (

@@ -491,6 +491,35 @@ it('edits stored workflows as ordinary memories without a plugin', async () => {
   });
 });
 
+it('shows who must act next on a live item', async () => {
+  api.get.mockResolvedValue({
+    items: [
+      {
+        id: 'waiting',
+        kind: 'waiting',
+        title: '等法务确认合同条款',
+        outcome: null,
+        state: 'open',
+        nextActor: 'other',
+        counterpartContactId: null,
+        reviewAt: null,
+        dueAt: null,
+        trust: 'owner',
+        createdBy: 'conversation',
+        ignored: 0,
+        remindedAt: null,
+        remindReason: null,
+        revision: 1,
+        createdAt: '2026-12-09T01:00:00Z',
+        updatedAt: '2026-12-09T01:00:00Z',
+        closedAt: null
+      }
+    ]
+  });
+  show(<KeeItems scope={[]} />);
+  expect(await screen.findByText('等待对方')).toBeTruthy();
+});
+
 it('shows when a closed item ended rather than its last edit time', async () => {
   api.get.mockResolvedValue({
     items: [
