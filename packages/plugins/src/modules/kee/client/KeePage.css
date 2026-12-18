@@ -951,6 +951,14 @@
   overflow-wrap: anywhere;
 }
 
+.kee-item-outcome {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  overflow-wrap: anywhere;
+}
+
 .kee-item time[data-overdue] {
   color: var(--keeco-color-error);
 }
