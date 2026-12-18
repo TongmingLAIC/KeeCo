@@ -478,7 +478,16 @@ const reasonLabels: Record<string, string> = {
   feishu_disabled: '飞书登录未启用',
   oauth_state_invalid: '登录状态已失效，请重试',
   oauth_origin_invalid: '登录来源校验失败',
-  feishu_registration_failed: '飞书账号注册失败'
+  feishu_registration_failed: '飞书账号注册失败',
+  feishu_exchange_failed: '飞书授权码校验失败',
+  feishu_identity_failed: '飞书身份信息读取失败',
+  external_identity_unbound: '飞书身份未关联账号',
+  verified_email_required: '飞书未返回有效邮箱',
+  email_already_registered: '邮箱已被注册',
+  external_identity_already_bound: '飞书身份已关联其他账号',
+  external_identity_org_mismatch: '飞书企业身份不一致',
+  local_account_binding_forbidden: '本地默认账号禁止绑定飞书',
+  account_backend_unavailable: '账号服务暂不可用'
 };
 
 function loginReasonLabel(reason: string) {
