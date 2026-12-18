@@ -533,6 +533,47 @@ it('names row and column structural edits instead of leaking their raw command a
   });
 });
 
+it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 4,
+        commands: JSON.stringify([
+          { type: 'setPageOrientation', sheetId: 's1', orientation: 'landscape' },
+          { type: 'setPaperSize', sheetId: 's1', paperSize: 'A4' },
+          { type: 'setPageScale', sheetId: 's1', scale: 80 },
+          { type: 'setPrintArea', sheetId: 's1', range: 'A1:D20' },
+          { type: 'setRowHidden', sheetId: 's1', row: '3:5', hidden: true },
+          { type: 'setColumnHidden', sheetId: 's1', column: 'B', hidden: false }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setPageOrientation',
+    'setPaperSize',
+    'setPageScale',
+    'setPrintArea',
+    'setRowHidden',
+    'hidden'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 4,
+    修改内容: [
+      { 操作: '设置页面方向', 页面方向: '横向' },
+      { 操作: '设置纸张大小', 纸张大小: 'A4' },
+      { 操作: '设置打印缩放', 缩放比例: 80 },
+      { 操作: '设置打印区域', 单元格区域: 'A1:D20' },
+      { 操作: '隐藏或显示行', 行: '3:5', 隐藏: true },
+      { 操作: '隐藏或显示列', 列: 'B', 隐藏: false }
+    ]
+  });
+});
+
 it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
   const commands = JSON.stringify([
     {
