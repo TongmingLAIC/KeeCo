@@ -129,6 +129,7 @@ describe('NotificationsPage', () => {
     expect(screen.getByRole('heading', { name: '协作已完成', level: 2 })).toBeTruthy();
     expect(screen.getByText('采购分析报告已生成。')).toBeTruthy();
     expect(screen.getByText('未读')).toBeTruthy();
+    expect(screen.getByText('共 1 条未读')).toBeTruthy();
     expect(screen.queryByText('标记已读')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '协作已完成' }));
     expect(screen.getByRole('dialog', { name: '通知详情' }).textContent).toContain(
