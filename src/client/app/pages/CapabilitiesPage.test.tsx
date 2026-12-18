@@ -4964,7 +4964,7 @@ it('renders community directory card details and tolerates missing fields', asyn
   expect(within(bare).queryByText(/^\+\d+$/)).toBeNull();
   // The hub card keeps the version off the surface, like the community site.
   expect(screen.queryByText('v2')).toBeNull();
-  expect(screen.getAllByRole('button', { name: '安装' }).length).toBe(2);
+  expect(screen.queryByRole('button', { name: '安装' })).toBeNull();
 });
 
 it('installs a community skill in one click and flips the card to use', async () => {
@@ -5039,7 +5039,7 @@ it('installs a community skill in one click and flips the card to use', async ()
     }
     throw new Error('Unexpected command: ' + path);
   });
-  mount('/market/plugins?view=community');
+  mount('/market/skills?view=community');
   fireEvent.click(await screen.findByRole('button', { name: '安装' }));
   await screen.findByRole('button', { name: '使用' });
   expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions/preview', {
@@ -5090,7 +5090,7 @@ it('reviews blocking community findings in the install dialog instead of install
       return { data: { ...blocked, entryHead: null, files: [], alreadyInstalled: null } } as never;
     throw new Error('Unexpected command: ' + path);
   });
-  mount('/market/plugins?view=community');
+  mount('/market/skills?view=community');
   fireEvent.click(await screen.findByRole('button', { name: '安装' }));
   const dialog = await screen.findByRole('dialog', { name: '审核技能安装' });
   expect(await within(dialog).findByText('入口包含未声明的命令')).toBeTruthy();
@@ -5134,7 +5134,7 @@ it('launches an installed community skill into a session', async () => {
   vi.mocked(pluginApiGet).mockImplementation(
     communityBackend({ rows: [row], installedRows: [installedRow] })
   );
-  mount('/market/plugins?view=community');
+  mount('/market/skills?view=community');
   fireEvent.click(await screen.findByRole('button', { name: '使用' }));
   expect(JSON.parse(screen.getByLabelText('navigation-state').textContent ?? 'null')).toMatchObject({
     launchInstalledSkill: { skillId: id(902), revisionId: id(903), name: '报表核对' }
@@ -5172,7 +5172,7 @@ it('uninstalls an installed community skill from the card menu', async () => {
   vi.mocked(pluginApiGet).mockImplementation(
     communityBackend({ rows: [row], installedRows: installedRows() })
   );
-  mount('/market/plugins?view=community');
+  mount('/market/skills?view=community');
   await screen.findByRole('button', { name: '使用' });
   fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '卸载' }));
