@@ -1060,6 +1060,42 @@ it('lists only the visible worksheets in the read-only page picker', async () =>
   expect(labels).not.toContain('隐藏表');
 });
 
+it('shows a colored dot on a read-only sheet picker entry that sets a tab color', async () => {
+  const sheet = (sheetId: string, name: string, extra?: Record<string, unknown>) => ({
+    sheetId,
+    name,
+    rowCount: 1,
+    columnCount: 1,
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+    cells: [{ cell: 'A1', value: name, calculation: '' as const }],
+    ...extra
+  });
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [sheet('s1', '红色表', { tabColor: '#ff0000' }), sheet('s2', '普通表')]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="多表.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '红色表' });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '选择页面或工作表' }));
+  const content = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>('.ant-select-item-option-content')].find(
+      (item) => item.textContent === name
+    )!;
+  const dot = [...content('红色表').querySelectorAll('span')].find(
+    (span) => span.style.backgroundColor
+  );
+  expect(dot?.style.backgroundColor).toBe('rgb(255, 0, 0)');
+  expect(
+    [...content('普通表').querySelectorAll('span')].some((span) => span.style.backgroundColor)
+  ).toBe(false);
+});
+
 it('hides the read-only sheet grid when the sheet turns gridlines off', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
