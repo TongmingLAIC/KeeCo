@@ -439,6 +439,25 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(status.textContent).not.toContain('成功');
   });
 
+  it.each([
+    ['refused', '请求被拒绝'],
+    ['cancelled', '已取消']
+  ])('labels the %s status in Chinese instead of its raw code', (status, label) => {
+    traces.push({
+      requestId: '20260717120000abcdef123456',
+      tenantId: 'Tenant123456',
+      platformModel: 'model-demo',
+      status,
+      statusCode: 0,
+      latencyMs: 120,
+      createdAt: '2026-07-17T12:00:00Z'
+    });
+    renderTraceStudio('/tenant/traces?tid=Tenant123456');
+    const cell = getElement('.gateway-request-status');
+    expect(cell.textContent).toContain(label);
+    expect(cell.textContent).not.toContain(status);
+  });
+
   it('renders compact cells with whole-number tokens and a link into the request', () => {
     traces.push({
       requestId: '20260717120000abcdef123456',
