@@ -285,6 +285,19 @@ describe('AgentObservabilityPage', () => {
     expect(screen.queryByText('flow-named')).toBeNull();
   });
 
+  it('names a conversation-triggered workflow run in Chinese', () => {
+    executions = [{ ...executions[0]!, workflowId: 'flow', triggerKind: 'conversation' }];
+    render(
+      <MemoryRouter>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('对话触发')).toBeTruthy();
+    expect(screen.queryByText('conversation')).toBeNull();
+  });
+
   it('does not report zero pending decisions when the current execution has no attention projection', () => {
     executions = [{ ...executions[0]!, status: 'running', failureCode: '' }];
     render(
