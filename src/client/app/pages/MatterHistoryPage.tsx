@@ -85,6 +85,12 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
   const workspace = record.data.workspace;
   const stageLabel = workspace?.stages.find((stage) => stage.key === workspace.stageKey)?.label;
   const eventPage = events.data?.data ?? [];
+  // A superseded fact points at nothing itself; the fact that replaced it carries
+  // its id in `supersedes`, so index those to name the replacement.
+  const supersededBy = new Map<string, string>();
+  for (const fact of facts.data?.data ?? []) {
+    if (fact.supersedes) supersededBy.set(fact.supersedes, fact.summary || fact.key);
+  }
   // An event's actor is a business principal; resolve a human's name from the
   // member directory and otherwise fall back to its kind.
   const actorLabel = (actor: { type: string; id: string }) =>
@@ -190,6 +196,11 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
                 <span className="matter-history-fact-summary">{fact.summary || fact.key}</span>
                 {fact.validity ? <MatterFactStatus validity={fact.validity} /> : null}
               </div>
+              {fact.validity === 'superseded' && supersededBy.has(fact.factId) && (
+                <p className="matter-history-muted">
+                  {interfaceCopy('已由「{{v0}}」替代', { v0: supersededBy.get(fact.factId) ?? '' })}
+                </p>
+              )}
               <MatterFactDetails
                 sourceRef={fact.sourceRef}
                 recordedAt={fact.recordedAt}
