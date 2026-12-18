@@ -761,4 +761,221 @@ describe('ACP restart recovery (P25c items 3-4)', () => {
     });
     expect(afterClose.outcome).toBe('missing');
   });
+
+  async function withSqlAcpStore(fn: (sqlStore: SqlAcpProtocolStore) => Promise<void>) {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-acp-sql-parity-'));
+    const db = await SqliteDatabase.open(join(root, 'acp.sqlite'));
+    try {
+      await db.query(
+        `CREATE TABLE acp_connections (
+           connection_id TEXT PRIMARY KEY,
+           role TEXT NOT NULL,
+           tenant_id TEXT NOT NULL,
+           workspace_id TEXT NOT NULL,
+           owner_subject_kind TEXT NOT NULL,
+           owner_subject_id TEXT NOT NULL,
+           peer_id TEXT,
+           transport TEXT NOT NULL,
+           state TEXT NOT NULL,
+           created_at TEXT NOT NULL,
+           closed_at TEXT,
+           peer_name TEXT,
+           peer_version TEXT,
+           peer_protocol_version INTEGER
+         )`
+      );
+      await db.query(
+        `CREATE TABLE acp_sessions (
+           session_key TEXT PRIMARY KEY,
+           role TEXT NOT NULL,
+           session_id TEXT NOT NULL,
+           peer_id TEXT,
+           tenant_id TEXT NOT NULL,
+           workspace_id TEXT NOT NULL,
+           owner_subject_kind TEXT NOT NULL,
+           owner_subject_id TEXT NOT NULL,
+           connection_id TEXT NOT NULL REFERENCES acp_connections (connection_id),
+           cwd TEXT NOT NULL,
+           additional_directories TEXT NOT NULL DEFAULT '[]',
+           mcp_server_names TEXT NOT NULL DEFAULT '[]',
+           state TEXT NOT NULL,
+           turn_seq INTEGER NOT NULL DEFAULT 0,
+           created_at TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           closed_at TEXT
+         )`
+      );
+      await db.query(
+        `CREATE TABLE acp_turns (
+           turn_id TEXT PRIMARY KEY,
+           session_key TEXT NOT NULL REFERENCES acp_sessions (session_key),
+           turn_seq INTEGER NOT NULL,
+           role TEXT NOT NULL,
+           connection_id TEXT NOT NULL REFERENCES acp_connections (connection_id),
+           idempotency_key TEXT NOT NULL,
+           prompt_digest TEXT NOT NULL,
+           prompt_text TEXT NOT NULL,
+           history_digest TEXT,
+           run_id TEXT,
+           state TEXT NOT NULL,
+           stop_reason TEXT,
+           send_attempts INTEGER NOT NULL DEFAULT 0,
+           unknown_reason TEXT,
+           output_text TEXT,
+           failure_detail TEXT,
+           created_at TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           CONSTRAINT acp_turns_seq UNIQUE (session_key, turn_seq),
+           CONSTRAINT acp_turns_idempotency UNIQUE (session_key, idempotency_key)
+         )`
+      );
+      await db.query(
+        `CREATE TABLE acp_permission_requests (
+           request_id TEXT PRIMARY KEY,
+           role TEXT NOT NULL,
+           connection_id TEXT NOT NULL REFERENCES acp_connections (connection_id),
+           peer_id TEXT NOT NULL,
+           session_id TEXT NOT NULL,
+           turn_id TEXT REFERENCES acp_turns (turn_id),
+           tool_call_id TEXT NOT NULL,
+           options TEXT NOT NULL,
+           outcome TEXT NOT NULL,
+           selected_option_id TEXT,
+           late INTEGER NOT NULL DEFAULT 0,
+           created_at TEXT NOT NULL,
+           decided_at TEXT
+         )`
+      );
+      await fn(new SqlAcpProtocolStore(sqliteEngine(db)));
+    } finally {
+      await db.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  it('SqlAcpProtocolStore.findSession returns null for client role when peerId is null or empty', async () => {
+    await withSqlAcpStore(async (sqlStore) => {
+      const t0 = new Date('2026-01-01T00:00:00.000Z');
+      const conn = await sqlStore.openConnection({
+        role: 'client',
+        scope: SCOPE,
+        peerId: 'null',
+        transport: 'stdio:loopback',
+        now: t0
+      });
+      await sqlStore.createSession({
+        sessionKey: 'c:null:s-literal',
+        role: 'client',
+        sessionId: 's-literal',
+        peerId: 'null',
+        scope: SCOPE,
+        connectionId: conn.connectionId,
+        cwd: CWD,
+        additionalDirectories: [],
+        mcpServerNames: [],
+        now: t0
+      });
+      const foundNullPeer = await sqlStore.findSession({
+        role: 'client',
+        scope: SCOPE,
+        peerId: null,
+        sessionId: 's-literal'
+      });
+      expect(foundNullPeer).toBeNull();
+    });
+  });
+
+  it('SqlAcpProtocolStore.updateTurn bumps owning session updatedAt for listSessions recency', async () => {
+    await withSqlAcpStore(async (sqlStore) => {
+      const t0 = new Date('2026-01-01T00:00:00.000Z');
+      const t1 = new Date('2026-01-01T00:01:00.000Z');
+      const t2 = new Date('2026-01-01T00:02:00.000Z');
+      const conn = await sqlStore.openConnection({
+        role: 'client',
+        scope: SCOPE,
+        peerId: 'peer-a',
+        transport: 'stdio:loopback',
+        now: t0
+      });
+      await sqlStore.createSession({
+        sessionKey: 'c:peer-a:s-older',
+        role: 'client',
+        sessionId: 's-older',
+        peerId: 'peer-a',
+        scope: SCOPE,
+        connectionId: conn.connectionId,
+        cwd: CWD,
+        additionalDirectories: [],
+        mcpServerNames: [],
+        now: t0
+      });
+      await sqlStore.createSession({
+        sessionKey: 'c:peer-a:s-newer',
+        role: 'client',
+        sessionId: 's-newer',
+        peerId: 'peer-a',
+        scope: SCOPE,
+        connectionId: conn.connectionId,
+        cwd: CWD,
+        additionalDirectories: [],
+        mcpServerNames: [],
+        now: t1
+      });
+      const claim = await sqlStore.claimTurn({
+        sessionKey: 'c:peer-a:s-older',
+        scope: SCOPE,
+        connectionId: conn.connectionId,
+        role: 'client',
+        idempotencyKey: 'turn-1',
+        promptDigest: 'd1',
+        promptText: 'hi',
+        now: t0
+      });
+      expect(claim.outcome).toBe('claimed');
+      if (claim.outcome !== 'claimed') throw new Error('expected claimed');
+      await sqlStore.updateTurn({
+        turnId: claim.record.turnId,
+        state: 'succeeded',
+        now: t2
+      });
+      const updatedSession = await sqlStore.getSession('c:peer-a:s-older');
+      expect(updatedSession?.updatedAt.toISOString()).toBe(t2.toISOString());
+      const listed = await sqlStore.listSessions({ scope: SCOPE, role: 'client', limit: 10 });
+      expect(listed[0]?.sessionKey).toBe('c:peer-a:s-older');
+    });
+  });
+
+  it('SqlAcpProtocolStore.settlePermissionRequest clears selectedOptionId when late is true', async () => {
+    await withSqlAcpStore(async (sqlStore) => {
+      const t0 = new Date('2026-01-01T00:00:00.000Z');
+      const t1 = new Date('2026-01-01T00:01:00.000Z');
+      const conn = await sqlStore.openConnection({
+        role: 'client',
+        scope: SCOPE,
+        peerId: 'peer-a',
+        transport: 'stdio:loopback',
+        now: t0
+      });
+      const perm = await sqlStore.recordPermissionRequest({
+        role: 'client',
+        connectionId: conn.connectionId,
+        peerId: 'peer-a',
+        sessionId: 's-1',
+        turnId: null,
+        toolCallId: 'tool-1',
+        options: [{ optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' }],
+        now: t0
+      });
+      const settled = await sqlStore.settlePermissionRequest({
+        requestId: perm.requestId,
+        outcome: 'selected',
+        selectedOptionId: 'allow-once',
+        late: true,
+        now: t1
+      });
+      expect(settled.outcome).toBe('late');
+      expect(settled.record?.late).toBe(true);
+      expect(settled.record?.selectedOptionId).toBeNull();
+    });
+  });
 });

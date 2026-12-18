@@ -292,6 +292,7 @@ export class SqlAcpProtocolStore implements AcpProtocolStore {
     peerId: string | null;
     sessionId: string;
   }): Promise<AcpSessionRecord | null> {
+    if (input.role !== 'agent' && !input.peerId) return null;
     const sessionKey =
       input.role === 'agent' ? `a:${input.sessionId}` : `c:${input.peerId}:${input.sessionId}`;
     const rows = await this.rows(
@@ -523,13 +524,25 @@ export class SqlAcpProtocolStore implements AcpProtocolStore {
   }
 
   /** Writes one turn under its session's lock; null when the turn does not exist. */
-  private turnWrite(turnId: string, sql: string, params: readonly EngineValue[]) {
+  private turnWrite(
+    turnId: string,
+    sql: string,
+    params: readonly EngineValue[],
+    touchSessionAt?: string
+  ) {
     return this.engine.transact(async (tx) => {
       const found = await tx.query(`SELECT session_key FROM acp_turns WHERE turn_id = ?`, [turnId]);
       const sessionKey = found.rows[0]?.['session_key'];
       if (sessionKey === undefined) return null;
       await tx.lock(sessionLock(String(sessionKey)));
-      return (await tx.query(sql, params)).rows[0] ?? null;
+      const updated = (await tx.query(sql, params)).rows[0] ?? null;
+      if (updated && touchSessionAt) {
+        await tx.query(`UPDATE acp_sessions SET updated_at = ? WHERE session_key = ?`, [
+          touchSessionAt,
+          String(sessionKey)
+        ]);
+      }
+      return updated;
     });
   }
 
@@ -578,7 +591,8 @@ export class SqlAcpProtocolStore implements AcpProtocolStore {
         input.outputText ?? null,
         input.failureDetail ?? null,
         input.turnId
-      ]
+      ],
+      input.now.toISOString()
     );
     return row ? rowToTurn(row) : null;
   }
@@ -657,7 +671,7 @@ export class SqlAcpProtocolStore implements AcpProtocolStore {
       [
         input.late ? 'late' : input.outcome,
         input.late ? 1 : 0,
-        input.selectedOptionId,
+        input.late ? null : input.selectedOptionId,
         input.now.toISOString(),
         input.requestId
       ]
