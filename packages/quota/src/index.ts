@@ -67,7 +67,7 @@ export class InMemoryRateWindow implements RateWindow {
     private readonly now: () => number = () => Date.now(),
     maxBuckets = DEFAULT_MAX_BUCKETS
   ) {
-    if (!Number.isInteger(maxBuckets) || maxBuckets < 1) {
+    if (!Number.isSafeInteger(maxBuckets) || maxBuckets < 1) {
       throw new Error('quota maxBuckets must be a positive integer');
     }
     this.maxBuckets = maxBuckets;
@@ -96,10 +96,10 @@ export class InMemoryRateWindow implements RateWindow {
     windowMs: number,
     amount = 1
   ): Promise<RateWindowResult> {
-    if (!Number.isInteger(limit) || limit < 1) {
+    if (!Number.isSafeInteger(limit) || limit < 1) {
       throw new Error('quota limit must be a positive integer');
     }
-    if (!Number.isInteger(windowMs) || windowMs < 1) {
+    if (!Number.isSafeInteger(windowMs) || windowMs < 1) {
       throw new Error('quota window must be a positive ms');
     }
     if (!Number.isSafeInteger(amount) || amount < 1) {
@@ -119,7 +119,7 @@ export class InMemoryRateWindow implements RateWindow {
       this.buckets.set(bucket, entry);
       if (entry.resetAtMs < this.earliestResetAtMs) this.earliestResetAtMs = entry.resetAtMs;
     }
-    entry.count += amount;
+    entry.count = Math.min(Number.MAX_SAFE_INTEGER, entry.count + amount);
     return {
       allowed: entry.count <= limit,
       remaining: Math.max(0, limit - entry.count),
@@ -128,10 +128,10 @@ export class InMemoryRateWindow implements RateWindow {
   }
 
   async status(bucket: string, limit: number, windowMs: number): Promise<RateWindowStatus> {
-    if (!Number.isInteger(limit) || limit < 1) {
+    if (!Number.isSafeInteger(limit) || limit < 1) {
       throw new Error('quota limit must be a positive integer');
     }
-    if (!Number.isInteger(windowMs) || windowMs < 1) {
+    if (!Number.isSafeInteger(windowMs) || windowMs < 1) {
       throw new Error('quota window must be a positive ms');
     }
     const now = this.now();
@@ -254,6 +254,10 @@ export class QuotaGuard {
    * never silently treat as admitted-or-refused).
    */
   async peekRequest(request: QuotaRequest): Promise<QuotaDecision | null> {
+    const amount = request.amount ?? 1;
+    if (!Number.isSafeInteger(amount) || amount < 1) {
+      throw new Error('quota consume amount must be a safe positive integer');
+    }
     const window = this.windows.forTenant(request.tenantId);
     if (typeof window.status !== 'function') return null;
     const result = await window.status(
@@ -261,9 +265,11 @@ export class QuotaGuard {
       request.limit,
       request.windowMs
     );
+    const allowed = result.allowed && result.consumed + amount <= request.limit;
     return {
       ...result,
-      retryAfterMs: result.allowed ? 0 : Math.max(0, result.resetAtMs - this.now())
+      allowed,
+      retryAfterMs: allowed ? 0 : Math.max(0, result.resetAtMs - this.now())
     };
   }
 }
