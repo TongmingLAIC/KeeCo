@@ -428,6 +428,7 @@ const reasons: Record<string, string> = {
 const modes: Record<string, string> = {
   always_ask: '每次询问',
   on_demand: '按需询问',
+  on_risk: '自动审查',
   full_access: '完全访问'
 };
 function SessionAuthorizations({ tid, id, paused }: { tid: string; id: string; paused: boolean }) {
