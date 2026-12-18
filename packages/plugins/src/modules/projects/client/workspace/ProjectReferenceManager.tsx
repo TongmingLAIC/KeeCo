@@ -205,6 +205,16 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
               <small className={'sess-material-status-' + status.tone}>
                 {material.format} {interfaceCopy(' · 固定 v')}
                 {material.pinnedVersion} · {status.label}
+                {material.addedAt && (
+                  <>
+                    {' · '}
+                    <time dateTime={material.addedAt}>
+                      {interfaceCopy('加入于 {{time}}', {
+                        time: new Date(material.addedAt).toLocaleDateString(interfaceLocale())
+                      })}
+                    </time>
+                  </>
+                )}
               </small>
               <ConfirmActionButton
                 className="sess-text-button"
