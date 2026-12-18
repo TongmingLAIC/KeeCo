@@ -3635,6 +3635,7 @@ function spanDisplayName(span: GatewayRequestTraceSpan) {
 
 function traceStatusColor(trace: GatewayRequestTrace) {
   if (trace.status === 'failed' || trace.statusCode >= 400) return 'red';
+  if (trace.status === 'truncated') return 'orange';
   if (trace.status === 'succeeded' || (trace.statusCode >= 200 && trace.statusCode < 300)) {
     return 'green';
   }
@@ -3643,6 +3644,9 @@ function traceStatusColor(trace: GatewayRequestTrace) {
 
 function traceStatusLabel(trace: GatewayRequestTrace) {
   if (trace.status === 'failed' || trace.statusCode >= 400) return '失败';
+  // Truncated output returns HTTP 200 but the provider cut the reply short, so
+  // it must not be presented as a plain success.
+  if (trace.status === 'truncated') return '输出被截断';
   if (trace.status === 'succeeded' || (trace.statusCode >= 200 && trace.statusCode < 300)) {
     return '成功';
   }
