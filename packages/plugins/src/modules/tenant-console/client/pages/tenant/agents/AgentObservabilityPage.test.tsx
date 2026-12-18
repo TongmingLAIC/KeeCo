@@ -508,4 +508,26 @@ describe('AgentObservabilityPage', () => {
     expect(await screen.findByText('plugin/tool@revision-9')).toBeTruthy();
     expect(screen.getByText('切换操作后重新填写结论、回执与依据。')).toBeTruthy();
   });
+
+  it('names a settled external effect by its outcome instead of the raw call status', async () => {
+    journal.effects = [
+      {
+        ...journal.effects[0]!,
+        id: 'effect-1',
+        status: 'succeeded',
+        failureCode: undefined
+      }
+    ];
+    executions = [{ ...executions[0]!, id: 'exec-settled-effect', failureCode: '' }];
+    render(
+      <MemoryRouter initialEntries={['/tenant/agent/observability?tid=tenant-1']}>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'exec-settled-effect' }));
+    expect(await screen.findByText('已执行')).toBeTruthy();
+    expect(screen.queryByText('succeeded')).toBeNull();
+  });
 });
