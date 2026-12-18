@@ -280,6 +280,14 @@ function officeCommands(value: unknown, language: string): unknown {
     splitTable: interfaceCopy('拆分表格', {}, language),
     deleteTable: interfaceCopy('删除表格', {}, language),
     convertTableToText: interfaceCopy('表格转换为文本', {}, language),
+    insertFootnote: interfaceCopy('插入脚注', {}, language),
+    insertEndnote: interfaceCopy('插入尾注', {}, language),
+    insertPageNumber: interfaceCopy('插入页码', {}, language),
+    removePageNumber: interfaceCopy('移除页码', {}, language),
+    insertPageField: interfaceCopy('插入页字段', {}, language),
+    insertCaption: interfaceCopy('插入题注', {}, language),
+    insertHeaderFooter: interfaceCopy('插入页眉页脚', {}, language),
+    setBookmark: interfaceCopy('设置书签', {}, language),
     setSlideSize: interfaceCopy('设置幻灯片比例', {}, language),
     setElementOrder: interfaceCopy('调整对象层次', {}, language)
   };
@@ -346,7 +354,11 @@ function officeCommands(value: unknown, language: string): unknown {
     zeroHeight: '行高为零',
     autoPageBreaks: '自动分页',
     atColumn: '起始列',
-    separator: '分隔符'
+    separator: '分隔符',
+    target: '目标',
+    at: '位置',
+    label: '题注标签',
+    start: '起始位置'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
@@ -380,6 +392,10 @@ function officeCommands(value: unknown, language: string): unknown {
       pageBreakPreview: interfaceCopy('分页预览', {}, language),
       auto: interfaceCopy('自动', {}, language),
       manual: interfaceCopy('手动', {}, language)
+    },
+    target: {
+      header: interfaceCopy('页眉', {}, language),
+      footer: interfaceCopy('页脚', {}, language)
     }
   };
   const label = (key: string, entry: unknown) => {
