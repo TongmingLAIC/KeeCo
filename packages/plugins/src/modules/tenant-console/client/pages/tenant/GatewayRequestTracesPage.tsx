@@ -3636,9 +3636,11 @@ function spanDisplayName(span: GatewayRequestTraceSpan) {
 function traceStatusColor(trace: GatewayRequestTrace) {
   if (trace.status === 'failed' || trace.statusCode >= 400) return 'red';
   if (trace.status === 'truncated') return 'orange';
+  if (trace.status === 'refused') return 'orange';
   if (trace.status === 'succeeded' || (trace.statusCode >= 200 && trace.statusCode < 300)) {
     return 'green';
   }
+  if (trace.status === 'cancelled') return 'default';
   return 'processing';
 }
 
@@ -3647,9 +3649,11 @@ function traceStatusLabel(trace: GatewayRequestTrace) {
   // Truncated output returns HTTP 200 but the provider cut the reply short, so
   // it must not be presented as a plain success.
   if (trace.status === 'truncated') return '输出被截断';
+  if (trace.status === 'refused') return '请求被拒绝';
   if (trace.status === 'succeeded' || (trace.statusCode >= 200 && trace.statusCode < 300)) {
     return '成功';
   }
+  if (trace.status === 'cancelled') return '已取消';
   return trace.status ? stageStatusLabel(trace.status) : '处理中';
 }
 
