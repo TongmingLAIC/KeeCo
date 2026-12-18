@@ -165,7 +165,7 @@ function listConditions(query: Partial<TraceListQuery>): ListConditions {
   if (query.to) push(query.to.toISOString(), 's.created_at < ?');
   if (query.search)
     push(
-      `%${query.search}%`,
+      `%${query.search.replace(/[!%_]/g, '!$&')}%`,
       `(${[
         'trace_id',
         'request_id',
@@ -175,7 +175,7 @@ function listConditions(query: Partial<TraceListQuery>): ListConditions {
         'platform_model',
         'upstream_model'
       ]
-        .map((column) => `lower(s.${column}) LIKE lower(?)`)
+        .map((column) => `lower(s.${column}) LIKE lower(?) ESCAPE '!'`)
         .join(' OR ')})`
     );
   return { where: conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '', params };
@@ -227,7 +227,7 @@ function toView(
     operation: row.operation,
     streaming: row.streaming,
     provider: row.provider ?? undefined,
-    modelId: undefined,
+    modelId: row.model_id ?? undefined,
     modelName: row.model_name ?? undefined,
     platformModel: row.platform_model ?? undefined,
     upstreamModel: row.upstream_model ?? undefined,

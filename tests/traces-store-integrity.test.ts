@@ -2,8 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
-import { TraceStore, type TraceRow } from '@keeco/traces';
+import { InMemoryObjectStore, SqliteDatabase, sqliteEngine } from '@keeco/storage';
+import { TraceStore, encodeTraceArchive, type TraceRow } from '@keeco/traces';
 
 const SCHEMA_SQL = `
 CREATE TABLE identity_users (
@@ -286,5 +286,88 @@ describe('TraceStore write-order, tenant-isolation, and hot/cold deduplication',
       totalTokens: 150,
       costCents: 42
     });
+  });
+
+  it('preserves legacy model_id when reading an archived cold trace via getTrace', async () => {
+    const { db, store } = await openStore();
+    const objectStore = new InMemoryObjectStore();
+    const archiveKey = 'tenant=tenant-a/date=2026-12-10/req-legacy.json.gz';
+    const legacyRow = {
+      ...makeTraceRow({
+        request_id: 'req-legacy',
+        model_catalog_id: null,
+        platform_model: 'gpt-4o'
+      }),
+      model_id: 'legacy-model-42'
+    };
+    const encoded = encodeTraceArchive(legacyRow, new Date('2026-12-10T11:00:00.000Z'));
+    await objectStore.put(archiveKey, encoded.body);
+    await db.query(
+      `INSERT INTO trace_archive_ledger (
+         tenant_id, request_id, archive_key, sha256, bytes, source, user_id,
+         model_catalog_id, status, prompt_tokens, completion_tokens, total_tokens,
+         cost_cents, cost_currency, latency_ms, created_at, archived_at, logical_request_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        'tenant-a',
+        'req-legacy',
+        archiveKey,
+        encoded.sha256,
+        encoded.bytes,
+        'legacy',
+        'user-1',
+        null,
+        'succeeded',
+        100,
+        50,
+        150,
+        42,
+        'CNY',
+        320,
+        '2026-12-10T10:15:00.000Z',
+        '2026-12-10T11:00:00.000Z',
+        null
+      ]
+    );
+
+    const detail = await store.getTrace(objectStore, 'tenant-a', 'req-legacy');
+    expect(detail).not.toBeNull();
+    expect(detail!['archived']).toBe(true);
+    expect(detail!['modelId']).toBe('legacy-model-42');
+  });
+
+  it('escapes SQL LIKE wildcards in listTraces search queries', async () => {
+    const { store } = await openStore();
+
+    await store.insertTrace(
+      makeTraceRow({
+        request_id: 'req-literal-underscore',
+        model_name: 'gpt_4_100%!',
+        platform_model: 'gpt_4_100%!',
+        upstream_model: 'gpt_4_100%!'
+      })
+    );
+    await store.insertTrace(
+      makeTraceRow({
+        request_id: 'req-hyphen-other',
+        model_name: 'gpt-4-1000',
+        platform_model: 'gpt-4-1000',
+        upstream_model: 'gpt-4-1000'
+      })
+    );
+
+    const underscoreMatch = await store.listTraces('tenant-a', {
+      page: 1,
+      pageSize: 10,
+      search: 'gpt_4'
+    });
+    expect(underscoreMatch.data.map((row) => row['requestId'])).toEqual(['req-literal-underscore']);
+
+    const percentMatch = await store.listTraces('tenant-a', {
+      page: 1,
+      pageSize: 10,
+      search: '100%!'
+    });
+    expect(percentMatch.data.map((row) => row['requestId'])).toEqual(['req-literal-underscore']);
   });
 });
