@@ -302,6 +302,9 @@ describe('QuotaGuard.peekRequest amount awareness and safe-integer bounds', () =
     const status = await window.status('huge', 10, 60_000);
     expect(status.consumed).toBe(Number.MAX_SAFE_INTEGER);
     expect(Number.isSafeInteger(status.consumed)).toBe(true);
+    await expect(
+      window.consume('huge', Number.MAX_SAFE_INTEGER, 60_000, 1)
+    ).resolves.toMatchObject({ allowed: false, remaining: 0 });
   });
 
   it('rejects Date-overflowing reservation windowMs consistently and evicts oldest-expired memory holds first', async () => {

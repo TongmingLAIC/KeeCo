@@ -119,9 +119,10 @@ export class InMemoryRateWindow implements RateWindow {
       this.buckets.set(bucket, entry);
       if (entry.resetAtMs < this.earliestResetAtMs) this.earliestResetAtMs = entry.resetAtMs;
     }
+    const allowed = amount <= limit - entry.count;
     entry.count = Math.min(Number.MAX_SAFE_INTEGER, entry.count + amount);
     return {
-      allowed: entry.count <= limit,
+      allowed,
       remaining: Math.max(0, limit - entry.count),
       resetAtMs: entry.resetAtMs
     };
