@@ -377,6 +377,13 @@ export function HighlightsList({
               ) : view.currentStatus ? (
                 <Tag variant="filled">{view.currentStatus}</Tag>
               ) : null}
+              {/* The stored excerpt can outlive the source text it was taken
+                  from; say so rather than presenting it as current wording. */}
+              {view.source.available && view.excerptDrifted && (
+                <Tag variant="filled" color="orange">
+                  {interfaceCopy('原文已变化')}
+                </Tag>
+              )}
               {view.pinnedForMe && (
                 <span title={interfaceCopy('已为我置顶')} aria-label={interfaceCopy('已为我置顶')}>
                   ↑
@@ -521,6 +528,11 @@ export function HighlightsList({
             <div className="highlight-detail">
               <h3>{selected.title}</h3>
               {selected.excerpt && <blockquote>{selected.excerpt}</blockquote>}
+              {selected.source.available && selected.excerptDrifted && (
+                <StatusNotice as="p" tone="warning">
+                  {interfaceCopy('原文已变化，以上引用是收藏时的原文。')}
+                </StatusNotice>
+              )}
               {selected.reason && (
                 <p>
                   {interfaceCopy('发现依据：')}
