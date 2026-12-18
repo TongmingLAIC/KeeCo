@@ -23,4 +23,15 @@ describe('presentMonitorEvent', () => {
   ])('names the %s event in Chinese instead of its raw type', (type, label) => {
     expect(presentMonitorEvent(event(type)).title).toBe(label);
   });
+
+  it.each([
+    ['scheduled', '已排期'],
+    ['queued', '排队中'],
+    ['steer_pending', '等待送达'],
+    ['attached', '已附加']
+  ])('names the %s input disposition in Chinese instead of its raw code', (disposition, label) => {
+    expect(
+      presentMonitorEvent({ seq: '1', type: 'input.accepted', disposition, requests: [] }).state
+    ).toBe(label);
+  });
 });

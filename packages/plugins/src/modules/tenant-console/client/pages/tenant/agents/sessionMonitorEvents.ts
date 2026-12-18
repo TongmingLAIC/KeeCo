@@ -95,6 +95,8 @@ export const states: Record<string, string> = {
   open: '正常',
   archived: '已归档',
   accepted: '已接收',
+  scheduled: '已排期',
+  attached: '已附加',
   steer_pending: '等待送达',
   processed: '已处理',
   applied: '已应用',
