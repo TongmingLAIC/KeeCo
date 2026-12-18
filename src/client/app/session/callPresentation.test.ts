@@ -742,6 +742,45 @@ it('names outline and remaining view edits instead of leaking raw command and fi
   });
 });
 
+it('names Word table structural edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'insertTableRow', blockId: 'p1', atRow: 2 },
+          { type: 'insertTableColumn', blockId: 'p1', atColumn: 1 },
+          { type: 'deleteTableRow', blockId: 'p1', row: 3 },
+          { type: 'deleteTableColumn', blockId: 'p1', column: 2 },
+          { type: 'convertTableToText', blockId: 'p1', separator: '\t' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'insertTableRow',
+    'insertTableColumn',
+    'deleteTableRow',
+    'deleteTableColumn',
+    'convertTableToText',
+    'atColumn'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '插入表格行', 起始行: 2 },
+      { 操作: '插入表格列', 起始列: 1 },
+      { 操作: '删除表格行', 行: 3 },
+      { 操作: '删除表格列', 列: 2 },
+      { 操作: '表格转换为文本', 分隔符: '\t' }
+    ]
+  });
+});
+
 it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
   const commands = JSON.stringify([
     {
