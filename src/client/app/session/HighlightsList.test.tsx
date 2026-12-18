@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { HighlightView } from '@keeco/contracts';
 const mocks = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('../../shared/api/highlights', async (original) => ({
   ...(await original<typeof import('../../shared/api/highlights')>()),
@@ -71,4 +72,59 @@ it('keeps origin and source search filters after simplifying the toolbar', async
       expect.objectContaining({ origin: 'system', q: '原文内容' })
     )
   );
+});
+
+function driftedView(): HighlightView {
+  return {
+    id: 'hl1',
+    scope: { kind: 'project', id: 'server-project' },
+    type: 'decision',
+    actor: { kind: 'human', id: 'u1', task: null, name: '我', isMe: true },
+    title: '发布前先灰度',
+    note: null,
+    reason: null,
+    excerpt: '先在小范围灰度一周，确认稳定后再全量发布。',
+    source: {
+      kind: 'session_item',
+      id: 'item1',
+      sessionId: 's1',
+      projectId: 'server-project',
+      available: true,
+      locator: { itemId: 'item1', quote: '先在小范围灰度一周' }
+    },
+    occurrence: null,
+    currentStatus: null,
+    status: 'active',
+    revision: 1,
+    // The stored quote no longer appears in the source text.
+    excerptDrifted: true,
+    featured: false,
+    hiddenForMe: false,
+    pinnedForMe: false,
+    canDismiss: true,
+    canEdit: true,
+    canFeature: false,
+    createdAt: '2026-12-18T00:00:00.000Z',
+    updatedAt: '2026-12-18T00:00:00.000Z',
+    dismissedAt: null
+  };
+}
+
+it('marks an excerpt whose source text has drifted instead of presenting it as current', async () => {
+  mocks.list.mockResolvedValue({ highlights: [driftedView()], total: 1, nextCursor: null });
+  mount();
+  // The excerpt is still shown, but the person must see it no longer matches the
+  // live source, otherwise the quote reads as the source's current wording.
+  expect(await screen.findByText('原文已变化')).toBeTruthy();
+});
+
+it('does not mark an excerpt whose source text still matches', async () => {
+  mocks.list.mockResolvedValue({
+    highlights: [{ ...driftedView(), excerptDrifted: false }],
+    total: 1,
+    nextCursor: null
+  });
+  mount();
+  await screen.findByText('发布前先灰度');
+  expect(screen.queryByText('原文已变化')).toBeNull();
 });
