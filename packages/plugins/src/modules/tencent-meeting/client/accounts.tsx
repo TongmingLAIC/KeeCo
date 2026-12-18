@@ -1,3 +1,4 @@
+import { tencentMeetingLogoUrl } from '@keeco/shared/assets/logos';
 import type { AccountPresentation } from '../../connections/client/AccountPresentation';
 import { apiCommand } from '@keeco/shared/api';
 import { TencentConnectionDialog } from './dialog';
@@ -5,6 +6,8 @@ import { CaldavConnectionDialog } from './caldav-connection';
 import { TencentConnectionMethods } from './methods';
 export const tencentMeetingAccountPresentation: AccountPresentation = {
   title: '腾讯会议',
+  icon: <img src={tencentMeetingLogoUrl} alt="" />,
+  domain: 'meeting.tencent.com',
   connectorIds: ['tencent-meeting-cli', 'tencent-meeting-calendar'],
   primaryConnectorId: 'tencent-meeting-cli',
   secondaryConnectorId: 'tencent-meeting-calendar',

@@ -147,6 +147,18 @@ describe('PlatformUsagePage view switching', () => {
     expect(navigationType).toBe('REPLACE');
   });
 
+  it('retains the selected enterprise until returning to the platform scope', async () => {
+    usage.current.data = sampleData();
+    renderPage('/center/usage?metric=cost&period=week&date=2026-10-26&usage_tenant=tenant-1');
+    expect(await screen.findByText(/10[月/]26.*11[月/]1.*上海时间.*示例企业/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: '返回用量分析' }));
+    const search = new URLSearchParams(currentSearch);
+    expect(search.get('usage_tenant')).toBe('tenant-1');
+    expect(search.has('metric')).toBe(false);
+    fireEvent.click(await screen.findByRole('button', { name: '全部企业' }));
+    expect(currentSearch).toBe('?period=week&date=2026-10-26');
+  });
+
   it('opens the cache breakdown from the Token trend', async () => {
     usage.current.data = sampleData();
     renderPage('/center/usage?metric=tokens');

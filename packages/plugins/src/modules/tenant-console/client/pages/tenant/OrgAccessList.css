@@ -154,6 +154,60 @@
   display: none;
 }
 
+.org-directory .org-list-row,
+.org-directory .keeco-list-item-button.org-list-row[data-variant='row'] {
+  grid-template-columns: minmax(0, 302fr) minmax(0, 204fr) minmax(0, 198fr) minmax(0, 182fr) minmax(
+      0,
+      170fr
+    );
+  min-height: var(--console-row-height, var(--org-member-row-height));
+  padding-inline: var(--keeco-space-6);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+.org-directory .org-list-head {
+  min-height: calc(var(--keeco-space-12) - var(--keeco-space-1));
+  border: 0;
+  font-size: var(--console-label-size, var(--keeco-font-label));
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-medium);
+}
+.org-directory .org-list-head + .org-list-row {
+  border-block-start: 0;
+}
+.org-directory .org-identity {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--keeco-space-2) + var(--keeco-space-1) / 2);
+}
+.org-directory .org-identity .name-avatar {
+  --name-avatar-font-size: var(--keeco-font-body);
+  --name-avatar-font-weight: var(--keeco-weight-strong);
+  --name-avatar-background: var(--keeco-color-primary-soft);
+  --name-avatar-color: var(--keeco-color-primary-on-soft);
+}
+.org-directory .org-list-row:nth-child(4n + 3) .name-avatar {
+  --name-avatar-background: var(--keeco-color-success-soft);
+  --name-avatar-color: var(--keeco-color-success-on-soft);
+}
+.org-directory .org-list-row:nth-child(4n) .name-avatar {
+  --name-avatar-background: var(--keeco-color-model-soft);
+  --name-avatar-color: var(--keeco-color-model-on-soft);
+}
+.org-directory .org-list-row:nth-child(4n + 5) .name-avatar {
+  --name-avatar-background: var(--keeco-color-warning-soft);
+  --name-avatar-color: var(--keeco-color-warning-on-soft);
+}
+.org-directory .org-list-row:is(:hover, :focus-visible, :focus-within) strong {
+  color: var(--keeco-color-primary);
+}
+.org-directory .org-list-name > small,
+.org-directory .org-list-stack small {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
 .org-properties {
   display: grid;
   align-items: baseline;
@@ -211,7 +265,8 @@
   .org-list-head {
     display: none;
   }
-  .org-page .org-list .org-list-row {
+  .org-page .org-list .org-list-row,
+  .org-page .org-directory .keeco-list-item-button.org-list-row[data-variant='row'] {
     grid-template-columns: minmax(0, 1fr) auto;
     padding: var(--keeco-space-3) var(--keeco-space-4);
   }
@@ -237,6 +292,18 @@
   }
 }
 
+.org-drawer-subtitle {
+  display: block;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-regular);
+  line-height: var(--keeco-leading-label);
+}
+.org-drawer-caption {
+  color: var(--keeco-color-text-secondary);
+  margin-block-end: var(--keeco-space-2);
+  overflow-wrap: anywhere;
+}
 .org-drawer-footer {
   display: flex;
   justify-content: flex-end;

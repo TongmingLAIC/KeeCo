@@ -22,7 +22,9 @@ import { ApiError } from '@keeco/shared/api';
 import { useLoginHostOAuth, useUpdateLoginHostOAuth } from '@keeco/shared/hooks';
 import { providerLabel } from './hostOAuth';
 import { FeishuHostOAuthFields } from './FeishuHostOAuthFields';
+import { LoginHostConfirm } from './LoginHostConfirm';
 import { UNSUPPORTED_REASON } from './loginHostForm';
+import './LoginHostsPage.css';
 import {
   buildFeishuOAuthUpdateRequest,
   hostOAuthSettingsToForm,
@@ -31,31 +33,31 @@ import {
 import './FeishuOAuthPage.css';
 
 interface FeishuSaveHandle {
-  save: () => Promise<void>;
+  save: () => Promise<boolean>;
 }
 
-/**
- * Third-party login settings for one login host. Only Feishu login is wired to the
- * login flow; DingTalk and WeCom show their stored settings read-only.
- */
 export function LoginHostOAuthDrawer({
   host,
+  nested,
   onClose
 }: {
   host: LoginHost | null;
+  nested?: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
   const [provider, setProvider] = useState<HostOAuthProvider>('feishu');
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [closing, setClosing] = useState(false);
   const feishu = useRef<FeishuSaveHandle | null>(null);
   const open = Boolean(host);
   const tabId = useId();
 
   useEffect(() => {
     setDirty(false);
+    setClosing(false);
     setProvider('feishu');
   }, [host?.id]);
 
@@ -65,8 +67,9 @@ export function LoginHostOAuthDrawer({
     if (!feishu.current) return;
     setSaving(true);
     try {
-      await feishu.current.save();
+      if (!(await feishu.current.save())) return;
       message.success(t('loginHostDetailPage.saveSuccess'));
+      onClose();
     } catch (reason) {
       if (isFormValidationError(reason)) {
         setProvider('feishu');
@@ -86,14 +89,7 @@ export function LoginHostOAuthDrawer({
       onClose();
       return;
     }
-    modal.confirm({
-      title: t('loginHostDetailPage.unsavedTitle'),
-      content: t('loginHostDetailPage.unsavedDescription'),
-      okText: t('loginHostDetailPage.unsavedDiscard'),
-      okButtonProps: { danger: true },
-      cancelText: t('loginHostDetailPage.unsavedStay'),
-      onOk: () => onClose()
-    });
+    setClosing(true);
   };
 
   return (
@@ -117,7 +113,11 @@ export function LoginHostOAuthDrawer({
                 {host.displayName} · {host.hostname}
               </small>
             </div>
-            {provider !== 'feishu' && <Tag variant="filled">{UNSUPPORTED_REASON}</Tag>}
+            {provider !== 'feishu' && (
+              <Tag variant="filled" color="processing">
+                {UNSUPPORTED_REASON}
+              </Tag>
+            )}
           </div>
         )
       }
@@ -126,7 +126,7 @@ export function LoginHostOAuthDrawer({
           <StatusNotice as="span" tone="info" role="status" className="login-hosts-hint">
             {dirty && t('loginHostsPage.pendingChanges')}
           </StatusNotice>
-          <Button disabled={saving} onClick={requestClose}>
+          <Button color="primary" variant="filled" disabled={saving} onClick={requestClose}>
             {provider === 'feishu' ? t('loginHostDetailPage.cancel') : interfaceCopy('关闭')}
           </Button>
           {provider === 'feishu' ? (
@@ -140,13 +140,28 @@ export function LoginHostOAuthDrawer({
               {t('loginHostDetailPage.save')}
             </SaveButton>
           ) : (
-            <Button type="primary" disabled={saving} onClick={() => setProvider('feishu')}>
-              {interfaceCopy('返回飞书配置')}
+            <Button
+              type="primary"
+              disabled={saving}
+              onClick={nested ? () => setProvider('feishu') : requestClose}
+            >
+              {nested ? interfaceCopy('返回飞书配置') : interfaceCopy('返回域名列表')}
             </Button>
           )}
         </div>
       }
     >
+      <LoginHostConfirm
+        open={closing}
+        title={interfaceCopy('放弃域名设置更改？')}
+        okText={t('loginHostDetailPage.unsavedDiscard')}
+        okButtonProps={{ danger: true }}
+        cancelText={t('loginHostDetailPage.unsavedStay')}
+        onCancel={() => setClosing(false)}
+        onOk={onClose}
+      >
+        <p>{interfaceCopy('未保存的更改会丢失，已生效的登录方式保持不变。')}</p>
+      </LoginHostConfirm>
       {host ? (
         <>
           <p className="feishu-setup-muted">
@@ -213,16 +228,17 @@ const FeishuOAuthForm = forwardRef(function FeishuOAuthForm(
     ref,
     () => ({
       save: async () => {
-        if (!query.data) return;
+        if (!query.data || query.error) return false;
         // The callback field unmounts while login is off; merge the store so it passes through.
         const values = { ...form.getFieldsValue(true), ...(await form.validateFields()) };
         const saved = await update.mutateAsync(buildFeishuOAuthUpdateRequest(values, query.data));
         form.setFieldsValue(hostOAuthSettingsToForm(saved));
         setDirty(false);
         onDirtyChange(false);
+        return true;
       }
     }),
-    [form, onDirtyChange, query.data, update]
+    [form, onDirtyChange, query.data, query.error, update]
   );
 
   return (
@@ -238,9 +254,10 @@ const FeishuOAuthForm = forwardRef(function FeishuOAuthForm(
         <Form<HostOAuthFormValues>
           form={form}
           disabled={update.isPending}
-          labelCol={{ sm: 7 }}
+          labelCol={{ sm: 8 }}
           labelAlign="left"
           colon={false}
+          requiredMark={false}
           layout="horizontal"
           initialValues={hostOAuthSettingsToForm(settings)}
           onValuesChange={() => {
@@ -248,7 +265,12 @@ const FeishuOAuthForm = forwardRef(function FeishuOAuthForm(
             onDirtyChange(true);
           }}
         >
-          <FeishuHostOAuthFields form={form} hostname={host.hostname} settings={settings} />
+          <FeishuHostOAuthFields
+            form={form}
+            hostname={host.hostname}
+            settings={settings}
+            onlyLoginMethod={host.feishuEnabled && !host.passwordEnabled && settings.enabled}
+          />
         </Form>
       )}
     </QueryState>

@@ -2,14 +2,15 @@ import {
   PluginConnectionSection,
   PluginConnectionMessage
 } from '@keeco/components/advanced/market/PluginAccountRow';
-import { ArrowRight } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, Link2 } from 'lucide-react';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { Link } from 'react-router-dom';
 import { Button } from '@keeco/components/basic';
 import { canAccessCommunityMarkets } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { CommunityAuthorization } from './CommunityAuthorization';
-import { useCommunityConnection, useCommunityTime } from './connection';
+import { CommunityAuthorization, communityGuidance } from './CommunityAuthorization';
+import { connectionPhase, useCommunityConnection, useCommunityTime } from './connection';
 
 const markets = [
   {
@@ -46,6 +47,7 @@ export function CommunityHome() {
       </p>
     </section>
   );
+  const [review, setReview] = useState(false);
   const connection = useCommunityConnection();
   const now = useCommunityTime();
   const status = connection.data;
@@ -107,15 +109,42 @@ export function CommunityHome() {
       </ul>
     </nav>
   );
+  const linked = Boolean(status.account || status.reconnectRequired);
+  const phase = connectionPhase(status, now);
+  const label = copy(
+    status.authorizationRequest ? '继续社区授权' : linked ? '管理社区授权' : '关联社区账号'
+  );
   const account = (
-    <PluginConnectionSection key="account" label={copy('账号与授权')} title={copy('账号认证')}>
-      <CommunityAuthorization
-        pluginView
-        key={JSON.stringify([status.attribution, status.account?.id, status.settingsUrl])}
-        status={status}
-        now={now}
-        reload={() => connection.refetch()}
-      />
+    <PluginConnectionSection key="account" label={copy('账号与授权')} title={copy('连接与授权')}>
+      <div className="community-connection-summary">
+        <span>
+          <Link2 size={19} aria-hidden />
+        </span>
+        <div>
+          <strong>{status.account?.username ?? copy('灵玑社区账号')}</strong>
+          <p role="status">
+            {copy(
+              status.authorizationRequest
+                ? '网页授权中，请前往网页操作。'
+                : !status.credentialStorage
+                  ? '凭据库尚未就绪。'
+                  : communityGuidance[phase]
+            )}
+          </p>
+        </div>
+        <Button variant="outlined" onClick={() => setReview(true)} aria-haspopup="dialog">
+          {label}
+        </Button>
+      </div>
+      {review && (
+        <CommunityAuthorization
+          key={JSON.stringify([status.attribution, status.account?.id, status.settingsUrl])}
+          status={status}
+          onClose={() => setReview(false)}
+          now={now}
+          reload={() => connection.refetch()}
+        />
+      )}
     </PluginConnectionSection>
   );
   return (

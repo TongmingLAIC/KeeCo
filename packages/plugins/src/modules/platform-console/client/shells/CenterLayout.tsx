@@ -21,6 +21,7 @@ export default function CenterLayout() {
   query.delete('view');
   if (activeKey === 'usage') query.delete('metric');
   if (activeKey === 'instances') query.delete('service');
+  if (activeKey === 'sandboxes') query.delete('sandbox');
   if (activeKey === 'audit' && query.has('auditOrigin')) {
     const origin = new URLSearchParams(query.get('auditOrigin') ?? '');
     for (const key of [...query.keys()]) if (key.startsWith('audit')) query.delete(key);
@@ -59,6 +60,8 @@ function platformDetail(key: string, query: URLSearchParams) {
   if (key === 'tenants' && view === 'analysis') return '企业用量分析';
   if (key === 'tenants' && view === 'renamed') return '企业名称已更新';
   if (key === 'tenants' && view === 'quota-saved') return '配额已更新';
+  if (key === 'sandboxes' && view === 'diagnosis-error' && query.has('sandbox'))
+    return '诊断暂时不可用';
   if (key === 'instances' && query.has('service')) {
     if (view === 'database') return '数据库运行详情';
     if (view === 'process') return '进程运行详情';

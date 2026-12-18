@@ -1,9 +1,11 @@
+import { Mic } from 'lucide-react';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { Alert, App, Button, Form, Input, Modal, Select, Switch } from '@keeco/components/basic';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { EnterpriseDetailBack, EnterpriseDetailHeader } from '../tenant/EnterpriseDetailHeader';
 import { modelResourceConfirmation } from '../tenant/modelResourceConfirmation';
 import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { useEffect, useRef, useState } from 'react';
@@ -44,12 +46,16 @@ export function AsrPanel({
   canManage,
   tenantName = '',
   onSaved,
+  onBack,
+  onDisableDismissed,
   toggleOnOpen = false
 }: {
   tenantId: string;
   canManage: boolean;
   tenantName?: string;
   onSaved?: () => void;
+  onBack?: () => void;
+  onDisableDismissed?: (reason: 'cancel' | 'invalid') => void;
   toggleOnOpen?: boolean;
 }) {
   const { t } = useTranslation();
@@ -107,6 +113,8 @@ export function AsrPanel({
       {!canManage && <Alert type="warning" showIcon title={t('settings.readOnlyWarning')} />}
       <AsrSettingsForm
         compact={compact}
+        onBack={onBack}
+        onDisableDismissed={onDisableDismissed}
         toggleOnOpen={canManage && toggleOnOpen}
         onReload={async () => !(await query.refetch()).error}
         settings={query.data}
@@ -126,6 +134,8 @@ export function AsrPanel({
 
 function AsrSettingsForm({
   settings,
+  onBack,
+  onDisableDismissed,
   toggleOnOpen,
   onReload,
   compact,
@@ -134,6 +144,8 @@ function AsrSettingsForm({
   pending,
   onSave
 }: {
+  onBack?: () => void;
+  onDisableDismissed?: (reason: 'cancel' | 'invalid') => void;
   toggleOnOpen: boolean;
   onReload: () => Promise<boolean>;
   compact: boolean;
@@ -226,6 +238,7 @@ function AsrSettingsForm({
     if (pending) return;
     returnFocus.current = true;
     setDisableOpen(false);
+    onDisableDismissed?.('cancel');
   };
   const handleReset = () => {
     setVerifyResult(false);
@@ -435,40 +448,12 @@ function AsrSettingsForm({
   };
 
   return (
-    <PagePanel
-      className="asr-panel"
-      title="企业流式识别"
-      description={
-        <span className="asr-scope">
-          <span className="asr-scope-wide">
-            此设置属于{scopeName}，不改变成员的个人配置或浏览器识别方式。
-          </span>
-          <span className="asr-scope-narrow">
-            <span>{scopeName} · 企业配置</span>
-            <span>不改变成员的个人配置或浏览器识别方式。</span>
-          </span>
-        </span>
-      }
-      extra={
-        <div className="asr-enabled" ref={enableRegion}>
-          <span className="asr-enabled-label">启用状态</span>
-          <span>{enableLabel()}</span>
-          <Switch
-            aria-label="企业流式识别"
-            checked={enabled}
-            disabled={!canManage || pending || verifyResult}
-            onChange={(next) => {
-              setError('');
-              if (!next && settings.enabled && enabled) {
-                setDisableOpen(true);
-                return;
-              }
-              changeDraft(provider, next);
-            }}
-          />
-        </div>
-      }
-    >
+    <PagePanel className="asr-panel">
+      <EnterpriseDetailHeader
+        icon={Mic}
+        title="企业流式识别"
+        description={scopeName + ' · 语音识别'}
+      />
       <Form
         layout="vertical"
         disabled={!canManage || pending}
@@ -482,6 +467,25 @@ function AsrSettingsForm({
           void handleSave();
         }}
       >
+        <div className="asr-field">
+          <span className="asr-field-label">流式识别</span>
+          <div className="asr-enabled" ref={enableRegion}>
+            <Switch
+              aria-label="企业流式识别"
+              checked={enabled}
+              disabled={!canManage || pending || verifyResult}
+              onChange={(next) => {
+                setError('');
+                if (!next && settings.enabled && enabled) {
+                  setDisableOpen(true);
+                  return;
+                }
+                changeDraft(provider, next);
+              }}
+            />
+            <span>{enableLabel()}</span>
+          </div>
+        </div>
         <div className="asr-field">
           <label className="asr-field-label" htmlFor="asr-provider">
             {t('settings.asr.providerLabel')}
@@ -525,6 +529,7 @@ function AsrSettingsForm({
         {optionalFields.length > 0 && (
           <p className="asr-note">留空时不发送对应参数，由上游服务决定。</p>
         )}
+        <p className="asr-note">此设置属于{scopeName}，不改变成员的个人配置或浏览器识别方式。</p>
         {hasSavedConfig && (
           <StatusNotice as="p" tone="neutral" className="asr-verification">
             {isDirty ? '实际识别尚未验证。' : '配置已保存；尚未验证实际识别。'}
@@ -573,6 +578,7 @@ function AsrSettingsForm({
         )}
       </Form>
       <footer className="asr-footer">
+        {onBack && <EnterpriseDetailBack label="返回语音识别" onBack={onBack} disabled={pending} />}
         <StatusNotice as="p" tone="info" role="status">
           {statusText()}
         </StatusNotice>
@@ -609,7 +615,8 @@ function AsrSettingsForm({
         onOk={async () => {
           const result = await handleSave(false);
           if (result === 'failed') return;
-          returnFocus.current = true;
+          if (result === 'invalid') onDisableDismissed?.('invalid');
+          returnFocus.current = result === 'saved';
           setDisableOpen(false);
         }}
       >

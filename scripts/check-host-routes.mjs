@@ -157,6 +157,7 @@ export const ONE_HOST = {
   [src('keeco-creation', 'registerKeeCoCreationRoutes')]: ['local', PENDING],
   [src('knowledge-subscription-routes', 'registerKnowledgePlanRoutes')]: ['local', PENDING],
   [src('knowledge-subscription-routes', 'registerKnowledgeTtsModelsRoute')]: ['local', PENDING],
+  [src('linkee-briefings', 'registerLinkeeBriefings')]: ['local', DESKTOP_PLUGIN],
   [src('local-account-connection', 'registerLocalAccountConnection')]: ['local', PERSONAL],
   [src('local-account-resources', 'registerLocalAccountResources')]: ['local', PERSONAL],
   [src('local-authoring', 'openLocalAuthoring')]: ['local', PENDING],

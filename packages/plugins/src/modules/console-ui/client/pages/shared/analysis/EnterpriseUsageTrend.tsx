@@ -117,7 +117,8 @@ export function EnterpriseUsageTrend({
               ? point.y
               : {
                   value: point.y,
-                  symbolSize: 10,
+                  symbol: 'circle',
+                  symbolSize: 12,
                   label: {
                     show: true,
                     position: 'top',
@@ -132,7 +133,7 @@ export function EnterpriseUsageTrend({
                     backgroundColor: token.colorTextHeading,
                     color: token.colorBgContainer,
                     borderRadius: token.borderRadiusSM,
-                    padding: [5, 14]
+                    padding: [6, 18]
                   }
                 }
           )

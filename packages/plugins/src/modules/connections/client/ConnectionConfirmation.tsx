@@ -1,3 +1,4 @@
+import { pluginDialogSlots } from '@keeco/components/advanced/market/PluginWorkspaceDialog';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -88,6 +89,7 @@ export function ConnectionConfirmation({
   onAccountConnected,
   remoteService,
   confirmService = false,
+  workspace = false,
   connection: parsed
 }: {
   open: boolean;
@@ -97,6 +99,7 @@ export function ConnectionConfirmation({
   onAccountConnected?(): void;
   remoteService?: PeerNetworkService;
   confirmService?: boolean;
+  workspace?: boolean;
   connection: ConnectionCode;
 }) {
   const locale = useInterfaceLanguage();
@@ -404,15 +407,27 @@ export function ConnectionConfirmation({
   const failed = pairState && ['rejected', 'revoked', 'expired'].includes(pairState);
   const deviceName = currentPair?.label || verifiedDevice.current?.label;
   const account = preview && 'accountId' in preview ? preview : null;
-  const title = done
-    ? '连接结果'
-    : parsed.kind === 'device'
-      ? waiting
-        ? '设备配对'
-        : '连接设备'
-      : parsed.kind === 'enterprise'
-        ? '加入企业'
-        : '连接账号';
+  const previewDevice =
+    workspace &&
+    !mobile &&
+    parsed.kind === 'device' &&
+    !repairId &&
+    !repairAddress &&
+    !done &&
+    !waiting;
+  const title = previewDevice
+    ? '预览设备邀请'
+    : workspace && waiting && pairState === 'pending'
+      ? '核对配对数字'
+      : done
+        ? '连接结果'
+        : parsed.kind === 'device'
+          ? waiting
+            ? '设备配对'
+            : '连接设备'
+          : parsed.kind === 'enterprise'
+            ? '加入企业'
+            : '连接账号';
   if (mobile && parsed.kind === 'device' && done && completedDevice) {
     const mode = currentPair?.connection?.path;
     const network = mode ? mode !== 'lan' : (currentPair?.remote ?? parsed.remote);
@@ -423,6 +438,7 @@ export function ConnectionConfirmation({
     ] as const;
     return (
       <Modal
+        classNames={pluginDialogSlots}
         open={open}
         headerHidden
         closable={false}
@@ -474,6 +490,7 @@ export function ConnectionConfirmation({
   );
   return (
     <Modal
+      classNames={pluginDialogSlots}
       open={open}
       title={<span className="connection-flow-title">{interfaceCopy(title)}</span>}
       overlaySize={mobile ? 'full' : 'compact'}
@@ -490,7 +507,7 @@ export function ConnectionConfirmation({
           <img className="peer-mobile-art" alt="" src={waiting ? verifiedIcon : connectionIcon} />
         )}
         {error && <Alert type="error" title={error} />}
-        {parsed.kind === 'device' && deviceName && (
+        {parsed.kind === 'device' && deviceName && !previewDevice && (
           <ConnectionIdentity kind="device" label={interfaceCopy('设备')} name={deviceName} />
         )}
         {account && (
@@ -630,7 +647,16 @@ export function ConnectionConfirmation({
           <>
             {preview && (
               <>
+                {previewDevice && <p>{interfaceCopy('同意前请核对设备和邀请来源。')}</p>}
                 <dl className="connection-scan-facts">
+                  {previewDevice && (
+                    <>
+                      <dt>{interfaceCopy('邀请设备')}</dt>
+                      <dd>{deviceName || interfaceCopy('设备')}</dd>
+                      <dt>{interfaceCopy('连接方式')}</dt>
+                      <dd>{interfaceCopy(parsed.remote ? '跨网络连接' : '局域网')}</dd>
+                    </>
+                  )}
                   {remoteService && (
                     <>
                       <dt>{interfaceCopy('连接服务')}</dt>
@@ -743,7 +769,13 @@ export function ConnectionConfirmation({
                     }
                   >
                     {interfaceCopy(
-                      repairId ? '恢复跨网络连接' : repairAddress ? '更新连接地址' : '确认连接'
+                      repairId
+                        ? '恢复跨网络连接'
+                        : repairAddress
+                          ? '更新连接地址'
+                          : previewDevice
+                            ? '核对数字'
+                            : '确认连接'
                     )}
                   </Button>
                 ) : !busy ? (

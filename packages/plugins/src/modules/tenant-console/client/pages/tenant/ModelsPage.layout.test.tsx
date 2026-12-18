@@ -3,7 +3,10 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { App as AntdApp } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import ModelsPage from './ModelsPage';
+
+vi.mock('@keeco/shared/host/useHostFeature', () => ({ useHostFeature: vi.fn(() => true) }));
 
 const {
   catalogRows,
@@ -151,6 +154,7 @@ async function findDialog(title: string): Promise<HTMLElement> {
 describe('ModelsPage layout', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(useHostFeature).mockReturnValue(true);
     updateCatalogMutation.mutateAsync.mockReset();
     updateCatalogMutation.mutateAsync.mockResolvedValue(undefined);
     catalogRows.length = 0;
@@ -275,6 +279,8 @@ describe('ModelsPage layout', () => {
     expect(document.querySelector('.data-pro-table')).toBeTruthy();
     expect(document.querySelector('.ant-pro-table')).toBeTruthy();
     expect(getButton('新增模型')).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: '来源' })).toBeNull();
+    fireEvent.click(getButton('筛选与明细'));
     expect(screen.getByRole('combobox', { name: '来源' })).toBeTruthy();
     expect(document.querySelector('.ant-pro-table-search')).toBeNull();
     expect(queryColumnHeader('协议验证')).toBeNull();
@@ -282,11 +288,25 @@ describe('ModelsPage layout', () => {
     expect(screen.queryByText('已启用模型')).toBeNull();
   });
 
-  it('uses the approved desktop widths and separates status from source', () => {
+  it('links the five-column catalog summary to its supplier and retains detailed controls', () => {
     viewport.width = 1440;
     catalogRows.push(catalogFixture());
+    providerRows.push({
+      id: 'Provider1234',
+      name: '示例供应商',
+      providerKey: 'example',
+      status: 'active'
+    });
     renderModelsPage();
 
+    expect(
+      Array.from(document.querySelectorAll('thead th'), (header) => header.textContent)
+    ).toEqual(['模型', '供应商', '能力', '企业全员', '状态']);
+    expect(screen.getByRole('link', { name: '示例供应商' }).getAttribute('href')).toBe(
+      '/tenant/endpoints?tid=Tenant123456&provider=Provider1234'
+    );
+    expect(screen.getByText('当前显示 1 条记录')).toBeTruthy();
+    fireEvent.click(getButton('筛选与明细'));
     expect(getColumnHeader('状态')).toBeTruthy();
     expect(getColumnHeader('企业全员')).toBeTruthy();
     expect(queryColumnHeader('来源')).toBeNull();
@@ -334,6 +354,7 @@ describe('ModelsPage layout', () => {
       viewport.width = width;
       catalogRows.push(catalogFixture());
       renderModelsPage();
+      if (width >= 768) fireEvent.click(getButton('筛选与明细'));
 
       for (const column of visible) {
         expect(getColumnHeader(column)).toBeTruthy();
@@ -396,6 +417,7 @@ describe('ModelsPage layout', () => {
     catalogRows.push(catalogFixture());
 
     renderModelsPage();
+    fireEvent.click(getButton('筛选与明细'));
 
     expect(screen.getByText('输入')).toBeTruthy();
     expect(screen.getByText('输出')).toBeTruthy();
@@ -544,6 +566,7 @@ describe('ModelsPage layout', () => {
     viewport.width = 900;
     catalogRows.push(catalogFixture());
     renderModelsPage();
+    fireEvent.click(getButton('筛选与明细'));
 
     expect(document.querySelector('.ant-table-cell-fix-left')).toBeNull();
     expect(document.querySelector('.ant-table-cell-fix-right')).toBeNull();
@@ -566,6 +589,31 @@ describe('ModelsPage layout', () => {
     fireEvent.click(screen.getByText('GLM-5').closest('tr')!);
     expect(await screen.findByText('详情记录 Catalog1234')).toBeTruthy();
     expect(screen.getByRole('dialog', { name: '模型详情' })).toBeTruthy();
+  });
+
+  it('preserves the model binding and features on a host without the community hub', async () => {
+    vi.mocked(useHostFeature).mockImplementation((key) => key !== 'communityModelHub');
+    catalogRows.push(catalogFixture({ name: 'GLM-5', status: 'disabled' }));
+    providerRows.push({ id: 'Provider1234', name: 'Z.AI', providerKey: 'zai', status: 'active' });
+    renderModelsPage();
+    fireEvent.click(getButton('编辑'));
+    const dialog = await findDialog('编辑渠道模型');
+    expect(screen.queryByLabelText('标准模型资产')).toBeNull();
+    fireEvent.change(screen.getByLabelText('显示名称', { exact: true }), {
+      target: { value: '渠道 A' }
+    });
+    fireEvent.click(getButton('保存', dialog));
+    await waitFor(() => expect(updateCatalogMutation.mutateAsync).toHaveBeenCalledOnce());
+    expect(updateCatalogMutation.mutateAsync).toHaveBeenCalledWith({
+      id: 'Catalog1234',
+      body: expect.objectContaining({
+        modelSpecId: 'zai/glm-5',
+        name: '渠道 A',
+        modelTypes: ['推理模型'],
+        modelFeatures: ['工具调用'],
+        contextLength: 131_072
+      })
+    });
   });
 
   it.each([null, 131_072])('preserves mixed pricing and context %s', async (contextLength) => {

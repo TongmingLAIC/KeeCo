@@ -21,6 +21,7 @@ import {
 import { repositoryTrackingRef } from '@keeco/plugins/project-files';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 const testPg = existsSync('.local/test-database.yaml') ? it : it.skip;
 const operations = ['compare', 'compare-file', 'integrate-review', 'integrate'];
@@ -259,6 +260,7 @@ testPg.each(
           context: new Context(),
           config,
           pool: world.pool,
+          permissionControl,
           modelClient,
           repositoryHosting: { [repositoryProvider]: { transport } }
         });

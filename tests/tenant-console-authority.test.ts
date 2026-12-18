@@ -6,7 +6,10 @@ import { AccountManagementAuthority, createAccountManagementSessions } from '@ke
 import { newEntityId } from '@keeco/ids';
 import { expect, it, vi } from 'vitest';
 import { managementPlugins } from '../apps/api/src/management-plugins.js';
-import { registerManagementCredentials } from '../apps/api/src/management-credentials.js';
+import {
+  cloudOperationProfile,
+  registerManagementCredentials
+} from '../apps/api/src/management-credentials.js';
 import { openRuntimePluginControls } from '../apps/api/src/runtime-plugin-management.js';
 import { openSqliteTenantStore } from '../apps/api/src/storage/tenant-store.js';
 import { consoleFixture } from './helpers/console-plugins.js';
@@ -176,6 +179,35 @@ it('rechecks live membership, personal ownership and the installer role in the t
     expect(hidden.consolePlugins).toHaveLength(2);
     expect(hidden.consoleInstallations).toEqual([]);
     expect(hidden.scopes).toEqual([]);
+  } finally {
+    await w.close();
+  }
+});
+
+it('matches a model service connection count only to the verified enterprise management scope', async () => {
+  const tenantId = newEntityId();
+  const w = await consoleWorld(tenantId, ['tenant_admin']);
+  try {
+    const path = '/api/v1/model-services/connections';
+    const url = path + '?enterpriseId=' + tenantId;
+    w.app.get(path, () => ({ profile: cloudOperationProfile() }));
+    w.app.post(path, () => ({ profile: cloudOperationProfile() }));
+    const ticket = await w.issue(true);
+    expect((await w.change(ticket.cookie, 0, w.tenant.digest)).statusCode).toBe(200);
+    const credential = await w.issue();
+    const headers = {
+      cookie: 'test=account; ' + credential.cookie,
+      'x-keeco-credential-audience': 'management'
+    };
+    expect((await w.app.inject({ url, headers })).json()).toEqual({ profile: 'web' });
+    expect((await w.app.inject({ url, headers: { cookie: headers.cookie } })).statusCode).toBe(403);
+    const other = await w.app.inject({ url: path + '?enterpriseId=' + newEntityId(), headers });
+    expect(other.statusCode).toBe(403);
+    expect(other.json().error.code).toBe('management_scope_mismatch');
+    expect((await w.app.inject({ url: path, headers })).json()).toEqual({ profile: 'use-only' });
+    expect((await w.app.inject({ method: 'POST', url, headers })).json()).toEqual({
+      profile: 'use-only'
+    });
   } finally {
     await w.close();
   }

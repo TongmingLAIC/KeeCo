@@ -90,3 +90,43 @@ it('opens the official URL automatically in the tab reserved by the authorizatio
   expect(window.open).toHaveBeenCalledWith('about:blank', '_blank');
   expect(close).not.toHaveBeenCalled();
 });
+
+it('shows the Tencent plugin permission review without beginning the external authorization', async () => {
+  const close = vi.fn();
+  render(
+    <TencentConnectionDialog
+      returnAfterAuthorization
+      onClose={close}
+      onConnected={async () => {}}
+      assertActive={() => {}}
+    />
+  );
+  await screen.findByRole('button', { name: '前往授权' });
+  expect(screen.getByText('涉及用户信息、会议及录制管理。')).toBeTruthy();
+  expect(screen.getByText('KeeCo 仅读取日程')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(window.open).not.toHaveBeenCalled();
+  expect(state.command).not.toHaveBeenCalled();
+});
+
+it('does not reopen an ambiguous Tencent Meeting consent address', async () => {
+  state.get.mockResolvedValue({
+    available: true,
+    phase: 'pending',
+    connections: [],
+    authorizeUrl:
+      'https://meeting.tencent.com/marketplace/tencentmeeting-cli-auth.html?code=example&code=second'
+  });
+  render(
+    <TencentConnectionDialog
+      returnAfterAuthorization
+      onClose={vi.fn()}
+      onConnected={async () => {}}
+      assertActive={() => {}}
+    />
+  );
+  await screen.findByRole('button', { name: '检查状态' });
+  expect(screen.queryByRole('link', { name: '打开腾讯会议授权' })).toBeNull();
+  expect(window.open).not.toHaveBeenCalled();
+});

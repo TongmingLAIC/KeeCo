@@ -94,6 +94,84 @@ it('keeps a draft private until submitting the additional audit filters', async 
   await waitFor(() =>
     expect(center).toHaveBeenLastCalledWith({ limit: 50, offset: 0, tenantId: 'tenant-1' })
   );
+  expect(await screen.findByText('按所属企业查询')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  await waitFor(() => expect(center).toHaveBeenLastCalledWith({ limit: 50, offset: 50 }));
+  client.clear();
+});
+
+it('shows a readable management session label and queries by the unmodified action code', async () => {
+  const action = 'account.management_session.issue';
+  const center = vi.mocked(auditApi.center).mockResolvedValue({
+    data: [
+      {
+        id: 'record-1',
+        action,
+        resourceType: 'management_session',
+        createdAt: '2026-11-01T00:00:00Z'
+      }
+    ],
+    hasMore: false
+  });
+  const client = renderAudit('/platform/audit');
+  fireEvent.click(await screen.findByText('签发管理会话'));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByText('管理会话')).toBeTruthy();
+  expect(dialog.getByText(action)).toBeTruthy();
+  fireEvent.click(dialog.getByRole('button', { name: '筛选此动作' }));
+  await waitFor(() => expect(center).toHaveBeenLastCalledWith({ limit: 50, offset: 0, action }));
+  client.clear();
+});
+
+it('keeps the original query when refining a related audit search', async () => {
+  const center = vi.mocked(auditApi.center).mockResolvedValue({ data: [], hasMore: false });
+  const client = renderAudit('/platform/audit?auditAction=team.create&auditOffset=50');
+  await screen.findByText('没有匹配当前条件的记录。');
+  const refine = async (action: string) => {
+    fireEvent.click(screen.getByRole('button', { name: '更多筛选' }));
+    const form = within(await screen.findByRole('dialog'));
+    fireEvent.change(form.getByPlaceholderText('输入完整动作代码'), { target: { value: action } });
+    fireEvent.click(form.getByRole('button', { name: '筛选' }));
+    await waitFor(() => expect(center).toHaveBeenLastCalledWith({ limit: 50, offset: 0, action }));
+    await screen.findByText('匹配记录');
+  };
+  await refine('quota.tenant.update');
+  await refine('identity.roles.replace');
+  fireEvent.click(screen.getByRole('button', { name: '返回原查询' }));
+  await waitFor(() =>
+    expect(center).toHaveBeenLastCalledWith({ limit: 50, offset: 50, action: 'team.create' })
+  );
+  client.clear();
+});
+
+it('uses the enterprise name for a matching object and keeps the exact filter identifiers', async () => {
+  const center = vi.mocked(auditApi.center).mockResolvedValue({
+    data: [
+      {
+        id: 'record-1',
+        action: 'quota.tenant.update',
+        tenantId: 'tenant-1',
+        tenantName: '示例企业',
+        resourceType: 'tenant',
+        resourceId: 'tenant-1',
+        createdAt: '2026-11-01T00:00:00Z'
+      }
+    ],
+    hasMore: false
+  });
+  const client = renderAudit(
+    '/platform/audit?auditOrigin=&auditResourceType=tenant&auditResourceId=tenant-1&auditAction=quota.tenant.update'
+  );
+  await screen.findByText('匹配记录');
+  expect(screen.getByText('按对象类型和对象标识查询')).toBeTruthy();
+  expect(screen.getByText('示例企业', { selector: 'dd span' }).title).toBe('tenant-1');
+  expect(center).toHaveBeenLastCalledWith({
+    limit: 50,
+    offset: 0,
+    action: 'quota.tenant.update',
+    resourceType: 'tenant',
+    resourceId: 'tenant-1'
+  });
   client.clear();
 });
 

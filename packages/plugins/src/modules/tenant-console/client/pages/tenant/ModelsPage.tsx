@@ -1,6 +1,8 @@
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { checkSavedChatModel } from '@keeco/shared/modelReadiness';
 import { isGenerativeProtocolRouteProtocol } from '@keeco/shared/domain/protocolRouteGraph';
 import { catalogCapabilityLabels } from '@keeco/shared/modelConfiguration';
+import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { assetLocalization, localizedAsset } from '@keeco/contracts';
 import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
@@ -17,18 +19,17 @@ import {
   Modal,
   Popover,
   Select,
-  Space,
   Tag,
   Typography,
   IconButton,
   useHighImpactConfirm
 } from '@keeco/components/basic';
 import { type ProColumns } from '@keeco/components/advanced/ProControls';
-import { lazy, Suspense, useEffect, useMemo, useState, type MouseEvent } from 'react';
-import { ArrowLeftRight, Bot, RefreshCw } from 'lucide-react';
+import { lazy, Suspense, useContext, useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { ArrowLeftRight, Box, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { TenantListToolbar } from './TenantListToolbar';
 import { useDebouncedParam } from './agents/monitorControls';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   buildModelPriceTiersPayload,
   catalogPriceFormValues,
@@ -57,6 +58,7 @@ import {
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import { catalogFilters, modelDetailPath } from './modelDetailNavigation';
 import { scopeCatalogRows } from './modelCatalogScope';
+import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { useAuth } from '@keeco/shared/auth';
 import { resolveModelProviderLogo, type BrandLogoRecord } from '@keeco/shared/branding';
 import {
@@ -266,6 +268,16 @@ function ModelsCatalogPage() {
       ? (searchParams.get('modelSource') as ModelSource)
       : ('all' as const)
   };
+  const kind = useContext(ManagementScopeContext)?.kind;
+  const canSummarize = !isNarrow && kind !== 'personal' && kind !== 'team';
+  const detailed = searchParams.has('details')
+    ? searchParams.get('details') === '1'
+    : Boolean(
+        searchParams.get('provider') ||
+        modelFilters.modelSource !== 'all' ||
+        tableState.sort === 'contextLength'
+      );
+  const summary = canSummarize && !detailed;
   const { user } = useAuth();
   const currentTenantId = user?.tenantId;
   const catalogDefault = useCatalogDefault();
@@ -273,7 +285,7 @@ function ModelsCatalogPage() {
   const grantsQuery = useGrants({ retry: false });
   const providersQuery = useProviders();
   useCommunityModelHub();
-  const modelSpecsQuery = useModelSpecs();
+  const hasModelHub = useHostFeature('communityModelHub');
 
   const updateCatalog = useUpdateCatalog();
   const deleteCatalog = useDeleteCatalog();
@@ -281,6 +293,7 @@ function ModelsCatalogPage() {
   const deleteGrant = useDeleteGrant();
 
   const [catalogModal, setCatalogModal] = useState<CatalogModalState>(CLOSED_CATALOG_MODAL);
+  const modelSpecsQuery = useModelSpecs({ enabled: hasModelHub && catalogModal.open });
   const [detailDrawerModelId, setDetailDrawerModelId] = useState<string>();
   const [checkingUpstreamModel, setCheckingUpstreamModel] = useState(false);
   const [grantToggleModelId, setGrantToggleModelId] = useState<string>();
@@ -488,7 +501,7 @@ function ModelsCatalogPage() {
     catalogForm.resetFields();
     catalogForm.setFieldsValue({
       publicModelId: reference?.defaultModelId,
-      modelSpecId: record.modelSpecId ?? reference?.id,
+      modelSpecId: record.modelSpecId ?? (hasModelHub ? reference?.id : undefined),
       providerId: record.providerId,
       upstreamModelId: catalogVisibleModelID(record),
       upstreamModelName: record.upstreamModelName,
@@ -561,7 +574,9 @@ function ModelsCatalogPage() {
     if (!catalogModal.record) return;
     let values: CatalogForm;
     try {
-      values = await catalogForm.validateFields();
+      await catalogForm.validateFields();
+      // A host without the hub cannot render the asset selector. Keep its existing model binding.
+      values = catalogForm.getFieldsValue(true);
     } catch {
       return;
     }
@@ -758,7 +773,6 @@ function ModelsCatalogPage() {
 
   const closeDetailDrawer = () => {
     setDetailDrawerModelId(undefined);
-    // 详情页会把 section 写进 URL；关闭抽屉时还原，避免残留影响下一次打开。
     if (searchParams.get('section')) {
       const next = new URLSearchParams(searchParams);
       next.delete('section');
@@ -770,6 +784,85 @@ function ModelsCatalogPage() {
   const togglePriceUnit = () => setPriceDisplayUnit((current) => (current === '1m' ? '1k' : '1m'));
   const selectedOrder =
     tableState.order === 'asc' ? 'ascend' : tableState.order === 'desc' ? 'descend' : null;
+  const singlePage = summary && tableState.page === 1 && catalogTotal <= tableState.pageSize;
+  const grantLabel = (record: CatalogView) =>
+    tenantGrantLabel({
+      error: grantsQuery.error,
+      loading: grantsQuery.isLoading,
+      data: grantsQuery.data,
+      summary,
+      open: tenantGrantsByCatalogId.has(record.id)
+    });
+  const renderActions = (record: CatalogView) => (
+    <span onClick={stopRowNavigate}>
+      <TableActionGroup
+        className="tenant-model-row-actions"
+        maxVisible={summary ? 0 : 1}
+        moreLabel="更多"
+        actions={[
+          {
+            key: 'edit',
+            label: '编辑',
+            ariaLabel: '编辑',
+            onClick: () => openEditCatalogModal(record)
+          },
+          {
+            key: 'status',
+            label: record.status === 'enabled' ? '停用' : '启用',
+            ariaLabel: `${record.status === 'enabled' ? '停用' : '启用'} ${record.displayName}`,
+            onClick: () => handleToggleCatalogStatus(record, record.status !== 'enabled')
+          },
+          {
+            key: 'grant',
+            label: tenantGrantsByCatalogId.has(record.id) ? '改为按授权' : '开放企业全员',
+            ariaLabel: `${record.displayName} 企业全员`,
+            disabled: Boolean(grantsQuery.error) || grantsQuery.isLoading || !currentTenantId,
+            onClick: () => handleToggleTenantGrant(record, !tenantGrantsByCatalogId.has(record.id))
+          },
+          {
+            key: 'view-requests',
+            label: '查看请求',
+            type: 'link',
+            ariaLabel: `查看模型 ${record.displayName} 的网关请求`,
+            onClick: () => {
+              const tenantId = routeTenantId || currentTenantId;
+              if (!tenantId) {
+                message.warning('无法确定当前企业');
+                return;
+              }
+              navigate(
+                rebaseAdminHref(gatewayRequestTracesPath(tenantId, { model: record.id }), pathname)
+              );
+            }
+          },
+          {
+            key: 'delete',
+            label: '删除',
+            ariaLabel: '删除',
+            danger: true,
+            onClick: () => handleDeleteCatalog(record)
+          },
+          {
+            key: 'default',
+            label: catalogDefault.data?.modelCatalogId === record.id ? '默认模型' : '设为默认',
+            ariaLabel: `将 ${record.displayName} 设为模型库默认模型`,
+            disabled:
+              record.status !== 'enabled' ||
+              setCatalogDefault.isPending ||
+              catalogDefault.data?.modelCatalogId === record.id,
+            onClick: async () => {
+              try {
+                await setCatalogDefault.mutateAsync(record.id);
+                message.success('已设为模型库默认模型；已有个人选择不变');
+              } catch (error) {
+                message.error((error as Error).message || '设置失败');
+              }
+            }
+          }
+        ]}
+      />
+    </span>
+  );
   const modelColumns: ProColumns<CatalogView>[] = [
     {
       title: '模型',
@@ -778,97 +871,107 @@ function ModelsCatalogPage() {
       search: false,
       sorter: true,
       sortOrder: tableState.sort === 'displayName' ? selectedOrder : null,
-      fixed: isWide ? 'left' : undefined,
-      ...(isNarrow ? {} : { width: '20%' }),
-      render: (_dom, record) => (
-        <div className="model-display-cell">
-          <ListItemButton
-            variant="row"
-            className="model-name"
-            title={record.displayName}
-            onClick={(event) => {
-              event.stopPropagation();
-              navigate(
-                rebaseAdminHref(
-                  modelDetailPath(routeTenantId || currentTenantId || '', record.id, searchParams),
-                  pathname
-                )
-              );
-            }}
-          >
-            <span className="model-display-title">
-              <Bot size={16} aria-hidden />
-              {record.displayName}
-            </span>
-          </ListItemButton>
-          <div className="model-identifiers" onClick={stopRowNavigate}>
-            <Text
-              type="secondary"
-              copyable={{ text: record.modelId }}
-              ellipsis={{ tooltip: record.modelId }}
+      fixed: isWide && !summary ? 'left' : undefined,
+      width: isNarrow ? undefined : summary ? '27.3%' : '20%',
+      render: (_dom, record) => {
+        const logo = providerLogo(record.providerId);
+        return (
+          <div className="model-display-cell">
+            <ListItemButton
+              variant="row"
+              className="model-name"
+              title={record.displayName}
+              onClick={(event) => {
+                event.stopPropagation();
+                navigate(
+                  rebaseAdminHref(
+                    modelDetailPath(
+                      routeTenantId || currentTenantId || '',
+                      record.id,
+                      searchParams
+                    ),
+                    pathname
+                  )
+                );
+              }}
             >
-              {record.modelId}
-            </Text>
-            {catalogDefault.data?.modelCatalogId === record.id && (
-              <Tag bordered={false}>默认模型</Tag>
-            )}
-          </div>
-          {isNarrow ? (
-            <div className="model-row-facts">
-              <span>
-                {providerName(record.providerId)} · {modelCapabilityText(record)}
+              <span className="model-display-title">
+                {logo ? <BrandLogoAvatar logo={logo} size={19} /> : <Box size={19} aria-hidden />}
+                <span>{record.displayName}</span>
               </span>
-              <span>
-                {formatModelContextWindow(record.contextLength) || '—'} Token ·{' '}
-                {tenantGrantLabel(record, {
-                  error: grantsQuery.error,
-                  loading: grantsQuery.isLoading,
-                  data: grantsQuery.data,
-                  open: tenantGrantsByCatalogId.has(record.id)
-                })}
-              </span>
-              <ModelPriceCell record={record} priceDisplayUnit={priceDisplayUnit} summaryOnly />
+            </ListItemButton>
+            <div className="model-identifiers" onClick={stopRowNavigate}>
+              <Text
+                type="secondary"
+                copyable={{ text: record.modelId }}
+                ellipsis={{ tooltip: record.modelId }}
+              >
+                {record.modelId}
+              </Text>
+              {catalogDefault.data?.modelCatalogId === record.id && (
+                <Tag bordered={false}>默认模型</Tag>
+              )}
             </div>
-          ) : null}
-        </div>
-      )
+            {isNarrow ? (
+              <div className="model-row-facts">
+                <span>
+                  {providerName(record.providerId)} · {modelCapabilityText(record)}
+                </span>
+                <span>
+                  {formatModelContextWindow(record.contextLength) || '—'} Token ·{' '}
+                  {grantLabel(record)}
+                </span>
+                <ModelPriceCell record={record} priceDisplayUnit={priceDisplayUnit} summaryOnly />
+              </div>
+            ) : null}
+          </div>
+        );
+      }
     },
     {
       title: '供应商',
       dataIndex: 'providerId',
       key: 'providerId',
       search: false,
-      ...(isNarrow ? {} : { width: '11%' }),
+      width: summary ? '18.75%' : '11%',
       responsive: ['md'],
-      render: (_dom, record) => (
-        <Space size={8} wrap={false} className="admin-table-identity-cell">
-          <BrandLogoAvatar
-            logo={providerLogo(record.providerId)}
-            label={providerName(record.providerId)}
-            className="admin-brand-logo admin-brand-logo-sm"
-            imgClassName="admin-brand-logo-img"
-            fallbackClassName="admin-brand-logo-fallback"
-          />
-          <Text ellipsis={{ tooltip: providerName(record.providerId) }}>
+      render: (_dom, record) =>
+        providersById.has(record.providerId) ? (
+          <Link
+            className="model-provider-link"
+            to={rebaseAdminHref(
+              tenantRoute(routeTenantId || currentTenantId || '', 'endpoints', {
+                provider: record.providerId
+              }),
+              pathname
+            )}
+            onClick={stopRowNavigate}
+          >
             {providerName(record.providerId)}
-          </Text>
-        </Space>
-      )
+          </Link>
+        ) : (
+          providerName(record.providerId)
+        )
     },
     {
       title: '能力',
       dataIndex: 'modelFeatures',
       key: 'capabilities',
+      width: summary ? '18.25%' : undefined,
       search: false,
       responsive: ['md'],
-      render: (_dom, record) => (
-        <GlobalTagList tags={modelDisplayTags(record)} max={4} size="small" />
-      )
+      render: (_dom, record) =>
+        summary ? (
+          modelCapabilityText(record) || '—'
+        ) : (
+          <GlobalTagList tags={modelDisplayTags(record)} max={4} size="small" />
+        )
     },
     {
       title: '上下文',
       dataIndex: 'contextLength',
       key: 'contextLength',
+      hideInTable: summary,
       search: false,
       sorter: true,
       sortOrder: tableState.sort === 'contextLength' ? selectedOrder : null,
@@ -894,10 +997,21 @@ function ModelsCatalogPage() {
         </span>
       ),
       key: 'pricing',
+      hideInTable: summary,
       search: false,
       responsive: ['md'],
       render: (_dom, record) => (
         <ModelPriceCell record={record} priceDisplayUnit={priceDisplayUnit} />
+      )
+    },
+    {
+      title: '企业全员',
+      key: 'tenantGrant',
+      width: summary ? '16.8%' : undefined,
+      search: false,
+      responsive: ['md'],
+      render: (_dom, record) => (
+        <span aria-busy={grantToggleModelId === record.id}>{grantLabel(record)}</span>
       )
     },
     {
@@ -907,129 +1021,34 @@ function ModelsCatalogPage() {
       search: false,
       sorter: true,
       sortOrder: tableState.sort === 'status' ? selectedOrder : null,
-      ...(isNarrow ? {} : { width: '8%' }),
+      width: isNarrow || summary ? undefined : '8%',
       render: (_dom, record) => {
         const enabled = record.status === 'enabled';
         return (
-          <Tag
-            variant="filled"
-            className="tenant-list-badge"
-            data-tone={enabled ? 'success' : 'default'}
-            aria-label={`${record.displayName} 状态`}
-            aria-busy={statusToggleModelId === record.id}
-          >
-            {enabled ? '启用' : '停用'}
-          </Tag>
+          <div className="model-status-cell">
+            <Tag
+              variant="filled"
+              className="tenant-list-badge"
+              data-tone={enabled ? 'success' : 'default'}
+              aria-label={`${record.displayName} 状态`}
+              aria-busy={statusToggleModelId === record.id}
+            >
+              {enabled ? '启用' : '停用'}
+            </Tag>
+            {summary && renderActions(record)}
+          </div>
         );
       }
     },
     {
-      title: '企业全员',
-      key: 'tenantGrant',
-      search: false,
-      responsive: ['md'],
-      render: (_dom, record) => (
-        <Tag
-          bordered={false}
-          color={
-            grantsQuery.error && grantsQuery.error.status !== 403
-              ? 'error'
-              : !grantsQuery.error && tenantGrantsByCatalogId.has(record.id)
-                ? 'success'
-                : 'default'
-          }
-          aria-busy={grantToggleModelId === record.id}
-        >
-          {tenantGrantLabel(record, {
-            error: grantsQuery.error,
-            loading: grantsQuery.isLoading,
-            data: grantsQuery.data,
-            open: tenantGrantsByCatalogId.has(record.id)
-          })}
-        </Tag>
-      )
-    },
-    {
       title: '操作',
       key: 'actions',
+      hideInTable: summary,
       valueType: 'option',
       search: false,
       fixed: isWide ? 'right' : undefined,
       ...(isNarrow ? {} : { width: '10%' }),
-      render: (_dom, record) => (
-        <span onClick={stopRowNavigate}>
-          <TableActionGroup
-            className="tenant-model-row-actions"
-            maxVisible={1}
-            moreLabel="更多"
-            actions={[
-              {
-                key: 'edit',
-                label: '编辑',
-                ariaLabel: '编辑',
-                onClick: () => openEditCatalogModal(record)
-              },
-              {
-                key: 'status',
-                label: record.status === 'enabled' ? '停用' : '启用',
-                ariaLabel: `${record.status === 'enabled' ? '停用' : '启用'} ${record.displayName}`,
-                onClick: () => handleToggleCatalogStatus(record, record.status !== 'enabled')
-              },
-              {
-                key: 'grant',
-                label: tenantGrantsByCatalogId.has(record.id) ? '改为按授权' : '开放企业全员',
-                ariaLabel: `${record.displayName} 企业全员`,
-                disabled: Boolean(grantsQuery.error) || grantsQuery.isLoading || !currentTenantId,
-                onClick: () =>
-                  handleToggleTenantGrant(record, !tenantGrantsByCatalogId.has(record.id))
-              },
-              {
-                key: 'view-requests',
-                label: '查看请求',
-                type: 'link',
-                ariaLabel: `查看模型 ${record.displayName} 的网关请求`,
-                onClick: () => {
-                  const tenantId = routeTenantId || currentTenantId;
-                  if (!tenantId) {
-                    message.warning('无法确定当前企业');
-                    return;
-                  }
-                  navigate(
-                    rebaseAdminHref(
-                      gatewayRequestTracesPath(tenantId, { model: record.id }),
-                      pathname
-                    )
-                  );
-                }
-              },
-              {
-                key: 'delete',
-                label: '删除',
-                ariaLabel: '删除',
-                danger: true,
-                onClick: () => handleDeleteCatalog(record)
-              },
-              {
-                key: 'default',
-                label: catalogDefault.data?.modelCatalogId === record.id ? '默认模型' : '设为默认',
-                ariaLabel: `将 ${record.displayName} 设为模型库默认模型`,
-                disabled:
-                  record.status !== 'enabled' ||
-                  setCatalogDefault.isPending ||
-                  catalogDefault.data?.modelCatalogId === record.id,
-                onClick: async () => {
-                  try {
-                    await setCatalogDefault.mutateAsync(record.id);
-                    message.success('已设为模型库默认模型；已有个人选择不变');
-                  } catch (error) {
-                    message.error((error as Error).message || '设置失败');
-                  }
-                }
-              }
-            ]}
-          />
-        </span>
-      )
+      render: (_dom, record) => renderActions(record)
     }
   ];
 
@@ -1088,36 +1107,62 @@ function ModelsCatalogPage() {
             }}
             onReset={filtersActive ? resetModelFilters : undefined}
           >
-            <Select
-              className="tenant-models-filter tenant-models-filter-provider"
-              aria-label="供应商"
-              value={selectedProviderFilter}
-              options={providerFilterOptions}
-              showSearch
-              optionFilterProp="searchLabel"
-              onChange={(value) =>
-                applyModelQuery({ provider: value === 'all' ? undefined : value })
-              }
-            />
-            <Select
-              className="tenant-models-filter tenant-models-filter-source"
-              aria-label="来源"
-              value={modelFilters.modelSource}
-              options={[
-                { value: 'all', label: '全部来源' },
-                { value: 'open', label: '开源' },
-                { value: 'closed', label: '闭源' },
-                { value: 'unknown', label: '未知' }
-              ]}
-              onChange={(value) =>
-                applyModelQuery({ modelSource: value === 'all' ? undefined : value })
-              }
-            />
-            {isNarrow && <Button onClick={togglePriceUnit}>{priceToggleLabel}</Button>}
+            {canSummarize && (
+              <IconButton
+                label={detailed ? '收起筛选与明细' : '筛选与明细'}
+                active={detailed}
+                aria-expanded={detailed}
+                icon={<SlidersHorizontal size={16} />}
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams);
+                  next.set('details', detailed ? '0' : '1');
+                  setSearchParams(next, { replace: true });
+                }}
+              />
+            )}
+            {!summary && (
+              <>
+                <Select
+                  key="provider"
+                  className="tenant-models-filter tenant-models-filter-provider"
+                  aria-label="供应商"
+                  value={selectedProviderFilter}
+                  options={providerFilterOptions}
+                  showSearch
+                  optionFilterProp="searchLabel"
+                  onChange={(value) =>
+                    applyModelQuery({ provider: value === 'all' ? undefined : value })
+                  }
+                />
+                <Select
+                  key="source"
+                  className="tenant-models-filter tenant-models-filter-source"
+                  aria-label="来源"
+                  value={modelFilters.modelSource}
+                  options={[
+                    { value: 'all', label: '全部来源' },
+                    { value: 'open', label: '开源' },
+                    { value: 'closed', label: '闭源' },
+                    { value: 'unknown', label: '未知' }
+                  ]}
+                  onChange={(value) =>
+                    applyModelQuery({ modelSource: value === 'all' ? undefined : value })
+                  }
+                />
+                {isNarrow && (
+                  <Button key="unit" onClick={togglePriceUnit}>
+                    {priceToggleLabel}
+                  </Button>
+                )}
+              </>
+            )}
           </TenantListToolbar>
           <DataProTable<CatalogView, ModelQueryForm>
             rowKey="id"
-            className="tenant-models-table"
+            className={summary ? 'tenant-models-table model-summary' : 'tenant-models-table'}
+            tableLayout={summary ? 'fixed' : 'auto'}
+            scroll={summary ? { x: 720 } : undefined}
+            cardBordered={false}
             columns={modelColumns}
             dataSource={catalogTableQuery.error ? [] : scopedCatalog}
             loading={catalogTableQuery.isLoading}
@@ -1139,11 +1184,15 @@ function ModelsCatalogPage() {
             search={false}
             options={false}
             toolBarRender={false}
-            pagination={{
-              current: catalogTableQuery.data?.pagination?.current ?? tableState.page,
-              pageSize: catalogTableQuery.data?.pagination?.pageSize ?? tableState.pageSize,
-              total: catalogTotal
-            }}
+            pagination={
+              singlePage
+                ? false
+                : {
+                    current: catalogTableQuery.data?.pagination?.current ?? tableState.page,
+                    pageSize: catalogTableQuery.data?.pagination?.pageSize ?? tableState.pageSize,
+                    total: catalogTotal
+                  }
+            }
             onChange={(pagination, _filters, sorter) => {
               const activeSorter = Array.isArray(sorter)
                 ? sorter.find((item) => item.order)
@@ -1212,6 +1261,9 @@ function ModelsCatalogPage() {
               )
             }}
           />
+          {singlePage && !catalogTableQuery.error && scopedCatalog.length > 0 && (
+            <div className="enterprise-record-count">当前显示 {scopedCatalog.length} 条记录</div>
+          )}
         </PagePanel>
       </div>
 
@@ -1238,7 +1290,8 @@ function ModelsCatalogPage() {
           checkingModel={checkingUpstreamModel}
           onCheckModel={handleCheckUpstreamModel}
           onModelSpecChange={(_modelSpecId, spec) => handleSelectModelSpec(spec)}
-          sections={['asset', 'channel', 'pricing'] as const}
+          extraConfigFields={!hasModelHub && <AssetLocalizationFields layout="model" />}
+          sections={hasModelHub ? ['asset', 'channel', 'pricing'] : ['channel', 'pricing']}
         />
       </Modal>
 
@@ -1337,18 +1390,17 @@ function modelCapabilityText(record: CatalogView) {
   return catalogCapabilityLabels(record).join(' · ');
 }
 
-function tenantGrantLabel(
-  _record: CatalogView,
-  state: {
-    error?: { status?: number } | null;
-    loading: boolean;
-    data: unknown;
-    open: boolean;
-  }
-) {
+function tenantGrantLabel(state: {
+  error?: { status?: number } | null;
+  loading: boolean;
+  data: unknown;
+  summary: boolean;
+  open: boolean;
+}) {
   if (state.error?.status === 403) return '无权查看';
   if (state.error) return '读取失败';
   if (state.loading || !state.data) return '读取中';
+  if (state.summary) return state.open ? '可用' : '未开放';
   return state.open ? '开放' : '按授权';
 }
 

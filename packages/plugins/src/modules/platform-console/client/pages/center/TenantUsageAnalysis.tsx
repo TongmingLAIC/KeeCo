@@ -20,7 +20,7 @@ import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/Ma
 import { EnterpriseUsageTrend } from '@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend';
 import { type AnalysisTrendMetric } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
 import { PLATFORM_TENANT_ANALYSIS_SECTIONS } from '@keeco/plugins/console-ui/client/pages/shared/UsageInsightHelpers';
-import { PlatformUsageDetail, UsageMetricTabs } from './PlatformUsageDetail';
+import { PlatformUsageDetail, UsageMetricTabs, usageRangeCaption } from './PlatformUsageDetail';
 import './TenantUsageAnalysis.css';
 
 const MONTH = 'usage_month';
@@ -137,8 +137,9 @@ export function TenantUsageAnalysis({ onBack }: { onBack: () => void }) {
         metric="tokens"
         onChange={onChange}
         title={thisMonth ? '本月企业用量' : '企业用量分析'}
-        range={
-          <div className="platform-tenant-usage-date">
+        range={usageRangeCaption(data, month) + ' · 上海时间'}
+        controls={
+          <>
             <DatePicker
               picker="month"
               className="platform-tenant-usage-month"
@@ -154,15 +155,12 @@ export function TenantUsageAnalysis({ onBack }: { onBack: () => void }) {
                 update(MONTH, next === currentMonth() ? '' : next);
               }}
             />
-            · 上海时间
-          </div>
-        }
-        controls={
-          (tenantId || !thisMonth) && (
-            <Button type="text" onClick={clearFilters}>
-              清除筛选
-            </Button>
-          )
+            {(tenantId || !thisMonth) && (
+              <Button type="text" onClick={clearFilters}>
+                清除筛选
+              </Button>
+            )}
+          </>
         }
         facts={[
           [
@@ -197,7 +195,7 @@ export function TenantUsageAnalysis({ onBack }: { onBack: () => void }) {
         ]}
         footer={
           <>
-            <Button variant="outlined" onClick={onBack}>
+            <Button color="primary" variant="filled" onClick={onBack}>
               返回列表
             </Button>
             {detailId && !denied && (

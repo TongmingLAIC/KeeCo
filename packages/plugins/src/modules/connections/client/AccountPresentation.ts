@@ -12,6 +12,7 @@ export interface AccountConnectionDialogProps {
 export interface AccountPresentation {
   title: string;
   icon?: ReactNode;
+  domain?: string;
   connectorIds: readonly string[];
   primaryConnectorId?: string;
   secondaryConnectorId?: string;

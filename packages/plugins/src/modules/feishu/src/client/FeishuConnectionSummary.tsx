@@ -7,6 +7,7 @@ export function FeishuConnectionSummary({
   count,
   account,
   legacy,
+  documents,
   onManage,
   onConnect,
   onDocuments,
@@ -15,6 +16,7 @@ export function FeishuConnectionSummary({
   count: number;
   account: FeishuPermissionReport['account'] | undefined;
   legacy: boolean;
+  documents: boolean;
   onManage(): void;
   onConnect(): void;
   onDocuments?: (() => void) | undefined;
@@ -25,7 +27,7 @@ export function FeishuConnectionSummary({
     : account?.status === 'expired'
       ? copy('认证已过期')
       : account
-        ? copy('已连接')
+        ? copy(documents ? '已授权文档' : '已连接')
         : undefined;
   const hint = !count
     ? copy('先连接飞书账号，再管理智能体可用的工具和权限。')
@@ -35,9 +37,11 @@ export function FeishuConnectionSummary({
         ? copy('此账号使用旧版日历连接。')
         : account?.status === 'expired'
           ? copy('请在管理连接中重新连接原账号。')
-          : onDocuments
-            ? copy('文档读取与写入需分别授权。')
-            : copy('在管理连接中查看和调整每项权限。');
+          : documents
+            ? copy('已允许访问授权范围内的云文档，日历权限单独管理。')
+            : onDocuments
+              ? copy('文档读取与写入需分别授权。')
+              : copy('在管理连接中查看和调整每项权限。');
   return (
     <div className="feishu-connection-summary">
       <span>

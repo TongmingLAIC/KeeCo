@@ -205,8 +205,11 @@ it('cancels a pending login and never publishes credentials or a connection', as
   const w = await world();
   await w.auth.begin(w.actor.ownerId);
   await vi.waitFor(() => expect(w.driver.login).toHaveBeenCalledOnce());
-  await w.auth.cancel(w.actor.ownerId);
-  expect((await w.auth.status(w.actor.ownerId)).connections).toEqual([]);
+  const result = await w.auth.cancel(w.actor.ownerId);
+  expect(result).toMatchObject({ phase: 'idle', connections: [] });
+  expect(result).not.toHaveProperty('error');
+  expect(result).not.toHaveProperty('authorizeUrl');
+  expect((await w.auth.status(w.actor.ownerId)).phase).toBe('idle');
   expect(w.driver.remove).toHaveBeenCalled();
 });
 it('revalidates provider identity and KeeCo ownership before publishing fetched meetings', async () => {

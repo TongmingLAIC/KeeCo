@@ -474,6 +474,38 @@ describe('describeApproval', () => {
     expect(request?.more).toBe(2);
   });
 
+  it('keeps the plugin and public operation fields separate from private credentials', () => {
+    const title = '修订：' + '发布说明'.repeat(50);
+    const call = item('call:plugin', {
+      tool: 'app.01900000-0000-7000-8000-000000000007',
+      toolDisplay: { provider: 'GitHub', operation: '创建拉取请求' },
+      status: 'intended',
+      runId: 'run-1',
+      callId: 'operation',
+      approval: { status: 'pending', requestDigest: digest },
+      receipt: {
+        parameters: {
+          owner: 'studio',
+          repo: 'portal',
+          head: 'release',
+          base: 'main',
+          title,
+          token: 'do-not-render',
+          headers: { Authorization: 'do-not-render' }
+        }
+      }
+    });
+    const review = describeApproval(call, [call]);
+    expect(review?.provider).toBe('GitHub');
+    expect(review?.fields?.slice(0, 3)).toEqual([
+      { label: '代码仓库', value: 'studio / portal' },
+      { label: '来源分支', value: 'release' },
+      { label: '目标分支', value: 'main' }
+    ]);
+    expect(review?.fileContent).toContain(title);
+    expect(JSON.stringify(review)).not.toContain('do-not-render');
+  });
+
   it('explains an internet call in terms of the always-ask choice', () => {
     const fetch = item('call:web', {
       tool: 'web.fetch',

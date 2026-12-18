@@ -1,0 +1,42 @@
+[
+  {
+    "key": "linkee",
+    "label": "灵玑 OS",
+    "description": "记忆、网站建模、数据分析与社区资源。"
+  },
+  {
+    "key": "builtin",
+    "label": "内置应用",
+    "description": "查看工作区功能、插件附带的技能和连接方式。"
+  },
+  {
+    "key": "integrations",
+    "label": "应用集成",
+    "description": "核对账号、应用通道与可用的服务范围。"
+  },
+  {
+    "key": "device",
+    "label": "设备与系统",
+    "description": "系统能力取决于设备平台。使用时需核对设备与系统授权。"
+  },
+  {
+    "key": "commands",
+    "label": "命令与管理",
+    "description": "会话命令和管理入口会按账号权限显示。"
+  },
+  {
+    "key": "host",
+    "label": "宿主与内容",
+    "description": "这些能力由宿主或内容包提供。详情中可查看包含的资源。"
+  },
+  {
+    "key": "children",
+    "label": "子插件",
+    "description": "由所属插件提供，按需加载。选择一项查看所属插件及作用。"
+  },
+  {
+    "key": "platform",
+    "label": "平台服务",
+    "description": "以下服务由宿主管理，不能单独安装。"
+  }
+]

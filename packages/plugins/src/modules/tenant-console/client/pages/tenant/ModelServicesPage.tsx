@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { modelResourceConfirmation } from './modelResourceConfirmation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Grid2X2, Info } from 'lucide-react';
@@ -18,6 +18,8 @@ import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import type { ModelServiceRegistration } from '@keeco/contracts/omniroute/model-service-setup';
 import { apiGet } from '@keeco/shared/api/client';
 
+import { useCan } from '@keeco/shared/auth';
+import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { useUpdateGatewaySecurityPolicy } from '@keeco/shared/hooks';
 import { useModelServices } from '@keeco/shared/hooks/modelServices';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
@@ -25,6 +27,7 @@ import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { modelServiceText } from '@keeco/shared/modelServicePresentation';
 
 import './TenantListToolbar.css';
+import './ModelSettingsTable.css';
 import './ModelServicesPage.css';
 
 function hosts({ service }: ModelServiceRegistration) {
@@ -38,12 +41,18 @@ export default function ModelServicesPage() {
   const qc = useQueryClient();
   const services = useModelServices();
   const compact = useMobileForm();
+  const scope = useContext(ManagementScopeContext);
+  const enterpriseId = scope?.kind === 'organization' ? scope.tenantId : undefined;
+  // Policy edits require api.manage, but the organization-wide connection count requires model.manage.
+  const canReadConnections = useCan('model.manage');
   const connections = useQuery({
-    queryKey: queryKeys.selfMaas.modelServiceConnections,
+    enabled: canReadConnections,
+    queryKey: [...queryKeys.selfMaas.modelServiceConnections, scope?.tenantId],
     queryFn: async () =>
       (
         await apiGet<{ data: { connections: Record<string, number> } }>(
-          '/api/v1/model-services/connections'
+          '/api/v1/model-services/connections',
+          { query: { enterpriseId } }
         )
       ).data.connections
   });
@@ -81,10 +90,13 @@ export default function ModelServicesPage() {
           ?.service
       : undefined;
   const selectedName = selected && modelServiceText(selected.title, selected.titles);
-  const count = selected && connections.data?.[selected.id];
+  const counts = canReadConnections && connections.isSuccess ? connections.data : undefined;
+  const count = selected && counts?.[selected.id];
+  const waitingForConnections = canReadConnections && connections.isPending;
   const section = (title: string, description: string, rows: readonly ModelServiceRegistration[]) =>
     rows.length > 0 && (
       <PagePanel
+        className="model-settings-table"
         title={title}
         extra={
           <Tooltip title={description}>
@@ -108,9 +120,7 @@ export default function ModelServicesPage() {
                 const { service } = registration;
                 const name = modelServiceText(service.title, service.titles);
 
-                const count = connections.isSuccess
-                  ? (connections.data[service.id] ?? 0)
-                  : undefined;
+                const count = counts ? (counts[service.id] ?? 0) : undefined;
                 return (
                   <div className="tenant-service-identity">
                     <Grid2X2 size={18} aria-hidden />
@@ -132,7 +142,7 @@ export default function ModelServicesPage() {
                           <small>
                             {[
                               service.id,
-                              compact ? `版本 ${service.version}` : '',
+                              `版本 ${service.version}`,
                               count === undefined ? '' : `${count} 个连接`
                             ]
                               .filter(Boolean)
@@ -148,14 +158,14 @@ export default function ModelServicesPage() {
             {
               title: '版本',
               key: 'version',
-              width: '24%',
+              width: '23.4%',
               hidden: compact,
               render: (_, { service }) => service.version
             },
             {
               title: '状态',
               key: 'status',
-              width: compact ? 68 : '22.5%',
+              width: compact ? 68 : '22%',
               render: (_, { service }) => {
                 const off = disabled.has(service.id);
                 const tone = off ? 'default' : 'success';
@@ -170,7 +180,7 @@ export default function ModelServicesPage() {
               title: <span>操作</span>,
               align: compact ? 'right' : 'left',
               key: 'controls',
-              width: compact ? 80 : '23%',
+              width: compact ? 80 : '22.4%',
               render: (_, registration) => {
                 const { service } = registration;
                 const on = !disabled.has(service.id);
@@ -179,7 +189,7 @@ export default function ModelServicesPage() {
                   <Switch
                     aria-label={`${on ? '停用' : '启用'}${name}`}
                     checked={on}
-                    disabled={on && connections.isPending}
+                    disabled={on && waitingForConnections}
                     loading={update.isPending}
                     onChange={(next) => toggle(registration, next)}
                   />
@@ -188,7 +198,7 @@ export default function ModelServicesPage() {
             }
           ]}
         />
-        <div className="tenant-service-count">当前显示 {rows.length} 条记录</div>
+        <div className="enterprise-record-count">当前显示 {rows.length} 条记录</div>
       </PagePanel>
     );
   return (
@@ -202,7 +212,7 @@ export default function ModelServicesPage() {
             title="停用模型服务"
             okText="确认停用"
             cancelText="取消"
-            okButtonProps={{ danger: true, disabled: update.isPending || connections.isPending }}
+            okButtonProps={{ danger: true, disabled: update.isPending || waitingForConnections }}
             confirmLoading={update.isPending}
             onCancel={() => {
               if (!update.isPending) setDisableId(undefined);
@@ -210,11 +220,13 @@ export default function ModelServicesPage() {
             onOk={() => save(new Set(disabled).add(selected.id), `已停用${selectedName}`)}
           >
             <p className="model-resource-warning">
-              {connections.isError
-                ? '读取连接数失败，已保存的连接可能受影响。'
-                : count
-                  ? `企业内 ${count} 个连接将无法使用。`
-                  : '企业内暂无使用此服务的连接。'}
+              {!canReadConnections
+                ? '已保存的连接可能受影响。'
+                : connections.isError
+                  ? '读取连接数失败，已保存的连接可能受影响。'
+                  : count
+                    ? `企业内 ${count} 个连接将无法使用。`
+                    : '企业内暂无使用此服务的连接。'}
               停用后，成员目录将隐藏此服务，其地址也不能用于自定义连接。
             </p>
             <FieldGrid
@@ -230,7 +242,7 @@ export default function ModelServicesPage() {
         {services.isError && <LoadFailure title="模型服务读取失败" onRetry={services.refetch} />}
         {data && (
           <>
-            {connections.isError && (
+            {canReadConnections && connections.isError && (
               <LoadFailure title="连接数读取失败" onRetry={connections.refetch} />
             )}
             {section(

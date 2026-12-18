@@ -37,11 +37,12 @@ import {
 function DurationDistribution({ runs }: { runs: MonitorRunMetrics[] }) {
   const times = runs.filter(({ status }) => finished(status));
   const ranges = [
-    [0, 10_000, copy('不足 10 秒')],
-    [10_000, 30_000, copy('10 至 30 秒')],
-    [30_000, 60_000, copy('30 秒至 1 分钟')],
-    [60_000, 300_000, copy('1 至 5 分钟')],
-    [300_000, Infinity, copy('5 分钟及以上')]
+    [0, 5_000, copy('< 5 秒')],
+    [5_000, 10_000, copy('5–10 秒')],
+    [10_000, 20_000, copy('10–20 秒')],
+    [20_000, 30_000, copy('20–30 秒')],
+    [30_000, 60_000, copy('30–60 秒')],
+    [60_000, Infinity, copy('≥ 60 秒')]
   ] as const;
   const counts = ranges.map(
     ([min, max]) => times.filter((r) => r.elapsedMs >= min && r.elapsedMs < max).length
@@ -60,19 +61,17 @@ function DurationDistribution({ runs }: { runs: MonitorRunMetrics[] }) {
                   <Tooltip title={info}>
                     <span aria-label={info} role="img" tabIndex={0}>
                       <i
+                        data-count={counts[i]}
                         style={{ height: (counts[i] / peak) * 100 + '%' }}
                         data-peak={counts[i] === peak}
                       />
                     </span>
                   </Tooltip>
+                  <small aria-hidden>{label}</small>
                 </li>
               );
             })}
           </ul>
-          <div className="mon-bar">
-            <small>0s</small>
-            <small>{copy('5m 以上')}</small>
-          </div>
         </>
       ) : (
         <p>{copy('任务结束后会显示耗时分布。')}</p>
@@ -113,32 +112,32 @@ function OverviewStats({ report }: { report: MonitorPerformance }) {
         <small>P95 · {duration(s.p95Ms)}</small>
       </div>
       {usageVisible !== false && (
-        <div className="mon-price">
-          {priced ? (
-            <>
-              <span>{copy('已计价费用')}</span>
-              <strong data-large={prices(s.costs).length > 12}>{prices(s.costs)}</strong>
-              <small>
-                {copy('Token 用量')} · {s.tokens?.toLocaleString(interfaceLocale()) ?? '—'}
-              </small>
-            </>
-          ) : (
-            <>
-              <span>{copy('已记录 Token')}</span>
-              <strong data-large={(tokenSum ?? 0) > 999999999}>
-                {tokenSum?.toLocaleString(interfaceLocale()) ?? '—'}
-              </strong>
-              <small>
-                {copy('覆盖 {{known}} / {{total}} 项 · 未计价', {
-                  known: count,
-                  total: runs.length
-                })}
-              </small>
-            </>
-          )}
-        </div>
+        <>
+          <div className="mon-tokens">
+            <span>{copy('Token 用量')}</span>
+            <strong data-large={(tokenSum ?? 0) > 999999999}>
+              {tokenSum?.toLocaleString(interfaceLocale()) ?? '—'}
+            </strong>
+            <small>
+              {copy('覆盖 {{known}} / {{total}} 项', { known: count, total: runs.length })}
+            </small>
+          </div>
+          <div className="mon-price">
+            {priced ? (
+              <>
+                <span>{copy('已计价费用')}</span>
+                <strong data-large={prices(s.costs).length > 12}>{prices(s.costs)}</strong>
+              </>
+            ) : (
+              <>
+                <span>{copy('已计价费用')}</span>
+                <strong>—</strong>
+                <small>{copy('未计价')}</small>
+              </>
+            )}
+          </div>
+        </>
       )}
-      <DurationDistribution runs={runs} />
     </div>
   );
 }
@@ -263,40 +262,43 @@ export function MonitorOverview({
   return (
     <>
       <OverviewStats report={report} />
-      {!!decisions.total && (
-        <section className="mon-bar mon-decisions" aria-label={copy('System One 决策')}>
-          <div className="mon-inline">
-            <h3>{copy('System One 决策')}</h3>
-            <small>
-              {copy(
-                '主任务共 {{total}} 次 · 采纳 {{adopted}} 次 · 回退 {{fallback}} 次',
-                decisions
-              )}
-              {!!decisions.cooldown &&
-                ' · ' + copy('其中 Monitor 暂停调用 {{count}} 次', { count: decisions.cooldown })}
-            </small>
-          </div>
-          <div className="mon-inline">
-            <DataViewButton
-              kind="filter"
-              size="small"
-              aria-pressed={active === 'decision'}
-              onClick={() => toggleDecisionFilter('decision')}
-            >
-              {copy('查看决策任务')}
-            </DataViewButton>
-            <DataViewButton
-              kind="filter"
-              size="small"
-              aria-pressed={active === 'decision-fallback'}
-              onClick={() => toggleDecisionFilter('decision-fallback')}
-              disabled={!decisions.fallback && active !== 'decision-fallback'}
-            >
-              {copy('只看回退')}
-            </DataViewButton>
-          </div>
-        </section>
-      )}
+      <div className="mon-decision-chart">
+        <DurationDistribution runs={report.runs} />
+        {!!decisions.total && (
+          <section className="mon-bar mon-decisions" aria-label={copy('System One 决策')}>
+            <div className="mon-inline">
+              <h3>{copy('System One 决策')}</h3>
+              <small>
+                {copy(
+                  '主任务共 {{total}} 次 · 采纳 {{adopted}} 次 · 回退 {{fallback}} 次',
+                  decisions
+                )}
+                {!!decisions.cooldown &&
+                  ' · ' + copy('其中 Monitor 暂停调用 {{count}} 次', { count: decisions.cooldown })}
+              </small>
+            </div>
+            <div className="mon-inline">
+              <DataViewButton
+                kind="filter"
+                size="small"
+                aria-pressed={active === 'decision'}
+                onClick={() => toggleDecisionFilter('decision')}
+              >
+                {copy('查看决策任务')}
+              </DataViewButton>
+              <DataViewButton
+                kind="filter"
+                size="small"
+                aria-pressed={active === 'decision-fallback'}
+                onClick={() => toggleDecisionFilter('decision-fallback')}
+                disabled={!decisions.fallback && active !== 'decision-fallback'}
+              >
+                {copy('只看回退')}
+              </DataViewButton>
+            </div>
+          </section>
+        )}
+      </div>
       <div className="mon-bar mon-records">
         <div className="mon-inline">
           <h2>{copy('任务记录')}</h2>

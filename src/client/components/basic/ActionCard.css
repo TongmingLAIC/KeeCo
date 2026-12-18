@@ -1,94 +1,74 @@
-.keeco-action-card.ant-btn {
+.keeco-action-card.keeco-button.ant-btn {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: flex-start;
-  gap: var(--keeco-space-5);
+  gap: var(--keeco-space-4);
   width: 100%;
   min-width: 0;
-  min-height: 216px;
-  padding: var(--keeco-space-6);
-  border: 1px solid var(--ant-color-border);
-  border-radius: var(--keeco-radius-lg);
-  background: var(--ant-color-bg-container);
-  color: var(--ant-color-text);
-  box-shadow: none;
-  text-align: center;
+  min-height: var(--keeco-action-card-height, 236px);
+  padding: calc(var(--keeco-space-6) - 1px);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-action);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-heading);
+  box-shadow: var(--keeco-shadow-card);
+  text-align: start;
   white-space: normal;
-  transition:
-    border-color 160ms ease-out,
-    background-color 160ms ease-out;
+  transition: border-color var(--keeco-motion-fast) var(--keeco-ease-standard);
 }
-.keeco-action-card.ant-btn[data-emphasis] {
-  background: var(--ant-color-fill-quaternary);
-}
-.keeco-action-card.ant-btn:not(:disabled):hover {
-  border-color: var(--ant-color-primary);
-  background: var(--ant-color-primary-bg);
-  color: var(--ant-color-text);
+.keeco-action-card.keeco-button.ant-btn:not(:disabled):is(:hover, :active) {
+  border-color: var(--keeco-color-primary);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-heading);
 }
 .keeco-action-card.ant-btn:focus-visible {
-  outline: 2px solid var(--ant-color-primary);
+  outline: 2px solid var(--keeco-color-primary);
   outline-offset: 3px;
 }
-.keeco-action-card.ant-btn:not(:disabled):active {
-  background: var(--ant-color-fill-tertiary);
-}
 .keeco-action-card.ant-btn:disabled {
-  color: var(--ant-color-text-disabled);
-  background: var(--ant-color-fill-quaternary);
   cursor: not-allowed;
+  opacity: 0.6;
 }
 .keeco-action-card-icon {
-  display: flex;
-  color: var(--ant-color-text);
-}
-.keeco-action-card-icon > svg {
-  width: 28px;
-  height: 28px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
 }
 .keeco-action-card-copy {
   display: grid;
-  justify-items: center;
-  gap: var(--keeco-space-2);
+  gap: 9px;
   width: 100%;
-  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .keeco-action-card-copy strong {
-  font-size: var(--keeco-font-section);
-  line-height: var(--keeco-leading-section);
-  font-weight: var(--keeco-weight-strong);
+  font-size: calc(var(--keeco-font-title) - 1px);
+  line-height: var(--keeco-leading-title);
+  font-weight: var(--keeco-weight-bold);
 }
 .keeco-action-card-description {
-  color: var(--ant-color-text-secondary);
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
-  line-height: var(--keeco-leading-body);
+  line-height: calc(var(--keeco-leading-body) + 1px);
   font-weight: var(--keeco-weight-regular);
-  overflow-wrap: anywhere;
 }
 .keeco-action-card-action {
   display: flex;
   align-items: center;
   align-self: stretch;
-  justify-content: flex-end;
-  gap: var(--keeco-space-3);
-  width: 100%;
+  justify-content: center;
   margin-top: auto;
-  padding-top: var(--keeco-space-1);
-  color: var(--keeco-color-primary-on-soft, var(--ant-color-primary));
+  min-height: 42px;
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-color-primary-on-soft);
+  background: var(--keeco-color-primary-soft);
   font-size: var(--keeco-font-body);
   line-height: var(--keeco-leading-body);
-  font-weight: var(--keeco-weight-strong);
+  font-weight: var(--keeco-weight-medium);
 }
-@media (max-width: 767px) {
-  .keeco-action-card.ant-btn {
-    gap: var(--keeco-space-3);
-    min-height: 176px;
-    padding: var(--keeco-space-5);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .keeco-action-card.ant-btn {
-    transition: none;
-  }
+.keeco-action-card[data-emphasis] .keeco-action-card-action {
+  background: var(--keeco-primary-fill, var(--keeco-color-primary));
+  color: var(--keeco-color-on-primary);
+  box-shadow: var(--keeco-shadow-action);
 }

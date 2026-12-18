@@ -6,6 +6,7 @@ import { GitHubLogo } from '@keeco/shared/assets/logos/vendors';
 export const githubAccountPresentation: AccountPresentation = {
   title: 'GitHub',
   icon: <GitHubLogo />,
+  domain: 'github.com',
   connectorIds: ['github'],
   accessTitle: '代码仓库访问权限',
   resourceTitle: '代码仓库',

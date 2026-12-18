@@ -759,6 +759,15 @@ export function enterpriseConsoleTheme(mode: ResolvedThemeMode, accent?: string)
   if (mode === 'light' && primary === '#1549ed') {
     cssVars['--keeco-color-primary-soft'] = '#eaf1ff';
     cssVars['--keeco-color-primary-on-soft'] = primary;
+    cssVars['--keeco-shadow-card'] = '0 4px 18px #0f1f4d0d';
+    Object.assign(cssVars, {
+      '--keeco-console-sidebar-end': '#edf3ff',
+      '--keeco-console-table-heading': '#f3f7ff',
+      '--keeco-console-metric-fill': 'linear-gradient(to right, #2043bb, #5089fb)',
+      '--keeco-console-action-fill': 'linear-gradient(100deg, #356dff, #344fe5)',
+      '--keeco-console-accent-blue': '#4a9cff',
+      '--keeco-console-accent-green': '#22c7a3'
+    });
   }
   return { palette, surfaces: chrome, cssVars };
 }

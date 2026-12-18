@@ -1,14 +1,36 @@
+import type { CatalogOverview } from '@keeco/shared/pluginUI/catalogDetail';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { ArrowLeft, ArrowRight, KeyRound } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
+  ChevronRight,
+  Download,
+  FileText,
+  GitBranch,
+  Inbox,
+  KeyRound,
+  Layers,
+  Link2,
+  type LucideIcon,
+  Network,
+  Search,
+  Send,
+  ShieldCheck,
+  Smartphone,
+  Table,
+  Workflow
+} from 'lucide-react';
 import { useState } from 'react';
 import { pluginPublicActions } from '@keeco/contracts';
+import { Button, ListItemButton, Modal } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { bundledCatalogDisplay } from '@keeco/plugins/catalog/client';
 import { KeeCoLogo } from '@keeco/components/basic/KeeCoLogo';
 import { PluginMark } from './PluginLibraryMark';
-import { pluginName, type PluginPackage } from './pluginLibraryPresentation';
+import { localText, pluginName, type PluginPackage } from './pluginLibraryPresentation';
 import './DeclaredPluginCapabilities.css';
 
 type Action = NonNullable<PluginPackage['publicActions']>[number];
@@ -19,8 +41,158 @@ function localized<T>(value: T & { translations?: Record<string, T> }, language:
   return translation ? { ...value, ...translation } : value;
 }
 
+function actionLabel(pkg: PluginPackage, action: Action, language: string) {
+  const label = localized(action, language);
+  // The compiler appends model invocation instructions to the operation description.
+  if (pkg.generatedBy !== 'Klein' || action.id !== 'run_workflow') return label;
+  const feature = pkg.features?.find((item) => item.key === action.id);
+  const summary = localText(feature?.summary, language)?.trim();
+  return summary ? { ...label, description: summary } : label;
+}
+
 function actionsOf(pkg: PluginPackage) {
   return pkg.publicActions ?? pluginPublicActions(pkg.declaredCapabilities ?? []);
+}
+
+function groupedActions(pkg: PluginPackage, language: string, groupIds?: readonly string[]) {
+  const declared = (pkg.capabilityGroups ?? []).filter(
+    (group) => !groupIds || groupIds.includes(group.id)
+  );
+  const actions = actionsOf(pkg).filter(
+    (action) => !groupIds || declared.some((group) => group.capabilities.includes(action.id))
+  );
+  const remaining = new Map(actions.map((action) => [action.id, action]));
+  const groups = declared.map((group) => {
+    const { title, summary } = localized(group, language);
+    const members = group.capabilities.flatMap((id) => {
+      const action = remaining.get(id);
+      remaining.delete(id);
+      return action ? [action] : [];
+    });
+    return { key: group.id, title, summary, members };
+  });
+  if (remaining.size)
+    groups.push({
+      key: '',
+      title: copy(declared.length ? '其他功能' : '功能列表'),
+      summary: '',
+      members: [...remaining.values()]
+    });
+  return {
+    actions,
+    groups: groups.filter((group) => group.members.length),
+    grouped: declared.length > 0
+  };
+}
+
+const featureIcons = new Map<string, LucideIcon>([
+  ['discover', Search],
+  ['browse', Search],
+  ['account', Link2],
+  ['connect', Link2],
+  ['submit', Send],
+  ['push', Send],
+  ['network', Network],
+  ['resources', ShieldCheck],
+  ['pair', Smartphone],
+  ['clone', Download],
+  ['sync', GitBranch],
+  ['workflow', Workflow],
+  ['run_workflow', Workflow],
+  ['meetings', Calendar],
+  ['caldav', Calendar],
+  ['ingest', Inbox],
+  ['read', FileText],
+  ['table', Table]
+]);
+
+export function PluginFeatureOverview({
+  pkg,
+  highlights
+}: {
+  pkg: PluginPackage;
+  highlights?: CatalogOverview['highlights'];
+}) {
+  const language = useInterfaceLanguage();
+  const [selected, setSelected] = useState<string | null>();
+  const { actions, groups } = groupedActions(pkg, language);
+  const featured = groups.filter((group) => group.key).slice(0, 3);
+  const curated = (highlights ?? []).flatMap((item) => {
+    const members = item.operations
+      ? actions.filter((action) => item.operations?.includes(action.id))
+      : groups.find((group) => group.key === item.key)?.members;
+    return members?.length ? [{ ...item, members }] : [];
+  });
+  const cards = curated.length
+    ? curated
+    : featured.length
+      ? featured
+      : actions.slice(0, 3).map((action) => {
+          const { title, description } = actionLabel(pkg, action, language);
+          return { key: action.id, title, summary: description, members: [action] };
+        });
+  const current = cards.find((card) => card.key === selected);
+  const all = copy('全部功能');
+  return (
+    <section className="plugin-feature-overview" aria-label={copy('功能')}>
+      <header>
+        <h2>{copy('功能')}</h2>
+        <span>{copy('{{count}} 项操作', { count: actions.length })}</span>
+        <Button
+          type="link"
+          className="plugin-all-features"
+          aria-haspopup="dialog"
+          icon={<ChevronRight size={15} />}
+          iconPlacement="end"
+          onClick={() => setSelected(null)}
+        >
+          {all}
+        </Button>
+      </header>
+      <ul>
+        {cards.map(({ key: id, title, summary }) => {
+          const Icon =
+            curated.find((item) => item.key === id)?.icon ?? featureIcons.get(id) ?? Layers;
+          return (
+            <li key={id}>
+              <ListItemButton
+                variant="card"
+                className="plugin-feature-card"
+                aria-haspopup="dialog"
+                onClick={() => setSelected(id)}
+              >
+                <strong>
+                  <Icon size={19} aria-hidden />
+                  {title}
+                  <ChevronRight size={15} aria-hidden />
+                </strong>
+                {summary !== title && <span>{summary}</span>}
+              </ListItemButton>
+            </li>
+          );
+        })}
+      </ul>
+      <Modal
+        open={selected === null || !!current}
+        overlaySize="standard"
+        title={current?.title ?? all}
+        destroyOnHidden
+        footer={null}
+        onCancel={() => setSelected(undefined)}
+      >
+        {current ? (
+          <>
+            {!!featured.length && current.summary && (
+              <p className="plugin-group-description">{current.summary}</p>
+            )}
+            <ActionList pkg={pkg} actions={current.members} language={language} />
+          </>
+        ) : (
+          selected === null && <DeclaredPluginCapabilities pkg={pkg} />
+        )}
+      </Modal>
+    </section>
+  );
 }
 
 function ActionList({
@@ -37,7 +209,7 @@ function ActionList({
     exchange &&
     actions.length === 2 &&
     [exchange.inbound, exchange.outbound].every((id) => actions.some((action) => action.id === id));
-  const rows = actions.map((action) => ({ id: action.id, ...localized(action, language) }));
+  const rows = actions.map((action) => ({ id: action.id, ...actionLabel(pkg, action, language) }));
   const commonRequirement =
     rows.length > 1 && rows.every((row) => row.requirements === rows[0]?.requirements)
       ? rows[0]?.requirements
@@ -104,38 +276,16 @@ export function DeclaredPluginCapabilities({
   const language = useInterfaceLanguage();
   const [search, setSearch] = useState('');
   const query = search.trim().toLocaleLowerCase();
-  const declared = (pkg.capabilityGroups ?? []).filter(
-    (group) => !groupIds || groupIds.includes(group.id)
-  );
-  const actions = actionsOf(pkg).filter(
-    (action) => !groupIds || declared.some((group) => group.capabilities.includes(action.id))
-  );
-  const remaining = new Map(actions.map((action) => [action.id, action]));
-  const groups = declared.map((group) => {
-    const { title, summary } = localized(group, language);
-    const members = group.capabilities.flatMap((id) => {
-      const action = remaining.get(id);
-      remaining.delete(id);
-      return action ? [action] : [];
-    });
-    return { key: group.id, title, summary, members };
-  });
-  if (remaining.size)
-    groups.push({
-      key: '',
-      title: copy(declared.length ? '其他功能' : '功能列表'),
-      summary: '',
-      members: [...remaining.values()]
-    });
+  const { actions, groups, grouped } = groupedActions(pkg, language, groupIds);
   const results = groups
     .map((group) => ({
       ...group,
       members:
         !query ||
-        (declared.length && (group.title + ' ' + group.summary).toLocaleLowerCase().includes(query))
+        (grouped && (group.title + ' ' + group.summary).toLocaleLowerCase().includes(query))
           ? group.members
           : group.members.filter((action) => {
-              const label = localized(action, language);
+              const label = actionLabel(pkg, action, language);
               return [
                 label.title,
                 label.description,
@@ -156,7 +306,7 @@ export function DeclaredPluginCapabilities({
         {copy('此版本尚未声明面向用户的操作。')}
       </StatusNotice>
     );
-  const expandable = !query && ((compact && declared.length > 0) || actions.length >= 8);
+  const expandable = !query && ((compact && grouped) || actions.length >= 8);
   return (
     <div className="plugin-capability-index">
       {actions.length >= 8 && (
@@ -196,7 +346,7 @@ export function DeclaredPluginCapabilities({
       ) : (
         results.map((group) => {
           const list = <ActionList pkg={pkg} actions={group.members} language={language} />;
-          if (!declared.length) return <div key={group.key}>{list}</div>;
+          if (!grouped) return <div key={group.key}>{list}</div>;
           return (
             <section className="plugin-capability-matches" key={group.key}>
               <h3>{group.title}</h3>

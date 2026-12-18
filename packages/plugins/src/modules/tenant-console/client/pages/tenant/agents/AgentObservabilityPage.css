@@ -13,7 +13,7 @@
 
 .execution-monitor[data-trace] {
   display: grid;
-  grid-template-columns: minmax(0, 764fr) minmax(0, 344fr);
+  grid-template-columns: minmax(0, 788fr) minmax(0, 344fr);
   align-items: start;
 }
 .execution-monitor[data-trace] > * {
@@ -78,14 +78,16 @@
   border-radius: var(--keeco-radius-round);
   background: color-mix(in srgb, currentColor 10%, var(--keeco-color-bg-container));
 }
-.execution-monitor-trace li[data-tone='success'] .execution-monitor-marker {
-  color: var(--keeco-color-success-on-soft);
-  background: var(--keeco-color-success-soft);
+.execution-monitor-trace
+  li:is([data-tone='success'], [data-tone='info'])
+  .execution-monitor-marker {
+  color: var(--keeco-color-bg-container);
+  background: var(--keeco-color-primary);
 }
 .execution-monitor-trace li[data-tone='error'] .execution-monitor-marker {
   color: var(--keeco-color-error);
 }
-.execution-monitor-trace li[data-tone='info'] :is(.execution-monitor-marker, strong) {
+.execution-monitor-trace li[data-tone='info'] strong {
   color: var(--keeco-color-primary);
 }
 .execution-monitor-trace footer {
@@ -96,8 +98,11 @@
   display: block;
   text-align: center;
   padding: var(--keeco-space-2);
-  border: 1px solid var(--keeco-color-border);
-  border-radius: var(--keeco-radius-md);
+  border: 1px solid transparent;
+  color: var(--keeco-color-primary-on-soft);
+  background: var(--keeco-color-primary-soft);
+  border-radius: var(--keeco-radius-lg);
+  font-weight: var(--keeco-weight-medium);
 }
 .execution-monitor-trace footer > a:hover {
   border-color: currentColor;
@@ -117,7 +122,7 @@
   padding-inline: var(--keeco-space-2);
 }
 .execution-monitor[data-trace] .execution-monitor-list :is(th, td):first-child {
-  padding-inline-start: var(--keeco-space-5);
+  padding-inline-start: calc(var(--keeco-space-6) - 1px);
 }
 
 .execution-monitor-form,
@@ -146,7 +151,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding-inline-end: var(--keeco-space-5);
+  padding-inline: var(--keeco-space-5);
+  min-height: var(--keeco-space-12);
 }
 .execution-monitor-failures {
   flex: none;
@@ -156,9 +162,6 @@
 }
 .execution-monitor[data-trace] .execution-monitor-filters > .keeco-page-actions {
   flex-basis: 10rem;
-}
-.execution-monitor-tabs {
-  padding: var(--keeco-space-2) var(--keeco-space-5) 0;
 }
 .execution-monitor-tab {
   display: inline-flex;
@@ -380,20 +383,19 @@
   }
 }
 @container admin-content (min-width: 960px) {
-  .execution-monitor[data-trace] {
+  .execution-monitor {
     row-gap: var(--console-gap);
   }
   .execution-monitor[data-trace] .keeco-metric-grid .keeco-metric-card {
     padding-block: var(--console-nav-inset);
   }
-  .execution-monitor[data-trace] .execution-monitor-tab-header {
+  .execution-monitor .execution-monitor-tab-header {
     box-sizing: border-box;
     min-height: calc(var(--console-header-height) - 1px);
     gap: var(--keeco-space-2);
   }
   .execution-monitor-tab-header .keeco-view-tabs[data-appearance='segmented'] {
     align-self: center;
-    margin-inline-start: var(--keeco-space-5);
     padding: 0;
     background: transparent;
   }
@@ -426,7 +428,7 @@
   }
   .execution-monitor[data-trace] .execution-monitor-trace {
     box-sizing: border-box;
-    min-height: min(42.25rem, 70dvh);
+    min-height: min(42.25rem, 71dvh);
   }
   .execution-monitor[data-trace] .execution-monitor-trace .keeco-panel-header {
     min-height: calc(var(--keeco-space-12) + var(--keeco-space-5));
@@ -436,12 +438,13 @@
   .execution-monitor[data-trace] .execution-monitor-list thead th {
     height: calc(var(--keeco-space-12) - var(--keeco-space-1));
     padding-block: var(--keeco-space-2);
-    background: var(--keeco-color-bg-fill);
+    background: var(--console-table-heading);
+    color: var(--keeco-color-text-secondary);
     font-weight: var(--keeco-weight-medium);
     font-size: var(--console-label-size);
   }
   .execution-monitor[data-trace] .execution-monitor-row {
-    height: calc(2 * var(--keeco-space-12) - var(--keeco-space-3) + 1px);
+    height: calc(var(--console-row-height) - var(--keeco-space-3) - 1px);
   }
   .execution-monitor[data-trace] .execution-monitor-footer {
     font-size: var(--keeco-font-caption);
@@ -451,7 +454,7 @@
   }
 }
 @container admin-content (max-width: 1080px) {
-  .execution-monitor[data-trace] .execution-monitor-tab-header {
+  .execution-monitor .execution-monitor-tab-header {
     padding-inline-end: var(--keeco-space-3);
     gap: var(--keeco-space-1);
   }

@@ -1,17 +1,19 @@
 import {
   ArrowUpRight,
   CalendarDays,
-  Ellipsis,
   FileText,
-  Info,
-  LockKeyhole,
+  KeyRound,
   ShieldCheck,
   Unplug,
   UserRound
 } from 'lucide-react';
-import { Button, Modal } from '@keeco/components/basic';
+import { Button } from '@keeco/components/basic';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
-import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
+import {
+  ConnectionReview,
+  ConnectionReviewDialog
+} from '../../../connections/client/ConnectionReview';
 import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
@@ -67,78 +69,205 @@ export function FeishuConsentReview({
   onContinue(): void;
   onDetails(): void;
 }) {
-  const { profile } = useBranding();
   const review = reviews[kind];
   const title = copy(review.title);
   return (
-    <Modal
-      open
-      overlaySize="picker"
-      title={title}
-      headerHidden
-      mobileCentered
-      footer={null}
-      onCancel={onCancel}
-      centered
-    >
-      <div className="feishu-consent-review">
-        <div className="feishu-consent-brands">
-          <img src={resolveBrandingAsset(profile, 'logo_mark')} alt={profile.productName} />
-          <Ellipsis size={38} aria-hidden />
-          <BrandLogoAvatar logo={resolveCommunicationLogo('feishu')} size={32} />
-        </div>
-        <h2>{title}</h2>
-        <p>
-          <Info size={14} aria-hidden />
-          {copy(review.hint)}
-        </p>
-        <ul>
-          {account && (
-            <li>
-              <span>
-                <UserRound size={18} />
-              </span>
-              <div>
-                <strong>{account}</strong>
-                {copy('当前账号授权')}
-              </div>
-            </li>
-          )}
-          {review.items.map(([Icon, label, description]) => (
-            <li key={label}>
-              <span>
-                <Icon size={18} aria-hidden />
-              </span>
-              <div>
-                <strong>{copy(label)}</strong>
-                {copy(description)}
-              </div>
-            </li>
-          ))}
-        </ul>
+    <ConnectionReviewDialog title={title} busy={false} onCancel={onCancel}>
+      <ConnectionReview
+        logo={<BrandLogoAvatar logo={resolveCommunicationLogo('feishu')} size={32} />}
+        title={title}
+        domain="accounts.feishu.cn"
+        hint={
+          <>
+            {account && (
+              <>
+                <bdi>{account}</bdi> ·{' '}
+              </>
+            )}
+            <span>{copy(review.hint)}</span>
+          </>
+        }
+        lines={review.items.map(
+          ([Icon, label, description]) => [Icon, copy(label), copy(description)] as const
+        )}
+        actions={
+          <>
+            <Button variant="outlined" onClick={onCancel}>
+              {copy('取消')}
+            </Button>
+            <Button
+              type="primary"
+              icon={<ArrowUpRight size={14} />}
+              iconPlacement="end"
+              onClick={onContinue}
+            >
+              {copy('前往授权')}
+            </Button>
+          </>
+        }
+      >
         {kind === 'calendar' && (
           <Button type="link" onClick={onDetails}>
             {copy('按操作选择权限')}
           </Button>
         )}
-        <footer>
-          <span>
-            <LockKeyhole size={13} aria-hidden />
-            feishu.cn
-          </span>
-          <Button variant="outlined" onClick={onCancel}>
-            {copy('取消')}
-          </Button>
+      </ConnectionReview>
+    </ConnectionReviewDialog>
+  );
+}
+
+export function FeishuDisableDocumentsReview({
+  account,
+  busy,
+  error,
+  onCancel,
+  onConfirm
+}: {
+  account: string;
+  busy: boolean;
+  error: string;
+  onCancel(): void;
+  onConfirm(): void;
+}) {
+  const title = copy('关闭文档访问？');
+  return (
+    <ConnectionReviewDialog title={title} busy={busy} onCancel={onCancel}>
+      <ConnectionReview
+        logo={<BrandLogoAvatar logo={resolveCommunicationLogo('feishu')} size={32} />}
+        title={title}
+        domain="accounts.feishu.cn"
+        hint={copy('飞书账号「{{account}}」会保持连接', { account })}
+        lines={[
+          [FileText, copy('停止读取云文档'), copy('KeeCo 不再通过此权限读取云文档。')],
+          [CalendarDays, copy('保留其他授权'), copy('飞书端的原授权和其他模块保持不变。')],
+          [KeyRound, copy('可随时重新开启'), copy('在飞书插件中重新启用文档读取。')]
+        ]}
+        actions={
+          <>
+            <Button variant="outlined" disabled={busy} onClick={onCancel}>
+              {copy('取消')}
+            </Button>
+            <Button type="primary" danger data-danger loading={busy} onClick={onConfirm}>
+              {copy('关闭访问')}
+            </Button>
+          </>
+        }
+      >
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
+      </ConnectionReview>
+    </ConnectionReviewDialog>
+  );
+}
+
+export function FeishuProgressReview({
+  account,
+  url,
+  userCode,
+  message,
+  onCheck,
+  onCancel,
+  onRetry,
+  busy
+}: {
+  account?: string | undefined;
+  url?: string | null | undefined;
+  userCode?: string | undefined;
+  message?: string | undefined;
+  onCheck?: (() => void) | undefined;
+  onCancel(): void;
+  onRetry?: (() => void) | undefined;
+  busy?: boolean;
+}) {
+  const review = account ? reviews.documents : reviews.connect;
+  const title = copy(onRetry ? '飞书授权未完成' : account ? '等待文档授权' : '正在连接飞书');
+  const hint =
+    message ??
+    copy(
+      !url
+        ? '正在发起授权…'
+        : account
+          ? '请在飞书中确认文档权限后返回'
+          : '请在飞书网页确认账号后返回'
+    );
+  return (
+    <ConnectionReviewDialog title={title} busy={false} onCancel={onCancel}>
+      <ConnectionReview
+        logo={<BrandLogoAvatar logo={resolveCommunicationLogo('feishu')} size={32} />}
+        title={title}
+        domain={url ? new URL(url).hostname : 'accounts.feishu.cn'}
+        phase={onRetry ? 'failed' : 'waiting'}
+        hint={
+          userCode
+            ? copy('请在飞书网页上完成授权。如需验证码，请输入 {{code}}。', { code: userCode })
+            : hint
+        }
+        lines={[
+          ...(onRetry
+            ? [
+                [ArrowUpRight, copy('请使用新链接'), copy('关闭旧网页，重新发起授权。')] as const,
+                account
+                  ? ([UserRound, account, copy('当前账号授权')] as const)
+                  : ([
+                      UserRound,
+                      copy('验证账号身份'),
+                      copy('在飞书网页上选择要连接的账号。')
+                    ] as const),
+                [
+                  ShieldCheck,
+                  copy('下次授权'),
+                  copy(account ? reviews.documents.hint : '仅验证账号，文档和日历仍需按需授权。')
+                ] as const
+              ]
+            : review.items.map(
+                ([Icon, label, description], index) =>
+                  [
+                    Icon,
+                    index === 0 && account ? (
+                      <>
+                        <bdi>{account}</bdi> · {copy(label)}
+                      </>
+                    ) : (
+                      copy(label)
+                    ),
+                    copy(description)
+                  ] as const
+              ))
+        ]}
+        actions={
+          <>
+            <Button variant="outlined" onClick={onCancel}>
+              {copy(onRetry ? '返回' : '取消')}
+            </Button>
+            {onRetry ? (
+              <Button type="primary" loading={busy} onClick={onRetry}>
+                {copy('重新授权')}
+              </Button>
+            ) : (
+              onCheck && (
+                <Button type="primary" onClick={onCheck}>
+                  {copy('检查状态')}
+                </Button>
+              )
+            )}
+          </>
+        }
+      >
+        {url && !onRetry && (
           <Button
-            type="primary"
-            icon={<ArrowUpRight size={14} />}
-            iconPlacement="end"
-            onClick={onContinue}
+            type="link"
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            icon={<ArrowUpRight size={14} aria-hidden />}
           >
-            {copy('前往授权')}
+            {copy('打开飞书授权网页')}
           </Button>
-        </footer>
-      </div>
-    </Modal>
+        )}
+      </ConnectionReview>
+    </ConnectionReviewDialog>
   );
 }

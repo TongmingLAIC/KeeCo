@@ -1,6 +1,6 @@
 import { DataViewButton } from '@keeco/components/advanced/DataViewButton';
 import type { MonitorDiagnostic, MonitorPerformance, MonitorRunMetrics } from '@keeco/contracts';
-import { CopyableText, Dropdown, ListItemButton, Tooltip } from '@keeco/components/basic';
+import { Button, CopyableText, Dropdown, ListItemButton, Tooltip } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
@@ -25,6 +25,8 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { Fragment, useMemo, useRef, useState } from 'react';
+import { MonitorFilters } from './MonitorFilters';
+import type { MonitorDays } from './monitorApi';
 import { RunBadge } from './MonitorControls';
 import {
   agentName,
@@ -615,8 +617,23 @@ function Members({
   );
 }
 
-export function Trends({ report, onTrace, days }: InsightProps) {
-  const [dimension, setDimension] = useState<Dimension>('model');
+export function Trends({
+  report,
+  onTrace,
+  days,
+  selected,
+  onCompare
+}: InsightProps & {
+  selected?: Dimension;
+  onCompare?(dimension: Dimension, days: MonitorDays): void;
+}) {
+  const [localDimension, setLocalDimension] = useState<Dimension>('model');
+  const [choosing, setChoosing] = useState(false);
+  const dimension = selected ?? localDimension;
+  function setDimension(next: Dimension) {
+    if (onCompare) onCompare(next, days ?? 7);
+    else setLocalDimension(next);
+  }
   const [expanded, setExpanded] = useState<string | null>(null);
   const selectedGroup = useRef<HTMLButtonElement>(null);
   const interval =
@@ -656,6 +673,31 @@ export function Trends({ report, onTrace, days }: InsightProps) {
         );
   return (
     <section className="mi-section">
+      {days && onCompare && (
+        <div className="mon-bar monitor-grouping">
+          <span>{copy(help)}</span>
+          <Button variant="outlined" onClick={() => setChoosing(true)} aria-haspopup="dialog">
+            {copy('对比维度')} · {copy(label)} <ChevronDown size={14} aria-hidden />
+          </Button>
+          {choosing && (
+            <MonitorFilters
+              days={days}
+              close={() => setChoosing(false)}
+              range={{
+                dimension,
+                choices: (Object.keys(dimensions) as Dimension[]).map((value) => ({
+                  value,
+                  label: copy(dimensions[value].label)
+                })),
+                apply: (value: Dimension, period: MonitorDays) => {
+                  setExpanded(null);
+                  onCompare(value, period);
+                }
+              }}
+            />
+          )}
+        </div>
+      )}
       <TrendChart
         report={report}
         days={interval}
