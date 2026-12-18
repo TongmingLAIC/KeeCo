@@ -21,6 +21,29 @@ describe('workflowInterfacePresentation', () => {
     expect(presentWorkflowTriggers(spec)[0]).toBeTruthy();
   });
 
+  it('shows the webhook path like http and schedule triggers show their own detail', () => {
+    const spec = createInitialWorkflowSpec({
+      key: 'doc-qa',
+      name: '文档问答',
+      goal: '基于文档回答问题',
+      sandbox: false
+    });
+    spec.triggerContract = {
+      ...spec.triggerContract,
+      triggers: [
+        {
+          id: 'hook',
+          inputSchemaRef: spec.interface.inputSchemaRef,
+          kind: 'webhook',
+          webhook: { path: '/hooks/doc-qa', signaturePolicy: 'hmac-sha256' }
+        }
+      ]
+    };
+    // A webhook trigger carries its own path; presenting only the bare label
+    // hides which endpoint the workflow listens on.
+    expect(presentWorkflowTriggers(spec)).toEqual(['Webhook · /hooks/doc-qa']);
+  });
+
   it('keeps the canvas status on live checks without inventing a published revision', () => {
     expect(
       presentWorkflowCanvasMeta({
