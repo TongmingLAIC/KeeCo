@@ -1265,6 +1265,12 @@ function TeamDirectory() {
                     label: '企业角色',
                     value: memberRoleText(currentMember),
                     wide: true
+                  },
+                  // Active keys outlive a member leaving; governance needs the count.
+                  {
+                    key: 'api-keys',
+                    label: '活跃 API Key',
+                    value: `${currentMember.apiKeyCount ?? 0} 个`
                   }
                 ]}
               />
