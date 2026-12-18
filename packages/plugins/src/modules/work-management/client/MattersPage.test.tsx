@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
     summary: string;
     sourceRef: string;
     recordedAt: string;
+    occurredAt?: string;
     validity: string;
   }>,
   detail: vi.fn()
