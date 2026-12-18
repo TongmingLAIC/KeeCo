@@ -263,6 +263,16 @@ function officeCommands(value: unknown, language: string): unknown {
     setSheetHeaders: interfaceCopy('显示行列标题', {}, language),
     setSheetRightToLeft: interfaceCopy('设置从右到左', {}, language),
     setSheetZoom: interfaceCopy('设置工作表缩放', {}, language),
+    setRowOutline: interfaceCopy('设置行分级', {}, language),
+    setColumnOutline: interfaceCopy('设置列分级', {}, language),
+    setOutlineSummaryBelow: interfaceCopy('设置分级汇总在下方', {}, language),
+    setOutlineSummaryRight: interfaceCopy('设置分级汇总在右侧', {}, language),
+    setSheetOutlineSymbols: interfaceCopy('显示分级符号', {}, language),
+    setSheetRuler: interfaceCopy('显示标尺', {}, language),
+    setSheetZoomToFit: interfaceCopy('设置缩放适应窗口', {}, language),
+    setSheetWhitespace: interfaceCopy('设置页间空白', {}, language),
+    setSheetZeroHeight: interfaceCopy('设置默认行高为零', {}, language),
+    setSheetAutoPageBreaks: interfaceCopy('设置自动分页', {}, language),
     setSlideSize: interfaceCopy('设置幻灯片比例', {}, language),
     setElementOrder: interfaceCopy('调整对象层次', {}, language)
   };
@@ -320,7 +330,14 @@ function officeCommands(value: unknown, language: string): unknown {
     mode: '模式',
     show: '显示',
     rightToLeft: '从右到左',
-    zoomScale: '缩放比例'
+    zoomScale: '缩放比例',
+    level: '级别',
+    summaryBelow: '汇总在下方',
+    summaryRight: '汇总在右侧',
+    fit: '适应窗口',
+    hide: '隐藏',
+    zeroHeight: '行高为零',
+    autoPageBreaks: '自动分页'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
