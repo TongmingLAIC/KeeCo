@@ -164,6 +164,12 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
               <span className="matter-history-member-joined">
                 {interfaceCopy('加入于 {{time}}', { time: formatHistoryDate(member.joinedAt) })}
               </span>
+              {/* Who added this member, when that differs from the member themselves. */}
+              {member.addedBy.id !== member.principal.id && names.get(member.addedBy.id) && (
+                <span className="matter-history-member-added-by">
+                  {interfaceCopy('由{{v0}}添加', { v0: names.get(member.addedBy.id) ?? '' })}
+                </span>
+              )}
               {/* A removed member keeps their record; show that they left rather
                   than letting them read as still active. */}
               {member.status === 'removed' && (
