@@ -1,5 +1,4 @@
 import { historicalAgentStore } from './helpers/historical-agent-store.js';
-import { addCurrentAgentColumns } from './helpers/legacy-agent-schema.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';

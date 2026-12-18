@@ -169,16 +169,10 @@ describe('data: personal disk policy thresholds (feat/disk-policy)', () => {
     // critical as a subset of warn.
     const smallRequirement = { minFreeFloorBytes: 1024, minFreeCeilingBytes: GIB };
     expect(
-      classifyPersonalDiskCapacity(
-        { freeBytes: 1024, dataDirBytes: 0 },
-        smallRequirement
-      ).tier
+      classifyPersonalDiskCapacity({ freeBytes: 1024, dataDirBytes: 0 }, smallRequirement).tier
     ).toBe('ok');
     expect(
-      classifyPersonalDiskCapacity(
-        { freeBytes: 1023, dataDirBytes: 0 },
-        smallRequirement
-      ).tier
+      classifyPersonalDiskCapacity({ freeBytes: 1023, dataDirBytes: 0 }, smallRequirement).tier
     ).toBe('critical');
     // Ceiling-clamped project: the critical line caps with it (0.25 × 32 GiB = 8 GiB).
     expect(

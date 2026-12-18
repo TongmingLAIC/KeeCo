@@ -26,6 +26,7 @@ import type {
   RevokePeerInput,
   UpdatePeerInput
 } from './peers.js';
+import { canonicalPeerCardJson } from './peers.js';
 import type {
   A2APeerCredentialRecord,
   A2APeerCredentialVault,
@@ -226,9 +227,9 @@ export class SqlA2AProtocolStore implements A2AProtocolStore {
   }): Promise<A2AInboundIntentRecord | null> {
     const [row] = await this.rows(
       `UPDATE a2a_inbound_intents SET
-         state = ?,
-         external_task_id = COALESCE(?, external_task_id),
-         run_id = COALESCE(?, run_id),
+         state = CASE WHEN state = 'submitted' THEN state ELSE ? END,
+         external_task_id = COALESCE(external_task_id, ?),
+         run_id = COALESCE(run_id, ?),
          refusal_reason = COALESCE(?, refusal_reason),
          updated_at = ?
        WHERE intent_id = ?
@@ -648,7 +649,7 @@ export class SqlA2APeerApprovalStore implements A2APeerApprovalStore {
             input.peerId,
             input.tenantId,
             input.workspaceId,
-            JSON.stringify(input.cardJson),
+            canonicalPeerCardJson(input.cardJson),
             input.cardVersion,
             input.baseUrl,
             input.credentialRef,
@@ -681,7 +682,7 @@ export class SqlA2APeerApprovalStore implements A2APeerApprovalStore {
       sets.push(`${column} = ?`);
       params.push(value);
     };
-    if (input.cardJson !== undefined) add('card_json', JSON.stringify(input.cardJson));
+    if (input.cardJson !== undefined) add('card_json', canonicalPeerCardJson(input.cardJson));
     if (input.cardVersion !== undefined) add('card_version', input.cardVersion);
     if (input.baseUrl !== undefined) add('base_url', input.baseUrl);
     if (input.credentialRef !== undefined) add('credential_ref', input.credentialRef);

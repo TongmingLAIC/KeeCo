@@ -94,6 +94,8 @@ const sdk: Record<string, () => Promise<unknown>> = {
     import('@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity'),
   '@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowCreateModal': () =>
     import('@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowCreateModal'),
+  '@keeco/plugins/authoring/client/agentWorkflow/useResolvedAvatarUrl': () =>
+    import('@keeco/plugins/authoring/client/agentWorkflow/useResolvedAvatarUrl'),
   '@keeco/plugins/authoring/client/agentWorkflow/model/agentCatalogPresentation': () =>
     import('@keeco/plugins/authoring/client/agentWorkflow/model/agentCatalogPresentation'),
   '@keeco/plugins/authoring/client/agentWorkflow/model/agentDraftFactory': () =>

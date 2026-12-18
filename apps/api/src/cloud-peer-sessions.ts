@@ -11,7 +11,6 @@ import {
 } from './session-surfaces.js';
 import { registerSessionQuestionRoutes } from './session-members.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';

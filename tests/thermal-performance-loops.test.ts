@@ -255,6 +255,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
 
   it('keeps PeerTrustStore.time() read-only while advancing identity_trust_clock inside writes', async () => {
     const { db } = await tempDb('trust-clock.sqlite');
+    let clock = Date.parse('2026-10-17T10:00:00.000Z');
     const key = randomBytes(32);
     const secrets = new SecretsAccess({
       state: async () => 'available',
@@ -270,7 +271,6 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
       now: () => new Date(clock)
     });
     const booted = await accounts.bootstrap({ ip: '127.0.0.1', userAgent: 'test' });
-    let clock = Date.parse('2026-10-17T10:00:00.000Z');
     const trust = await openSqlitePeerTrustStore(db, sealer, () => new Date(clock), {
       sha256Hex: (text) => createHash('sha256').update(text).digest('hex'),
       randomUrlSafeToken: () => randomBytes(32).toString('base64url')

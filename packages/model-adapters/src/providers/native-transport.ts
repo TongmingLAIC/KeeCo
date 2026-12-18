@@ -456,12 +456,12 @@ export async function executeNativeModel(input: {
     throw error;
   }
   const media = response.headers.get('content-type') ?? 'application/octet-stream';
-  const normalizedMedia = media.toLowerCase();
+  const mediaType = media.toLowerCase();
   const observer = new UsageObserver(
     binding.protocol,
-    media.includes('text/event-stream'),
+    mediaType.includes('text/event-stream'),
     // An extension's domain output may have its own "usage" field. Meter only its explicit envelope.
-    binding.protocol !== 'model.extension' && media.includes('json')
+    binding.protocol !== 'model.extension' && mediaType.includes('json')
   );
   const reader = response.body?.getReader();
   let settlement: Promise<void> | undefined;

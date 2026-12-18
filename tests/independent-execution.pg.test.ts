@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { writableColumns } from './helpers/record-copy.js';
 import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
@@ -98,7 +97,6 @@ suite('independent APIs sharing business data', () => {
       ).rows;
       expect(claims).toEqual([{ claimed_by: 'api-a' }]);
       // A generated column takes DEFAULT only, so the copy names the writable columns.
-      const callColumns = (await writableColumns(a, 'agent_calls')).map((name) => `"${name}"`);
       for (const round of [1, 2])
         await a.query(
           `INSERT INTO agent_calls

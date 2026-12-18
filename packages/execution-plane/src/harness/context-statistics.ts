@@ -76,8 +76,7 @@ export function estimateModelContextStatistics(
   request: Pick<ModelGenerateRequest, 'transcript' | 'instructions' | 'tools' | 'contextBudget'>,
   attribution?: NativeContextAttribution
 ): ModelContextStatistics {
-  const contextWindowTokens =
-    request.contextBudget?.capacity.contextWindowTokens ?? null;
+  const contextWindowTokens = request.contextBudget?.capacity.contextWindowTokens ?? null;
   let unmeasuredMedia = false;
   const transcript = request.transcript.map((entry) => {
     const { contentParts, ...text } = entry;

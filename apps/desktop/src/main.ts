@@ -295,7 +295,7 @@ class DesktopHost {
       .catch(() => {})
       .then(async () => {
         const previous = await readDesktopSettings(this.settingsPath);
-        await writeDesktopSettings(this.settingsPath, { ...previous, ...patch }, process.platform);
+        await writeDesktopSettings(this.settingsPath, { ...previous, ...patch }, hostPlatform);
       });
     this.settingsWrites = write;
     return write;

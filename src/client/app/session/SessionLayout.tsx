@@ -70,7 +70,6 @@ import {
 import './session.css';
 import type { SessionSummary } from './types';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { SessionProjectMenu } from './SessionProjectMenu';
 import { PinnedSessions } from './PinnedSessions';
 import { SidebarLoading, SidebarLoadingScope } from './SidebarLoading';

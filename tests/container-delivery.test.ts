@@ -227,6 +227,25 @@ describe('source release receipt', () => {
       expect(() => run('--verify-artifacts')).toThrow();
       run();
 
+      mkdirSync(join(dir, 'apps/desktop/dist'), { recursive: true });
+      writeFileSync(join(dir, 'apps/desktop/dist', 'desktop-build.js'), 'desktop');
+      run('--with-artifacts');
+      expect(JSON.parse(readFileSync(receipt, 'utf8')).artifacts).toContainEqual({
+        file: 'apps/desktop/dist/desktop-build.js',
+        sha256: expect.any(String)
+      });
+      const source = JSON.parse(readFileSync(receipt, 'utf8'));
+      rmSync(join(dir, 'apps/desktop'), { recursive: true });
+      run('--refresh-artifacts');
+      const runtime = JSON.parse(readFileSync(receipt, 'utf8'));
+      expect(runtime.release).toBe(source.release);
+      expect(runtime.sourceDigest).toBe(source.sourceDigest);
+      expect(runtime.sourceFiles).toEqual(source.sourceFiles);
+      expect(
+        runtime.artifacts.some(({ file }: { file: string }) => file.startsWith('apps/desktop/'))
+      ).toBe(false);
+      run('--verify-artifacts');
+
       for (const [file, content] of [
         ['apps/api/src/index.ts', 'changed'],
         ['apps/api/src/new-file.ts', 'extra']

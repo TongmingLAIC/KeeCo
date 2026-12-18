@@ -161,7 +161,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
       }
 
       // --- post-migration users take the strict binding path --------------
-      await migrateIdentityStoreDependencies(pool, '0040');
+      await migrateIdentityStoreDependencies(pool, '0040', ['0073', '0076', '0079']);
       const users = new HistoricalIdentityStore(pool);
       const mkUser = (id: string, tenantId: string, roles: readonly string[]) =>
         users.createUser({

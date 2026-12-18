@@ -31,9 +31,11 @@ export function backendMatrix(scope) {
   return [
     ['serial', scope === 'system' ? 6 : 2],
     ['unit', scope === 'system' ? 4 : 2]
-  ].flatMap(([project, count]) =>
-    Array.from({ length: count }, (_, index) => ({ project, shard: `${index + 1}/${count}` }))
-  );
+  ]
+    .flatMap(([project, count]) =>
+      Array.from({ length: count }, (_, index) => ({ project, shard: `${index + 1}/${count}` }))
+    )
+    .map((entry, index) => ({ ...entry, worker: index + 1 }));
 }
 
 // UI-only changes still affect browser and cross-layer contracts in tests/.

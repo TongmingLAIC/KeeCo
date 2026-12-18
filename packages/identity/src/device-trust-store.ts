@@ -403,6 +403,7 @@ export class DeviceTrustStore
 
   private async deviceSession(token: string): Promise<DeviceSession> {
     if (!token.startsWith('acs_')) throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
+    const effective = await this.effective();
     const row = (
       await this.engine.query(
         `SELECT s.account_id,s.device_id FROM identity_account_sessions s
@@ -410,7 +411,7 @@ export class DeviceTrustStore
          JOIN identity_accounts a ON a.id=s.account_id AND a.status='active' AND a.authentication_mode='account'
          JOIN identity_login_devices d ON d.id=s.device_id AND d.account_id=a.id AND d.blocked_at IS NULL
          WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?`,
-        [this.identityCrypto.sha256Hex(token), this.now().toISOString()]
+        [this.identityCrypto.sha256Hex(token), effective]
       )
     ).rows[0];
     if (!row) throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);

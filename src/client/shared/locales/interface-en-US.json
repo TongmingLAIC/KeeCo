@@ -7730,7 +7730,8 @@
   "未发现附近的 KeeCo 设备": "No KeeCo devices found nearby",
   "未取得已安装的技能版本，请重试。": "Could not verify the installed skill version. Try again.",
   "未同步结果": "Unsynced results",
-  "未启用": "Disabled",  "未启动": "Not started",
+  "未启用": "Disabled",
+  "未启动": "Not started",
 
   "未启用登录方式": "No sign-in methods enabled",
   "未命名产物": "Untitled artifact",

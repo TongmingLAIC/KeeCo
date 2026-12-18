@@ -21,7 +21,6 @@ import {
 import { registerSessionQuestionRoutes } from './session-members.js';
 import { registerRunRoutes, type RunRoutesOptions } from './runs.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
 import Fastify from 'fastify';
 import {
   PeerSessions,

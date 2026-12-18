@@ -171,8 +171,8 @@ testPg.each(
           generations++;
           const toolResults = input.transcript.filter((entry) => entry.role === 'tool');
           const result = (name: string) => {
-            const message = toolResults.find(
-              (entry) => entry.toolName === `connector.${repositoryProvider}.${name}`
+            const message = toolResults.find((entry) =>
+              entry.toolName?.endsWith(`.${repositoryProvider}.${name}`)
             );
             expect(message, `Missing ${name} receipt in the model transcript`).toBeDefined();
             return JSON.parse(message!.content!);

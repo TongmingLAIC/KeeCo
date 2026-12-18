@@ -378,7 +378,7 @@ it('keeps the brand and device switcher beside navigation and search above the e
   mocks.sessionLayout = { toggleHistory: vi.fn(), historyOpen: false };
   const { container } = setup();
   const header = container.querySelector('.home-mobile-header') as HTMLElement;
-  expect(within(header).getByRole('heading', { name: '本机' })).toBeTruthy();
+  expect(within(header).getByRole('heading', { name: 'KeeCo' })).toBeTruthy();
   expect(within(header).getByRole('button', { name: '展开导航' })).toBeTruthy();
   expect(within(header).getByRole('button', { name: '本机' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '搜索全部内容' })).toBeTruthy();
