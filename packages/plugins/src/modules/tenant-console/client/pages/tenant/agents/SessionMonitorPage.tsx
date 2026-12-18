@@ -389,7 +389,7 @@ interface EnterpriseSession {
   createdAt: string;
   updatedAt: string;
 }
-const ownerTypes: Record<string, string> = { human: '成员', agent: '智能体' };
+const ownerTypes: Record<string, string> = { human: '成员', agent: '智能体', service: '服务账号' };
 function ownerLabel(s: EnterpriseSession) {
   return s.ownerName || s.ownerEmail || `${ownerTypes[s.ownerType] ?? '服务'}（未返回姓名）`;
 }
