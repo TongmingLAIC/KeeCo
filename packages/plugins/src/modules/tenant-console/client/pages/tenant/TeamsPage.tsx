@@ -19,6 +19,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   type MemberGovernanceItem,
   type OrgSyncResult,
+  type OveragePolicy,
   type TeamGovernanceNode,
   type TeamRequest
 } from '@keeco/shared/api';
@@ -1307,6 +1308,20 @@ function TeamDirectory() {
                       ? quotaSourceLabels[currentMember.quotaSource]
                       : undefined
                   },
+                  {
+                    key: 'warning',
+                    label: '预警阈值',
+                    value: currentMember.quotaWarningThresholds.length
+                      ? currentMember.quotaWarningThresholds.map((level) => level + '%').join(' · ')
+                      : '未设置'
+                  },
+                  {
+                    key: 'overage',
+                    label: '超额处理',
+                    value:
+                      overagePolicyLabels[currentMember.quotaOveragePolicy] ??
+                      currentMember.quotaOveragePolicy
+                  },
                   currentMember.quotaStatus !== 'unavailable' &&
                     currentMember.quotaCostLimitYuan > 0 && {
                       key: 'rate',
@@ -1815,6 +1830,12 @@ const quotaSourceLabels = {
   tenant: '企业默认',
   mixed: '组合额度',
   period: '本周期额度'
+};
+const overagePolicyLabels: Record<OveragePolicy, string> = {
+  notify: '仅通知，不拦截',
+  limit: '限制超额调用',
+  block: '拦截超额调用',
+  approve: '需审批后继续'
 };
 const tokens = (value: number) => value.toLocaleString() + ' Tokens';
 function MemberRowActions({
