@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     principal: { type: 'human'; id: string };
     role: 'owner' | 'contributor' | 'reviewer' | 'observer';
     status: 'active' | 'removed';
+    joinedAt: string;
     leftAt?: string | null;
   }>,
   detail: vi.fn()
@@ -166,18 +167,21 @@ it('marks a member who left the matter instead of listing them as still active',
       principal: { type: 'human', id: 'owner' },
       role: 'owner',
       status: 'active',
+      joinedAt: '2026-08-01T09:00:00Z',
       leftAt: null
     },
     {
       principal: { type: 'human', id: 'gone' },
       role: 'contributor',
       status: 'removed',
+      joinedAt: '2026-08-02T09:00:00Z',
       leftAt: '2026-09-07T09:00:00Z'
     }
   ];
   page('/matter?matterId=matter-1');
   expect(screen.getByText('负责人')).toBeTruthy();
   expect(screen.getByText(/离开于 2026/)).toBeTruthy();
+  expect(screen.getAllByText(/加入于 2026/)).toHaveLength(2);
   expect(screen.getAllByText('参与者')).toHaveLength(1);
 });
 it('opens a direct historical link without starting or editing a workflow', () => {
