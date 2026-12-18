@@ -254,6 +254,7 @@ function officeCommands(value: unknown, language: string): unknown {
     setCellStyle: interfaceCopy('设置单元格样式', {}, language),
     setHyperlink: interfaceCopy('设置超链接', {}, language),
     setFilterColumn: interfaceCopy('设置列筛选', {}, language),
+    setDataValidation: interfaceCopy('设置数据验证', {}, language),
     setSlideSize: interfaceCopy('设置幻灯片比例', {}, language),
     setElementOrder: interfaceCopy('调整对象层次', {}, language)
   };
@@ -303,30 +304,49 @@ function officeCommands(value: unknown, language: string): unknown {
     bold: '加粗',
     fontSizePt: '字号',
     url: '链接地址',
-    colId: '列偏移'
+    colId: '列偏移',
+    kind: '验证类型',
+    operator: '比较方式',
+    value1: '值1',
+    value2: '值2'
   };
-  const shiftValues: Record<string, string> = {
-    right: interfaceCopy('右移', {}, language),
-    down: interfaceCopy('下移', {}, language)
+  const valueLabels: Record<string, Record<string, string>> = {
+    shift: {
+      right: interfaceCopy('右移', {}, language),
+      down: interfaceCopy('下移', {}, language)
+    },
+    orientation: {
+      portrait: interfaceCopy('纵向', {}, language),
+      landscape: interfaceCopy('横向', {}, language)
+    },
+    kind: {
+      list: interfaceCopy('下拉列表', {}, language),
+      listSource: interfaceCopy('列表来源', {}, language),
+      none: interfaceCopy('无', {}, language),
+      whole: interfaceCopy('整数', {}, language),
+      decimal: interfaceCopy('小数', {}, language)
+    },
+    operator: {
+      between: interfaceCopy('介于', {}, language),
+      notBetween: interfaceCopy('不介于', {}, language),
+      greaterThan: interfaceCopy('大于', {}, language),
+      lessThan: interfaceCopy('小于', {}, language),
+      greaterThanOrEqual: interfaceCopy('大于等于', {}, language),
+      lessThanOrEqual: interfaceCopy('小于等于', {}, language),
+      equal: interfaceCopy('等于', {}, language),
+      notEqual: interfaceCopy('不等于', {}, language)
+    }
   };
-  const orientationValues: Record<string, string> = {
-    portrait: interfaceCopy('纵向', {}, language),
-    landscape: interfaceCopy('横向', {}, language)
+  const label = (key: string, entry: unknown) => {
+    if (typeof entry !== 'string') return entry;
+    if (key === 'type') return actions[entry] ?? entry;
+    return valueLabels[key]?.[entry] ?? entry;
   };
   return commands.map((command) => {
     const visible = record(officeContent(command));
     return visible
       ? Object.fromEntries(
-          Object.entries(visible).map(([key, entry]) => [
-            fields[key] ?? key,
-            key === 'type' && typeof entry === 'string'
-              ? (actions[entry] ?? entry)
-              : key === 'shift' && typeof entry === 'string'
-                ? (shiftValues[entry] ?? entry)
-                : key === 'orientation' && typeof entry === 'string'
-                  ? (orientationValues[entry] ?? entry)
-                  : entry
-          ])
+          Object.entries(visible).map(([key, entry]) => [fields[key] ?? key, label(key, entry)])
         )
       : command;
   });
