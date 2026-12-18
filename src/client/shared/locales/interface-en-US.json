@@ -1564,6 +1564,8 @@
   "查看已安装插件": "View installed plugins",
   "实时倾听与会议回顾": "Live transcription and meeting review",
   "暂无技能": "No skills yet",
+  "待办 {{v0}}": "Tasks {{v0}}",
+  "待决定 {{v0}}": "Decisions {{v0}}",
   "待办视图": "Task views",
   "待办进度": "Task progress",
   "筛选待办": "Filter tasks",

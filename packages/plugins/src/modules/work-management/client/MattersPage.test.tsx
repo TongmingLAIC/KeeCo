@@ -164,6 +164,19 @@ it('restores filters from the URL and resets the cursor when the scope changes',
   );
 });
 
+it('shows how much open work each matter carries in the list', () => {
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 3,
+    openTodoCount: 2,
+    pendingDecisionCount: 1,
+    memberCount: 2,
+    members: []
+  };
+  page('/matters');
+  expect(screen.getByText('待办 2')).toBeTruthy();
+  expect(screen.getByText('待决定 1')).toBeTruthy();
+});
+
 it('submits search to the server instead of filtering a limited page locally', async () => {
   page('/matters?cursor=older-page');
   const input = screen.getByRole('searchbox', { name: '搜索事项' });

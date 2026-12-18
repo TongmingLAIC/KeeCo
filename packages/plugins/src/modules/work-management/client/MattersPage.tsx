@@ -11,6 +11,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ChevronRight,
+  CircleHelp,
   Layers,
   ListTodo,
   Search,
@@ -249,6 +250,22 @@ function MattersPage() {
                               ? interfaceCopy('我')
                               : interfaceCopy('事项负责人'))}
                         </span>
+                        {item.aggregates && item.aggregates.openTodoCount > 0 && (
+                          <span>
+                            <ListTodo size={13} aria-hidden />
+                            {interfaceCopy('待办 {{v0}}', {
+                              v0: String(item.aggregates.openTodoCount)
+                            })}
+                          </span>
+                        )}
+                        {item.aggregates && item.aggregates.pendingDecisionCount > 0 && (
+                          <span>
+                            <CircleHelp size={13} aria-hidden />
+                            {interfaceCopy('待决定 {{v0}}', {
+                              v0: String(item.aggregates.pendingDecisionCount)
+                            })}
+                          </span>
+                        )}
                         <time dateTime={item.updatedAt}>
                           {interfaceCopy('更新于')}{' '}
                           {new Date(item.updatedAt).toLocaleString(interfaceLocale(), {
