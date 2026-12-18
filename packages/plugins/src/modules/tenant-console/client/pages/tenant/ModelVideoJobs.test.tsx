@@ -37,3 +37,28 @@ it('shows generation progress for a running video job', async () => {
   );
   expect(await screen.findByText('已生成 42%')).toBeTruthy();
 });
+
+it('shows an unavailable result once a succeeded job lost its video', async () => {
+  vi.mocked(apiQuery).mockResolvedValue({
+    data: [
+      {
+        id: 'job-2',
+        status: 'succeeded',
+        progress: null,
+        canCancel: false,
+        cancelRequested: false,
+        delivery: 'unavailable',
+        billing: 'recorded',
+        errorCode: 'video_output_expired',
+        createdAt: '2026-12-18T01:00:00Z'
+      }
+    ]
+  });
+  renderWithQueryClient(
+    <App>
+      <ModelVideoJobs modelId="video-model" />
+    </App>
+  );
+  expect(await screen.findByText('视频不可用')).toBeTruthy();
+  expect(screen.queryByText('正在保存视频')).toBeNull();
+});

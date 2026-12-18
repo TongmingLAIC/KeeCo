@@ -132,6 +132,8 @@ export function ModelVideoJobs({ modelId }: { modelId: string }) {
                 >
                   下载视频
                 </Button>
+              ) : job.delivery === 'unavailable' ? (
+                '视频不可用'
               ) : job.status === 'succeeded' ? (
                 '正在保存视频'
               ) : (
