@@ -423,6 +423,22 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(chain.textContent).not.toContain('failed');
   });
 
+  it('does not present a truncated reply as a plain success', () => {
+    traces.push({
+      requestId: '20260717120000abcdef123456',
+      tenantId: 'Tenant123456',
+      platformModel: 'model-demo',
+      status: 'truncated',
+      statusCode: 200,
+      latencyMs: 120,
+      createdAt: '2026-07-17T12:00:00Z'
+    });
+    renderTraceStudio('/tenant/traces?tid=Tenant123456');
+    const status = getElement('.gateway-request-status');
+    expect(status.textContent).toContain('输出被截断');
+    expect(status.textContent).not.toContain('成功');
+  });
+
   it('renders compact cells with whole-number tokens and a link into the request', () => {
     traces.push({
       requestId: '20260717120000abcdef123456',
