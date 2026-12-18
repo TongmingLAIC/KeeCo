@@ -28,13 +28,8 @@
   > header {
     min-height: 108px;
     gap: 14px;
-    > button {
-      color: var(--capability-muted);
-    }
     > button:last-child {
       min-width: 108px;
-      color: var(--capability-accent);
-      border-color: var(--capability-line);
     }
   }
   h1,
@@ -208,7 +203,6 @@
   }
   > button {
     margin-inline-start: auto;
-    color: var(--capability-accent);
     min-width: 6.75rem;
   }
 }
@@ -332,7 +326,6 @@
       border: 0;
       button {
         min-width: 92px;
-        background: var(--capability-accent);
       }
     }
     .plugin-guide-list {
@@ -481,9 +474,6 @@
   .plugin-feature-overview:has(.plugin-guide-access),
   .plugin-guide-groups .plugin-feature-overview {
     margin-block-end: var(--keeco-space-3);
-  }
-  .plugin-detail-header .plugin-guide-usage[data-button-type='primary']:enabled {
-    background: var(--capability-accent);
   }
   .plugin-feature-overview.plugin-guide-example {
     margin-block-end: 14px;

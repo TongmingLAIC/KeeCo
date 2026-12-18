@@ -156,7 +156,7 @@ function McpConsentButton({
   operation: PermissionGroup['entries'][number];
   account: NonNullable<FeishuPermissionReport['account']>;
   automatic: boolean;
-  onConfirm(): void;
+  onConfirm(): Promise<void>;
 }) {
   const language = useInterfaceLanguage();
   const { missing } = moduleGrant({ ...group, entries: [operation] }, account.scopes);
@@ -497,7 +497,7 @@ function PersonalAccounts({
     else throw Error(copy('无法确认原账号，请刷新后重试。'));
     await refresh();
   }
-  function requestAccess(
+  async function requestAccess(
     group: PermissionGroup,
     entry?: PermissionGroup['entries'][number],
     reviewed = false
@@ -525,7 +525,7 @@ function PersonalAccounts({
     }
     browser.current = missing.length ? reserveAuthorizationWindow() : null;
     setError('');
-    if (selected) void authorize(selected.id, target, !!entry);
+    if (selected) await authorize(selected.id, target, !!entry);
     else
       setConsent({
         title: group.title,
@@ -554,7 +554,7 @@ function PersonalAccounts({
       setError(copy('无法确认原账号，请刷新后重试。'));
       return;
     }
-    requestAccess(group, undefined, true);
+    void requestAccess(group, undefined, true);
   }
   const [reviewAccount, setReviewAccount] = useState<string>();
   const [managing, setManaging] = useState<'all' | 'mcp' | false>(false);
@@ -591,7 +591,7 @@ function PersonalAccounts({
     account?.status === 'active' &&
     (moduleGrant(documentAccess, granted).missing.length > 0 ||
       account.disabledModules?.includes('documents'))
-      ? () => requestAccess(documentAccess)
+      ? () => void requestAccess(documentAccess)
       : undefined;
   const buttonText = accounts.length ? '连接另一个账号' : '去认证';
   function permissionContext() {
@@ -630,7 +630,7 @@ function PersonalAccounts({
       <Button
         type="link"
         aria-label={copy('授权「{{name}}」', { name: operation.title })}
-        onClick={() => requestAccess(detailGroup, operation)}
+        onClick={() => void requestAccess(detailGroup, operation)}
       >
         {copy('去授权')}
       </Button>
@@ -690,7 +690,7 @@ function PersonalAccounts({
                 (mcp && !mcpReady) ||
                 group.entries.some((entry) => !entry.scopes.length)
               }
-              onChange={(enabled) => (enabled ? requestAccess(group) : requestDisable(group))}
+              onChange={(enabled) => (enabled ? void requestAccess(group) : requestDisable(group))}
             />
           </li>
         );
@@ -786,7 +786,7 @@ function PersonalAccounts({
             setError('');
             setReviewAccount(singleAccount?.id);
           }}
-          onConfirm={() => void confirmDisable()}
+          onConfirm={() => confirmDisable()}
         />
       )}
       {review && (
@@ -1146,7 +1146,7 @@ function PersonalAccounts({
                 <Button
                   variant="outlined"
                   disabled={!canChange}
-                  onClick={() => requestAccess(readCalendar, undefined, true)}
+                  onClick={() => void requestAccess(readCalendar, undefined, true)}
                 >
                   {copy('授权读取日历和日程')}
                 </Button>
@@ -1182,7 +1182,7 @@ function PersonalAccounts({
               disabled={!canChange}
               onEnable={(tool) => {
                 const group = catalogGroup(tool);
-                requestAccess(group, group.entries[0]);
+                void requestAccess(group, group.entries[0]);
               }}
               onDisable={(tool) => requestDisable(catalogGroup(tool))}
             />

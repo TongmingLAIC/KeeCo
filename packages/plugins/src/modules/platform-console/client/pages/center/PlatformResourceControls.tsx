@@ -32,6 +32,7 @@ export function PlatformResourceFilters<Value extends string>({
           key={option.value}
           color={option.value === value ? 'primary' : 'default'}
           variant={option.value === value ? 'filled' : 'text'}
+          presentation="resource-filter"
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
         >

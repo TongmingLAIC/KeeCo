@@ -6,6 +6,8 @@
   max-width: 1440px;
   margin-inline: auto;
   color: var(--capability-text, var(--keeco-catalog-body));
+  --keeco-color-primary: var(--knowledge-accent);
+  --keeco-color-border: var(--keeco-catalog-border);
   overflow-wrap: anywhere;
 }
 .knowledge-workspace :where(h1, h2, h3, p),
@@ -121,7 +123,6 @@
   text-align: end;
 }
 .knowledge-values dd > button {
-  padding: 0;
   height: auto;
 }
 .knowledge-source-line {
@@ -187,6 +188,8 @@
 }
 
 .knowledge-video {
+  --keeco-color-primary: var(--video-blue);
+  --keeco-color-border: var(--keeco-catalog-border);
   --video-ink: var(--keeco-catalog-heading);
   --video-blue: var(--keeco-catalog-accent);
   --video-muted: var(--keeco-catalog-secondary);
@@ -221,9 +224,6 @@
     min-height: 38px;
     min-width: 84px;
     margin: 0;
-    border-radius: var(--keeco-radius-md);
-    color: var(--video-blue);
-    border-color: var(--keeco-catalog-border);
   }
   .keeco-overlay-modal .knowledge-video-actions [data-button-type='primary'] {
     min-width: 144px;
@@ -266,9 +266,7 @@
     text-overflow: ellipsis;
   }
   .keeco-select {
-    color: inherit;
     height: auto;
-    padding-inline-start: 0;
     min-width: 11em;
   }
 }
@@ -382,9 +380,6 @@
     min-width: 0;
     width: 100%;
     height: 44px;
-    font-weight: var(--keeco-weight-regular);
-    border-color: var(--keeco-catalog-border);
-    color: var(--video-ink);
   }
 }
 .knowledge-video-state {
@@ -476,19 +471,13 @@
     gap: var(--keeco-space-4);
     font-size: var(--keeco-font-body);
   }
-  .knowledge-values dd,
-  .knowledge-values dd > :is(button, a) {
+  .knowledge-values dd {
     color: var(--keeco-catalog-heading);
     font-weight: var(--keeco-weight-medium);
     white-space: normal;
   }
-  .knowledge-values dd > button:hover {
-    color: var(--knowledge-accent);
-  }
   .knowledge-columns > aside > button,
   .knowledge-columns footer button:nth-child(2) {
-    color: var(--knowledge-accent);
-    border-color: var(--keeco-catalog-border);
     min-height: 38px;
   }
   .knowledge-columns footer > button:not(:last-child) {

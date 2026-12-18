@@ -149,6 +149,7 @@ export function EnterprisePageSearch({
       <Button
         ref={trigger}
         type="text"
+        presentation="console-search"
         className="enterprise-search-trigger"
         aria-label={interfaceCopy('查找页面')}
         aria-expanded={open}

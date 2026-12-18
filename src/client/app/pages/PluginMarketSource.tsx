@@ -130,6 +130,7 @@ export function PluginMarketSource({
           {copy('市场索引地址')}
           <Input
             type="url"
+            size="large"
             required
             value={indexUrl}
             disabled={busy}
@@ -156,6 +157,7 @@ export function PluginMarketSource({
             <label className="plugin-add-search">
               {copy('搜索')}
               <UnifiedSearchInput
+                presentation="large"
                 placeholder={copy('搜索插件')}
                 value={search}
                 onChange={setSearch}
@@ -182,6 +184,7 @@ export function PluginMarketSource({
               <Button
                 disabled={busy}
                 type="link"
+                presentation="inline-inherit"
                 onClick={() => {
                   setError('');
                   setMarket(null);
@@ -197,7 +200,7 @@ export function PluginMarketSource({
         {communityAction && (
           <div className="plugin-add-row">
             <strong>{copy('社区账号')}</strong>
-            <Button type="text" disabled={busy} onClick={communityAction.run}>
+            <Button presentation="inline-inherit" type="text" disabled={busy} onClick={communityAction.run}>
               {communityAction.label === '关联社区账号'
                 ? copy('关联账号')
                 : copy(communityAction.label)}
@@ -209,6 +212,7 @@ export function PluginMarketSource({
           <footer className="plugin-add-view">
             <Button
               type="primary"
+              presentation="catalog-primary"
               disabled={busy}
               onClick={() => {
                 singleResult.current?.focus();

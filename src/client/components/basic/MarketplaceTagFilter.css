@@ -1,0 +1,32 @@
+.marketplace-tag-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.marketplace-tag-option {
+  min-height: 34px;
+}
+.marketplace-tag-filter[data-presentation='catalog'] .marketplace-tag-option {
+  min-height: 34px;
+  height: auto;
+  padding-inline: 10px;
+  border-color: transparent;
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-medium);
+}
+.marketplace-tag-filter[data-presentation='catalog'] .marketplace-tag-option:hover {
+  background: var(--keeco-color-bg-fill);
+}
+.marketplace-tag-filter[data-presentation='catalog'] .marketplace-tag-option[aria-pressed='true'] {
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
+}
+@media (prefers-reduced-motion: reduce) {
+  .marketplace-tag-option {
+    transition: none;
+  }
+}

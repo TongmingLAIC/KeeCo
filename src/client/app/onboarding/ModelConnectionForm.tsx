@@ -576,7 +576,7 @@ export function ModelSetupWizard({
   };
   const saveButton = (
     <PrimaryActionButton
-      className={welcome ? 'personal-welcome-primary' : undefined}
+      presentation={welcome ? 'onboarding' : undefined}
       mobileAction={mobile && embedded ? 'primary' : undefined}
       size="large"
       form={mobilePage ? formId : undefined}
@@ -1187,6 +1187,7 @@ export function ModelSetupWizard({
                 </Form.Item>
                 <Button
                   htmlType="button"
+                  presentation={welcome ? 'onboarding-soft' : undefined}
                   color="default"
                   variant="outlined"
                   size="large"

@@ -271,6 +271,7 @@ function AccessList({
           actions={
             <UnifiedSearchInput
               className="tenant-list-search"
+              presentation="console-toolbar"
               aria-label="搜索资源"
               placeholder="搜索资源名称"
               allowClear

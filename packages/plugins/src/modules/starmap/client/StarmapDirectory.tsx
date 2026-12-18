@@ -268,12 +268,18 @@ export function StarmapDirectory({
             onSelect={onSelect}
           />
           {standalone && !agent ? (
-            <Button className="starmap-dir-info" type="link" onClick={() => onInspect(node)}>
+            <Button
+              presentation="inline-link"
+              className="starmap-dir-info"
+              type="link"
+              onClick={() => onInspect(node)}
+            >
               {copy('节点详情')}
             </Button>
           ) : (
             !agent && (
               <IconButton
+                presentation="inline-link"
                 className="starmap-dir-info"
                 label={copy('节点详情')}
                 icon={<Info size={17} />}
@@ -364,11 +370,17 @@ export function StarmapDirectory({
             </nav>
           )}
           {standalone ? (
-            <Button className="starmap-dir-info" type="link" onClick={() => onInspect(current)}>
+            <Button
+              presentation="inline-link"
+              className="starmap-dir-info"
+              type="link"
+              onClick={() => onInspect(current)}
+            >
               {copy('节点详情')}
             </Button>
           ) : (
             <IconButton
+              presentation="inline-link"
               className="starmap-dir-info"
               label={copy('节点详情')}
               icon={<Info size={17} />}

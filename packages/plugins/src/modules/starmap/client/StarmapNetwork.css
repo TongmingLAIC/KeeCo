@@ -43,17 +43,6 @@
 .starmap-navigation {
   gap: 22px;
 }
-.starmap-navigation button.keeco-button {
-  color: var(--keeco-color-text-secondary);
-  border-radius: 0;
-  padding-inline: 3px;
-  height: 46px;
-  border-block-end: 2px solid transparent;
-}
-.starmap-navigation button[aria-current].keeco-button {
-  color: var(--keeco-catalog-accent);
-  border-block-end-color: currentColor;
-}
 @container starmap-page (min-width: 980px) {
   .starmap-navigation {
     position: absolute;
@@ -96,8 +85,6 @@
 }
 .starmap-workspace[data-standalone] .starmap-search-trigger {
   justify-content: flex-start;
-  color: var(--keeco-color-text-secondary);
-  background: var(--keeco-catalog-canvas);
   min-height: 40px;
 }
 @container (min-width: 880px) {
@@ -200,9 +187,7 @@
 .starmap-workspace[data-standalone] .starmap-entity:not([data-open]) .topology-status {
   justify-content: flex-start;
 }
-.starmap-workspace[data-standalone]
-  .starmap-entity[data-current]:not([data-open])
-  :is(strong, small, button) {
+.starmap-workspace[data-standalone] .starmap-entity[data-current]:not([data-open]) {
   color: var(--keeco-color-on-media);
 }
 .starmap-network header {
@@ -324,8 +309,6 @@
     grid-column: 6;
     grid-row: 1;
     justify-self: start;
-    padding-inline: 0;
-    color: var(--keeco-catalog-accent);
   }
   .starmap-workspace[data-standalone] .starmap-dir-index {
     grid-column: 1 / -1;
@@ -368,9 +351,6 @@
   width: auto;
   min-width: 108px;
   min-height: 36px;
-  color: var(--capability-accent, var(--keeco-catalog-accent));
-  border-color: var(--capability-line, var(--keeco-catalog-border));
-  background: var(--keeco-color-bg-container);
 }
 .starmap-authorization-card > div {
   flex: 1 1 auto;
@@ -383,11 +363,6 @@
   align-items: center;
   min-height: 0;
   padding: 0;
-}
-.plugin-detail-document a.keeco-button.starmap-launch {
-  color: var(--capability-on-fill, var(--keeco-color-on-media));
-  background: var(--capability-fill, var(--keeco-catalog-action));
-  border: 0;
 }
 .starmap-add {
   display: grid;
@@ -486,11 +461,6 @@
       padding: 0;
       border: none;
       gap: 12px;
-    }
-    .connection-scan-actions button[data-button-type='default']:not(:disabled) {
-      min-height: 36px;
-      color: var(--keeco-catalog-accent);
-      border: 1px solid var(--keeco-catalog-border);
     }
     .peer-pairing-comparison {
       background: var(--keeco-catalog-tint);

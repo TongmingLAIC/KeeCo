@@ -556,7 +556,7 @@ export default function TenantsPage() {
                       )}
                       <UnifiedSearchInput
                         className="platform-resource-search"
-                        presentation="navigation"
+                        presentation="resource-filter"
                         aria-label="搜索企业名称或 ID"
                         placeholder="搜索企业"
                         allowClear

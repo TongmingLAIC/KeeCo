@@ -268,13 +268,6 @@
       }
     }
   }
-  :is(.plugin-detail-header, .plugin-preview) .keeco-button[data-button-type='primary']:enabled {
-    color: var(--capability-on-fill);
-    background: var(--capability-fill);
-    &:hover {
-      filter: brightness(1.08);
-    }
-  }
   .plugin-feature-overview > header,
   .plugin-detail-reading > .plugin-detail-section > .plugin-section-toolbar,
   .plugin-detail-metadata > h2,
@@ -307,8 +300,6 @@
   }
   .plugin-all-features {
     margin-inline-start: auto;
-    padding-inline: 0;
-    color: var(--capability-accent);
   }
   .plugin-feature-overview > ul {
     display: grid;
@@ -366,9 +357,6 @@
     .plugin-detail-header {
       .plugin-detail-icon {
         border: 0;
-      }
-      .keeco-button[data-button-type='primary']:enabled {
-        background: var(--capability-accent);
       }
     }
     .plugin-detail-document {
@@ -462,15 +450,6 @@
       flex: 1 1 10rem;
       text-align: start;
       font-size: var(--keeco-font-body);
-    }
-  }
-  :is(.plugin-account-empty, .plugin-access-summary) > .keeco-button:enabled {
-    min-width: 108px;
-    background: var(--keeco-color-bg-container);
-    color: var(--capability-accent);
-    border: 1px solid var(--capability-line);
-    &:hover {
-      border-color: var(--capability-accent);
     }
   }
   .plugin-access-summary > svg,

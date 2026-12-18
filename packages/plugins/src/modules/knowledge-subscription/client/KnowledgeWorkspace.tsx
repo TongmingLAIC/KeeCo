@@ -29,11 +29,11 @@ import {
 } from '@keeco/contracts';
 import {
   Button,
+  CatalogSelect,
   Drawer,
   IconButton,
   Input,
   Modal,
-  Select,
   StatusNotice
 } from '@keeco/components/basic';
 import { DocumentPreviewLink } from '@keeco/components/basic/DocumentPreviewLink';
@@ -129,7 +129,8 @@ function ScheduleDraft({ plan, close }: { plan: SubscriptionPlan; close(): void 
     <div className="knowledge-form">
       <label>
         {copy('生成频率')}
-        <Select
+        <CatalogSelect
+          presentation="knowledge"
           aria-label={copy('生成频率')}
           value={weekdays ? 'weekdays' : 'daily'}
           onChange={(value) => setWeekdays(value === 'weekdays')}
@@ -396,6 +397,7 @@ export function KnowledgeWorkspace({
                   {copy('在会话中使用')}
                 </Button>
                 <Button
+                  presentation="secondary-surface"
                   variant="outlined"
                   disabled={!!selectedBrief && publication.isLoading}
                   onClick={() => {
@@ -405,7 +407,7 @@ export function KnowledgeWorkspace({
                 >
                   {copy('制作视频')}
                 </Button>
-                <Button type="link" onClick={showSources}>
+                <Button presentation="inline-link" type="link" onClick={showSources}>
                   {copy('查看来源')}
                   <ChevronRight size={15} aria-hidden />
                 </Button>
@@ -425,7 +427,7 @@ export function KnowledgeWorkspace({
         <aside>
           <div className="knowledge-line">
             <h3>{copy('订阅方案')}</h3>
-            <Button type="link" onClick={showSources}>
+            <Button presentation="inline-link" type="link" onClick={showSources}>
               {copy(plan ? '管理来源' : '配置来源')}
               <ChevronRight size={15} aria-hidden />
             </Button>
@@ -433,7 +435,8 @@ export function KnowledgeWorkspace({
           {plan && (
             <>
               {directory.plans.length > 1 && (
-                <Select
+                <CatalogSelect
+                  presentation="knowledge"
                   aria-label={copy('切换方案')}
                   value={plan.id}
                   onChange={select}
@@ -463,7 +466,7 @@ export function KnowledgeWorkspace({
                   {copy('内容来源')}
                 </dt>
                 <dd>
-                  <Button type="link" onClick={showSources}>
+                  <Button presentation="inline-link" type="link" onClick={showSources}>
                     {copy('{{v0}} 个公开来源', { v0: plan.sources.length })}
                     <ChevronRight size={14} aria-hidden />
                   </Button>
@@ -478,7 +481,11 @@ export function KnowledgeWorkspace({
                   {copy('定时生成')}
                 </dt>
                 <dd>
-                  <Button type="link" onClick={() => setPage('schedule')}>
+                  <Button
+                    presentation="inline-link"
+                    type="link"
+                    onClick={() => setPage('schedule')}
+                  >
                     {task
                       ? task.enabled
                         ? formatScheduleCondition(fromAutomationTaskWire(task).frequency)
@@ -563,7 +570,8 @@ export function KnowledgeWorkspace({
               {copy('个人订阅')}
             </p>
             {tasks.length > 1 && (
-              <Select
+              <CatalogSelect
+                presentation="knowledge"
                 aria-label={copy('定时任务')}
                 value={task?.id}
                 onChange={setTaskId}
@@ -700,8 +708,11 @@ export function VideoComposer({
       onCancel={close}
       footer={
         <>
-          <Button onClick={close}>{copy('取消')}</Button>
+          <Button presentation="catalog-footer-secondary" onClick={close}>
+            {copy('取消')}
+          </Button>
           <Button
+            presentation="catalog-footer-primary"
             type="primary"
             disabled={!ready || changed}
             onClick={() =>
@@ -728,7 +739,8 @@ export function VideoComposer({
         {fixedBrief ? (
           <span>{copy('使用已交付的简报')}</span>
         ) : latest?.sessionId || delivery ? (
-          <Select
+          <CatalogSelect
+            presentation="knowledge"
             aria-label={copy('制作内容')}
             variant="borderless"
             suffixIcon={chevron}
@@ -767,7 +779,8 @@ export function VideoComposer({
         <div className="knowledge-video-options">
           <label>
             {copy('画幅')}
-            <Select
+            <CatalogSelect
+              presentation="knowledge"
               value={orientation}
               aria-label={copy('画幅')}
               onChange={setOrientation}
@@ -783,7 +796,8 @@ export function VideoComposer({
           </label>
           <label>
             {copy('配音')}
-            <Select
+            <CatalogSelect
+              presentation="knowledge"
               aria-label={copy('配音')}
               value="current"
               suffixIcon={chevron}

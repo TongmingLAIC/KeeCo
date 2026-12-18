@@ -9,7 +9,7 @@ import {
   type PluginDeliveryLayout,
   type PluginDeliverySource
 } from '@keeco/contracts';
-import { Button, IconButton } from '@keeco/components/basic';
+import { Button, Disclosure, IconButton } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import {
   AttachmentDownload,
@@ -208,10 +208,10 @@ export function DeliveryDocument({
                 ))}
             </div>
             {brief && layout === 'paper' && image ? (
-              <details className="brief-photo">
-                <summary>{copy('查看配图')}</summary>
+              <Disclosure className="brief-photo">
+                <Disclosure.Summary>{copy('查看配图')}</Disclosure.Summary>
                 {image}
-              </details>
+              </Disclosure>
             ) : (
               image
             )}

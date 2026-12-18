@@ -202,7 +202,12 @@ export function ExternalAgentDetail({
           agent.available &&
           !checking &&
           !error && (
-            <Button type="primary" icon={<MessageCircle size={16} />} onClick={onStart}>
+            <Button
+              presentation="catalog-primary"
+              type="primary"
+              icon={<MessageCircle size={16} />}
+              onClick={onStart}
+            >
               {copy('立即试用')}
             </Button>
           )

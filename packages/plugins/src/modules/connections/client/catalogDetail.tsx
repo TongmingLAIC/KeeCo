@@ -65,7 +65,11 @@ export function ConnectionManagement({
   );
   return (
     <>
-      <ConnectionActionButton variant="outlined" onClick={() => manage('devices')}>
+      <ConnectionActionButton
+        presentation="secondary-surface"
+        variant="outlined"
+        onClick={() => manage('devices')}
+      >
         {title}
       </ConnectionActionButton>
       {compact ? (

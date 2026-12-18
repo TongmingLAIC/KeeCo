@@ -377,7 +377,7 @@ export default function ModelSpecsPage() {
             actions={
               <UnifiedSearchInput
                 className="platform-resource-search"
-                presentation="navigation"
+                presentation="resource-filter"
                 aria-label="搜索模型、发布方或能力"
                 placeholder="搜索模型规格"
                 value={filters.keyword}

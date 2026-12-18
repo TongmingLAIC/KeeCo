@@ -56,13 +56,13 @@ export function PluginFilterEmpty({
       }
       actions={
         enterprise ? (
-          <Button onClick={openEnterprise}>{copy('查看企业连接')}</Button>
+          <Button presentation="catalog-filter-empty" onClick={openEnterprise}>{copy('查看企业连接')}</Button>
         ) : community ? (
-          <Button onClick={openCommunity}>
+          <Button presentation="catalog-filter-empty" onClick={openCommunity}>
             {canBrowseCommunity ? copy('浏览灵玑社区') : copy('关联社区账号')}
           </Button>
         ) : (
-          <Button onClick={clear}>{copy('清除筛选')}</Button>
+          <Button presentation="catalog-filter-empty" onClick={clear}>{copy('清除筛选')}</Button>
         )
       }
     />

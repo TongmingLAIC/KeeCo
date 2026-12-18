@@ -1,5 +1,7 @@
 .knowledge-delivery {
   --brief-accent: var(--keeco-catalog-accent);
+  --keeco-color-primary: var(--brief-accent);
+  --keeco-color-border: var(--brief-rule);
   --brief-muted: var(--keeco-catalog-secondary);
   --brief-rule: var(--keeco-catalog-border);
   --brief-ink: var(--keeco-catalog-heading);
@@ -55,7 +57,7 @@
   color: var(--brief-muted);
   font-size: var(--keeco-font-label);
 }
-.knowledge-delivery :where(a:hover, a:focus-visible, summary:hover) {
+.knowledge-delivery :where(a:hover, a:focus-visible) {
   color: var(--brief-accent);
 }
 .knowledge-delivery .brief-publication {
@@ -145,8 +147,6 @@
 }
 .knowledge-delivery .brief-photo summary {
   cursor: pointer;
-  color: var(--brief-muted);
-  font-size: var(--keeco-font-caption);
   width: fit-content;
 }
 .knowledge-delivery .brief-photo[open] summary {
@@ -156,8 +156,6 @@
   flex-wrap: wrap;
 }
 .knowledge-delivery footer .brief-make-video {
-  color: var(--brief-accent);
-  border-color: var(--brief-rule);
   min-width: 106px;
 }
 .knowledge-delivery .brief-references {

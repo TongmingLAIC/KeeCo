@@ -162,6 +162,7 @@ export function KnowledgeDelivery({
             </Button>
             {!delivery.archived && (
               <Button
+                presentation="secondary-surface"
                 className="brief-make-video"
                 disabled={!directory.data || directory.isError || checking}
                 loading={checking}

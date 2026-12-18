@@ -265,6 +265,7 @@ function GuideDocument({
             )}
             {pkg && (
               <Button
+                presentation="secondary-surface"
                 onClick={() => go(catalog + '?' + new URLSearchParams({ plugin: pkg.packageKey }))}
               >
                 {copy('查看插件')}
@@ -274,6 +275,7 @@ function GuideDocument({
         }
         primaryAction={
           <Button
+            presentation="catalog-primary"
             type="primary"
             className="plugin-guide-usage"
             aria-haspopup="dialog"
@@ -329,6 +331,7 @@ function FeatureCards({
         <h2>{copy('功能')}</h2>
         <span>{count}</span>
         <Button
+          presentation="inline-link"
           type="link"
           className="plugin-all-features"
           aria-haspopup="dialog"
@@ -590,7 +593,11 @@ function GuideContent({
                 <span className="plugin-guide-badge">{copy(entry.access)}</span>
                 <p>{entry.permission}</p>
               </div>
-              <Button aria-haspopup="dialog" onClick={() => show({ kind: 'scope' })}>
+              <Button
+                presentation="secondary-surface"
+                aria-haspopup="dialog"
+                onClick={() => show({ kind: 'scope' })}
+              >
                 {copy('查看范围')}
               </Button>
             </div>
@@ -604,6 +611,7 @@ function GuideContent({
                     <span>{group.items.length}</span>
                     {group.items.length > 2 && (
                       <Button
+                        presentation="inline-link"
                         className="plugin-all-features"
                         type="link"
                         icon={<ChevronRight size={15} />}
@@ -651,7 +659,7 @@ function GuideContent({
         onCancel={close}
         footer={
           member ? (
-            <Button type="primary" onClick={close}>
+            <Button presentation="catalog-primary" type="primary" onClick={close}>
               {copy('完成')}
             </Button>
           ) : null
@@ -728,9 +736,16 @@ export function PluginGuidePage({
   return (
     <div className="plugin-guide-index" ref={root}>
       <header>
-        <IconButton label={copy('返回')} icon={<ArrowLeft size={23} />} onClick={returnToList} />
+        <IconButton
+          presentation="muted"
+          label={copy('返回')}
+          icon={<ArrowLeft size={23} />}
+          onClick={returnToList}
+        />
         <h1>{section ? copy(section.label) : copy('插件与服务')}</h1>
-        <Button onClick={() => go(catalog)}>{copy('插件目录')}</Button>
+        <Button presentation="secondary-surface" onClick={() => go(catalog)}>
+          {copy('插件目录')}
+        </Button>
       </header>
       <nav aria-label={copy('插件分类')}>
         {[{ key: 'all', label: '全部' }, ...guideSections].map((s) => (

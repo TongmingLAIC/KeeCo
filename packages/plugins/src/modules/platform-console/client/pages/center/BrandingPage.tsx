@@ -573,6 +573,7 @@ function HostBrandingEditor({ host, hostSelector }: { host: LoginHost; hostSelec
                           </small>
                         )}
                         <Button
+                          presentation="branding-restore"
                           type="text"
                           block
                           className="branding-restore"

@@ -174,9 +174,6 @@
 }
 .knowledge-workspace .brief-search {
   margin-inline-start: auto;
-  color: var(--keeco-catalog-secondary);
-  background: var(--keeco-catalog-canvas);
-  font-size: 13px;
 }
 .brief-search kbd {
   margin-inline-start: 48px;

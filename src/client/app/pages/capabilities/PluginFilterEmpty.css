@@ -12,12 +12,4 @@
   .content-state-description {
     line-height: var(--keeco-leading-body);
   }
-  .keeco-button[data-button-type='default'] {
-    border-color: var(--capability-line);
-    font-weight: var(--keeco-weight-medium);
-    &:hover {
-      background: var(--capability-wash);
-      border-color: var(--capability-accent);
-    }
-  }
 }

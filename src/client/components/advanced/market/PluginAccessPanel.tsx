@@ -39,6 +39,7 @@ export function PluginAccessPanel({
         <strong>{title}</strong>
         <Button
           ref={trigger}
+          presentation="secondary-surface"
           variant="outlined"
           size="small"
           aria-haspopup="dialog"
