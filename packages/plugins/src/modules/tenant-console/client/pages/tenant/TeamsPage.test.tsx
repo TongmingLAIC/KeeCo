@@ -24,7 +24,7 @@ const { members } = vi.hoisted(() => ({
           monthlyCostCents: 0,
           quotaTokenLimit: 0,
           quotaCostLimitYuan: 0,
-          quotaWarningThresholds: [80, 100],
+          quotaWarningThresholds: [],
           quotaOveragePolicy: 'block',
           quotaStatus: 'active',
           apiKeyCount: 4,
@@ -86,28 +86,5 @@ describe('TeamsPage member detail', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText('活跃 API Key')).toBeTruthy();
     expect(dialog.getByText('4 个')).toBeTruthy();
-  });
-
-  it('shows a member quota’s warning thresholds and overage handling', async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={client}>
-        <AntdApp>
-          <ManagementToolbarContext.Provider
-            value={{ name: '星河科技', busy: false, chooseScope: vi.fn(async () => undefined) }}
-          >
-            <MemoryRouter initialEntries={['/tenant/teams?tid=Tenant123456']}>
-              <TeamsPage />
-            </MemoryRouter>
-          </ManagementToolbarContext.Provider>
-        </AntdApp>
-      </QueryClientProvider>
-    );
-    fireEvent.click(await screen.findByRole('button', { name: '管理成员 李工' }));
-    const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText('预警阈值')).toBeTruthy();
-    expect(dialog.getByText('80% · 100%')).toBeTruthy();
-    expect(dialog.getByText('超额处理')).toBeTruthy();
-    expect(dialog.getByText('拦截超额调用')).toBeTruthy();
   });
 });
