@@ -56,7 +56,22 @@ const names: Record<string, string> = {
   'session.created': '会话已创建',
   'graph.sealed': '执行计划已确定',
   'history.user_message': '用户消息',
-  'history.agent_message': '智能体回复'
+  'history.agent_message': '智能体回复',
+  'session.renamed': '会话已重命名',
+  'session.forked': '会话已分叉',
+  'session.conversation_restored': '对话已恢复',
+  'fork.created': '已创建分支',
+  'branch.adopted': '已采用分支',
+  'resource.linked': '关联资源',
+  'resource.unlinked': '移除资源关联',
+  'content.relation': '内容关联更新',
+  'control.acknowledged': '控制指令已确认',
+  'context.snapshot': '上下文快照',
+  'delegation.created': '创建委派',
+  'delegation.settled': '委派已结束',
+  'delegation.dispatched': '委派已派发',
+  'delegation.deferred': '委派延迟处理',
+  'delegation.agent_refused': '委派被拒绝'
 };
 export const states: Record<string, string> = {
   pending: '等待',
