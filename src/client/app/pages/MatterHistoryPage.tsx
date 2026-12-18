@@ -103,6 +103,15 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
         emptyTitle="暂无正文"
       >
         <p className="matter-history-body">{memory.data?.text}</p>
+        {memory.data && (
+          <p className="matter-history-muted">
+            {interfaceCopy('更新于 {{time}}', {
+              time: formatHistoryDate(memory.data.updatedAt)
+            })}
+            {names.get(memory.data.updatedBy) &&
+              ' · ' + interfaceCopy('由{{v0}}更新', { v0: names.get(memory.data.updatedBy) ?? '' })}
+          </p>
+        )}
       </HistorySection>
       <HistorySection
         title="事实与决定"

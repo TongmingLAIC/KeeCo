@@ -27,8 +27,14 @@ const mocks = vi.hoisted(() => ({
     summary: string;
     sourceRef: string;
     recordedAt: string;
+    occurredAt: string;
     validity: string;
   }>,
+  memory: { text: '保留的历史正文' } as {
+    text: string;
+    updatedAt?: string;
+    updatedBy?: string;
+  },
   detail: vi.fn()
 }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -39,7 +45,7 @@ vi.mock('@keeco/shared/auth/authChallengeContext', () => ({
 }));
 vi.mock('@keeco/shared/hooks', () => ({
   useMatter: () => ({ data: mocks.data.data[0] }),
-  useMatterMemory: () => ({ data: { text: '保留的历史正文' } }),
+  useMatterMemory: () => ({ data: mocks.memory }),
   useMatterFacts: () => ({ data: { data: mocks.facts } }),
   useMatterMembers: () => ({ data: { data: mocks.members } }),
   useMatterEvents: () => ({ data: { data: [] } }),
@@ -50,7 +56,7 @@ vi.mock('@keeco/shared/hooks', () => ({
 }));
 vi.mock('@keeco/plugins/work-management/client/hooks', () => ({
   useMatter: () => ({ data: mocks.data.data[0] }),
-  useMatterMemory: () => ({ data: { text: '保留的历史正文' } }),
+  useMatterMemory: () => ({ data: mocks.memory }),
   useMatterFacts: () => ({ data: { data: mocks.facts } }),
   useMatterMembers: () => ({ data: { data: mocks.members } }),
   useMatterEvents: () => ({ data: { data: [] } }),
@@ -93,6 +99,7 @@ beforeEach(() => {
   mocks.error = null;
   mocks.members = [];
   mocks.facts = [];
+  mocks.memory = { text: '保留的历史正文' };
   mocks.data = {
     data: [
       {
@@ -214,6 +221,25 @@ it('shows a fact’s validity and where and when it was recorded', () => {
   expect(screen.getByText('delivery_date')).toBeTruthy();
   expect(screen.getByText('记录时间')).toBeTruthy();
   expect(screen.getByText('发生时间')).toBeTruthy();
+});
+
+it('shows when and by whom the archived record body was last updated', () => {
+  mocks.memory = {
+    text: '保留的历史正文',
+    updatedAt: '2026-09-07T10:00:00Z',
+    updatedBy: 'owner'
+  };
+  // The display name is resolved from the matter aggregates, not the member list.
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 0,
+    openTodoCount: 0,
+    pendingDecisionCount: 0,
+    memberCount: 1,
+    members: [{ id: 'owner', displayName: '王工', role: 'owner' }]
+  };
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText(/更新于 2026/)).toBeTruthy();
+  expect(screen.getByText(/由王工更新/)).toBeTruthy();
 });
 
 it('opens a direct historical link without starting or editing a workflow', () => {
