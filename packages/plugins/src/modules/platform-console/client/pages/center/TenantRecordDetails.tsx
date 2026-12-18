@@ -321,6 +321,36 @@ export function TenantRecordDetails({
                   columns={1}
                   items={[
                     { key: 'id', label: '企业 ID', value: tenant.id, copy: true },
+                    ...(tenant.tenantIdentifier
+                      ? [
+                          {
+                            key: 'identifier',
+                            label: '企业标识',
+                            value: tenant.tenantIdentifier,
+                            copy: true
+                          }
+                        ]
+                      : []),
+                    ...(tenant.enterpriseDomain
+                      ? [
+                          {
+                            key: 'domain',
+                            label: '企业域名',
+                            value: tenant.enterpriseDomain,
+                            copy: true
+                          }
+                        ]
+                      : []),
+                    ...(tenant.managerEmails?.length
+                      ? [
+                          {
+                            key: 'managers',
+                            label: '管理员邮箱',
+                            value: tenant.managerEmails.join('、'),
+                            copy: true
+                          }
+                        ]
+                      : []),
                     {
                       key: 'created',
                       label: '创建时间',
