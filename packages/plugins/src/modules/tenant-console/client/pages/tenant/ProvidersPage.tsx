@@ -2001,6 +2001,11 @@ export function ProviderModelRows({
                   上下文 {model.contextLength.toLocaleString(interfaceLocale())}
                 </Text>
               )}
+              {model.maxOutputTokens != null && (
+                <Text type="secondary" className="provider-model-context">
+                  输出上限 {model.maxOutputTokens.toLocaleString(interfaceLocale())}
+                </Text>
+              )}
             </div>
             <Tag
               bordered={false}
