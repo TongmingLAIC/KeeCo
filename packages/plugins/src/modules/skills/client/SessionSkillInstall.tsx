@@ -514,7 +514,14 @@ function SkillVersions({
                 aria-label={copy('版本')}
                 value={version}
                 disabled={pending}
-                options={available.map((v) => ({ value: v.version, label: v.version }))}
+                options={available.map((v) => ({
+                  value: v.version,
+                  // Each version's own publish time, distinct from the listing's
+                  // last-modified time shown above.
+                  label: v.publishedAt
+                    ? `${v.version} · ${formatFullDateTime(v.publishedAt)}`
+                    : v.version
+                }))}
                 onChange={setChosen}
               />
               <Button loading={pending} onClick={() => version && onPreview(version)}>

@@ -47,3 +47,11 @@ it('shows when the upstream skill was last updated', async () => {
   // time is separate state a user needs before choosing a version.
   expect(await screen.findByText(/更新于 2026-12-01/)).toBeTruthy();
 });
+
+it('shows each version publish time in the version selector', async () => {
+  vi.mocked(skillHubApi.detail).mockResolvedValue({ data: detail });
+  mount();
+  // The selected version renders its own publish time, not just the listing's
+  // last-modified time.
+  expect(await screen.findByText(/1\.2\.0 · 2026-12-01/)).toBeTruthy();
+});
