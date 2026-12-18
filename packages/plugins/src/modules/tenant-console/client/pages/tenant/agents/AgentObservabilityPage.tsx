@@ -146,7 +146,8 @@ const triggerLabels: Record<string, string> = {
   http: 'HTTP',
   webhook: 'HTTP',
   queue: '排队触发',
-  agent_call: '会话调用'
+  agent_call: '会话调用',
+  conversation: '对话触发'
 };
 const pairKinds: Record<SessionTracePair['kind'], string> = {
   model: '模型请求',
