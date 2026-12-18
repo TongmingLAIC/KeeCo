@@ -288,6 +288,9 @@ function officeCommands(value: unknown, language: string): unknown {
     insertCaption: interfaceCopy('插入题注', {}, language),
     insertHeaderFooter: interfaceCopy('插入页眉页脚', {}, language),
     setBookmark: interfaceCopy('设置书签', {}, language),
+    setTodo: interfaceCopy('设置待办', {}, language),
+    setParagraphList: interfaceCopy('设置段落列表', {}, language),
+    insertSectionBreak: interfaceCopy('插入分节符', {}, language),
     setSlideSize: interfaceCopy('设置幻灯片比例', {}, language),
     setElementOrder: interfaceCopy('调整对象层次', {}, language)
   };
@@ -358,7 +361,11 @@ function officeCommands(value: unknown, language: string): unknown {
     target: '目标',
     at: '位置',
     label: '题注标签',
-    start: '起始位置'
+    start: '起始位置',
+    present: '存在',
+    checked: '已完成',
+    restart: '重新编号',
+    breakType: '分节类型'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
@@ -396,6 +403,12 @@ function officeCommands(value: unknown, language: string): unknown {
     target: {
       header: interfaceCopy('页眉', {}, language),
       footer: interfaceCopy('页脚', {}, language)
+    },
+    breakType: {
+      nextPage: interfaceCopy('下一页', {}, language),
+      continuous: interfaceCopy('连续', {}, language),
+      evenPage: interfaceCopy('偶数页', {}, language),
+      oddPage: interfaceCopy('奇数页', {}, language)
     }
   };
   const label = (key: string, entry: unknown) => {
