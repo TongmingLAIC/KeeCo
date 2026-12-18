@@ -168,6 +168,15 @@ describe('PlatformUsagePage view switching', () => {
     expect(screen.getByText('平台用量读取失败')).toBeTruthy();
   });
 
+  it('surfaces failed usage deliveries even when the server still reports healthy', async () => {
+    const data = sampleData();
+    data.meta = { ...data.meta!, failedDeliveryEvents: 3 };
+    usage.current.data = data;
+    renderPage('/center/usage?metric=tokens');
+    const notice = await screen.findByText(/投递失败 3 次/);
+    expect(notice.closest('[role="status"]')?.textContent).toContain('部分用量尚未完整汇总');
+  });
+
   it('links each enterprise in the distribution to its record', async () => {
     usage.current.data = sampleData();
     renderPage('/center/usage?metric=tokens&group=byTenant');
