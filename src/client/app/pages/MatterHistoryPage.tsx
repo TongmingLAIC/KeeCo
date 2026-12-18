@@ -143,6 +143,7 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
                 sourceRef={fact.sourceRef}
                 recordedAt={fact.recordedAt}
                 occurredAt={fact.occurredAt}
+                recordedBy={names.get(fact.recordedById)}
                 recordKey={fact.key}
               />
             </li>
