@@ -82,6 +82,10 @@ export function TenantUsageAnalysis({ onBack }: { onBack: () => void }) {
   };
   const denied = usage.error?.status === 401 || usage.error?.status === 403;
   const data = denied ? undefined : usage.data;
+  // A delivery failure also leaves usage incomplete, even when the server's
+  // hasMissingEvents only reacts to pending deliveries.
+  const failedDeliveries = data?.meta?.failedDeliveryEvents ?? 0;
+  const incomplete = Boolean(data?.meta?.hasMissingEvents) || failedDeliveries > 0;
   const tenantsReadable =
     tenants.data && tenants.error?.status !== 401 && tenants.error?.status !== 403;
   const options = tenantsReadable ? tenants.data : [];
@@ -128,9 +132,10 @@ export function TenantUsageAnalysis({ onBack }: { onBack: () => void }) {
           </Button>
         </StatusNotice>
       )}
-      {data?.meta?.hasMissingEvents && (
+      {incomplete && (
         <StatusNotice tone="warning">
           {tenantId ? '该企业部分用量尚未归集。' : '部分用量尚未归集。'}
+          {failedDeliveries > 0 && `投递失败 ${failedDeliveries} 次。`}
         </StatusNotice>
       )}
       <PlatformUsageDetail
