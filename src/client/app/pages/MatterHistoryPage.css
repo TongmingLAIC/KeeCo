@@ -80,7 +80,8 @@
   align-items: baseline;
   gap: var(--keeco-space-2) var(--keeco-space-4);
 }
-.matter-history-events time {
+.matter-history-events time,
+.matter-history-event-actor {
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
 }

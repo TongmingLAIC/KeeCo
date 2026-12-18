@@ -35,6 +35,14 @@ const mocks = vi.hoisted(() => ({
     updatedAt?: string;
     updatedBy?: string;
   },
+  events: [] as Array<{
+    eventId: string;
+    type: string;
+    sequence: number;
+    actor: { type: string; id: string };
+    payload: { summary?: string };
+    occurredAt: string;
+  }>,
   detail: vi.fn()
 }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -48,7 +56,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   useMatterMemory: () => ({ data: mocks.memory }),
   useMatterFacts: () => ({ data: { data: mocks.facts } }),
   useMatterMembers: () => ({ data: { data: mocks.members } }),
-  useMatterEvents: () => ({ data: { data: [] } }),
+  useMatterEvents: () => ({ data: { data: mocks.events } }),
   useMatters: (params: unknown, options: unknown) => {
     mocks.query(params, options);
     return { data: mocks.data, error: mocks.error, isLoading: false, refetch: mocks.refetch };
@@ -59,7 +67,7 @@ vi.mock('@keeco/plugins/work-management/client/hooks', () => ({
   useMatterMemory: () => ({ data: mocks.memory }),
   useMatterFacts: () => ({ data: { data: mocks.facts } }),
   useMatterMembers: () => ({ data: { data: mocks.members } }),
-  useMatterEvents: () => ({ data: { data: [] } }),
+  useMatterEvents: () => ({ data: { data: mocks.events } }),
   useMatters: (params: unknown, options: unknown) => {
     mocks.query(params, options);
     return { data: mocks.data, error: mocks.error, isLoading: false, refetch: mocks.refetch };
@@ -100,6 +108,7 @@ beforeEach(() => {
   mocks.members = [];
   mocks.facts = [];
   mocks.memory = { text: '保留的历史正文' };
+  mocks.events = [];
   mocks.data = {
     data: [
       {
@@ -240,6 +249,39 @@ it('shows when and by whom the archived record body was last updated', () => {
   page('/matter?matterId=matter-1');
   expect(screen.getByText(/更新于 2026/)).toBeTruthy();
   expect(screen.getByText(/由王工更新/)).toBeTruthy();
+});
+
+it('shows who triggered each archived history event', () => {
+  mocks.events = [
+    {
+      eventId: 'event-1',
+      type: 'fact_added',
+      sequence: 1,
+      actor: { type: 'human', id: 'owner' },
+      payload: { summary: '新增交付日期' },
+      occurredAt: '2026-09-06T10:00:00Z'
+    },
+    {
+      eventId: 'event-2',
+      type: 'agent_suggested',
+      sequence: 2,
+      actor: { type: 'agent', id: 'agent-9' },
+      payload: { summary: '智能体建议核验' },
+      occurredAt: '2026-09-07T10:00:00Z'
+    }
+  ];
+  // Human actors resolve to a name from the member directory; others to their kind.
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 0,
+    openTodoCount: 0,
+    pendingDecisionCount: 0,
+    memberCount: 1,
+    members: [{ id: 'owner', displayName: '王工', role: 'owner' }]
+  };
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText('新增交付日期')).toBeTruthy();
+  expect(screen.getByText('王工')).toBeTruthy();
+  expect(screen.getByText('智能体')).toBeTruthy();
 });
 
 it('opens a direct historical link without starting or editing a workflow', () => {
