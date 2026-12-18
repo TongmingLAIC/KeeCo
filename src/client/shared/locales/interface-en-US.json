@@ -10411,6 +10411,7 @@
   "由 KeeCo 管理": "Managed by KeeCo",
   "由{{v0}}分配": "Assigned by {{v0}}",
   "由{{v0}}委派": "Delegated by {{v0}}",
+  "由{{v0}}更新": "Updated by {{v0}}",
   "由「<plugin>权限许可</plugin>」插件提供。": "Provided by the <plugin>Permission control</plugin> plugin.",
   "由待授权操作触发": "Triggered by an operation awaiting authorization",
   "由我决定": "Let me decide",
