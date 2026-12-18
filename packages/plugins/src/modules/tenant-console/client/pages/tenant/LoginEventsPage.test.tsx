@@ -170,4 +170,48 @@ describe('LoginEventsPage', () => {
     expect(drawer.getByText('登录状态已失效，请重试')).toBeTruthy();
     expect(drawer.queryByText('登录未完成')).toBeNull();
   });
+
+  it.each([
+    ['feishu_exchange_failed', '飞书授权码校验失败'],
+    ['feishu_identity_failed', '飞书身份信息读取失败'],
+    ['external_identity_unbound', '飞书身份未关联账号'],
+    ['verified_email_required', '飞书未返回有效邮箱'],
+    ['email_already_registered', '邮箱已被注册'],
+    ['external_identity_already_bound', '飞书身份已关联其他账号'],
+    ['external_identity_org_mismatch', '飞书企业身份不一致'],
+    ['local_account_binding_forbidden', '本地默认账号禁止绑定飞书'],
+    ['account_backend_unavailable', '账号服务暂不可用']
+  ])('names the Feishu failure %s instead of the generic fallback', async (reason, label) => {
+    loginEventsHook.mockReturnValue([
+      {
+        id: 'login-3',
+        userId: 'member-a',
+        account: 'user@example.org',
+        occurredAt: new Date(Date.now() - 10000).toISOString(),
+        method: 'feishu',
+        result: 'failure',
+        reason,
+        ipAddress: '192.0.2.31',
+        surface: 'app',
+        browser: 'Chrome',
+        operatingSystem: 'macOS',
+        deviceType: 'desktop',
+        failureCount: 1,
+        remainingAttempts: 4,
+        userAgent: 'Test browser',
+        requestId: 'req-3'
+      }
+    ]);
+    render(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/console/login-events?tid=Tenant123456']}>
+          <LoginEventsPage />
+        </MemoryRouter>
+      </AntdApp>
+    );
+    fireEvent.click(await screen.findByText('user@example.org'));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByText(label)).toBeTruthy();
+    expect(drawer.queryByText('登录未完成')).toBeNull();
+  });
 });
