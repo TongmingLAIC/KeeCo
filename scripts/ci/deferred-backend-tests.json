@@ -27,12 +27,7 @@
     "binds coding skills, enforces task modes and offloads recoverable output during a real project run"
   ],
   "tests/connections-remote-routes.test.ts": [
-    "connections remote routes (§7.5) POST /api/v1/connections/attempts auth-method failures maps a rejected auth method to an actionable 400 with its stable code"
-  ],
-  "tests/files-application-declarations.test.ts": [
-    "validates genuine files consumers with Session binding=false and restart=false",
-    "validates genuine files consumers with Session binding=true and restart=false",
-    "validates genuine files consumers with Session binding=true and restart=true"
+    "connections remote routes (\u00a77.5) POST /api/v1/connections/attempts auth-method failures maps a rejected auth method to an actionable 400 with its stable code"
   ],
   "tests/interaction/browser-provider.test.ts": [
     "WP05 Playwright provider (real browser) tracks a HiDPI slider in both directions and releases it before handback fences late input"
@@ -58,10 +53,6 @@
   "tests/native-git-workbench.test.ts": [
     "routes native Git tools through session ownership, task modes and revision checks"
   ],
-  "tests/notifications-application-declarations.test.ts": [
-    "validates genuine notifications tool consumers and native declarations with Session binding=false",
-    "validates genuine notifications tool consumers and native declarations with Session binding=true"
-  ],
   "tests/peer-delegation-complete-native.test.ts": [
     "delegates tools and fixed materials through native plugins with remote approval and resumable event cursors"
   ],
@@ -80,14 +71,7 @@
   "tests/task-draft-permission.test.ts": [
     "global task permission policy applies the same task evidence and decision to connector.draft.update"
   ],
-  "tests/todos-application-declarations.test.ts": [
-    "validates genuine todos tool consumers and native declarations with Session binding=false",
-    "validates genuine todos tool consumers and native declarations with Session binding=true"
-  ],
   "tests/tool-review-authority.sqlite.test.ts": [
     "persists a risk review without granting access to the resource"
-  ],
-  "tests/whiteboard-native-declarations.test.ts": [
-    "validates genuine whiteboard tool consumers and native declarations with Session binding=true"
   ]
 }

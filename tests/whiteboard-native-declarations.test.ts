@@ -76,7 +76,7 @@ it.each([true])(
         localOwnerAuthentication: proof.facts.localOwnerAuthentication
       };
       const capability = 'whiteboard.scopes';
-      const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
+      const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 120_000 };
       const component = await hostPluginBinding(host, 'whiteboard');
       const binding = buildExecutionBinding({
         principal,
@@ -148,7 +148,7 @@ it.each([true])(
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = localRunLedger(db),
+      const ledger = localRunLedger(db, { leaseMs: budget.runDeadlineMs }),
         runtimeSessionId = newEntityId();
       expect(
         (
