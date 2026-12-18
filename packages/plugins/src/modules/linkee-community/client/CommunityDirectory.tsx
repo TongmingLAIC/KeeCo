@@ -576,7 +576,9 @@ function DirectoryRows({
           const match = installed.data?.find(
             (item) => item.sourceKey === 'community' && item.remoteAssetId === row.id
           );
-          const canUse = !!(match?.skill && match.revisionId);
+          // This directory also lists plugins and agents, while SkillHub's
+          // acquisition and launch APIs only install skills.
+          const canUse = category === 'skills' && !!(match?.skill && match.revisionId);
           return (
             <CapabilityListItem
               key={row.id}
@@ -592,7 +594,7 @@ function DirectoryRows({
               link={{ to: row.detailUrl, target: '_blank', rel: 'noopener noreferrer' }}
               meta={<CommunityRowMeta tags={tags} heat={row.heat} />}
               actions={
-                canUse ? (
+                category !== 'skills' ? undefined : canUse ? (
                   <>
                     <Button
                       onClick={() =>
