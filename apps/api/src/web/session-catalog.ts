@@ -9,9 +9,13 @@ import {
 } from '@keeco/execution-plane';
 import { SessionAgentProviders } from '@keeco/plugins/agents';
 import { SessionSkillProviders } from '@keeco/plugins/skills';
-import { grantedAgentReleaseIds } from '../agent-release-grants.js';
+import { grantedAgentReleaseIds, ungrantedAgentCardReleaseIds } from '../agent-release-grants.js';
 import { CordisNativeManagement } from '../cordis-native-management.js';
-import { sessionSkillAccess, sessionPluginAccess } from './session-catalog-access.js';
+import {
+  canReviewResourceRequests,
+  sessionSkillAccess,
+  sessionPluginAccess
+} from './session-catalog-access.js';
 import { installedSkillCatalog } from '../installed-skill-catalog.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import {
@@ -21,6 +25,7 @@ import {
   type SessionCatalogStore
 } from '../session-catalog.js';
 import { installedSessionSkillProvider } from '../session-skill-providers.js';
+import { readSessionStandardProducts } from '../session-product-catalog.js';
 import { modelPublicationResolver, skillPublicationResolver } from '@keeco/execution-plane';
 import { pgPluginPlatformStore } from '@keeco/plugin-platform';
 import { postgresEngine } from '@keeco/storage';
@@ -266,7 +271,8 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
       ? {
           authoring: agentPlatform,
           lifecycle: agentLifecycle,
-          grantedReleases: grantedAgentReleaseIds.bind(null, pool)
+          grantedReleases: grantedAgentReleaseIds.bind(null, pool),
+          ungrantedCards: ungrantedAgentCardReleaseIds.bind(null, pool)
         }
       : null;
   const sessionDelegates = registeredSessionDelegates(
@@ -278,8 +284,15 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
   const sessionCatalog = createSessionCatalog({
     allowed: (actor) =>
       hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'workspace.access'),
+    canManageGrants: (actor) => canReviewResourceRequests(pool, d.roleDirectory, actor),
     plugins: readCordisCatalog,
-    skills: (actor) => sessionSkills.list(actor),
+    standardProducts: (actor) =>
+      readSessionStandardProducts(standardPlugins, actor, {
+        workspaceId: config.runtime.workspaceId,
+        hostBundles: installedCatalogOptions.hostBundles,
+        nativeBundles: d.nativeBundles
+      }),
+    skills: (actor) => sessionSkills.list(actor, { includeUnavailableItems: true }),
     agents: sessionAgents,
     store: sessionCatalogStore,
     community: async (actor) => {

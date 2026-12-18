@@ -17,6 +17,11 @@ export function pluginAvailability(document: PluginDisplayDocument): {
     return { value: 'unavailable', reason: interfaceCopy('已停用') };
   if (context.configuration === 'required')
     return { value: 'unavailable', reason: interfaceCopy('需要配置') };
+  if (context.admissionReason === 'enterprise_grant_required')
+    return {
+      value: 'unavailable',
+      reason: interfaceCopy('当前企业未授权此账号在会话中使用该插件，请联系管理员。')
+    };
   if (context.admission === 'session_unavailable')
     return { value: 'unavailable', reason: interfaceCopy('当前会话无法使用此插件') };
   if (context.health === 'available') return { value: 'available' };

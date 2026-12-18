@@ -109,7 +109,55 @@ export interface ContextSnapshot {
   readonly accounting: ContextAccounting;
 }
 
+export interface ReadHistoryBudget {
+  readonly tools: ReadonlySet<string>;
+  readonly maxBytes: number;
+}
+
+// A tool exchange is indivisible. Give the newest result of each source a
+// chance before spending the remaining space on older pages of that source.
+function budgetReadHistory(
+  reads: { tool: string; section: ContextSection }[],
+  maxBytes: number
+): ContextSection[] {
+  const sizes = reads.map(({ section }) => utf8ByteLength(JSON.stringify(section)) + 1);
+  if (sizes.reduce((sum, size) => sum + size, 2) <= maxBytes) return reads.map((r) => r.section);
+  const notice = (omitted: number): ContextSection => ({
+    role: 'notice',
+    sourceItemId: null,
+    inputId: null,
+    runId: null,
+    adoptedByRequest: null,
+    seq: reads.at(-1)!.section.seq,
+    text: JSON.stringify({
+      omittedHistoricalReads: omitted,
+      note: 'Older read results omitted from model input. Do not infer missing entries or totals. If details are needed, request an authorized read.'
+    })
+  });
+  let remaining = maxBytes - utf8ByteLength(JSON.stringify([notice(reads.length)]));
+  const seen = new Set<string>();
+  const newest: number[] = [],
+    older: number[] = [];
+  for (let i = reads.length - 1; i >= 0; i--) {
+    const { tool } = reads[i]!;
+    (seen.has(tool) ? older : newest).push(i);
+    seen.add(tool);
+  }
+  const kept = new Set<number>();
+  for (const i of [...newest, ...older]) {
+    if (sizes[i]! > remaining) continue;
+    remaining -= sizes[i]!;
+    kept.add(i);
+  }
+  return [
+    ...reads.flatMap(({ section }, i) => (kept.has(i) ? [section] : [])),
+    notice(reads.length - kept.size)
+  ];
+}
+
 export interface BuildContextOptions {
+  /** Admission only. Compaction, audit and fork snapshots retain the original receipts. */
+  readonly readHistory?: ReadHistoryBudget;
   readonly position?: ReadingPosition;
   /** Exclude the current prompt and any inputs accepted after it. */
   readonly beforeInputSeq?: number;
@@ -465,6 +513,7 @@ export class SessionContextService {
           this.seqOfItem(item) > compactedThroughSeq
       )
       .sort(conversationOrder);
+    const reads: { tool: string; section: ContextSection }[] = [];
     const historicalPlans = new Map<string, ContextSection>();
     for (const item of callItems) {
       const payload = this.payloadOf(item);
@@ -553,7 +602,7 @@ export class SessionContextService {
             'session.evidence.read'
           ].includes(facts.tool)) &&
         (facts.outcome === 'failed' || facts.outcome === 'cancelled');
-      noticeSections.push({
+      const receipt: ContextSection = {
         role: 'notice',
         sourceItemId: item.itemId,
         inputId: null,
@@ -573,7 +622,27 @@ export class SessionContextService {
                 truncated: false
               }
         )
-      });
+      };
+      const value = result?.value ?? result;
+      const status =
+        value && typeof value === 'object' && 'status' in value ? value.status : undefined;
+      if (
+        options.readHistory &&
+        typeof facts.tool === 'string' &&
+        options.readHistory.tools.has(facts.tool) &&
+        facts.outcome === 'succeeded' &&
+        !documentReference &&
+        result?.isError !== true &&
+        (status === undefined || status === 'completed')
+      ) {
+        reads.push({ tool: facts.tool, section: receipt });
+      } else noticeSections.push(receipt);
+    }
+    if (reads.length && options.readHistory) {
+      const { maxBytes } = options.readHistory;
+      if (!Number.isSafeInteger(maxBytes) || maxBytes < 1024)
+        throw new SessionError('invalid_request', 'Invalid read history budget');
+      noticeSections.push(...budgetReadHistory(reads, maxBytes));
     }
     noticeSections.push(...historicalPlans.values());
     noticeSections.sort((a, b) => a.seq - b.seq);

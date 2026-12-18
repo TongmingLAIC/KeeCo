@@ -1,7 +1,6 @@
 import { keyAccess, keyCatalog } from '../gateway-key-models.js';
 import { messagingApplications } from '@keeco/plugins/composition/messaging-applications';
-import { starmapPackage } from '@keeco/plugins/starmap';
-import { monitorPackage } from '@keeco/plugins/monitor';
+import { personalOnlyBundle } from '../session-product-catalog.js';
 import type { Principal } from '@keeco/contracts';
 import { localizedAsset } from '@keeco/contracts';
 import { enterpriseAgentGraphCheck } from '../enterprise-member-agents.js';
@@ -749,14 +748,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
         linkeeMemOffer,
         ...shippedSkillOffers,
         ...[...accountBundles, ...nativeBundles].map((bundle) => ({
-          personalOnly:
-            nativeBundles.includes(bundle) &&
-            ![
-              starmapPackage,
-              monitorPackage,
-              '@keeco/plugins/permission-control',
-              '@keeco/plugins/model-routing'
-            ].includes(bundle.supply.packageKey),
+          personalOnly: personalOnlyBundle(bundle, nativeBundles),
           key: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
           bundle,
           presentation: async (actor: StandardActor) =>

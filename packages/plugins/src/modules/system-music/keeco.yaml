@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 音乐库
-  description: 读取手机音乐库里的歌曲信息：标题、歌手、专辑和时长。只读信息，不读音频文件。每次读取都要你在手机上确认，并且先由你在系统里允许访问媒体与音乐。
+  description: 经你允许，读取手机音乐库中的歌曲信息。在 iOS 上还可控制播放、切换曲目或选择指定歌曲。
   purpose: integrations
   section: builtin
   i18n:
     en:
       title: Music library
-      description: "Reads song details from the phone's music library: title, artist, album and duration. Details only, never the audio. You confirm each read on the phone, after allowing access to media and music in the system."
+      description: 'Read song information from your music library with permission. On iOS, you can also control playback, skip tracks or choose a specific song.'
   tags:
     zh-CN:
       - 音乐库
@@ -30,7 +30,7 @@ spec:
       version: 1.0.0
       title: 读取音乐库
 
-      description: 列出手机音乐库里的歌曲信息，每次读取都由你在手机上确认。
+      description: 在你允许访问的音乐库中查询歌曲信息。
 
       operation: music.read
       availability: host
@@ -41,3 +41,20 @@ spec:
         device:
           resourceType: device
           action: music.read
+    music.control:
+      kind: application
+      entry: keeco-system-music
+      version: 1.0.0
+      title: 控制音乐播放
+
+      description: 在 iOS 上播放、暂停、切换曲目，或按音乐库中的歌曲编号指定曲目。
+
+      operation: music.control
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/music.control
+      permissions:
+        device:
+          resourceType: device
+          action: music.control

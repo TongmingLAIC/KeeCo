@@ -60,7 +60,7 @@ function OpenMonitor() {
         navigate(
           capabilityHref(
             params,
-            { panel: null, monitorView: null, plugin: monitorPackage },
+            { panel: null, calls: null, monitorView: null, plugin: monitorPackage },
             '/market/plugins'
           ),
           { state: location.state }
@@ -76,7 +76,11 @@ function MonitorGuide({ active, management }: { active: boolean; management: boo
   const location = useLocation();
   const [params] = useSearchParams();
   const to = (monitorView: string | null) =>
-    capabilityHref(params, { panel: null, monitorView, plugin: monitorPackage }, '/market/plugins');
+    capabilityHref(
+      params,
+      { panel: null, calls: null, monitorView, plugin: monitorPackage },
+      '/market/plugins'
+    );
   return (
     <section className="monitor-guide">
       <h2>{copy('监测视图')}</h2>
@@ -170,7 +174,16 @@ export const monitorCatalogDetail: CatalogDetailProvider = ({
   if (active && !management && !details) return { runtimeView: <MonitorSurface /> };
   return {
     ...(!management && {
-      overview: { summary: copy('追踪任务耗时、模型调用和工具执行结果。') },
+      overview: {
+        summary: copy('追踪任务耗时、模型调用和工具执行结果。'),
+        featureLinks: [null, 'model', 'tool'].map((calls) =>
+          capabilityHref(
+            search ?? new URLSearchParams(),
+            { plugin: monitorPackage, panel: null, monitorView: null, calls },
+            '/market/plugins'
+          )
+        )
+      },
       ...(active && { accounts: <MonitorAccess /> })
     }),
     ...(active && { primaryAction: <OpenMonitor /> }),

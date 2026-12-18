@@ -134,7 +134,15 @@ export function createUtf8StreamDecoder(options?: { fatal?: boolean }): Utf8Stre
         const byte = bytes[index]!;
         if (needed === 0) {
           if (byte <= 0x7f) {
-            emit(byte);
+            // Bound the argument count on embedded engines, even for long JSON lines.
+            const start = index;
+            const end = Math.min(start + 1024, bytes.length);
+            while (index + 1 < end && bytes[index + 1]! <= 0x7f) index++;
+            if (index - start < 8) {
+              for (let i = start; i <= index; i++) emit(bytes[i]!);
+            } else {
+              out += String.fromCharCode(...bytes.subarray(start, index + 1));
+            }
           } else if (byte >= 0xc2 && byte <= 0xdf) {
             needed = 1;
             codePoint = byte & 0x1f;

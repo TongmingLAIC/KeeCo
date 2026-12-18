@@ -53,6 +53,38 @@
       },
       "required": ["ref"],
       "additionalProperties": false
+    },
+    "reminder.location": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "place": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "proximity": {
+          "type": "string",
+          "enum": ["enter", "leave"]
+        }
+      },
+      "required": ["latitude", "longitude", "title", "place", "proximity"],
+      "additionalProperties": false
     }
   }
 }

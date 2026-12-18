@@ -2,7 +2,6 @@ import type { CallCorrelationRecord, RunLedgerPort } from '@keeco/harness';
 import type { SessionStore } from '@keeco/plugins/sessions';
 import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 import {
-  isRoutineLookup,
   readNativeFinalization,
   type CallRecord,
   type RunRecord,
@@ -500,15 +499,8 @@ export function readLegacySessionModelMessage(
     return null;
   const reasoningSummary =
     typeof call.result?.reasoningSummary === 'string' ? call.result.reasoningSummary : '';
-  const calls = call.result?.toolCalls;
-  const lookupOnly =
-    call.status === 'succeeded' &&
-    Array.isArray(calls) &&
-    calls.length > 0 &&
-    calls.every(isRoutineLookup);
-  if (lookupOnly && !reasoningSummary) return null;
   return {
-    text: !lookupOnly && typeof call.result?.content === 'string' ? call.result.content : '',
+    text: typeof call.result?.content === 'string' ? call.result.content : '',
     ...(reasoningSummary ? { reasoningSummary } : {}),
     status:
       call.status === 'canceled'
@@ -603,15 +595,8 @@ export function readSessionModelMessage(
     call.receipt.outcome === 'external-unknown'
   )
     return null;
-  const result = call.receipt.result as
-    { text?: unknown; toolCalls?: { name: string; arguments?: string }[] } | undefined;
+  const result = call.receipt.result as { text?: unknown } | undefined;
   const blocks = call.receipt.blocks;
-  const calls = blocks?.filter((block) => block.type === 'tool-call') ?? result?.toolCalls;
-  const lookupOnly =
-    call.receipt.outcome === 'succeeded' &&
-    Array.isArray(calls) &&
-    calls.length > 0 &&
-    calls.every(isRoutineLookup);
   const reasoningSummary = blocks
     ?.flatMap((block) =>
       block.type === 'reasoning' && block.publicSummary === true && typeof block.text === 'string'
@@ -619,20 +604,15 @@ export function readSessionModelMessage(
         : []
     )
     .join('');
-  // Catalogue preambles stay out of the reply. The public process summary
-  // has its own timeline content and must survive the receipt handoff.
-  if (lookupOnly && !reasoningSummary) return null;
-  const text = lookupOnly
-    ? ''
-    : Array.isArray(blocks)
-      ? blocks
-          .flatMap((block) =>
-            block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []
-          )
-          .join('')
-      : typeof result?.text === 'string'
-        ? result.text
-        : '';
+  const text = Array.isArray(blocks)
+    ? blocks
+        .flatMap((block) =>
+          block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []
+        )
+        .join('')
+    : typeof result?.text === 'string'
+      ? result.text
+      : '';
   return {
     text,
     ...(reasoningSummary ? { reasoningSummary } : {}),

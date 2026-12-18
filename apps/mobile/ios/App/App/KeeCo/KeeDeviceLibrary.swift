@@ -3,6 +3,7 @@ import UIKit
 import AVFoundation
 import Contacts
 import CoreLocation
+import CoreBluetooth
 import CoreMotion
 import EventKit
 import Intents
@@ -10,9 +11,6 @@ import MediaPlayer
 import Photos
 import UniformTypeIdentifiers
 import UserNotifications
-#if canImport(AlarmKit)
-import AlarmKit
-#endif
 
 /// Folders the person picked in the system picker. A bookmark is the whole grant: nothing outside
 /// a granted folder is ever opened, and removing the entry ends the access.
@@ -24,7 +22,7 @@ enum KeeDeviceFolders {
     let access = url.startAccessingSecurityScopedResource()
     defer { if access { url.stopAccessingSecurityScopedResource() } }
     guard (try url.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true else { throw KeeDeviceData.Failure.invalid }
-    let bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+    let bookmark = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
     let ref = UUID().uuidString.lowercased(), name = KeeDeviceData.clip(url.lastPathComponent, 500)
     lock.lock(); defer { lock.unlock() }
     var all = stored()
@@ -52,6 +50,15 @@ enum KeeDeviceFolders {
     let root = try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
     let access = root.startAccessingSecurityScopedResource()
     defer { if access { root.stopAccessingSecurityScopedResource() } }
+    if stale {
+      let updated = try root.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+      lock.lock(); defer { lock.unlock() }
+      var all = stored()
+      if all[ref]?["bookmark"] as? Data == bookmark {
+        all[ref] = ["bookmark": updated, "name": KeeDeviceData.clip(root.lastPathComponent, 500)]
+        UserDefaults.standard.set(all, forKey: key)
+      }
+    }
     let base = root.resolvingSymlinksInPath().standardizedFileURL
     var target = base
     for part in (path ?? "").split(separator: "/", omittingEmptySubsequences: false) where path != nil {
@@ -60,19 +67,28 @@ enum KeeDeviceFolders {
     }
     target = target.resolvingSymlinksInPath().standardizedFileURL
     guard target.path == base.path || target.path.hasPrefix(base.path.hasSuffix("/") ? base.path : base.path + "/") else { throw KeeDeviceData.Failure.invalid }
-    return try body(base, target)
+    var error: NSError?, result: Result<T, Error>?
+    NSFileCoordinator().coordinate(readingItemAt: target, error: &error) { url in
+      // A file provider may move the item or wait for a download while the grant is revoked.
+      guard url.resolvingSymlinksInPath().standardizedFileURL.path == target.path, name(ref) != nil else { return }
+      result = Result { try body(base, url) }
+    }
+    if let error { throw error }
+    guard let result, name(ref) != nil else { throw KeeDeviceData.Failure.invalid }
+    return try result.get()
   }
 }
 
 /// System permission states. Reading one never shows a system prompt.
 enum KeeDeviceAccess {
-  static let permissions = ["calendar", "contacts", "photos", "reminders", "location", "notifications", "alarms", "motion", "music", "home", "focus"]
+  static let permissions = ["calendar", "contacts", "photos", "reminders", "location", "notifications", "motion", "music", "home", "focus", "bluetooth"]
   private final class Box<T> { var value: T? }
   /// `location` is read on the main thread by the caller: a location manager belongs to a run loop.
   static func state(_ permission: String, location: CLLocationManager?) -> String {
     switch permission {
     case "calendar", "reminders":
       let status = EKEventStore.authorizationStatus(for: permission == "calendar" ? .event : .reminder)
+      if status == .restricted { return "unavailable" }
       if #available(iOS 17.0, *) {
         if status == .fullAccess { return "granted" }
         if status == .writeOnly { return "limited" }
@@ -80,11 +96,13 @@ enum KeeDeviceAccess {
       return status == .notDetermined ? "not-determined" : "denied"
     case "contacts":
       let status = CNContactStore.authorizationStatus(for: .contacts)
+      if status == .restricted { return "unavailable" }
       if status == .authorized { return "granted" }
       if #available(iOS 18.0, *), status == .limited { return "limited" }
       return status == .notDetermined ? "not-determined" : "denied"
     case "photos":
       let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+      if status == .restricted { return "unavailable" }
       return status == .authorized ? "granted" : status == .limited ? "limited" : status == .notDetermined ? "not-determined" : "denied"
     case "location":
       guard let location else { return "unavailable" }
@@ -101,16 +119,21 @@ enum KeeDeviceAccess {
       case .notDetermined: return "not-determined"
       default: return "denied"
       }
-    case "alarms":
-      guard #available(iOS 26.0, *) else { return "unavailable" }
-      let state = AlarmManager.shared.authorizationState
-      return state == .authorized ? "granted" : state == .notDetermined ? "not-determined" : "denied"
     case "motion":
       guard CMPedometer.isStepCountingAvailable() else { return "unavailable" }
       let status = CMPedometer.authorizationStatus()
       return status == .authorized ? "granted" : status == .notDetermined ? "not-determined" : "denied"
+    case "bluetooth":
+      guard KeeDeviceTools.actions.contains("bluetooth.pick") else { return "unavailable" }
+      switch CBManager.authorization {
+      case .allowedAlways: return "granted"
+      case .notDetermined: return "not-determined"
+      case .denied: return "denied"
+      default: return "unavailable"
+      }
     case "music":
       let status = MPMediaLibrary.authorizationStatus()
+      if status == .restricted { return "unavailable" }
       return status == .authorized ? "granted" : status == .notDetermined ? "not-determined" : "denied"
     case "home": return KeeHomes.shared.state
     case "focus":
@@ -127,11 +150,11 @@ enum KeeDeviceAccess {
 
 /// Steps, the music library, granted folders, the few readable settings and permission states.
 /// Create on the main thread.
-final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDelegate {
+final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDelegate, CBCentralManagerDelegate {
   typealias Access = KeeDeviceData.Access
   typealias Failure = KeeDeviceData.Failure
   private final class Box<T> { var value: T? }
-  static let actions = ["steps.read", "music.read", "folder.grant", "folders.read", "folder.list", "folder.fetch", "folder.revoke",
+  static let actions = ["steps.read", "music.read", "music.control", "folder.grant", "folders.read", "folder.list", "folder.fetch", "folder.revoke",
     "settings.read", "settings.set", "access.read", "access.request"]
   private static let paged: Set<String> = ["music.read", "folders.read", "folder.list"]
   private static let catalogue: Set<String> = ["display.brightness", "display.screen-timeout", "display.dark-mode", "sound.volume.media", "sound.volume.ring",
@@ -143,6 +166,7 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
   private let start: Date?
   private let end: Date?
   private let query: String?
+  private let command: String?
   private let ref: String?
   private let path: String?
   private let keys: [String]
@@ -150,6 +174,7 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
   let permission: String?
   private let pedometer = CMPedometer()
   private var locations: CLLocationManager?
+  private var bluetooth: CBCentralManager?
   private var granted: ((Bool) -> Void)?
 
   init(_ action: String, _ input: [String: Any]) throws {
@@ -167,6 +192,7 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     let startMs = input["startMs"] as? Double, endMs = input["endMs"] as? Double
     start = startMs.map { Date(timeIntervalSince1970: $0 / 1000) }; end = endMs.map { Date(timeIntervalSince1970: $0 / 1000) }
     query = input["query"] as? String
+    command = input["command"] as? String
     ref = input["ref"] as? String
     path = input["path"] as? String
     keys = action == "settings.set" ? [input["key"] as? String ?? ""] : input["keys"] as? [String] ?? []
@@ -176,6 +202,12 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     case "steps.read":
       guard let startMs, let endMs, startMs >= 0, endMs <= 4102444800000, endMs > startMs, endMs - startMs <= 7 * 86400000 else { throw Failure.invalid }
     case "music.read": if let query { guard !query.isEmpty, query.utf16.count <= 200 else { throw Failure.invalid } }
+    case "music.control":
+      guard let command, ["play", "pause", "next", "previous", "queue"].contains(command),
+        Set(input.keys).isSubset(of: ["command", "ref"]), command != "queue" || ref != nil else { throw Failure.invalid }
+      if input["ref"] != nil {
+        guard command == "play" || command == "queue", let ref, let id = UInt64(ref), id > 0, String(id) == ref else { throw Failure.invalid }
+      }
     case "folder.list", "folder.fetch", "folder.revoke":
       guard let ref, !ref.isEmpty, ref.utf16.count <= 512, (path?.utf16.count ?? 1) <= 1024, action != "folder.fetch" || path != nil else { throw Failure.invalid }
     case "settings.read": guard (1...13).contains(keys.count), keys.allSatisfy(KeeDeviceLibrary.catalogue.contains) else { throw Failure.invalid }
@@ -200,6 +232,14 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     switch action {
     case "steps.read": return "读取步数"
     case "music.read": return "读取音乐库"
+    case "music.control":
+      switch command {
+      case "play": return ref == nil ? "继续播放音乐" : "播放所选歌曲"
+      case "pause": return "暂停音乐"
+      case "next": return "切换到下一首"
+      case "previous": return "切换到上一首"
+      default: return "加入播放队列"
+      }
     case "folder.list": return "列出文件夹内容"
     case "folder.fetch": return "取用文件夹里的文件"
     case "settings.set": return "修改系统设置"
@@ -207,23 +247,43 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     }
   }
   var subject: String { action == "steps.read" ? "运动与健身" : "媒体与 Apple Music" }
-  var scope: String {
-    let format = DateFormatter(); format.dateStyle = .medium; format.timeStyle = .short
-    let range = "第 \(offset + 1)–\(offset + limit) 条"
+  var review: KeeDeviceReview {
+    let format = KeeDeviceData.reviewDate()
     switch action {
-    case "steps.read": return (start.map { format.string(from: $0) } ?? "") + " — " + (end.map { format.string(from: $0) } ?? "") + "\n步数、步行距离和爬楼层数"
-    case "music.read": return (query.map { "标题、歌手或专辑包含“\($0)”的歌曲" } ?? "音乐库里的全部歌曲") + "\n标题、歌手、专辑和时长\n" + range
-    case "folder.list": return located + "\n" + range
-    case "folder.fetch": return located + "\n把这个文件交给当前任务"
-    case "settings.set": return "屏幕亮度：\(brightness()) → \(value ?? 0)"
-    default: return ""
+    case "steps.read":
+      let range = (start.map { format.string(from: $0) } ?? "") + " — " + (end.map { format.string(from: $0) } ?? "")
+      return .init(range, symbol: "figure.walk", action: "允许一次", fields: [("可见信息", "步数、步行距离和爬楼层数")])
+    case "music.read":
+      return .query(query.map { "标题、歌手或专辑包含“\($0)”的歌曲" } ?? "音乐库里的全部歌曲", symbol: "music.note",
+        fields: [("可见信息", "标题、歌手、专辑、时长、播放次数和上次播放时间")])
+    case "music.control":
+      guard access == .granted, let name = reviewedSong?.name else {
+        return .init("允许访问音乐后，再确认曲目。", symbol: "music.note", action: "继续")
+      }
+      if command == "queue" { return .init(name, symbol: "music.note", action: "加入队列", hint: "添加到“音乐”播放队列末尾。") }
+      if ref != nil { return .init(name, symbol: "music.note", action: "播放", hint: "将替换“音乐”当前播放队列。") }
+      return .init(name, symbol: "music.note", action: title)
+    case "folder.list":
+      return .query(located ?? "", symbol: "folder", fields: [("可见信息", "名称、类型、大小和修改时间"), ("文件内容", "添加为附件时另行确认")])
+    case "folder.fetch":
+      return .init(located ?? "", symbol: "doc", action: "添加文件", hint: "文件将作为附件发送到当前会话。")
+    default:
+      return .init("屏幕亮度", symbol: "sun.max", action: "调整亮度", fields: [("亮度", "\(brightness())% → \(value ?? 0)%")])
     }
   }
-  private var located: String { ([ref.flatMap(KeeDeviceFolders.name) ?? ""] + (path.map { [$0] } ?? [])).joined(separator: "/") }
+  private var located: String? {
+    guard let ref, let folder = KeeDeviceData.reviewName(KeeDeviceFolders.name(ref), id: ref) else { return nil }
+    guard let path else { return folder }
+    guard KeeDeviceData.reviewName(path, id: ref) != nil else { return nil }
+    return folder + "/" + path
+  }
+  var identifies: Bool { action == "music.control" }
   var available: Bool {
     switch action {
     case "steps.read": return CMPedometer.isStepCountingAvailable()
-    case "folder.list", "folder.fetch": return ref.flatMap(KeeDeviceFolders.name) != nil
+    case "music.control": return access != .granted || reviewedSong != nil
+    case "folder.list", "folder.fetch": return located != nil
+    case "folder.revoke": return ref.flatMap(KeeDeviceFolders.name) != nil
     default: return true
     }
   }
@@ -233,20 +293,22 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     let state: String
     switch action {
     case "steps.read": state = KeeDeviceAccess.state("motion", location: nil)
-    case "music.read": state = KeeDeviceAccess.state("music", location: nil)
+    case "music.read", "music.control": state = KeeDeviceAccess.state("music", location: nil)
     case "access.request": state = self.state
     default: return .granted
     }
-    // A write-only calendar grant can still be widened by the system prompt.
-    if action == "access.request", state == "limited", permission == "calendar" || permission == "reminders" { return .undetermined }
     return state == "granted" || state == "limited" ? .granted : state == "not-determined" ? .undetermined : .refused
   }
 
   func requestAccess(_ completion: @escaping (Bool) -> Void) {
-    switch action == "steps.read" ? "motion" : action == "music.read" ? "music" : permission ?? "" {
+    switch action == "steps.read" ? "motion" : action.hasPrefix("music.") ? "music" : permission ?? "" {
     case "motion":
       // Core Motion asks on the first query.
       pedometer.queryPedometerData(from: Date().addingTimeInterval(-60), to: Date()) { _, _ in completion(CMPedometer.authorizationStatus() == .authorized) }
+    case "bluetooth":
+      guard KeeDeviceTools.actions.contains("bluetooth.pick") else { completion(false); return }
+      granted = completion
+      bluetooth = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
     case "music": MPMediaLibrary.requestAuthorization { completion($0 == .authorized) }
     case "calendar":
       if #available(iOS 17.0, *) { KeeDeviceData.events.requestFullAccessToEvents { allowed, _ in completion(allowed) } }
@@ -258,9 +320,6 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     case "photos": PHPhotoLibrary.requestAuthorization(for: .readWrite) { completion($0 == .authorized || $0 == .limited) }
     case "location": DispatchQueue.main.async { self.granted = completion; self.locations?.requestWhenInUseAuthorization() }
     case "notifications": UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { allowed, _ in completion(allowed) }
-    case "alarms":
-      guard #available(iOS 26.0, *) else { completion(false); return }
-      Task.detached { completion((try? await AlarmManager.shared.requestAuthorization()) == .authorized) }
     case "home": DispatchQueue.main.async { KeeHomes.shared.ready(ask: true) { completion(KeeHomes.shared.state == "granted") } }
     case "focus": INFocusStatusCenter.default.requestAuthorization { completion($0 == .authorized) }
     default: completion(false)
@@ -270,6 +329,14 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     guard action == "access.read" || permission == "home" else { then(nil); return }
     KeeHomes.shared.ready(ask: false) { then(nil) }
   }
+  func centralManagerDidUpdateState(_ central: CBCentralManager) {
+    guard central === bluetooth, let granted, CBManager.authorization != .notDetermined else { return }
+    self.granted = nil
+    central.delegate = nil
+    bluetooth = nil
+    granted(CBManager.authorization == .allowedAlways)
+  }
+
   func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
     guard manager.authorizationStatus != .notDetermined, let granted else { return }
     self.granted = nil
@@ -280,6 +347,7 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     switch action {
     case "steps.read": return ["data": try steps()]
     case "music.read": return try page(try songs())
+    case "music.control": return try DispatchQueue.main.sync { try self.controlMusic() }
     case "folders.read": return try page(KeeDeviceFolders.list())
     case "folder.list": return try page(try entries())
     case "folder.revoke":
@@ -316,6 +384,46 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     if let distance = data.distance?.doubleValue, distance >= 0 { result["distanceMeters"] = min(100_000_000, distance.rounded()) }
     if let floors = data.floorsAscended?.intValue, floors >= 0 { result["floorsAscended"] = min(100_000, floors) }
     return result
+  }
+
+  private lazy var reviewedSong: (id: MPMediaEntityPersistentID, name: String)? = {
+    guard let item = musicItem(), item.persistentID != 0 else { return nil }
+    let id = String(item.persistentID)
+    let title = KeeDeviceData.reviewName(item.title, id: id)
+    var details = [title, KeeDeviceData.reviewName(item.artist, id: id), KeeDeviceData.reviewName(item.albumTitle, id: id)].compactMap { $0 }
+    guard !details.isEmpty else { return nil }
+    if title == nil {
+      let seconds = item.playbackDuration
+      guard seconds.isFinite, seconds >= 1, seconds <= 864000 else { return nil }
+      details.append(String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60))
+    }
+    return (item.persistentID, details.joined(separator: " · "))
+  }()
+  private func musicItem() -> MPMediaItem? {
+    guard let ref else { return MPMusicPlayerController.systemMusicPlayer.nowPlayingItem }
+    guard let id = UInt64(ref) else { return nil }
+    let query = MPMediaQuery.songs()
+    query.addFilterPredicate(MPMediaPropertyPredicate(value: NSNumber(value: id), forProperty: MPMediaItemPropertyPersistentID))
+    return query.items?.first { $0.persistentID == id }
+  }
+
+  private func controlMusic() throws -> [String: Any] {
+    guard UIApplication.shared.applicationState == .active else { throw Failure.refused("foreground_required") }
+    guard access == .granted, let reviewedSong, let song = musicItem(), song.persistentID == reviewedSong.id else { throw Failure.invalid }
+    let player = MPMusicPlayerController.systemMusicPlayer
+    switch command {
+    case "queue": player.append(MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: [song])))
+    case "next": player.skipToNextItem()
+    case "previous": player.skipToPreviousItem()
+    case "pause": player.pause()
+    case "play":
+      if ref != nil { player.setQueue(with: MPMediaItemCollection(items: [song])) }
+      player.play()
+    default: throw Failure.invalid
+    }
+    // Queue and skip commands have no completion callback. Playback may also still be changing.
+    let confirmed = (command == "play" && player.playbackState == .playing) || (command == "pause" && player.playbackState == .paused)
+    return ["status": confirmed && player.nowPlayingItem?.persistentID == song.persistentID ? "completed" : "opened"]
   }
 
   private func songs() throws -> [[String: Any]] {
@@ -360,9 +468,10 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     return try KeeDeviceFolders.open(ref, path) { _, file in
       let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey])
       guard values.isRegularFile == true, let size = values.fileSize, size > 0, size <= limit else { throw Failure.refused("file_unavailable_or_too_large") }
-      let bytes = try Data(contentsOf: file, options: .mappedIfSafe)
-      guard bytes.count == size else { throw Failure.refused("file_unavailable_or_too_large") }
-      return (Data(bytes), values.contentType?.preferredMIMEType ?? "application/octet-stream", KeeDeviceData.clip(file.lastPathComponent, 180))
+      let handle = try FileHandle(forReadingFrom: file)
+      defer { try? handle.close() }
+      guard let bytes = try handle.read(upToCount: size + 1), bytes.count == size else { throw Failure.refused("file_unavailable_or_too_large") }
+      return (bytes, values.contentType?.preferredMIMEType ?? "application/octet-stream", KeeDeviceData.clip(file.lastPathComponent, 180))
     }
   }
 

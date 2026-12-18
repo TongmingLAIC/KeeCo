@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { PendingResourceRequest } from '@keeco/contracts';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight, Plus, RefreshCw } from 'lucide-react';
 import {
@@ -14,6 +15,7 @@ import {
   Segmented,
   Skeleton,
   Tag,
+  TextArea,
   UnifiedSearchInput
 } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
@@ -27,6 +29,7 @@ import {
   type GrantView
 } from '@keeco/shared/api';
 import { useCan } from '@keeco/shared/auth';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import {
   ManagementToolbarContext,
@@ -93,15 +96,44 @@ export default function EnterpriseAccessSettings() {
   const tenantId = useActiveTenantScope();
   const models = useCan('model.grant');
   const resources = useCan('capability.policy.manage');
+  const { params, navigate } = useIntegrationNavigation();
+  const reviewing = params.get('requests') === 'pending' || params.has('requestId');
   return (
     <ProPageContainer surface="admin">
-      {tenantId && (models || resources) ? (
-        <AccessList key={tenantId} tenantId={tenantId} models={models} resources={resources} />
-      ) : (
+      {!tenantId || (!models && !resources) ? (
         <ContentState title={tenantId ? '需要资源授权管理权限' : '请先选择企业'} />
+      ) : reviewing && !resources ? (
+        <ContentState
+          title="需要资源授权管理权限"
+          actions={
+            <Button onClick={() => navigate({ requests: null, requestId: null }, true)}>
+              返回资源授权
+            </Button>
+          }
+        />
+      ) : reviewing ? (
+        <PendingRequests key={tenantId} tenantId={tenantId} />
+      ) : (
+        <AccessList key={tenantId} tenantId={tenantId} models={models} resources={resources} />
       )}
     </ProPageContainer>
   );
+}
+
+type PendingList = { items: PendingResourceRequest[] };
+const pendingKey = (tenantId: string) => ['grants', 'enterprise-requests', tenantId];
+
+function usePendingRequests(tenantId: string, enabled = true) {
+  return useQuery({
+    queryKey: pendingKey(tenantId),
+    enabled,
+    refetchOnMount: 'always',
+    queryFn: ({ signal }) =>
+      apiGet<PendingList>(endpoint + '/requests', {
+        query: { tenantId },
+        signal
+      })
+  });
 }
 
 function AccessList({
@@ -193,6 +225,7 @@ function AccessList({
   const selectedKind = params.get('resourceKind') ?? kind;
   const selected = rows.find((r) => r.kind === selectedKind && r.id === selectedId);
   const detail = !!selectedId || params.has('grant');
+  const requests = usePendingRequests(tenantId, resources && !detail);
   const filter = detail ? selectedKind : kind;
   const queries = [
     ...(models && (!filter || filter === 'Model') ? [modelQuery, modelGrants] : []),
@@ -202,13 +235,16 @@ function AccessList({
   ];
   const failed = queries.some((q) => q.isError);
   const pending = queries.some((q) => q.isPending);
-  const reload = () => void Promise.all(queries.map((q) => q.refetch()));
+  const reload = () => {
+    if (resources && !detail) void requests.refetch();
+    void Promise.all(queries.map((q) => q.refetch()));
+  };
   const refresh = (
     <IconButton
       label="刷新"
       icon={<RefreshCw size={16} aria-hidden />}
       onClick={reload}
-      loading={queries.some((q) => q.isFetching)}
+      loading={requests.isFetching || queries.some((q) => q.isFetching)}
     />
   );
   const state = failed ? (
@@ -263,7 +299,18 @@ function AccessList({
   const clear = () => navigate({ q: null, kind: null }, true);
   return (
     <div className="org-page resource-access">
-      <PageHeader title="资源授权" actions={refresh} />
+      <PageHeader
+        title="资源授权"
+        actions={refresh}
+        primaryAction={
+          resources && (
+            <Button onClick={() => navigate({ requests: 'pending' })}>
+              待审批申请
+              {requests.data && !requests.isError && '（' + requests.data.items.length + '）'}
+            </Button>
+          )
+        }
+      />
       <PagePanel flush aria-label="资源列表">
         <ListToolbar
           className="tenant-list-toolbar"
@@ -341,6 +388,244 @@ function AccessList({
         <p className="org-list-footnote">按资源分配使用权限，资源内的工具继承授权。</p>
       </PagePanel>
     </div>
+  );
+}
+
+function PendingRequests({ tenantId }: { tenantId: string }) {
+  const { params, navigate } = useIntegrationNavigation();
+  const requests = usePendingRequests(tenantId);
+  const id = params.get('requestId');
+  const items = requests.data?.items ?? [];
+  const selected = items.find((item) => item.id === id);
+  const back = () => navigate({ requests: id === null ? null : 'pending', requestId: null }, true);
+  const reload = () => void requests.refetch();
+  return (
+    <div className="org-page resource-access">
+      <PageHeader
+        title={id === null ? '待审批申请' : '授权申请详情'}
+        back={{ label: id === null ? '返回资源授权' : '返回待审批申请', onBack: back }}
+        actions={
+          <IconButton
+            label="刷新"
+            icon={<RefreshCw size={16} aria-hidden />}
+            onClick={reload}
+            loading={requests.isFetching}
+          />
+        }
+      />
+      <PagePanel flush={id === null}>
+        {requests.isError ? (
+          <ContentState
+            tone="error"
+            title="授权申请读取失败"
+            description="请检查当前企业的管理权限，或重新读取。"
+            actions={<Button onClick={reload}>重新读取</Button>}
+          />
+        ) : requests.isPending ? (
+          <div role="status" aria-label="正在读取授权申请" className="org-list-loading">
+            <Skeleton active title={false} paragraph={{ rows: 4 }} />
+          </div>
+        ) : selected ? (
+          <RequestReview
+            key={JSON.stringify([
+              selected.id,
+              selected.subjectId,
+              selected.kind,
+              selected.resourceId
+            ])}
+            tenantId={tenantId}
+            request={selected}
+            back={back}
+          />
+        ) : id !== null ? (
+          <ContentState
+            title="申请已处理或不存在"
+            actions={<Button onClick={back}>查看待审批申请</Button>}
+          />
+        ) : items.length ? (
+          <div className="org-list resource-access-list">
+            <div className="org-list-row org-list-head" aria-hidden>
+              <span>申请资源</span>
+              <span>申请人</span>
+              <span>申请时间</span>
+              <span>操作</span>
+            </div>
+            {items.map((item) => (
+              <ListItemButton
+                key={item.id}
+                variant="row"
+                className="org-list-row"
+                onClick={() => navigate({ requestId: item.id })}
+              >
+                <span className="org-list-name">
+                  <strong title={item.name}>{item.name}</strong>
+                  <small>{types[item.kind]}</small>
+                </span>
+                <span className="resource-request-applicant" title={item.applicant}>
+                  {item.applicant}
+                </span>
+                <span className="resource-access-count">{formatFullDateTime(item.createdAt)}</span>
+                <span className="resource-access-manage">
+                  查看申请
+                  <ChevronRight size={15} aria-hidden />
+                </span>
+              </ListItemButton>
+            ))}
+          </div>
+        ) : (
+          <ContentState title="暂无待审批申请" />
+        )}
+      </PagePanel>
+    </div>
+  );
+}
+
+function RequestReview({
+  tenantId,
+  request,
+  back
+}: {
+  tenantId: string;
+  request: PendingResourceRequest;
+  back: () => void;
+}) {
+  const tenantName = useContext(ManagementToolbarContext)?.name;
+  const isTeam = useContext(ManagementScopeContext)?.kind === 'team';
+  const { message } = App.useApp();
+  const client = useQueryClient();
+  const [decision, setDecision] = useState<'approve' | 'reject'>();
+  const [reason, setReason] = useState('');
+  const reject = decision === 'reject';
+  const valid = !reject || (!!reason.trim() && reason.length <= 500);
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: pendingKey(tenantId) });
+    void client.invalidateQueries({
+      queryKey: ['grants', 'enterprise-resources', tenantId],
+      refetchType: 'all'
+    });
+  };
+  const submit = useMutation({
+    mutationFn: (action: 'approve' | 'reject') =>
+      apiCommand(
+        endpoint + '/requests/decide',
+        {
+          tenantId,
+          id: request.id,
+          decision: action,
+          ...(action === 'reject' ? { reason: reason.trim() } : {})
+        },
+        { query: { tenantId } }
+      ),
+    onSuccess: () => {
+      client.setQueryData<PendingList>(
+        pendingKey(tenantId),
+        (data) => data && { items: data.items.filter((item) => item.id !== request.id) }
+      );
+      refresh();
+    }
+  });
+  const busy = submit.isPending;
+  const guard = useManagementDraft(!!decision && (busy || !!reason), busy);
+  const confirm = () => {
+    if (!decision || !valid || busy) return;
+    submit.mutate(decision, {
+      onSuccess: () => {
+        void message.success(reject ? '已拒绝申请' : '已通过申请，仅授权给申请人');
+        if (guard) guard.navigate(back);
+        else back();
+      },
+      onError: (cause) => {
+        if (cause instanceof ApiError && (cause.isConflict || cause.isNotFound)) {
+          setDecision(undefined);
+          void message.warning('申请已变化，请核对最新信息后重试。');
+          refresh();
+        }
+      }
+    });
+  };
+  const open = (action: 'approve' | 'reject') => {
+    submit.reset();
+    setReason('');
+    setDecision(action);
+  };
+  const target = [
+    tenantName && { label: isTeam ? '团队空间' : '企业', value: tenantName },
+    { label: types[request.kind], value: request.name },
+    { label: '资源标识', value: request.resourceId, copy: true },
+    { label: '申请人', value: request.applicant },
+    { label: '成员标识', value: request.subjectId, copy: true }
+  ];
+  const scope = '本次仅向申请人授权，范围包括这项资源及其包含的工具。';
+  return (
+    <>
+      <div className="enterprise-integration-editor">
+        <FieldGrid
+          items={[
+            ...target,
+            { label: '申请时间', value: formatFullDateTime(request.createdAt) },
+            {
+              label: '申请用途',
+              value: <span className="resource-request-reason">{request.reason}</span>,
+              wide: true
+            }
+          ]}
+        />
+        <p>{scope}</p>
+      </div>
+      <footer className="enterprise-detail-actions">
+        <Button danger disabled={busy} onClick={() => open('reject')}>
+          拒绝申请
+        </Button>
+        <Button type="primary" disabled={busy} onClick={() => open('approve')}>
+          通过申请
+        </Button>
+      </footer>
+      {decision && (
+        <Modal
+          open
+          title={reject ? '拒绝这项申请？' : '通过这项申请？'}
+          {...(reject ? integrationConfirmation : { centered: true })}
+          okText={reject ? '确认拒绝' : '确认通过'}
+          cancelText="取消"
+          okButtonProps={{ danger: reject, disabled: !valid }}
+          confirmLoading={busy}
+          onCancel={() => {
+            if (!busy) setDecision(undefined);
+          }}
+          onOk={confirm}
+        >
+          <div className="enterprise-integration-editor">
+            <FieldGrid columns={1} items={target} />
+            {reject ? (
+              <label className="enterprise-integration-field">
+                <span>拒绝原因（必填，最多 500 字）</span>
+                <TextArea
+                  required
+                  aria-label="拒绝原因"
+                  maxLength={500}
+                  rows={4}
+                  disabled={busy}
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                />
+              </label>
+            ) : (
+              <p>{scope}</p>
+            )}
+            {submit.isError && (
+              <Alert
+                type="error"
+                title={
+                  submit.error instanceof ApiError && submit.error.status === 403
+                    ? '当前无权审批申请，请检查管理权限。'
+                    : submit.error.message || '操作失败，请重试。'
+                }
+              />
+            )}
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
 

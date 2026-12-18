@@ -8,6 +8,7 @@ import {
   localText,
   pluginCatalog,
   pluginDirectoryEntry,
+  type PluginPackage,
   pluginName
 } from '../pluginLibraryPresentation';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
@@ -21,7 +22,8 @@ type Catalog = NonNullable<ReturnType<typeof usePluginCatalog>['data']>;
 export function pluginEntries(
   catalog: Catalog,
   language: string,
-  installed: boolean
+  installed: boolean,
+  needsSessionGrant?: (pkg: PluginPackage) => boolean
 ): CapabilityEntry[] {
   const { packages, offers, installations } = catalog;
   const hidden = catalogHiddenPackages(installations);
@@ -52,6 +54,9 @@ export function pluginEntries(
         icon: <PluginMark pkg={pkg} />,
         active: pluginInstallActive(state),
         status: catalogStatusLabel(state),
+        ...(needsSessionGrant?.(pkg) && {
+          warning: catalogStatusLabel('enterprise-grant-required')
+        }),
         href: capabilityHref(
           new URLSearchParams(),
           {

@@ -1,4 +1,5 @@
-import { WorkspacePluginSwitch } from '../plugins/WorkspacePluginSwitch';
+import { useWorkspacePluginShortcut } from '../plugins/useWorkspacePluginShortcut';
+import { PluginMarketActions } from './PluginMarketActions';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
@@ -61,6 +62,8 @@ export function PublishedPluginResourceRecord({
   const labels = catalogCopy[category];
   const client = useQueryClient();
   const [enabling, setEnabling] = useState(false);
+  const shortcut = useWorkspacePluginShortcut(pkg.packageKey);
+  const factsRef = useRef<HTMLElement>(null);
   const owned = useQuery({
     queryKey: [...scope, 'item-installations', detail.item.id],
     enabled: installations.length === 0,
@@ -154,11 +157,6 @@ export function PublishedPluginResourceRecord({
         onBack={onBack}
         actions={
           <>
-            {!management &&
-              category === 'plugins' &&
-              currentInstallations.some((row) => resourceStatus(row) === 'active') && (
-                <WorkspacePluginSwitch packageKey={pkg.packageKey} disabled={enabling} />
-              )}
             {headerInstallation && (
               <CatalogEnableSwitch
                 name={detail.item.name}
@@ -185,6 +183,22 @@ export function PublishedPluginResourceRecord({
             )}
           </>
         }
+        more={
+          !management &&
+          category === 'plugins' &&
+          shortcut &&
+          currentInstallations.some((row) => resourceStatus(row) === 'active') && (
+            <PluginMarketActions
+              name={detail.item.name}
+              pkg={pkg}
+              busy={enabling}
+              shortcut={shortcut}
+              onDetail={() => factsRef.current?.focus()}
+              detailLabel={copy('关于插件')}
+            />
+          )
+        }
+        factsRef={factsRef}
         primaryAction={!management && !currentInstallations.length && install}
         sections={sections}
         factsHeading={copy('关于')}

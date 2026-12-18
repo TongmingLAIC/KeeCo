@@ -172,6 +172,7 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
       <SessionLayout
         historyAvailable={homeActive}
         historyVisited={surfaces.some(({ id }) => id === 'home' || id === 'session')}
+        homeSearch={surfaces.find(({ id }) => id === 'home')?.location.search}
         routeBackRefusal={routeBackRefusal}
         navigation={
           <WorkspaceNavigation

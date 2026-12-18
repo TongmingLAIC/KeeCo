@@ -1,13 +1,22 @@
 # Feishu
 
-**Personal desktop.** Connect your account on the Feishu plugin page. Review and grant access separately for calendars, documents, wikis, Drive, spreadsheets, Base, tasks, Minutes and whiteboards. Choose calendars to sync under Agenda → Calendar sources.
+Enable the plugin and open its details. Under **Connection and authorization**, select **Connect account** → **Continue to Feishu**. Verify the account and organization on the Feishu page. If you have multiple accounts, open **Manage connections** and select one under **Access permissions** before granting access.
 
-**Documents and wikis.** Open the plugin details, select your account and grant document reading, document writing or wiki access. Ask a session to create a titled document in a Drive folder and append paragraphs, or replace a plain-text paragraph after checking its original text. If appending fails after creation, continue with the same document. Paragraphs with rich formatting are preserved.
+## Authorize agent tools
 
-Ask “List the wiki spaces I can access” or “Open this wiki link, list its children and summarize the document.” Reading a Docx page also requires document reading access. Other node types are identified in the directory. The connected user must have the appropriate access in Feishu. For a legacy calendar account, select **Connect another account** and authorize your Feishu identity.
+Open **Feishu MCP** → **Manage MCP permissions**, check the account and confirm **Automatically use tools within Feishu permissions**. The agent can use tools covered by your current and future grants, including newly added tools and high-risk actions such as deleting data, sending information externally or changing permissions. Turning this on requests no additional Feishu permissions. Web and desktop both work without the Feishu CLI.
 
-The desktop agent can edit the title, time or location of a previously read event, or delete it from the original calendar. Editing and deleting each require their own KeeCo grant and a Feishu user account with the corresponding access.
+For example, ask “Create a section called This week in My Tasks in Feishu.” The agent looks for tools available to the connected account. If a permission is missing, search **Open API tools** for `task.sections.create` and grant the required access.
 
-**Enterprise server.** Configure bot credentials and callback verification to receive messages, send to authorized conversations and update previously sent cards. Directory sync also requires a verified organization binding and permission to read departments and member details.
+With automatic access on, the plugin checks Feishu’s public catalog on GitHub anonymously as needed. You can disable individual tools at any time. Catalog updates preserve these exclusions. Turning off automatic access leaves only the tools you enabled separately.
 
-An administrator installs and enables Feishu per tenant. Generate a fresh directory sync preview after re-enabling it. [Configuration](configuration.md)
+## Use Feishu in a conversation
+
+Search by keyword for accessible files. Reading their contents requires separate access.
+
+- **Documents and wikis** — Share a document link in the conversation. If you need read access, select **Authorize Docs**. Browsing a wiki also requires wiki access. Creating documents, appending paragraphs or replacing plain text requires write access.
+- **Tasks** — Try “Find unfinished tasks created this week in the Release list and show their subtasks.” Reading a list and its tasks requires task list access. Reading subtasks requires task access.
+- **Calendar** — On desktop, open **Manage connections**, allow read access to calendars and events, then choose the calendars to sync. Editing or deleting an event the agent has read also requires the corresponding KeeCo permission.
+- **Other resources** — Browse Drive, read spreadsheets, Base records or whiteboards, and search Minutes for transcripts and action items.
+
+Enterprise administrators can configure bot messages, card updates and directory sync. [Permissions and configuration](configuration.md)

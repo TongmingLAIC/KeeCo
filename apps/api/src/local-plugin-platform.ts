@@ -304,6 +304,7 @@ export async function openLocalPluginHost(options: {
     clientAssets,
     bundleHost,
     hostBundles,
+    localFiles,
     prepareLocalBundle: options.prepareLocalBundle
   };
 }

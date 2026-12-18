@@ -655,6 +655,57 @@ describe('openai chat adapter', () => {
     });
   });
 
+  it('recovers a rejected wire alias after discovery while refusing live tool name collisions', async () => {
+    const server = await mockServer((_request, response) =>
+      respondJson(response, {
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              content: null,
+              tool_calls: [
+                {
+                  id: 'second',
+                  type: 'function',
+                  function: { name: 'catalog_read', arguments: '{}' }
+                }
+              ]
+            }
+          }
+        ]
+      })
+    );
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: server.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    const tools = [{ id: 'catalog.read', description: 'read' }];
+    const transcript = [
+      {
+        role: 'assistant' as const,
+        content: '',
+        toolCalls: [{ id: 'first', name: 'catalog_read', arguments: '{}' }]
+      },
+      { role: 'tool' as const, toolCallId: 'first', content: 'unavailable', isError: true as const }
+    ];
+    const result = await adapter.generate({ tools, transcript });
+    expect(result.toolCalls?.[0]?.name).toBe('catalog.read');
+    await expect(
+      adapter.generate({
+        tools: [...tools, { id: 'catalog_read', description: 'other' }],
+        transcript
+      })
+    ).rejects.toThrow('collide');
+    await expect(
+      adapter.generate({
+        tools,
+        transcript: [transcript[0]!, { role: 'tool', toolCallId: 'first', content: 'completed' }]
+      })
+    ).rejects.toThrow('collide');
+    expect(server.requests).toHaveLength(1);
+  });
+
   it('restores sanitized wire tool names to capability ids (JSON and SSE)', async () => {
     const jsonMock = await mockServer((_request, response) =>
       respondJson(response, {
@@ -933,6 +984,94 @@ describe('anthropic messages adapter', () => {
 });
 
 describe('openai responses adapter', () => {
+  it.each(['response.refusal.delta', 'response.output_item.done'])(
+    'does not promote provisional text after %s and a sparse completion',
+    async (type) => {
+      const mock = await mockServer((_request, res) =>
+        respondSse(res, [
+          eventFrame('response.output_text.delta', { delta: 'partial' }),
+          eventFrame(
+            type,
+            type === 'response.refusal.delta'
+              ? { delta: 'refused' }
+              : { output_index: 1, item: { type: 'function_call' } }
+          ),
+          eventFrame('response.completed', { response: { status: 'completed' } })
+        ])
+      );
+      const adapter = new OpenAIResponsesModelAdapter({
+        baseUrl: mock.baseUrl,
+        model: 'm',
+        apiKey: 'k'
+      });
+      await expect(
+        adapter.generate({ transcript: [{ role: 'user', content: 'hi' }], tools: [], stream: true })
+      ).rejects.toMatchObject({ code: 'provider_empty_completion' });
+    }
+  );
+
+  it.each(['json', 'stream', 'stream with sparse completion'])(
+    'keeps only public summary parts once across Responses events (%s)',
+    async (mode) => {
+      const stream = mode !== 'json';
+      const item = {
+        type: 'reasoning',
+        content: [{ type: 'reasoning_text', text: 'private' }],
+        encrypted_content: 'opaque',
+        summary: [
+          { type: 'summary_text', text: '核对条件。' },
+          { type: 'summary_text', text: '整理结果。' },
+          { type: 'reasoning_text', text: 'private' }
+        ]
+      };
+      const answer = { type: 'message', content: [{ type: 'output_text', text: '答复' }] };
+      const response =
+        mode === 'stream with sparse completion'
+          ? { status: 'completed' }
+          : { status: 'completed', output: [item, answer] };
+      const mock = await mockServer((_request, res) => {
+        if (!stream) return respondJson(res, response);
+        const first = { output_index: 0, summary_index: 0 };
+        respondSse(res, [
+          eventFrame('response.reasoning_text.delta', { delta: 'private' }),
+          eventFrame('response.reasoning_summary_text.delta', { ...first, delta: '核对' }),
+          eventFrame('response.reasoning_summary_text.delta', { ...first, delta: '条件。' }),
+          eventFrame('response.reasoning_summary_text.done', { ...first, text: '核对条件。' }),
+          eventFrame('response.reasoning_summary_part.done', { ...first, part: item.summary[0] }),
+          eventFrame('response.output_item.done', { output_index: 0, item }),
+          eventFrame('response.output_text.delta', { delta: '答复' }),
+          eventFrame('response.completed', { response })
+        ]);
+      });
+      const deltas: ModelStreamDelta[] = [];
+      const result = await new OpenAIResponsesModelAdapter({
+        baseUrl: mock.baseUrl,
+        model: 'm',
+        apiKey: 'k'
+      }).generate({
+        transcript: [{ role: 'user', content: '核对' }],
+        tools: [],
+        stream,
+        onDelta: (delta) => deltas.push(delta)
+      });
+      expect(result).toMatchObject({
+        content: '答复',
+        reasoningSummary: '核对条件。\n\n整理结果。'
+      });
+      expect(JSON.stringify(result)).not.toMatch(/private|opaque/);
+      expect(deltas).toEqual(
+        stream
+          ? [
+              { reasoningSummary: '核对' },
+              { reasoningSummary: '条件。' },
+              { reasoningSummary: '\n\n整理结果。' },
+              { text: '答复' }
+            ]
+          : []
+      );
+    }
+  );
+
   it('posts to {base}/v1/responses and parses function_call output items', async () => {
     const mock = await mockServer((_request, response) =>
       respondJson(response, {

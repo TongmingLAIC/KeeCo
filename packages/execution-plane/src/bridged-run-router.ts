@@ -56,6 +56,7 @@ export interface BridgedRunRouterOptions {
    * cannot, a bridge-sealed run waits for an owner that can.
    */
   readonly sessionPersistence?: () => boolean;
+  readonly localTimeAtStart?: (startedAt: Date) => string;
   /** Null means an invalid seal. Undefined leaves work for a ready host. */
   readonly agentOptionsOf: (
     binding: ExecutionBinding
@@ -343,6 +344,9 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
       try {
         const input: AgentRunStartInput = {
           agentOptions,
+          ...(options.localTimeAtStart && run.input.sessionContext
+            ? { localTimeAtStart: options.localTimeAtStart(run.createdAt) }
+            : {}),
           executionGeneration: run.leaseGeneration,
           ...(run.binding ? { executionBinding: run.binding } : {}),
           ...(run.input.sessionContext

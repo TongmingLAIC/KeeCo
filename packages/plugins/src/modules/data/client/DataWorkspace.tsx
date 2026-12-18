@@ -1,5 +1,6 @@
 import './DataWorkspace.css';
 import { useState, type ComponentProps } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { BookOpen, Calculator, ChartNetwork, History, Settings, Table } from 'lucide-react';
 import { Button, Modal, Select, TextArea } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -22,6 +23,7 @@ import {
 } from '@keeco/components/advanced/market/PluginSessionWorkspace';
 import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import { DataSettings } from './DataSettings';
 import ConnectedDataPage from './ConnectedDataPage';
 
@@ -513,7 +515,14 @@ function Ingest({ ws, close }: { ws: PluginSession; close: () => void }) {
 export default function DataWorkspace({ Header }: ComponentProps<CatalogWorkspace['Page']>) {
   const ws = usePluginSession('@keeco/plugins/data', Object.keys(names));
   const { show, view } = ws;
-  const [panel, setPanel] = useState('');
+  const navigate = useNavigate();
+  const location = useLocation();
+  const panel = ws.params.get('panel');
+  const setPanel = (value: 'ingest' | 'settings' | '') =>
+    navigate(capabilityHref(ws.params, { panel: value }, location.pathname), {
+      replace: true,
+      state: location.state
+    });
   const [plan, prepare] = useState<Plan>();
   const sourcePage = view === 'sources';
   const evidence = view === 'citations' || view === 'relations';
@@ -686,7 +695,7 @@ export default function DataWorkspace({ Header }: ComponentProps<CatalogWorkspac
             </div>
           </WorkspaceDialog>
         )}
-        {panel === 'ingest' && <Ingest ws={ws} close={() => setPanel('')} />}
+        {sourcePage && panel === 'ingest' && <Ingest ws={ws} close={() => setPanel('')} />}
         {plan && (
           <SessionDraft
             workspace={ws}

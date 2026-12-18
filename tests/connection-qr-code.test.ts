@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   accountConnectionCard,
   deviceConnectionCard,
+  gatewayKeyTransferCode,
   nodePairingQrValue,
   type NodePairingQrPayload,
   pairingCodeFromCarrier,
   peerConnectionReference,
   readConnectionCode,
+  readGatewayKeyTransferCode,
   readNodePairingQr,
   readPeerConnectionReference
 } from '@keeco/contracts';
@@ -18,6 +20,30 @@ const reference = {
   secret: 'a'.repeat(43)
 };
 describe('compact connection QR contracts', () => {
+  it('accepts only a gateway ticket for a canonical HTTPS origin', () => {
+    const transfer = {
+      version: 1 as const,
+      name: '手机',
+      origin: 'https://gateway.example:8443',
+      ticket: 'a'.repeat(43),
+      expiresAt: '2026-12-18T03:00:00.000Z'
+    };
+    const code = gatewayKeyTransferCode(transfer);
+    expect(readGatewayKeyTransferCode(code)).toEqual(transfer);
+    for (const extra of [
+      { apiKey: 'keeco-sk-' + 'a'.repeat(48) },
+      { version: 2 },
+      { origin: 'http://gateway.example' },
+      { origin: 'https://127.0.0.1' },
+      { origin: 'https://gateway.example@another.example' },
+      { origin: 'https://gateway.example/other' }
+    ]) {
+      expect(() =>
+        readGatewayKeyTransferCode('keeco-api-key:' + JSON.stringify({ ...transfer, ...extra }))
+      ).toThrow();
+    }
+  });
+
   it('preserves the full pin and credential without encoding certificate or display metadata', () => {
     const code = peerConnectionReference(reference);
     expect(code.length).toBeLessThan(140);

@@ -2,11 +2,37 @@ import type { CatalogCategory } from '../workspace/capabilitySections';
 import { loadPublishedPluginResources, type PublishedPluginKind } from './publishedPluginResources';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { apiGet } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
 import type { CatalogInstall } from './capabilityInventory';
 import { loadStandardPluginPackages } from './standardPluginPackages';
+import { useSessionPluginCatalog } from '../plugins/catalog/useSessionPlugins';
+import { packageOrigin } from './capabilityOrigin';
+import type { PluginPackage } from './pluginLibraryPresentation';
+
+export function useSessionGrantRequired(enabled: boolean) {
+  const { user } = useAuth();
+  const checkGrants = enabled && !isLocalOwner(user);
+  const catalog = useSessionPluginCatalog(checkGrants);
+  if (!checkGrants || !catalog.isSuccess) return () => false;
+  const blocked = new Set<string>();
+  const ready = new Set<string>();
+  for (const item of catalog.data.items ?? []) {
+    const doc = item.cordisDocument;
+    const name = item.composition?.name;
+    if (
+      !name ||
+      doc?.product.sourceNamespace !== 'bundled' ||
+      doc.product.publisherOrigin !== 'first-party'
+    )
+      continue;
+    if (doc.context.admission === 'session_available') ready.add(name);
+    if (doc.context.admissionReason === 'enterprise_grant_required') blocked.add(name);
+  }
+  return (pkg: PluginPackage) =>
+    packageOrigin(pkg) === 'builtin' && blocked.has(pkg.packageKey) && !ready.has(pkg.packageKey);
+}
 
 export function usePluginCatalog(
   inventoryCategory: 'skills' | 'mcp' | null,

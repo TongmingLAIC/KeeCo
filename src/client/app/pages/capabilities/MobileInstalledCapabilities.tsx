@@ -19,7 +19,7 @@ import {
 import type { CatalogCategory } from '../../workspace/capabilitySections';
 import { pluginInventory } from '../capabilityInventory';
 import { catalogTagLabels } from '../pluginLibraryPresentation';
-import { usePluginCatalog } from '../usePluginCatalog';
+import { usePluginCatalog, useSessionGrantRequired } from '../usePluginCatalog';
 import { capabilityHref } from './capabilityNavigation';
 import { pluginEntries, memberEntry, type MemberCategory } from './mobileCatalogEntries';
 import {
@@ -270,6 +270,7 @@ export function MobileInstalledCapabilities({ category }: { category: CatalogCat
   const [params] = useSearchParams();
   const language = useInterfaceLanguage();
   const catalog = usePluginCatalog(null, false, category !== 'agents');
+  const needsSessionGrant = useSessionGrantRequired(category === 'plugins');
   if (category === 'agents')
     return user?.unavailableFeatures?.includes('agentCatalog') ? (
       <CapabilityScreen title={copy('智能体')} fallback={marketRootPath}>
@@ -284,7 +285,8 @@ export function MobileInstalledCapabilities({ category }: { category: CatalogCat
       ? pluginEntries(
           catalog.data,
           language,
-          location.pathname.startsWith('/settings/') || params.get('view') === 'installed'
+          location.pathname.startsWith('/settings/') || params.get('view') === 'installed',
+          needsSessionGrant
         )
       : pluginInventory(category, catalog.data.packages, catalog.data.installations, language).map(
           (row) => memberEntry(category, row)

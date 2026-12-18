@@ -95,6 +95,30 @@ function stateWith(items: SessionItemView[], overrides: Partial<SessionDetail> =
   });
 }
 
+it('shows a resumed stream as plain text until the missing prefix is recovered', async () => {
+  const props = { draft: false, onSurfaceApplied: vi.fn() };
+  const state = stateWith([item('question', 'user_message', { text: '开始' })], {
+    liveRun: { runId: 'r1' }
+  });
+  const preview = { runId: 'r1', attemptId: 'attempt', streamEpoch: 'epoch' };
+  const chunks = { 1: '重新', 2: '连接 [链接](https://example.org/)' };
+  const view = render(
+    <SessionTimeline {...props} state={{ ...state, previews: { reply: { ...preview, chunks } } }} />
+  );
+  expect(screen.getByText('…重新连接 [链接](https://example.org/)')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '链接' })).toBeNull();
+  expect(screen.getByText('实时预览不完整。')).toBeTruthy();
+  view.rerender(
+    <SessionTimeline
+      {...props}
+      state={{ ...state, previews: { reply: { ...preview, chunks: { 0: '已经', ...chunks } } } }}
+    />
+  );
+  expect(await screen.findByText(/已经重新连接/)).toBeTruthy();
+  expect(screen.queryByText(/…重新连接/)).toBeNull();
+  expect(screen.queryByText('实时预览不完整。')).toBeNull();
+});
+
 it.each(['local', 'lan', 'cloud'])(
   'places verified authors and device sources inside user bubbles (%s)',
   (access) => {
@@ -249,7 +273,7 @@ it('shows task preparation inline and keeps the running clock above the composer
   expectProgress();
   let thinking = stateWith([message, model], { liveRun: { id: 'r1' } });
   view.rerender(<SessionTimeline {...props} state={thinking} />);
-  expectProgress('等待模型回复');
+  expectProgress();
   const signal = (modelThinking: boolean, chunkIndex: number) => {
     thinking = sessionViewReducer(thinking, {
       type: 'envelope',
@@ -275,7 +299,7 @@ it('shows task preparation inline and keeps the running clock above the composer
   expect(screen.queryByRole('button', { name: '思考' })).toBeNull();
   signal(false, 1);
   signal(true, 0);
-  expectProgress('等待模型回复');
+  expectProgress();
   signal(true, 2);
   const summary = {
     ...thinking,
@@ -923,7 +947,7 @@ describe('SessionTimeline', () => {
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByText('执行遇到问题')).toBeNull();
   });
-  it('summarizes page narration only when a matching tool call saved the page', () => {
+  it('keeps narration visible when the matching tool adds a saved page title', () => {
     const records = [
       item('narration', 'agent_message', {
         runId: 'r1',
@@ -957,7 +981,7 @@ describe('SessionTimeline', () => {
     ];
     render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={stateWith(records)} />);
     const narration = screen.getByText('继续生成退款流程页').closest('details');
-    expect(narration?.open).toBe(false);
+    expect(narration?.open).toBe(true);
     expect(narration?.querySelector('summary')?.textContent).toBe('第 2 页 · 退款须由专员确认');
     expect(screen.getByText('还需要确认退款权限').closest('details')).toBeNull();
   });
@@ -3936,7 +3960,7 @@ describe('SessionTimeline', () => {
     update(1, { ...service, attempt: 2 });
     expect(screen.queryByText(/正在重试/)).toBeNull();
     expect(view.container.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
-    expect(screen.getByText('等待模型回复')).toBeTruthy();
+    expect(screen.queryByText('等待模型回复')).toBeNull();
 
     update(4, { ...service, attempt: 4, reason: 'provider_quota_exceeded' });
     expect(screen.getByText('正在重试 4/10，模型服务额度不足')).toBeTruthy();
@@ -5832,6 +5856,99 @@ it('retains a nested authorization result when the process is folded or compact'
     expect(screen.getByLabelText('授权结果').textContent).toContain('嵌套文档.docx');
     view.unmount();
   }
+});
+
+it('shows each native clock outcome once outside the folded process in both views', () => {
+  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+  vi.stubGlobal('navigator', { userAgent: 'iPhone' });
+  const alarm = { at: '2027-01-03T09:25:00+08:00', label: '起床' };
+  const state = stateWith([
+    item('parent', 'call', { tool: 'agent.delegate', runId: 'r', status: 'succeeded' }),
+    {
+      ...item('opened', 'call', {
+        runId: 'r',
+        callId: 'a',
+        tool: 'device.alarm.set',
+        status: 'succeeded',
+        approval: { status: 'approved', decidedBy: 'policy:session-owned' },
+        detail: JSON.stringify({
+          parameters: JSON.stringify(alarm),
+          output: JSON.stringify({ isError: false, value: { status: 'opened' } })
+        })
+      }),
+      parentItemId: 'parent'
+    },
+    item('failed', 'call', {
+      runId: 'r',
+      callId: 'b',
+      tool: 'device.alarm.set',
+      status: 'succeeded',
+      approval: { status: 'approved', decidedBy: 'human' },
+      receipt: {
+        parameters: { ...alarm, label: '晨会' },
+        output: { status: 'failed', code: 'schedule_expired' }
+      }
+    }),
+    item('cancelled', 'call', {
+      runId: 'r',
+      callId: 'c',
+      tool: 'device.timer.start',
+      status: 'succeeded',
+      receipt: { parameters: { seconds: 600, label: '泡茶' }, output: { status: 'cancelled' } }
+    }),
+    item('final', 'agent_message', { runId: 'r', text: '请核对', phase: 'final_answer' })
+  ]);
+  for (const presentation of ['full', 'assistant'] as const) {
+    const view = render(
+      <SessionTimeline
+        state={state}
+        draft={false}
+        presentation={presentation}
+        onSurfaceApplied={vi.fn()}
+      />
+    );
+    const [opened, cancelled] = screen.getAllByRole('article', { name: '执行结果' });
+    expect(opened?.textContent).toContain('起床');
+    expect(opened?.textContent).toContain('请到“时钟”核对');
+    expect(opened?.querySelector('h3')?.textContent).toMatch(/\d+:\d{2}/);
+    expect(cancelled?.textContent).toContain('泡茶');
+    expect(cancelled?.textContent).toContain('已取消');
+    const failed = screen.getByRole('article', { name: '授权结果' });
+    expect(failed.textContent).toContain('操作失败');
+    expect(failed.textContent).toContain('重新选择');
+    for (const card of [opened, failed, cancelled]) {
+      expect(card?.querySelector('button, [data-tone="success"]')).toBeNull();
+    }
+    for (const toggle of view.container.querySelectorAll(
+      '[data-turn-process][aria-expanded="false"]'
+    ))
+      fireEvent.click(toggle);
+    expect(screen.getAllByLabelText('授权结果')).toHaveLength(1);
+    expect(screen.getAllByLabelText('执行结果')).toHaveLength(2);
+    view.unmount();
+  }
+});
+
+it('only marks a direct clock write complete when its reference is recorded and keeps it private', () => {
+  const ref = '019f0000-0000-7000-8000-0000abcde012';
+  const alarm = (output: object) =>
+    stateWith([
+      item('alarm', 'call', {
+        runId: 'r',
+        callId: 'a',
+        tool: 'device.alarm.set',
+        status: 'succeeded',
+        receipt: { parameters: { at: '2027-01-03T09:25:00+08:00', label: '起床' }, output }
+      }),
+      item('final', 'agent_message', { runId: 'r', text: '收到', phase: 'final_answer' })
+    ]);
+  const props = { draft: false, onSurfaceApplied: vi.fn() };
+  const view = render(<SessionTimeline {...props} state={alarm({ status: 'completed' })} />);
+  expect(screen.getByLabelText('执行结果').textContent).toContain('结果待核对');
+  view.rerender(<SessionTimeline {...props} state={alarm({ status: 'completed', ref })} />);
+  const card = screen.getByLabelText('执行结果');
+  expect(card.textContent).toContain('已完成');
+  expect(card.textContent).not.toContain(ref);
 });
 
 it('keeps a human continuation visible when its existing run is contributed as background', () => {

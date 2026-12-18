@@ -17,6 +17,8 @@ import {
 } from './discovery.js';
 
 export interface CapabilityDiscoveryCatalog {
+  /** Per-search declaration cap. Exact names and inventory listings are independent. */
+  maxSearchTools?: number;
   searchAssets?(
     run: RunRecord,
     query: SessionCatalogQuery
@@ -69,6 +71,39 @@ export function sessionCatalogOwnsTool(
   );
 }
 
+function setupFor(item: SessionCatalogItem): SessionCatalogItem['setup'] {
+  switch (item.status) {
+    case 'not-installed':
+      return 'install';
+    case 'disabled':
+      return 'enable';
+    case 'setup-required':
+      return 'configure';
+    case 'unauthorized':
+      if (item.admissionReason !== 'enterprise_grant_required') return 'authorize';
+      return item.grantUrl ? 'manage-grant' : 'contact-admin';
+  }
+}
+
+function setupGuidance(items: SessionCatalogItem[], sources: string[]) {
+  const actions = new Set(items.map((item) => item.setup));
+  const hints = [
+    actions.has('contact-admin') &&
+      'For contact-admin, name the needed resource. Guide the user to select only that resource, check the purpose and submit the access request card if shown. Otherwise ask an enterprise administrator for access. A chat confirmation cannot grant enterprise access.',
+    actions.has('manage-grant') &&
+      'For manage-grant, guide the administrator to review the request for this account in Resource grants via the card or supplied grantUrl. Confirm the applicant and resource before approval. Never grant access yourself.',
+    items.some(
+      (item) => item.setup && item.setup !== 'contact-admin' && item.setup !== 'manage-grant'
+    ) &&
+      'For a required item with setup, give its name, current status and supplied url, and guide the user to the indicated action. Recheck after the change before trying to use it.',
+    items.some((item) => item.status === 'listed') &&
+      'A market listing does not establish installation or access. Check the host catalog for current state.',
+    (sources.length || items.some((item) => item.status === 'unavailable')) &&
+      'A missing source or unavailable item does not establish installation, enablement or permission. Report uncertainty for affected items.'
+  ];
+  return hints.filter(Boolean).join(' ');
+}
+
 /** Visible products are descriptive, including products outside this Run's authority. */
 export function productCatalogTool(
   authority: CapabilityDiscoveryCatalog,
@@ -77,18 +112,42 @@ export function productCatalogTool(
   return {
     id: 'catalog.search',
     description:
-      'Find MCP connections, plugins, skills or agents by name or purpose. For a product in the conversation capability catalog, search by its name and use the returned load action. Use source=market for installable products. Return the host-provided setup link when needed. Results provide no execution authority.',
+      'Find MCP connections, plugins, skills or agents by name or purpose. Check host status before declaring a resource missing. Follow use for callable operations. For a blocked resource explain its status and guide the user through setup. Use source=market for listings. Results grant no execution authority.',
     sideEffect: 'none',
     schema: sessionCatalogQuery,
     async run(input, run, signal, dispatch) {
       const query = sessionCatalogQuery.parse(input);
       const result = await authority.searchAssets?.(run, query);
       signal?.throwIfAborted();
-      if (!result) return { items: [], hasMore: false, unavailableSources: ['catalog'] };
+      if (query.reviewRequests) {
+        const reviewUrl = query.source === 'host' && result?.reviewUrl;
+        return {
+          items: [],
+          hasMore: false,
+          unavailableSources: result?.unavailableSources ?? ['catalog'],
+          ...(reviewUrl ? { reviewUrl } : {}),
+          nextAction: reviewUrl
+            ? 'Open reviewUrl for the administrator to check the applicant, resource and reason, then explicitly approve or reject in Resource grants. This lookup does not read requests or grant access.'
+            : 'No verified review page is available. Ask an enterprise administrator with resource grant permissions to review the request.'
+        };
+      }
       const pins = new Map(run.binding?.tools.map((pin) => [pin.capability, pin]));
       const tools = (
         dispatch?.toolCatalog ?? [...pins.keys()].map((id) => ({ id, capabilityId: id }))
       ).filter((tool) => pins.has(tool.capabilityId ?? tool.id));
+      if (!result) {
+        const canLoad = tools.some((tool) => (tool.capabilityId ?? tool.id) === 'tools.load');
+        return {
+          items: [],
+          hasMore: false,
+          unavailableSources: ['catalog'],
+          nextAction:
+            'The catalog is unavailable this turn. Installation status is unknown. Do not retry catalog.search. ' +
+            (canLoad
+              ? 'If you have not already checked, search tools.load once by purpose. If no operation fits, explain the limitation.'
+              : 'Use available operations or explain the limitation.')
+        };
+      }
       const live = query.source === 'host' ? await authority.liveSessionAssets?.(run) : undefined;
       signal?.throwIfAborted();
       let items = [...result.items];
@@ -185,8 +244,18 @@ export function productCatalogTool(
       const permitted = candidates.filter((tool) => !visible || visible.has(tool.id));
       const rank = new Map(ranked.map((name, index) => [name, index]));
       const listed = page.map((row): SessionCatalogItem => {
-        const { providerKey: _providerKey, nativeOperations: _nativeOperations, ...item } = row;
-        if (item.status !== 'ready') return item;
+        const {
+          providerKey: _providerKey,
+          nativeOperations: _nativeOperations,
+          use: _use,
+          additionalUses: _additionalUses,
+          setup: _setup,
+          ...item
+        } = row;
+        if (item.status !== 'ready') {
+          const setup = setupFor(item);
+          return setup ? { ...item, setup } : item;
+        }
         const current = live?.find((row) => row.kind === item.kind && row.id === item.id);
         if (current?.file && permitted.some((t) => t.id === 'workspace.files.read'))
           return { ...item, use: { tool: 'workspace.files.read', arguments: current.file } };
@@ -246,6 +315,7 @@ export function productCatalogTool(
       );
       const operationAction =
         'Bound operations also match these words. Load the listed operations with tools.load when they fit the task.';
+      const setupAction = setupGuidance(listed, result.unavailableSources);
       const mcpAction =
         query.source === 'host' &&
         listed.some((item) => item.kind === 'mcp' && item.status === 'ready' && !item.use)
@@ -259,7 +329,7 @@ export function productCatalogTool(
               (unowned.length ? ' ' + operationAction : '')
             : unowned.length
               ? operationAction
-              : !listed.length && query.query
+              : !listed.length && query.query && !result.unavailableSources.length
                 ? 'Nothing matches these words. This is not proof that the capability is absent: retry with one or two different words, omit query to list every entry of the kind, use tools.load for a callable operation, or source=market for installable products.'
                 : undefined;
       return {
@@ -268,8 +338,8 @@ export function productCatalogTool(
         items: listed,
         ...(match ? { match } : {}),
         ...(unowned.length ? { operations: { tool: 'tools.load' as const, names: unowned } } : {}),
-        ...(nextAction || mcpAction
-          ? { nextAction: [nextAction, mcpAction].filter(Boolean).join(' ') }
+        ...(nextAction || mcpAction || setupAction
+          ? { nextAction: [nextAction, mcpAction, setupAction].filter(Boolean).join(' ') }
           : {})
       };
     }
@@ -282,6 +352,9 @@ export function capabilityDiscoveryTool(
   previouslyLoaded?: (runId: string) => Promise<string[]> | undefined,
   moduleForCapability?: (id: string) => string | undefined
 ): BuiltinToolContribution {
+  const searchCap = authority.maxSearchTools ?? maxLoadLimit;
+  if (!Number.isSafeInteger(searchCap) || searchCap < 1)
+    throw new RangeError('Invalid discovery search limit');
   return {
     id: 'tools.load',
     sideEffect: 'none',
@@ -357,9 +430,17 @@ export function capabilityDiscoveryTool(
         };
         // Search declared metadata first. Only matching operations cross the live
         // authorization boundary; an unrelated installation never delays a lookup.
-        const scoped = input['module']
-          ? catalog.filter((tool) => owner(tool) === input['module'])
-          : catalog;
+        const module = input['module'];
+        const scoped =
+          typeof module === 'string'
+            ? catalog.filter((tool) => {
+                const root = owner(tool);
+                return (
+                  root === module ||
+                  (module.startsWith(root + '.') && tool.id.startsWith(module + '.'))
+                );
+              })
+            : catalog;
         const driver = run.driverState;
         let knownRead: Promise<string[] | undefined> | undefined;
         const readKnown = () =>
@@ -407,7 +488,12 @@ export function capabilityDiscoveryTool(
         const visible: typeof matched = [];
         const available = new Set<string>();
         const deferred = new Map<string, string>();
-        const wanted = purpose ? (searchInput.limit ?? defaultToolSearchLimit) : matched.length;
+        const wanted = purpose
+          ? Math.min(
+              searchInput.limit ?? defaultToolSearchLimit,
+              input['overview'] ? maxLoadLimit : searchCap
+            )
+          : matched.length;
         let offset = 0;
         while (offset < matched.length && visible.length < wanted) {
           const page = matched.slice(offset, offset + wanted - visible.length);
@@ -454,9 +540,7 @@ export function capabilityDiscoveryTool(
               .map(([module, operations]) => ({ module, operations }))
           };
         }
-        const candidates = input['module']
-          ? visible.filter((tool) => owner(tool) === input['module'])
-          : visible;
+        const candidates = visible;
         if (input['module'] && !input['query'] && !input['names'])
           return { module: input['module'], operations: candidates.map((tool) => tool.id) };
         const deferredAction = [...new Set(deferred.values())].join(' ');
@@ -494,7 +578,7 @@ export function capabilityDiscoveryTool(
             ...found,
             nextAction:
               deferredAction ||
-              'No matching operation is loaded. Continue with the supplied material or equivalent authorized general tools. If the outcome requires a missing operation, check compatible catalog products and their setup state.'
+              'No matching operation is loaded. Continue with the supplied material or equivalent authorized general tools. If a required operation is missing, check the catalog only if available and not already checked. Otherwise explain the limitation.'
           };
         const single = found.loadedTools.length === 1 ? found.loadedTools[0] : undefined;
         const query =

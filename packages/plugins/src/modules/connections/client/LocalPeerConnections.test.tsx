@@ -434,9 +434,18 @@ it('shows actual session rights in a client-only pairing and requires confirmati
     expect(detail.getByText('只读 · 响应审批')).toBeTruthy();
     expect(detail.queryByText('发送消息')).toBeNull();
     fireEvent.click(detail.getByRole('button', { name: '断开设备' }));
-    const confirm = await screen.findByRole('button', { name: '确认撤销' });
+    const confirmation = within(await screen.findByRole('dialog', { name: '断开设备' }));
+    const cancel = confirmation.getByRole('button', { name: '取消' });
+    expect(cancel.nextElementSibling).toBe(confirmation.getByRole('button', { name: '确认撤销' }));
+    fireEvent.click(cancel);
+    await waitFor(() => {
+      const dialog = screen.queryByRole('dialog', { name: '断开设备' });
+      if (dialog) fireEvent.transitionEnd(dialog);
+      expect(dialog).toBeNull();
+    });
     expect(api.mock.calls.some(([url]) => url.endsWith('/revoke'))).toBe(false);
-    fireEvent.click(confirm);
+    fireEvent.click(detail.getByRole('button', { name: '断开设备' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认撤销' }));
     await waitFor(() =>
       expect(api).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/revoke', {
         method: 'POST',

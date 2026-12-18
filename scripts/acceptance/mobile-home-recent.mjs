@@ -135,19 +135,20 @@ try {
   }
   const input = page.getByRole('textbox', { name: '消息输入' });
   await input.fill('返回后继续整理本周安排');
-  const search = page.getByRole('button', { name: '搜索全部内容', exact: true });
-  await search.press('Enter');
+  const add = page
+    .locator('.home-mobile-header')
+    .getByRole('button', { name: '添加', exact: true });
+  await add.press('Enter');
+  await page.getByRole('menuitem', { name: '搜索', exact: true }).press('Enter');
   await page.getByRole('combobox', { name: '搜索工作空间内容' }).waitFor();
   await page.getByRole('button', { name: '关闭搜索', exact: true }).press('Enter');
   assert.equal(await input.inputValue(), '返回后继续整理本周安排');
-  await page.waitForFunction(
-    () => document.activeElement?.getAttribute('aria-label') === '搜索全部内容'
-  );
+  await page.locator('.home-mobile-header button[aria-label="添加"]:focus').waitFor();
   await first.press('Enter');
   await page.waitForURL((url) => url.pathname === '/session/' + expected[0].id);
   await page.getByRole('textbox', { name: '消息输入' }).waitFor();
   await page.goBack();
-  await search.waitFor();
+  await add.waitFor();
   assert.equal(await input.inputValue(), '返回后继续整理本周安排');
   await page.reload();
   await first.waitFor();
@@ -168,7 +169,7 @@ try {
   assert.equal(await projectToggle.getAttribute('aria-expanded'), 'false');
   await page.keyboard.press('Escape');
   await page.reload();
-  await search.waitFor();
+  await add.waitFor();
   await openHistory();
   await projectToggle.waitFor();
   assert.equal(

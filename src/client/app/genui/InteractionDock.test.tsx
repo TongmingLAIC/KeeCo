@@ -11,6 +11,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import InteractionDock from './InteractionDock';
+import { deviceApproval } from './deviceApproval';
 import { SKIPPED_QUESTION_ANSWER } from './questionAnswer';
 import type { ApprovalRequest } from './approvalPresentation';
 import type { SessionItemView } from '../session/types';
@@ -206,6 +207,149 @@ describe('InteractionDock', () => {
       />
     );
     expect(container.firstChild).toBeNull();
+  });
+
+  it('binds the query button to this device request without a task-wide permission', async () => {
+    const onDecideApproval = vi.fn().mockResolvedValue(undefined);
+    const approval = {
+      ...request,
+      category: 'device',
+      ...deviceApproval('device.contacts.read', { name: '小林', limit: 1 })
+    };
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[approval]}
+        onAnswer={vi.fn()}
+        onDecideApproval={onDecideApproval}
+      />
+    );
+    const confirm = await screen.findByRole('button', { name: '允许本次查询' });
+    const cancel = screen.getByRole('button', { name: '取消' });
+    expect(cancel.nextElementSibling).toBe(confirm);
+    expect(cancel.classList.contains('keeco-decision-cancel')).toBe(true);
+    expect(confirm.classList.contains('ant-btn-color-primary')).toBe(true);
+    expect(screen.getByText('小林')).toBeTruthy();
+    expect(screen.getByText(/仅限本次任务，可在以上范围内继续读取/)).toBeTruthy();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onDecideApproval).toHaveBeenCalledWith(approval, 'approved'));
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it('shows the complete album scope inline, with optional review context below it', async () => {
+    const detail = deviceApproval('device.photos.read', { countOnly: true, includeAlbums: true })!;
+    const reviewNote = '已按当前授权范围检查本次读取。';
+    const approval = {
+      ...request,
+      ...detail,
+      category: 'device',
+      changes: [],
+      reason: '',
+      device: { ...detail.device!, reviewNote }
+    };
+    const decide = vi.fn();
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[approval]}
+        onAnswer={vi.fn()}
+        onDecideApproval={decide}
+      />
+    );
+    expect(await screen.findByText('名称和项目数量（最多 100 个相簿）')).toBeTruthy();
+    const note = screen.getByText(reviewNote);
+    expect(note.closest('details')?.open).toBe(false);
+    fireEvent.click(screen.getByText('确认原因'));
+    expect(note.closest('details')?.open).toBe(true);
+    expect(decide).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '允许统计' }));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith(approval, 'approved'));
+  });
+
+  it('shows the iPhone clock request once with its exact shortcut and a single decision', async () => {
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    vi.stubGlobal('navigator', { userAgent: 'iPhone' });
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }));
+    try {
+      const decide = vi.fn();
+      const approval = {
+        ...request,
+        category: 'device',
+        changes: [],
+        ...deviceApproval('device.alarm.set', { at: '2027-01-03T09:25:00+08:00', label: '起床' })
+      };
+      render(
+        <InteractionDock
+          questions={[]}
+          approvals={[approval]}
+          onAnswer={vi.fn()}
+          onDecideApproval={decide}
+        />
+      );
+      const clock = approval.device!.clock!;
+      expect(screen.getByText(clock.time)).toBeTruthy();
+      expect(screen.getByText(clock.caption)).toBeTruthy();
+      expect(screen.getByText('起床')).toBeTruthy();
+      expect(screen.getByText('KeeCo 时钟闹钟')).toBeTruthy();
+      expect(screen.queryByText('本地时间')).toBeNull();
+      expect(screen.queryByText('核对本次操作')).toBeNull();
+      const confirm = screen.getByRole('button', { name: '打开快捷指令' });
+      expect(screen.getByRole('button', { name: '取消' }).nextElementSibling).toBe(confirm);
+      expect(decide).not.toHaveBeenCalled();
+      fireEvent.click(confirm);
+      await waitFor(() => expect(decide).toHaveBeenCalledWith(approval, 'approved'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps fallback identifiers out of the visible decision until requested', async () => {
+    const approval = {
+      ...request,
+      reviewIdentifiers: [{ label: '任务', value: 'task-reference-987' }]
+    };
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[approval]}
+        onAnswer={vi.fn()}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    const summary = await screen.findByText('查看技术详情');
+    const details = summary.closest('details');
+    expect(details?.open).toBe(false);
+    fireEvent.click(summary);
+    expect(details?.open).toBe(true);
+    expect(details?.textContent).toContain('task-reference-987');
+  });
+
+  it('renders the complete source text and both languages before approving translation', async () => {
+    const text = '正文'.repeat(1999) + '\n尾';
+    const approval = {
+      ...request,
+      category: 'device',
+      ...deviceApproval('device.text.translate', { text, source: 'zh-Hans', target: 'en' })
+    };
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[approval]}
+        onAnswer={vi.fn()}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    const card = await screen.findByRole('article', { name: '需要确认：翻译文字' });
+    expect(
+      within(card)
+        .getAllByRole('definition')
+        .map((field) => field.textContent)
+    ).toEqual(['zh-Hans', 'en', text]);
+    expect(within(card).getByRole('button', { name: '开始翻译' })).toBeTruthy();
   });
 
   it('shows a readable approval card and decides with the request itself', async () => {

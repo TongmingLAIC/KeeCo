@@ -1,3 +1,4 @@
+import type { ModelMediaReader } from '@keeco/model-gateway/portable';
 import { BundleArtifactBlobs, withBundleArtifactReads } from './bundle-artifacts.js';
 import { newEntityId } from '@keeco/ids';
 import { sha256BytesHex } from '@keeco/contracts/sha256';
@@ -316,8 +317,32 @@ export async function openTrustedAttachments(
     reads.delete(readId);
     return { closed: true };
   });
+  const readMedia: ModelMediaReader = async (principal, source, signal) => {
+    signal?.throwIfAborted();
+    const current = await actor();
+    if (
+      principal.serviceAccountId ||
+      current.tenantId !== principal.tenantId ||
+      current.userId !== principal.userId
+    )
+      throw new Error('model_attachment_owner_changed');
+    const file = await attachments.read(current, source.attachmentId);
+    signal?.throwIfAborted();
+    const mime = (value: string) => value.split(';')[0]!.trim().toLowerCase();
+    if (mime(source.mediaType) !== mime(file.mediaType))
+      throw new Error('model_attachment_media_type_changed');
+    if (
+      (source.byteSize !== undefined && source.byteSize !== file.content.byteLength) ||
+      (source.digest && source.digest !== 'sha256:' + sha256BytesHex(file.content))
+    )
+      throw new Error('model_attachment_version_changed');
+    await revalidate(current);
+    signal?.throwIfAborted();
+    return { kind: 'inline', mediaType: source.mediaType, data: encodeBase64Text(file.content) };
+  };
   return {
     entries,
+    readMedia,
     artifacts: artifactService,
     attachments,
     publishDeviceFrame(

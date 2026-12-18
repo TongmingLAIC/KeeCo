@@ -50,13 +50,6 @@
   font-size: var(--keeco-font-caption);
 }
 
-.generic-connection-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--keeco-space-2);
-  flex-wrap: wrap;
-}
-
 @media (max-width: 767px) {
   .generic-connection-code {
     font-size: var(--keeco-font-section);

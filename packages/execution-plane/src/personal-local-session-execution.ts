@@ -26,7 +26,8 @@ import type {
 import { modelAuthorityOf } from './model-authority.js';
 import {
   createPersonalLocalExecutionPump,
-  type PersonalLocalExecutionPump
+  type PersonalLocalExecutionPump,
+  type PersonalLocalExecutionPumpOptions
 } from './personal-local-execution.js';
 import { SessionAdvance, type RunFactsPort } from './session-advance.js';
 import { SessionScheduler } from './session-scheduler.js';
@@ -174,6 +175,7 @@ export interface PersonalLocalSessionLoopOptions {
   readonly onSessionError?: (sessionId: string, error: unknown) => void;
   /** Pump tick interval (default 5000ms — derive from the lease TTL). */
   readonly intervalMs?: number;
+  readonly idle?: PersonalLocalExecutionPumpOptions['idle'];
   /** Detach the timer from the event loop (default true, like both pumps). */
   readonly unref?: boolean;
   /** Pass-reporting hook; phases: schedule (the session lane), recover, dispatch. */
@@ -217,15 +219,19 @@ export function createPersonalLocalSessionLoop(
   const pump = createPersonalLocalExecutionPump({
     service: options.runs,
     schedule: async () => {
+      let failed = false;
       for (const recover of [options.recoverRuns, options.recoverCapabilities]) {
         try {
           await recover?.();
         } catch (error) {
+          failed = true;
           options.onError?.(error, 'schedule');
         }
       }
-      return scheduler.pump();
+      const result = await scheduler.pump();
+      return failed ? undefined : result;
     },
+    ...(options.idle ? { idle: options.idle } : {}),
     ...(options.intervalMs !== undefined ? { intervalMs: options.intervalMs } : {}),
     ...(options.unref !== false ? {} : { unref: false }),
     ...(options.onError ? { onError: options.onError } : {})

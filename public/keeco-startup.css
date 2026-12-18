@@ -116,40 +116,43 @@
 }
 
 .keeco-startup-mark {
-  position: absolute;
-  top: 43.5%;
-  transform: translateY(-50%);
+  position: relative;
   width: clamp(174px, 18vw, 260px);
   aspect-ratio: 770 / 180;
-  mask: var(--keeco-startup-logo) center / contain no-repeat;
-  background: currentColor;
   forced-color-adjust: none;
 }
 
-.keeco-startup:has(.keeco-startup-mark) {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  padding-top: 27dvh;
-  --status-ink: #566989;
+.keeco-startup-mark::before,
+.keeco-startup-mark::after {
+  position: absolute;
+  inset: 0;
+  /* Center the visible ink inside the logo's asymmetric 770 × 180 viewBox. */
+  transform: translate(1.14%, 1.25%);
+  background: currentColor;
 }
 
-.keeco-startup:has(.keeco-startup-mark)::before {
+.keeco-startup-mark::before {
   content: '';
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid var(--status-ink);
-  border-right-color: transparent;
-  border-radius: 50%;
+  --logo: var(--keeco-startup-logo) center / contain no-repeat;
+  -webkit-mask: var(--logo);
+  mask: var(--logo);
 }
 
-.keeco-startup:has(.keeco-startup-mark)::after {
-  content: attr(aria-label);
-  color: var(--status-ink);
-  font-size: 14px;
-  line-height: 22px;
+@media (prefers-reduced-motion: no-preference) {
+  .keeco-startup-mark::before {
+    --ink: var(--keeco-startup-brush, linear-gradient(black, black)) top / 100% 200% no-repeat;
+    -webkit-mask: var(--logo), var(--ink);
+    -webkit-mask-composite: source-in;
+    mask: var(--logo), var(--ink);
+    mask-composite: intersect;
+  }
+  .keeco-startup-mark::after {
+    content: '';
+    --joins: var(--keeco-startup-brush, linear-gradient(transparent, transparent)) bottom / 100%
+      200% no-repeat;
+    -webkit-mask: var(--joins);
+    mask: var(--joins);
+  }
 }
 
 @media (orientation: portrait) {
@@ -159,7 +162,6 @@
   }
   .keeco-startup-mark {
     width: clamp(148px, 45vw, 218px);
-    top: 42%;
   }
 }
 
@@ -167,9 +169,6 @@
   .keeco-startup {
     color: #e6e8eb;
     background: #0f1115;
-  }
-  .keeco-startup:has(.keeco-startup-mark) {
-    --status-ink: #b8c1d0;
   }
 }
 
@@ -313,19 +312,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .keeco-startup:has(.keeco-startup-mark)::before {
-    animation:
-      keeco-fade-in 0.2s 0.38s both,
-      keeco-spin 1s linear infinite;
-  }
-  @keyframes keeco-spin {
-    to {
-      transform: rotate(1turn);
-    }
-  }
-  .keeco-startup:has(.keeco-startup-mark)::after {
-    animation: keeco-fade-in 0.2s 0.38s both;
-  }
   .keeco-promo {
     animation: keeco-fade-in 0.18s ease-out;
   }

@@ -567,6 +567,11 @@ export interface ExecutionBindingAuthorityDeps {
       tools: readonly BoundTool[]
     ): Promise<ReadonlyMap<string, BoundTool['component'] | null>>;
     resolve(principal: ExecutionPrincipal, tool: BoundTool): Promise<BoundTool['component'] | null>;
+    /** Same live checks as resolve, in tool order, for a single admission. */
+    resolveAll?(
+      principal: ExecutionPrincipal,
+      tools: readonly BoundTool[]
+    ): Promise<readonly (BoundTool['component'] | null)[]>;
     revalidate(principal: ExecutionPrincipal, tool: BoundTool): Promise<void>;
     withCommitGuard<T>(
       principal: ExecutionPrincipal,
@@ -1367,11 +1372,25 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   ): Promise<BoundTool[]> {
     const result: BoundTool[] = [];
     const context = onDemand ? await this.deps.components?.context?.(principal, tools) : undefined;
-    for (let tool of tools) {
+    // Optional tools can fail individually. Keep those resolutions independent.
+    const components = this.deps.components;
+    const resolved =
+      !context &&
+      components?.resolveAll &&
+      tools.length > 1 &&
+      !tools.some((tool) => tool.automaticSessionPlugin)
+        ? await components.resolveAll(structuredClone(principal), structuredClone(tools))
+        : undefined;
+    if (resolved && resolved.length !== tools.length)
+      throw new Error('plugin_component_unavailable');
+    for (const [index, original] of tools.entries()) {
+      let tool = original;
       try {
         const component = context
           ? context.get(tool.capability)
-          : await this.deps.components?.resolve(structuredClone(principal), structuredClone(tool));
+          : resolved
+            ? resolved[index]
+            : await components?.resolve(structuredClone(principal), structuredClone(tool));
         if (component === null) continue;
         if (component) tool = { ...tool, component: structuredClone(component) };
         else if (tool.component) throw new Error('plugin_component_owner_unavailable');

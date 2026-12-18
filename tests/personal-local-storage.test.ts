@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { preflightPersonalDisk } from '@keeco/storage/local';
 import {
   PERSONAL_DISK_POLICY_MIN_FREE_CEILING_BYTES,
   PERSONAL_DISK_POLICY_MIN_FREE_FLOOR_BYTES,
@@ -99,6 +100,32 @@ describe('data: personal local storage dataroot', () => {
       expect(capacity.warned).toBe(false);
     } finally {
       await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('skips occupancy only for startup with guaranteed headroom', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-disk-preflight-'));
+    try {
+      await writeFile(join(root, 'blob'), 'abc');
+      const small = { minFreeFloorBytes: 1, minFreeCeilingBytes: 2 };
+      expect(await preflightPersonalDisk(root, small)).toEqual({
+        tier: 'ok',
+        writeReservationBytes: 0
+      });
+      expect((await measurePersonalDataCapacity(root, small)).dataDirBytes).toBe(3);
+      const limit = Number.MAX_SAFE_INTEGER;
+      const constrained = await preflightPersonalDisk(root, {
+        minFreeFloorBytes: limit,
+        minFreeCeilingBytes: limit
+      });
+      expect(constrained).toMatchObject({
+        dataDirBytes: 3,
+        dataDirBytesComplete: true,
+        warned: true
+      });
+      expect(constrained.writeReservationBytes).toBeGreaterThan(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 

@@ -301,7 +301,7 @@ export function StandardPluginImportModal({
     );
   const actions = (
     <>
-      <Button disabled={busy} onClick={onClose}>
+      <Button className="keeco-decision-cancel" disabled={busy} onClick={onClose}>
         {interfaceCopy(alreadyInstalled ? '关闭' : '取消')}
       </Button>
       {preview && (

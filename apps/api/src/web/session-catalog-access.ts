@@ -1,27 +1,27 @@
 import type { Pool } from 'pg';
-import type { InstalledSkillCatalog } from '@keeco/contracts';
+import type { InstalledSkillCatalog, SessionCatalogItem } from '@keeco/contracts';
 import {
   allowedEnterpriseResources,
   enterpriseResourceKey,
   ownedResourceInstallations,
   readResourceIdentity,
-  type EnterpriseResourceRef
+  type SqlRoleDirectoryStore
 } from '@keeco/identity';
 import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
+import type { SessionSkillCatalog } from '@keeco/plugins/skills';
 import type { CordisPluginDocument } from '../cordis-plugin-catalog.js';
-import type { SessionCatalogActor } from '../session-catalog.js';
+import {
+  sessionGrantTargets,
+  type SessionCatalogActor,
+  type SessionGrantRef as Ref
+} from '../session-catalog.js';
+import { skillSearchItem } from '../session-skill-search.js';
 
-type Ref = EnterpriseResourceRef;
 const key = enterpriseResourceKey;
 const plugin = (id: string): Ref => ({ kind: 'Plugin', id });
 const skill = (id: string): Ref => ({ kind: 'Skill', id });
 
-async function access(
-  pool: Pool,
-  actor: SessionCatalogActor,
-  candidates: Ref[],
-  installations: Ref[]
-) {
+async function catalogMember(pool: Pool, actor: SessionCatalogActor) {
   const identity = await readResourceIdentity(pool, {
     user: { id: actor.userId, tenantId: actor.tenantId },
     ...(actor.authentication ? { account: actor.authentication } : {})
@@ -30,6 +30,37 @@ async function access(
     (m) => m.tenant_id === actor.tenantId && m.id === actor.userId
   );
   if (!identity?.accountId || !member) return null;
+  return { accountId: identity.accountId, member };
+}
+
+// A use credential cannot perform management operations. The live role only
+// determines whether to advertise the separately authenticated review page.
+export async function canReviewResourceRequests(
+  pool: Pool | null,
+  directory: Pick<SqlRoleDirectoryStore, 'effectivePermissions'> | null,
+  actor: SessionCatalogActor
+) {
+  if (!pool || !directory || !actor.authentication?.accountId) return false;
+  const current = await catalogMember(pool, actor);
+  if (
+    current?.accountId !== actor.authentication.accountId ||
+    (current.member.kind !== 'organization' && current.member.kind !== 'team')
+  )
+    return false;
+  return (await directory.effectivePermissions(actor.tenantId, actor.userId)).includes(
+    'capability.policy.manage'
+  );
+}
+
+async function access(
+  pool: Pool,
+  actor: SessionCatalogActor,
+  candidates: Ref[],
+  installations: Ref[]
+) {
+  const identity = await catalogMember(pool, actor);
+  if (!identity) return null;
+  const { member } = identity;
   if (member.kind === 'personal') return 'personal';
   if (member.kind !== 'organization' && member.kind !== 'team') return null;
   const [grants, owned] = await Promise.all([
@@ -43,7 +74,7 @@ export async function sessionSkillAccess(
   pool: Pool,
   actor: SessionCatalogActor,
   catalog: InstalledSkillCatalog
-): Promise<InstalledSkillCatalog> {
+): Promise<SessionSkillCatalog> {
   if (!catalog.data.length) return catalog;
   const skills = new Map<string, Ref>();
   const installations = new Map<string, Ref>();
@@ -57,6 +88,7 @@ export async function sessionSkillAccess(
   const allowed = await access(pool, actor, [...skills.values()], [...installations.values()]);
   if (allowed === 'personal') return catalog;
   if (!allowed) return { ...catalog, data: [] };
+  const unavailableItems: SessionCatalogItem[] = [];
   const data = catalog.data.flatMap((entry) => {
     const { source } = entry;
     if (
@@ -71,9 +103,21 @@ export async function sessionSkillAccess(
         version.selections.every((pin) => allowed.grants.has(key(skill(pin.skillId))))
     );
     const first = versions[0]?.selections[0];
-    return first ? [{ ...entry, skillId: first.skillId, versions }] : [];
+    if (first) return [{ ...entry, skillId: first.skillId, versions }];
+    // This catalog already passed the actor's market visibility checks. Only
+    // descriptive rows may survive here, never the denied revision selections.
+    const item = skillSearchItem(entry, true);
+    if (item.status === 'unauthorized')
+      actor[sessionGrantTargets]?.set(
+        item,
+        entry.versions[0]!.selections.map((pin) => skill(pin.skillId)).filter(
+          (ref) => !allowed.grants.has(key(ref))
+        )
+      );
+    unavailableItems.push(item);
+    return [];
   });
-  return { ...catalog, data };
+  return { ...catalog, data, unavailableItems };
 }
 
 function operationResource(document: CordisPluginDocument, operation: string): Ref | undefined {
@@ -137,12 +181,29 @@ export async function sessionPluginAccess(
         ('installationId' in selection && allowed.owned.has(id)));
     if (refs.every(permits)) return document;
     const operations = selection.operations.filter((_, i) => permits(refs[i]));
-    if (!operations.length)
-      return {
+    if (!operations.length) {
+      const resources = refs.flatMap((id) => (id ? (candidates.get(id) ?? []) : []));
+      const needsGrant =
+        allowed &&
+        document.context.admission === 'session_available' &&
+        document.context.health === 'available' &&
+        document.context.installation === 'installed' &&
+        document.context.configuration !== 'required' &&
+        document.sessionInstallation?.scopeKind !== 'user' &&
+        (!('installationId' in selection) || document.sessionInstallation || document.native) &&
+        resources.length === refs.length;
+      const blocked: CordisPluginDocument = {
         ...document,
         sessionExecution: undefined,
-        context: { ...document.context, admission: 'session_unavailable' as const }
+        context: {
+          ...document.context,
+          admission: 'session_unavailable' as const,
+          ...(needsGrant && { admissionReason: 'enterprise_grant_required' as const })
+        }
       };
+      if (needsGrant) actor[sessionGrantTargets]?.set(blocked, resources);
+      return blocked;
+    }
     return {
       ...document,
       sessionExecution: { ...execution, selection: { ...selection, operations } },

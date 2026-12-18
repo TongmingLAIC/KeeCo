@@ -576,6 +576,7 @@ export * from './delegation-transport.js';
 export * from './delegation-view.js';
 
 export * from './enterprise-access.js';
+export * from './enterprise-resource-requests.js';
 
 // 身份、设备与连接器的插件设计（2026-10-30）：统一主体、授权端口、
 // 连接器注册表与平台事实的数据契约。
@@ -619,6 +620,7 @@ export * from './session-import.js';
 export type * from './desktop-local-files.js';
 export { isPrivateArtifactPathSegment } from './desktop-local-files.js';
 export * from './connection-code.js';
+export * from './gateway-key-transfer.js';
 export * from './agent-card-link.js';
 export * from './linkee-community.js';
 export * from './peer-connection-reference.js';

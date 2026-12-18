@@ -9,6 +9,7 @@ export const giteeAccountPresentation: AccountPresentation = {
   domain: 'gitee.com',
   connectorIds: ['gitee'],
   accessTitle: '代码仓库访问权限',
+  connectedDescription: '按授权访问选定仓库，写入操作需逐项确认。',
   resourceTitle: '代码仓库',
   ResourceDialog: RepositoryBrowserDialog,
   ConnectForm: (props) => <ConnectServiceForm {...props} authorization={RepositoryAuthorization} />,

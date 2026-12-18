@@ -81,6 +81,8 @@ export interface CatalogDetailContext {
 }
 
 export interface CatalogOverview {
+  title?: string;
+  featureLinks?: readonly (string | undefined)[];
   summary?: string;
   workflow?: {
     steps: readonly { title: string; description: string; icon: LucideIcon }[];

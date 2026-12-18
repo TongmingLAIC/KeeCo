@@ -116,7 +116,7 @@ describe('same-conversation creation results', () => {
         .getAttribute('href')
     ).toBe('https://example.org/paper');
     expect(screen.getByText(/仅此页面/)).toBeTruthy();
-    expect(screen.getByText(/pinned-skill-revision/)).toBeTruthy();
+    expect(screen.getByText(/pinned-skill-revision/).closest('details')?.open).toBe(false);
   });
   it('shows automatic repair evidence in the existing card without granting publication', () => {
     const decide = vi.fn();

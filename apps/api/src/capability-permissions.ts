@@ -7,13 +7,15 @@ import {
   type PermissionActivityRouteContext
 } from '@keeco/execution-plane';
 import { registerEnterpriseResourceGrantRoutes } from './enterprise-resource-grants.js';
+import type { RequestableResources } from './enterprise-resource-requests.js';
 import { mountHostRoutes } from './host-routes.js';
 
 /** User-owned management, independent of the selected enterprise page. */
 export function registerCapabilityPermissionRoutes(
   app: FastifyInstance,
   permissions: CapabilityPermissions,
-  canManage: (user: { id: string; tenantId: string }, permission: string) => Promise<boolean>
+  canManage: (user: { id: string; tenantId: string }, permission: string) => Promise<boolean>,
+  requestable?: RequestableResources
 ) {
   const source = (request: FastifyRequest) => {
     const principal = request.sessionPrincipal;
@@ -82,5 +84,5 @@ export function registerCapabilityPermissionRoutes(
     source(request);
     return reply.code(410).send({ error: { code: 'capability_settings_retired' } });
   });
-  registerEnterpriseResourceGrantRoutes(app, permissions, canManage);
+  registerEnterpriseResourceGrantRoutes(app, permissions, canManage, requestable);
 }

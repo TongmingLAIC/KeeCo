@@ -482,11 +482,12 @@ describe('AuthProvider', () => {
           </AuthProvider>
         </QueryClientProvider>
       );
-      await act(() => vi.advanceTimersByTimeAsync(3000));
+      await act(() => vi.advanceTimersByTimeAsync(500));
       expect(mode).toHaveBeenCalledTimes(2);
+      await act(() => vi.advanceTimersByTimeAsync(29_400));
       expect(screen.getByRole('status', { name: '加载中' })).toBeTruthy();
       expect(screen.queryByText(/none/)).toBeNull();
-      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      await act(() => vi.advanceTimersByTimeAsync(200));
       expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
       const attempts = mode.mock.calls.length;
       await act(() => vi.advanceTimersByTimeAsync(9000));

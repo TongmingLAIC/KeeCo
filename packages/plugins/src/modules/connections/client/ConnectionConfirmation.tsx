@@ -596,7 +596,7 @@ export function ConnectionConfirmation({
               {pairState === 'pending' && currentPair?.direction === 'outgoing' && (
                 <Button
                   mobileAction={mobile ? 'secondary' : undefined}
-                  variant="outlined"
+                  className="keeco-decision-cancel"
                   loading={busy}
                   onClick={() =>
                     void run(async () => {
@@ -635,7 +635,7 @@ export function ConnectionConfirmation({
           <>
             <p className="connection-scan-notes">{interfaceCopy('在企业站点查看并接受邀请。')}</p>
             <div className="connection-scan-actions">
-              <Button variant="outlined" onClick={onClose}>
+              <Button className="keeco-decision-cancel" onClick={onClose}>
                 {interfaceCopy('关闭')}
               </Button>
               <ConnectionBrowserButton url={enterpriseInvitationUrl(parsed.origin, parsed.code)}>

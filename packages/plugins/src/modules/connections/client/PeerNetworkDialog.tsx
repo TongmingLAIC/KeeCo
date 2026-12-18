@@ -209,9 +209,9 @@ export function PeerNetworkDialog({
               })}
             </p>
           )}
-          <div className="connection-scan-actions">
+          <div className="keeco-decision-actions">
             <Button
-              variant="outlined"
+              className="keeco-decision-cancel"
               loading={saving === 'stop'}
               disabled={busy}
               onClick={() => void save(false)}

@@ -93,11 +93,6 @@ import {
   type ExecutionTarget,
   type ToolCapability
 } from './execution/target.js';
-import {
-  canIssueRoutineLookup,
-  lookupPreviewTurn,
-  SessionLookupPreview
-} from './session-lookup.js';
 import type { ModelStreamDelta, ModelToolSpec } from './execution/model.js';
 import { measureModelInputSize } from './model-input-size.js';
 import { sessionToolEvidence } from './context-evidence.js';
@@ -2929,19 +2924,10 @@ export class AgentRunService {
     const sessionId =
       claim.call.kind === 'model' ? claim.run.input.sessionContext?.sessionId : undefined;
     const sessionPublish = sessionId ? this.onSessionModelDelta : undefined;
-    const offered = claim.call.input['tools'];
-    const deferLookupText =
-      sessionPublish &&
-      Array.isArray(offered) &&
-      offered.some((tool) => typeof tool?.id === 'string' && canIssueRoutineLookup(tool.id));
     if ((!publish || !contextId) && !sessionPublish) return { signal, beforeModelDispatch };
-    const lookupTurn = deferLookupText
-      ? lookupPreviewTurn((claim.call.input['transcript'] ?? []) as DriverTranscriptEntry[])
-      : null;
     const previewState = (streamEpoch: string) => ({
       streamEpoch,
-      chunkIndex: 0,
-      lookup: lookupTurn === null ? undefined : new SessionLookupPreview(lookupTurn)
+      chunkIndex: 0
     });
     let preview = previewState(claim.attempt.id);
     let resets = 0;
@@ -2995,7 +2981,6 @@ export class AgentRunService {
         try {
           if (sessionPublish && sessionId && channel !== 'reasoning') {
             const contentKind = channel === 'answer' ? 'text' : 'reasoning_summary';
-            if (channel === 'answer') text = epoch.lookup?.text(text) ?? text;
             const index = epoch.chunkIndex;
             const chunks = [...splitSessionPreviewText(text)];
             epoch.chunkIndex += chunks.length;

@@ -10,7 +10,11 @@
 }
 .mcp-input-actions {
   display: flex;
-  gap: 12px;
+  align-items: center;
   flex-wrap: wrap;
+  gap: var(--keeco-space-2);
   margin-top: 10px;
+}
+.mcp-input-actions > .keeco-decision-actions {
+  margin-inline-start: auto;
 }

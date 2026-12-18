@@ -11,7 +11,7 @@ import { trustedRouteEntry } from './trusted-route-entry.js';
 
 /** Read the owner's authorization activity. The ABI never supplies an actor. */
 export function buildTrustedCapabilityEntries(
-  permissions: CapabilityPermissions,
+  resolvePermissions: () => Promise<CapabilityPermissions | null>,
   resolveOwner: () => Promise<TrustedLocalOwnerView | null>
 ): Map<string, TrustedEntryHandler> {
   const retired = {
@@ -55,7 +55,12 @@ export function buildTrustedCapabilityEntries(
         code: 'permission_activity_unavailable',
         message: '暂时无法读取权限记录。'
       }),
-      context: async () => ({ permissions, actor })
+      async context() {
+        const permissions = await resolvePermissions();
+        const userId = await actor();
+        if (!permissions) throw new RouteError(503, 'execution_unavailable', '执行服务暂不可用。');
+        return { permissions, actor: () => userId };
+      }
     })
   );
   return entries;

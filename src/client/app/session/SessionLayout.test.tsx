@@ -308,8 +308,9 @@ const backHarness = vi.hoisted(() => ({
   listeners: [] as Array<(event: unknown) => void>
 }));
 
-function installBackCarrier(): void {
+function installBackCarrier(changeHints = false): void {
   const carrier = {
+    changeHints,
     request: (envelope: {
       key: string;
       operation: string;
@@ -358,6 +359,32 @@ it('reconciles a background generated title without remounting the editor', asyn
   expect(screen.queryByRole('link', { name: '新的会话' })).toBeNull();
   expect(screen.getByRole('textbox', { name: '局部编辑器' })).toBe(input);
   expect(input.value).toBe('未发送草稿');
+});
+it('refreshes a placeholder on the native home when a session changes', async () => {
+  vi.useFakeTimers();
+  installBackCarrier(true);
+  historyData.title = '新的会话';
+  function Recent() {
+    return <span>{useSharedSessionLayout()?.recentHistory?.sessions[0]?.title}</span>;
+  }
+  render(
+    <MemoryRouter>
+      <SessionLayout navigation={<span />}>
+        <Recent />
+      </SessionLayout>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  const reads = historyData.reads;
+  expect(reads).toBeGreaterThan(0);
+  historyData.title = '已生成的会话标题';
+  for (const listener of backHarness.listeners) listener({ kind: 'session.preview' });
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(historyData.reads).toBe(reads);
+  for (const listener of backHarness.listeners) listener({ kind: 'session.changed' });
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  expect(historyData.reads).toBe(reads + 1);
+  expect(screen.getByText('已生成的会话标题')).toBeTruthy();
 });
 it('uses the mounted session title notification without polling its placeholder', async () => {
   function ActiveContent() {

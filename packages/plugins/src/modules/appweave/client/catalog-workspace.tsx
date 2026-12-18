@@ -19,6 +19,7 @@ export default {
       ...(!generated && {
         overview: {
           summary: copy('从业务系统提取实体关系，生成可复用的技能。'),
+          featureLinks: [path + '?view=record', path + '?view=mapping', path + '?view=delivery'],
           highlights: [
             {
               key: 'capture',

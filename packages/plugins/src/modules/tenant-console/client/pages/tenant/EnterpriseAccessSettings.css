@@ -7,6 +7,15 @@
 .resource-access-targets .org-list-row {
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
 }
+.resource-request-reason {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.resource-access .resource-request-applicant {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .resource-access .org-list-row > :last-child {
   min-width: calc(var(--keeco-space-12) * 2);
   text-align: center;
@@ -60,5 +69,8 @@
   }
   .resource-access-list .org-list-row > span:nth-child(2) {
     text-align: center;
+  }
+  .resource-access .resource-request-applicant {
+    max-width: calc(var(--keeco-space-12) * 3);
   }
 }

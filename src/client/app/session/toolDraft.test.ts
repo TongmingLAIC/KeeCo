@@ -133,7 +133,6 @@ it('does not present meeting notes or memory arguments as a file write', () => {
   expect(describeToolDraft('meeting.notes.update', '{"text":"讨论预算').headline).toContain(
     '更新会议记录'
   );
-  expect(
-    describeToolDraft('capabilities.search', '{"query":"PPT presentation create').target
-  ).toBeUndefined();
+  for (const tool of ['tools.load', 'capabilities.search', 'catalog.search'])
+    expect(describeToolDraft(tool, '{"query":"PPT presentation create').target).toBeUndefined();
 });

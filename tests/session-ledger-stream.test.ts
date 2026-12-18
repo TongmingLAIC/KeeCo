@@ -597,12 +597,21 @@ it.each([64, 9000])(
               };
             }
           },
-          []
+          [
+            {
+              id: 'catalog.search',
+              version: '1.0.0',
+              sideEffect: 'none',
+              async run() {
+                return {};
+              }
+            }
+          ]
         )
       ]
     });
     const submitted = await service.submit(
-      { idempotencyKey: 'session-stream', prompt: 'test', tools: [] },
+      { idempotencyKey: 'session-stream', prompt: '搜索资料', tools: ['catalog.search'] },
       {
         principal: null,
         sessionContext: {

@@ -1,6 +1,7 @@
 import { isDeviceSetupProtocol } from '@keeco/contracts/language-protocol';
 import type { ReplyFeedbackInput, SessionItemView } from '@keeco/contracts';
 import {
+  mobileGatewayKeyImportSchema,
   mobileModelStatusSchema,
   mobileSessionCreateSchema,
   mobileSessionEditSchema,
@@ -60,7 +61,6 @@ import {
   ProviderProbe,
   type CatalogOwnerResolver,
   type SealedCredentialBox,
-  type CatalogActor,
   type ModelCatalogRouteContext,
   invalidModelCatalogRequest,
   createOwnModelRoute,
@@ -158,7 +158,8 @@ export async function openTrustedSessionStores(
   const admission = new LocalSessionAdmission(
     sqliteEngine(driver),
     new SqlAdmissionRunPort(sqliteEngine(driver)),
-    projects
+    projects,
+    { ignoreAttachedNotes: true }
   );
   const ledger = localRunLedger(driver);
   await applySessionDelegationSchema(driver);
@@ -308,6 +309,38 @@ function failEntry(detail: string): never {
   throw new TrustedEntryFailure('trusted_entry_failed', detail);
 }
 
+async function redeemGatewayKey(baseUrl: string, ticket: string): Promise<string> {
+  const failure = new RouteError(502, 'gateway_key_transfer_failed', '无法从网关导入 API Key。');
+  try {
+    const response = await fetch(`${baseUrl}/key-transfer/redeem`, {
+      method: 'POST',
+      credentials: 'omit',
+      redirect: 'error',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket }),
+      signal: AbortSignal.timeout(20_000)
+    });
+    if (response.status !== 200) {
+      await response.body?.cancel().catch(() => {});
+      if (response.status === 410)
+        throw new RouteError(410, 'gateway_key_transfer_expired', '二维码已失效，请重新生成。');
+      throw failure;
+    }
+    const body: unknown = await response.json();
+    if (
+      !isObject(body) ||
+      Object.keys(body).length !== 1 ||
+      typeof body.token !== 'string' ||
+      !/^keeco-sk-[0-9a-f]{48}$/.test(body.token)
+    )
+      throw failure;
+    return body.token;
+  } catch (error) {
+    if (error instanceof RouteError) throw error;
+    throw failure;
+  }
+}
+
 // -- the entries -------------------------------------------------------------
 
 /**
@@ -336,22 +369,7 @@ export function buildTrustedSessionEntries(
         'the local owner has no user scope; the conversation slice requires one'
       );
     }
-    return {
-      ownerId: localOwner.ownerId,
-      tenantId: localOwner.scope.tenantId,
-      userId: localOwner.scope.userId
-    };
-  };
-
-  // The SAME principal the catalog service scopes by on the desktop gateway:
-  // the live session's tenant/user, never admin (the mobile slice is the
-  // personal/MaaS 'own' scope only).
-  const requireCatalogActor = async (): Promise<{
-    base: { ownerId: string; tenantId: string; userId: string };
-    actor: CatalogActor;
-  }> => {
-    const base = await requireOwner();
-    return { base, actor: { tenantId: base.tenantId, userId: base.userId, admin: false } };
+    return localOwner;
   };
 
   const sessionEntry =
@@ -464,9 +482,14 @@ export function buildTrustedSessionEntries(
   const catalogMount = {
     invalid: refused(invalidModelCatalogRequest()),
     failure: (error: unknown) => refused(modelCatalogRouteFailure(error)),
-    async context(): Promise<ModelCatalogRouteContext> {
-      const { actor } = await requireCatalogActor();
-      return { actor: { ...actor, managementScope: 'own' }, service: stores().catalogService };
+    async context(): Promise<ModelCatalogRouteContext & { owner: TrustedLocalOwnerView }> {
+      const owner = await requireOwner();
+      const { tenantId, userId } = owner.scope;
+      return {
+        owner,
+        actor: { tenantId, userId, admin: false, managementScope: 'own' },
+        service: stores().catalogService
+      };
     }
   };
   const objectPayload = {
@@ -516,6 +539,28 @@ export function buildTrustedSessionEntries(
 
   const createProvider = withoutKeyPreview(
     trustedRouteEntry(createOwnProviderRoute, { ...catalogMount, payload: objectPayload })
+  );
+  const importGatewayProvider = withoutKeyPreview(
+    trustedRouteEntry(
+      {
+        ...createOwnProviderRoute,
+        operation: 'model.provider.importGateway',
+        async handler(ctx, input) {
+          const parsed = mobileGatewayKeyImportSchema.safeParse(input.body);
+          if (!parsed.success) throw invalidModelCatalogRequest();
+          const { origin, ticket, name, providerKey } = parsed.data;
+          const baseUrl = `${origin}/api/llm/v1`;
+          const apiKey = await redeemGatewayKey(baseUrl, ticket);
+          if (!sameTrustedOwner(ctx.owner, await resolveOwner()))
+            throw new RouteError(403, 'permission_denied', '本机账号已变更，请重新扫码。');
+          return createOwnProviderRoute.handler(ctx, {
+            ...input,
+            body: { providerKey, name, baseUrl, apiKey }
+          });
+        }
+      },
+      { ...catalogMount, payload: objectPayload }
+    )
   );
   const updateProvider = withoutKeyPreview(
     trustedRouteEntry(updateOwnProviderRoute, {
@@ -589,6 +634,7 @@ export function buildTrustedSessionEntries(
     ],
     ['model.settings.get', modelSettingsGet],
     ['model.provider.save', modelProviderSave],
+    ['model.provider.importGateway', importGatewayProvider],
     ['model.model.save', modelModelSave]
   ]);
 }
