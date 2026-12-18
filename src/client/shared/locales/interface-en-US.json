@@ -14845,6 +14845,8 @@
   "近 1 天": "Last day",
   "近 30 天": "Last 30 days",
   "更新于 {{time}}": "Updated {{time}}",
+  "作者 {{name}}": "By {{name}}",
+  "{{count}} 次安装": "{{count}} installs",
   "本版说明：{{text}}": "What changed: {{text}}",
   "自动刷新": "Auto-refresh",
   "每 15 秒自动刷新": "Refresh every 15 seconds",
