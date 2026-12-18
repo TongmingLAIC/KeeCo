@@ -62,3 +62,27 @@ it('shows an unavailable result once a succeeded job lost its video', async () =
   expect(await screen.findByText('视频不可用')).toBeTruthy();
   expect(screen.queryByText('正在保存视频')).toBeNull();
 });
+
+it('explains an expired video output instead of a generic failure', async () => {
+  vi.mocked(apiQuery).mockResolvedValue({
+    data: [
+      {
+        id: 'job-3',
+        status: 'succeeded',
+        progress: null,
+        canCancel: false,
+        cancelRequested: false,
+        delivery: 'unavailable',
+        billing: 'recorded',
+        errorCode: 'video_output_expired',
+        createdAt: '2026-12-18T01:00:00Z'
+      }
+    ]
+  });
+  renderWithQueryClient(
+    <App>
+      <ModelVideoJobs modelId="video-model" />
+    </App>
+  );
+  expect(await screen.findByText(/视频输出已过期/)).toBeTruthy();
+});
