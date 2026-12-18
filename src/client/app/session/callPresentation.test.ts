@@ -649,6 +649,32 @@ it('names data validation spreadsheet edits and their kind and operator enums in
   });
 });
 
+it('names sheet view mode and calc mode edits and translates their mode enums', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 7,
+        commands: JSON.stringify([
+          { type: 'setSheetViewMode', sheetId: 's1', mode: 'pageLayout' },
+          { type: 'setCalcMode', mode: 'manual' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['setSheetViewMode', 'setCalcMode', 'pageLayout'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 7,
+    修改内容: [
+      { 操作: '设置工作表视图', 模式: '页面布局' },
+      { 操作: '设置计算模式', 模式: '手动' }
+    ]
+  });
+});
+
 it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
   const commands = JSON.stringify([
     {

@@ -255,6 +255,8 @@ function officeCommands(value: unknown, language: string): unknown {
     setHyperlink: interfaceCopy('设置超链接', {}, language),
     setFilterColumn: interfaceCopy('设置列筛选', {}, language),
     setDataValidation: interfaceCopy('设置数据验证', {}, language),
+    setSheetViewMode: interfaceCopy('设置工作表视图', {}, language),
+    setCalcMode: interfaceCopy('设置计算模式', {}, language),
     setSlideSize: interfaceCopy('设置幻灯片比例', {}, language),
     setElementOrder: interfaceCopy('调整对象层次', {}, language)
   };
@@ -308,7 +310,8 @@ function officeCommands(value: unknown, language: string): unknown {
     kind: '验证类型',
     operator: '比较方式',
     value1: '值1',
-    value2: '值2'
+    value2: '值2',
+    mode: '模式'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
@@ -335,6 +338,13 @@ function officeCommands(value: unknown, language: string): unknown {
       lessThanOrEqual: interfaceCopy('小于等于', {}, language),
       equal: interfaceCopy('等于', {}, language),
       notEqual: interfaceCopy('不等于', {}, language)
+    },
+    mode: {
+      normal: interfaceCopy('普通', {}, language),
+      pageLayout: interfaceCopy('页面布局', {}, language),
+      pageBreakPreview: interfaceCopy('分页预览', {}, language),
+      auto: interfaceCopy('自动', {}, language),
+      manual: interfaceCopy('手动', {}, language)
     }
   };
   const label = (key: string, entry: unknown) => {
