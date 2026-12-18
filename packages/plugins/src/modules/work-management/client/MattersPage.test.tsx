@@ -201,6 +201,7 @@ it('shows a fact’s validity and where and when it was recorded', () => {
       summary: '交付日期为 9 月 15 日',
       sourceRef: 'message-12',
       recordedAt: '2026-09-06T10:00:00Z',
+      occurredAt: '2026-09-05T08:00:00Z',
       validity: 'pending_verification'
     }
   ];
@@ -212,6 +213,7 @@ it('shows a fact’s validity and where and when it was recorded', () => {
   expect(screen.getByText('message-12')).toBeTruthy();
   expect(screen.getByText('delivery_date')).toBeTruthy();
   expect(screen.getByText('记录时间')).toBeTruthy();
+  expect(screen.getByText('发生时间')).toBeTruthy();
 });
 
 it('opens a direct historical link without starting or editing a workflow', () => {
