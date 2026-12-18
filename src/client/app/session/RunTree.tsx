@@ -465,8 +465,11 @@ function ToolCallTree({
         <ApprovalResult item={item} items={descendants} />
       </div>
       {expanded && view.status === 'succeeded' ? (
-        payload.tool === 'device.weather.read' ? <DeviceWeather result={view.callResult}/> :
+        payload.tool === 'device.weather.read' ? (
+          <DeviceWeather result={view.callResult} />
+        ) : (
           <DeviceCodeCopy tool={payload.tool} result={view.callResult} />
+        )
       ) : null}
       {expanded ? (
         <div className={css.bodyWrap}>
