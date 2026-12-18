@@ -44,8 +44,8 @@ export function mountLocalPluginDirectory(options: {
   shipped: ReadonlySet<string>;
 }) {
   const { app, db, root, service, artifacts, owner, shipped } = options;
-  const revisions = (actor: LocalActor) =>
-    service.listRevisions(trustedStandardUser(actor.tenantId, actor.userId));
+  const revisions = (actor: LocalActor, packageKey?: string) =>
+    service.listRevisions(trustedStandardUser(actor.tenantId, actor.userId), packageKey);
   return mountResourceDirectory(
     app,
     db,
@@ -113,9 +113,7 @@ export function mountLocalPluginDirectory(options: {
       async adopt(actor, _path, files, prior) {
         const supply = packageSupply(files);
         if (shipped.has(supply.packageKey)) throw new Error('local_plugin_shipped_package');
-        const saved = (await revisions(actor)).filter(
-          (row) => row.packageKey === supply.packageKey
-        );
+        const saved = await revisions(actor, supply.packageKey);
         const priorRevision = prior && saved.find((row) => row.packageId === prior.id);
         if (prior && !priorRevision) throw new Error('local_plugin_identity_changed');
         const same = saved.find((item) => item.digest === supply.digest);

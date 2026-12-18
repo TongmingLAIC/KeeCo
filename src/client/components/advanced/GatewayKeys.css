@@ -537,6 +537,22 @@
   flex-wrap: wrap;
   gap: var(--keeco-space-2);
 }
-.gateway-key-footer > button:last-child {
+.gateway-key-footer > button:first-child:not(:last-child) {
+  margin-inline-end: auto;
+}
+.gateway-key-footer > button:only-child {
   margin-inline-start: auto;
+}
+
+.gateway-key-transfer {
+  display: grid;
+  justify-items: center;
+  gap: var(--keeco-space-2);
+  text-align: center;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gateway-key-transfer small {
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-text-secondary);
 }

@@ -162,8 +162,8 @@ export function LocalDeviceAuthorization({
       footer={
         pending ? (
           <Button
-            color={expired ? 'primary' : 'default'}
-            variant={expired ? 'solid' : 'outlined'}
+            type={expired ? 'primary' : 'default'}
+            className={expired ? undefined : 'keeco-decision-cancel'}
             loading={busy}
             onClick={expired ? start : close}
           >

@@ -1,4 +1,15 @@
-# Brand Logo Attribution
+# KeeCo icons and brands
+
+| Artwork                        | Figma Spectrum                                                                       | Client entry point                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| KeeCo mark and wordmark        | [Brand / KeeCo](https://www.figma.com/design/1vTa87nzT7a1nUJPffhqSR?node-id=282-447) | `@keeco/shared/productBrand`                                                                                         |
+| Service, model and agent logos | [Brands](https://www.figma.com/design/1vTa87nzT7a1nUJPffhqSR?node-id=278-435)        | Named exports from `@keeco/shared/assets/logos` for fixed identities, `@keeco/shared/brandLogos` for provider lookup |
+| Navigation and actions         | [Interface](https://www.figma.com/design/1vTa87nzT7a1nUJPffhqSR?node-id=278-444)     | `NavigationIcon` for the workspace, `consoleIconNames` for both consoles                                             |
+| Color icons                    | [Spectrum](https://www.figma.com/design/1vTa87nzT7a1nUJPffhqSR?node-id=0-1)          | `SpectrumIcon`                                                                                                       |
+
+Use the component description to find the matching export. After replacing brand artwork, run `node scripts/sync-product-brand.mjs` from the repository root to refresh public and bundled plugin copies.
+
+## Brand logo attribution
 
 Primary sources used in this snapshot:
 

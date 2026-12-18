@@ -8,6 +8,7 @@ import {
 import { searchStandardPlugins } from '../workspace-search-plugins.js';
 import { localSearchSources } from '../local-workspace-search-sources.js';
 import { requestOwner } from '../host.js';
+import { externalAgentAuthorized } from '../external-agents.js';
 import { executionValueDigest } from '@keeco/agent-runtime';
 import { isKnowledgeSubscription, sessionPluginSelectionKey } from '@keeco/contracts';
 import { SessionAgentProviders } from '@keeco/plugins/agents';
@@ -19,6 +20,7 @@ import {
   type SessionCatalogStore
 } from '../session-catalog.js';
 import { installedSessionSkillProvider } from '../session-skill-providers.js';
+import { readSessionStandardProducts } from '../session-product-catalog.js';
 import { sessionPluginContextIdentity } from '../session-plugin-context.js';
 import type { Principal, SessionPluginSelection } from '@keeco/contracts';
 import { AgentRunOrchestrator, type BridgedRunRouter } from '@keeco/execution-plane';
@@ -223,9 +225,20 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
       return current?.tenantId === actor.tenantId && current.userId === actor.userId;
     },
     plugins: (actor) => readLocalCordisCatalog(actor, true),
+    standardProducts: (actor) =>
+      readSessionStandardProducts(d.standardPluginService, actor, {
+        workspaceId: config.runtime.workspaceId,
+        hostBundles,
+        localFiles: d.pluginPlatform?.localFiles
+      }),
     skills: (actor) => sessionSkills.list(actor),
     agents: () => d.localAgents ?? null,
     externalAgents: async () => (await d.externalDiscovery?.scan()) ?? [],
+    externalAgentAuthorized: async (actor, provider) => {
+      const permissions = d.localPermissions;
+      if (!permissions?.definition(`external.${provider}.run`)?.registered) return undefined;
+      return externalAgentAuthorized(permissions, actor.userId, provider);
+    },
     store: localCatalogStore,
     community: async (actor) => {
       const scope = {

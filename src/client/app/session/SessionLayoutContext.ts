@@ -11,6 +11,7 @@ export interface SessionLayoutContext {
     sessions: SessionSummary[];
     home?: {
       catalog: ReturnType<typeof useProjectsCatalog>;
+      href?: string;
       scrollTop?: { current: number };
       hasMore: boolean;
       loadMore?: () => void;

@@ -45,6 +45,7 @@ export function catalogStatus(
 }
 
 export function catalogStatusLabel(state: string) {
+  if (state === 'enterprise-grant-required') return copy('企业未授权');
   if (state === 'cordis-loaded') return copy('已加载');
   if (state === 'cordis-not-loaded') return copy('未加载');
   if (state === 'cordis-other-host') return copy('其他宿主提供');

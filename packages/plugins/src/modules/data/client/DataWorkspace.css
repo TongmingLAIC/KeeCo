@@ -37,9 +37,6 @@
     }
   }
 }
-.plugin-stage-overlay .plugin-stage-footer .data-ingest-submit:enabled {
-  background: var(--keeco-catalog-accent);
-}
 .plugin-stage-form .plugin-stage-fields .data-publish-facts + textarea {
   height: 72px;
 }

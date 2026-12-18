@@ -110,10 +110,7 @@ import {
 } from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
 import {
-  canIssueRoutineLookup,
-  SessionLookupPreview,
   sessionThinkingPreview,
-  lookupPreviewTurn,
   selectedToolArgumentsSchema,
   modelFacingToolSchema,
   ReferenceMaterialChangedError
@@ -290,6 +287,7 @@ export function needsSessionPlugins(
 
 /** Start input for one bridged agent run. */
 export interface AgentRunStartInput {
+  readonly localTimeAtStart?: string;
   readonly waitForChild?: NativeChildWait;
   /** Rebuild a host-owned view on a proven live continuation through the normal tool boundary. */
   readonly restoreBrowserPage?: (
@@ -1346,7 +1344,10 @@ export class AgentRunBridge {
                     nativeSessionInstructions(
                       input.executionBinding!.sessionGuidanceVersion,
                       canCoordinateMembers
-                    )
+                    ),
+                    input.localTimeAtStart
+                      ? `本次请求开始时的设备本地时间（含日期、星期和 UTC 偏移）为 ${input.localTimeAtStart}。以此解析相对时间，无需为此查找工具或访问位置。优先使用已提供的操作。可在同一范围完成的查询尽量合并，只请求必要字段，已有充分信息时停止搜索。`
+                      : ''
                   ]
                     .filter(Boolean)
                     .join('\n\n')
@@ -1399,7 +1400,8 @@ export class AgentRunBridge {
                       ? [...skills, ...surface.productSummaries]
                       : skills,
                     surface.query,
-                    preferred
+                    preferred,
+                    tools.has('catalog.search')
                   )
                 );
               } else if (surface) {
@@ -3214,14 +3216,6 @@ function attachDurableDispatch(
       let usage: StreamChunk | undefined;
       let observedChunk = false;
       let modelOutputObserved = false;
-      // US06: preview frame ordinal within THIS dispatch (attempt = epoch).
-      // Text before tool selection has no final-answer phase. Let the settled
-      // receipt publish it once its role is known. Explicit finish summaries
-      // and calls without a lookup route retain their live previews.
-      const deferLookupText =
-        !!committedModel && options.tools?.some((tool) => canIssueRoutineLookup(tool.name));
-      const lookupTurn = !!deferLookupText && lookupPreviewTurn(options.messages);
-      let lookupPreview = new SessionLookupPreview(lookupTurn);
       let previewChunkIndex = 0;
       let previewEpoch = attemptId;
       let clearedBlocks = 0;
@@ -3503,7 +3497,6 @@ function attachDurableDispatch(
           }
           if (chunk.type === 'stream-reset') {
             thinking?.('reset');
-            lookupPreview = new SessionLookupPreview(lookupTurn);
             retractToolDrafts();
             if (previewChunkIndex)
               retractPreview(
@@ -3525,11 +3518,7 @@ function attachDurableDispatch(
           ) {
             // A large provider delta is split, never silently truncated.
             // The exact dispatch receipt later corrects this provisional text.
-            const text =
-              deferLookupText && chunk.type === 'text-delta'
-                ? lookupPreview.text(chunk.text)
-                : chunk.text;
-            for (const delta of splitSessionPreviewText(text)) {
+            for (const delta of splitSessionPreviewText(chunk.text)) {
               try {
                 preview.publish({
                   runId: ownership.runId,

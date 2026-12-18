@@ -25,6 +25,7 @@ import type {
   TrustedHttpOpenRequest,
   TrustedTimerFacility
 } from '../apps/mobile/src/trusted-abi.js';
+import type { TrustedDeviceFacility } from '../apps/mobile/src/trusted-device.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 
 /**
@@ -90,6 +91,23 @@ const ANSWER = PIECE_1 + PIECE_2;
 const sseData = (payload: unknown): string => `data: ${JSON.stringify(payload)}\n\n`;
 const deltaChunk = (text: string): string =>
   sseData({ choices: [{ index: 0, delta: { content: text } }] });
+function toolResponse(
+  id: string,
+  name: string,
+  args: Record<string, unknown>
+): Extract<ScriptedResponse, { kind: 'sse' }> {
+  const fn = { name, arguments: JSON.stringify(args) };
+  const delta = { tool_calls: [{ index: 0, id, type: 'function', function: fn }] };
+  return {
+    kind: 'sse',
+    mode: 'auto',
+    chunks: [
+      sseData({ choices: [{ index: 0, delta }] }),
+      sseData({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) +
+        'data: [DONE]\n\n'
+    ]
+  };
+}
 const finishChunk = (): string =>
   sseData({
     choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
@@ -371,6 +389,7 @@ async function raw(host: TrustedEngineHost, entry: string, payload: unknown): Pr
 }
 
 interface ChatHost {
+  hints: boolean[];
   host: TrustedEngineHost;
   binding: NodeSqliteBinding;
   http: FakeHttp;
@@ -389,7 +408,8 @@ interface ChatHost {
 async function freshChatHost(
   path: string,
   clockMs: number,
-  platform?: 'ios' | 'android'
+  platform?: 'ios' | 'android',
+  device?: TrustedDeviceFacility
 ): Promise<ChatHost> {
   const source = await readFile(BUNDLE_FILE, 'utf8');
   const context = createContext(Object.create(null));
@@ -410,11 +430,14 @@ async function freshChatHost(
   const events = new FakeAsyncEvents();
   const timers = new FakeTimers(events);
   const http = new FakeHttp(events);
+  const hints: boolean[] = [];
   const { host } = adoptTrustedBundle(bundle, TRUSTED_HOST_ABI, nodeTimer);
   let closed = false;
   await host.engine.initialize({
     facilities: {
+      sessionChanged: (preview: boolean) => hints.push(preview),
       ...(platform ? { platform, files: nativeBytes().facility } : {}),
+      ...(device ? { device } : {}),
       crypto: cryptoFacility,
       sqlite: binding,
       clock: { now: () => clockMs },
@@ -426,6 +449,7 @@ async function freshChatHost(
     settings: SETTINGS
   });
   return {
+    hints,
     host,
     binding,
     http,
@@ -567,6 +591,357 @@ const settledPayloads = (poll: PollResult): Record<string, unknown>[] =>
 // -- the scenarios --------------------------------------------------------------
 
 describe('trusted chat execution slice (phase 5d full vertical)', () => {
+  it.each([
+    ['帮我设置一个明早 7:30 的闹钟', 'device_alarm_set', 'execute'],
+    ['定个闹钟吧，下午17点，提醒我下班', 'device_alarm_set', 'execute'],
+    ['定个闹钟吧，下午六点，提醒我出门', 'device_alarm_set', 'execute'],
+    ['设一个明早八点的闹钟提醒我开会', 'device_alarm_set', 'execute'],
+    ['相册有多少张照片，自拍有几张', 'device_photos_read', 'execute'],
+    ['手机里有多少张照片？', 'device_photos_read', 'execute'],
+    ['帮我定个 7:30 的闹钟', null, 'unsupported'],
+    ['帮我定个明早七点的闹钟', null, 'ask'],
+    ['不要设置闹钟，也不要查看相册。', null, 'execute'],
+    ['给我写一首关于秋天的诗', null, 'execute']
+  ] as const)(
+    'offers relevant available tools on the first request without executing them: %s',
+    async (text, expected, mode) => {
+      await withFile(async (path) => {
+        const actions = [
+          ...(mode === 'unsupported' ? [] : ['alarm.set']),
+          'timer.start',
+          'reminders.read',
+          'reminder.complete',
+          'reminder.location',
+          'contact.create',
+          'sms.compose',
+          'calendar.create',
+          'weather.read',
+          'status.read',
+          'location.read',
+          'maps.open',
+          'link.open',
+          'document.scan',
+          'music.read',
+          'steps.read',
+          'folders.read',
+          'folder.list',
+          'mail.compose',
+          'notification.schedule',
+          'contacts.read',
+          'reminder.create',
+          'maps.route',
+          'maps.search',
+          'calendar.read',
+          'calendars.read',
+          'event.create',
+          'albums.read',
+          'photo.save',
+          'photos.read',
+          'photo.fetch',
+          'media.pick',
+          'settings.read'
+        ];
+        const started = vi.fn();
+        const engine = await freshChatHost(path, Date.now(), 'ios', {
+          call(operation) {
+            if (operation === 'start') started();
+            return JSON.stringify({ value: operation === 'describe' ? { actions } : null });
+          }
+        });
+        try {
+          const { host, http } = engine;
+          await ok(host, 'owner.bootstrap', null);
+          await configureModel(host);
+          if (expected === 'device_alarm_set') {
+            const at = new Date(Date.now() + 3_600_000);
+            at.setSeconds(0, 0);
+            http.enqueue(toolResponse('alarm', expected, { at: at.toISOString(), label: '测试' }));
+          } else http.enqueue({ kind: 'hold-headers' });
+          const { submissionToken } = await ok(host, 'session.draft.create', null);
+          await ok(host, 'session.input.submit', {
+            submissionToken,
+            kind: 'advance',
+            text,
+            executionOptions: {
+              taskMode: mode === 'ask' ? 'ask' : 'execute',
+              approvalMode: 'on_demand'
+            }
+          });
+          await waitFor(() => http.opened.length === 1, 'first model request');
+          const body = JSON.parse(http.opened[0]!.body!) as {
+            tools: { function: { name: string } }[];
+          };
+          const names = body.tools.map((tool) => tool.function.name);
+          expect(names).toContain('tools_load');
+          expect(http.opened[0]!.body!).toMatch(
+            /本次请求开始时的设备本地时间.+?T\d\d:\d\d:\d\d[+-]\d\d:\d\d 星期/
+          );
+          const device = names.filter((name) => name.startsWith('device_'));
+          if (expected) expect(device).toContain(expected);
+          else expect(device).toEqual([]);
+          expect(device.length).toBeLessThanOrEqual(3);
+          if (expected === 'device_alarm_set') {
+            await waitFor(
+              () =>
+                engine.binding.execute(
+                  "SELECT 1 FROM agent_run_tool_approvals WHERE tool_name = 'device.alarm.set' AND status = 'pending'",
+                  []
+                ).rows.length === 1,
+              'approval for the first tool call'
+            );
+            expect(http.opened).toHaveLength(1);
+          }
+          expect(started).not.toHaveBeenCalled();
+        } finally {
+          await engine.close();
+        }
+      });
+    }
+  );
+
+  it('gets aggregate and album counts with one review and no media records', async () => {
+    await withFile(async (path) => {
+      const requests: unknown[] = [];
+      const engine = await freshChatHost(path, Date.now(), 'ios', {
+        call(operation, input) {
+          if (operation === 'describe')
+            return JSON.stringify({
+              value: {
+                actions: ['photos.read', 'albums.read', 'photo.fetch'],
+                photoBreakdown: true
+              }
+            });
+          if (operation === 'start')
+            return JSON.stringify({ value: requests.push(JSON.parse(input)) });
+          if (operation === 'poll')
+            return JSON.stringify({
+              value: {
+                status: 'completed',
+                records: [],
+                totalCount: 42,
+                photoCount: 39,
+                videoCount: 3,
+                albums: [{ title: 'Sample', count: 8 }]
+              }
+            });
+          return JSON.stringify({ value: null });
+        }
+      });
+      try {
+        const { host, http } = engine;
+        await ok(host, 'owner.bootstrap', null);
+        await configureModel(host);
+        http.enqueue(
+          toolResponse('summary', 'device_photos_read', { countOnly: true, includeAlbums: true })
+        );
+        http.enqueue({ kind: 'hold-headers' });
+        const { submissionToken } = await ok(host, 'session.draft.create', null);
+        await ok(host, 'session.input.submit', {
+          submissionToken,
+          kind: 'advance',
+          text: '统计相册照片总数和各个相簿的数量'
+        });
+        await waitFor(() => http.opened.length === 2, 'summary receipt');
+        expect(http.opened[0]!.body!).toContain('includeAlbums');
+        expect(requests).toEqual([
+          expect.objectContaining({
+            action: 'photos.read',
+            input: expect.objectContaining({ countOnly: true, includeAlbums: true })
+          })
+        ]);
+        expect(requests[0]).not.toHaveProperty('approved');
+        expect(requests[0]).not.toHaveProperty('continuation');
+        const message = JSON.parse(http.opened[1]!.body!).messages.find(
+          (row: { tool_call_id?: string }) => row.tool_call_id === 'summary'
+        );
+        expect(JSON.parse(nativeToolResultJson(message.content))).toMatchObject({
+          photoCount: 39,
+          videoCount: 3,
+          albums: [{ title: 'Sample', count: 8 }],
+          records: []
+        });
+      } finally {
+        await engine.close();
+      }
+    });
+  });
+
+  it('sends the confirmed image to the configured model once without reopening the picker', async () => {
+    await withFile(async (path) => {
+      const bytes = Buffer.from([255, 216, 255, 224, 0, 16, 1, 2, 3, 255, 217]);
+      const starts: string[] = [];
+      const engine = await freshChatHost(path, Date.now(), 'ios', {
+        call(operation, input) {
+          const args = JSON.parse(input);
+          if (operation === 'describe')
+            return JSON.stringify({ value: { actions: ['photo.fetch'] } });
+          if (operation === 'start') return JSON.stringify({ value: starts.push(args.action) });
+          if (operation === 'poll')
+            return JSON.stringify({
+              value: {
+                status: 'completed',
+                sizeBytes: bytes.length,
+                mediaType: 'image/jpeg',
+                name: 'sample.jpg'
+              }
+            });
+          if (operation === 'read') return JSON.stringify({ value: bytes.toString('base64') });
+          return JSON.stringify({ value: null });
+        }
+      });
+      try {
+        const { host, http } = engine;
+        await ok(host, 'owner.bootstrap', null);
+        await configureModel(host);
+        http.enqueue(toolResponse('load', 'tools_load', { names: ['device.photo.fetch'] }));
+        http.enqueue(toolResponse('selected', 'device_photo_fetch', { ref: 'sample' }));
+        http.enqueue({ kind: 'hold-headers' });
+        const { submissionToken } = await ok(host, 'session.draft.create', null);
+        await ok(host, 'session.input.submit', {
+          submissionToken,
+          kind: 'advance',
+          text: '描述选中的图片'
+        });
+        await waitFor(() => http.opened.length === 3, 'request with confirmed image');
+        const body = http.opened[2]!.body!;
+        expect(starts).toEqual(['photo.fetch']);
+        expect(body.split('data:image/jpeg;base64,' + bytes.toString('base64'))).toHaveLength(2);
+        expect(http.opened[1]!.body!).not.toContain('data:image');
+      } finally {
+        await engine.close();
+      }
+    });
+  });
+
+  it('bounds old device pages, rereads an exact range and carries only small receipts into the next turn', async () => {
+    await withFile(async (path) => {
+      const starts: { input: { cursor?: string }; approved?: boolean; continuation?: boolean }[] =
+        [];
+      const engine = await freshChatHost(path, Date.now(), 'ios', {
+        call(operation, input) {
+          if (operation === 'describe')
+            return JSON.stringify({ value: { actions: ['photos.read'] } });
+          if (operation === 'start')
+            return JSON.stringify({ value: starts.push(JSON.parse(input)) });
+          if (operation !== 'poll') return JSON.stringify({ value: null });
+          const { id } = JSON.parse(input);
+          const records = Array.from({ length: 100 }, (_, row) => ({
+            ref: `page-${id}-record-${row}-${'x'.repeat(64)}`,
+            takenAt: '2026-01-02T10:30:00Z',
+            width: 1024,
+            height: 768,
+            favorite: false,
+            screenshot: false,
+            kind: 'photo'
+          }));
+          return JSON.stringify({
+            value: { status: 'completed', records, ...(id < 3 ? { cursor: String(id * 100) } : {}) }
+          });
+        }
+      });
+      try {
+        const { host, http, binding } = engine;
+        await ok(host, 'owner.bootstrap', null);
+        await configureModel(host);
+        http.enqueue(toolResponse('load', 'tools_load', { names: ['device.photos.read'] }));
+        for (let page = 1; page <= 3; page++) {
+          http.enqueue(
+            toolResponse(`page-${page}`, 'device_photos_read', {
+              limit: 100,
+              ...(page > 1 ? { cursor: String((page - 1) * 100) } : {})
+            })
+          );
+        }
+        const chunks: (string | Buffer)[] = [];
+        http.enqueue({ kind: 'sse', mode: 'gated', chunks });
+        const { submissionToken } = await ok(host, 'session.draft.create', null);
+        const question = '请分页读取相册，核对照片的拍摄时间。';
+        const { sessionId } = await ok(host, 'session.input.submit', {
+          submissionToken,
+          kind: 'advance',
+          text: question
+        });
+        await waitFor(() => http.opened.length === 5, 'three completed photo reads');
+        const text = (index: number, id: string) => {
+          const { messages } = JSON.parse(http.opened[index]!.body!);
+          return nativeToolResultJson(
+            messages.find((message: { tool_call_id?: string }) => message.tool_call_id === id)
+              .content
+          );
+        };
+        const original = text(2, 'page-1');
+        const marker = 'page-1-record-50-';
+        const offset = original.indexOf(marker);
+        expect(offset).toBeGreaterThan(0);
+        expect(text(4, 'page-2')).toContain('page-2-record-50-');
+        expect(text(4, 'page-3')).toContain('page-3-record-50-');
+        const older = text(4, 'page-1');
+        expect(Buffer.byteLength(older)).toBeLessThanOrEqual(4096);
+        expect(older.includes(marker)).toBe(false);
+        const { read } = JSON.parse(older).historicalEvidence;
+        const expectedDigest = 'sha256:' + cryptoFacility.sha256Hex(original);
+        expect(read).toMatchObject({ tool: 'agent.result', part: 'result', expectedDigest });
+        const range = { callId: read.callId, part: read.part, offset, maxCharacters: 128 };
+        chunks.push(
+          ...toolResponse('readback', 'agent_result', { ...range, expectedDigest }).chunks
+        );
+        http.enqueue(
+          toolResponse('mismatch', 'agent_result', {
+            ...range,
+            expectedDigest: 'sha256:' + '0'.repeat(64)
+          })
+        );
+        const answer = '核对了三页中的拍摄时间。';
+        http.enqueue({ kind: 'sse', mode: 'auto', chunks: [deltaChunk(answer), finishChunk()] });
+        http.enqueue({ kind: 'hold-headers' });
+        const job = http.latestJobId();
+        for (let i = 0; i <= chunks.length; i++) http.step(job);
+        await waitFor(
+          () => http.opened.length === 7,
+          'readback with matching and mismatched digests'
+        );
+        expect(JSON.parse(text(5, 'readback'))).toMatchObject({
+          offset,
+          content: original.slice(offset, offset + 128),
+          contentDigest: expectedDigest
+        });
+        expect(text(6, 'mismatch')).toContain('tool_evidence_changed_or_unavailable');
+        expect(text(6, 'mismatch')).not.toContain(marker);
+        expect(
+          starts.map(({ input, approved, continuation }) => [input.cursor, approved, continuation])
+        ).toEqual([
+          [undefined, undefined, undefined],
+          ['100', undefined, true],
+          ['200', undefined, true]
+        ]);
+        expect(binding.execute('SELECT tool_name FROM agent_run_tool_approvals', []).rows).toEqual(
+          []
+        );
+        await waitFor(
+          async () => settledPayloads(await pollEvents(host, String(sessionId))).length === 1,
+          'photo task settled'
+        );
+        const next = await ok(host, 'session.draft.create', null);
+        const followUp = '请给我写一首秋天的短诗。';
+        await ok(host, 'session.input.submit', {
+          submissionToken: next.submissionToken,
+          sessionId,
+          kind: 'advance',
+          text: followUp
+        });
+        await waitFor(() => http.opened.length === 8, 'unrelated next turn');
+        const nextRequest = JSON.parse(http.opened[7]!.body!);
+        expect(JSON.stringify(nextRequest.tools)).not.toContain('device_photos_read');
+        const messages = JSON.stringify(nextRequest.messages);
+        for (const part of [question, answer, followUp, marker]) expect(messages).toContain(part);
+        for (const page of [1, 2, 3])
+          expect(messages.includes(`page-${page}-record-51-`)).toBe(false);
+      } finally {
+        await engine.close();
+      }
+    });
+  }, 30_000);
+
   it('publishes one generated title while the first answer is still streaming', async () => {
     await withFile(async (path) => {
       const engine = await freshChatHost(path, Date.now(), 'ios');
@@ -815,17 +1190,7 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
       ['check', 'office_use', { operation: 'capabilities', arguments: { format: 'pptx' } }],
       ['create', 'office_use', create]
     ] as const) {
-      const fn = { name, arguments: JSON.stringify(args) };
-      const delta = { tool_calls: [{ index: 0, id, type: 'function', function: fn }] };
-      http.enqueue({
-        kind: 'sse',
-        mode: 'auto',
-        chunks: [
-          sseData({ choices: [{ index: 0, delta }] }),
-          sseData({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) +
-            'data: [DONE]\n\n'
-        ]
-      });
+      http.enqueue(toolResponse(id, name, args));
     }
     if (approvalMode === 'on_risk' && review) {
       http.enqueue({
@@ -1281,11 +1646,10 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
 
         // Chunk 1: preview text arrives BEFORE any terminal event.
         await waitFor(() => engine.http.reads >= 1, 'the first stream read');
+        expect(engine.hints).toContain(false);
+        engine.hints.length = 0;
         expect(engine.http.step(engine.http.latestJobId())).toBe(true);
-        await waitFor(
-          async () => (await pollEvents(engine.host, sessionId!)).previews.length > 0,
-          'the first preview frame'
-        );
+        await waitFor(() => engine.hints.length > 0, 'the first frame wake');
         const midStream = await pollEvents(engine.host, sessionId);
         expect(textPreviews(midStream)).toEqual([PIECE_1]);
         const previewItemId = String(midStream.previews[0]!.frame['itemId']);
@@ -1297,13 +1661,9 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         // Chunk 2: the next poll continues at nextPreviewSeq — only NEW
         // frames return (the dedup/replay cursor contract).
         await waitFor(() => engine.http.reads >= 2, 'the second stream read');
+        engine.hints.length = 0;
         expect(engine.http.step(engine.http.latestJobId())).toBe(true);
-        await waitFor(
-          async () =>
-            (await pollEvents(engine.host, sessionId!, midStream.nextPreviewSeq)).previews.length >
-            0,
-          'the second preview frame'
-        );
+        await waitFor(() => engine.hints.length > 0, 'the second frame wake');
         const continued = await pollEvents(engine.host, sessionId, midStream.nextPreviewSeq);
         expect(textPreviews(continued)).toEqual([PIECE_2]);
         expect(continued.previews[0]!.seq).toBeGreaterThan(midStream.nextPreviewSeq);

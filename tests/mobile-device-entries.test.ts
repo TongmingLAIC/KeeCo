@@ -136,6 +136,11 @@ it('rejects arbitrary URLs, telephony control codes and unbounded device request
   expect(start('contacts.read', { name: 'Ada', phoneNumber: '10086' })).toBe(false);
   expect(start('contacts.read', { cursor: '../x' })).toBe(false);
   expect(start('photos.read', {})).toBe(true);
+  expect(start('photos.read', { countOnly: true })).toBe(true);
+  expect(start('photos.read', { countOnly: true, includeAlbums: true })).toBe(true);
+  expect(start('photos.read', { includeAlbums: true })).toBe(false);
+  expect(start('photos.read', { countOnly: true, includeAlbums: true, album: 'one' })).toBe(false);
+  expect(start('photos.read', { countOnly: true, cursor: '100' })).toBe(false);
   expect(start('photos.read', { endAt: '2026-10-28T08:00:00Z', limit: 100 })).toBe(true);
   expect(
     start('photos.read', { startAt: '2026-10-28T08:00:00Z', endAt: '2026-10-27T08:00:00Z' })
@@ -144,6 +149,37 @@ it('rejects arbitrary URLs, telephony control codes and unbounded device request
   expect(start('photo.fetch', { ref: 'opaque', path: '/private/x' })).toBe(false);
   expect(start('status.read', {})).toBe(true);
   expect(start('location.read', { precise: true })).toBe(false);
+  const point = { latitude: 1.28, longitude: 103.86 };
+  expect(start('maps.route', { ...point, mode: 'walk' })).toBe(true);
+  expect(start('maps.route', { ...point, mode: 'walk', approximate: false })).toBe(false);
+  expect(start('maps.open', { ...point, latitude: 91, mode: 'drive' })).toBe(false);
+  expect(start('music.control', { command: 'queue' })).toBe(false);
+  expect(start('music.control', { command: 'queue', ref: '119' })).toBe(true);
+  expect(start('music.control', { command: 'pause', ref: '119' })).toBe(false);
+  expect(
+    start('reminder.location', {
+      ...point,
+      place: 'Shop',
+      title: 'Pick up item',
+      proximity: 'leave'
+    })
+  ).toBe(true);
+  expect(start('readingList.add', { url: 'https://user:secret@example.com/' })).toBe(false);
+  expect(
+    start('mail.compose', { to: 'a@example.com', subject: 'Hi\nCc:b@example.com', body: 'test' })
+  ).toBe(false);
+  expect(start('nfc.read', { open: true })).toBe(false);
+  expect(start('bluetooth.pick', { connect: true })).toBe(false);
+  expect(
+    start('health.summary', {
+      kind: 'sleep',
+      startAt: '2026-12-01T00:00:00Z',
+      endAt: '2026-12-09T00:00:00Z'
+    })
+  ).toBe(false);
+  expect(
+    start('alarm.set', { at: '2026-12-16T07:00:00+08:00', label: 'Wake up', shortcut: 'other' })
+  ).toBe(false);
   expect(start('reminder.create', { title: 'Buy milk', dueAt: '2026-12-16T08:00:00+08:00' })).toBe(
     true
   );
@@ -186,6 +222,7 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
   const calls: { operation: string; input: Record<string, unknown> }[] = [];
   let nativeSequence = 0;
   const nativeActions = new Map<number, string>();
+  let photoPage: Record<string, unknown> = {};
   let invalidCalendar = false;
   let arriving: unknown[] = [];
   const facility: TrustedDeviceFacility = {
@@ -194,7 +231,10 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
       calls.push({ operation, input });
       let value: unknown = null;
       if (operation === 'describe')
-        value = { actions: [...Object.keys(mobileDeviceActions), 'signals.pull'] };
+        value = {
+          actions: [...Object.keys(mobileDeviceActions), 'signals.pull'],
+          photoBreakdown: true
+        };
       if (operation === 'start') {
         value = ++nativeSequence;
         nativeActions.set(nativeSequence, input.action);
@@ -206,6 +246,12 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
           mediaType: 'image/png',
           name: 'photo.png'
         };
+      if (operation === 'poll' && nativeActions.get(input.id) === 'document.scan')
+        value = { status: 'completed', data: { text: 'Sample', pages: 1, truncated: false } };
+      if (operation === 'poll' && nativeActions.get(input.id) === 'mail.compose')
+        value = { status: 'completed', code: 'draft_saved' };
+      if (operation === 'poll' && nativeActions.get(input.id) === 'maps.route')
+        value = { status: 'completed', data: { distanceMeters: 1331, durationSeconds: 942 } };
       if (operation === 'poll' && nativeActions.get(input.id) === 'contact.pick')
         value = {
           status: 'completed',
@@ -227,6 +273,8 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
               ],
           truncated: false
         };
+      if (operation === 'poll' && nativeActions.get(input.id) === 'photos.read')
+        value = { status: 'completed', records: [], ...photoPage };
       if (operation === 'poll' && nativeActions.get(input.id) === 'calendar.read')
         value = {
           status: 'completed',
@@ -406,6 +454,57 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     expect(exported.id).toBeTypeOf('string');
     expect(calls.filter((call) => call.operation === 'present')).toHaveLength(2);
     await call('device.cancel', { id: exported.id });
+    for (const action of ['print.pdf', 'wallet.add']) {
+      const invalid = await call('device.start', {
+        action,
+        input: { attachmentId: result.attachmentId }
+      });
+      expect(await call('device.poll', { id: invalid.id })).toEqual({
+        status: 'failed',
+        code: action === 'print.pdf' ? 'invalid_pdf' : 'invalid_pass'
+      });
+      await call('device.cancel', { id: invalid.id });
+    }
+    expect(calls.filter((call) => call.operation === 'present')).toHaveLength(2);
+    const mail = await call('device.start', {
+      action: 'mail.compose',
+      input: {
+        attachmentId: result.attachmentId,
+        to: 'recipient@example.com',
+        subject: 'Sample',
+        body: 'See attachment'
+      }
+    });
+    expect(calls.filter((call) => call.operation === 'present')).toHaveLength(3);
+    expect(await call('device.poll', { id: mail.id })).toEqual({
+      status: 'completed',
+      code: 'draft_saved'
+    });
+    await call('device.cancel', { id: mail.id });
+    const scan = await call('device.start', { action: 'document.scan', input: { format: 'text' } });
+    expect(await call('device.poll', { id: scan.id })).toEqual({
+      status: 'completed',
+      data: { text: 'Sample', pages: 1, truncated: false }
+    });
+    await call('device.cancel', { id: scan.id });
+    const invalidPDF = await call('device.start', {
+      action: 'document.scan',
+      input: { format: 'pdf' }
+    });
+    expect(await call('device.poll', { id: invalidPDF.id })).toMatchObject({ status: 'failed' });
+    await call('device.cancel', { id: invalidPDF.id });
+    const route = await call('device.start', {
+      action: 'maps.route',
+      input: { mode: 'walk', latitude: 1.28, longitude: 103.86 }
+    });
+    expect(calls.filter((call) => call.operation === 'start').at(-1)?.input.input).toMatchObject({
+      approximate: true
+    });
+    expect(await call('device.poll', { id: route.id })).toEqual({
+      status: 'completed',
+      data: { distanceMeters: 1331, durationSeconds: 942 }
+    });
+    await call('device.cancel', { id: route.id });
     const picked = await call('device.start', { action: 'file.pick', input: {} });
     expect(await call('device.poll', { id: picked.id })).toMatchObject({
       status: 'completed',
@@ -482,6 +581,13 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
       'albums.read'
     ].map((action) => ({ ...tool, capability: 'device.' + action, component: component! }));
     const guards = vi.spyOn(db, 'withCommitGuard');
+    const resolveAll = plugins.components.resolveAll!;
+    resolveOwner.mockClear();
+    await resolveAll(principal, photoTools.slice(0, 1));
+    const oneResolution = resolveOwner.mock.calls.length;
+    resolveOwner.mockClear();
+    expect(await resolveAll(principal, photoTools)).toEqual(photoTools.map(() => component));
+    expect(resolveOwner.mock.calls.length).toBe(oneResolution);
     const commit = async (tools: typeof photoTools) => {
       resolveOwner.mockClear();
       await plugins.components.withCommitGuard(principal, tools, () => db.query('SELECT 1'));
@@ -491,6 +597,9 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     expect(await commit(photoTools)).toBe(single);
     expect(guards.mock.lastCall?.[0]).toHaveLength(1);
     const calendarTool = { ...tool, capability: 'device.calendar.read' };
+    await expect(
+      resolveAll(principal, [...photoTools, { ...calendarTool, component: component! }])
+    ).rejects.toThrow('plugin_component_changed');
     await commit([
       ...photoTools,
       { ...calendarTool, component: (await plugins.components.resolve(principal, calendarTool))! }
@@ -600,6 +709,73 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
       await call('device.cancel', { id: job.id });
       return result;
     };
+    const summary = {
+      totalCount: 20,
+      photoCount: 16,
+      videoCount: 4,
+      albums: [{ title: 'test', count: 5 }]
+    };
+    photoPage = summary;
+    expect(await perform('photos.read', { countOnly: true, includeAlbums: true })).toEqual({
+      status: 'completed',
+      records: [],
+      ...summary
+    });
+    expect(await perform('photos.read', { countOnly: true })).toEqual({
+      status: 'completed',
+      records: [],
+      totalCount: 20
+    });
+    for (const bad of [
+      { photoCount: 2 },
+      { albums: [{ title: 'test', count: 5, ref: 'hidden' }] },
+      { albums: Array(101).fill(summary.albums[0]) }
+    ]) {
+      photoPage = { ...summary, ...bad };
+      expect(await perform('photos.read', { countOnly: true, includeAlbums: true })).toEqual({
+        status: 'failed',
+        code: 'device_operation_failed'
+      });
+    }
+    for (const totalCount of [0, 2400]) {
+      photoPage = { totalCount };
+      expect(await perform('photos.read', { countOnly: true, kind: 'photo' })).toEqual({
+        status: 'completed',
+        records: [],
+        totalCount
+      });
+      expect(started().input).toMatchObject({ countOnly: true, kind: 'photo' });
+    }
+    const record = {
+      ref: 'sample',
+      takenAt: '2026-12-16T10:00:00Z',
+      width: 400,
+      height: 300,
+      favorite: false,
+      screenshot: false,
+      kind: 'photo'
+    };
+    for (const page of [
+      {},
+      { totalCount: -1 },
+      { totalCount: 1.5 },
+      { totalCount: 2, cursor: '1' },
+      { totalCount: 2, records: [record] }
+    ]) {
+      photoPage = page;
+      expect(await perform('photos.read', { countOnly: true })).toEqual({
+        status: 'failed',
+        code: 'device_operation_failed'
+      });
+    }
+    photoPage = { totalCount: 2, records: [record], cursor: '1' };
+    expect(await perform('photos.read', { limit: 1 })).toEqual({
+      status: 'completed',
+      ...photoPage
+    });
+    const readBackSms = () =>
+      host.assertReadback(smsRun, 'device.sms.read', async () => ({ days: 30, serviceOnly: true }));
+    await expect(readBackSms()).resolves.toBeUndefined();
     const nativeCalls = calls.length;
     expect(await perform('scope.write', { domain: 'sms', scope: { days: 7 } })).toEqual({
       status: 'completed',
@@ -610,6 +786,7 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     });
     // The host keeps the scope itself: setting it never reaches the native side as a job.
     expect(calls.slice(nativeCalls).some((call) => call.operation !== 'describe')).toBe(false);
+    await expect(readBackSms()).rejects.toThrow('device_scope_changed');
     const recent = new Date(now - 86400000).toISOString();
     for (const [input, startMs] of [
       [{ startAt: '2020-01-01T00:00:00Z' }, now - 7 * 86400000],
@@ -637,11 +814,19 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     });
     expect(started().input).toMatchObject({ atMs: Date.parse(alarmInput.at) });
     expect(started()).not.toHaveProperty('approved');
-    // The person's approval of the exact call stands in for the device confirm of a write whose
-    // whole effect was on the card, and of nothing else.
+    // Only an operation fully described by the person's approval can skip device confirmation.
     approved = true;
     await setAlarm.run(alarmInput, await runOf('device.alarm.set'));
     expect(started()).toMatchObject({ action: 'alarm.set', approved: true });
+    const cancelAlarm = host.tools.find((item) => item.id === 'device.alarm.cancel')!;
+    await cancelAlarm.run(
+      { ref: 'c1f6a0f4-6c62-4a0b-9d0e-0d6f6f0a3b11' },
+      await runOf('device.alarm.cancel'),
+      undefined,
+      { callId: newEntityId() }
+    );
+    expect(started().action).toBe('alarm.cancel');
+    expect(started()).not.toHaveProperty('approved');
     await readSms.run({}, smsRun, undefined, { callId: 'call-sms' });
     expect(started()).not.toHaveProperty('approved');
     accesses.splice(-1);
@@ -661,6 +846,7 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     expect(started().input).toMatchObject({ apps: ['com.bank'] });
     // A model the person has not named never receives personal data; other data still flows.
     await perform('scope.write', { domain: 'recipients', scope: { models: ['local-model'] } });
+    await expect(readBackSms()).rejects.toThrow('model_not_allowed');
     expect(await readSms.run({}, smsRun)).toEqual({ status: 'failed', code: 'model_not_allowed' });
     const named = {
       ...smsRun,
@@ -763,6 +949,51 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
         callId: 'call-sms'
       }
     ]);
+    const page = async (run: typeof reading, input: Record<string, unknown>) => {
+      const result = await readCalendar.run(input, run, undefined, { callId: newEntityId() });
+      expect(result).toMatchObject({ status: 'completed', cursor: '1' });
+      return started();
+    };
+    const paging = await runOf(calendarTool.capability);
+    const next = { ...calendarInput, cursor: '1', limit: 3 };
+    approved = true;
+    const first = await page(paging, calendarInput);
+    expect(first).toMatchObject({ action: 'calendar.read', approved: true });
+    expect(first).not.toHaveProperty('continuation');
+    approved = false;
+    await perform('calendar.read', next);
+    expect(started()).not.toHaveProperty('continuation');
+    expect(started()).not.toHaveProperty('approved');
+    expect(
+      await call('device.start', { action: 'calendar.read', input: next, continuation: true })
+    ).toMatchObject({ ok: false });
+    const continued = await page(paging, next);
+    expect(continued).toMatchObject({ continuation: true, input: { cursor: '1', limit: 3 } });
+    expect(continued).not.toHaveProperty('approved');
+    // The facility returned the same cursor again. Replaying it must require confirmation.
+    expect(await page(paging, next)).not.toHaveProperty('continuation');
+    await page(paging, calendarInput);
+    expect(await page(paging, { ...next, cursor: '2' })).not.toHaveProperty('continuation');
+    await page(paging, calendarInput);
+    now += 5 * 60 * 1000 + 1;
+    expect(await page(paging, next)).not.toHaveProperty('continuation');
+    await page(paging, calendarInput);
+    const otherModel = { ...paging, binding: { ...paging.binding, model: named.binding.model } };
+    expect(await page(otherModel as never, next)).not.toHaveProperty('continuation');
+    await page(paging, calendarInput);
+    expect(await page(await runOf(calendarTool.capability), next)).not.toHaveProperty(
+      'continuation'
+    );
+    expect(await page(paging, next)).toMatchObject({ continuation: true });
+    await page(paging, calendarInput);
+    expect(await page(paging, { ...next, endAt: '2026-10-29T09:00:00+08:00' })).not.toHaveProperty(
+      'continuation'
+    );
+    await page(paging, calendarInput);
+    await perform('scope.write', { domain: 'calendar', scope: { calendars: ['Work'] } });
+    const changed = await page(paging, next);
+    expect(changed.input).toMatchObject({ calendars: ['Work'] });
+    expect(changed).not.toHaveProperty('continuation');
     await plugins.components.revalidate(principal, { ...tool, component: component! });
     await expect(
       plugins.components.resolve(

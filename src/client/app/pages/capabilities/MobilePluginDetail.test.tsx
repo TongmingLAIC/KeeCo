@@ -124,7 +124,12 @@ it('does not register a shipped offer until the user confirms its digest', async
   });
   mount();
   fireEvent.click(await screen.findByRole('button', { name: '安装并启用' }));
-  expect(await screen.findByText(pkg.digest)).toBeTruthy();
+  const digest = await screen.findByText(pkg.digest);
+  const review = digest.closest('details')!;
+  expect(review.open).toBe(false);
+  fireEvent.click(review.querySelector('summary')!);
+  expect(review.open).toBe(true);
+  expect(within(review).getByText(pkg.packageKey)).toBeTruthy();
   expect(apiCommand).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '确认启用' }));
   await waitFor(() =>

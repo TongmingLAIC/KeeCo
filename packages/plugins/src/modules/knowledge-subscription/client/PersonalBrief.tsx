@@ -1,6 +1,6 @@
 import type { PluginDeliveryDocument } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { ArrowUpRight, Link2 } from 'lucide-react';
+import { BriefGlyph as Glyph } from './BriefGlyph';
 
 export function PersonalBrief({ brief }: { brief: PluginDeliveryDocument }) {
   const sources = new Map(brief.sources.map((source) => [source.id, source]));
@@ -17,7 +17,7 @@ export function PersonalBrief({ brief }: { brief: PluginDeliveryDocument }) {
             <li key={index}>
               {links[0] ? (
                 <a href={links[0].url} target="_blank" rel="noopener noreferrer">
-                  {item.headline} <ArrowUpRight size={16} aria-hidden />
+                  {item.headline} <Glyph name="external" />
                 </a>
               ) : (
                 <strong>{item.headline}</strong>
@@ -32,9 +32,14 @@ export function PersonalBrief({ brief }: { brief: PluginDeliveryDocument }) {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    <Link2 size={14} aria-hidden />
+                    <Glyph name="link" />
                     {source.publisher || new URL(source.url).hostname}
-                    {item.tag && <> · {item.tag}</>}
+                    {(source.title || item.tag) && (
+                      <span>
+                        {'·　'}
+                        {source.title || item.tag}
+                      </span>
+                    )}
                   </a>
                 ))}
               </div>

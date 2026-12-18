@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 蓝牙设备
-  description: 读取手机已经配对的蓝牙设备的名称和类型，例如耳机、手表、车机。每次读取都要你在手机上确认，并且先由你在系统里允许访问附近的设备。
+  description: 在 iOS 上，保持 KeeCo 位于前台并选择一台附近的蓝牙外设。在 Android 上，经你允许可读取已配对设备的名称和类型。
   purpose: integrations
   section: builtin
   i18n:
     en:
       title: Bluetooth devices
-      description: 'Reads the name and kind of the Bluetooth devices paired with the phone, such as earbuds, a watch or a car. You confirm each read on the phone, after allowing access to nearby devices in the system.'
+      description: 'On iOS, keep KeeCo in the foreground to choose one nearby Bluetooth peripheral. On Android, allow access to read the names and types of paired devices.'
   tags:
     zh-CN:
       - 蓝牙设备
@@ -22,7 +22,7 @@ spec:
     insert:
       - id: keeco-system-bluetooth
         name: '@keeco/plugins/bluetooth'
-  platforms: [android]
+  platforms: [ios, android]
   operations:
     bluetooth.read:
       kind: application
@@ -30,7 +30,7 @@ spec:
       version: 1.0.0
       title: 读取已配对的蓝牙设备
 
-      description: 列出手机已配对的蓝牙设备的名称和类型，每次读取都由你在手机上确认。
+      description: 仅在 Android 上列出已配对的蓝牙设备的名称和类型。
 
       operation: bluetooth.read
       availability: host
@@ -41,3 +41,20 @@ spec:
         device:
           resourceType: device
           action: bluetooth.read
+    bluetooth.pick:
+      kind: application
+      entry: keeco-system-bluetooth
+      version: 1.0.0
+      title: 选择蓝牙设备
+
+      description: 在 iOS 上保持 KeeCo 位于前台，从附近可发现的蓝牙外设中选择一台。
+
+      operation: bluetooth.pick
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/bluetooth.pick
+      permissions:
+        device:
+          resourceType: device
+          action: bluetooth.pick

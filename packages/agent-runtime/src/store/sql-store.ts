@@ -1984,6 +1984,24 @@ export class SqlRunStore {
     return changes === 1;
   }
 
+  /** A live bridge lease hides a run from adoption, but must keep recovery ticking. */
+  async hasUnfinishedExecution(): Promise<boolean> {
+    const owned = ownsExecution(this.engine, 'r.execution_scope');
+    const { rows } = await this.engine.query(
+      `SELECT 1 WHERE EXISTS (
+         SELECT 1 FROM agent_runs r WHERE ${owned.sql} AND r.status IN ('pending', 'running', 'canceling')
+       ) OR EXISTS (
+         SELECT 1 FROM agent_attempts a JOIN agent_runs r ON r.id = a.run_id
+         WHERE ${owned.sql} AND a.status = 'in-flight'
+       ) OR EXISTS (
+         SELECT 1 FROM agent_outbox o JOIN agent_runs r ON r.id = o.run_id
+         WHERE ${owned.sql} AND o.claimed = false
+       )`,
+      [...owned.params, ...owned.params, ...owned.params]
+    );
+    return rows.length > 0;
+  }
+
   /** Active Run ids of this host, oldest first: the restart adoption scan. */
   async listActiveRunIds(limit: number): Promise<string[]> {
     await this.engine.transact((tx) => this.assertCompositionOwner(tx, true));

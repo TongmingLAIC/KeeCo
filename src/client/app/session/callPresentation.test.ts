@@ -982,6 +982,43 @@ it('shows capability search text as a quoted query and retains the exact argumen
   expect(view.input).toMatchObject({ query: 'PowerPoint PPT presentation create' });
 });
 
+it.each([
+  ['tools.load', { loadedTools: [], nextAction: 'internal guidance' }, '0 个匹配'],
+  ['tools.load', { module: 'documents', operations: ['internal.read'] }, '1 个匹配'],
+  [
+    'tools.load',
+    {
+      modules: [
+        { module: 'documents', operations: 3 },
+        { module: 'files', operations: 2 }
+      ]
+    },
+    '5 个工具'
+  ],
+  ['catalog.search', { items: [{ id: 'internal.id' }], hasMore: true }, '1+ 个匹配'],
+  ['catalog.search', { items: [{ admissionReason: 'enterprise_grant_required' }] }, '企业未授权'],
+  [
+    'catalog.search',
+    { items: [{ admissionReason: 'enterprise_grant_required' }, { status: 'ready' }] },
+    '2 个匹配'
+  ],
+  ['catalog.search', { items: [], unavailableSources: ['catalog'] }, '能力目录暂不可用']
+] as const)('summarizes %s results from structured receipts', (tool, result, expected) => {
+  const view = presentCall({
+    tool,
+    status: 'succeeded',
+    receipt: {
+      parameters: { names: ['internal.read'], rawArguments: '{"query":"internal.details"}' },
+      output: { isError: false, value: result }
+    }
+  });
+  expect(view.category).toBe('discovery');
+  expect(view.resultSummary).toBe(expected);
+  expect(view.output).toBe(expected);
+  expect(view.input).toBeUndefined();
+  expect(view.subject).toBeUndefined();
+});
+
 it('names external memory operations without exposing protocol identifiers as actions', () => {
   expect(presentCall({ tool: 'external.codex.memory.read', status: 'intended' }).label).toBe(
     'Codex 读取记忆'

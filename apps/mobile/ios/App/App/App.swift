@@ -1,3 +1,4 @@
+import AppIntents
 import Capacitor
 import UIKit
 import UserNotifications
@@ -34,6 +35,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    KeeDeviceFacilities.prepareCapabilities()
     UNUserNotificationCenter.current().delegate = self
     #if KEECO_NATIVE_TEST_HOST
     // NativeTests build configuration ONLY (derived from Debug; see
@@ -83,5 +85,24 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     // deliberately ignored here (nothing may act on it before the process
     // dies) — a failed close stays visible in the status facts.
     KeeCoAppHost.shared?.shutdown()
+  }
+}
+
+@available(iOS 16.0, *)
+struct OpenKeeCoIntent: AppIntent {
+  static var title: LocalizedStringResource = "打开 KeeCo"
+  static var openAppWhenRun: Bool { true }
+  static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
+  func perform() async throws -> some IntentResult { .result() }
+}
+
+@available(iOS 16.0, *)
+struct KeeCoShortcuts: AppShortcutsProvider {
+  static var appShortcuts: [AppShortcut] {
+    AppShortcut(
+      intent: OpenKeeCoIntent(),
+      phrases: ["打开 \(.applicationName)", "进入 \(.applicationName) 会话"],
+      shortTitle: "打开 KeeCo",
+      systemImageName: "bubble.left.and.bubble.right")
   }
 }

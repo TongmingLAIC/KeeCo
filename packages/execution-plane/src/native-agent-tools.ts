@@ -129,7 +129,8 @@ export interface NativeAgentToolOptions {
       userId: string;
       authentication?: import('@keeco/agent-runtime').ExecutionPrincipal['accountAuthentication'];
     },
-    query: import('@keeco/contracts').SessionCatalogQuery
+    query: import('@keeco/contracts').SessionCatalogQuery,
+    purpose?: 'context'
   ): Promise<import('@keeco/contracts').SessionCatalogResult>;
   /** Original binding authority, resolved by the trusted host at each use. */
   withBindingCommitGuard?: AgentBindingUseGuard;
@@ -431,7 +432,11 @@ export class NativeAgentTools implements ExecutionTarget {
   canExecute(id: string): boolean {
     return !this.closed && this.toolIndex.has(id);
   }
-  async searchAssets(run: RunRecord, query: import('@keeco/contracts').SessionCatalogQuery) {
+  async searchAssets(
+    run: RunRecord,
+    query: import('@keeco/contracts').SessionCatalogQuery,
+    purpose?: 'context'
+  ) {
     const principal = run.input.principal;
     if (
       !this.options.searchAssets ||
@@ -457,7 +462,8 @@ export class NativeAgentTools implements ExecutionTarget {
         userId: principal.subject.id,
         authentication: principal.accountAuthentication
       },
-      query
+      query,
+      purpose
     );
   }
   async liveSessionAssets(run: RunRecord) {
@@ -761,7 +767,9 @@ export class NativeAgentTools implements ExecutionTarget {
             const [catalog, ...products] = await Promise.all([
               this.liveCatalog(run, false).catch(() => []),
               ...(['mcp', 'plugin'] as const).map((kind) =>
-                this.searchAssets(run, { kind, source: 'host', limit: 50 }).catch(() => undefined)
+                this.searchAssets(run, { kind, source: 'host', limit: 50 }, 'context').catch(
+                  () => undefined
+                )
               )
             ]);
             return {

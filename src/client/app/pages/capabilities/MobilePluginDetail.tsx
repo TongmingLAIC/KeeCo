@@ -39,7 +39,8 @@ import {
   pluginName,
   type PluginPackage
 } from '../pluginLibraryPresentation';
-import { usePluginCatalog } from '../usePluginCatalog';
+import { usePluginCatalog, useSessionGrantRequired } from '../usePluginCatalog';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { capabilityHref, pluginMemberHref } from './capabilityNavigation';
 import { CapabilityScreen, CapabilitySummary } from './MobileCapabilityDirectory';
 import { MobileDeviceAccess } from './MobileDeviceAccess';
@@ -160,6 +161,7 @@ function PluginRecord({
   const [panel, setPanel] = useState<PluginPanel | null>(null);
   const name = pluginName(pkg, language);
   const state = row?.installation.observedState ?? 'not-installed';
+  const needsSessionGrant = useSessionGrantRequired(!management);
   const active = pluginInstallActive(state);
   const open = !!row && !!pkg.hostKey && canOpenPlugin(pkg, [row]);
   const manage = capabilityHref(
@@ -266,6 +268,11 @@ function PluginRecord({
         status={catalogStatusLabel(state)}
         description={management || summary === name ? '' : summary}
       />
+      {needsSessionGrant(pkg) && (
+        <StatusNotice tone="warning">
+          {copy('当前企业未授权此账号在会话中使用该插件，请联系管理员。')}
+        </StatusNotice>
+      )}
       <section className="mobile-directory-facts mobile-plugin-facts">
         {row ? (
           <div className="mobile-plugin-state">

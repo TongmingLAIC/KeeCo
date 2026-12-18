@@ -996,6 +996,9 @@ export class ArtifactService {
         )
           return false;
       }
+      // A scan cannot release a row's claim. Skip external lookups for claimed
+      // files, but still recheck after those lookups before deleting anything.
+      if (!record && this.references && (await locked.hasBlobClaim(blobKey))) return false;
       if (this.references && (await this.references.retained(fact))) return false;
       // An ID-only reference can still pin a tombstone. Only that row's
       // own retention check may detach it, even when another row shares the bytes.

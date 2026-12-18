@@ -14,6 +14,7 @@
 .connection-review h2 {
   font-size: var(--keeco-font-title);
   line-height: var(--keeco-leading-title);
+  font-weight: var(--keeco-catalog-bold);
   color: var(--keeco-color-text-heading);
   text-align: center;
   margin: var(--keeco-space-4) 0 var(--keeco-space-3);
@@ -29,7 +30,7 @@
 }
 .connection-review-logos {
   justify-content: center;
-  gap: var(--keeco-space-5);
+  gap: var(--keeco-space-4);
   color: color-mix(in srgb, var(--keeco-color-text-secondary) 58%, transparent);
 }
 .connection-review-logos > img,
@@ -133,9 +134,10 @@
 .connection-review-logos > span {
   font-size: calc(var(--keeco-font-display) * 4 / 3);
 }
-body:has(.capabilities-workspace[data-default-theme]) .connection-review-dialog {
-  --keeco-color-primary: var(--keeco-catalog-accent);
+body:has(.capabilities-workspace) .connection-review-dialog {
   --keeco-color-primary-soft: var(--keeco-catalog-tint);
+  --keeco-color-success-on-soft: var(--keeco-catalog-success);
+  --keeco-color-success-soft: var(--keeco-catalog-mint);
   --keeco-color-text-heading: var(--keeco-catalog-heading);
   --keeco-color-text-body: var(--keeco-catalog-body);
   --keeco-color-text-secondary: var(--keeco-catalog-secondary);

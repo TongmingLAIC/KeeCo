@@ -108,8 +108,8 @@
   border-radius: 12px;
 }
 .keeco-monitor[data-standalone] .monitor-blank [data-button-type='primary'] {
-  background: var(--capability-fill, var(--keeco-catalog-action));
-  color: var(--keeco-color-on-media);
+  background: var(--keeco-primary-fill, var(--keeco-color-primary));
+  color: var(--keeco-color-on-primary);
   border: 0;
 }
 .monitor-grouping {
@@ -187,12 +187,12 @@
   }
 }
 .monitor-overlay [data-button-type='primary']:not(:disabled) {
-  background: var(--keeco-catalog-action);
-  color: var(--keeco-color-on-media);
+  background: var(--keeco-primary-fill, var(--keeco-color-primary));
+  color: var(--keeco-color-on-primary);
   border: none;
 }
 .monitor-overlay :is(a, [data-button-type='link']) {
-  color: var(--keeco-catalog-accent);
+  color: var(--keeco-color-primary);
 }
 .monitor-overlay .monitor-filters {
   gap: 16px;

@@ -12,6 +12,7 @@ import {
 import { packageOrigin } from './capabilityOrigin';
 import {
   catalogRowMatches,
+  packageKeywords,
   pluginName,
   type CatalogRow,
   type PluginPackage
@@ -325,10 +326,12 @@ export function catalogSections(
     origin?: string | null;
     search?: string;
     status?: string;
+    cardSummary?: (pkg: PluginPackage) => string;
   },
   statusOf?: (pkg: PluginPackage) => string
 ) {
   const term = (filter.search ?? '').trim().toLocaleLowerCase();
+  const singleCharacter = filter.cardSummary && /^\p{Script=Han}$/u.test(term);
   const status = filter.status?.startsWith('cordis-') ? '' : filter.status;
   const available = new Set<PluginPurpose>();
   const origins = new Set<CapabilityOrigin>();
@@ -345,7 +348,23 @@ export function catalogSections(
     if (state) states.add(state);
     if (status && state !== status) continue;
     const row = { name: pluginName(pkg, language), pkg };
-    if (!catalogRowMatches(row, 'plugins', language, term)) continue;
+    if (term) {
+      const aliases =
+        filter.cardSummary && origin === 'builtin'
+          ? bundledCatalogDisplay(pkg.hostKey ?? pkg.builtin)?.searchAliases
+          : undefined;
+      // A single Han character often matches incidental text in long descriptions.
+      const labels = singleCharacter
+        ? [row.name, ...packageKeywords(pkg, 'plugins', language)]
+        : [filter.cardSummary?.(pkg)];
+      if (
+        ![...labels, ...(aliases ?? [])].some((label) =>
+          label?.toLocaleLowerCase().includes(term)
+        ) &&
+        (singleCharacter || !catalogRowMatches(row, 'plugins', language, term))
+      )
+        continue;
+    }
     const list = rows.get(purpose) ?? [];
     list.push(row);
     rows.set(purpose, list);

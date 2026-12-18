@@ -142,7 +142,7 @@ import {
 } from './trusted-engine-core.js';
 import { MobileSqliteDriver, MobileSqliteOpenError } from './sqlite-driver.js';
 import { openMobileLocalIdentity, mobileLocalOwnerMetadata } from './local-identity.js';
-import type { LocalOwnerStore } from '@keeco/identity/portable';
+import type { LocalOwner, LocalOwnerStore } from '@keeco/identity/portable';
 import {
   buildTrustedSessionEntries,
   mobileSessionContext,
@@ -171,9 +171,11 @@ export interface TrustedLocalOwnerView {
   ownerId: string;
   deviceId: string;
   deviceName: string;
-  accountLinks: readonly import('@keeco/contracts').AccountLinkView[];
+  accountLinks?: readonly import('@keeco/contracts').AccountLinkView[];
   scope: { userId: string; tenantId: string; status: 'active' };
 }
+
+type TrustedOwnerDisplay = Required<TrustedLocalOwnerView>;
 
 /** Bundle global shape (pinned in TRUSTED-ABI.md). */
 export interface KeeCoTrustedBundle {
@@ -249,7 +251,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     let enterpriseFlow: TrustedAccountConnectionServices['flow'] | undefined;
     let sessionToken: string | null = null;
     let bootstrapped = false;
-    let bootstrapInFlight: Promise<TrustedLocalOwnerView> | null = null;
+    let bootstrapInFlight: Promise<TrustedOwnerDisplay> | null = null;
 
     const releaseHostedServices = async (): Promise<void> => {
       await todoReminders?.close();
@@ -296,23 +298,29 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
       return owners;
     };
 
-    const sanitized = async (
-      principal: import('@keeco/identity/portable').LocalOwnerSession
-    ): Promise<TrustedLocalOwnerView> => ({
-      ...(await requireOwners().view(principal.owner)),
-      scope: {
-        userId: principal.owner.userId,
-        tenantId: principal.owner.tenantId,
-        status: 'active'
-      }
+    const ownerScope = (owner: LocalOwner): TrustedLocalOwnerView['scope'] => ({
+      userId: owner.userId,
+      tenantId: owner.tenantId,
+      status: 'active'
     });
 
-    /** Revalidate through the authority; null = no live session. */
-    const resolveCurrent = async (): Promise<TrustedLocalOwnerView | null> => {
+    const ownerDisplay = async (owner: LocalOwner): Promise<TrustedOwnerDisplay> => ({
+      ...(await requireOwners().view(owner)),
+      scope: ownerScope(owner)
+    });
+
+    const resolveOwner = async (): Promise<LocalOwner | null> => {
       if (sessionToken === null) return null;
       const principal = await requireOwners().resolve(sessionToken);
       // Keep the prior token in the trusted realm for the foreground renewal proof.
-      return principal ? sanitized(principal) : null;
+      return principal?.owner ?? null;
+    };
+
+    const resolveCurrent = async (): Promise<TrustedLocalOwnerView | null> => {
+      const owner = await resolveOwner();
+      if (!owner) return null;
+      const { kind, ownerId, deviceId, deviceName } = owner;
+      return { kind, ownerId, deviceId, deviceName, scope: ownerScope(owner) };
     };
 
     const resumeOwnerServices = async () => {
@@ -344,16 +352,16 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
       }
       if (bootstrapped) {
         // Once per engine instance: revalidate, never silently re-login.
-        const current = await resolveCurrent();
+        const current = await resolveOwner();
         if (current === null) {
           throw new TrustedEntryFailure(
             'trusted_entry_failed',
             'the local host session is no longer active on this engine instance'
           );
         }
-        return current;
+        return ownerDisplay(current);
       }
-      const attempt = (async (): Promise<TrustedLocalOwnerView> => {
+      const attempt = (async (): Promise<TrustedOwnerDisplay> => {
         try {
           const login = await requireOwners().bootstrap(
             mobileLocalOwnerMetadata(
@@ -363,7 +371,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           sessionToken = login.token; // stays in the trusted closure
           await pluginRegistry?.initialize('starmap').catch(() => {});
           await pluginRegistry?.initialize('system-one').catch(() => {});
-          const view = await sanitized(login);
+          const view = await ownerDisplay(login.owner);
           // A cold launch may have suspended and resumed before it had an
           // owner. Only this successful login can reopen those services.
           if (!peerForeground) await resumeOwnerServices();
@@ -394,7 +402,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           'the entry payload does not match its allowed shape'
         );
       }
-      return resolveCurrent();
+      const owner = await resolveOwner();
+      return owner ? ownerDisplay(owner) : null;
     };
 
     const entries = new Map<string, TrustedEntryHandler>([
@@ -466,6 +475,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           let opened: MobileSqliteDriver;
           try {
             opened = MobileSqliteDriver.open(facilities.sqlite, {
+              sha256Hex: (text) => facilities.crypto.sha256Hex(text),
               createAsyncContext: createPortableRuntimeAsyncContext
             });
           } catch (openError) {
@@ -735,7 +745,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 attachments &&
                 documents &&
                 supportsHostPlatform(
-                  await readHostBundle('documents'),
+                  await readHostBundle('documents', { deferFileDecoding: true }),
                   facilities.platform ?? 'mobile'
                 )
               ) {
@@ -821,12 +831,19 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               sockets ? (url, key) => dialSpeechRelay(sockets!.dial, url, key) : undefined,
               {
                 ...(memory ? { memory: memory.provider } : {}),
+                ...(facilities.sessionChanged
+                  ? { sessionChanged: (preview: boolean) => facilities.sessionChanged!(preview) }
+                  : {}),
                 sessionContext,
                 async withSessions(task) {
                   if (!pluginRegistry) return task();
                   return (await pluginRegistry.retain('sessions')).run(task);
                 },
                 components: {
+                  resolveAll: (principal, tools) => {
+                    if (!pluginComponents?.resolveAll) throw new Error('plugin_host_unavailable');
+                    return pluginComponents.resolveAll(principal, tools);
+                  },
                   resolve: (principal, tool) => {
                     if (!pluginComponents) throw new Error('plugin_host_unavailable');
                     return pluginComponents.resolve(principal, tool);
@@ -840,7 +857,9 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                     return pluginComponents.withCommitGuard(principal, tools, task);
                   }
                 },
+                ...(attachments ? { readMedia: attachments.readMedia } : {}),
                 deviceTools: [...(device?.tools ?? []), ...(office?.tools ?? [])],
+                ...(device ? { assertDeviceReadback: device.assertReadback } : {}),
                 ...(facilities.async?.fail
                   ? { onUnhandledRejection: () => facilities.async!.fail!('unhandled_rejection') }
                   : {})
@@ -1198,22 +1217,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                             ? 'documents'
                             : null;
                 if (!domain) continue;
-                entries.set(name, async (raw) => {
-                  // Preserve each entry's original unauthenticated response contract.
-                  if (!(await resolveCurrent())) return handler(raw);
-                  const use = await plugins.retain(domain).catch((error: unknown) => {
-                    if (domain !== 'starmap') throw error;
-                    return null;
-                  });
-                  if (!use)
-                    return {
-                      ok: false,
-                      status: 503,
-                      code: 'plugin_unavailable',
-                      message: '插件暂不可用，请在插件中心查看状态。'
-                    };
-                  return use.run(() => handler(raw));
-                });
+                entries.set(name, plugins.guardEntry(domain, handler));
               }
             }
           } catch (error) {

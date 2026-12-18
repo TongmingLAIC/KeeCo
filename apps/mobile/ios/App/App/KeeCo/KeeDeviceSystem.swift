@@ -5,19 +5,15 @@ import CoreLocation
 import EventKit
 import Network
 import NetworkExtension
-import SwiftUI
 import UserNotifications
 import WeatherKit
-#if canImport(AlarmKit)
-import AlarmKit
-#endif
 
 /// One system read or write that a device job serves after the person confirms it.
 protocol KeeDeviceOperation: AnyObject {
   var title: String { get }
   var subject: String { get }
   /// What the person agrees to: the exact content of this one operation.
-  var scope: String { get }
+  var review: KeeDeviceReview { get }
   /// False only for state the system gives every app without asking.
   var confirms: Bool { get }
   var access: KeeDeviceData.Access { get }
@@ -37,6 +33,7 @@ extension KeeDeviceOperation {
   var identifies: Bool { false }
   var available: Bool { true }
   func prepare(_ then: @escaping (String?) -> Void) { then(nil) }
+  var scope: String { review.message }
 }
 
 /// Device state, location, weather, the Wi-Fi name, reminders, alarms, timers and scheduled
@@ -46,9 +43,8 @@ final class KeeDeviceSystem: NSObject, KeeDeviceOperation, CLLocationManagerDele
   typealias Failure = KeeDeviceData.Failure
   private final class Box<T> { var value: T? }
   static var actions: [String] {
-    var actions = ["status.read", "location.read", "wifi.read", "reminders.read", "reminder.create", "reminder.complete", "notification.schedule"]
+    var actions = ["status.read", "location.read", "wifi.read", "reminders.read", "reminder.create", "reminder.location", "reminder.complete", "notification.schedule", "alarm.set", "timer.start"]
     if #available(iOS 16.0, *) { actions.append("weather.read") }
-    if #available(iOS 26.0, *) { actions += ["alarms.read", "alarm.set", "alarm.cancel", "timer.start"] }
     return actions
   }
 
@@ -59,10 +55,11 @@ final class KeeDeviceSystem: NSObject, KeeDeviceOperation, CLLocationManagerDele
   private let text: String
   private let notes: String?
   private let date: Date?
-  private let ref: UUID?
+  private let destination: (place: String, coordinate: CLLocationCoordinate2D, proximity: EKAlarmProximity)?
   private let item: String?
   private let approximate: Bool
   private let seconds: Int
+  private(set) var clockReview: ClockReview?
   private let days: Int
   private var events: EKEventStore { KeeDeviceData.events }
   private var locations: CLLocationManager?
@@ -75,7 +72,7 @@ final class KeeDeviceSystem: NSObject, KeeDeviceOperation, CLLocationManagerDele
   init(_ action: String, _ input: [String: Any]) throws {
     guard KeeDeviceSystem.actions.contains(action) else { throw Failure.invalid }
     var limit = 1, offset = 0
-    if action == "reminders.read" || action == "alarms.read" {
+    if action == "reminders.read" {
       guard let value = input["limit"] as? Int, (1...100).contains(value) else { throw Failure.invalid }
       limit = value
       if let cursor = input["cursor"] as? String {
@@ -90,7 +87,16 @@ final class KeeDeviceSystem: NSObject, KeeDeviceOperation, CLLocationManagerDele
     let ms = (input["atMs"] ?? input["dueMs"]) as? Double
     if let ms { guard ms >= 0, ms <= 4102444800000 else { throw Failure.invalid } }
     date = ms.map { Date(timeIntervalSince1970: $0 / 1000) }
-    ref = (input["ref"] as? String).flatMap { UUID(uuidString: $0) }
+    if action == "reminder.location" {
+      guard !text.isEmpty, text.utf16.count <= 500, let place = input["place"] as? String, !place.isEmpty, place.utf16.count <= 500,
+        let latitude = input["latitude"] as? NSNumber, CFGetTypeID(latitude) != CFBooleanGetTypeID(),
+        let longitude = input["longitude"] as? NSNumber, CFGetTypeID(longitude) != CFBooleanGetTypeID(),
+        let proximity = input["proximity"] as? String, proximity == "enter" || proximity == "leave",
+        Set(input.keys) == ["title", "latitude", "longitude", "place", "proximity"] else { throw Failure.invalid }
+      let coordinate = CLLocationCoordinate2D(latitude: latitude.doubleValue, longitude: longitude.doubleValue)
+      guard CLLocationCoordinate2DIsValid(coordinate) else { throw Failure.invalid }
+      destination = (place, coordinate, proximity == "enter" ? .enter : .leave)
+    } else { destination = nil }
     item = action == "reminder.complete" ? input["ref"] as? String : nil
     approximate = input["approximate"] as? Bool ?? false
     seconds = input["seconds"] as? Int ?? 0
@@ -99,11 +105,28 @@ final class KeeDeviceSystem: NSObject, KeeDeviceOperation, CLLocationManagerDele
     case "reminder.complete": guard let item, !item.isEmpty, item.utf16.count <= 512 else { throw Failure.invalid }
     case "reminder.create":
       guard !text.isEmpty, text.utf16.count <= 500, (notes?.utf16.count ?? 0) <= 2000 else { throw Failure.invalid }
-    case "alarm.set", "notification.schedule":
-      guard !text.isEmpty, text.utf16.count <= 100, (notes?.utf16.count ?? 0) <= 500,
-        let date, date.timeIntervalSinceNow > 5, date.timeIntervalSinceNow <= 366 * 86400 else { throw Failure.invalid }
-    case "alarm.cancel": guard ref != nil else { throw Failure.invalid }
-    case "timer.start": guard (1...86400).contains(seconds), !text.isEmpty, text.utf16.count <= 100 else { throw Failure.invalid }
+    case "notification.schedule":
+      guard !text.isEmpty, text.utf16.count <= 100, (notes?.utf16.count ?? 0) <= 500 else { throw Failure.invalid }
+      _ = try Self.scheduledDate(date)
+    case "alarm.set":
+      guard !text.isEmpty, text.utf16.count <= 100 else { throw Failure.invalid }
+      // Parsing the timestamp into milliseconds can drop a nonzero fractional second.
+      guard Set(input.keys).isSubset(of: ["at", "atMs", "label"]),
+        (input["at"] as? String)?.range(of: #"\.[0-9]*[1-9]"#, options: .regularExpression) == nil
+      else { throw Failure.refused("alarm_time_unsupported") }
+      guard let date else { throw Failure.invalid }
+      let zone = TimeZone.current
+      let time = try Self.clockTime(date, timeZone: zone)
+      let day = KeeDeviceData.reviewDate(.none)
+      day.timeZone = zone
+      day.dateFormat = "yyyy年M月d日 E · OOOO"
+      clockReview = ClockReview(isTimer: false, value: time, detail: day.string(from: date), label: text)
+    case "timer.start":
+      guard Set(input.keys) == ["seconds", "label"], (1...86400).contains(seconds),
+        let number = input["seconds"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+        !text.isEmpty, text.utf16.count <= 100 else { throw Failure.invalid }
+      let duration = String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+      clockReview = ClockReview(isTimer: true, value: duration, detail: Self.durationLabel(TimeInterval(seconds)), label: text)
     case "weather.read": guard (1...10).contains(days) else { throw Failure.invalid }
     default: break
     }
@@ -118,61 +141,85 @@ final class KeeDeviceSystem: NSObject, KeeDeviceOperation, CLLocationManagerDele
   var confirms: Bool { action != "status.read" }
   var title: String {
     switch action {
-    case "location.read": return "读取当前位置"
-    case "weather.read": return "查询天气"
+    case "location.read": return "获取当前位置"
+    case "weather.read": return "查看本地天气"
     case "wifi.read": return "读取 Wi-Fi 名称"
     case "reminders.read": return "读取提醒事项"
     case "reminder.create": return "新建提醒事项"
+    case "reminder.location": return "新建位置提醒"
     case "reminder.complete": return "完成提醒事项"
-    case "alarms.read": return "读取已设的闹钟"
-    case "alarm.set": return "设闹钟"
-    case "alarm.cancel": return "取消闹钟"
-    case "timer.start": return "开始倒计时"
-    case "notification.schedule": return "定时发系统通知"
+    case "alarm.set": return "设置闹钟"
+    case "timer.start": return "启动计时器"
+    case "notification.schedule": return "定时通知"
     default: return "读取手机状态"
     }
   }
   var subject: String {
     switch action {
     case "location.read", "weather.read", "wifi.read": return "位置"
-    case "reminders.read", "reminder.create", "reminder.complete": return "提醒事项"
+    case "reminders.read", "reminder.create", "reminder.location", "reminder.complete": return "提醒事项"
     case "notification.schedule": return "通知"
     default: return "闹钟"
     }
   }
-  var scope: String {
-    let format = DateFormatter(); format.dateStyle = .medium; format.timeStyle = .short
-    let range = "第 \(offset + 1)–\(offset + limit) 条"
-    let time = date.map { format.string(from: $0) }
+  var review: KeeDeviceReview {
+    if let clock = clockReview {
+      return .init([clock.value, clock.detail, clock.label, clock.shortcutName, clock.instructions].joined(separator: "\n"),
+        symbol: clock.isTimer ? "timer" : "alarm", action: "打开快捷指令")
+    }
+    let time = date.map { KeeDeviceData.reviewDate(.long).string(from: $0) }
     switch action {
-    case "location.read": return approximate ? "手机现在的大致位置和所在城区" : "手机现在所在的位置和地名"
-    case "weather.read": return (approximate ? "按手机现在的大致位置" : "按手机现在所在的位置") + "，查询当前天气和 \(days) 天的预报"
-    case "wifi.read": return "手机现在是否连着 Wi-Fi，以及这个 Wi-Fi 的名称"
+    case "location.read":
+      return .init(approximate ? "大致位置" : "当前位置", symbol: "location", action: "允许一次",
+        fields: [("可见信息", approximate ? "大致坐标、所在城区和定位精度" : "经纬度、地名和定位精度")])
+    case "weather.read":
+      return .init("实时天气和 \(days) 天预报", symbol: "cloud.sun", action: "允许一次",
+        fields: [("使用位置", approximate ? "当前大致位置" : "当前位置"), ("天气服务", "Apple 天气")])
+    case "wifi.read":
+      return .init("当前连接状态和网络名称", symbol: "wifi", action: "允许一次", hint: "iOS 需要定位权限才能读取 Wi-Fi 名称。")
     case "reminder.complete":
-      guard access == .granted, let reminder else { return "提醒事项里的一条。允许访问提醒事项后，会再显示是哪一条。" }
-      return [reminder.title ?? "", reminder.calendar?.title ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
-    case "reminders.read": return (completed ? "已完成" : "未完成") + "的提醒事项\n" + range
-    case "reminder.create": return ([text] + (time.map { ["提醒时间：" + $0] } ?? []) + (notes.map { [$0] } ?? [])).joined(separator: "\n")
-    case "alarms.read": return "KeeCo 设的闹钟和倒计时\n" + range
-    case "alarm.cancel": return "KeeCo 设的一个闹钟或倒计时"
-    case "timer.start":
-      let length = DateComponentsFormatter(); length.unitsStyle = .full; length.allowedUnits = [.hour, .minute, .second]
-      return (length.string(from: TimeInterval(seconds)) ?? "\(seconds) 秒") + "\n" + text
-    default: return ([time ?? "", text] + (notes.map { [$0] } ?? [])).joined(separator: "\n")
+      guard access == .granted, let reminder else {
+        return .init("允许访问后，再确认要完成的提醒。", symbol: "checklist", action: "继续")
+      }
+      let list = KeeDeviceData.reviewName(reminder.record.calendar?.title, id: reminder.record.calendar?.calendarIdentifier)
+      let deadline = due(reminder.record).map {
+        KeeDeviceData.reviewDate(reminder.record.dueDateComponents?.hour == nil ? .none : .short).string(from: $0)
+      }
+      return .init(reminder.title, symbol: "checklist", action: "标为完成", fields: [("清单", list), ("到期", deadline)])
+    case "reminders.read":
+      return .query(completed ? "已完成的提醒" : "未完成的提醒", symbol: "checklist",
+        fields: [("可见信息", "清单、标题、到期时间和备注")])
+    case "reminder.create":
+      return .init(text, symbol: "checklist", action: "添加提醒", fields: [("提醒时间", time), ("备注", notes)])
+    case "reminder.location":
+      guard let destination else { return .init(text, symbol: "location", action: "添加提醒") }
+      let trigger = destination.proximity == .enter ? "到达" : "离开"
+      return .init(text, symbol: "location", action: "添加提醒",
+        fields: [("提醒条件", "\(trigger)“\(destination.place)”时"), ("纬度", String(destination.coordinate.latitude)),
+          ("经度", String(destination.coordinate.longitude))], hint: "位置提醒需要开启定位服务。")
+    default:
+      return .init(text, symbol: "bell", action: "设置通知", fields: [("通知时间", time), ("内容", notes)])
     }
   }
 
   var identifies: Bool { action == "reminder.complete" }
-  var available: Bool { action != "reminder.complete" || access != .granted || reminder != nil }
-  private var reminder: EKReminder? { item.flatMap { events.calendarItem(withIdentifier: $0) as? EKReminder } }
+  var available: Bool {
+    guard identifies, access == .granted else { return true }
+    return reminder != nil
+  }
+  private var reminder: (record: EKReminder, title: String)? {
+    guard let item, let record = events.calendarItem(withIdentifier: item) as? EKReminder,
+      let title = KeeDeviceData.reviewName(record.title, id: item) else { return nil }
+    return (record, title)
+  }
 
   var access: Access {
     switch action {
-    case "status.read": return .granted
+    case "status.read", "alarm.set", "timer.start": return .granted
     case "location.read", "weather.read", "wifi.read":
       let status = locations?.authorizationStatus ?? .denied
       return status == .authorizedWhenInUse || status == .authorizedAlways ? .granted : status == .notDetermined ? .undetermined : .refused
-    case "reminders.read", "reminder.create", "reminder.complete":
+    case "reminders.read", "reminder.create", "reminder.location", "reminder.complete":
       let status = EKEventStore.authorizationStatus(for: .reminder)
       if #available(iOS 17.0, *) { if status == .fullAccess { return .granted } } else if status == .authorized { return .granted }
       return status == .notDetermined ? .undetermined : .refused
@@ -185,10 +232,7 @@ final class KeeDeviceSystem: NSObject, KeeDeviceOperation, CLLocationManagerDele
       case .notDetermined: return .undetermined
       default: return .refused
       }
-    default:
-      guard #available(iOS 26.0, *) else { return .refused }
-      let state = AlarmManager.shared.authorizationState
-      return state == .authorized ? .granted : state == .notDetermined ? .undetermined : .refused
+    default: return .refused
     }
   }
 
@@ -196,14 +240,12 @@ final class KeeDeviceSystem: NSObject, KeeDeviceOperation, CLLocationManagerDele
     switch action {
     case "location.read", "weather.read", "wifi.read":
       DispatchQueue.main.async { self.granted = completion; self.locations?.requestWhenInUseAuthorization() }
-    case "reminders.read", "reminder.create", "reminder.complete":
+    case "reminders.read", "reminder.create", "reminder.location", "reminder.complete":
       if #available(iOS 17.0, *) { events.requestFullAccessToReminders { allowed, _ in completion(allowed) } }
       else { events.requestAccess(to: .reminder) { allowed, _ in completion(allowed) } }
     case "notification.schedule":
       UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { allowed, _ in completion(allowed) }
-    default:
-      guard #available(iOS 26.0, *) else { completion(false); return }
-      Task.detached { completion((try? await AlarmManager.shared.requestAuthorization()) == .authorized) }
+    default: completion(false)
     }
   }
 
@@ -225,16 +267,14 @@ final class KeeDeviceSystem: NSObject, KeeDeviceOperation, CLLocationManagerDele
       return ["data": try weather()]
     case "wifi.read": return ["data": wifi()]
     case "reminders.read": return try page(try reminders())
-    case "reminder.create": return ["ref": try remind()]
+    case "reminder.create", "reminder.location": return ["ref": try remind()]
     case "reminder.complete":
       guard let reminder else { throw Failure.invalid }
-      reminder.isCompleted = true
-      try events.save(reminder, commit: true)
+      reminder.record.isCompleted = true
+      try events.save(reminder.record, commit: true)
       return [:]
     case "notification.schedule": return ["ref": try notify()]
-    default:
-      guard #available(iOS 26.0, *) else { throw Failure.invalid }
-      return try alarm()
+    default: throw Failure.invalid
     }
   }
 
@@ -387,7 +427,15 @@ final class KeeDeviceSystem: NSObject, KeeDeviceOperation, CLLocationManagerDele
     guard let calendar = events.defaultCalendarForNewReminders() else { throw Failure.invalid }
     let reminder = EKReminder(eventStore: events)
     reminder.calendar = calendar; reminder.title = text; reminder.notes = notes
-    if let date {
+    if let destination {
+      let place = EKStructuredLocation(title: destination.place)
+      place.geoLocation = CLLocation(latitude: destination.coordinate.latitude, longitude: destination.coordinate.longitude)
+      place.radius = 0
+      let alarm = EKAlarm(relativeOffset: 0)
+      alarm.structuredLocation = place
+      alarm.proximity = destination.proximity
+      reminder.addAlarm(alarm)
+    } else if let date {
       reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
       reminder.addAlarm(EKAlarm(absoluteDate: date))
     }
@@ -395,57 +443,79 @@ final class KeeDeviceSystem: NSObject, KeeDeviceOperation, CLLocationManagerDele
     return KeeDeviceData.clip(reminder.calendarItemIdentifier, 512)
   }
 
-  private func notify() throws -> String {
+  static func scheduledDate(_ date: Date?, asOf now: Date = Date()) throws -> Date {
     guard let date else { throw Failure.invalid }
+    let delay = date.timeIntervalSince(now)
+    guard delay > 5, delay <= 366 * 86400 else { throw Failure.refused("schedule_expired") }
+    return date
+  }
+
+  private func notify() throws -> String {
     let content = UNMutableNotificationContent()
     content.title = text; content.body = notes ?? ""; content.sound = .default
     let id = UUID().uuidString.lowercased(), failed = Box<Bool>(), done = DispatchSemaphore(value: 0)
-    let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)
+    let now = Date()
+    let delay = try Self.scheduledDate(date, asOf: now).timeIntervalSince(now)
+    let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "keeco.device." + id, content: content, trigger: trigger)) { failed.value = $0 != nil; done.signal() }
     guard done.wait(timeout: .now() + 20) == .success, failed.value == false else { throw Failure.invalid }
     return id
   }
 
-  @available(iOS 26.0, *)
-  private func alarm() throws -> [String: Any] {
-    let manager = AlarmManager.shared
-    if action == "alarms.read" {
-      return try page(try manager.alarms.sorted { $0.id.uuidString < $1.id.uuidString }.map { alarm in
-        var record: [String: Any] = ["ref": alarm.id.uuidString.lowercased()]
-        switch alarm.state {
-        case .countdown: record["state"] = "countdown"
-        case .paused: record["state"] = "paused"
-        case .alerting: record["state"] = "alerting"
-        default: record["state"] = "scheduled"
-        }
-        if case .fixed(let date) = alarm.schedule { record["at"] = KeeDeviceSystem.stamp(date) }
-        return record
-      })
+  private static func durationLabel(_ seconds: TimeInterval) -> String {
+    let length = DateComponentsFormatter(); length.unitsStyle = .full; length.allowedUnits = [.hour, .minute, .second]
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.locale = Locale(identifier: "zh_CN")
+    length.calendar = calendar
+    return length.string(from: seconds) ?? "\(Int(seconds)) 秒"
+  }
+
+  struct ClockReview {
+    let isTimer: Bool
+    let value: String
+    let detail: String
+    let label: String
+    var shortcutName: String { isTimer ? "KeeCo 时钟计时器" : "KeeCo 时钟闹钟" }
+    var instructions: String {
+      "需预先配置同名快捷指令。离开 KeeCo 后，快捷指令将接收\(isTimer ? "时长" : "时刻")和标签。请在“时钟”中核对。"
     }
-    if action == "alarm.cancel" {
-      guard let ref else { throw Failure.invalid }
-      try manager.cancel(id: ref)
-      return [:]
+  }
+
+  /// Clock accepts a local wall time without a date, seconds, or a choice between repeated hours.
+  static func clockTime(_ date: Date?, asOf now: Date = Date(), timeZone: TimeZone = .current) throws -> String {
+    guard let date else { throw Failure.invalid }
+    guard date.timeIntervalSince(now) > 5 else { throw Failure.refused("schedule_expired") }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    let hour = calendar.component(.hour, from: date), minute = calendar.component(.minute, from: date)
+    let wallTime = DateComponents(hour: hour, minute: minute, second: 0)
+    guard calendar.nextDate(after: now, matching: wallTime, matchingPolicy: .strict, repeatedTimePolicy: .first) == date,
+      calendar.nextDate(after: now, matching: wallTime, matchingPolicy: .strict, repeatedTimePolicy: .last) == date
+    else { throw Failure.refused("alarm_time_unsupported") }
+    return String(format: "%02d:%02d", hour, minute)
+  }
+
+  func clockShortcutURL(asOf now: Date = Date(), timeZone: TimeZone = .current) throws -> URL {
+    guard let review = clockReview else { throw Failure.invalid }
+    var payload: [String: Any] = ["label": text]
+    switch action {
+    case "alarm.set":
+      let time = try Self.clockTime(date, asOf: now, timeZone: timeZone)
+      guard time == review.value else { throw Failure.refused("alarm_time_unsupported") }
+      payload["time"] = time
+    case "timer.start": payload["seconds"] = seconds
+    default: throw Failure.invalid
     }
-    let title: LocalizedStringResource = "\(text)"
-    let alert: AlarmPresentation.Alert
-    if #available(iOS 26.1, *) { alert = AlarmPresentation.Alert(title: title) }
-    else { alert = AlarmPresentation.Alert(title: title, stopButton: AlarmButton(text: "停止", textColor: .white, systemImageName: "stop.circle")) }
-    let configuration: AlarmManager.AlarmConfiguration<KeeAlarmNote>
-    if action == "timer.start" {
-      let presentation = AlarmPresentation(alert: alert, countdown: AlarmPresentation.Countdown(title: title))
-      configuration = .timer(duration: TimeInterval(seconds), attributes: AlarmAttributes(presentation: presentation, tintColor: .orange))
-    } else {
-      guard let date else { throw Failure.invalid }
-      configuration = .alarm(schedule: .fixed(date), attributes: AlarmAttributes(presentation: AlarmPresentation(alert: alert), tintColor: .orange))
-    }
-    let id = UUID(), failure = Box<Error>(), done = DispatchSemaphore(value: 0)
-    Task.detached {
-      do { _ = try await manager.schedule(id: id, configuration: configuration) }
-      catch { failure.value = error }
-      done.signal()
-    }
-    guard done.wait(timeout: .now() + 20) == .success, failure.value == nil else { throw Failure.invalid }
-    return ["ref": id.uuidString.lowercased()]
+    let json = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+    var link = URLComponents()
+    link.scheme = "shortcuts"; link.host = "run-shortcut"
+    link.queryItems = [
+      URLQueryItem(name: "name", value: review.shortcutName),
+      URLQueryItem(name: "input", value: "text"),
+      URLQueryItem(name: "text", value: json)
+    ]
+    link.percentEncodedQuery = link.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    guard let url = link.url else { throw Failure.invalid }
+    return url
   }
 }

@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 提醒事项
-  description: 读取系统“提醒事项”里的条目，也可以替你新建一条到点提醒的事项。每次读取和新建都要你在手机上确认，并且先由你在系统里允许访问提醒事项。
+  description: 获准后查看、新建或完成系统提醒事项。你可以设置到时提醒，也可以在到达或离开某个地点时收到提醒。
   purpose: tasks
   section: builtin
   i18n:
     en:
       title: Reminders
-      description: 'Reads items from the system Reminders app and can create a reminder that alerts you at a set time. You confirm each read and each new reminder on the phone, after allowing access to Reminders in the system.'
+      description: 'With permission, view, create or complete items in Reminders. Set an alert for a specific time or when you arrive at or leave a place.'
   tags:
     zh-CN:
       - 提醒事项
@@ -75,3 +75,20 @@ spec:
         device:
           resourceType: device
           action: reminder.complete
+    reminder.location:
+      kind: application
+      entry: keeco-system-reminders
+      version: 1.0.0
+      title: 新建地点提醒
+
+      description: 在系统“提醒事项”中设置到达或离开指定地点时触发的提醒。
+
+      operation: reminder.location
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/reminder.location
+      permissions:
+        device:
+          resourceType: device
+          action: reminder.location

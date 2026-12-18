@@ -234,7 +234,8 @@ type Later = {
   composeLocalPlugins: Parameters<typeof createAuthoringPluginExecution>[0]['compose'];
   localCatalog: (
     actor: import('../session-catalog.js').SessionCatalogActor,
-    query: import('@keeco/contracts').SessionCatalogQuery
+    query: import('@keeco/contracts').SessionCatalogQuery,
+    purpose?: 'context'
   ) => Promise<import('@keeco/contracts').SessionCatalogResult>;
   localDelegates: (
     principal: import('@keeco/agent-protocol').ExecutionPrincipal,
@@ -2811,7 +2812,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       );
     }
     d.localTools = new NativeAgentTools({
-      searchAssets: (actor, query) => later.localCatalog(actor, query),
+      searchAssets: (actor, query, purpose) => later.localCatalog(actor, query, purpose),
       store: runs.store,
       withBindingCommitGuard: withLocalBindingCommitGuard,
       permissions: d.localPermissions,

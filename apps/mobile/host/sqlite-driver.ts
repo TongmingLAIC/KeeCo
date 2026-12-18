@@ -43,6 +43,7 @@
  *   enforces in-process single ownership only.
  */
 
+import { utf8ByteLength as utf8Length } from '@keeco/contracts/utf8';
 import {
   SqliteOwnerError,
   classifySqliteFailure,
@@ -68,7 +69,11 @@ const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 const MAX_QUEUE_DEPTH = 128;
 const DEFAULT_TRANSACTION_IDLE_MS = 5_000;
 
-const utf8Length = (text: string): number => new TextEncoder().encode(text).length;
+// These are wake hints only. A reader always checks live access and its durable cursor.
+const sessionWrite =
+  /^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:"|\[|\x60)?(?:session_events|session_memberships|sessions|session_inputs|agent_runs|agent_run_events|plugin_component_admissions|host_owners|host_access_sessions|host_device_keys|identity_users|identity_tenants|identity_account_connections)\b/i;
+// Row locks used by admission and authorization must not wake another read.
+const lockOnly = /^\s*UPDATE\s+\w+\s+SET\s+(\w+)\s*=\s*\1\s+WHERE\b/i;
 
 interface CommitContext<T> {
   getStore(): T | undefined;
@@ -79,6 +84,7 @@ interface CommitScope {
   guards: readonly SqliteDriverStatement[];
 }
 export interface MobileSqliteDriverOptions {
+  sha256Hex?: (text: string) => string;
   /** The trusted realm supplies its verified async context implementation. */
   createAsyncContext?<T>(): CommitContext<T>;
   /**
@@ -110,6 +116,8 @@ export class MobileSqliteOpenError extends SqliteOwnerError {
 }
 
 export class MobileSqliteDriver implements SqliteDriverPort {
+  onSessionCommit: (() => void) | undefined;
+  private sessionWritePending = false;
   readonly path: string;
   private readonly commitContext: CommitContext<readonly CommitScope[]> | undefined;
   readonly commitChecks: CommitContext<CommitCheckScope> | undefined;
@@ -276,6 +284,7 @@ export class MobileSqliteDriver implements SqliteDriverPort {
       }, this.options.transactionIdleMs ?? DEFAULT_TRANSACTION_IDLE_MS);
     };
     try {
+      this.sessionWritePending = false;
       native(() => this.binding.executeScript('BEGIN IMMEDIATE'));
       open = true;
       native(verify);
@@ -306,6 +315,7 @@ export class MobileSqliteDriver implements SqliteDriverPort {
         this.binding.executeScript('COMMIT');
       });
       open = false;
+      this.notifySessionCommit();
       return result;
     } catch (error) {
       clearTimeout(timer);
@@ -321,18 +331,16 @@ export class MobileSqliteDriver implements SqliteDriverPort {
     options: SqliteMigrationOptions = {}
   ): Promise<void> {
     await this.coordinate(`schema:${domain}`, async () => {
-      const previous = Number(
-        (await this.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [domain]))
-          .rows[0]?.['version'] ?? 0
-      );
-      const checksum = sha256Hex(JSON.stringify(statements));
-      const recorded = (
+      const state = (
         await this.query(
-          'SELECT checksum FROM keeco_domain_migrations WHERE domain=? AND version=?',
-          [domain, version]
+          `SELECT (SELECT version FROM keeco_schema_versions WHERE domain=?) AS version,
+                  (SELECT checksum FROM keeco_domain_migrations WHERE domain=? AND version=?) AS checksum`,
+          [domain, domain, version]
         )
-      ).rows[0];
-      if (previous === version && (recorded === undefined || recorded['checksum'] !== checksum)) {
+      ).rows[0]!;
+      const previous = Number(state['version'] ?? 0);
+      const checksum = (this.options.sha256Hex ?? sha256Hex)(JSON.stringify(statements));
+      if (previous === version && state['checksum'] !== checksum) {
         throw new SqliteOwnerError('sqlite_migration_checksum_mismatch');
       }
       if (previous > version) {
@@ -479,10 +487,12 @@ export class MobileSqliteDriver implements SqliteDriverPort {
     statements: readonly SqliteDriverStatement[],
     transactional: boolean
   ): SqliteDriverResult[] {
+    this.sessionWritePending = false;
     if (transactional) this.binding.executeScript('BEGIN IMMEDIATE');
     try {
       const results = statements.map((statement) => this.executeStatement(statement));
       if (transactional) this.binding.executeScript('COMMIT');
+      this.notifySessionCommit();
       return results;
     } catch (error) {
       if (transactional) {
@@ -553,6 +563,16 @@ export class MobileSqliteDriver implements SqliteDriverPort {
     this.closing = true;
   }
 
+  private notifySessionCommit() {
+    if (!this.sessionWritePending) return;
+    this.sessionWritePending = false;
+    try {
+      this.onSessionCommit?.();
+    } catch {
+      // A failed wake cannot roll back or reject a committed write.
+    }
+  }
+
   private executeStatement(statement: SqliteDriverStatement): SqliteDriverResult {
     if (typeof statement.sql !== 'string' || statement.sql.trim().length === 0) {
       throw new SqliteOwnerError('sqlite_query_failed', 'statement sql must be a non-empty string');
@@ -565,6 +585,14 @@ export class MobileSqliteDriver implements SqliteDriverPort {
       return { rows: [], changes: 0 };
     }
     const outcome = this.binding.execute(statement.sql, statement.params ?? []);
+    if (
+      this.onSessionCommit &&
+      !this.sessionWritePending &&
+      (outcome.changes > 0 || outcome.rows.length > 0) &&
+      sessionWrite.test(statement.sql) &&
+      !lockOnly.test(statement.sql)
+    )
+      this.sessionWritePending = true;
     if (outcome.read) {
       this.assertResultLimits(outcome.rows);
       if (statement.expectRows !== undefined && outcome.rows.length !== statement.expectRows) {

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
@@ -22,12 +21,9 @@ function mount(initial: string[]) {
     days: 7,
     focus: ''
   };
-  function Wrapper() {
-    const [selected, setSelected] = useState(initial);
-    return (
+  render(
+    <QueryClientProvider client={new QueryClient()}>
       <KnowledgeSources
-        selected={selected}
-        setSelected={setSelected}
         plan={plan}
         directory={{
           plans: [plan],
@@ -41,11 +37,6 @@ function mount(initial: string[]) {
         close={vi.fn()}
         manage={vi.fn()}
       />
-    );
-  }
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Wrapper />
     </QueryClientProvider>
   );
   return saveSources;

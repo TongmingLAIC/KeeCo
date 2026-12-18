@@ -7,10 +7,87 @@ import {
   type ReactNode,
   type Ref
 } from 'react';
+import { createPortal } from 'react-dom';
 import { Ellipsis, Plus, RefreshCw } from 'lucide-react';
 import { Button, IconButton, NameAvatar } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import './PluginConnectionSection.css';
+
+export const PluginConnectionOverview = createContext<{
+  header: HTMLElement | null;
+  scope: string;
+  permission: string;
+} | null>(null);
+
+type AccountAction = { label: string; onClick(): void };
+
+export function PluginConnectionCard({
+  connected,
+  status,
+  account,
+  description,
+  action,
+  secondaryAction,
+  disabled,
+  children
+}: {
+  connected: boolean;
+  status?: string | undefined;
+  account?: string | undefined;
+  description?: ReactNode;
+  action: AccountAction;
+  secondaryAction?: AccountAction | undefined;
+  disabled?: boolean;
+  children?: ReactNode;
+}) {
+  const overview = useContext(PluginConnectionOverview);
+  if (!overview) return null;
+  const connectionState = connected ? interfaceCopy('已连接') : (status ?? interfaceCopy('未连接'));
+  const badge = (text: string) => (
+    <span className="plugin-connection-badge" data-connected={connected}>
+      {text}
+    </span>
+  );
+  const primary = (
+    <Button type="primary" disabled={disabled} onClick={action.onClick}>
+      {action.label}
+    </Button>
+  );
+  return (
+    <div className="plugin-connection-card">
+      {overview.header &&
+        createPortal(
+          <>
+            {badge(connectionState)}
+            {primary}
+          </>,
+          overview.header
+        )}
+      <span className="plugin-connection-link" aria-hidden />
+      <div>
+        <div className="plugin-connection-heading">
+          <strong>{overview.scope}</strong>
+          {account && <bdi>{account}</bdi>}
+          {(!overview.header || (status && status !== connectionState)) &&
+            badge(status ?? connectionState)}
+        </div>
+        <div className="plugin-connection-description">{description ?? overview.permission}</div>
+      </div>
+      {children}
+      {secondaryAction && (
+        <Button
+          color="primary"
+          variant="outlined"
+          disabled={disabled}
+          onClick={secondaryAction.onClick}
+        >
+          {secondaryAction.label}
+        </Button>
+      )}
+      {!overview.header && primary}
+    </div>
+  );
+}
 
 export const ConnectionActionPlacement = createContext<
   'toolbar' | 'standalone' | 'sheet' | undefined

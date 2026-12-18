@@ -70,6 +70,40 @@ const errorCode = async (work: () => Promise<unknown>): Promise<string> => {
   return (caught as { code?: string }).code ?? 'missing-code';
 };
 
+it('wakes once after session commits and never for reads, row locks or rollbacks', async () => {
+  const driver = MobileSqliteDriver.open(
+    new NodeSqliteBinding(':memory:', new DatabaseSync(':memory:'))
+  );
+  try {
+    let changes = 0;
+    driver.onSessionCommit = () => {
+      changes++;
+    };
+    await driver.query('CREATE TABLE sessions(id INTEGER PRIMARY KEY, revision INTEGER)');
+    await driver.transaction([
+      { sql: 'INSERT INTO sessions VALUES (1, 1)' },
+      { sql: 'UPDATE sessions SET revision=2 WHERE id=1' }
+    ]);
+    expect(changes).toBe(1);
+    await driver.query('SELECT * FROM sessions');
+    await driver.query('UPDATE sessions SET revision=revision WHERE id=1 RETURNING *');
+    await driver.query('DELETE FROM sessions WHERE id=2');
+    await expect(
+      driver.transact(async (tx) => {
+        await tx.run([{ sql: 'DELETE FROM sessions WHERE id=1' }]);
+        throw new Error('rollback');
+      })
+    ).rejects.toThrow('rollback');
+    await driver.transact(async (tx) => {
+      await tx.run([{ sql: 'UPDATE sessions SET revision=3 WHERE id=1 RETURNING *' }]);
+      expect(changes).toBe(1);
+    });
+    expect(changes).toBe(2);
+  } finally {
+    await driver.close();
+  }
+});
+
 it('admits a full legal memory revision transaction but rejects requests above the fixed 8 MiB bound before any write', async () => {
   const handle = await openMobileDriver();
   try {
@@ -397,7 +431,9 @@ describe('data: mobile sqlite migration bookkeeping', () => {
   });
 
   it('records the same checksum the desktop transport would', async () => {
-    const handle = await openMobileDriver();
+    const handle = await openMobileDriver({
+      sha256Hex: (text) => createHash('sha256').update(text).digest('hex')
+    });
     try {
       const statements = [
         { sql: 'CREATE TABLE conf_mig(id TEXT PRIMARY KEY)', script: true },
@@ -413,6 +449,11 @@ describe('data: mobile sqlite migration bookkeeping', () => {
       );
       // Idempotent re-run: same version, same statements.
       await handle.driver.migrate('conf_mobile', 1, statements);
+      await expect(
+        handle.driver.migrate('conf_mobile', 1, statements.slice(1))
+      ).rejects.toMatchObject({
+        code: 'sqlite_migration_checksum_mismatch'
+      });
     } finally {
       await handle.cleanup();
     }

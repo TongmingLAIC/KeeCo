@@ -50,22 +50,18 @@ const PLUGIN_LIFECYCLE_STATUS = {
   failed: 'failed'
 } as const satisfies Record<SessionPluginLifecycleState, SessionProcess['status']>;
 
-/** Result readbacks and capability discovery are bookkeeping, not work the user follows.
- * Keep this equal to the lookups that publish no reply (agent-runtime session-lookup). */
 const bookkeepingLookups = new Set([
-  'tools.load',
-  'catalog.search',
   'agent.result',
   'office.listthemes',
   'office.listtemplates',
   'agent.capabilities',
   'catalog.result'
 ]);
-/** A lookup leaves the conversation unless it failed or waits for the user: that one is
- * something to diagnose or answer. */
+const routineLookupStatus = (status: SessionProcess['status']) =>
+  !['failed', 'cancelled', 'waiting'].includes(status);
 const isBookkeepingLookup = (item: SessionItemView, status: SessionProcess['status']): boolean =>
   item.kind === 'call' &&
-  !['failed', 'cancelled', 'waiting'].includes(status) &&
+  routineLookupStatus(status) &&
   bookkeepingLookups.has(text(object(item.payload)['tool']) ?? '');
 
 /** The server owns interpretation of domain facts. Both storage adapters and
@@ -80,6 +76,27 @@ export function projectSessionProcess(item: SessionItemView): SessionProcess {
       return committed.data.visibility === 'trajectory'
         ? committed.data
         : { ...committed.data, visibility: 'trajectory' };
+    // Older snapshots hid discovery alongside result readbacks. Recheck the other
+    // visibility rules against the authorized row, preserving the original checkpoint.
+    if (
+      item.kind === 'call' &&
+      (p['tool'] === 'tools.load' || p['tool'] === 'catalog.search') &&
+      committed.data.kind === 'tool' &&
+      committed.data.role === 'progress' &&
+      committed.data.visibility === 'trajectory' &&
+      routineLookupStatus(committed.data.status) &&
+      !committed.data.background
+    ) {
+      const current = projectProcessFacts(item, p);
+      if (
+        current.kind === 'tool' &&
+        current.role === 'progress' &&
+        current.visibility !== 'trajectory'
+      ) {
+        const { visibility: _visibility, ...visible } = committed.data;
+        return visible;
+      }
+    }
     // The row's latest lifecycle checkpoint decides how its plugin stands, whatever event
     // the snapshot was computed for.
     const lifecycle = sessionPluginLifecycleSchema.safeParse(p['pluginLifecycle']);
@@ -89,6 +106,10 @@ export function projectSessionProcess(item: SessionItemView): SessionProcess {
       ? committed.data
       : { ...committed.data, kind: 'plugin', status };
   }
+  return projectProcessFacts(item, p);
+}
+
+function projectProcessFacts(item: SessionItemView, p: Record<string, unknown>): SessionProcess {
   if (p['lastEventType'] === 'process.updated') {
     const checkpoint = sessionProcessSchema.safeParse(p['process']);
     return checkpoint.success

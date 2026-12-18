@@ -34,6 +34,10 @@ import { registerReportRoutes, type ReportReadPolicy } from './reports.js';
  */
 
 declare module 'fastify' {
+  interface FastifyContextConfig {
+    clientUi?: true;
+  }
+
   interface FastifyRequest {
     /** Local-default actor resolved from the live session cookie by app-core. */
     localActor: LocalActor | null;
@@ -163,6 +167,13 @@ export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<
     reply.header('x-request-id', request.id);
     if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
     const pathname = request.url.split('?')[0]!;
+    // UI assets carry the root cookie but need no actor. Resolving it opens the vault per module.
+    if (
+      request.routeOptions.config.clientUi &&
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      !isServicePath(pathname)
+    )
+      return;
     const token = readSessionToken(request.headers.cookie, options.cookie.name);
     const session = token
       ? await options.owners.resolve(token).catch((error: unknown) => {
@@ -458,7 +469,7 @@ export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<
     else socket.destroy();
   });
   if (staticRoot !== null) {
-    app.get('/*', (request, reply) => {
+    app.get('/*', { config: { clientUi: true } }, (request, reply) => {
       const pathname = safeDecodePath(request.url);
       // Unknown service paths keep their 404.
       if (pathname === null || isServicePath(pathname)) {

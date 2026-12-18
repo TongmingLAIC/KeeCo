@@ -53,7 +53,8 @@ const capabilityGuidance =
 export function capabilityContexts(
   entries: readonly CapabilityEntry[],
   query?: string,
-  preferred?: CapabilityEntry
+  preferred?: CapabilityEntry,
+  canSearch = false
 ): AssembledContext[] {
   const groups = (Object.keys(sections) as CapabilityEntry['kind'][]).map((kind) => {
     const tag = sections[kind];
@@ -90,11 +91,11 @@ export function capabilityContexts(
 
   const loaders = [
     groups[0]!.pending.length ? 'Read a matching Skill by name with skill.read.' : '',
-    groups.slice(1).some((group) => group.pending.length)
-      ? 'Find a matching MCP service or plugin by name with catalog.search and follow its load action.'
+    canSearch || groups.slice(1).some((group) => group.pending.length)
+      ? 'If a requested plugin, MCP service, skill or agent is missing, check catalog.search by name. Explain the confirmed status and guide setup using the supplied link or request card. For enterprise administrator review use catalog.search with reviewRequests=true. Only a human can submit or approve. Never infer permission from a listing. After a change verify access again.'
       : ''
   ].filter(Boolean);
-  const guidance = [capabilityGuidance, ...loaders].join(' ');
+  const guidance = [entries.length && capabilityGuidance, ...loaders].filter(Boolean).join(' ');
   let remaining = maxCatalogBytes - utf8ByteLength(guidance) - 2;
   for (let index = 0; groups.some((group) => index < group.pending.length); index++) {
     for (const group of groups) {
@@ -111,7 +112,7 @@ export function capabilityContexts(
       ? [{ name: tag, interpolate: false, text: '{"' + tag + '":[' + rows.join(',') + ']}' }]
       : []
   );
-  return catalogs.length
+  return catalogs.length || canSearch
     ? [{ name: 'session_capabilities', interpolate: false, text: guidance }, ...catalogs]
     : [];
 }

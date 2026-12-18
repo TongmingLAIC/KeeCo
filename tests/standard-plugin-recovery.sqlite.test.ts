@@ -106,7 +106,11 @@ async function fixture() {
     refuse(value: boolean) {
       refusing = value;
     },
-    async reopen() {
+    async reopen({ releaseResources = false } = {}) {
+      if (releaseResources) {
+        for (const resource of resources.values()) await resource.fiber.dispose();
+        resources.clear();
+      }
       await db.close();
       db = await SqliteDatabase.open(filename);
       store = await openSqliteStandardPluginStore(db, async () => identity);
@@ -473,26 +477,68 @@ it('rejects corruption of the current schema receipt without resetting plugin da
   }
 });
 
+it('filters restoration before pagination and rechecks current and historical package names under lock', async () => {
+  const f = await fixture();
+  try {
+    const { tenantId } = f.actor;
+    const keys = ['@keeco/plugins/calendar', '@keeco/calendar', '@keeco/bundle-calendar'];
+    const ids = await f.store.transactStandard(tenantId, (state) =>
+      keys.map((packageKey) => {
+        const packageId = newEntityId();
+        const id = newEntityId();
+        state.packages.push({ ...state.packages[0]!, id: packageId, packageKey });
+        state.revisions.push({ ...state.revisions[0]!, packageId, packageKey });
+        state.installations.push({ ...state.installations[0]!, id, packageId, idempotencyKey: id });
+        state.controls.push({ ...state.controls[0]!, installationId: id, acquisitions: [] });
+        return id;
+      })
+    );
+    const first = await f.store.activeStandardInstallations(1, undefined, keys);
+    const next = await f.store.activeStandardInstallations(2, first[0], keys);
+    expect([...first, ...next].map((row) => row.installationId)).toEqual(ids.sort());
+    const lock = vi.spyOn(f.store, 'withStandardTransitionLock');
+    const check = vi.fn(() => false);
+    expect(await f.service.restoreProcessResources(['agent-skill'], check, keys[0])).toEqual({
+      restored: 0,
+      failed: 0
+    });
+    expect(lock.mock.calls.map(([, id]) => id)).toEqual(ids);
+    expect(check).toHaveBeenCalledTimes(3);
+    check.mockClear();
+    vi.spyOn(f.store, 'activeStandardInstallations')
+      .mockResolvedValueOnce([{ tenantId, installationId: f.active.id }])
+      .mockResolvedValueOnce([]);
+    await f.service.restoreProcessResources(['agent-skill'], check, keys[0]);
+    expect(check).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
 it('records the receipt of a restored component once across process starts', async () => {
   const f = await fixture();
   try {
-    const receipts = () =>
-      f.store.readStandard(
-        f.actor.tenantId,
-        (state) => state.audits.filter((audit) => audit.action === 'component_restored').length
-      );
+    const history = () => f.store.readStandard(f.actor.tenantId, (state) => state.audits);
+    const before = await history();
+    await f.reopen({ releaseResources: true });
     expect(await f.service.restoreProcessResources(['agent-skill'])).toEqual({
       restored: 1,
       failed: 0
     });
-    const recorded = await receipts();
+    const recorded = await history();
+    expect(recorded).toEqual([
+      ...before,
+      expect.objectContaining({ action: 'component_restored', installationId: f.active.id })
+    ]);
     const revision = await f.store.contextRevision(f.actor.tenantId);
     await f.reopen();
+    const mutations = vi.spyOn(f.store, 'transactStandard');
     expect(await f.service.restoreProcessResources(['agent-skill'])).toEqual({
       restored: 1,
       failed: 0
     });
-    expect(await receipts()).toBe(recorded);
+    expect(mutations).not.toHaveBeenCalled();
+    expect(await history()).toEqual(recorded);
     expect(await f.store.contextRevision(f.actor.tenantId)).toBe(revision);
   } finally {
     await f.close();

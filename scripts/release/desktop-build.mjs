@@ -115,6 +115,9 @@ export async function materializeWorkspaceLinks(root, lock) {
       const isJavaScript = /\.(js|mjs)$/.test(rel);
       // Asset exports resolve inside this materialized package, as do their sibling files.
       const isAsset =
+        // Compiled modules resolve their own package through this copy too.
+        // Keep all sibling assets of released manifests (templates, skill references).
+        posix(rel).startsWith('dist/releases/') ||
         rel.endsWith('.json') ||
         ['keeco.yaml', 'icon.svg', 'SKILL.md'].includes(basename(rel)) ||
         declaredFiles.has(posix(rel));

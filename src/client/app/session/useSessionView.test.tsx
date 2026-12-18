@@ -594,6 +594,31 @@ describe('bounded Session history loading', () => {
     expect(mocks.stream.mock.calls[1][1]).toBe('tail-after-snapshot');
   });
 
+  it('retains the first chunk across a burst of small deltas before the initial read finishes', async () => {
+    let finish!: (value: unknown) => void;
+    mocks.items.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
+    const { onEnvelope } = mocks.stream.mock.calls[0][2];
+    act(() => {
+      for (let i = 0; i <= 512; i++)
+        onEnvelope({
+          kind: 'preview',
+          frame: {
+            sessionId: 's1',
+            runId: 'r1',
+            itemId: 'reply',
+            attemptId: 'a1',
+            streamEpoch: 'e1',
+            chunkIndex: i,
+            delta: i === 0 ? '开始' : '文'
+          }
+        });
+    });
+    await act(async () => finish({ items: [], through: 100, policyRevision: 1 }));
+    expect(previewText(result.current.state, 'reply')).toBe('开始' + '文'.repeat(512));
+  });
+
   it('does not resurrect buffered preview text when the initial snapshot already contains its receipt', async () => {
     let finish!: (value: unknown) => void;
     mocks.items.mockImplementationOnce(
@@ -1690,6 +1715,26 @@ describe('bounded Session history loading', () => {
     expect(result.current.state.items['step-101']).toBeDefined();
     expect(mocks.items.mock.calls[2][1]).toMatchObject({ after: 100 });
     expect(mocks.detail).toHaveBeenCalledTimes(2);
+  });
+
+  it('rechecks a notified step when the item projection initially trails its event', async () => {
+    mocks.items
+      .mockResolvedValueOnce(stepPage(100))
+      .mockResolvedValueOnce(stepPage(101))
+      .mockResolvedValue(stepPage(102));
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    vi.useFakeTimers();
+    act(() => {
+      stepChanged(101);
+      stepChanged(102);
+    });
+    await act(() => vi.advanceTimersByTimeAsync(120));
+    expect(result.current.state.items['step-101']).toBeDefined();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(result.current.state.items['step-102']).toBeDefined();
+    expect(result.current.state.itemsBehind).toBe(false);
+    expect(mocks.items).toHaveBeenCalledTimes(3);
   });
 
   it('keeps the delta timer through a burst and rearms when React batches a fold and a new step', async () => {

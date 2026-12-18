@@ -104,14 +104,18 @@ final class KeeDeviceHome: NSObject, KeeDeviceOperation {
   var confirms: Bool { true }
   var title: String { action == "home.read" ? "读取家庭设备" : "操作家庭设备" }
   var subject: String { "“家庭”数据" }
-  var scope: String {
-    guard action == "home.set" else { return "“家庭”里的设备：名称、房间、类型、是否开着和亮度\n第 \(offset + 1)–\(offset + limit) 条" }
-    guard let target else { return "" }
+  var review: KeeDeviceReview {
+    guard action == "home.set" else {
+      return .query("已授权的家庭设备", symbol: "house",
+        fields: [("可见信息", "家庭、房间和设备名称，设备类型、连接状态、开关和亮度")])
+    }
+    guard let target else { return .init("", symbol: "house", action: "确认调整") }
     var changes: [String] = []
     if let on { changes.append(on ? "打开" : "关闭") }
     if let brightness { changes.append("亮度调到 \(brightness)%") }
-    let place = [target.home.name, target.accessory.room?.name ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-    return [target.accessory.name, place, changes.joined(separator: "，")].joined(separator: "\n")
+    let place = [target.home.name, target.accessory.room?.name].compactMap { KeeDeviceData.reviewName($0) }.joined(separator: " · ")
+    return .init(target.name, symbol: "house", action: "确认调整",
+      fields: [("位置", place), ("操作", changes.joined(separator: "，"))])
   }
   var access: Access {
     let state = KeeHomes.shared.state
@@ -125,7 +129,11 @@ final class KeeDeviceHome: NSObject, KeeDeviceOperation {
   }
 
   /// Main thread. A reference names an accessory only once a read handed it out, which needs access.
-  private var target: (home: HMHome, accessory: HMAccessory)? { KeeHomes.shared.accessories.first { $0.accessory.uniqueIdentifier == ref } }
+  private var target: (home: HMHome, accessory: HMAccessory, name: String)? {
+    guard let item = KeeHomes.shared.accessories.first(where: { $0.accessory.uniqueIdentifier == ref }),
+      let name = KeeDeviceData.reviewName(item.accessory.name) else { return nil }
+    return (item.home, item.accessory, name)
+  }
   /// Main thread. Why this change cannot be made, known before the person is asked.
   private var refusal: String? {
     guard let target else { return "data_unavailable" }

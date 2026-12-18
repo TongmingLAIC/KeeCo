@@ -15,12 +15,6 @@
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
 }
-.mcp-registration-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-2);
-}
 @media (min-width: 768px) {
   .mcp-registration-drawer:has(.mcp-registration-form) {
     --keeco-drawer-width: min(872px, 100%);

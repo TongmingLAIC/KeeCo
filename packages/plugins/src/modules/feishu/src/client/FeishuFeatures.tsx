@@ -28,10 +28,12 @@ const features = [
 
 export function FeishuFeatures({
   pkg,
+  toolsOnly = false,
   renderCapabilities,
   catalogLabel,
   onManageMcp
 }: Pick<CatalogDetailContext, 'pkg' | 'renderCapabilities'> & {
+  toolsOnly?: boolean;
   catalogLabel?: string | undefined;
   onManageMcp?: (() => void) | undefined;
 }) {
@@ -49,6 +51,46 @@ export function FeishuFeatures({
   const category = selected === 'all' ? 'all' : visible.find((item) => item.title === selected);
   const mcp = category && category !== 'all' && category.groups.some(isMcpModule);
   if (!renderCapabilities || !pkg.publicActions?.length || !visible.length) return null;
+  const modal = (
+    <Modal
+      open={!!category}
+      overlaySize="standard"
+      footer={
+        mcp && onManageMcp ? (
+          <Button
+            type="primary"
+            onClick={() => {
+              setSelected(undefined);
+              onManageMcp();
+            }}
+          >
+            {copy('管理 MCP 权限')}
+          </Button>
+        ) : null
+      }
+      title={category === 'all' ? copy('全部功能') : category && copy(category.title)}
+      destroyOnHidden
+      onCancel={() => setSelected(undefined)}
+    >
+      {mcp && (
+        <p>
+          {copy(
+            '下方列出常用工具。连接个人飞书账号后，可在「管理 MCP 权限」中搜索更多工具、查看可用范围和补充授权。使用前会核对账号授权和可用工具。'
+          )}
+        </p>
+      )}
+      {category && renderCapabilities(category === 'all' ? undefined : category.groups)}
+    </Modal>
+  );
+  if (toolsOnly)
+    return tools ? (
+      <>
+        <Button type="link" inline aria-haspopup="dialog" onClick={() => setSelected(tools.title)}>
+          {copy(tools.title)}
+        </Button>
+        {modal}
+      </>
+    ) : null;
   return (
     <section className="feishu-features" aria-label={copy('功能')}>
       <header>
@@ -114,35 +156,7 @@ export function FeishuFeatures({
           )}
         </div>
       )}
-      <Modal
-        open={!!category}
-        overlaySize="standard"
-        footer={
-          mcp && onManageMcp ? (
-            <Button
-              type="primary"
-              onClick={() => {
-                setSelected(undefined);
-                onManageMcp();
-              }}
-            >
-              {copy('管理 MCP 权限')}
-            </Button>
-          ) : null
-        }
-        title={category === 'all' ? copy('全部功能') : category && copy(category.title)}
-        destroyOnHidden
-        onCancel={() => setSelected(undefined)}
-      >
-        {mcp && (
-          <p>
-            {copy(
-              '下方列出常用工具。连接个人飞书账号后，可在「管理 MCP 权限」中搜索更多工具、查看可用范围和补充授权。使用前会核对账号授权和可用工具。'
-            )}
-          </p>
-        )}
-        {category && renderCapabilities(category === 'all' ? undefined : category.groups)}
-      </Modal>
+      {modal}
     </section>
   );
 }

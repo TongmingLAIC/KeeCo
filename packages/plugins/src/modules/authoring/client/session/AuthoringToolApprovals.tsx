@@ -1,6 +1,9 @@
 import { SessionActionCard } from '@keeco/components/advanced/SessionActionCard';
-import { ReviewContent } from '@keeco/components/basic/ReviewContent';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import {
+  ToolApprovalDetails,
+  toolApprovalTitle
+} from '@keeco/components/advanced/ToolApprovalDetails';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -69,11 +72,11 @@ export function AuthoringToolApprovals({
           provider={interfaceCopy('KeeCo 创作')}
           title={interfaceCopy('工具授权')}
           status={interfaceCopy(busy === approval.callId ? '正在处理…' : '待确认')}
-          fields={[{ label: interfaceCopy('工具'), value: approval.capability }]}
+          fields={[{ label: interfaceCopy('工具'), value: toolApprovalTitle(approval.capability) }]}
           actions={
             <>
               <Button
-                variant="outlined"
+                className="keeco-decision-cancel"
                 disabled={Boolean(busy)}
                 onClick={() => void decide(approval, 'rejected')}
               >
@@ -89,9 +92,10 @@ export function AuthoringToolApprovals({
             </>
           }
         >
-          <ReviewContent
-            label={interfaceCopy('操作参数')}
-            sections={[{ content: JSON.stringify(approval.arguments, null, 2) }]}
+          <ToolApprovalDetails
+            tool={approval.capability}
+            input={approval.arguments}
+            previewLabel={interfaceCopy('操作参数')}
           />
         </SessionActionCard>
       ))}

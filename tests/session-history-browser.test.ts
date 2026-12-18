@@ -181,6 +181,55 @@ async function openHistory(page: Page, alignPages = true, rows = transcript()) {
   };
 }
 
+it.each([920, 390])('opens a persisted catalog lookup after reload at %i pixels', async (width) => {
+  const { rows, append } = historyRows();
+  const run = { runId: 'run:1', inputSeq: 1, status: 'succeeded' };
+  append('input:1', 'user_message', { inputSeq: 1, text: '生成演示稿' });
+  append('model:1', 'call', {
+    ...run,
+    tool: 'model.generate',
+    detail: JSON.stringify({ usage: { reasoningTokens: 375 } })
+  });
+  append('catalog:1', 'call', {
+    ...run,
+    tool: 'catalog.search',
+    conversation: {
+      ...run,
+      version: 1,
+      kind: 'tool',
+      role: 'progress',
+      title: 'catalog.search',
+      visibility: 'trajectory'
+    },
+    detail: JSON.stringify({
+      parameters: { query: 'PPT 模板' },
+      output: { items: [], unavailableSources: ['catalog'], nextAction: 'internal.instructions' }
+    })
+  });
+  append('reply:1', 'agent_message', { ...run, phase: 'final_answer', text: '未找到模板' });
+  append('settled:1', 'agent_message', {
+    ...run,
+    lastEventType: 'run.settled',
+    resultItemId: 'reply:1'
+  });
+  const page = await browser.newPage({ viewport: { width, height: 680 }, locale: 'zh-CN' });
+  try {
+    await openHistory(page, true, projectSessionFixture(rows));
+    for (const load of ['open', 'reload']) {
+      if (load === 'reload') await page.reload();
+      const process = page.locator('[data-turn-process]');
+      await expect.poll(() => process.textContent({ timeout: 2500 })).toContain('思考 375 tokens');
+      if ((await process.getAttribute('aria-expanded')) === 'false') await process.click();
+      await page
+        .getByRole('button', { name: /PPT 模板.*能力目录暂不可用/ })
+        .click({ timeout: 3000 });
+      expect(await page.locator('.sess-turn').innerText()).not.toContain('internal.instructions');
+    }
+  } finally {
+    await page.close();
+  }
+});
+
 it('shows one copy per legacy reply after opening and reloading a web session', async () => {
   const { rows, append } = historyRows();
   const text = '你好！有什么我可以帮你的吗？';
@@ -302,11 +351,11 @@ it.each([false, true])(
       const tools = latest.locator('[data-process-item-id^="tool:90:"]');
       expect(await tools.count()).toBe(0);
       await latest.locator('[data-turn-process]').first().click();
-      const collapsedGroup = latest
-        .locator('[data-step-process] button[aria-expanded="false"]')
-        .first();
-      await collapsedGroup.click();
       await expect.poll(() => tools.count()).toBe(95);
+      const group = latest.locator('[data-process-activity]').first();
+      expect(await group.getAttribute('aria-expanded')).toBe('true');
+      await group.click();
+      expect(await tools.first().isVisible()).toBe(false);
     } finally {
       await page.close();
     }

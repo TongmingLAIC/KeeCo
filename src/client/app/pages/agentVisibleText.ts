@@ -5,7 +5,8 @@ export function agentVisibleText(text: string, streaming = false): string {
   let remaining = text;
   while (true) {
     const start = remaining.trimStart();
-    if (streaming && start && '<think>'.startsWith(start.toLowerCase())) return '';
+    if (streaming && start.length <= 7 && start && '<think>'.startsWith(start.toLowerCase()))
+      return '';
     if (!/^<think>/iu.test(start)) return remaining;
     const end = foldedIndexOf(start, '</think>', 7);
     if (end < 0) return '';

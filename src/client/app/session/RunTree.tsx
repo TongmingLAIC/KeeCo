@@ -2,6 +2,7 @@ import { DeviceWeather } from '../genui/DeviceWeather';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { BranchEvidence } from './ExecutionRelation';
 import { ApprovalResult } from '../genui/ApprovalResult';
+import { ClockResultsContext } from '../genui/DeviceClockResult';
 import { ProcessGroupContext } from '@keeco/components/advanced/conversation/dsh/groupContext';
 import { localizedAssetField, projectFileActivity } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -142,10 +143,11 @@ function ToolCallTree({
   const failureId = useId();
   const { i18n } = useTranslation();
   const grouped = useContext(ProcessGroupContext);
+  const clock = useContext(ClockResultsContext)?.get(item.itemId);
   const view = presentCall(item.payload, i18n.language);
   const enterpriseProvided = record(item.payload)?.enterpriseProvided === true;
   const linkedFile = callFile(item, descendants);
-  const summaryOnly = executionRelation === true;
+  const summaryOnly = executionRelation === true || view.category === 'discovery';
   // A delivered report, document or resource stays an accessory beside the row. A plain file
   // is the row's subject, in the conversation as in the relation view.
   const file =
@@ -157,11 +159,12 @@ function ToolCallTree({
       : undefined;
   const fileTarget = linkedFile && !file ? linkedFile : undefined;
   const fileActivity = projectFileActivity(view.identity);
-  const subject = fileActivity
-    ? view.subject
-    : (linkedFile?.name ??
-      (view.activity || !summaryOnly ? view.subject : undefined) ??
-      officeTargetName(item, descendants));
+  const subject =
+    fileActivity || view.category === 'discovery'
+      ? view.subject
+      : (linkedFile?.name ??
+        (view.activity || !summaryOnly ? view.subject : undefined) ??
+        officeTargetName(item, descendants));
   if (view.role === 'internal') return null;
   if (
     view.role === 'skill-context' ||
@@ -281,7 +284,7 @@ function ToolCallTree({
         }
       : undefined;
   const pending = hasPendingApproval(item.payload);
-  const statusLabel = pending ? interfaceCopy('等待确认') : view.statusLabel;
+  const statusLabel = pending ? interfaceCopy('等待确认') : (clock?.status ?? view.statusLabel);
   const activity = view.activity;
   const errorText = summaryOnly
     ? (view.publicFailure ??
@@ -291,7 +294,9 @@ function ToolCallTree({
     : view.error == null
       ? undefined
       : formatCallValue(view.error);
-  const outputText = activity?.result ?? (view.hasOutput ? callOutputText(view.output) : undefined);
+  const outputText = clock
+    ? (clock.note ?? clock.status)
+    : (activity?.result ?? (view.hasOutput ? callOutputText(view.output) : undefined));
   const inputFields = record(view.input);
   const command =
     !summaryOnly && view.category === 'command'
@@ -361,6 +366,7 @@ function ToolCallTree({
     file && plainSuccess && view.resultSummary === `${file.name} ${statusLabel}`;
   // What else the call says: what it found, or how it ended.
   const found =
+    !clock &&
     !completionSummary &&
     view.resultSummary !== subject &&
     view.resultSummary !== named &&
@@ -432,7 +438,7 @@ function ToolCallTree({
         errorSummary={
           failedFile || (view.rowDisplay?.structured && expanded) ? undefined : errorText
         }
-        resultTone={view.resultTone}
+        resultTone={clock?.tone === 'warning' ? 'warning' : view.resultTone}
         failed={view.status === 'failed'}
         stopped={view.status === 'cancelled' || view.status === 'waiting'}
         summary={failedFile ? undefined : found}
@@ -441,7 +447,7 @@ function ToolCallTree({
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
-        status={rowStatus}
+        status={clock?.status ?? rowStatus}
         grouped={grouped}
         subject={file ? undefined : subjectNode}
         fileLink={
@@ -461,9 +467,11 @@ function ToolCallTree({
         </p>
       ) : null}
       {callOwner ? <SlotOutlet name="session.call" owner={callOwner} /> : null}
-      <div hidden={!expanded}>
-        <ApprovalResult item={item} items={descendants} />
-      </div>
+      {!clock && (
+        <div hidden={!expanded}>
+          <ApprovalResult item={item} items={descendants} />
+        </div>
+      )}
       {expanded && view.status === 'succeeded' ? (
         payload.tool === 'device.weather.read' ? (
           <DeviceWeather result={view.callResult} />

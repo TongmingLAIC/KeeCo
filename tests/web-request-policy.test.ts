@@ -69,6 +69,42 @@ describe('request policy', () => {
     ).toBe(404);
   });
 
+  it('passes the verified account to catalog search only for its resolved session actor', async () => {
+    const app = web();
+    const authentication = {
+      kind: 'account-session' as const,
+      accountId: 'account',
+      sessionId: 'login'
+    };
+    app.addHook('preHandler', async (request) => {
+      request.sessionPrincipal = {
+        ...request.sessionPrincipal!,
+        accountId: authentication.accountId,
+        accountAuthentication: authentication
+      };
+    });
+    const actor = { tenantId: 'tenant', userId: 'owner' };
+    registerSessionPluginRoutes(app, {
+      catalog: null,
+      workspaceId: 'workspace',
+      resolveActor: () => actor,
+      search: async (caller) => {
+        expect(caller).toEqual({ ...actor, authentication });
+        return { items: [], unavailableSources: [], hasMore: false };
+      },
+      cordis: async (caller) => {
+        expect(caller).toEqual({ tenantId: 'tenant', userId: 'owner' });
+        return [];
+      }
+    });
+    const headers = { cookie };
+    const request = { method: 'POST', url: '/api/v1/session-catalog/search', headers } as const;
+    expect((await app.inject(request)).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/v1/session-plugins', headers })).statusCode).toBe(200);
+    actor.userId = 'someone-else';
+    expect((await app.inject(request)).statusCode).toBe(403);
+  });
+
   it('guards registered business routes across namespaces and preserves route misses', async () => {
     const app = web();
     const routes = [

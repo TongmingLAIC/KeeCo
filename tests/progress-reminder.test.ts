@@ -73,12 +73,13 @@ describe('progress reminder', () => {
     ).toBeNull();
     expect(nativeProgressReminder('run', asked, t0 + 120_000)).toContain('120 seconds');
   });
-  it('does not count text that is published with only a routine lookup', () => {
+  it('counts public text alongside a lookup as communication', () => {
     const calls = [
       step('1', 0, 20, { text: '先看一下有哪些工具。', tools: ['tools.load'] }),
       step('2', 25, 45, reads)
     ];
-    expect(nativeProgressReminder('run', calls, t0 + 61_000)).toContain('61 seconds');
+    expect(nativeProgressReminder('run', calls, t0 + 61_000)).toBeNull();
+    expect(nativeProgressReminder('run', calls, t0 + 80_000)).toContain('60 seconds');
   });
   it('starts counting again after a published reasoning summary', () => {
     const first = step('1', 0, 20, reads);

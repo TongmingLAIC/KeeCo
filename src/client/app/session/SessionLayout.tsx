@@ -61,6 +61,7 @@ import { projectManagementHref } from '@keeco/plugins/projects/client/projectApi
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { hasOwnedRouteBack, useNativeRouteBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { listSessions } from './sessionApi';
+import { watchMobileSessionChanges } from './mobileSessionChanges';
 import { SidebarProjects, type ProjectDisplayMode } from './ProjectNavigation';
 import { projectNavigationGroups } from './projectNavigationGroups';
 import { useProjectsCatalog } from './ProjectControls';
@@ -139,6 +140,7 @@ interface SessionLayoutProps {
   /** Session/project navigation belongs to the home area, not other applications. */
   historyAvailable?: boolean;
   historyVisited?: boolean;
+  homeSearch?: string | undefined;
   /**
    * Host-owned refusal for a native hardware-BACK route pop (the workspace
    * host's document-dirty warnings). Returning false refuses the pop, the
@@ -174,6 +176,7 @@ function SessionLayoutHost({
   navigation,
   historyAvailable = true,
   historyVisited = historyAvailable,
+  homeSearch,
   routeBackRefusal
 }: SessionLayoutProps) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -270,6 +273,11 @@ function SessionLayoutHost({
   }, []);
   const home = Boolean(navigation) && isDesktopHome(location);
   const mobileHome = mobile && home;
+  const homeParams = new URLSearchParams(homeSearch);
+  const sessionListHref =
+    !homeParams.get('homeDevice') && homeParams.get('homeView') === 'grouped'
+      ? '/?homeView=grouped'
+      : '/';
   const navigationSearch = mobileHome
     ? homeDeviceParams(location.search, '').toString()
     : location.search;
@@ -508,7 +516,13 @@ function SessionLayoutHost({
     if (status !== 'authenticated' || !(historyVisible || mobileHome) || !awaitingTitle) return;
     // The mounted session reports title changes from its durable stream.
     // Reconcile only placeholders whose page has released that stream.
-    return pollWhileVisible(() => setReload((value) => value + 1), 15_000);
+    const refresh = () => setReload((value) => value + 1);
+    const stopHints = watchMobileSessionChanges(refresh, 15_000);
+    const stopPolling = pollWhileVisible(refresh, stopHints ? 60_000 : 15_000);
+    return () => {
+      stopHints?.();
+      stopPolling();
+    };
   }, [status, historyVisible, mobileHome, awaitingTitle, identity]);
   function loadMore() {
     if (cursor && !loading) return readHistory(cursor);
@@ -832,6 +846,7 @@ function SessionLayoutHost({
           sessions: loadedIdentity === identity ? sessions : [],
           home: {
             catalog,
+            href: sessionListHref,
             scrollTop: mobileHomeScroll,
             hasMore: Boolean(cursor),
             loadMore,

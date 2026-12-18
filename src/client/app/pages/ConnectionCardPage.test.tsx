@@ -310,6 +310,7 @@ it('does not permit blind approval when the host has no verification digits', as
   );
   mount();
   const approve = await screen.findByRole('button', { name: '一致，允许连接' });
+  expect(screen.getByRole('button', { name: '拒绝' }).nextElementSibling).toBe(approve);
   expect((approve as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByText('private fingerprint')).toBeNull();
   fireEvent.click(approve);

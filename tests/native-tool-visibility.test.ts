@@ -207,6 +207,15 @@ it('restores model request order through delayed visibility and retraction', () 
   expect(v.project(schemas)).toEqual([load, delayed, ready]);
 });
 
+it('guides setup even when no products are bound, only if catalog search is available', () => {
+  expect(capabilityContexts([])).toEqual([]);
+  const contexts = capabilityContexts([], undefined, undefined, true);
+  expect(contexts.map((item) => item.name)).toEqual(['session_capabilities']);
+  expect(contexts[0]?.text).toMatch(
+    /catalog.search.*setup.*enterprise administrator.*verify access/
+  );
+});
+
 it('gives each capability kind room for name and description within a shared UTF-8 limit', () => {
   const longSkills = Array.from({ length: 500 }, (_, index) => ({
     kind: 'skill' as const,

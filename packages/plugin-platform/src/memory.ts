@@ -50,13 +50,15 @@ export class InMemoryPluginPlatformStore implements PluginPlatformStore, Standar
   private readonly standardTransitionLocks = new Set<string>();
   async activeStandardInstallations(
     limit: number,
-    after?: { tenantId: string; installationId: string }
+    after?: { tenantId: string; installationId: string },
+    packageKeys?: readonly string[]
   ) {
     return [...this.installations.values()]
       .filter(
         (row) =>
           row.desiredState === 'enabled' &&
-          ['active', 'partially_active'].includes(row.observedState)
+          ['active', 'partially_active'].includes(row.observedState) &&
+          (!packageKeys || packageKeys.includes(this.packages.get(row.packageId)?.packageKey ?? ''))
       )
       .map((row) => ({ tenantId: row.tenantId, installationId: row.id }))
       .filter(

@@ -11,6 +11,9 @@ final class KeeTodoReminders {
           route.range(of:"^/\\?homeView=todos&todoId=[0-9a-f-]{36}$",options:.regularExpression) != nil,
           let owner=request.content.userInfo["ownerId"] as? String, UUID(uuidString:owner) != nil else {return}
     openLock.lock(); opened=["route":route,"ownerId":owner];openLock.unlock()
+    DispatchQueue.main.async {
+      NotificationCenter.default.post(name: Notification.Name("KeeCoTodoOpened"), object: nil)
+    }
   }
   private let center = UNUserNotificationCenter.current()
   private let lock = NSLock()

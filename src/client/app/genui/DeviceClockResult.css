@@ -1,0 +1,25 @@
+.device-clock-result {
+  width: min(100%, 440px);
+  min-width: 0;
+}
+.device-clock-result > .session-action-card {
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--keeco-catalog-border);
+}
+.device-clock-result .session-action-card > h3 {
+  margin: 0;
+  font-size: calc(var(--keeco-font-body) * 2.25);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.device-clock-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  color: var(--keeco-catalog-secondary);
+}
+.device-clock-detail > bdi {
+  color: var(--keeco-catalog-heading);
+  font-weight: var(--keeco-weight-medium);
+}

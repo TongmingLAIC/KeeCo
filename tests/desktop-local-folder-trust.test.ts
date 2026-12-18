@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { EventEmitter } from 'node:events';
 import type { BrowserWindow } from 'electron';
 import { expect, it, vi } from 'vitest';
@@ -15,7 +16,7 @@ function openPrompt() {
   const windowEvents = new EventEmitter();
   const prompt = Object.assign(windowEvents, {
     webContents: contents,
-    loadURL: vi.fn(async () => {}),
+    loadURL: vi.fn<BrowserWindow['loadURL']>().mockResolvedValue(undefined),
     show: vi.fn(),
     isDestroyed: () => closed,
     destroy() {
@@ -33,6 +34,22 @@ function openPrompt() {
   );
   return { parent, contents, prompt, decision };
 }
+
+it('distinguishes the trust action while keeping browse first and focused by default', async () => {
+  const { prompt, decision } = openPrompt();
+  const [url] = prompt.loadURL.mock.calls[0]!;
+  const html = decodeURIComponent(url.slice(url.indexOf(',') + 1));
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  document.body.replaceChildren(...page.querySelectorAll('style, footer'));
+  const buttons = [...document.querySelectorAll('footer button')];
+  expect(buttons.map((button) => button.getAttribute('data-choice'))).toEqual(['browse', 'trust']);
+  expect(buttons.map((button) => button.hasAttribute('autofocus'))).toEqual([true, false]);
+  expect(getComputedStyle(buttons[1]!).backgroundColor).not.toBe(
+    getComputedStyle(buttons[0]!).backgroundColor
+  );
+  prompt.destroy();
+  expect(await decision).toBe('cancel');
+});
 
 it('treats Escape as cancellation and releases listeners on the parent', async () => {
   const { parent, contents, prompt, decision } = openPrompt();

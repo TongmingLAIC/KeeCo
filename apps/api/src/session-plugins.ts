@@ -10,7 +10,7 @@ import { z } from 'zod';
 
 export interface SessionPluginRouteOptions {
   catalog: PluginCatalog | null;
-  search?: ReturnType<typeof import('./session-catalog.js').createSessionCatalog>;
+  search?: import('./session-catalog.js').SessionCatalogSearch;
   cordis?: CordisCatalogReader;
   workspaceId: string;
   compose?: (
@@ -89,8 +89,20 @@ export function registerSessionPluginRoutes(
     const parsed = sessionCatalogQuery.safeParse(request.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: { code: 'invalid_catalog_query' } });
     if (!options.search) return reply.code(503).send({ error: { code: 'catalog_unavailable' } });
+    const principal = request.sessionPrincipal;
+    const authentication = principal?.accountAuthentication;
+    if (
+      authentication &&
+      (principal.user.id !== actor.userId ||
+        principal.user.tenantId !== actor.tenantId ||
+        principal.accountId !== authentication.accountId)
+    )
+      return reply.code(403).send({ error: { code: 'catalog_access_denied' } });
     try {
-      return await options.search(actor, parsed.data);
+      return await options.search(
+        authentication ? { ...actor, authentication } : actor,
+        parsed.data
+      );
     } catch (error) {
       if (error instanceof Error && error.message === 'catalog_access_denied')
         return reply.code(403).send({ error: { code: 'catalog_access_denied' } });

@@ -142,7 +142,7 @@ export function AgentApprovalCard({
         <div className="agent-approval-card-actions">
           <ControlButton
             htmlType="button"
-            className="agent-approval-card-reject"
+            className="agent-approval-card-reject keeco-decision-cancel"
             disabled={pending}
             onClick={() => onDecide(request.reject, false)}
           >

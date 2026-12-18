@@ -163,6 +163,10 @@ function isTemporaryAuthFailure(error: unknown): boolean {
   return error instanceof ApiError && ([0, 408, 429].includes(error.status) || error.status >= 500);
 }
 
+// Match the bridge's 500 ms readiness cache for the first 6 s, then back off
+// for the remaining 24 s. A transport failure is not a readiness report.
+const nativeReadyDelays = [...Array<number>(12).fill(500), ...Array<number>(8).fill(3000)];
+
 export function useAuthSession() {
   const qc = useQueryClient();
   // The session token lives in an HttpOnly cookie the SPA cannot read, so we
@@ -200,10 +204,13 @@ export function useAuthSession() {
       if (!native || !(error instanceof ApiError)) return false;
       const code = apiProblemCode(error);
       return code === 'mobile_native_runtime_not_ready'
-        ? failures < 10
+        ? failures < nativeReadyDelays.length
         : code === 'mobile_native_transport_failed' && failures < 2;
     },
-    retryDelay: 3000,
+    retryDelay: (failures, error) =>
+      error instanceof ApiError && apiProblemCode(error) === 'mobile_native_runtime_not_ready'
+        ? (nativeReadyDelays[failures] ?? 3000)
+        : 3000,
     // A development restart or upstream outage says nothing about the cookie.
     // Keep checking identity without replaying password login or activation.
     refetchInterval: (query) =>

@@ -72,6 +72,30 @@ it('publishes chunked attachments through the shared owner, fences handles and r
       nativeInputReady: true
     });
     expect(saved.id).not.toBe(uploadId);
+    const source = {
+      kind: 'attachment' as const,
+      attachmentId: String(saved.id),
+      mediaType: 'audio/webm',
+      byteSize: bytes.length
+    };
+    const principal = { tenantId: owner.tenantId, userId: owner.userId };
+    expect(await host.readMedia(principal, source)).toEqual({
+      kind: 'inline',
+      mediaType: source.mediaType,
+      data: bytes.toString('base64')
+    });
+    await expect(host.readMedia({ ...principal, userId: newEntityId() }, source)).rejects.toThrow(
+      'owner_changed'
+    );
+    await expect(host.readMedia(principal, { ...source, mediaType: 'image/jpeg' })).rejects.toThrow(
+      'media_type_changed'
+    );
+    await expect(
+      host.readMedia(principal, { ...source, digest: 'sha256:' + '0'.repeat(64) })
+    ).rejects.toThrow('version_changed');
+    await expect(host.readMedia(principal, { ...source, byteSize: 0 })).rejects.toThrow(
+      'version_changed'
+    );
     expect(await call('attachment.commit', { uploadId })).toEqual(saved);
     expect(native.blobs.size).toBe(1);
     expect(
