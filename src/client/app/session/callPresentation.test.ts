@@ -675,6 +675,43 @@ it('names sheet view mode and calc mode edits and translates their mode enums', 
   });
 });
 
+it('names sheet display toggles instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 8,
+        commands: JSON.stringify([
+          { type: 'setSheetGridlines', sheetId: 's1', show: false },
+          { type: 'setShowZeros', sheetId: 's1', show: false },
+          { type: 'setSheetRightToLeft', sheetId: 's1', rightToLeft: true },
+          { type: 'setSheetZoom', sheetId: 's1', zoomScale: 150 }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setSheetGridlines',
+    'setShowZeros',
+    'setSheetRightToLeft',
+    'setSheetZoom',
+    'rightToLeft',
+    'zoomScale'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 8,
+    修改内容: [
+      { 操作: '设置网格线', 显示: false },
+      { 操作: '显示零值', 显示: false },
+      { 操作: '设置从右到左', 从右到左: true },
+      { 操作: '设置工作表缩放', 缩放比例: 150 }
+    ]
+  });
+});
+
 it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
   const commands = JSON.stringify([
     {
