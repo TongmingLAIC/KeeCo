@@ -386,6 +386,43 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(screen.getByText('失败 429')).toBeTruthy();
   });
 
+  it('names the failed terminal stage of a request chain in Chinese', () => {
+    traces.push({
+      requestId: '20260717120000abcdef123456',
+      tenantId: 'Tenant123456',
+      platformModel: 'model-demo',
+      status: 'failed',
+      statusCode: 503,
+      latencyMs: 500,
+      createdAt: '2026-07-17T12:00:00Z'
+    });
+    detailTrace.data = {
+      requestId: '20260717120000abcdef123456',
+      tenantId: 'Tenant123456',
+      platformModel: 'model-demo',
+      provider: 'sophnet',
+      status: 'failed',
+      statusCode: 503,
+      errorReason: 'provider_unavailable',
+      createdAt: '2026-07-17T12:00:00Z',
+      requestSnapshot: {},
+      responseSnapshot: {},
+      routeDecision: {},
+      spans: [],
+      stageEvents: [
+        { stage: 'request_received', status: 'ok', latencyMs: 0, at: '2026-07-17T12:00:00Z' },
+        { stage: 'provider', status: 'error', latencyMs: 120, at: '2026-07-17T12:00:00.1Z' },
+        { stage: 'failed', status: 'error', latencyMs: 0, at: '2026-07-17T12:00:00.2Z' }
+      ]
+    };
+    renderTraceStudio('/tenant/traces?tid=Tenant123456');
+    fireEvent.click(getElement('button[aria-label="查看失败详情 503"]'));
+
+    const chain = getElement('.gateway-failure-steps');
+    expect(chain.textContent).toContain('请求失败');
+    expect(chain.textContent).not.toContain('failed');
+  });
+
   it('renders compact cells with whole-number tokens and a link into the request', () => {
     traces.push({
       requestId: '20260717120000abcdef123456',
