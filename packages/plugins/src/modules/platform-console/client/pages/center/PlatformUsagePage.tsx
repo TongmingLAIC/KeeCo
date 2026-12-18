@@ -9,7 +9,11 @@ import {
   type UsageBreakdown,
   type UsageSummary
 } from '@keeco/shared/api';
-import { formatTokens, originalCurrencyAmount } from '@keeco/shared/format';
+import {
+  formatMillisecondsAsSeconds,
+  formatTokens,
+  originalCurrencyAmount
+} from '@keeco/shared/format';
 import { usePlatformUsage } from '@keeco/shared/hooks';
 import { Button, ContentState, Disclosure, Modal, Select, Skeleton } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -195,7 +199,13 @@ export default function PlatformUsagePage() {
       y: point.requestCount,
       detail:
         `成功 ${number(point.successCount)} · 失败 ${number(point.failureCount)}` +
-        (other > 0 ? ` · 其他结果 ${number(other)}` : '')
+        (other > 0 ? ` · 其他结果 ${number(other)}` : '') +
+        (point.latencyP50Ms != null
+          ? ` · P50 ${formatMillisecondsAsSeconds(point.latencyP50Ms)}`
+          : '') +
+        (point.latencyP95Ms != null
+          ? ` · P95 ${formatMillisecondsAsSeconds(point.latencyP95Ms)}`
+          : '')
     };
   });
   const rows = [...(data?.[group] ?? [])].sort((a, b) =>
