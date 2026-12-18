@@ -6,6 +6,7 @@ import {
   CommunityError,
   CommunityIdentityUntrusted,
   directoryQuery,
+  facetsQuery,
   type LinkeeCommunity
 } from '@keeco/plugins/linkee-community';
 
@@ -51,6 +52,10 @@ export function registerCommunityPluginCatalog(app: FastifyInstance, resolve: Re
         directoryQuery.parse(request.query)
       );
       return { configured: true, total, plugins };
+    });
+    routes.get('/api/v1/plugins/markets/community/facets', async (request) => {
+      const { actor, service } = await requireAccess(request);
+      return service.facets(actor, facetsQuery.parse(request.query));
     });
     routes.get('/api/v1/linkee-community', async (request) => {
       const { mode } = z
