@@ -272,6 +272,24 @@ describe('standard model asset catalog', () => {
     ).toBe('true');
   });
 
+  it('names the document modality instead of its raw code', async () => {
+    hub.current.data = {
+      catalog: {
+        models: [asset('sample/reasoning', { modalities: ['text', 'image', 'document'] })]
+      },
+      meta: {
+        state: 'live',
+        checkedAt: '2026-11-05T02:30:00.000Z',
+        publicUrl: 'https://hub.example/models',
+        revision: 'd'.repeat(64)
+      }
+    };
+    renderCatalog('/center/model-specs?asset=sample%2Freasoning&view=spec');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('文本、图像、文档')).toBeTruthy();
+    expect(within(dialog).queryByText(/document/)).toBeNull();
+  });
+
   it('reports a missing asset without substituting another identifier', async () => {
     hub.current.data = {
       catalog: { models: [asset('sample/reasoning')] },
