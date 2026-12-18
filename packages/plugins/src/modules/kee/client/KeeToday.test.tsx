@@ -520,6 +520,35 @@ it('shows who must act next on a live item', async () => {
   expect(await screen.findByText('等待对方')).toBeTruthy();
 });
 
+it('flags a live item that is waiting for the owner to answer a reminder', async () => {
+  api.get.mockResolvedValue({
+    items: [
+      {
+        id: 'reminded',
+        kind: 'commitment',
+        title: '周五前给财务回数字',
+        outcome: null,
+        state: 'open',
+        nextActor: 'owner',
+        counterpartContactId: null,
+        reviewAt: null,
+        dueAt: null,
+        trust: 'owner',
+        createdBy: 'conversation',
+        ignored: 0,
+        remindedAt: '2026-12-10T01:00:00Z',
+        remindReason: null,
+        revision: 2,
+        createdAt: '2026-12-09T01:00:00Z',
+        updatedAt: '2026-12-10T01:00:00Z',
+        closedAt: null
+      }
+    ]
+  });
+  show(<KeeItems scope={[]} />);
+  expect(await screen.findByText('待回应提醒')).toBeTruthy();
+});
+
 it('shows when a closed item ended rather than its last edit time', async () => {
   api.get.mockResolvedValue({
     items: [

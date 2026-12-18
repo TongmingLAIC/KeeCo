@@ -6983,6 +6983,7 @@
   "或粘贴 owner/slug 或技能 URL": "Or paste owner/slug or a skill URL",
   "截止时间": "Deadline",
   "不再提醒": "Reminders off",
+  "待回应提醒": "Reminder awaiting reply",
   "截止时间（可不填）": "Deadline (optional)",
   "截止时间 {{v0}}": "Deadline {{v0}}",
   "所属任务": "Parent task",
