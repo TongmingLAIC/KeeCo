@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     recordedAt: string;
     occurredAt?: string;
     validity: string;
+    supersedes?: string;
   }>,
   memory: { text: '保留的历史正文' } as {
     text: string;
@@ -258,6 +259,35 @@ it('shows who added a member other than themselves', () => {
   page('/matter?matterId=matter-1');
   // The self-added owner is not annotated; the invited member shows who added them.
   expect(screen.getAllByText('由王工添加')).toHaveLength(1);
+});
+
+it('names the fact that replaced a superseded one', () => {
+  mocks.facts = [
+    {
+      factId: 'fact-old',
+      key: 'delivery_date',
+      summary: '交付日期为 9 月 10 日',
+      sourceRef: 'message-1',
+      recordedAt: '2026-09-01T10:00:00Z',
+      occurredAt: '2026-09-01T08:00:00Z',
+      recordedById: 'owner',
+      validity: 'superseded'
+    },
+    {
+      factId: 'fact-new',
+      key: 'delivery_date',
+      summary: '交付日期为 9 月 15 日',
+      sourceRef: 'message-12',
+      recordedAt: '2026-09-06T10:00:00Z',
+      occurredAt: '2026-09-05T08:00:00Z',
+      recordedById: 'owner',
+      validity: 'effective',
+      supersedes: 'fact-old'
+    }
+  ];
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText('已被替代')).toBeTruthy();
+  expect(screen.getByText('已由「交付日期为 9 月 15 日」替代')).toBeTruthy();
 });
 
 it('shows a fact’s validity and where and when it was recorded', () => {
