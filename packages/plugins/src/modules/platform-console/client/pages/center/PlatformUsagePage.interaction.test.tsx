@@ -232,6 +232,15 @@ describe('PlatformUsagePage view switching', () => {
     expect(chart.textContent).toContain('P95 1.2 s');
   });
 
+  it('shows how many users were active in each requests trend bucket', async () => {
+    const data = sampleData();
+    data.trend = [{ bucket: '2026-10-26', ...breakdown, activeUserCount: 9 }];
+    usage.current.data = data;
+    renderPage('/center/usage?metric=requests');
+    const chart = await screen.findByLabelText('trend chart');
+    expect(chart.textContent).toContain('活跃 9 人');
+  });
+
   it('shows each enterprise’s active user count in the distribution', async () => {
     const data = sampleData();
     data.byTenant = [{ id: 'tenant-1', label: '示例企业', activeUserCount: 12, ...breakdown }];

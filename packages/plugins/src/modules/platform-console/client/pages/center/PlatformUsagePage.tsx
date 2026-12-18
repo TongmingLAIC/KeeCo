@@ -202,6 +202,7 @@ export default function PlatformUsagePage() {
       detail:
         `成功 ${number(point.successCount)} · 失败 ${number(point.failureCount)}` +
         (other > 0 ? ` · 其他结果 ${number(other)}` : '') +
+        (point.activeUserCount != null ? ` · 活跃 ${number(point.activeUserCount)} 人` : '') +
         (point.latencyP50Ms != null
           ? ` · P50 ${formatMillisecondsAsSeconds(point.latencyP50Ms)}`
           : '') +
