@@ -17,6 +17,7 @@ import type { UsageBreakdown, UsageTotals } from '@keeco/shared/api';
 import { formatTokens, formatYuan } from '@keeco/shared/domain';
 import { rebaseAdminHref, withRouteQuery } from '@keeco/shared/menu/consoleRoutes';
 import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
+import { formatDuration } from '../ops/services/service-metric';
 import { EnterpriseUsageTrend } from '@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend';
 import { type AnalysisTrendMetric } from '@keeco/plugins/console-ui/client/pages/shared/analysis/analysisMetrics';
 import { PLATFORM_TENANT_ANALYSIS_SECTIONS } from '@keeco/plugins/console-ui/client/pages/shared/UsageInsightHelpers';
@@ -136,6 +137,8 @@ export function TenantUsageAnalysis({ onBack }: { onBack: () => void }) {
         <StatusNotice tone="warning">
           {tenantId ? '该企业部分用量尚未归集。' : '部分用量尚未归集。'}
           {failedDeliveries > 0 && `投递失败 ${failedDeliveries} 次。`}
+          {(data?.meta?.sourceLagSeconds ?? 0) > 0 &&
+            `数据滞后 ${formatDuration(data?.meta?.sourceLagSeconds)}。`}
         </StatusNotice>
       )}
       <PlatformUsageDetail
