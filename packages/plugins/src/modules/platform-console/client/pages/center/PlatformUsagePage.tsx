@@ -10,6 +10,7 @@ import {
   type UsageSummary
 } from '@keeco/shared/api';
 import {
+  formatFullDateTime,
   formatMillisecondsAsSeconds,
   formatTokens,
   originalCurrencyAmount
@@ -497,6 +498,9 @@ export default function PlatformUsagePage() {
                     `投递失败 ${data.meta?.failedDeliveryEvents ?? 0} 次`,
                     ...((data.meta?.sourceLagSeconds ?? 0) > 0
                       ? [`数据滞后 ${formatDuration(data.meta?.sourceLagSeconds)}`]
+                      : []),
+                    ...(data.meta?.lastSuccessfulEventAt
+                      ? [`最后成功归集 ${formatFullDateTime(data.meta.lastSuccessfulEventAt)}`]
                       : []),
                     `缺少用量证据 ${t.missingUsageRequestCount ?? 0} 次`,
                     `未计价 ${t.unpricedRequestCount ?? 0} 次`,

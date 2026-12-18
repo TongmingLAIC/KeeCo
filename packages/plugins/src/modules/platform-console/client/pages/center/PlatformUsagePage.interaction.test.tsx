@@ -200,6 +200,20 @@ describe('PlatformUsagePage view switching', () => {
     expect(notice.closest('[role="status"]')?.textContent).toContain('部分用量尚未完整汇总');
   });
 
+  it('shows when usage was last successfully collected', async () => {
+    const data = sampleData();
+    data.meta = {
+      ...data.meta!,
+      healthStatus: 'degraded',
+      failedDeliveryEvents: 2,
+      lastSuccessfulEventAt: '2026-12-18T02:30:00Z'
+    };
+    usage.current.data = data;
+    renderPage('/center/usage?metric=tokens');
+    const notice = await screen.findByText(/最后成功归集/);
+    expect(notice.textContent).toContain('2026-12-18');
+  });
+
   it('links each enterprise in the distribution to its record', async () => {
     usage.current.data = sampleData();
     renderPage('/center/usage?metric=tokens&group=byTenant');
