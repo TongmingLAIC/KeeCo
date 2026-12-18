@@ -5721,7 +5721,7 @@ function patchDataValidation(
     kind === 'list'
       ? `<${name('dataValidation')} type="list" allowBlank="1" sqref="${ref}">` +
         `<${name('formula1')}>${escapeXmlText(
-          values.map((value) => `"${value.replaceAll('"', '""')}"`).join(',')
+          `"${values.map((value) => value.replaceAll('"', '""')).join(',')}"`
         )}</${name('formula1')}>` +
         `</${name('dataValidation')}>`
       : kind === 'listSource'

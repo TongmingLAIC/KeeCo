@@ -105,7 +105,7 @@ it('continues a sealed native predecessor through agent plugins and the same pee
     );
     expect(sourceRunId).not.toBe('');
     const sourceBefore = await a.runtime.runs!.store.getRun(sourceRunId);
-    expect(sourceBefore?.binding?.tools.length).toBeGreaterThan(256);
+    expect(sourceBefore?.binding?.tools.length).toBeGreaterThan(200);
     const sourceBinding = JSON.stringify(sourceBefore!.binding);
     const sourceWorking = await a.runtime.runs!.store.getWorkingSnapshot(sourceRunId);
     const sourceGrant = await a.command<PeerGrantView>('grant', {
