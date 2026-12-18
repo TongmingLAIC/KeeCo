@@ -1986,6 +1986,16 @@ export function ProviderModelRows({
             <div>
               <strong>{title}</strong>
               {title !== model.id && <span>{model.id}</span>}
+              {model.vision && (
+                <Tag bordered={false} color="blue">
+                  视觉
+                </Tag>
+              )}
+              {model.reasoning && (
+                <Tag bordered={false} color="purple">
+                  推理
+                </Tag>
+              )}
             </div>
             <Tag
               bordered={false}
