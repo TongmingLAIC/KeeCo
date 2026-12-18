@@ -817,6 +817,34 @@ it('names Word note, page number and caption edits instead of leaking raw comman
   });
 });
 
+it('names Word todo, list and section break edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setTodo', blockId: 'p1', present: true, checked: false },
+          { type: 'setParagraphList', blockId: 'p1', level: 0, restart: true },
+          { type: 'insertSectionBreak', blockId: 'p1', breakType: 'nextPage' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['setTodo', 'setParagraphList', 'insertSectionBreak', 'breakType'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置待办', 存在: true, 已完成: false },
+      { 操作: '设置段落列表', 级别: 0, 重新编号: true },
+      { 操作: '插入分节符', 分节类型: '下一页' }
+    ]
+  });
+});
+
 it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
   const commands = JSON.stringify([
     {
