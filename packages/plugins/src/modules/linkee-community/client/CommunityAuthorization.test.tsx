@@ -307,3 +307,38 @@ it('maps every stored state to one phase and gates contributions by scope', () =
     false
   );
 });
+
+it('requires confirmation before a linked community account is disconnected from the plugin detail', async () => {
+  const close = vi.fn(),
+    reload = vi.fn().mockResolvedValue(undefined);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CommunityAuthorization status={active} now={now} reload={reload} onClose={close} />
+    </QueryClientProvider>
+  );
+  expect(screen.getByText('林一')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '断开连接' }));
+  expect(screen.getByRole('dialog', { name: '断开灵玑社区连接？' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '断开连接' }));
+  fireEvent.click(screen.getByRole('button', { name: '断开连接' }));
+  await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  expect(apiCommand).toHaveBeenCalledWith('/api/v1/linkee-community/disconnect', {});
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it('reviews Community access before asking the site to authorize the user', async () => {
+  const close = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CommunityAuthorization status={unpaired} now={now} reload={vi.fn()} onClose={close} />
+    </QueryClientProvider>
+  );
+  await screen.findByRole('button', { name: '前往关联' });
+  expect(screen.getByText('提交作品还需实名认证和对应投稿权限。')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect(close).toHaveBeenCalledOnce();
+  expect(apiCommand).not.toHaveBeenCalled();
+  expect(popup.navigate).not.toHaveBeenCalled();
+});

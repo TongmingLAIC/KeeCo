@@ -56,6 +56,16 @@ export default function SkillsPage() {
   const [createError, setCreateError] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const [params, setParams] = useSearchParams();
+  const importAction = (
+    <Button
+      color="primary"
+      variant="filled"
+      className="governance-import"
+      onClick={() => setImportOpen(true)}
+    >
+      导入技能
+    </Button>
+  );
   const navigate = useNavigate();
   const location = useLocation();
   const skillId = params.get('skill');
@@ -200,7 +210,7 @@ export default function SkillsPage() {
               actions={
                 <>
                   <EnterpriseCreatorReviewEntry kind="skill" tenantId={tenantId} />
-                  <Button onClick={() => setImportOpen(true)}>导入技能</Button>
+                  {compact && importAction}
                   <TenantCatalogRefresh
                     fetching={skillsQuery.isFetching}
                     onRefresh={skillsQuery.refetch}
@@ -216,6 +226,8 @@ export default function SkillsPage() {
             <PagePanel flush aria-label="技能列表" aria-busy={skillsQuery.isPending}>
               <TenantListToolbar
                 label="来源"
+                beforeSearch={!compact && importAction}
+                moreFilterCount={status ? 1 : 0}
                 value={origin}
                 options={origins}
                 onChange={(value) => applySearch({ query, origin: value, status })}

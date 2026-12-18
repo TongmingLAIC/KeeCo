@@ -61,11 +61,11 @@ try {
       }
     }
   );
-  const login = await host.accounts.localDefault({
+  const login = await host.owners.bootstrap({
     ip: '127.0.0.1',
     userAgent: 'isolated-tencent-real'
   });
-  accountId = login.login.principal.authentication.accountId;
+  accountId = login.owner.ownerId;
   report.origin = origin;
   await persist();
   console.log(JSON.stringify({ ready: true, origin, pid: process.pid, evidence }));

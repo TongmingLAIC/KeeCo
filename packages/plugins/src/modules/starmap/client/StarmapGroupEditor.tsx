@@ -1,3 +1,4 @@
+import { pluginDialogSlots } from '@keeco/components/advanced/market/PluginWorkspaceDialog';
 import { useId, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { useMutation } from '@tanstack/react-query';
@@ -109,6 +110,7 @@ export function StarmapGroupEditor({
   useManagementDraft(Boolean(changed || busy), busy);
   return (
     <Modal
+      classNames={pluginDialogSlots}
       open
       overlaySize="prompt"
       mobileFullscreen
@@ -217,6 +219,7 @@ export function StarmapGroupEditor({
         </fieldset>
         {conflict && conflictOpen ? (
           <Modal
+            classNames={pluginDialogSlots}
             open
             title={
               <>

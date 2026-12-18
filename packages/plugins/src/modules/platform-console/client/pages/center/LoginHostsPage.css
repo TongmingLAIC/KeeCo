@@ -21,7 +21,8 @@
 .login-hosts-row {
   cursor: pointer;
 }
-.login-hosts-row.is-selected td {
+.login-hosts-row.is-selected td,
+.login-hosts-mobile-row[data-selected='true'] {
   background: color-mix(
     in srgb,
     var(--keeco-color-primary-soft) 55%,
@@ -34,8 +35,29 @@
   white-space: normal;
   text-align: start;
   overflow-wrap: anywhere;
+  font-weight: var(--keeco-weight-medium);
+}
+.login-hosts-name.keeco-button[aria-pressed='true'] {
+  color: var(--keeco-color-primary);
+}
+.login-hosts-conflict {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-color-error);
+}
+.login-hosts-conflict-hint {
+  margin: var(--keeco-space-2) 0 var(--keeco-space-5);
+}
+.login-hosts-conflict .keeco-button {
+  height: auto;
+  min-height: var(--keeco-space-6);
 }
 .login-hosts-domain {
+  position: relative;
   flex-wrap: nowrap;
 }
 .login-hosts-hint,
@@ -77,6 +99,16 @@
 }
 .login-hosts-fields dd .keeco-button {
   justify-content: space-between;
+  padding-inline: 0;
+}
+.login-hosts-fields > div:last-child,
+.login-hosts-drawer-form .login-hosts-fields > div:nth-child(-n + 2) {
+  border-bottom: 0;
+}
+.login-hosts-fields #login-host-hostname {
+  padding-inline: 0;
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
 }
 .login-hosts-fields + .status-notice {
   margin-top: var(--keeco-space-5);
@@ -88,8 +120,11 @@
 .login-hosts-footer > .login-hosts-hint {
   margin-inline-end: auto;
 }
-.login-hosts-domain {
-  position: relative;
+.login-hosts-footer > .keeco-button {
+  min-width: calc(var(--keeco-space-12) + var(--keeco-space-8));
+}
+.login-hosts-footer > .keeco-button:last-child {
+  min-width: calc(2 * var(--keeco-space-12));
 }
 .login-hosts-domain .keeco-button {
   position: absolute;
@@ -112,4 +147,13 @@
 }
 .login-hosts-drawer-form .login-hosts-hint {
   margin: 0 0 var(--keeco-space-1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .login-hosts-row:not(:hover, :focus-within) .login-hosts-domain .keeco-button,
+  .login-hosts-row:not(:hover, :focus-within) .login-hosts-actions > .keeco-button + .keeco-button,
+  .login-hosts-panel
+    .keeco-panel-header:not(:hover, :focus-within)
+    .login-hosts-refresh:not([aria-busy='true']) {
+    opacity: 0;
+  }
 }

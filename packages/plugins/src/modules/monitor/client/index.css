@@ -35,3 +35,46 @@
   padding: 10px;
   border-radius: var(--keeco-radius-md);
 }
+.monitor-guide-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+}
+.monitor-guide-cards > * {
+  display: block;
+  border: 1px solid var(--capability-line, var(--keeco-catalog-border));
+  border-radius: 12px;
+  padding: 18px;
+  text-decoration: none;
+  color: var(--capability-ink, var(--keeco-catalog-heading));
+}
+.monitor-guide-cards > a:hover {
+  background: var(--capability-wash, var(--keeco-catalog-canvas));
+}
+.monitor-guide-cards strong,
+.monitor-guide-auth a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.monitor-guide-cards svg {
+  color: var(--capability-accent, var(--keeco-catalog-accent));
+  background: var(--capability-soft, var(--keeco-catalog-tint));
+  padding: 8px;
+  box-sizing: content-box;
+  border-radius: 8px;
+}
+.monitor-guide-cards p,
+.monitor-guide-auth p {
+  font-size: var(--keeco-font-label);
+  line-height: 1.6;
+}
+.monitor-guide-auth {
+  background: var(--capability-wash, var(--keeco-catalog-canvas));
+  border-radius: 12px;
+  padding: 18px;
+}
+.monitor-guide-auth a {
+  flex: none;
+  color: var(--capability-accent, var(--keeco-catalog-accent));
+}

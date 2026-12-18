@@ -50,14 +50,22 @@ const pageLabels: Record<TenantPageId, string> = {
   tags: 'nav.tenant.tags'
 };
 
-export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefinition[] {
+const enterpriseLabels: Partial<Record<TenantPageId, string>> = {
+  usage: 'nav.tenant.enterpriseUsage',
+  audit: 'nav.tenant.enterpriseAudit'
+};
+
+export function buildTenantNavigation(
+  tenantId: string,
+  enterprise = false
+): AdminNavigationItemDefinition[] {
   return tenantApplications.flatMap((app) =>
     app.pages.map((page): AdminNavigationItemDefinition => ({
       key: page.id === 'observability' ? 'agent-runtime-observability' : page.id,
       view: 'tenant',
       group: groups[app.id],
       icon: consoleGlyphs[consoleIconNames.page[page.id]],
-      i18nKey: pageLabels[page.id],
+      i18nKey: (enterprise ? enterpriseLabels[page.id] : undefined) ?? pageLabels[page.id],
       fallbackLabel: page.label,
       to: tenantRoute(tenantId, page.path),
       activePaths: page.details?.map((path) => tenantRoute('', path)),

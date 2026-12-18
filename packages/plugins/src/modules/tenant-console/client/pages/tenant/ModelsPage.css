@@ -91,3 +91,44 @@
     min-height: var(--keeco-space-6);
   }
 }
+
+.tenant-models-table .model-display-title > :first-child {
+  flex: none;
+}
+
+.model-provider-link {
+  text-decoration: none;
+  color: var(--keeco-color-text-body);
+  overflow-wrap: anywhere;
+}
+
+.model-provider-link:is(:hover, :focus-visible) {
+  color: var(--keeco-color-primary);
+  text-decoration: underline;
+}
+
+.model-status-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-1);
+}
+
+.tenant-models-table.model-summary tbody tr {
+  height: var(--console-row-height);
+}
+.tenant-models-table.model-summary .model-identifiers > * {
+  font-size: inherit;
+}
+.tenant-models-table.model-summary :is(td, th) {
+  padding-inline: var(--keeco-space-6);
+  overflow-wrap: anywhere;
+}
+.tenant-models-table.model-summary .model-display-title > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tenant-models-table.model-summary .model-name {
+  white-space: normal;
+  text-align: start;
+}

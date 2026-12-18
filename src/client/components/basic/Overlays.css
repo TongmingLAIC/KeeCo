@@ -410,7 +410,10 @@
 @media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .keeco-overlay-drawer .ant-drawer-mask,
   .ant-modal-root:has(.keeco-overlay-modal) .ant-modal-mask {
-    background: color-mix(in srgb, var(--keeco-color-media-backdrop) 24%, transparent);
+    background: var(
+      --keeco-overlay-mask,
+      color-mix(in srgb, var(--keeco-color-media-backdrop) 24%, transparent)
+    );
   }
 
   .keeco-overlay-drawer.keeco-sectioned-overlay:not(.keeco-overlay-bottom-sheet) {

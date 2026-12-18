@@ -89,19 +89,13 @@
   overflow-wrap: anywhere;
 }
 
-.asr-scope-narrow {
-  display: none;
-}
 .asr-enabled {
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
   align-items: center;
   gap: var(--keeco-space-3);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
-}
-.asr-enabled-label {
-  display: none;
 }
 .asr-fields {
   inline-size: 100%;
@@ -140,24 +134,6 @@
 }
 
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .asr-scope-wide {
-    display: none;
-  }
-  .asr-scope-narrow {
-    display: flex;
-    flex-direction: column;
-    gap: var(--keeco-space-1);
-  }
-  .asr-enabled {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--keeco-space-3);
-    width: 100%;
-  }
-  .asr-enabled-label {
-    display: block;
-    grid-column: 1 / -1;
-  }
   .asr-footer {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -175,25 +151,27 @@
 .speech-model-alert {
   margin-bottom: var(--keeco-space-4);
 }
+.speech-recognition-body .asr-footer .enterprise-detail-back {
+  margin-inline-end: auto;
+}
 
 @container admin-content (min-width: 768px) {
   .speech-recognition-body :is(.asr-fields, .asr-footer) {
     max-width: none;
   }
-  .speech-recognition-body .asr-fields > .asr-field {
+  .speech-recognition-body .asr-fields > .asr-field,
+  .speech-recognition-body .settings-field-grid > .asr-field {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
     align-items: center;
     gap: var(--keeco-space-2) var(--keeco-space-5);
-    padding-top: var(--keeco-space-4);
-    border-top: 1px solid var(--keeco-color-split);
+    min-height: var(--keeco-touch-target);
   }
-  .speech-recognition-body .asr-fields > .asr-field > :is(.asr-field-hint, .asr-field-error) {
+  .speech-recognition-body .asr-field > :is(.asr-field-hint, .asr-field-error) {
     grid-column: 2;
   }
   .speech-recognition-body .settings-field-grid {
-    padding-top: var(--keeco-space-4);
-    border-top: 1px solid var(--keeco-color-split);
+    grid-template-columns: minmax(0, 1fr);
   }
   .speech-recognition-body .speech-model-actions {
     justify-content: flex-end;

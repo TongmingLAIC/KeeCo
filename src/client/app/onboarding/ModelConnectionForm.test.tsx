@@ -14,7 +14,10 @@ import { arkModelConnectionApi } from '@keeco/plugins/volcengine-ark/client';
 import { modelServiceDirectory } from '@keeco/contracts/omniroute/model-service-setup';
 import { ModelSetupWizard } from './ModelConnectionForm';
 import { checkModelReadiness, type ModelReadiness } from './modelReadiness';
-import { changedConnectionEndpoint } from '@keeco/components/advanced/ProviderConnectionFields';
+import {
+  changedConnectionEndpoint,
+  ProviderDirectory
+} from '@keeco/components/advanced/ProviderConnectionFields';
 
 vi.mock('./modelReadiness', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./modelReadiness')>()),
@@ -87,6 +90,23 @@ function fillConnection() {
 const load = () => fireEvent.click(screen.getByRole('button', { name: '加载模型' }));
 const discoveryHint =
   'model discovery failed: endpoint_missing (404). Check the base URL does not include extra path segments such as /chat/completions.';
+
+it('keeps the full directory and custom setup reachable beside the desktop welcome shortcuts', () => {
+  const onChange = vi.fn();
+  const onOpenSettings = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ProviderDirectory welcome onOpenSettings={onOpenSettings} onChange={onChange} />
+    </QueryClientProvider>
+  );
+  const directory = within(screen.getByRole('region', { name: '模型供应商' }));
+  expect(directory.getAllByRole('button')).toHaveLength(9);
+  fireEvent.click(directory.getByRole('button', { name: '更多供应商' }));
+  expect(onOpenSettings).toHaveBeenCalledWith('directory');
+  fireEvent.click(directory.getByRole('button', { name: '自定义供应商' }));
+  expect(onOpenSettings).toHaveBeenCalledWith('custom');
+  expect(onChange).not.toHaveBeenCalled();
+});
 
 it('retries the saved connection list without blocking new connections', async () => {
   vi.mocked(selfMaasProvidersApi.list)

@@ -50,7 +50,8 @@ export function LoginHostPreview({ host, profile, onToggle, hostSelector }: Prev
     return (
       <Button
         color="primary"
-        variant={primary ? 'solid' : 'outlined'}
+        variant={primary ? 'solid' : 'filled'}
+        className="login-host-preview-option"
         href={loginHref}
         target="_blank"
         rel="noopener noreferrer"
@@ -135,7 +136,8 @@ export function LoginHostPreview({ host, profile, onToggle, hostSelector }: Prev
       <ManagementRouteButton
         to={withRouteQuery(destination, { hostId: host.id })}
         color="primary"
-        variant="outlined"
+        variant="filled"
+        className="login-host-preview-manage"
         block
       >
         {profile ? interfaceCopy('管理登录域名') : interfaceCopy('管理网站外观')}

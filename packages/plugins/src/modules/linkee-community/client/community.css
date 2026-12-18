@@ -282,3 +282,43 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+.community-connection-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-5);
+  min-height: 94px;
+  margin-inline: calc(-1 * var(--plugin-account-inset));
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-primary-soft) 55%,
+    var(--keeco-color-bg-container)
+  );
+}
+.community-connection-summary > span {
+  display: grid;
+  place-items: center;
+  width: var(--keeco-touch-target);
+  height: var(--keeco-touch-target);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-primary);
+  border-radius: var(--keeco-radius-lg);
+}
+.community-connection-summary > div {
+  flex: 1 1 11rem;
+  overflow-wrap: anywhere;
+}
+.community-connection-summary p {
+  margin: var(--keeco-space-1) 0 0;
+  color: var(--keeco-color-text-secondary);
+}
+.connection-review .community-account-body {
+  margin: 0;
+  padding: 0;
+}
+.connection-review
+  .community-authorization:has(.community-account-body > .community-actions:only-child:empty) {
+  display: none;
+}

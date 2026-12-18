@@ -5,7 +5,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import { Globe, Share2, Plus } from 'lucide-react';
+import { Globe, Share2 } from 'lucide-react';
 import {
   Button,
   ConfirmActionButton,
@@ -14,18 +14,18 @@ import {
   Form,
   ListItemButton,
   Modal,
-  Skeleton,
-  Tag
+  Skeleton
 } from '@keeco/components/basic';
-import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced';
+import { FieldGrid } from '@keeco/components/advanced';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { formatFullDateTime } from '@keeco/shared/domain';
+import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { rebaseAdminHref, tenantRoute } from '@keeco/shared/menu/consoleRoutes';
 import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import DeviceConsolePage from './DeviceConsolePage';
+import { DeviceConsolePage, DeviceStatusTag } from './DeviceConsolePage';
 
 export interface RegistryRow {
   id: string;
@@ -85,6 +85,8 @@ function RegistryContent<Fields extends object>({
 }: RegistryProps<Fields> & { tenantId: string | undefined }) {
   const { pathname } = useLocation();
   const devices = kind === 'devices';
+  const language = useInterfaceLanguage();
+  const registrationDate = new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' });
   const [search, setSearch] = useSearchParams();
   const detailId = search.get(DETAIL) ?? '';
   const registerNode = devices ? (search.get(REGISTER_NODE)?.trim() ?? '') : '';
@@ -189,8 +191,8 @@ function RegistryContent<Fields extends object>({
   }
 
   const headings = devices
-    ? ['设备标注', '节点 ID', '所属企业', '注册时间', '状态', '操作']
-    : ['引用名称', '所属企业', '端点 ID', '注册时间', '状态', '操作'];
+    ? ['设备标注', '节点编号', '所属企业', '注册时间', '操作']
+    : ['引用名称', '所属企业', '注册时间', '状态', '操作'];
   const rows = data?.rows ?? [];
   const duplicateNode = devices && new Set(rows.map((row) => row.displayId)).size < rows.length;
   const openRegister = () => {
@@ -203,10 +205,15 @@ function RegistryContent<Fields extends object>({
   const openDetail = (id: string) => setParams({ [DETAIL]: id });
   const closeDetail = () => setParams({ [DETAIL]: null });
   const manageable = (row: RegistryRow) => canManage && row.tenantId === tenantId;
-  const revokeButton = (row: RegistryRow, inDrawer: boolean) => (
+  const registrationStatus =
+    loading || loadError ? (
+      <DeviceStatusTag>待验证</DeviceStatusTag>
+    ) : (
+      <DeviceStatusTag color="success">生效中</DeviceStatusTag>
+    );
+  const revokeButton = (row: RegistryRow) => (
     <ConfirmActionButton
-      type={inDrawer ? 'default' : 'text'}
-      size={inDrawer ? undefined : 'small'}
+      type="primary"
       describeError={messageOf}
       confirmTitle={
         <RecordOverlayTitle icon={TriangleAlert} tone="danger">
@@ -238,11 +245,11 @@ function RegistryContent<Fields extends object>({
       onConfirm={async () => {
         const result = await revoke(row);
         setNotice(result);
-        if (inDrawer) closeDetail();
+        closeDetail();
         await refresh();
       }}
     >
-      {inDrawer ? '撤销' + noun : '撤销'}
+      {'撤销' + noun}
     </ConfirmActionButton>
   );
 
@@ -260,7 +267,7 @@ function RegistryContent<Fields extends object>({
       primaryAction={
         canManage &&
         rows.length > 0 && (
-          <Button type="primary" icon={<Plus size={16} aria-hidden />} onClick={openRegister}>
+          <Button type="primary" onClick={openRegister}>
             {registration}
           </Button>
         )
@@ -271,14 +278,7 @@ function RegistryContent<Fields extends object>({
           {notice.text}
         </StatusNotice>
       )}
-      <PagePanel
-        title={devices ? '已注册设备' : '已注册端点'}
-        description={
-          devices ? '节点是否在线以运行状态为准。' : '包含你已加入企业中仍然生效的端点。'
-        }
-        flush
-        aria-busy={loading}
-      >
+      <PagePanel title={devices ? '已注册设备' : '已注册端点'} flush aria-busy={loading}>
         {loadError && data && (
           <StatusNotice
             as="div"
@@ -307,32 +307,12 @@ function RegistryContent<Fields extends object>({
             </thead>
             <tbody>
               {rows.map((row) => {
-                const id = (
-                  <CopyableText value={row.displayId}>{shortId(row.displayId)}</CopyableText>
-                );
                 const company = (
-                  <span
-                    title={
-                      row.tenantKind === 'team'
-                        ? '团队'
-                        : row.tenantKind === 'organization'
-                          ? '组织'
-                          : row.tenantKind
-                    }
-                  >
+                  <span title={tenantKindLabel(row.tenantKind)}>
                     {row.tenantName || row.tenantId}
                   </span>
                 );
                 const time = formatFullDateTime(row.createdAt);
-                const action = manageable(row) ? (
-                  <span onClick={(event) => event.stopPropagation()}>
-                    {revokeButton(row, false)}
-                  </span>
-                ) : (
-                  <span className="device-console-secondary">
-                    {loading || loadError ? '待验证' : '无管理权限'}
-                  </span>
-                );
                 const cells = [
                   <ListItemButton
                     variant="cell"
@@ -344,38 +324,34 @@ function RegistryContent<Fields extends object>({
                     }}
                   >
                     <span className="device-registry-label">
-                      <Icon size={17} aria-hidden />
+                      <Icon size={18} aria-hidden />
                       {row.name || (devices ? '未标注设备' : '—')}
                     </span>
                   </ListItemButton>,
-                  devices ? id : company,
-                  devices ? company : id,
+                  ...(devices
+                    ? [
+                        <span onClick={(event) => event.stopPropagation()}>
+                          <CopyableText value={row.displayId}>
+                            {shortId(row.displayId)}
+                          </CopyableText>
+                        </span>
+                      ]
+                    : []),
+                  company,
                   <time dateTime={row.createdAt} title={time}>
-                    {time.replace(/^\d{4}[-/]/, '')}
+                    {time === '—' ? time : registrationDate.format(new Date(row.createdAt))}
                   </time>,
-                  loading || loadError ? (
-                    <Tag className="device-console-tag" bordered={false}>
-                      待验证
-                    </Tag>
-                  ) : (
-                    <Tag
-                      className="device-console-tag"
-                      data-success
-                      color="success"
-                      bordered={false}
-                    >
-                      生效中
-                    </Tag>
-                  ),
-                  <span
-                    className="device-registry-actions"
-                    onClick={(event) => event.stopPropagation()}
+                  ...(!devices ? [registrationStatus] : []),
+                  <Button
+                    type="link"
+                    inline
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openDetail(row.id);
+                    }}
                   >
-                    <Button type="link" size="small" onClick={() => openDetail(row.id)}>
-                      查看详情
-                    </Button>
-                    {action}
-                  </span>
+                    查看详情
+                  </Button>
                 ];
                 return (
                   <tr
@@ -505,7 +481,14 @@ function RegistryContent<Fields extends object>({
       <Drawer
         overlaySize="standard"
         title={
-          <RecordOverlayTitle icon={Icon}>{devices ? '设备详情' : '端点详情'}</RecordOverlayTitle>
+          <RecordOverlayTitle icon={Icon}>
+            {devices ? '设备详情' : '端点详情'}
+            {detail && (
+              <span role="heading" aria-level={3} className="device-console-subtitle">
+                {detail.name || (devices ? '未标注设备' : detail.displayId)}
+              </span>
+            )}
+          </RecordOverlayTitle>
         }
         open={Boolean(detailId && data)}
         destroyOnHidden
@@ -513,8 +496,10 @@ function RegistryContent<Fields extends object>({
         footer={
           detail && (
             <div className="device-console-footer">
-              <Button onClick={closeDetail}>关闭</Button>
-              {manageable(detail) && revokeButton(detail, true)}
+              <Button color="primary" variant="filled" onClick={closeDetail}>
+                关闭
+              </Button>
+              {manageable(detail) && revokeButton(detail)}
             </div>
           )
         }
@@ -522,59 +507,49 @@ function RegistryContent<Fields extends object>({
       >
         {detail ? (
           <>
-            <DetailSummary
-              icon={<Icon size={20} />}
-              title={detail.name || (devices ? '未标注设备' : detail.displayId)}
-              meta={
-                <Tag className="device-console-tag" data-success color="success" bordered={false}>
-                  生效中
-                </Tag>
-              }
-              subtitle={
-                (detail.tenantName || detail.tenantId) +
-                ' · 注册于 ' +
-                formatFullDateTime(detail.createdAt)
-              }
+            <p className="device-console-caption">
+              {detail.tenantName || detail.tenantId} · {registrationStatus}
+            </p>
+            <FieldGrid
+              columns={1}
+              items={[
+                { label: devices ? '设备标注' : '引用名称', value: detail.name },
+                {
+                  label: '所属企业',
+                  value:
+                    (detail.tenantName || detail.tenantId) +
+                    ' · ' +
+                    tenantKindLabel(detail.tenantKind)
+                },
+                {
+                  label: devices ? '节点 ID' : '端点 ID',
+                  value: detail.displayId,
+                  copy: true,
+                  wide: true
+                },
+                devices && {
+                  label: '注册记录 ID',
+                  value: detail.id,
+                  copy: true,
+                  wide: true
+                },
+                { label: '注册时间', value: formatFullDateTime(detail.createdAt) },
+                {
+                  label: '管理权限',
+                  value:
+                    loading || loadError
+                      ? '待验证'
+                      : manageable(detail)
+                        ? '可撤销'
+                        : '只读：由所属企业管理员管理'
+                }
+              ]}
             />
-            <DetailSection title="注册信息">
-              <FieldGrid
-                columns={1}
-                items={[
-                  { label: devices ? '设备标注' : '引用名称', value: detail.name },
-                  {
-                    label: '所属企业',
-                    value:
-                      (detail.tenantName || detail.tenantId) +
-                      ' · ' +
-                      tenantKindLabel(detail.tenantKind)
-                  },
-                  { label: '注册时间', value: formatFullDateTime(detail.createdAt) },
-                  {
-                    label: '管理权限',
-                    value: manageable(detail) ? '可撤销' : '只读：由所属企业管理员管理'
-                  },
-                  {
-                    label: devices ? '节点 ID' : '端点 ID',
-                    value: detail.displayId,
-                    copy: true,
-                    wide: true
-                  },
-                  devices && {
-                    label: '注册记录 ID',
-                    value: detail.id,
-                    copy: true,
-                    wide: true
-                  }
-                ]}
-              />
-            </DetailSection>
-            <DetailSection title="使用范围">
-              <p className="device-console-detail-text">
-                {devices
-                  ? '本企业有效成员可使用该节点；节点是否在线以运行状态为准。撤销只结束这项企业授权，节点配对和个人资源保留。'
-                  : '本企业有效成员可通过引用名称打开此端点。撤销后后续访问立即被拒绝，已打开的资源将清理。'}
-              </p>
-            </DetailSection>
+            <StatusNotice tone="info">
+              {devices
+                ? '本企业有效成员可使用该节点；节点是否在线以运行状态为准。撤销只结束这项企业授权，节点配对和个人资源保留。'
+                : '本企业有效成员可通过引用名称打开此端点。撤销后后续访问立即被拒绝，已打开的资源将清理。'}
+            </StatusNotice>
           </>
         ) : (
           <ContentState

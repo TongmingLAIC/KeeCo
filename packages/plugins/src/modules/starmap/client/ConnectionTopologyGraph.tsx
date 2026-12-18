@@ -1,5 +1,6 @@
 import {
   Background,
+  BackgroundVariant,
   BaseEdge,
   Controls,
   EdgeLabelRenderer,
@@ -111,7 +112,7 @@ function ConnectionPreview({ id, data }: { id: string; data: NonNullable<GraphEd
 
 function ConnectionNode({ data }: NodeProps<GraphNode>) {
   const { node, active, activate } = data;
-  const landmark = data.entity && !data.entity.open;
+  const landmark = data.entity && !data.entity.open && !data.entity.card;
   const west = landmark ? { left: 'calc(50% - 26px)', top: 28 } : undefined;
   const east = landmark ? { right: 'calc(50% - 26px)', top: 28 } : undefined;
   const north = landmark
@@ -405,12 +406,14 @@ export function ConnectionTopologyGraph({
   editGroupAction,
   onInspect,
   fitOverview = false,
+  standalone = false,
   navigationRevision = 0
 }: ConnectionTopology & {
   selection: TopologySelection | null;
   expanded?: ReadonlySet<string>;
   navigationRevision?: number;
   fitOverview?: boolean;
+  standalone?: boolean;
   directoryStates?: ReadonlyMap<string, GroupDirectoryState>;
   editGroupAction?: EntityData['editGroupAction'];
   onInspect?: EntityData['onInspect'];
@@ -440,14 +443,16 @@ export function ConnectionTopologyGraph({
   for (const { node, edges } of [{ node: current, edges: [] }, ...outer]) {
     const currentNode = node.id === current.id;
     const open = node.expandable && expanded ? expanded.has(node.id) : undefined;
-    const width = open ? (vertical ? 300 : 470) : vertical ? 148 : 194;
     const isEntity = node.kind === 'device' || node.kind === 'service';
+    const card = standalone && isEntity && !open;
+    const width = open ? (vertical ? 300 : 470) : vertical ? 148 : card ? 248 : 194;
     const message = open ? groupDirectoryMessage(node, directoryStates?.get(node.id)) : undefined;
     const entity: EntityData | undefined = isEntity
       ? {
           node,
           edges,
           current: currentNode,
+          card,
           width,
           selection,
           onSelect,
@@ -694,7 +699,12 @@ export function ConnectionTopologyGraph({
           navigationRevision={navigationRevision}
           hasSelection={selection?.kind === 'node'}
         />
-        <Background gap={24} size={1.1} color="var(--starmap-map-dot)" />
+        <Background
+          variant={standalone ? BackgroundVariant.Lines : BackgroundVariant.Dots}
+          gap={standalone ? 36 : 24}
+          size={1.1}
+          color="var(--starmap-map-dot)"
+        />
         <Controls
           showInteractive={false}
           fitViewOptions={fit}

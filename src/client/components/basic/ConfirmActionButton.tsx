@@ -3,6 +3,7 @@ import { Alert } from './Alert';
 import { Button } from './Controls';
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Modal } from './Overlays';
+import './ConfirmActionButton.css';
 
 export interface ConfirmActionButtonProps extends Omit<
   ComponentProps<typeof Button>,
@@ -11,6 +12,7 @@ export interface ConfirmActionButtonProps extends Omit<
   onConfirm: () => void | Promise<unknown>;
   confirmTitle?: ReactNode;
   mobileSheet?: boolean;
+  compactConfirmation?: boolean;
   confirmationTone?: 'warning' | 'danger';
   confirmLabel?: string;
   confirmContent?: ReactNode;
@@ -24,6 +26,7 @@ export function ConfirmActionButton({
   onConfirm,
   confirmTitle,
   mobileSheet,
+  compactConfirmation,
   confirmationTone,
   confirmLabel,
   confirmContent = interfaceCopy('请确认后继续。'),
@@ -66,7 +69,22 @@ export function ConfirmActionButton({
         </Button>
       )}
       <Modal
-        className={mobileSheet ? 'keeco-mobile-confirm' : undefined}
+        className={
+          mobileSheet
+            ? 'keeco-mobile-confirm'
+            : compactConfirmation
+              ? 'keeco-compact-confirm'
+              : undefined
+        }
+        {...(compactConfirmation && {
+          classNames: {
+            container: 'compact-confirm-surface',
+            title: 'compact-confirm-title',
+            header: 'compact-confirm-header',
+            footer: 'compact-confirm-actions',
+            close: 'compact-confirm-close'
+          }
+        })}
         open={open}
         confirmationTone={confirmationTone}
         title={

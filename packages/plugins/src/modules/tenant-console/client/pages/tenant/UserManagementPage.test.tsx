@@ -146,14 +146,19 @@ describe('UserManagementPage', () => {
     expect(screen.queryByText('统一管理租户用户、登录安全状态与登录记录。')).toBeNull();
     expect(screen.getByRole('button', { name: '邀请成员' })).toBeTruthy();
     expect(screen.getByText('星河科技')).toBeTruthy();
-    const record = screen.getByRole('link', { name: '测试用户' });
+    const record = screen.getByRole('navigation', { name: '成员记录' });
+    expect(
+      within(record)
+        .getByRole('link', { name: '研发中心 / 平台组 / 后端团队' })
+        .getAttribute('href')
+    ).toBe('/tenant/teams?tid=Tenant123456&team=leaf&teamView=manage');
     expect(record.textContent).toContain('user@example.com');
     expect(record.textContent).toContain('团队：研发中心 / 平台组 / 后端团队');
     expect(record.textContent).toContain('企业角色：成员');
     expect(record.textContent).toContain('启用');
     expect(record.textContent).toContain('最近登录：尚未登录');
     expect(record.textContent).not.toContain('…');
-    expect(screen.getByText('共 1 条')).toBeTruthy();
+    expect(screen.getByText('当前显示 1 条记录')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '查询' })).toBeNull();
     expect(loginEventsHook).not.toHaveBeenCalled();
   });
@@ -165,6 +170,9 @@ describe('UserManagementPage', () => {
           <UserManagementPage />
         </MemoryRouter>
       </AntdApp>
+    );
+    expect(screen.getByRole('link', { name: /后端团队/ }).getAttribute('href')).toBe(
+      '/console/teams?tid=Tenant123456&team=leaf&teamView=manage'
     );
     fireEvent.click(screen.getByRole('link', { name: '测试用户' }));
     expect(await screen.findByRole('heading', { name: '测试用户' })).toBeTruthy();

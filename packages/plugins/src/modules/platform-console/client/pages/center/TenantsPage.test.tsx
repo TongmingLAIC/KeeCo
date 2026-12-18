@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Grid } from '@keeco/components/basic';
@@ -70,8 +70,19 @@ describe('platform tenant actions', () => {
     grants.scopes = [{ tenantId: '' }, { tenantId: tenant.id }];
   });
 
+  it('offers one creation action on first use and keeps the empty list after cancellation', async () => {
+    table.mockReturnValue({ data: { data: [] }, isPending: false });
+    open('');
+    expect(screen.getByText('创建第一个企业')).toBeTruthy();
+    expect(screen.queryByLabelText('搜索企业名称或 ID')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '创建企业' }));
+    const form = within(await screen.findByRole('dialog'));
+    fireEvent.click(form.getByRole('button', { name: '取消' }));
+    expect(screen.getByText('创建第一个企业')).toBeTruthy();
+  });
+
   it('keeps the search and columns in place during the first read', ({ onTestFinished }) => {
-    const viewport = vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ md: true });
+    const viewport = vi.spyOn(Grid, 'useBreakpoint').mockReturnValue({ lg: true });
     onTestFinished(() => viewport.mockRestore());
     table.mockReturnValue({ isPending: true, isFetching: true });
     open('');
@@ -88,6 +99,25 @@ describe('platform tenant actions', () => {
     expect(screen.getByText(tenant.name)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a pending search when a status filter is selected immediately', ({
+    onTestFinished
+  }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const router = open('?page=3');
+    fireEvent.change(screen.getByLabelText('搜索企业名称或 ID'), { target: { value: '示例' } });
+    fireEvent.click(screen.getByRole('button', { name: '正常' }));
+    act(() => {
+      vi.advanceTimersByTime(301);
+    });
+    const query = new URLSearchParams(router.state.location.search);
+    expect(query.get('q')).toBe('示例');
+    expect(query.get('status')).toBe('active');
+    expect(query.has('page')).toBe(false);
   });
 
   it('drops cached rows, drawer identity and console actions on access loss', async () => {
@@ -156,6 +186,7 @@ describe('platform tenant actions', () => {
     expect(await screen.findByText('请确认影响范围')).toBeTruthy();
     expect(suspend).not.toHaveBeenCalled();
     fireEvent.click(form.getByRole('switch'));
+    expect(form.getByText('开启')).toBeTruthy();
     fireEvent.click(form.getByRole('button', { name: '确认冻结' }));
     expect(await screen.findByText('冻结后的企业详情')).toBeTruthy();
     expect(suspend).toHaveBeenCalledWith({

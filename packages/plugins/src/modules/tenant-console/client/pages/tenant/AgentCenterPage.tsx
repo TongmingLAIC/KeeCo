@@ -1,5 +1,6 @@
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { GitImportOverlay, SourceImportOptions } from './agents/AgentImportStudioPage';
+import { canRetainQueryData } from '@keeco/components/basic/QueryState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   Button,
@@ -17,13 +18,23 @@ import { type ProColumns } from '@keeco/components/advanced/ProControls';
 import { DetailSection, DetailSummary } from '@keeco/components/advanced/DetailLayout';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
-import { Bot, ChevronRight, FileCode2, FolderOpen, RefreshCw, Send, UserCheck } from 'lucide-react';
+import {
+  Bot,
+  ChevronRight,
+  FileCode2,
+  FolderOpen,
+  RefreshCw,
+  Send,
+  UserCheck,
+  UserRoundKey
+} from 'lucide-react';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useCan } from '@keeco/shared/auth';
 import {
   ManagementToolbarContext,
   ManagementScopeContext
 } from '@keeco/shared/auth/ManagementScopeContext';
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { AvailableAgentGrant } from '@keeco/shared/api';
@@ -155,7 +166,11 @@ export function AgentIdentityCell({ agent, href }: { agent: Agent; href?: string
   return (
     <div className="agent-catalog-identity">
       <span className="agent-catalog-avatar" data-avatar-state={avatarUrl ? 'image' : 'initial'}>
-        {avatarUrl ? <img src={avatarUrl} alt="" loading="lazy" /> : <Bot size={18} aria-hidden />}
+        {avatarUrl ? (
+          <img src={avatarUrl} alt="" loading="lazy" />
+        ) : (
+          <SpectrumIcon name="agent" size={20} />
+        )}
       </span>
       <div className="agent-catalog-stack">
         {href ? (
@@ -298,20 +313,25 @@ function AgentReadiness({ agent }: { agent: Agent }) {
       ) : (
         inspection.label
       )}
-      <span className="agent-catalog-meta">
-        {agent.environmentStatus === 'needs_resolution' ? '环境待完善' : environment.label}
-      </span>
+      {agent.environmentStatus && !['platform', 'ready'].includes(agent.environmentStatus) && (
+        <span className="agent-catalog-meta">
+          {agent.environmentStatus === 'needs_resolution' ? '环境待完善' : environment.label}
+        </span>
+      )}
     </div>
   );
 }
 
 function AgentRelease({ agent }: { agent: Agent }) {
+  const tone =
+    agent.releaseStatus === 'beta'
+      ? 'success'
+      : (presentAgentReleaseStatus(agent.releaseStatus).color ?? 'default');
   return (
     <div className="agent-catalog-stack">
-      <SemanticTag
-        label={presentCatalogRelease(agent.releaseStatus)}
-        color={presentAgentReleaseStatus(agent.releaseStatus).color}
-      />
+      <Tag className="tenant-list-badge" variant="filled" data-tone={tone} color={tone}>
+        {presentCatalogRelease(agent.releaseStatus)}
+      </Tag>
       {PUBLISHED.has(agent.releaseStatus ?? '') && agent.publishedAt && (
         <span className="agent-catalog-meta">{formatActivityDateTime(agent.publishedAt)}</span>
       )}
@@ -419,7 +439,7 @@ export default function AgentCenterPage() {
   }
   const clearFilters = () => setFilter({ q: '', source: 'all', release: 'all', attention: '' });
 
-  const agentList = Array.isArray(agentsQuery.data) ? agentsQuery.data : undefined;
+  const agentList = canRetainQueryData(agentsQuery.error) ? agentsQuery.data : undefined;
   const agents = useMemo(() => agentList ?? [], [agentList]);
   const filteredAgents = useMemo(
     () =>
@@ -440,7 +460,7 @@ export default function AgentCenterPage() {
       agents.some((agent) => agent.releaseStatus === value)
   );
   const grantAgent = agents.find((agent) => agent.id === grantAgentId);
-  const grants = canManage && !grantsQuery.error ? grantsQuery.data : undefined;
+  const grants = canManage && agentList && !grantsQuery.error ? grantsQuery.data : undefined;
   const selectedGrant = grantAgentId ? findAgentGrant(grantAgentId, grants) : undefined;
   const publishedCount = agents.filter((agent) => PUBLISHED.has(agent.releaseStatus ?? '')).length;
   const memberGrants = agents.flatMap((agent) => {
@@ -484,10 +504,10 @@ export default function AgentCenterPage() {
       if (entry?.grant.status === 'enabled' && entry.release.status === 'published') {
         return (
           <div className="agent-catalog-stack">
-            <span>{auth.detail}</span>
-            <span className="agent-catalog-meta">
-              {entry.grant.installationId ? '已安装授权版本' : '待安装授权版本'}
-            </span>
+            <span>{entry.grant.visibility.scope === 'tenant' ? '企业全员' : auth.detail}</span>
+            {!entry.grant.installationId && (
+              <span className="agent-catalog-meta">待安装授权版本</span>
+            )}
           </div>
         );
       }
@@ -528,7 +548,7 @@ export default function AgentCenterPage() {
         title: '运行准备',
         key: 'readiness',
         search: false,
-        width: '19%',
+        width: '18.75%',
         render: (_dom, agent) => <AgentReadiness agent={agent} />
       },
       {
@@ -536,7 +556,7 @@ export default function AgentCenterPage() {
         dataIndex: 'releaseStatus',
         key: 'releaseStatus',
         search: false,
-        width: '19%',
+        width: '18.25%',
         render: (_dom, agent) => <AgentRelease agent={agent} />
       },
       {
@@ -550,7 +570,7 @@ export default function AgentCenterPage() {
         title: '操作',
         key: 'actions',
         valueType: 'option',
-        width: compact ? 120 : 160,
+        width: compact ? 120 : '17.75%',
         fixed: 'right',
         disable: true,
         render: (_dom, agent) => {
@@ -705,6 +725,7 @@ export default function AgentCenterPage() {
         <PagePanel flush aria-label="智能体列表" aria-busy={agentsQuery.isLoading}>
           <TenantListToolbar
             label="发布状态"
+            moreFilterCount={source === 'all' ? 0 : 1}
             options={releaseOptions}
             value={release}
             onChange={(value) => setFilter({ release: value })}
@@ -797,7 +818,7 @@ export default function AgentCenterPage() {
           ) : (
             <DataProTable<Agent, AgentQueryForm>
               rowKey="id"
-              className="agent-catalog-table"
+              className="governance-directory-table agent-catalog-table"
               search={false}
               cardBordered={false}
               columns={columns}
@@ -814,7 +835,9 @@ export default function AgentCenterPage() {
               }}
               options={false}
               toolBarRender={false}
-              rowClassName={canManage ? 'admin-row-clickable' : undefined}
+              rowClassName={
+                canManage ? 'agent-directory-row admin-row-clickable' : 'agent-directory-row'
+              }
               onRow={(agent) => ({
                 onClick: (event) => {
                   if (!canManage) return;
@@ -862,7 +885,7 @@ export default function AgentCenterPage() {
       ) : (
         <Drawer
           open={Boolean(grantAgentId)}
-          title={<RecordOverlayTitle icon={Bot}>使用授权</RecordOverlayTitle>}
+          title={<RecordOverlayTitle icon={UserRoundKey}>使用授权</RecordOverlayTitle>}
           overlaySize="standard"
           destroyOnHidden
           onClose={closeGrant}
@@ -945,7 +968,7 @@ export default function AgentCenterPage() {
         classNames={{ ...accessModalSlots, mask: 'enterprise-creation-backdrop' }}
         onCancel={() => setCreateOpen(false)}
         footer={
-          <Button color="primary" variant="outlined" onClick={() => setCreateOpen(false)}>
+          <Button color="primary" variant="filled" onClick={() => setCreateOpen(false)}>
             取消
           </Button>
         }

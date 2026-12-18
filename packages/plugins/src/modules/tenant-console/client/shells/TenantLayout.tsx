@@ -50,7 +50,7 @@ export default function TenantLayout() {
     return scope.release;
   }, [qc, tenantId]);
 
-  const navigation = buildTenantNavigation(tenantId);
+  const navigation = buildTenantNavigation(tenantId, kind === 'organization');
   if (!availableInSpace(resolveAdminActiveKey(location.pathname, navigation, 'overview'), kind))
     return <Navigate replace to="/forbidden" />;
   const items = navigation.filter(

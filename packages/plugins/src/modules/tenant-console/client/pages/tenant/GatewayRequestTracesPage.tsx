@@ -1,3 +1,4 @@
+import './TenantListToolbar.css';
 import './GatewayRequestTracesPage.css';
 import { formatByteCount } from './trace-byte-count';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -245,7 +246,7 @@ export default function GatewayRequestTracesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [tableState, setTableState] = useRemoteTableState({ defaultPageSize: 10 });
   const inEnterprise = Boolean(useContext(ManagementScopeContext)?.tenantId);
-  const wide = Grid.useBreakpoint().xl && inEnterprise && !mobile;
+  const wide = Boolean(Grid.useBreakpoint().xl) && inEnterprise && !mobile;
   const filterAreaId = useId();
   const moreFiltersId = useId();
   const urlState = useMemo(() => gatewayTraceStateFromSearch(searchParams), [searchParams]);
@@ -368,19 +369,21 @@ export default function GatewayRequestTracesPage() {
     {
       title: '模型',
       key: 'model',
+      width: summary ? '27.3%' : undefined,
       render: (_value, record) => (
         <ModelCell
           trace={record}
           to={detailHref(record.requestId)}
           state={detailState}
           mobile={mobile}
+          summary={summary}
         />
       )
     },
     {
       title: '用户',
       key: 'user',
-      width: summary ? '19%' : 128,
+      width: summary ? '18.75%' : 128,
       hideInTable: mobile,
       render: (_value, record) => <UserCell trace={record} />
     },
@@ -388,12 +391,12 @@ export default function GatewayRequestTracesPage() {
       title: '调用方',
       key: 'caller',
       hideInTable: mobile,
-      render: (_value, record) => <CallerCell trace={record} />
+      render: (_value, record) => <CallerCell trace={record} summary={summary} />
     },
     {
       title: 'Token',
       key: 'tokens',
-      width: summary ? '17%' : 92,
+      width: summary ? '16.8%' : 92,
       align: summary ? 'left' : 'right',
       hideInTable: mobile,
       render: (_value, record) => <TokenUsageCell trace={record} />
@@ -401,10 +404,14 @@ export default function GatewayRequestTracesPage() {
     {
       title: '状态',
       key: 'result',
-      width: summary ? '19%' : 142,
+      width: summary ? '18.9%' : 142,
       render: (_value, record) => (
         <div className="gateway-request-cell">
-          <StatusCell trace={record} onFailure={() => setFailedId(record.requestId)} />
+          <StatusCell
+            trace={record}
+            summary={summary}
+            onFailure={() => setFailedId(record.requestId)}
+          />
           {mobile && (
             <span className="gateway-request-secondary">{formatListTime(record.createdAt)}</span>
           )}
@@ -437,13 +444,12 @@ export default function GatewayRequestTracesPage() {
       title="模型请求"
       description={TRACE_PAGE_DESCRIPTION}
       actions={
-        <Button
+        <IconButton
+          label="刷新"
           icon={<RefreshCw size={16} aria-hidden />}
           loading={requestTracesQuery.isFetching || statisticsQuery.isFetching}
           onClick={refresh}
-        >
-          刷新
-        </Button>
+        />
       }
     />
   );
@@ -538,10 +544,10 @@ export default function GatewayRequestTracesPage() {
           data-summary={summary || undefined}
           extra={
             <div className="gateway-request-totals">
-              {requestTracesQuery.data && (
+              {!summary && requestTracesQuery.data && (
                 <span>共 {totalTraces.toLocaleString(interfaceLocale())} 条</span>
               )}
-              {totals && (
+              {!summary && totals && (
                 <>
                   <span title={`输入与输出合计 ${formatTokenCount(totals.totalTokens)}`}>
                     Token {formatCompactTokenCount(totals.totalTokens)}
@@ -2248,16 +2254,19 @@ function TimeCell({
   );
 }
 
-function CallerCell({ trace }: { trace: GatewayRequestTrace }) {
+function CallerCell({ trace, summary }: { trace: GatewayRequestTrace; summary: boolean }) {
   const caller = resolveCallerPresentation(trace);
   const secondary =
     caller.name !== caller.label
       ? caller.label
       : nonUnknown(trace.agentId) || (caller.client !== CLIENT_UNKNOWN ? caller.client : undefined);
   return (
-    <div className="gateway-request-cell" title={caller.client}>
+    <div
+      className="gateway-request-cell"
+      title={summary ? [secondary, caller.client].filter(Boolean).join(' · ') : caller.client}
+    >
       <span className="gateway-request-primary">{caller.name}</span>
-      {secondary ? <span className="gateway-request-secondary">{secondary}</span> : null}
+      {!summary && secondary && <span className="gateway-request-secondary">{secondary}</span>}
     </div>
   );
 }
@@ -2277,8 +2286,10 @@ function ModelCell({
   trace,
   to,
   state,
-  mobile
+  mobile,
+  summary
 }: {
+  summary: boolean;
   trace: GatewayRequestTrace;
   to: string;
   state: unknown;
@@ -2296,20 +2307,35 @@ function ModelCell({
       </Link>
       {mobile ? (
         <span className="gateway-request-secondary">{resolveCallerPresentation(trace).name}</span>
-      ) : trace.provider ? (
+      ) : !summary && trace.provider ? (
         <span className="gateway-request-secondary">{trace.provider}</span>
       ) : null}
     </div>
   );
 }
 
-function StatusCell({ trace, onFailure }: { trace: GatewayRequestTrace; onFailure: () => void }) {
+function StatusCell({
+  trace,
+  summary,
+  onFailure
+}: {
+  trace: GatewayRequestTrace;
+  summary: boolean;
+  onFailure: () => void;
+}) {
   const failed = trace.status === 'failed' || trace.statusCode >= 400;
   const latency = formatTraceLatency(trace);
+  const color = traceStatusColor(trace);
   const status = (
-    <Tag className="gateway-request-status-tag" color={traceStatusColor(trace)} variant="filled">
+    <Tag
+      className="gateway-request-status-tag tenant-list-badge"
+      color={color}
+      data-tone={color === 'green' ? 'success' : color === 'red' ? 'error' : undefined}
+      title={latency}
+      variant="filled"
+    >
       {traceStatusLabel(trace)}
-      {failed && trace.statusCode ? ` ${trace.statusCode}` : ''}
+      {!summary && failed && trace.statusCode ? ` ${trace.statusCode}` : ''}
     </Tag>
   );
   return (
@@ -2326,7 +2352,11 @@ function StatusCell({ trace, onFailure }: { trace: GatewayRequestTrace; onFailur
       ) : (
         status
       )}
-      <span className="gateway-request-secondary">{latency === '耗时未记录' ? '—' : latency}</span>
+      {!summary && (
+        <span className="gateway-request-secondary">
+          {latency === '耗时未记录' ? '—' : latency}
+        </span>
+      )}
     </span>
   );
 }
@@ -2928,7 +2958,6 @@ function payloadFileExtension(mediaType: string) {
   if (normalized?.startsWith('text/')) return '.txt';
   return '.bin';
 }
-
 
 function llmCaptureStatusLabel(status: GatewayLLMCaptureSummary['status']) {
   switch (status) {

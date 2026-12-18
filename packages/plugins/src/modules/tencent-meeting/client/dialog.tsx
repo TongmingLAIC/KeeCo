@@ -1,3 +1,8 @@
+import {
+  ConnectionReview,
+  ConnectionReviewDialog
+} from '../../connections/client/ConnectionReview';
+import { tencentMeetingLogoUrl } from '@keeco/shared/assets/logos';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
@@ -9,7 +14,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Badge, Button, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { createPollSignal, keepUnchangedJson, useIdlePoll } from '@keeco/shared/hooks/useIdlePoll';
-import { ExternalLink, ShieldCheck, Video } from 'lucide-react';
+import {
+  ArrowUpRight,
+  CalendarDays,
+  ExternalLink,
+  LockKeyhole,
+  ShieldCheck,
+  Video
+} from 'lucide-react';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CaldavConnectionDialog } from './caldav-connection';
 
@@ -30,6 +42,8 @@ function safeUrl(value?: string) {
       url.pathname === '/marketplace/tencentmeeting-cli-auth.html' &&
       !url.username &&
       !url.password &&
+      url.searchParams.size === 1 &&
+      /^[A-Za-z0-9_-]{6,128}$/.test(url.searchParams.get('code') ?? '') &&
       !url.hash
       ? url.href
       : undefined;
@@ -157,6 +171,135 @@ export function TencentConnectionDialog({
   const showCalendar =
     status?.phase !== 'pending' &&
     (!returnAfterAuthorization || (mayAuthorize && !status.available));
+  const footer =
+    showCalendar || error || (mayAuthorize && status.available) ? (
+      <>
+        {showCalendar && (
+          <Button
+            type={error || (mayAuthorize && status.available) ? 'text' : 'primary'}
+            disabled={busy}
+            onClick={() => setFallback(true)}
+          >
+            {copy('使用日历同步')}
+          </Button>
+        )}
+        {error && (
+          <Button
+            type={mayAuthorize && status.available ? 'text' : 'primary'}
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await load();
+              })
+            }
+          >
+            {copy('重试')}
+          </Button>
+        )}
+        {mayAuthorize && status.available && (
+          <Button
+            type="primary"
+            icon={
+              returnAfterAuthorization ? (
+                <ArrowUpRight size={14} aria-hidden />
+              ) : (
+                <ExternalLink size={16} aria-hidden />
+              )
+            }
+            iconPlacement={returnAfterAuthorization ? 'end' : 'start'}
+            loading={busy}
+            onClick={() =>
+              void run(async () => {
+                autoSync.current = true;
+                authorizationWindow.current = reserveAuthorizationWindow();
+                try {
+                  await apiCommand(path, { action: 'authorize' });
+                  await load();
+                } catch (cause) {
+                  authorizationWindow.current?.cancel();
+                  authorizationWindow.current = null;
+                  throw cause;
+                }
+              })
+            }
+          >
+            {copy(
+              returnAfterAuthorization
+                ? status.phase === 'failed' || error
+                  ? '重新授权'
+                  : '前往授权'
+                : '授权腾讯会议'
+            )}
+          </Button>
+        )}
+      </>
+    ) : null;
+  if (returnAfterAuthorization && status && !status.connections.length) {
+    const waiting = status.phase === 'pending';
+    const failed = status.phase === 'failed' || !!error;
+    const title = copy(
+      failed ? '腾讯会议授权未完成' : waiting ? '等待腾讯会议授权' : '连接腾讯会议'
+    );
+    return (
+      <ConnectionReviewDialog title={title} busy={busy} onCancel={close}>
+        <ConnectionReview
+          logo={<img alt="" src={tencentMeetingLogoUrl} />}
+          title={title}
+          domain="meeting.tencent.com"
+          phase={failed ? 'failed' : waiting ? 'waiting' : 'review'}
+          hint={
+            error ||
+            status.error ||
+            copy(
+              !status.available
+                ? '当前设备暂不支持直接授权。'
+                : waiting
+                  ? url
+                    ? '等待腾讯会议授权'
+                    : '正在准备授权…'
+                  : failed
+                    ? '授权未完成或已超时，请重试。'
+                    : '在腾讯会议官网确认授权'
+            )
+          }
+          lines={[
+            [ShieldCheck, copy('腾讯会议申请的权限'), copy('涉及用户信息、会议及录制管理。')],
+            [CalendarDays, copy('KeeCo 仅读取日程'), copy('每次最多读取 31 天的会议安排。')],
+            [LockKeyhole, copy('不会更改会议'), copy('不会创建、修改或取消会议。')]
+          ]}
+          actions={
+            <>
+              <Button variant="outlined" disabled={busy} onClick={close}>
+                {copy(waiting ? '取消授权' : '取消')}
+              </Button>
+              {waiting ? (
+                <>
+                  {url && (
+                    <Button type="link" href={url} target="_blank" rel="noreferrer">
+                      {copy('打开腾讯会议授权')}
+                    </Button>
+                  )}
+                  <Button
+                    type="primary"
+                    loading={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await load();
+                      })
+                    }
+                  >
+                    {copy('检查状态')}
+                  </Button>
+                </>
+              ) : (
+                footer
+              )}
+            </>
+          }
+        />
+      </ConnectionReviewDialog>
+    );
+  }
   return (
     <Modal
       title={
@@ -166,58 +309,7 @@ export function TencentConnectionDialog({
       }
       open
       overlaySize="compact"
-      footer={
-        showCalendar || error || (mayAuthorize && status.available) ? (
-          <>
-            {showCalendar && (
-              <Button
-                type={error || (mayAuthorize && status.available) ? 'text' : 'primary'}
-                disabled={busy}
-                onClick={() => setFallback(true)}
-              >
-                {copy('使用日历同步')}
-              </Button>
-            )}
-            {error && (
-              <Button
-                type={mayAuthorize && status.available ? 'text' : 'primary'}
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await load();
-                    pollSignal.notify();
-                  })
-                }
-              >
-                {copy('重试')}
-              </Button>
-            )}
-            {mayAuthorize && status.available && (
-              <Button
-                type="primary"
-                icon={<ExternalLink size={16} aria-hidden />}
-                loading={busy}
-                onClick={() =>
-                  void run(async () => {
-                    autoSync.current = true;
-                    authorizationWindow.current = reserveAuthorizationWindow();
-                    try {
-                      await apiCommand(path, { action: 'authorize' });
-                      await load();
-                    } catch (cause) {
-                      authorizationWindow.current?.cancel();
-                      authorizationWindow.current = null;
-                      throw cause;
-                    }
-                  })
-                }
-              >
-                {copy('授权腾讯会议')}
-              </Button>
-            )}
-          </>
-        ) : null
-      }
+      footer={footer}
       onCancel={close}
       closable={!busy}
       mask={{ closable: !busy }}

@@ -54,7 +54,7 @@
     padding-block: calc(var(--keeco-space-4) - var(--keeco-space-1) / 2);
   }
   .enterprise-budget-overview .tenant-budget-table tbody tr {
-    height: calc(2 * var(--keeco-space-12) - var(--keeco-space-2));
+    height: calc(var(--keeco-space-12) + var(--console-field-height));
   }
   .enterprise-budget-overview .tenant-budget-footer {
     box-sizing: border-box;
@@ -63,12 +63,26 @@
     padding-block: var(--keeco-space-1);
   }
 }
+.tenant-budget-editor .quota-form {
+  max-width: none;
+}
+.tenant-budget-editor .quota-form-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
 @container admin-content (min-width: 960px) {
-  .enterprise-detail-grid .quota-form-heading {
-    margin-bottom: var(--keeco-space-1);
+  .tenant-budget-editor.enterprise-detail-grid > .keeco-panel:first-child > .keeco-panel-body {
+    padding-inline: var(--keeco-space-8);
+    padding-top: var(--keeco-space-6);
   }
-  .enterprise-detail-grid .quota-form .enterprise-detail-actions {
-    margin-top: var(--console-nav-inset);
+  .tenant-budget-editor .enterprise-detail-header {
+    padding-bottom: var(--keeco-space-6);
+    margin-bottom: var(--keeco-space-6);
+  }
+  .tenant-budget-editor .quota-form-grid > * {
+    margin-bottom: calc(var(--keeco-space-8) - var(--keeco-space-1) / 2);
+  }
+  .tenant-budget-editor .quota-form .enterprise-detail-actions {
+    margin-top: calc(var(--keeco-space-8) - var(--keeco-space-1) / 2);
   }
   .enterprise-detail-grid > .tenant-risk-details .keeco-field-grid {
     gap: 0;

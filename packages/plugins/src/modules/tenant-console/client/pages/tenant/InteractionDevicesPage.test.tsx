@@ -70,9 +70,12 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
     await waitFor(() => expect(screen.getAllByText('前台 MacBook').length).toBe(2));
     expect(screen.getByText('示例团队')).toBeDefined();
     expect(screen.getByText('另一组织')).toBeDefined();
-    expect(screen.getAllByRole('button', { name: '撤销' })).toHaveLength(1);
-    expect(screen.getByText('无管理权限')).toBeDefined();
     expect(screen.getByText(/同一节点有两项企业授权/)).toBeDefined();
+    const foreign = screen.getByText('另一组织').closest('tr')!;
+    fireEvent.click(within(foreign).getByRole('button', { name: '查看详情' }));
+    const detail = within(await screen.findByRole('dialog'));
+    expect(detail.getByText('只读：由所属企业管理员管理')).toBeDefined();
+    expect(detail.queryByRole('button', { name: '撤销设备' })).toBeNull();
   });
 
   it('registers with the nodeId and omits an empty label', async () => {
@@ -143,11 +146,14 @@ describe('TenantInteractionDevicesPage (slice ② enterprise devices)', () => {
     });
     renderPage();
     await waitFor(() => expect(screen.getByText('前台 MacBook')).toBeDefined());
-    fireEvent.click(screen.getByText('撤销'));
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    fireEvent.click(await screen.findByRole('button', { name: '撤销设备' }));
     await waitFor(() => expect(screen.getByText('撤销设备 前台 MacBook？')).toBeDefined());
     fireEvent.click(screen.getByText('确认撤销'));
     expect(await screen.findByText('操作未完成，请重试。')).toBeDefined();
-    const confirmation = within(screen.getByRole('dialog'));
+    const confirmation = within(
+      screen.getByText('确认撤销').closest<HTMLElement>('[role="dialog"]')!
+    );
     expect(confirmation.getByText('服务暂不可用')).toBeDefined();
     fireEvent.click(confirmation.getByRole('button', { name: /确\s*认/ }));
     await waitFor(() => expect(api.revoke).toHaveBeenNthCalledWith(2, NODE_ID, device().id));

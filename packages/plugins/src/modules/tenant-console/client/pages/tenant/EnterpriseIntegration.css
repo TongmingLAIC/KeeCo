@@ -1,7 +1,7 @@
 .enterprise-integration-stack {
   display: flex;
   flex-direction: column;
-  gap: var(--keeco-space-5);
+  gap: var(--console-gap);
   min-width: 0;
 }
 .enterprise-integration-stack .keeco-panel + .keeco-panel {
@@ -34,9 +34,7 @@
   min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
 }
 .enterprise-integration-origin {
-  padding: var(--keeco-space-1) var(--keeco-space-2);
-  border-radius: var(--keeco-radius-sm);
-  background: var(--keeco-color-bg-fill);
+  min-width: 0;
   color: var(--keeco-color-text-body);
   overflow-wrap: anywhere;
 }
@@ -203,8 +201,29 @@
     line-height: var(--keeco-leading-caption);
     color: var(--keeco-color-text-secondary);
   }
+  .enterprise-integration-stack .enterprise-login-panel[data-flush] > .keeco-panel-body {
+    padding-block-start: 0;
+  }
+  .enterprise-login-panel .keeco-panel-header {
+    align-items: center;
+    min-height: calc(var(--keeco-space-12) + var(--keeco-space-6) + 1px);
+    padding: var(--keeco-space-3) var(--keeco-space-6);
+  }
+  .enterprise-login-panel .keeco-panel-header h2 {
+    font-size: var(--console-heading-size);
+  }
+  .enterprise-login-panel .keeco-panel-extra .keeco-button {
+    min-width: calc(var(--keeco-space-12) + var(--keeco-space-8));
+    height: var(--console-field-height);
+    background-color: var(--keeco-color-primary-soft);
+    color: var(--keeco-color-primary-on-soft);
+    border-color: transparent;
+  }
+  .enterprise-login-url > span:first-child {
+    min-width: calc(var(--keeco-space-12) * 3 - var(--keeco-space-3));
+  }
   .enterprise-integration-page .enterprise-login-url {
-    min-height: var(--console-header-height);
+    min-height: calc(var(--keeco-space-12) + var(--keeco-space-8));
     padding: var(--keeco-space-3) var(--keeco-space-6);
     box-sizing: border-box;
   }

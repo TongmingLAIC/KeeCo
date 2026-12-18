@@ -28,7 +28,7 @@
   overflow-wrap: anywhere;
 }
 .keeco-platform-console .keeco-panel[data-flush] .ant-table thead > tr > th {
-  background: var(--keeco-color-bg-fill);
+  background: var(--keeco-console-table-heading, var(--keeco-color-bg-fill));
   color: var(--keeco-color-text-secondary);
   font-size: calc((var(--keeco-font-caption) + var(--keeco-font-body)) / 2);
   font-weight: var(--keeco-weight-medium);
@@ -59,10 +59,8 @@
   min-width: calc(var(--keeco-space-12) + var(--keeco-space-6));
 }
 
-.keeco-platform-drawer .ant-drawer-header-title {
-  flex-direction: row-reverse;
-}
 .keeco-platform-drawer .ant-drawer-close {
+  order: 2;
   margin-inline-end: 0;
 }
 .keeco-platform-drawer .ant-drawer-footer {
@@ -96,4 +94,18 @@
 }
 .keeco-platform-console .keeco-panel .ant-table td .keeco-button.ant-btn-variant-link {
   padding-inline: 0;
+}
+
+body:has(.keeco-platform-console)
+  :is(.keeco-platform-console, .keeco-overlay-modal, .keeco-overlay-drawer)
+  .keeco-button.ant-btn-color-primary.ant-btn-variant-solid:not(
+    :disabled,
+    .ant-btn-disabled,
+    :hover,
+    :active
+  ) {
+  background: var(--keeco-console-action-fill, var(--keeco-color-primary)) border-box;
+  border-color: transparent;
+  border-radius: var(--keeco-radius-lg);
+  box-shadow: var(--keeco-shadow-card);
 }

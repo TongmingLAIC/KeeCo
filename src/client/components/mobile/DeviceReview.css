@@ -1,0 +1,150 @@
+.device-action-review {
+  --device-ink: var(--keeco-mobile-ink, var(--keeco-catalog-heading));
+  --device-secondary: var(--keeco-mobile-secondary, var(--keeco-catalog-secondary));
+  .device-action-container,
+  .device-action-header {
+    background: var(--keeco-mobile-canvas, var(--keeco-catalog-canvas));
+    color: var(--device-ink);
+  }
+  .device-action-title,
+  .device-action-close {
+    color: var(--device-ink);
+  }
+  .device-action-body {
+    color: var(--keeco-catalog-body);
+    line-height: var(--keeco-leading-body);
+    overflow-wrap: anywhere;
+    padding-block: var(--keeco-space-4);
+  }
+  h3 {
+    font-size: var(--keeco-mobile-section, var(--keeco-font-content));
+    line-height: 24px;
+    color: var(--device-ink);
+    margin: 30px 2px var(--keeco-space-4);
+    font-weight: var(--keeco-weight-medium);
+  }
+}
+.device-action-summary,
+.device-action-details {
+  background: var(--keeco-mobile-paper, var(--keeco-color-bg-container));
+  border-radius: var(--keeco-radius-xl);
+  color: var(--device-ink);
+}
+.device-action-summary {
+  padding: 19px var(--keeco-space-5) 28px;
+  min-height: 204px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  > img,
+  > svg {
+    width: 72px;
+    height: 72px;
+    object-fit: contain;
+    color: var(--keeco-mobile-online);
+  }
+  strong {
+    margin-top: 19px;
+    font-size: var(--keeco-font-title);
+    line-height: var(--keeco-leading-title);
+    font-weight: var(--keeco-catalog-bold);
+  }
+  span {
+    margin-top: var(--keeco-space-4);
+    color: var(--device-secondary);
+  }
+}
+.device-action-details {
+  margin: 0;
+  padding-inline: 18px;
+  > div {
+    display: grid;
+    grid-template-columns: minmax(0, 32%) minmax(0, 1fr);
+    gap: var(--keeco-space-3);
+    align-items: center;
+    min-height: 68px;
+    padding-block: var(--keeco-space-3);
+    & + div {
+      border-block-start: 1px solid var(--keeco-mobile-split, var(--keeco-color-split));
+    }
+  }
+  dt {
+    font-weight: var(--keeco-weight-regular);
+    color: var(--device-secondary);
+  }
+  dd {
+    margin: 0;
+    text-align: end;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-weight: var(--keeco-weight-medium);
+  }
+}
+.device-action-note {
+  display: flex;
+  gap: var(--keeco-space-3);
+  border-radius: var(--keeco-space-4);
+  background: var(--keeco-mobile-selected, var(--keeco-catalog-tint));
+  color: var(--keeco-catalog-body);
+  min-height: 98px;
+  padding: var(--keeco-space-5) var(--keeco-space-4);
+  margin: 26px 0 0;
+  > span {
+    min-width: 0;
+    text-wrap: pretty;
+  }
+  svg {
+    flex: none;
+    color: var(--device-secondary);
+    margin-top: 2px;
+  }
+  a {
+    color: var(--keeco-catalog-accent);
+  }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .device-action-review.keeco-overlay-form.keeco-overlay-modal {
+    .device-action-container {
+      padding-inline: var(--keeco-space-5);
+      padding-block: var(--keeco-safe-top) var(--keeco-safe-bottom);
+    }
+    .device-action-close {
+      top: calc(var(--keeco-safe-top) + 6px);
+      inset-inline-start: var(--keeco-space-3);
+    }
+    .device-action-header {
+      padding-inline: 44px;
+      justify-content: center;
+      min-height: 56px;
+    }
+    .device-action-title {
+      font-size: calc(var(--keeco-font-body) * 17 / 14);
+      line-height: 25px;
+    }
+    &.device-action-android .device-action-header {
+      justify-content: flex-start;
+    }
+    &.device-action-android .device-action-title {
+      font-size: calc(var(--keeco-font-body) * 19 / 14);
+      font-weight: var(--keeco-weight-medium);
+    }
+    .device-action-footer {
+      border: none;
+      min-height: 64px;
+      padding-block: 10px 14px;
+    }
+    .device-action-footer .keeco-button {
+      font-size: var(--keeco-font-body);
+      font-weight: var(--keeco-weight-medium);
+      min-height: 40px;
+      border-radius: var(--keeco-radius-md);
+      border: none;
+      box-shadow: none;
+      &:enabled:not(:hover) {
+        background: var(--keeco-catalog-accent);
+        color: var(--keeco-color-on-media);
+      }
+    }
+  }
+}

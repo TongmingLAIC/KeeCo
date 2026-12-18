@@ -1,22 +1,14 @@
 .node-pairing-form {
   width: 100%;
 }
-.node-pairing-confirm {
-  display: grid;
-  gap: var(--keeco-space-2);
-  overflow-wrap: anywhere;
-}
-.node-pairing-confirm h3 {
-  margin: 0;
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-medium);
-}
-.node-pairing-confirm p {
-  margin: 0;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  line-height: var(--keeco-leading-label);
+@container admin-content (min-width: 960px) {
+  .node-pairing-form .node-pairing-field {
+    margin-bottom: calc(var(--keeco-space-8) - var(--keeco-space-1) / 2);
+  }
+  .node-pairing-form .node-pairing-field label {
+    color: var(--keeco-color-text-secondary);
+    font-size: var(--console-label-size, var(--keeco-font-label));
+  }
 }
 .node-pairing-issued {
   display: flex;
@@ -32,12 +24,18 @@
   justify-items: start;
   gap: var(--keeco-space-3);
   min-width: 0;
-}
-.node-pairing-issued-copy {
   max-width: var(--keeco-width-form);
 }
 .node-pairing-issued-copy .keeco-field-grid {
   width: 100%;
+}
+.node-pairing-issued-copy .keeco-field {
+  padding-block: var(--keeco-space-2);
+  overflow-wrap: anywhere;
+}
+.node-pairing-receipt .node-pairing-issued-copy code {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .node-pairing-code {
   font-size: var(--keeco-font-title);
@@ -66,11 +64,6 @@
   color: var(--keeco-color-text-secondary);
   margin: var(--keeco-space-2) 0 var(--keeco-space-4);
 }
-.node-pairing-confirm > p {
-  padding-block: var(--keeco-space-3);
-  border-bottom: 1px solid var(--keeco-color-split);
-}
-
 @media (min-width: 768px) and (max-height: 840px) {
   .enterprise-result:has(.node-pairing-receipt) {
     padding-block-start: var(--keeco-space-5);

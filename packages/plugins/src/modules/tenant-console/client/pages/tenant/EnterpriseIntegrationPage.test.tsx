@@ -26,7 +26,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     isLoading: false,
     error: null,
     data: enterpriseState.settings,
-    refetch: vi.fn()
+    refetch: vi.fn(async () => ({ error: null }))
   })),
   useUpdateEnterpriseAuthSettings: vi.fn(() => ({ isPending: false, mutateAsync: vi.fn() })),
   useTenantEmailDomains: vi.fn(() => ({
@@ -66,6 +66,15 @@ describe('EnterpriseIntegrationPage responsibilities', () => {
     expect(screen.queryByRole('button', { name: '解除企业绑定' })).toBeNull();
   });
 
+  it('refreshes bindings independently when domain policies are unavailable', async () => {
+    enterpriseState.domainError = { status: 501, message: 'unavailable' };
+    enterpriseState.refetchDomains.mockResolvedValue({ error: enterpriseState.domainError });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    expect(await screen.findByText('登录地址和企业绑定已刷新')).toBeTruthy();
+    expect(screen.getByText(/当前部署未开放邮箱域规则/)).toBeTruthy();
+  });
+
   it('shows the bound corp id with edit and unbind actions for a bound provider', () => {
     enterpriseState.settings = [
       {
@@ -87,7 +96,9 @@ describe('EnterpriseIntegrationPage responsibilities', () => {
     renderPage();
 
     expect(screen.getByText('cli_a1b2c3')).toBeTruthy();
-    expect(screen.getByText('可发起同步')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '同步组织' }).getAttribute('href')).toBe(
+      '/console/teams?tid=tenant-a&section=sync'
+    );
     expect(screen.getAllByText('暂不可用')).toHaveLength(6);
     fireEvent.click(screen.getByRole('button', { name: '飞书' }));
     expect(screen.getByDisplayValue('cli_a1b2c3')).toBeTruthy();
@@ -95,6 +106,28 @@ describe('EnterpriseIntegrationPage responsibilities', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.getByText('不会解除个人账号自己的飞书登录方式。')).toBeTruthy();
   });
+
+  it.each([
+    [true, undefined],
+    [false, 'feishu']
+  ] as const)(
+    'requires management access and directory capability for sync (%s, %s)',
+    (canManage, orgSyncProvider) => {
+      enterpriseState.canManage = canManage;
+      enterpriseState.settings = [
+        {
+          tenantId: 'tenant-a',
+          provider: 'feishu',
+          enabled: true,
+          corpId: 'cli_a1b2c3',
+          orgSyncProvider
+        }
+      ];
+      renderPage();
+      expect(screen.getByRole('heading', { name: '登录与企业绑定' })).toBeTruthy();
+      expect(screen.queryByRole('link', { name: '同步组织' })).toBeNull();
+    }
+  );
 
   it('keeps an existing DingTalk binding read-only and removable', () => {
     enterpriseState.settings = [

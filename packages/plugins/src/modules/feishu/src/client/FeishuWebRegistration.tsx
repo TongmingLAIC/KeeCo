@@ -1,3 +1,4 @@
+import { FeishuProgressReview } from './FeishuConsentReview';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import { useEffect, useRef, useState } from 'react';
@@ -10,11 +11,15 @@ import { feishuAuthorizationUrl } from '@keeco/plugins/feishu/authorization-url'
 
 export function FeishuAuthorizationStatus({
   message,
+  account,
+  scopes,
   url,
   onCancel,
   onRetry
 }: {
   message: string;
+  account?: string | undefined;
+  scopes?: string[];
   url?: string | null | undefined;
   onCancel: () => void;
   onRetry?: (() => void) | undefined;
@@ -24,6 +29,14 @@ export function FeishuAuthorizationStatus({
       <StatusNotice as="p" tone={onRetry ? 'error' : 'info'} role={onRetry ? 'alert' : 'status'}>
         {message}
       </StatusNotice>
+      {account && <strong>{account}</strong>}
+      {scopes?.length ? (
+        <div className="feishu-pending-scopes">
+          {scopes.map((scope) => (
+            <span key={scope}>{scope === 'offline_access' ? copy('保持飞书授权') : scope}</span>
+          ))}
+        </div>
+      ) : null}
       <div className="plugin-registration-actions">
         {onRetry && <PrimaryActionButton onClick={onRetry}>{copy('重试')}</PrimaryActionButton>}
         {url && (
@@ -47,11 +60,13 @@ export function FeishuAuthorizationStatus({
 
 export function FeishuWebRegistration({
   installationId,
+  review,
   authorizationWindow,
   onCancel,
   onReady
 }: {
   installationId: string;
+  review?: boolean;
   authorizationWindow?: ReturnType<typeof reserveAuthorizationWindow> | null;
   onCancel: () => void;
   onReady: (appId: string) => void;
@@ -115,8 +130,9 @@ export function FeishuWebRegistration({
       clearTimeout(timer);
     };
   }, [installationId, retry, authorizationWindow]);
+  const View = review ? FeishuProgressReview : FeishuAuthorizationStatus;
   return (
-    <FeishuAuthorizationStatus
+    <View
       message={error || copy(url ? '请在飞书网页上完成登记，随后继续账号授权。' : '正在发起授权…')}
       url={error ? undefined : url}
       onCancel={onCancel}

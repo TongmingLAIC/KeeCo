@@ -38,10 +38,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.session-monitor-time {
-  color: var(--keeco-color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
 .session-monitor-record {
   display: grid;
   align-content: start;
@@ -71,7 +67,7 @@
   gap: 0 var(--keeco-space-2);
   overflow-wrap: anywhere;
 }
-.session-trace-identity > span + span::before {
+.session-trace-identity > * + *::before {
   content: '·';
   margin-inline-end: var(--keeco-space-2);
 }
@@ -204,7 +200,7 @@
 }
 @container admin-content (min-width: 768px) {
   .session-monitor-row {
-    height: 6.1875rem;
+    height: var(--console-row-height);
   }
 }
 .session-detail-grid .enterprise-detail-header {

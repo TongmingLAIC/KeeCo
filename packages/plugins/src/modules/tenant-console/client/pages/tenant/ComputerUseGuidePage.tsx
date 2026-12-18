@@ -2,10 +2,10 @@ import { RecordOverlayTitle } from './RecordOverlayTitle';
 import { MousePointer2 } from 'lucide-react';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Fragment, useContext, useState, type ReactNode } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import {
   Drawer,
   Switch,
-  Tag,
   Button,
   ContentState,
   CopyableText,
@@ -17,6 +17,9 @@ import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
+import { hasPermission } from '@keeco/shared/auth/rbac';
+import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContext';
+import { rebaseAdminHref, tenantRoute } from '@keeco/shared/menu/consoleRoutes';
 import { ApiError } from '@keeco/shared/api/errors';
 import {
   computerUseApi,
@@ -24,7 +27,8 @@ import {
   type ComputerUseStatus
 } from '@keeco/shared/api/interactions';
 import { useActiveTenantScope } from '@keeco/shared/api/tenantScope';
-import DeviceConsolePage from './DeviceConsolePage';
+import { availableInSpace } from '../../applications';
+import { DeviceConsolePage, DeviceStatusTag } from './DeviceConsolePage';
 import { EnterpriseResult } from './EnterpriseResult';
 import { AvailabilityFacts, computerGates, type CapacityFact } from './InteractionAvailability';
 import './ComputerUseGuidePage.css';
@@ -116,6 +120,7 @@ function ComputerStatus({
   refreshing,
   refresh,
   setting,
+  reenable,
   onShowPermissions
 }: {
   status: ComputerUseStatus;
@@ -123,10 +128,19 @@ function ComputerStatus({
   refreshing: boolean;
   refresh: () => void;
   setting: ReactNode;
+  reenable: ReactNode;
   onShowPermissions: (() => void) | undefined;
 }) {
   const [details, setDetails] = useState<'driver' | 'account'>();
-  const account = useContext(AuthContext)?.user?.name || '当前账号';
+  const user = useContext(AuthContext)?.user;
+  const account = user?.name || '当前账号';
+  const management = useContext(ManagementScopeContext);
+  const { pathname } = useLocation();
+  const canViewGrants =
+    management?.tenantId &&
+    availableInSpace('resource-grants', management.kind) &&
+    (hasPermission(user?.roles ?? [], 'capability.policy.manage') ||
+      hasPermission(user?.roles ?? [], 'model.grant'));
   const { driver, composed, probeError } = status;
   const {
     caps,
@@ -183,7 +197,7 @@ function ComputerStatus({
   ));
   const inspectDriver = (text: string) =>
     driver && (
-      <Button type="link" size="small" onClick={() => setDetails('driver')}>
+      <Button type="link" inline onClick={() => setDetails('driver')}>
         {text}
       </Button>
     );
@@ -192,15 +206,21 @@ function ComputerStatus({
     [
       '操作能力',
       '电脑操作执行服务',
-      <Tag
-        className="device-console-tag"
-        data-success={composed}
-        bordered={false}
-        color={composed ? 'success' : 'warning'}
-      >
+      <DeviceStatusTag color={composed ? 'success' : 'warning'}>
         {composed ? '已加载' : '未加载'}
-      </Tag>,
-      inspectDriver('查看详情')
+      </DeviceStatusTag>,
+      setting && status.setting ? (
+        <Button
+          type="link"
+          inline
+          aria-label="查看当前账号授权详情"
+          onClick={() => setDetails('account')}
+        >
+          查看详情
+        </Button>
+      ) : (
+        inspectDriver('查看详情')
+      )
     ],
     [
       '驱动与平台',
@@ -212,7 +232,9 @@ function ComputerStatus({
       ) : (
         '驱动尚未配置'
       ),
-      driver ? (driver.verified ? '校验通过' : '校验失败') : '未配置',
+      <DeviceStatusTag color={driver?.verified ? 'success' : 'warning'}>
+        {driver ? (driver.verified ? '校验通过' : '校验失败') : '未配置'}
+      </DeviceStatusTag>,
       inspectDriver('驱动详情')
     ]
   ];
@@ -221,8 +243,7 @@ function ComputerStatus({
     checks.push([
       permissionNames[key] ?? key,
       permissionDescriptions[key] ?? '驱动报告的系统权限',
-      <Tag
-        bordered={false}
+      <DeviceStatusTag
         color={
           state === 'granted'
             ? 'success'
@@ -232,9 +253,15 @@ function ComputerStatus({
         }
       >
         {stateNames[state ?? ''] ?? '未确认'}
-      </Tag>,
+      </DeviceStatusTag>,
       !message && driver?.verified ? (
-        <Button type="link" size="small" loading={refreshing} onClick={refresh}>
+        <Button
+          type="link"
+          inline
+          aria-label={`${permissionNames[key] ?? key} · 刷新复检`}
+          loading={refreshing}
+          onClick={refresh}
+        >
           刷新复检
         </Button>
       ) : null
@@ -244,17 +271,19 @@ function ComputerStatus({
     checks.push([
       '观察方式与操作',
       `${labels(caps.observationModes)} / ${labels(caps.actions)}`,
-      caps.available ? '可用' : '不可用',
+      <DeviceStatusTag color={caps.available ? 'success' : 'warning'}>
+        {caps.available ? '可用' : '不可用'}
+      </DeviceStatusTag>,
       inspectDriver('查看详情')
     ]);
   if (setting && status.setting)
     checks.push([
       '当前账号授权',
       '允许当前账号使用电脑操作',
-      setting,
-      <Button type="link" size="small" onClick={() => setDetails('account')}>
-        授权详情
-      </Button>
+      <DeviceStatusTag color={status.setting.enabled ? 'success' : undefined}>
+        {status.setting.enabled ? '已允许' : '已关闭'}
+      </DeviceStatusTag>,
+      setting
     ]);
   return (
     <>
@@ -287,21 +316,9 @@ function ComputerStatus({
                   打开本机 KeeComputerUse 权限设置
                 </Button>
               )}
-              {driver?.verified && (
-                <Button variant="outlined" loading={refreshing} onClick={refresh}>
-                  刷新复检
-                </Button>
-              )}
             </div>
           )}
         </StatusNotice>
-      )}
-      {!message && branded && (
-        <div className="computer-guide-actions">
-          <Button variant="outlined" href="keeco-computer-use://permissions">
-            打开本机 KeeComputerUse 权限设置
-          </Button>
-        </div>
       )}
       <PagePanel title="电脑操作权限" flush>
         <table className="device-console-table computer-guide-checks" aria-label="电脑操作权限">
@@ -354,6 +371,13 @@ function ComputerStatus({
           capacity={capacity}
           status={status}
         />
+        {!message && branded && (
+          <div className="computer-guide-actions">
+            <Button variant="outlined" href="keeco-computer-use://permissions">
+              打开本机 KeeComputerUse 权限设置
+            </Button>
+          </div>
+        )}
         {setting && (
           <p className="computer-guide-setting-hint">
             电脑操作开关仅影响当前登录的账号。关闭后，当前账号的电脑操作立即停止，系统权限保持不变。
@@ -362,32 +386,63 @@ function ComputerStatus({
       </PagePanel>
       {setting && status.setting && (
         <Drawer
-          title={<RecordOverlayTitle icon={MousePointer2}>当前账号授权</RecordOverlayTitle>}
+          title={
+            <RecordOverlayTitle icon={MousePointer2}>
+              当前账号授权
+              <span className="device-console-subtitle">
+                {status.setting.enabled ? '已允许电脑操作' : '已停止电脑操作'}
+              </span>
+            </RecordOverlayTitle>
+          }
           overlaySize="standard"
           open={details === 'account'}
           destroyOnHidden
           footer={
             <div className="device-console-footer">
-              <Button type="primary" onClick={() => setDetails(undefined)}>
-                完成
-              </Button>
+              {reenable ? (
+                <>
+                  <Button color="primary" variant="filled" onClick={() => setDetails(undefined)}>
+                    取消
+                  </Button>
+                  {reenable}
+                </>
+              ) : (
+                <Button type="primary" onClick={() => setDetails(undefined)}>
+                  完成
+                </Button>
+              )}
             </div>
           }
           onClose={() => setDetails(undefined)}
         >
           <div className="computer-guide-details">
-            <div className="computer-guide-setting">
-              <strong>允许当前账号使用电脑操作</strong>
-              {setting}
-            </div>
+            <span className="device-console-caption">仅影响当前登录账号</span>
             <dl className="device-console-facts">
               <dt>当前账号</dt>
               <dd>{account}</dd>
               <dt>允许电脑操作</dt>
-              <dd>{status.setting.enabled ? '开启' : '关闭'}</dd>
+              <dd className="computer-guide-setting">
+                {setting}
+                {status.setting.enabled ? '开启' : '关闭'}
+              </dd>
               {permissionFields}
+              {canViewGrants && (
+                <>
+                  <dt>企业成员规则</dt>
+                  <dd>
+                    <Link
+                      to={rebaseAdminHref(
+                        tenantRoute(management.tenantId, 'resource-grants'),
+                        pathname
+                      )}
+                    >
+                      资源授权
+                    </Link>
+                  </dd>
+                </>
+              )}
             </dl>
-            <p>该开关仅影响当前登录账号。系统权限和企业资源授权保持不变。</p>
+            <StatusNotice tone="info">系统权限和企业资源授权保持不变。</StatusNotice>
           </div>
         </Drawer>
       )}
@@ -603,7 +658,7 @@ export function TenantComputerUseGuidePage() {
       title="电脑操作权限"
       description="检查当前账号使用电脑操作所需的驱动、系统权限和授权。"
       active="computer"
-      onRefresh={refresh}
+      onRefresh={query.data ? refresh : undefined}
       loading={query.isFetching || capacityQuery.isFetching}
     >
       {query.isPending && (
@@ -649,6 +704,16 @@ export function TenantComputerUseGuidePage() {
           refreshing={query.isFetching}
           refresh={refresh}
           setting={settingPanel}
+          reenable={
+            setting &&
+            !setting.enabled &&
+            query.data.composed &&
+            !query.isError && (
+              <Button type="primary" loading={toggle.isPending} onClick={() => toggle.mutate(true)}>
+                重新允许
+              </Button>
+            )
+          }
           onShowPermissions={query.error ? undefined : () => setShowPermissions(true)}
         />
       )}

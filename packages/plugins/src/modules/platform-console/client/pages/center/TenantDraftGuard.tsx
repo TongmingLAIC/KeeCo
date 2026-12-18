@@ -6,7 +6,6 @@ import { TriangleAlert } from 'lucide-react';
 import { DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { Modal } from '@keeco/components/basic';
 
-/** Mounted only while a tenant form has unsaved changes. */
 export function TenantDraftGuard({
   closing,
   saving,
@@ -45,7 +44,7 @@ export function TenantDraftGuard({
       }
       okText="放弃更改"
       cancelText={saving ? '继续等待' : '继续编辑'}
-      cancelButtonProps={{ variant: 'outlined' }}
+      cancelButtonProps={{ color: 'primary', variant: 'filled' }}
       okButtonProps={{ danger: !originalName, disabled: saving }}
       onOk={() => {
         onDiscard();

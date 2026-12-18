@@ -110,71 +110,12 @@
 .keeco-team-content .keeco-team-search > .keeco-page-actions {
   flex: none;
 }
-.keeco-team-members .org-list-row {
-  grid-template-columns:
-    minmax(0, 1.65fr) minmax(0, 0.9fr) minmax(0, 1.3fr) minmax(0, 1.1fr)
-    calc(var(--keeco-space-12) + var(--keeco-space-6));
-}
-.keeco-team-members .org-list-head {
-  min-height: calc(var(--keeco-space-12) - var(--keeco-space-1));
-  padding-inline: var(--keeco-space-6);
-  border: 0;
-  font-size: var(--keeco-font-label);
-  font-weight: var(--keeco-weight-medium);
-  color: var(--keeco-color-text-secondary);
-}
-.keeco-team-members .keeco-list-item-button.org-list-row[data-variant='row'] {
-  min-height: calc(var(--keeco-space-12) * 2);
-  padding-inline: var(--keeco-space-6);
-  font-size: var(--keeco-font-body);
-  color: var(--keeco-color-text-body);
-}
-.keeco-team-member-identity {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-3);
-}
-.keeco-team-member-identity .name-avatar {
-  --name-avatar-color: var(--keeco-color-primary-on-soft);
-  --name-avatar-background: var(--keeco-color-primary-soft);
-  --name-avatar-font-weight: var(--keeco-weight-strong);
-}
-.keeco-team-members .org-list-row:nth-of-type(4n + 2) .name-avatar {
-  --name-avatar-color: var(--keeco-color-success-on-soft);
-  --name-avatar-background: var(--keeco-color-success-soft);
-}
-.keeco-team-members .org-list-row:nth-of-type(4n + 3) .name-avatar {
-  --name-avatar-color: var(--keeco-color-model-on-soft);
-  --name-avatar-background: var(--keeco-color-model-soft);
-}
-.keeco-team-members .org-list-row:nth-of-type(4n) .name-avatar {
-  --name-avatar-color: var(--keeco-color-warning-on-soft);
-  --name-avatar-background: var(--keeco-color-warning-soft);
-}
-.keeco-team-members .org-list-row:is(:hover, :focus-visible) strong {
-  color: var(--keeco-color-primary);
-}
-.keeco-team-members small {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-}
 .keeco-team-members .org-list-stack {
   font-variant-numeric: tabular-nums;
 }
 @container team-members (min-width: 960px) {
   .keeco-team-content .tenant-list-toolbar {
     min-height: calc(var(--keeco-space-12) + var(--keeco-space-6) + var(--keeco-space-1));
-  }
-  .keeco-team-members .org-list-row {
-    grid-template-columns:
-      minmax(0, 276fr) minmax(0, 204fr) minmax(calc(var(--keeco-space-12) * 4), 198fr) minmax(
-        0,
-        182fr
-      )
-      minmax(0, 170fr);
-  }
-  .keeco-team-members .keeco-list-item-button.org-list-row[data-variant='row'] {
-    min-height: var(--org-member-row-height);
   }
   .keeco-team-content .org-list-footer {
     padding: var(--keeco-space-2) var(--keeco-space-6);
@@ -345,9 +286,14 @@
 .keeco-team-management-link {
   display: inline-flex;
   align-items: center;
-  color: var(--keeco-color-primary);
-  min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
-  gap: var(--keeco-space-1);
+  max-width: 100%;
+  min-height: var(--console-field-height, var(--keeco-touch-target));
+  padding-inline: var(--keeco-space-4);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+  font-weight: var(--keeco-weight-medium);
+  overflow-wrap: anywhere;
 }
 .team-management .keeco-field-grid {
   gap: 0;

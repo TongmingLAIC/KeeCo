@@ -201,17 +201,15 @@ export function MobilePeerConnectDialog({
     );
   }
   const choice = (icon: SpectrumIconName, title: string, hint: string, run: () => void) => (
-    <ListItemButton variant="row" onClick={run} disabled={busy}>
-      <span className="peer-mobile-row">
-        <span className="peer-mobile-icon">
-          <SpectrumIcon name={icon} size={30} fitArtwork />
-        </span>
-        <span>
-          {copy(title)}
-          <small>{copy(hint)}</small>
-        </span>
-        <img src={next} alt="" />
+    <ListItemButton variant="row" className="peer-mobile-row" onClick={run} disabled={busy}>
+      <span className="peer-mobile-icon">
+        <SpectrumIcon name={icon} size={30} fitArtwork />
       </span>
+      <span>
+        {copy(title)}
+        <small>{copy(hint)}</small>
+      </span>
+      <img src={next} alt="" />
     </ListItemButton>
   );
   const exit = () => (mode === 'choose' ? onClose() : choose('choose'));

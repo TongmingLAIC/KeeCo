@@ -163,3 +163,7 @@ export const bundledCatalogWorkspaces = Object.values(
     import: 'default'
   })
 );
+
+export { default as guideSections } from './guide-sections.json';
+export type { GuideItem, PluginGuide } from './guide';
+export const loadPluginGuides = () => import('./guide').then(({ guides }) => guides);

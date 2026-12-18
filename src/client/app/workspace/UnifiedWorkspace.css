@@ -648,3 +648,10 @@
     padding-inline: 0;
   }
 }
+
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .unified-workspace:has(.unified-surface:not([hidden]) .starmap-workspace[data-standalone])
+    > .sess-history-column {
+    display: none;
+  }
+}

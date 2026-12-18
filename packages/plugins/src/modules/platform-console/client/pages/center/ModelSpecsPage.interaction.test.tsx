@@ -3,7 +3,12 @@ import type { ReactNode } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommunityModelAsset } from '@keeco/shared/hooks/useCommunityModelHub';
+import { ApiError } from '@keeco/shared/api';
 import ModelSpecsPage from './ModelSpecsPage';
+
+vi.mock('@keeco/shared/auth', () => ({
+  useCan: (permission: string) => permission === 'tenant.manage'
+}));
 
 const hub = vi.hoisted(() => ({
   current: {
@@ -114,6 +119,33 @@ afterEach(() => {
 });
 
 describe('standard model asset catalog', () => {
+  it('distinguishes an unavailable hub from a host without a catalog', () => {
+    const view = renderCatalog('/platform/model-specs');
+    expect(screen.getByText('当前环境未接入模型目录')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '查看服务实例' }).getAttribute('href')).toBe(
+      '/platform/instances'
+    );
+    view.unmount();
+
+    hub.current.error = new ApiError(503, '社区模型目录暂时不可用');
+    renderCatalog('/platform/model-specs');
+    expect(screen.queryByText('当前环境未接入模型目录')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
+    expect(hub.current.refetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([401, 403])('drops cached model details and sources after HTTP %i', (status) => {
+    hub.current.data = {
+      catalog: { models: [asset('sample/reasoning')] },
+      meta: { state: 'live', checkedAt: '', publicUrl: '', revision: 'v1' }
+    };
+    hub.current.error = new ApiError(status, '无权查看此目录');
+    renderCatalog('/platform/model-specs?asset=sample%2Freasoning&view=prices');
+    expect(screen.getByText('无权查看此目录')).toBeTruthy();
+    expect(screen.queryByText('示例推理模型')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('opens specification and price source for the same asset, then keeps that asset located', async () => {
     hub.current.data = {
       catalog: {
@@ -149,9 +181,7 @@ describe('standard model asset catalog', () => {
     );
     expect(document.querySelector('tr[data-asset-id="sample/reasoning"]')).toBeTruthy();
     expect(within(dialog).getByText('1,000,000 Token')).toBeTruthy();
-    expect(
-      within(dialog).getByText('目录规格供查阅；实际可用能力和限额以已接入供应商配置为准。')
-    ).toBeTruthy();
+    expect(within(dialog).getByText('实际可用能力与限额由接入的供应商配置决定。')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: '价格与来源' }));
     expect(search()).toContain('view=prices');
@@ -172,6 +202,7 @@ describe('standard model asset catalog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(search()).toContain('asset=sample%2Freasoning');
     expect(search()).not.toContain('view=');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '示例推理模型' }));
     expect(
       document.querySelector('tr[data-asset-id="sample/reasoning"]')?.getAttribute('aria-current')
     ).toBe('true');

@@ -1,14 +1,17 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useState } from 'react';
-import { Button, Input, Select } from '@keeco/components/basic';
+import { useRef, useState } from 'react';
+import { Button, Disclosure, Input, Select, UnifiedSearchInput } from '@keeco/components/basic';
 import { apiCommand } from '@keeco/shared/api/client';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { PluginAddPage } from './capabilities/plugin-add/PluginAddPage';
+import chevron from './capabilities/plugin-add/chevron.svg';
 import {
   localText,
   type Localized,
   type PluginPackage as Package
 } from './pluginLibraryPresentation';
+
 type MarketPlugin = {
   name: string;
   title?: Localized;
@@ -20,11 +23,15 @@ type Market = { title: Localized; plugins: MarketPlugin[] };
 export function PluginMarketSource({
   busy,
   operate,
-  install
+  install,
+  onBack,
+  communityAction
 }: {
   busy: boolean;
   operate: (run: () => Promise<void>) => Promise<void>;
   install: (pkg: Package) => Promise<void>;
+  onBack?: () => void;
+  communityAction?: { label: string; run(): void };
 }) {
   const language = useInterfaceLanguage();
   const localize = (value?: Localized) => localText(value, language);
@@ -32,14 +39,78 @@ export function PluginMarketSource({
   const [market, setMarket] = useState<{ url: string; value: Market } | null>(null);
   const [versions, setVersions] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
-  return (
-    <section className="plugin-market-source" aria-label={copy('DSH 插件市场')}>
-      {error && (
-        <StatusNotice as="p" tone="error" role="alert">
-          {error}
-        </StatusNotice>
-      )}
-      <h2>{copy('DSH 插件市场')}</h2>
+  const [search, setSearch] = useState('');
+  const singleResult = useRef<HTMLElement>(null);
+  const term = search.trim().toLocaleLowerCase();
+  const matches = market?.value.plugins.filter(
+    (plugin) =>
+      !term ||
+      [plugin.name, localize(plugin.title), localize(plugin.description)].some((value) =>
+        value.toLocaleLowerCase().includes(term)
+      )
+  );
+
+  const versionOf = (plugin: MarketPlugin) => versions[plugin.name] ?? plugin.versions[0]?.version;
+  async function importPlugin(plugin: MarketPlugin) {
+    if (!market) return;
+    setError('');
+    const result = await apiCommand<{
+      status: string;
+      revision?: Package;
+      findings?: { path: string; code: string; message: string }[];
+    }>('/api/v1/plugins/markets/dsh/imports', {
+      indexUrl: market.url,
+      name: plugin.name,
+      version: versionOf(plugin),
+      idempotencyKey: createClientIdempotencyKey('dsh-import')
+    });
+    if (result.status !== 'imported' || !result.revision) {
+      const reason = result.findings?.[0];
+      setError(
+        [
+          copy('此插件依赖尚未适配的宿主功能，当前无法安装。'),
+          reason && [reason.path, reason.message].join(' — ')
+        ]
+          .filter(Boolean)
+          .join(' ')
+      );
+      return;
+    }
+    await install(result.revision);
+  }
+
+  function controls(plugin: MarketPlugin) {
+    return (
+      <>
+        <label>
+          {copy('安装版本')}
+          <Select
+            aria-label={copy('安装版本')}
+            value={versionOf(plugin)}
+            disabled={busy}
+            options={plugin.versions.map(({ version }) => ({ label: version, value: version }))}
+            onChange={(value) => setVersions((previous) => ({ ...previous, [plugin.name]: value }))}
+          />
+        </label>
+        <Button
+          type={onBack ? 'primary' : 'default'}
+          disabled={busy || !versionOf(plugin)}
+          onClick={() => void operate(() => importPlugin(plugin))}
+        >
+          {copy('安装插件')}
+        </Button>
+      </>
+    );
+  }
+
+  const title = copy('DSH 插件市场');
+  const notice = error && (
+    <StatusNotice as="p" tone="error" role="alert">
+      {error}
+    </StatusNotice>
+  );
+  const indexForm = (
+    <>
       <p>{copy('输入市场索引地址，选择插件版本。安装前会检查兼容性。')}</p>
       <form
         onSubmit={(event) => {
@@ -51,6 +122,7 @@ export function PluginMarketSource({
             });
             setMarket({ url: indexUrl, value });
             setVersions({});
+            setSearch('');
           });
         }}
       >
@@ -65,10 +137,95 @@ export function PluginMarketSource({
             placeholder="https://example.com/index.json"
           />
         </label>
-        <Button variant="outlined" htmlType="submit" disabled={busy || !indexUrl}>
+        <Button
+          type={onBack ? 'primary' : 'default'}
+          htmlType="submit"
+          disabled={busy || !indexUrl}
+        >
           {copy('读取市场')}
         </Button>
       </form>
+    </>
+  );
+  if (onBack)
+    return (
+      <PluginAddPage title={title} busy={busy} onBack={onBack}>
+        {notice}
+        {market ? (
+          <>
+            <label className="plugin-add-search">
+              {copy('搜索')}
+              <UnifiedSearchInput
+                placeholder={copy('搜索插件')}
+                value={search}
+                onChange={setSearch}
+                showLeadingIcon={false}
+              />
+            </label>
+            {!matches?.length && <p role="status">{copy('没有匹配的插件')}</p>}
+            {matches?.map((plugin) => (
+              <Disclosure key={plugin.name} className="plugin-add-result">
+                <Disclosure.Summary ref={matches.length === 1 ? singleResult : null}>
+                  <strong>{localize(plugin.title) || plugin.name}</strong>
+                  <span>{localize(plugin.description)}</span>
+                  <img src={chevron} alt="" />
+                </Disclosure.Summary>
+                <div>
+                  <code>{plugin.name}</code>
+                  {controls(plugin)}
+                </div>
+              </Disclosure>
+            ))}
+            <div className="plugin-add-row">
+              <strong>{copy('来源')}</strong>
+              <span title={market.url}>{localize(market.value.title) || market.url}</span>
+              <Button
+                disabled={busy}
+                type="link"
+                onClick={() => {
+                  setError('');
+                  setMarket(null);
+                }}
+              >
+                {copy('更换')}
+              </Button>
+            </div>
+          </>
+        ) : (
+          indexForm
+        )}
+        {communityAction && (
+          <div className="plugin-add-row">
+            <strong>{copy('社区账号')}</strong>
+            <Button type="text" disabled={busy} onClick={communityAction.run}>
+              {communityAction.label === '关联社区账号'
+                ? copy('关联账号')
+                : copy(communityAction.label)}
+              <img src={chevron} alt="" />
+            </Button>
+          </div>
+        )}
+        {matches?.length === 1 && (
+          <footer className="plugin-add-view">
+            <Button
+              type="primary"
+              disabled={busy}
+              onClick={() => {
+                singleResult.current?.focus();
+                singleResult.current?.click();
+              }}
+            >
+              {copy('查看插件')}
+            </Button>
+          </footer>
+        )}
+      </PluginAddPage>
+    );
+  return (
+    <section className="plugin-market-source" aria-label={title}>
+      {notice}
+      <h2>{title}</h2>
+      {indexForm}
       {market && (
         <>
           <h3>{localize(market.value.title)}</h3>
@@ -79,53 +236,7 @@ export function PluginMarketSource({
                   <strong>{localize(plugin.title) || plugin.name}</strong>
                   <p>{localize(plugin.description)}</p>
                 </div>
-                <label>
-                  {copy('安装版本')}
-                  <Select
-                    value={versions[plugin.name] ?? plugin.versions[0]?.version}
-                    disabled={busy}
-                    options={plugin.versions.map((version) => ({
-                      label: version.version,
-                      value: version.version
-                    }))}
-                    onChange={(value) =>
-                      setVersions((previous) => ({ ...previous, [plugin.name]: value }))
-                    }
-                  />
-                </label>
-                <Button
-                  disabled={busy}
-                  onClick={() =>
-                    void operate(async () => {
-                      setError('');
-                      const result = await apiCommand<{
-                        status: string;
-                        revision?: Package;
-                        findings?: { path: string; code: string; message: string }[];
-                      }>('/api/v1/plugins/markets/dsh/imports', {
-                        indexUrl: market.url,
-                        name: plugin.name,
-                        version: versions[plugin.name] ?? plugin.versions[0]?.version,
-                        idempotencyKey: createClientIdempotencyKey('dsh-import')
-                      });
-                      if (result.status !== 'imported' || !result.revision) {
-                        const reason = result.findings?.[0];
-                        setError(
-                          [
-                            copy('此插件依赖尚未适配的宿主功能，当前无法安装。'),
-                            reason && [reason.path, reason.message].join(' — ')
-                          ]
-                            .filter(Boolean)
-                            .join(' ')
-                        );
-                        return;
-                      }
-                      await install(result.revision);
-                    })
-                  }
-                >
-                  {copy('安装插件')}
-                </Button>
+                {controls(plugin)}
               </li>
             ))}
           </ul>
