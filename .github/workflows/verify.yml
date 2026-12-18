@@ -303,8 +303,6 @@ jobs:
         with:
           pattern: ci-report-backend-tests-*
           path: .local/ci/previous
-      - name: Install queue action
-        run: npm ci --prefix .github/actions/claim-batches --ignore-scripts --no-audit
       - name: Configure isolated backend database
         env:
           PG_PORT: ${{ job.services.postgres.ports['5432'] }}

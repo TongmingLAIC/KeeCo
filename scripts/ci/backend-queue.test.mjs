@@ -3,15 +3,9 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
-import { setImmediate as pause, setTimeout as delay } from 'node:timers/promises';
 import { backendBatches } from './backend-queue.mjs';
 import { openBatchRunner } from './backend-batch-runner.mjs';
-import {
-  completedBatches,
-  dispatchBatches,
-  requestedBatches,
-  retryBatches
-} from './claim-backend.mjs';
+import { batchesForWorker, completedBatches, retryBatches } from './claim-backend.mjs';
 import { readJson, root } from './common.mjs';
 import { validateResult } from './run-tests.mjs';
 
@@ -34,40 +28,22 @@ test('guided batches preserve both projects, shrink to one and have no fixed wor
   }
 });
 
-test('a single dispatcher serves ready workers without duplicate grants and retries recover incomplete work', async () => {
+test('batch ownership covers every worker and retries only incomplete assigned work', () => {
   const names = Array.from({ length: 30 }, (_, i) => `backend-unit-batch-${i + 1}`);
   const workers = [1, 2, 3, 4];
-  const messages = new Set();
-  const mailbox = {
-    read: async () => new Set(messages),
-    wait: pause,
-    async send(message) {
-      await pause();
-      messages.add(message);
-    }
-  };
-  const executed = new Map();
-  await Promise.all([
-    dispatchBatches(names, workers, mailbox),
-    ...workers.map(async (worker) => {
-      for await (const name of requestedBatches(worker, mailbox)) {
-        assert(!executed.has(name));
-        executed.set(name, worker);
-        if (worker === 2) await delay(20);
-      }
-    })
-  ]);
-  assert.deepEqual([...executed.keys()].sort(), [...names].sort());
+  const assignments = new Map(
+    workers.map((worker) => [worker, batchesForWorker(names, worker, workers.length)])
+  );
+  const assigned = [...assignments.values()].flat();
+  assert.deepEqual(assigned.slice().sort(), names.slice().sort());
+  assert.equal(new Set(assigned).size, names.length);
   const done = new Set(names.slice(0, 12));
   for (const worker of workers) {
     assert.deepEqual(
-      retryBatches(names, done, messages, worker),
-      names.filter((n) => !done.has(n) && executed.get(n) === worker)
+      retryBatches(names, done, worker, workers.length),
+      assignments.get(worker).filter((name) => !done.has(name))
     );
   }
-  const incomplete = new Set(['give-2-1-' + names[0]]);
-  assert.deepEqual(retryBatches(names, new Set(), incomplete, 1), names.slice(1));
-  assert.deepEqual(retryBatches(names, new Set(), incomplete, 2), [names[0]]);
 });
 
 test('warm Vitest returns only the claimed batch and partial reruns preserve only validated receipts', async (t) => {
