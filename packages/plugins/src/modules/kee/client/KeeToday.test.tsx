@@ -490,3 +490,35 @@ it('edits stored workflows as ordinary memories without a plugin', async () => {
     text: '方法 · 交接快照\n场景 · 月度复盘\n\n仅写日期。'
   });
 });
+
+it('shows when a closed item ended rather than its last edit time', async () => {
+  api.get.mockResolvedValue({
+    items: [
+      {
+        id: 'closed',
+        kind: 'commitment',
+        title: '周五前给财务回数字',
+        outcome: null,
+        state: 'done',
+        nextActor: 'owner',
+        counterpartContactId: null,
+        reviewAt: null,
+        dueAt: null,
+        trust: 'owner',
+        createdBy: 'conversation',
+        ignored: 0,
+        remindedAt: null,
+        remindReason: null,
+        revision: 4,
+        createdAt: '2026-12-09T01:00:00Z',
+        updatedAt: '2026-12-12T08:00:00Z',
+        closedAt: '2026-12-10T01:00:00Z'
+      }
+    ]
+  });
+  show(<KeeItems scope={[]} />);
+  // Closed items live under the 已结束 filter, not the default live list.
+  fireEvent.click(await screen.findByRole('radio', { name: '已结束' }));
+  // updatedAt moved after the item was closed; the end time is its own field.
+  expect(await screen.findByText(/结束于/)).toBeTruthy();
+});

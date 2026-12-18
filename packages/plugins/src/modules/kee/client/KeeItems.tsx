@@ -410,6 +410,15 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
                           })}
                         </time>
                       )}
+                      {/* A closed item's own end time; updatedAt changes on every
+                          edit, so it cannot stand in for when the item ended. */}
+                      {!live.includes(item.state) && item.closedAt && (
+                        <time dateTime={item.closedAt}>
+                          {copy('结束于 {{time}}', {
+                            time: time.format(new Date(item.closedAt))
+                          })}
+                        </time>
+                      )}
                     </div>
                   </div>
                   <OwnerItemActions item={item} change={change} />
