@@ -107,6 +107,9 @@ it('shows how a quota risk handles overage so the reviewer knows the consequence
   );
   expect(screen.getByText('超额处理')).toBeTruthy();
   expect(screen.getByText('拦截超额调用')).toBeTruthy();
+  expect(screen.getByText('触发阈值')).toBeTruthy();
+  expect(screen.getByText('推荐处理')).toBeTruthy();
+  expect(screen.getByText('继续观察')).toBeTruthy();
 });
 
 it('shows the billing-period consumption against the enterprise budget', () => {
