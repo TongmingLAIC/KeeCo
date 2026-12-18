@@ -602,6 +602,53 @@ it('names cell style and hyperlink spreadsheet edits instead of leaking raw comm
   });
 });
 
+it('names data validation spreadsheet edits and their kind and operator enums instead of leaking raw codes', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 6,
+        commands: JSON.stringify([
+          {
+            type: 'setDataValidation',
+            sheetId: 's1',
+            range: 'A2:A10',
+            kind: 'list',
+            values: ['是', '否']
+          },
+          {
+            type: 'setDataValidation',
+            sheetId: 's1',
+            range: 'B2:B10',
+            kind: 'whole',
+            operator: 'between',
+            value1: 1,
+            value2: 100
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['setDataValidation', 'operator', 'between', 'value1'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 6,
+    修改内容: [
+      { 操作: '设置数据验证', 单元格区域: 'A2:A10', 验证类型: '下拉列表', 内容: ['是', '否'] },
+      {
+        操作: '设置数据验证',
+        单元格区域: 'B2:B10',
+        验证类型: '整数',
+        比较方式: '介于',
+        值1: 1,
+        值2: 100
+      }
+    ]
+  });
+});
+
 it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
   const commands = JSON.stringify([
     {
