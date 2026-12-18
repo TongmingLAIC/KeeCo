@@ -402,6 +402,9 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
                           {copy(nextActorLabels[item.nextActor])}
                         </KeeBadge>
                       )}
+                      {live.includes(item.state) && item.remindedAt && (
+                        <KeeBadge tone="warning">{copy('待回应提醒')}</KeeBadge>
+                      )}
                       {live.includes(item.state) && item.ignored >= ownerItemQuietAfter && (
                         <KeeBadge tone="neutral">{copy('不再提醒')}</KeeBadge>
                       )}
