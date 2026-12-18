@@ -145,6 +145,21 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
           )}
         </dl>
       )}
+      {record.data.aggregates?.latestProgress && (
+        <p className="matter-history-latest">
+          {interfaceCopy('最近进展：{{v0}}', {
+            v0:
+              record.data.aggregates.latestProgress.summary ||
+              record.data.aggregates.latestProgress.type
+          })}
+          {' · '}
+          {record.data.aggregates.latestProgress.actorName}
+          {' · '}
+          <time dateTime={record.data.aggregates.latestProgress.at}>
+            {formatHistoryDate(record.data.aggregates.latestProgress.at)}
+          </time>
+        </p>
+      )}
       <HistorySection
         title="记录正文"
         query={memory}
