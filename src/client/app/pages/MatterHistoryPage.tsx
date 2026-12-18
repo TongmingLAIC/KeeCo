@@ -83,6 +83,19 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
     record.data.aggregates?.members.map((member) => [member.id, member.displayName])
   );
   const eventPage = events.data?.data ?? [];
+  // An event's actor is a business principal; resolve a human's name from the
+  // member directory and otherwise fall back to its kind.
+  const actorLabel = (actor: { type: string; id: string }) =>
+    names.get(actor.id) ||
+    interfaceCopy(
+      actor.type === 'agent'
+        ? '智能体'
+        : actor.type === 'workflow'
+          ? '工作流'
+          : actor.type === 'service'
+            ? '服务'
+            : '姓名未记录'
+    );
   return (
     <main className="matters-page matter-history" aria-label={interfaceCopy('历史事项详情')}>
       <Link to={back}>{interfaceCopy('返回历史事项')}</Link>
@@ -174,6 +187,9 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
           {eventPage.map((event) => (
             <li key={event.eventId}>
               <span>{event.payload.summary || interfaceCopy('事项更新')}</span>
+              {actorLabel(event.actor) && (
+                <span className="matter-history-event-actor">{actorLabel(event.actor)}</span>
+              )}
               <time dateTime={event.occurredAt}>{formatHistoryDate(event.occurredAt)}</time>
               {!event.payload.summary && (
                 <Disclosure>
