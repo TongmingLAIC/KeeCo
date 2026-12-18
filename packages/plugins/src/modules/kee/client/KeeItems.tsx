@@ -376,6 +376,9 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
                         {formatAttentionSourceText(item.remindReason)}
                       </p>
                     )}
+                    {/* What actually happened is durable: a run proposes it and
+                        the owner can edit it. Show it rather than dropping it. */}
+                    {item.outcome && <p className="kee-item-outcome">{item.outcome}</p>}
                     <div className="kee-card-meta">
                       <KeeBadge tone={item.state === 'candidate' ? 'info' : 'neutral'}>
                         {copy(
