@@ -346,6 +346,27 @@ it('shows who triggered each archived history event', () => {
   expect(screen.getByText('智能体')).toBeTruthy();
 });
 
+it('shows the archived matter’s priority, stage and due date', () => {
+  mocks.data.data[0]!.workspace = {
+    priority: 'high',
+    external: false,
+    tags: ['质量', '追溯'],
+    dueAt: '2026-09-15T10:00:00Z',
+    stages: [
+      { key: 'intake', label: '受理', state: 'completed' },
+      { key: 'review', label: '复核', state: 'active' }
+    ],
+    stageKey: 'review'
+  };
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText('优先级')).toBeTruthy();
+  expect(screen.getByText('高')).toBeTruthy();
+  expect(screen.getByText('阶段')).toBeTruthy();
+  expect(screen.getByText('复核')).toBeTruthy();
+  expect(screen.getByText('截止')).toBeTruthy();
+  expect(screen.getByText('质量、追溯')).toBeTruthy();
+});
+
 it('opens a direct historical link without starting or editing a workflow', () => {
   page('/matter?matterId=matter-1');
   expect(screen.getByText(/此事项已保留为只读历史/)).toBeTruthy();

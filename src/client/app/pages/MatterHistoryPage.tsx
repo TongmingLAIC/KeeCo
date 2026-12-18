@@ -8,7 +8,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Button, ContentState, Tag } from '@keeco/components/basic';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useAuth } from '@keeco/shared/auth';
-import type { MatterMemberView } from '@keeco/shared/api';
+import type { MatterMemberView, MatterPriority } from '@keeco/shared/api';
 import { MatterFactDetails, MatterFactStatus } from './matterFactPresentation';
 import {
   useMatter,
@@ -82,6 +82,8 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
   const names = new Map(
     record.data.aggregates?.members.map((member) => [member.id, member.displayName])
   );
+  const workspace = record.data.workspace;
+  const stageLabel = workspace?.stages.find((stage) => stage.key === workspace.stageKey)?.label;
   const eventPage = events.data?.data ?? [];
   // An event's actor is a business principal; resolve a human's name from the
   // member directory and otherwise fall back to its kind.
@@ -108,6 +110,40 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
       </StatusNotice>
       {record.data.description && (
         <p className="matter-history-description">{record.data.description}</p>
+      )}
+      {workspace && (
+        <dl className="matter-history-workspace">
+          <div>
+            <dt>优先级</dt>
+            <dd>{matterPriorityLabels[workspace.priority]}</dd>
+          </div>
+          {workspace.stageKey && (
+            <div>
+              <dt>阶段</dt>
+              <dd>{stageLabel || workspace.stageKey}</dd>
+            </div>
+          )}
+          {workspace.dueAt && (
+            <div>
+              <dt>截止</dt>
+              <dd>
+                <time dateTime={workspace.dueAt}>{formatHistoryDate(workspace.dueAt)}</time>
+              </dd>
+            </div>
+          )}
+          {workspace.tags.length > 0 && (
+            <div>
+              <dt>标签</dt>
+              <dd>{workspace.tags.join('、')}</dd>
+            </div>
+          )}
+          {workspace.external && (
+            <div>
+              <dt>来源</dt>
+              <dd>外部事项</dd>
+            </div>
+          )}
+        </dl>
       )}
       <HistorySection
         title="记录正文"
@@ -260,6 +296,12 @@ function HistorySection({
     </section>
   );
 }
+const matterPriorityLabels: Record<MatterPriority, string> = {
+  low: '低',
+  normal: '普通',
+  high: '高',
+  urgent: '紧急'
+};
 const memberRoles: Record<MatterMemberView['role'], string> = {
   owner: '负责人',
   contributor: '参与者',
