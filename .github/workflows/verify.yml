@@ -231,8 +231,6 @@ jobs:
     name: Backend ${{ matrix.project }} (${{ matrix.shard }})
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     timeout-minutes: 90
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.local/ci/pw-browsers
     strategy:
       fail-fast: false
       max-parallel: 8
