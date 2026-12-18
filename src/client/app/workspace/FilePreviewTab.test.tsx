@@ -80,7 +80,7 @@ it('shares ordinary file actions outside the tab bar and hides inactive file act
   await screen.findByText('hello');
   expect(screen.queryByRole('heading', { name: entry.name })).toBeNull();
   expect(screen.getAllByText(entry.name)).toHaveLength(1);
-  const actions = screen.getByRole('toolbar', { name: '文件操作' });
+  const actions = await screen.findByRole('toolbar', { name: '文件操作' });
   expect(actions.closest('.keeco-editor-tab-header')).toBeNull();
   expect(screen.queryByRole('button', { name: '更多文件操作' })).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: '下载附件' }));
