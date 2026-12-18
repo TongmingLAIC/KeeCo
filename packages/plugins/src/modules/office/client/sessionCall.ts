@@ -251,6 +251,9 @@ function officeCommands(value: unknown, language: string): unknown {
     setPrintArea: interfaceCopy('设置打印区域', {}, language),
     setPrintTitles: interfaceCopy('设置打印标题', {}, language),
     setRowHidden: interfaceCopy('隐藏或显示行', {}, language),
+    setCellStyle: interfaceCopy('设置单元格样式', {}, language),
+    setHyperlink: interfaceCopy('设置超链接', {}, language),
+    setFilterColumn: interfaceCopy('设置列筛选', {}, language),
     setSlideSize: interfaceCopy('设置幻灯片比例', {}, language),
     setElementOrder: interfaceCopy('调整对象层次', {}, language)
   };
@@ -296,7 +299,11 @@ function officeCommands(value: unknown, language: string): unknown {
     orientation: '页面方向',
     paperSize: '纸张大小',
     scale: '缩放比例',
-    hidden: '隐藏'
+    hidden: '隐藏',
+    bold: '加粗',
+    fontSizePt: '字号',
+    url: '链接地址',
+    colId: '列偏移'
   };
   const shiftValues: Record<string, string> = {
     right: interfaceCopy('右移', {}, language),

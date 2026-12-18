@@ -574,6 +574,34 @@ it('names print and page setup spreadsheet edits instead of leaking raw command 
   });
 });
 
+it('names cell style and hyperlink spreadsheet edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 5,
+        commands: JSON.stringify([
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', bold: true, fontSizePt: 12 },
+          { type: 'setHyperlink', sheetId: 's1', cell: 'D4', url: 'https://example.com' },
+          { type: 'setFilterColumn', sheetId: 's1', colId: 1, values: ['北京', '上海'] }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['setCellStyle', 'setHyperlink', 'setFilterColumn', 'fontSizePt', 'colId'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 5,
+    修改内容: [
+      { 操作: '设置单元格样式', 单元格: 'A1', 加粗: true, 字号: 12 },
+      { 操作: '设置超链接', 单元格: 'D4', 链接地址: 'https://example.com' },
+      { 操作: '设置列筛选', 列偏移: 1, 内容: ['北京', '上海'] }
+    ]
+  });
+});
+
 it('shows actual serialized Word edits without leaking paragraph addressing or rewriting prose', () => {
   const commands = JSON.stringify([
     {
