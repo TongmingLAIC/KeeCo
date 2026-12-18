@@ -367,7 +367,16 @@ export function HighlightsList({
                     : interfaceCopy('{{v0}}标记', { v0: view.actor.name ?? interfaceCopy('成员') })}
               </Tag>
               {view.status === 'dismissed' ? (
-                <Tag variant="filled">{interfaceCopy('已取消')}</Tag>
+                <>
+                  <Tag variant="filled">{interfaceCopy('已取消')}</Tag>
+                  {view.dismissedAt && (
+                    <time dateTime={view.dismissedAt}>
+                      {interfaceCopy('取消于 {{time}}', {
+                        time: new Date(view.dismissedAt).toLocaleString(interfaceLocale())
+                      })}
+                    </time>
+                  )}
+                </>
               ) : !view.source.available ? (
                 <Tag variant="filled">{interfaceCopy('已失效')}</Tag>
               ) : view.occurrence?.confirmation === 'proposed' ? (

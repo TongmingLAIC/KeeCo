@@ -3725,6 +3725,7 @@
   "取消本次授权": "Cancel this authorization",
   "取消框选 · Esc": "Cancel region selection · Esc",
   "取消此次请求": "Cancel this request",
+  "取消于 {{time}}": "Dismissed {{time}}",
   "取消筛选": "Remove filter",
   "取消编辑": "Cancel editing",
   "取消编辑排队消息": "Cancel editing the queued message",

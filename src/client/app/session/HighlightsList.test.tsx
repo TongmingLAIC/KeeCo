@@ -128,3 +128,22 @@ it('does not mark an excerpt whose source text still matches', async () => {
   await screen.findByText('发布前先灰度');
   expect(screen.queryByText('原文已变化')).toBeNull();
 });
+
+it('shows when a cancelled highlight was dismissed', async () => {
+  mocks.list.mockResolvedValue({
+    highlights: [
+      {
+        ...driftedView(),
+        status: 'dismissed',
+        dismissedAt: '2026-12-17T09:30:00.000Z'
+      }
+    ],
+    total: 1,
+    nextCursor: null
+  });
+  mount();
+  fireEvent.click(screen.getByRole('tab', { name: '已取消' }));
+  // "已取消" says the state; the moment it happened is separate durable state a
+  // reviewer needs when recovering the item.
+  expect(await screen.findByText(/取消于/)).toBeTruthy();
+});
