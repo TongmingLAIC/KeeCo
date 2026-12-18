@@ -257,6 +257,12 @@ function officeCommands(value: unknown, language: string): unknown {
     setDataValidation: interfaceCopy('设置数据验证', {}, language),
     setSheetViewMode: interfaceCopy('设置工作表视图', {}, language),
     setCalcMode: interfaceCopy('设置计算模式', {}, language),
+    setSheetGridlines: interfaceCopy('设置网格线', {}, language),
+    setShowZeros: interfaceCopy('显示零值', {}, language),
+    setShowFormulas: interfaceCopy('显示公式', {}, language),
+    setSheetHeaders: interfaceCopy('显示行列标题', {}, language),
+    setSheetRightToLeft: interfaceCopy('设置从右到左', {}, language),
+    setSheetZoom: interfaceCopy('设置工作表缩放', {}, language),
     setSlideSize: interfaceCopy('设置幻灯片比例', {}, language),
     setElementOrder: interfaceCopy('调整对象层次', {}, language)
   };
@@ -311,7 +317,10 @@ function officeCommands(value: unknown, language: string): unknown {
     operator: '比较方式',
     value1: '值1',
     value2: '值2',
-    mode: '模式'
+    mode: '模式',
+    show: '显示',
+    rightToLeft: '从右到左',
+    zoomScale: '缩放比例'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
