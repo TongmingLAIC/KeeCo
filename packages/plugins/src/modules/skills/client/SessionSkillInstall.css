@@ -1,3 +1,8 @@
+.skill-install-updated {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
 .skill-install-search {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
