@@ -173,6 +173,7 @@ it('shows how much open work each matter carries in the list', () => {
     members: []
   };
   page('/matters');
+  expect(screen.getByText('讨论 3')).toBeTruthy();
   expect(screen.getByText('待办 2')).toBeTruthy();
   expect(screen.getByText('待决定 1')).toBeTruthy();
 });
