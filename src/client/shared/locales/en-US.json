@@ -451,6 +451,8 @@
       "exchangeRates": "Exchange rates",
       "resourceGrants": "Resource access",
       "audit": "Audit log",
+      "enterpriseUsage": "Enterprise usage analysis",
+      "enterpriseAudit": "Enterprise audit log",
       "enterpriseIntegration": "Enterprise integration",
       "tags": "Tags"
     }

@@ -1,7 +1,8 @@
 import { useManagementDraft, useManagementTabDraft } from '@keeco/shared/auth/managementDrafts';
 import { useContext, useEffect, useRef, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { BrickWall, RefreshCw, ShieldCheck } from 'lucide-react';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
+import { RecordOverlayTitle } from './RecordOverlayTitle';
 import { EnterpriseDetailHeader } from './EnterpriseDetailHeader';
 import {
   App,
@@ -9,6 +10,7 @@ import {
   Drawer,
   Form,
   Grid,
+  IconButton,
   Input,
   InputNumber,
   QueryState,
@@ -189,7 +191,7 @@ function PolicyEditor({
     if (editing) form.scrollToField(editing, { focus: true, block: 'nearest' });
   }, [editing, form]);
   const [error, setError] = useState('');
-  const [rulesOpen, setRulesOpen] = useState(false);
+  const [ruleTarget, setRuleTarget] = useState<'dlpEnabled' | 'wafEnabled' | null>(null);
   const [baseline, setBaseline] = useState(() => tabDraft.read()?.baseline ?? policy);
   const update = useUpdateGatewaySecurityPolicy();
   const dirty = Object.keys(changes).length > 0;
@@ -229,20 +231,18 @@ function PolicyEditor({
       form.setFieldsValue(result);
       tabDraft.write(undefined);
       setChanges({});
-      setRulesOpen(false);
+      setRuleTarget(null);
       setEditing(null);
       message.success('网关安全策略已保存');
     } catch (cause) {
       if (cause && typeof cause === 'object' && 'errorFields' in cause) {
-        if (
-          form
-            .getFieldsError()
-            .some(
-              (field) =>
-                field.errors.length && ['dlpRules', 'wafRules'].includes(String(field.name[0]))
-            )
-        )
-          setRulesOpen(true);
+        const invalid = form
+          .getFieldsError()
+          .find(
+            (field) =>
+              field.errors.length && ['dlpRules', 'wafRules'].includes(String(field.name[0]))
+          );
+        if (invalid) setRuleTarget(invalid.name[0] === 'wafRules' ? 'wafEnabled' : 'dlpEnabled');
         return;
       }
       setError(cause instanceof Error ? cause.message : '保存失败，请重试');
@@ -259,7 +259,7 @@ function PolicyEditor({
       }
     : {};
   const current = { ...baseline, ...changes };
-  const describeStatus = (enabled: boolean) => ({ enabled, status: enabled ? '已开启' : '已关闭' });
+  const describeStatus = (enabled: boolean) => ({ enabled, status: enabled ? '启用' : '停用' });
   const backToList = () => {
     if (update.isPending) return;
     if (!dirty) return setEditing(null);
@@ -298,11 +298,16 @@ function PolicyEditor({
                   放弃修改
                 </Button>
               ) : (
-                <Button loading={refreshing} disabled={update.isPending} onClick={refresh}>
-                  刷新
-                </Button>
+                <IconButton
+                  label="刷新"
+                  icon={<RefreshCw size={16} />}
+                  loading={refreshing}
+                  disabled={update.isPending}
+                  onClick={refresh}
+                />
               )
             }
+            primaryAction={saveButton}
           />
         )}
         {readError && (
@@ -327,10 +332,10 @@ function PolicyEditor({
           <ModelSettingsTable
             title="网关安全策略"
             icon={ShieldCheck}
-            extra={saveButton}
             rows={[
               {
                 name: '系统提示词',
+                featured: true,
                 description: '请求前加入企业提示词',
                 enabled: !!current.systemPrompt,
                 status: current.systemPrompt ? '已配置' : '未配置',
@@ -361,7 +366,7 @@ function PolicyEditor({
                   ? `上限 ${current.maxBodyBytes % 1048576 === 0 ? current.maxBodyBytes / 1048576 + ' MiB' : current.maxBodyBytes.toLocaleString() + ' 字节'}`
                   : '平台默认上限 128 MiB',
                 enabled: !!current.maxBodyBytes,
-                status: current.maxBodyBytes ? '已配置' : '默认',
+                status: current.maxBodyBytes ? '已设置' : '默认',
                 action: '编辑',
                 onClick: () => setEditing('maxBodyBytes')
               },
@@ -370,14 +375,14 @@ function PolicyEditor({
                 description: '检查敏感内容',
                 ...describeStatus(current.dlpEnabled),
                 action: '编辑规则',
-                onClick: () => setRulesOpen(true)
+                onClick: () => setRuleTarget('dlpEnabled')
               },
               {
                 name: 'WAF 语义拦截',
                 description: '按语义规则检查请求',
                 ...describeStatus(current.wafEnabled),
                 action: '编辑规则',
-                onClick: () => setRulesOpen(true)
+                onClick: () => setRuleTarget('wafEnabled')
               },
               {
                 name: '客户端证书',
@@ -405,7 +410,7 @@ function PolicyEditor({
             >
               <PagePanel className="gateway-request-editor">
                 <EnterpriseDetailHeader
-                  icon={ShieldCheck}
+                  icon={BrickWall}
                   title="请求检查"
                   description={[tenant?.name, '模型网关'].filter(Boolean).join(' · ')}
                   meta={
@@ -453,7 +458,7 @@ function PolicyEditor({
                     <span>DLP 扫描 · {dlp ? '开启' : '关闭'}</span>
                     <span>WAF 语义拦截 · {waf ? '开启' : '关闭'}</span>
                   </div>
-                  <Button onClick={() => setRulesOpen(true)}>编辑规则</Button>
+                  <Button onClick={() => setRuleTarget('dlpEnabled')}>编辑规则</Button>
                 </div>
                 <div className="gateway-certificate">
                   {baseline.clientMtlsRequired && (
@@ -492,14 +497,18 @@ function PolicyEditor({
                 </footer>
               </PagePanel>
               <Drawer
-                open={rulesOpen}
+                open={!!ruleTarget}
+                afterOpenChange={(open) => {
+                  if (open && ruleTarget)
+                    form.scrollToField(ruleTarget, { focus: true, block: 'nearest' });
+                }}
                 overlaySize="standard"
-                title="内容检查"
+                title={<RecordOverlayTitle icon={BrickWall}>内容检查</RecordOverlayTitle>}
                 forceRender
-                onClose={() => setRulesOpen(false)}
+                onClose={() => setRuleTarget(null)}
                 footer={
                   <div className="gateway-rules-footer">
-                    <Button disabled={update.isPending} onClick={() => setRulesOpen(false)}>
+                    <Button disabled={update.isPending} onClick={() => setRuleTarget(null)}>
                       返回策略
                     </Button>
                     {saveButton}

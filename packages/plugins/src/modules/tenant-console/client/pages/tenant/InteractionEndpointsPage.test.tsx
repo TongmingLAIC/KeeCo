@@ -112,7 +112,8 @@ describe('TenantInteractionEndpointsPage (slice ② enterprise attach endpoints)
     });
     renderPage();
     await waitFor(() => expect(screen.getByText('team-browser')).toBeDefined());
-    fireEvent.click(screen.getByText('撤销'));
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    fireEvent.click(await screen.findByRole('button', { name: '撤销端点' }));
     await waitFor(() => expect(screen.getByText('撤销端点 team-browser？')).toBeDefined());
     fireEvent.click(screen.getByText('确认撤销'));
     await waitFor(() =>

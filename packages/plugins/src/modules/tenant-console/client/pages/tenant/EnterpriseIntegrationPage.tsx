@@ -51,9 +51,13 @@ const unavailableReason: Partial<Record<Provider, string>> = {
 };
 const isBound = (setting?: EnterpriseAuthSettings) =>
   Boolean(setting?.enabled && setting.corpId?.trim());
+function canSync(provider: Provider, setting?: EnterpriseAuthSettings) {
+  return provider === 'feishu' && isBound(setting) && setting?.orgSyncProvider === provider;
+}
 function syncStatus(provider: Provider, setting?: EnterpriseAuthSettings) {
   if (unavailableReason[provider]) return '暂不可用';
-  return isBound(setting) ? '可发起同步' : '绑定后可用';
+  if (!isBound(setting)) return '绑定后可用';
+  return canSync(provider, setting) ? '可发起同步' : '暂不可用';
 }
 function BindingStatusTag({ provider, bound }: { provider: Provider; bound: boolean }) {
   if (unavailableReason[provider])
@@ -102,6 +106,7 @@ export default function EnterpriseIntegrationPage() {
 
 function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage: boolean }) {
   const { params, navigate } = useIntegrationNavigation();
+  const { pathname } = useLocation();
   const { message } = App.useApp();
   const [feedback, setFeedback] = useState<{ text: string }>();
   useEffect(() => {
@@ -122,8 +127,10 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
       loading={settings.isFetching || domains.isFetching}
       onClick={async () => {
         const [binding, rules] = await Promise.all([settings.refetch(), domains.refetch()]);
-        if (!binding.error && !rules.error) {
-          if (editingProvider || editingDomains) void message.success('企业绑定与邮箱域规则已刷新');
+        if (editingDomains) {
+          if (!rules.error) void message.success('邮箱域规则已刷新');
+        } else if (!binding.error) {
+          if (editingProvider) void message.success('企业绑定已刷新');
           else setFeedback({ text: '登录地址和企业绑定已刷新' });
         }
       }}
@@ -141,7 +148,12 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
         <EnterpriseResult
           title="当前账号无法访问此页面"
           description="请切换到有权限的企业，或请企业管理员核对你的访问权限。"
-          actions={<Button onClick={back}>返回登录与企业绑定</Button>}
+          actions={
+            <>
+              <Button onClick={back}>返回登录与企业绑定</Button>
+              <Link to={rebaseAdminHref(tenantRoute(tenantId), pathname)}>返回企业首页</Link>
+            </>
+          }
         />
       </IntegrationView>
     );
@@ -202,7 +214,7 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
           />
         </div>
       )}
-      <PagePanel aria-label="企业登录" flush>
+      <PagePanel className="enterprise-login-panel" title="登录与企业绑定" flush>
         <div className="org-actions enterprise-login-url">
           <span>企业登录地址</span>
           <code className="enterprise-integration-origin">{window.location.origin}</code>
@@ -290,7 +302,20 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
                     </span>
                     <span data-wide>
                       <span className="org-list-label">在线组织同步：</span>
-                      {syncStatus(provider, setting)}
+                      {canManage && canSync(provider, setting) ? (
+                        <Link
+                          className="org-text-link"
+                          to={rebaseAdminHref(
+                            tenantRoute(tenantId, 'teams', { section: 'sync' }),
+                            pathname
+                          )}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          同步组织
+                        </Link>
+                      ) : (
+                        syncStatus(provider, setting)
+                      )}
                     </span>
                     <span className="enterprise-binding-action" aria-hidden>
                       <span>{openable ? (bound ? '管理绑定' : '新建绑定') : '暂不可用'}</span>
@@ -521,21 +546,20 @@ function BindingEditor({
                 {
                   key: 'sync',
                   label: '同步入口',
-                  value:
-                    !reason && bound ? (
-                      <Link
-                        className="org-text-link"
-                        to={rebaseAdminHref(
-                          tenantRoute(tenantId, 'teams', { section: 'sync' }),
-                          pathname
-                        )}
-                      >
-                        在团队与成员中同步组织
-                        <ChevronRight size={14} aria-hidden />
-                      </Link>
-                    ) : (
-                      '—'
-                    )
+                  value: canSync(provider, setting) ? (
+                    <Link
+                      className="org-text-link"
+                      to={rebaseAdminHref(
+                        tenantRoute(tenantId, 'teams', { section: 'sync' }),
+                        pathname
+                      )}
+                    >
+                      在团队与成员中同步组织
+                      <ChevronRight size={14} aria-hidden />
+                    </Link>
+                  ) : (
+                    '—'
+                  )
                 }
               ]
             : [])

@@ -9,7 +9,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 const { navigate, tableProps, agentState } = vi.hoisted(() => ({
   navigate: vi.fn(),
   tableProps: { current: undefined as AgentTableProps | undefined },
-  agentState: { sourceKind: 'git', canManage: true }
+  agentState: { sourceKind: 'git', canManage: true, denied: false }
 }));
 
 interface AgentTableColumn {
@@ -103,7 +103,7 @@ vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', () => ({
         version: 1
       }
     ],
-    error: null,
+    error: agentState.denied ? { status: 403, message: 'Forbidden' } : null,
     isLoading: false,
     refetch: vi.fn()
   }),
@@ -181,6 +181,7 @@ afterEach(() => {
   tableProps.current = undefined;
   agentState.sourceKind = 'git';
   agentState.canManage = true;
+  agentState.denied = false;
 });
 
 describe('AgentCenterPage interactions', () => {
@@ -193,6 +194,14 @@ describe('AgentCenterPage interactions', () => {
     expect(tableProps.current?.columns?.some((column) => column.key === 'authorization')).toBe(
       false
     );
+  });
+
+  it('列表权限收回后隐藏缓存的智能体和深链接授权表单', async () => {
+    agentState.denied = true;
+    renderAgentCenter('/console/agent?tid=tenant-1&grant=agent-1');
+    expect(await screen.findByText('智能体列表加载失败')).toBeTruthy();
+    expect(screen.queryByText('OpenClaw')).toBeNull();
+    expect(screen.queryByText('首次授权表单')).toBeNull();
   });
 
   it('无授权记录的原生智能体也能打开首次授权入口', async () => {

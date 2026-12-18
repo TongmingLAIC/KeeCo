@@ -1,3 +1,4 @@
+import { registerLinkeeBriefings } from '../linkee-briefings.js';
 import { PeerSessionProjectFiles } from '../peer-session-project-files.js';
 import { ownerItemReviewTools } from '../owner-item-tools.js';
 import {
@@ -135,6 +136,16 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     sessions,
     submissionWake
   } = d;
+  if (d.knowledgePlans && d.sessionApplicationGuard)
+    registerLinkeeBriefings(app, {
+      storage: sqliteEngine(d.database),
+      workspaceId: config.runtime.workspaceId,
+      resolveActor,
+      store: sessions.store,
+      plugin: d.knowledgePlugin,
+      application: d.sessionApplicationGuard,
+      community: config.pluginCommunity
+    });
   const senderDevice = localSessionSenderDevice(sqliteEngine(d.database));
   if (runsLedger) {
     const historyStrategy =

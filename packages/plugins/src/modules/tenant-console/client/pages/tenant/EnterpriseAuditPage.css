@@ -84,6 +84,11 @@
   padding-inline-end: var(--keeco-space-6);
 }
 .enterprise-audit-table .keeco-list-item-button {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  text-align: start;
   color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-medium);
@@ -215,7 +220,7 @@
   }
   .enterprise-audit-coverage:not([open]) {
     position: absolute;
-    inset: calc(var(--keeco-space-6) + var(--keeco-space-1)) auto auto
+    inset: calc((var(--console-header-height) - var(--keeco-space-12)) / 2) auto auto
       calc(2 * var(--keeco-space-12));
     padding: 0 var(--keeco-space-3);
   }
@@ -226,16 +231,16 @@
     font-size: var(--console-label-size);
   }
   .enterprise-audit-table th:first-child {
-    width: 26.6%;
+    width: 28.35%;
   }
   .enterprise-audit-table th:nth-child(2) {
-    width: 19.2%;
+    width: 18.78%;
   }
   .enterprise-audit-table th:nth-child(3) {
-    width: 18.6%;
+    width: 18.26%;
   }
   .enterprise-audit-table th:nth-child(4) {
-    width: 17.2%;
+    width: 16.87%;
   }
   .enterprise-audit-table > :is(thead, tbody) tr > :first-child {
     padding-inline-start: calc(var(--keeco-space-6) - 1px);

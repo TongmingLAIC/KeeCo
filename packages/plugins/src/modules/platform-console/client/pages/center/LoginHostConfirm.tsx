@@ -5,7 +5,7 @@ import './LoginHostConfirm.css';
 export function LoginHostConfirm({ title, ...props }: ModalProps) {
   return (
     <Modal
-      cancelButtonProps={{ variant: 'outlined' }}
+      cancelButtonProps={{ color: 'primary', variant: 'filled' }}
       {...props}
       title={
         <span className="platform-detail-heading login-host-confirm-title">

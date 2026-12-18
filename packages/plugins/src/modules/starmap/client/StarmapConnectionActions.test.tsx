@@ -51,3 +51,37 @@ it.each([false, true])(
     }
   }
 );
+
+it('previews desktop invitations before connecting and rejects unrecognized input', async () => {
+  const client = new QueryClient();
+  const view = render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <StarmapConnectionActions
+          local
+          standalone
+          peer={undefined}
+          peerUnavailable={false}
+          enterpriseUnavailable={false}
+          webAvailable={false}
+        />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  try {
+    fireEvent.click(screen.getByRole('button', { name: '添加连接' }));
+    const code = await screen.findByLabelText('使用连接码');
+    const preview = screen.getByRole('button', { name: '预览邀请' });
+    expect(code.getAttribute('type')).toBe('password');
+    expect(preview.hasAttribute('disabled')).toBe(true);
+    fireEvent.change(code, { target: { value: 'invalid-invitation' } });
+    fireEvent.click(preview);
+    await screen.findByText('暂不支持此二维码');
+    expect(screen.queryByRole('button', { name: '核对数字' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  } finally {
+    view.unmount();
+    client.clear();
+  }
+});

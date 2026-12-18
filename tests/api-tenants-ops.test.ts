@@ -273,6 +273,7 @@ describePg('tenants + ops center surfaces (PostgreSQL)', () => {
 
     const monitor = await app.inject({ url: '/api/center/v1/ops/service-monitor' });
     expect(monitor.statusCode).toBe(200);
+    expect(monitor.json().monitoring.intervalMs).toBeGreaterThan(0);
     const services = monitor.json().services as { id: string; status: string }[];
     expect(services.some((service) => service.id === 'api' && service.status === 'ok')).toBe(true);
     expect(services.some((service) => service.id === 'postgres' && service.status === 'ok')).toBe(
@@ -283,6 +284,7 @@ describePg('tenants + ops center surfaces (PostgreSQL)', () => {
       url: '/api/center/v1/ops/metrics-range?service=node&seconds=300'
     });
     expect(nodeMetrics.statusCode).toBe(200);
+    expect(nodeMetrics.json().to - nodeMetrics.json().from).toBe(300);
     // Real host sampling: gauge series appear from the first collection round.
     expect(nodeMetrics.json().series).toBeTypeOf('object');
     expect(Object.keys(nodeMetrics.json().series as Record<string, unknown>)).toContain('mem');

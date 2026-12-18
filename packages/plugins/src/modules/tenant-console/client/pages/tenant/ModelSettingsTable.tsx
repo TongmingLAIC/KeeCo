@@ -12,6 +12,7 @@ type Setting = {
   description: string;
   status: string;
   enabled?: boolean;
+  featured?: boolean;
   action: string;
   control?: ReactNode;
   onClick: () => void;
@@ -40,7 +41,7 @@ export function ModelSettingsTable({
           {
             title: '设置项',
             key: 'name',
-            width: compact ? undefined : '30.5%',
+            width: compact ? undefined : '32.2%',
             render: (_, row) => (
               <div className="model-setting-name">
                 <Button
@@ -48,6 +49,7 @@ export function ModelSettingsTable({
                   inline
                   hoverStyle="highlight"
                   className="model-setting-item"
+                  data-featured={row.featured || undefined}
                   icon={<Icon size={18} aria-hidden />}
                   onClick={row.onClick}
                 >
@@ -61,7 +63,7 @@ export function ModelSettingsTable({
           {
             title: '状态',
             key: 'status',
-            width: compact ? 86 : '22.5%',
+            width: compact ? 86 : '22%',
             render: (_, { enabled, status }) => {
               const tone = enabled ? 'success' : 'default';
               return (
@@ -75,7 +77,7 @@ export function ModelSettingsTable({
             title: <span>操作</span>,
             align: compact ? 'right' : 'left',
             key: 'controls',
-            width: compact ? 92 : '23%',
+            width: compact ? 92 : '22.4%',
             render: (_, row) =>
               row.control ?? (
                 <Button type="link" inline aria-label={row.action + row.name} onClick={row.onClick}>
@@ -85,7 +87,7 @@ export function ModelSettingsTable({
           }
         ]}
       />
-      <div className="model-settings-count">当前显示 {rows.length} 条记录</div>
+      <div className="enterprise-record-count">当前显示 {rows.length} 条记录</div>
     </PagePanel>
   );
 }

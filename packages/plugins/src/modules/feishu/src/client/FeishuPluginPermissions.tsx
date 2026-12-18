@@ -1,3 +1,6 @@
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
+import { ServiceAccountReview } from '../../../connections/client/ServiceAccountReview';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './FeishuPluginPermissions.css';
@@ -11,7 +14,12 @@ import { FeishuConnectionSummary } from './FeishuConnectionSummary';
 import { FeishuFeatures } from './FeishuFeatures';
 import { FeishuMcpAccess } from './FeishuMcpAccess';
 import { catalogEntries, catalogSummary, FeishuMcpCatalog } from './FeishuMcpCatalog';
-import { FeishuConsentReview, type ReviewKind } from './FeishuConsentReview';
+import {
+  FeishuConsentReview,
+  FeishuDisableDocumentsReview,
+  FeishuProgressReview,
+  type ReviewKind
+} from './FeishuConsentReview';
 import { isMcpModule, messagePermissionChoices } from './account-permissions';
 import { browserAuthMethods } from '@keeco/plugins/connections/client/connectionRows';
 import { FeishuAuthorizationStatus, FeishuWebRegistration } from './FeishuWebRegistration';
@@ -548,6 +556,7 @@ function PersonalAccounts({
     }
     requestAccess(group, undefined, true);
   }
+  const [reviewAccount, setReviewAccount] = useState<string>();
   const [managing, setManaging] = useState<'all' | 'mcp' | false>(false);
   const mcpGroups = groups.filter((group) => isMcpModule(group.id));
   const mcpOnly = managing === 'mcp' && mcpGroups.length > 0;
@@ -559,7 +568,21 @@ function PersonalAccounts({
     mcpReady && account && report?.mcpCatalog?.length
       ? catalogEntries(report.mcpCatalog, account)
       : undefined;
-  const summary = !managing && installationId && list.isSuccess && !consent;
+  const summary = !managing && installationId && list.isSuccess;
+  const singleAccount =
+    summary &&
+    renderCapabilities &&
+    accounts.length === 1 &&
+    !legacyCalendarAccount &&
+    account?.status === 'active'
+      ? selected
+      : undefined;
+  const documentsGranted =
+    !!documentAccess &&
+    !legacyCalendarAccount &&
+    account?.status === 'active' &&
+    !account.disabledModules?.includes('documents') &&
+    moduleGrant(documentAccess, granted).missing.length === 0;
   const connect = () => setReview({ kind: 'connect', connectionId: undefined });
   const authorizeDocuments =
     documentAccess &&
@@ -688,6 +711,84 @@ function PersonalAccounts({
           }
         />
       )}
+      {singleAccount && reviewAccount === singleAccount.id && (
+        <ServiceAccountReview
+          key={singleAccount.id}
+          logo={<BrandLogoAvatar logo={resolveCommunicationLogo('feishu')} size={32} />}
+          service={copy('飞书')}
+          domain="accounts.feishu.cn"
+          name={singleAccount.label}
+          status={copy(documentsGranted ? '已授权文档' : '已连接')}
+          active
+          permissions={[
+            copy('验证账号身份'),
+            ...groups.flatMap((group) => {
+              if (isMcpModule(group.id) || account?.disabledModules?.includes(group.id)) return [];
+              const { approved } = moduleGrant(group, granted);
+              return approved
+                ? [
+                    group.title +
+                      ' ' +
+                      copy('已授权 {{count}}/{{total}} 项', {
+                        count: approved,
+                        total: group.entries.length
+                      })
+                  ]
+                : [];
+            })
+          ]}
+          onDisconnect={() => disconnect(singleAccount.id)}
+          onClose={() => setReviewAccount(undefined)}
+        >
+          <div className="feishu-account-options">
+            <Button
+              variant="outlined"
+              onClick={() => {
+                setReviewAccount(undefined);
+                setManaging('all');
+              }}
+            >
+              {copy('管理权限')}
+            </Button>
+            {authorizeDocuments && (
+              <Button
+                variant="outlined"
+                onClick={() => {
+                  setReviewAccount(undefined);
+                  authorizeDocuments();
+                }}
+              >
+                {copy('授权文档')}
+              </Button>
+            )}
+            {documentsGranted && documentAccess && (
+              <Button
+                variant="outlined"
+                onClick={() => {
+                  setReviewAccount(undefined);
+                  requestDisable(documentAccess);
+                }}
+              >
+                {copy('关闭文档访问')}
+              </Button>
+            )}
+          </div>
+        </ServiceAccountReview>
+      )}
+      {!managing && modalOpen && disableTarget.group.id === 'documents' && selected && (
+        <FeishuDisableDocumentsReview
+          account={selected.label}
+          busy={busy}
+          error={error}
+          onCancel={() => {
+            if (busy) return;
+            setDisableTarget(undefined);
+            setError('');
+            setReviewAccount(singleAccount?.id);
+          }}
+          onConfirm={() => void confirmDisable()}
+        />
+      )}
       {review && (
         <FeishuConsentReview
           kind={review.kind}
@@ -728,84 +829,93 @@ function PersonalAccounts({
             >
               {copy('无法读取账号状态')}
             </PluginConnectionMessage>
-          ) : summary ? (
-            <FeishuConnectionSummary
-              count={accounts.length}
-              account={account}
-              legacy={legacyCalendarAccount}
-              onConnect={connect}
-              onManage={() => setManaging('all')}
-              onDocuments={accounts.length === 1 ? authorizeDocuments : undefined}
-              busy={busy || !!renew}
-            />
           ) : (
             <>
-              {accounts.map((row) => {
-                const label =
-                  accounts.filter((a) => a.label === row.label).length > 1
-                    ? [row.label, row.tenantKey, row.id.slice(-8)].filter(Boolean).join(' · ')
-                    : row.label;
-                const expired =
-                  row.status === 'expired' ||
-                  (list.data.selectedId === row.id && list.data.account?.status === 'expired');
-                const active =
-                  row.status === 'active' ||
-                  (row.id === list.data.selectedId && list.data.account?.status === 'active');
-                return (
-                  <PluginAccountRow
-                    key={row.id}
-                    name={label}
-                    status={
-                      expired ? copy('认证已过期') : active ? copy('已认证 · 网页授权') : undefined
-                    }
-                  >
-                    {expired && (
-                      <Button
-                        color="primary"
-                        disabled={busy || !!consent || !!renew}
-                        onClick={() => void authorize(row.id)}
-                      >
-                        {copy('重新连接')}
-                      </Button>
-                    )}
-                    <ConfirmActionButton
-                      confirmTitle={copy('断开「{{name}}」的连接？', { name: label })}
-                      confirmLabel={copy('断开连接')}
-                      confirmContent={copy(
-                        '断开后，KeeCo 将停止通过这个账号访问服务。你可以随时重新连接。'
-                      )}
-                      onConfirm={() => disconnect(row.id)}
-                      renderTrigger={(confirm) => (
-                        <Dropdown
-                          trigger={['click']}
-                          menu={{
-                            items: [
-                              {
-                                key: 'renew',
-                                label: copy('重新连接'),
-                                disabled: busy || !!consent || !!renew,
-                                onClick: () => void authorize(row.id)
-                              },
-                              {
-                                key: 'disconnect',
-                                label: copy('断开连接'),
-                                danger: true,
-                                onClick: confirm
-                              }
-                            ]
-                          }}
+              {summary ? (
+                <FeishuConnectionSummary
+                  count={accounts.length}
+                  account={account}
+                  legacy={legacyCalendarAccount}
+                  documents={documentsGranted}
+                  onConnect={connect}
+                  onManage={() =>
+                    singleAccount ? setReviewAccount(singleAccount.id) : setManaging('all')
+                  }
+                  onDocuments={accounts.length === 1 ? authorizeDocuments : undefined}
+                  busy={busy || !!renew || !!consent}
+                />
+              ) : (
+                accounts.map((row) => {
+                  const label =
+                    accounts.filter((a) => a.label === row.label).length > 1
+                      ? [row.label, row.tenantKey, row.id.slice(-8)].filter(Boolean).join(' · ')
+                      : row.label;
+                  const expired =
+                    row.status === 'expired' ||
+                    (list.data.selectedId === row.id && list.data.account?.status === 'expired');
+                  const active =
+                    row.status === 'active' ||
+                    (row.id === list.data.selectedId && list.data.account?.status === 'active');
+                  return (
+                    <PluginAccountRow
+                      key={row.id}
+                      name={label}
+                      status={
+                        expired
+                          ? copy('认证已过期')
+                          : active
+                            ? copy('已认证 · 网页授权')
+                            : undefined
+                      }
+                    >
+                      {expired && (
+                        <Button
+                          color="primary"
+                          disabled={busy || !!consent || !!renew}
+                          onClick={() => void authorize(row.id)}
                         >
-                          <IconButton
-                            label={copy('{{v0}}的更多操作', { v0: label })}
-                            aria-haspopup="menu"
-                            icon={<Ellipsis size={18} />}
-                          />
-                        </Dropdown>
+                          {copy('重新连接')}
+                        </Button>
                       )}
-                    />
-                  </PluginAccountRow>
-                );
-              })}
+                      <ConfirmActionButton
+                        confirmTitle={copy('断开「{{name}}」的连接？', { name: label })}
+                        confirmLabel={copy('断开连接')}
+                        confirmContent={copy(
+                          '断开后，KeeCo 将停止通过这个账号访问服务。你可以随时重新连接。'
+                        )}
+                        onConfirm={() => disconnect(row.id)}
+                        renderTrigger={(confirm) => (
+                          <Dropdown
+                            trigger={['click']}
+                            menu={{
+                              items: [
+                                {
+                                  key: 'renew',
+                                  label: copy('重新连接'),
+                                  disabled: busy || !!consent || !!renew,
+                                  onClick: () => void authorize(row.id)
+                                },
+                                {
+                                  key: 'disconnect',
+                                  label: copy('断开连接'),
+                                  danger: true,
+                                  onClick: confirm
+                                }
+                              ]
+                            }}
+                          >
+                            <IconButton
+                              label={copy('{{v0}}的更多操作', { v0: label })}
+                              aria-haspopup="menu"
+                              icon={<Ellipsis size={18} />}
+                            />
+                          </Dropdown>
+                        )}
+                      />
+                    </PluginAccountRow>
+                  );
+                })
+              )}
               {consent ? (
                 <div
                   ref={authPanel}
@@ -816,6 +926,7 @@ function PersonalAccounts({
                 >
                   {registering && installationId ? (
                     <FeishuWebRegistration
+                      review={!managing}
                       installationId={installationId}
                       authorizationWindow={browser.current}
                       onCancel={closeConsent}
@@ -828,19 +939,44 @@ function PersonalAccounts({
                     <GenericConnectionDialog
                       autoOpenAuthorization
                       authorizationWindow={browser.current}
-                      renderBrowserStep={(url, userCode) => (
-                        <FeishuAuthorizationStatus
-                          message={
-                            userCode
-                              ? copy('请在飞书网页上完成授权。如需验证码，请输入 {{code}}。', {
-                                  code: userCode
-                                })
-                              : copy(url ? '请在飞书网页上完成账号授权。' : '正在发起授权…')
-                          }
-                          url={url}
-                          onCancel={closeConsent}
-                        />
-                      )}
+                      renderBrowserFailure={
+                        managing
+                          ? undefined
+                          : (message, onRetry, retrying) => (
+                              <FeishuProgressReview
+                                account={consent.name}
+                                message={message}
+                                onCancel={closeConsent}
+                                onRetry={onRetry}
+                                busy={retrying}
+                              />
+                            )
+                      }
+                      renderBrowserStep={(url, userCode, onCheck) =>
+                        !managing ? (
+                          <FeishuProgressReview
+                            account={consent.name}
+                            url={url}
+                            userCode={userCode}
+                            onCheck={onCheck}
+                            onCancel={closeConsent}
+                          />
+                        ) : (
+                          <FeishuAuthorizationStatus
+                            account={consent.name}
+                            scopes={consent.scopes}
+                            message={
+                              userCode
+                                ? copy('请在飞书网页上完成授权。如需验证码，请输入 {{code}}。', {
+                                    code: userCode
+                                  })
+                                : copy(url ? '请在飞书网页上完成账号授权。' : '正在发起授权…')
+                            }
+                            url={url}
+                            onCancel={closeConsent}
+                          />
+                        )
+                      }
                       allowAppSetup={false}
                       onAppMissing={() => setRegistering(true)}
                       open
@@ -881,13 +1017,17 @@ function PersonalAccounts({
                   )}
                 </div>
               ) : (
-                <ConnectAccountRow
-                  prompt={!accounts.length}
-                  label={copy(buttonText)}
-                  disabled={busy || !!renew}
-                  hint={!accounts.length && copy('先连接飞书账号，再管理智能体可用的工具和权限。')}
-                  onConnect={connect}
-                />
+                !summary && (
+                  <ConnectAccountRow
+                    prompt={!accounts.length}
+                    label={copy(buttonText)}
+                    disabled={busy || !!renew}
+                    hint={
+                      !accounts.length && copy('先连接飞书账号，再管理智能体可用的工具和权限。')
+                    }
+                    onConnect={connect}
+                  />
+                )
               )}
             </>
           )}

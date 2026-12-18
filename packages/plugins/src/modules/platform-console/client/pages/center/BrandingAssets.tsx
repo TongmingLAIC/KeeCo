@@ -7,7 +7,7 @@ import {
 } from '@keeco/shared/branding';
 import type { LoginHost } from '@keeco/shared/api';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { Image as ImageIcon } from 'lucide-react';
+import { Palette } from 'lucide-react';
 import { useState } from 'react';
 import { LoginHostConfirm } from './LoginHostConfirm';
 import { useTranslation } from 'react-i18next';
@@ -110,7 +110,15 @@ function BrandAssetRow({
             {t('brandingPage.retryImage')}
           </Button>
         ) : (
-          <Button type="link" inline disabled={!src || disabled} onClick={() => setPreview(true)}>
+          <Button
+            type="link"
+            inline
+            disabled={!src || disabled}
+            onClick={() => {
+              setDimensions('');
+              setPreview(true);
+            }}
+          >
             {interfaceCopy('预览图片')}
           </Button>
         )}
@@ -144,11 +152,11 @@ function BrandAssetRow({
           overlaySize="prompt"
           title={
             <div className="platform-detail-heading">
-              <ImageIcon size={20} aria-hidden />
+              <Palette size={20} aria-hidden />
               <strong>{t('brandingPage.previewAlt', { title })}</strong>
             </div>
           }
-          cancelButtonProps={{ variant: 'outlined' }}
+          cancelButtonProps={{ color: 'primary', variant: 'filled' }}
           okText={interfaceCopy('关闭预览')}
           onOk={() => setPreview(false)}
           onCancel={() => setPreview(false)}
@@ -167,7 +175,7 @@ function BrandAssetRow({
               />
             )}
           </div>
-          <dl className="platform-fields">
+          <dl className="platform-fields branding-asset-meta">
             <div>
               <dt>{interfaceCopy('图片类型')}</dt>
               <dd>{metadata?.contentType ?? t('brandingPage.defaultAsset')}</dd>
@@ -195,7 +203,7 @@ function BrandAssetRow({
           onCancel={() => setReset(false)}
         >
           <p>{interfaceCopy('替换后立即生效。若要恢复当前图片，需要重新上传。')}</p>
-          <dl className="platform-fields">
+          <dl className="platform-fields branding-confirm-meta">
             <div>
               <dt>{t('loginHostsPage.listTitle')}</dt>
               <dd>{host.hostname}</dd>

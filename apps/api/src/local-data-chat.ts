@@ -85,6 +85,7 @@ import { z } from 'zod';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import {
   dataApplicationAccess,
+  dataApprovalCallId,
   dataSessionOperations,
   withDataApplicationPolicy
 } from './data-application-policy.js';
@@ -252,6 +253,7 @@ export async function mountLocalDataChat(options: {
   type DataCallAuthority = {
     runId: string;
     callId: string;
+    approvalCallId: string;
     parent: Parameters<CapabilityPermissions['assertApplicationDependency']>[1];
     validateResult?: () => Promise<void>;
     sourceEvidence?: (result: Record<string, unknown>) => DataSourceEvidence;
@@ -506,7 +508,7 @@ export async function mountLocalDataChat(options: {
         run,
         input.tool,
         input.args as Record<string, unknown>,
-        call?.runId === run.id ? call.callId : undefined
+        call?.runId === run.id ? call.approvalCallId : undefined
       );
       await requirePlugin().assert(pin.actor, application);
     };
@@ -766,7 +768,13 @@ export async function mountLocalDataChat(options: {
       try {
         signal.throwIfAborted();
         const invocation = z
-          .object({ runId: z.string(), bindingDigest: z.string(), generation: z.number().int() })
+          .object({
+            runId: z.string(),
+            callId: z.string(),
+            attemptId: z.string(),
+            bindingDigest: z.string(),
+            generation: z.number().int()
+          })
           .parse(command.input.invocation);
         const run = await runs.getRun(invocation.runId);
         if (!run?.binding) throw new Error('data_run_binding_missing');
@@ -795,7 +803,8 @@ export async function mountLocalDataChat(options: {
           throw new Error('data_operation_not_granted');
         const { invocation: _internal, ...args } = command.input;
         dataChatSchemas[command.capabilityId as DataChatTool].parse(args);
-        await options.permissions.assertCall(run, command.capabilityId, args, command.callId);
+        const approvalCallId = dataApprovalCallId(command, invocation);
+        await options.permissions.assertCall(run, command.capabilityId, args, approvalCallId);
         const application = await validateDataPluginBinding(requirePlugin(), actor, entry);
         const context = {
           installationId: application.installationId,
@@ -813,6 +822,7 @@ export async function mountLocalDataChat(options: {
         const callScope: DataCallAuthority = {
           runId: run.id,
           callId: command.callId,
+          approvalCallId,
           parent: {
             capability: command.capabilityId,
             arguments: args,

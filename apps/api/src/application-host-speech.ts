@@ -29,19 +29,28 @@ export function formatApplicationSpeechCue(text: string): string {
     .replace(/[\\{}<>]/g, '')
     .trim();
   const lines: string[] = [];
-  let line = '',
-    width = 0;
-  for (const character of Array.from(clean)) {
-    const units = character.codePointAt(0)! < 128 ? 0.6 : 1;
-    if (width + units > 18) {
-      lines.push(line.trim());
-      line = '';
-      width = 0;
+  const characters = Array.from(clean);
+  const closing = /[、，。！？：；…）》】」』”’.,!?;:%)]/u;
+  for (let first = 0; first < characters.length;) {
+    let end = first;
+    let pause = first;
+    let width = 0;
+    while (end < characters.length) {
+      const character = characters[end]!;
+      width += character.codePointAt(0)! < 128 ? 0.6 : 1;
+      if (width > 18) break;
+      end++;
+      if (width >= 9 && /[、，。：；！？\s]/u.test(character)) pause = end;
     }
-    line += character;
-    width += units;
+    if (end < characters.length) {
+      // Prefer a spoken pause and keep closing punctuation with the preceding word.
+      if (pause > first && !closing.test(characters[pause]!)) end = pause;
+      while (end > first + 1 && closing.test(characters[end]!)) end--;
+    }
+    const line = characters.slice(first, end).join('').trim();
+    if (line) lines.push(line);
+    first = end;
   }
-  if (line.trim()) lines.push(line.trim());
   return lines.join('\n');
 }
 

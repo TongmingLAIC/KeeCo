@@ -241,8 +241,13 @@
             },
             {
               "type": "null"
+            },
+            {
+              "type": "string",
+              "const": "null"
             }
-          ]
+          ],
+          "description": "新文件传 null，更新已有文件须提供最近读取的 SHA-256 摘要。"
         }
       },
       "required": ["taskId", "path", "content", "expectedDigest"],

@@ -172,7 +172,7 @@ export default function ExchangeRatesPage() {
                   {
                     title: compact ? '货币对' : '基准币种',
                     key: 'baseCurrency',
-                    width: compact ? '31%' : '19%',
+                    width: compact ? '31%' : '18.78%',
                     render: (_, row) =>
                       compact ? (
                         <span>
@@ -185,14 +185,14 @@ export default function ExchangeRatesPage() {
                   {
                     title: '目标币种',
                     key: 'quoteCurrency',
-                    width: '19%',
+                    width: '18.26%',
                     hidden: compact,
                     render: (_, row) => currencyLabel(row.quoteCurrency)
                   },
                   {
                     title: '汇率',
                     key: 'rate',
-                    width: compact ? '34%' : '18%',
+                    width: compact ? '34%' : '16.87%',
                     render: (_, row) => (
                       <>
                         <span>{displayRate(row.rateDecimal)}</span>
@@ -203,7 +203,7 @@ export default function ExchangeRatesPage() {
                   {
                     title: '维护方式',
                     key: 'source',
-                    width: '19%',
+                    width: '17.74%',
                     hidden: compact || history,
                     render: (_, row) => (
                       <>

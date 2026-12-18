@@ -4,9 +4,10 @@ import { readHostBundle } from '@keeco/plugins/composition';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Page } from 'playwright';
 import { configSchema } from '@keeco/config';
+import { releasePluginDeclaration } from '@keeco/contracts';
 import { probePlatformIsolation } from '@keeco/agent-runtime';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { applicationDomains } from '@keeco/execution-plane';
@@ -289,6 +290,23 @@ async function lifecycle(world: World) {
 }
 
 describe('shipped AppWeave lifecycle', () => {
+  it('publishes the engine’s skill calling convention and revision checks', async () => {
+    const { supply } = await readHostBundle('appweave');
+    const declaration = releasePluginDeclaration(supply);
+    if (declaration?.specVersion !== '1.1') throw Error('Expected AppWeave capabilities');
+    const { tools } = (await import(
+      new URL('../packages/plugins/src/modules/appweave/engine/tools.mjs', import.meta.url).href
+    )) as { tools: { name: string; description: string; inputSchema: object }[] };
+    for (const id of ['appweave.skills.prepare', 'appweave.task.write']) {
+      const capability = declaration.capabilities.find((item) => item.id === id);
+      const tool = tools.find((item) => item.name === id)!;
+      expect(capability).toMatchObject({ description: tool.description, input: tool.inputSchema });
+    }
+    const prepare = tools.find((item) => item.name === 'appweave.skills.prepare')!;
+    for (const term of ['operations', '(input, ctx)', 'ctx.site.baseUrl', 'fetch', 'ctx.runId'])
+      expect(prepare.description).toContain(term);
+  });
+
   it.skipIf(!probePlatformIsolation().osIsolation)(
     'exposes one selectable desktop Bundle, fences stopped sessions and retains intent across restart',
     async () => {
@@ -417,6 +435,37 @@ describe('shipped AppWeave lifecycle', () => {
         { evidenceIds: [captured.result.id] }
       );
       expect(prepared).toMatchObject({ result: { state: 'waiting_agent', detail: { pages: 2 } } });
+      const taskId = (prepared as { result: { id: string } }).result.id;
+      const runtime = host;
+      const taskTool = (operation: string, args: Record<string, unknown>) =>
+        invokeNativePeerTool(
+          {
+            runtime,
+            headers,
+            sessionId,
+            installationId: binding.installationId,
+            plugins: [{ ...selection, operations: [operation] }]
+          },
+          operation,
+          { taskId, ...args }
+        );
+      const inspected = (await taskTool('appweave.task.inspect', {})) as {
+        result: { files: { path: string }[] };
+      };
+      const pageInput = inspected.result.files.find((file) =>
+        file.path.endsWith('/inputs/page.json')
+      );
+      expect(pageInput).toBeDefined();
+      const path = pageInput!.path.replace('/inputs/page.json', '/output/concepts.json');
+      const write = (expectedDigest: string | null, content: string) =>
+        taskTool('appweave.task.write', { path, content, expectedDigest });
+      const created = (await write('null', '{}')) as { result: { digest: string } };
+      expect(created.result.digest).toMatch(/^[a-f0-9]{64}$/);
+      await expect(write('null', '[]')).rejects.toThrow('appweave_result_revision_conflict');
+      await expect(write(null, '[]')).rejects.toThrow('appweave_result_revision_conflict');
+      await expect(write(created.result.digest, '[]')).resolves.toMatchObject({
+        result: { path, digest: createHash('sha256').update('[]').digest('hex') }
+      });
     } finally {
       await host?.close();
       await world.close();

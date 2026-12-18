@@ -24,6 +24,8 @@ export interface ProtocolRouteFilterState {
   strategy?: ProtocolRouteStrategy;
 }
 
+type RouteView = 'table' | 'card';
+
 export function ProtocolRouteTableEditor({
   edges,
   disabled,
@@ -41,8 +43,8 @@ export function ProtocolRouteTableEditor({
   const openEdges = openProtocolRouteEdges(edges);
   const rejectedCount = edges.length - openEdges.length;
   const [showRejected, setShowRejected] = useState(false);
-  // 行内编辑：正在改策略的那条边（ingress\0upstream），其余行保持展示态。
-  const [editingKey, setEditingKey] = useState<string>();
+  // 两种布局由容器查询切换，隐藏布局中的下拉框仍会在 body 创建弹层并抢走焦点。
+  const [editing, setEditing] = useState<{ key: string; view: RouteView }>();
 
   const visibleEdges = (showRejected ? edges : openEdges).filter(
     (edge) =>
@@ -67,14 +69,16 @@ export function ProtocolRouteTableEditor({
     );
   };
 
-  const rowHandlers = (edge: ProtocolRouteEdge) => {
+  const rowHandlers = (edge: ProtocolRouteEdge, view: RouteView) => {
     const pair = normalizedPair(edge.ingressProtocol, edge.upstreamProtocol);
+    const key = edgeKey(edge);
     return {
-      onEdit: () => setEditingKey(edgeKey(edge)),
-      onCancel: () => setEditingKey(undefined),
+      editing: editing?.view === view && editing.key === key,
+      onEdit: () => setEditing({ key, view }),
+      onCancel: () => setEditing(undefined),
       onApply: (strategy: ProtocolRouteStrategy) => {
         if (pair) applyPairStrategy(pair, strategy);
-        setEditingKey(undefined);
+        setEditing(undefined);
       }
     };
   };
@@ -98,9 +102,8 @@ export function ProtocolRouteTableEditor({
             key={edgeKey(edge)}
             edge={edge}
             disabled={disabled}
-            editing={editingKey === edgeKey(edge)}
             verification={verificationLabel(edge, verification)}
-            {...rowHandlers(edge)}
+            {...rowHandlers(edge, 'table')}
           />
         ))}
       </div>
@@ -111,9 +114,8 @@ export function ProtocolRouteTableEditor({
             key={edgeKey(edge)}
             edge={edge}
             disabled={disabled}
-            editing={editingKey === edgeKey(edge)}
             verification={verificationLabel(edge, verification)}
-            {...rowHandlers(edge)}
+            {...rowHandlers(edge, 'card')}
           />
         ))}
       </div>
@@ -195,7 +197,7 @@ function ProtocolRouteRow({
     <div className="protocol-route-row" role="row">
       <span role="cell">{edgeLabel(edge.ingressProtocol)}</span>
       <span role="cell">{edgeLabel(edge.upstreamProtocol)}</span>
-      <span role="cell">
+      <div role="cell">
         <StrategyCell
           edge={edge}
           disabled={disabled}
@@ -203,7 +205,7 @@ function ProtocolRouteRow({
           onApply={onApply}
           onCancel={onCancel}
         />
-      </span>
+      </div>
       <span role="cell">{verification}</span>
       <span className="protocol-route-actions" role="cell">
         {editing ? (
@@ -248,9 +250,9 @@ function ProtocolRouteCard({
         <span>{interfaceCopy('上游协议')}</span>
         <strong>{edgeLabel(edge.upstreamProtocol)}</strong>
       </p>
-      <p>
+      <div className="protocol-route-card-strategy">
         <span>{interfaceCopy('策略')}</span>
-        <strong>
+        <div>
           <StrategyCell
             edge={edge}
             disabled={disabled}
@@ -258,8 +260,8 @@ function ProtocolRouteCard({
             onApply={onApply}
             onCancel={onCancel}
           />
-        </strong>
-      </p>
+        </div>
+      </div>
       <p>
         <span>{interfaceCopy('验证')}</span>
         <strong>{verification}</strong>

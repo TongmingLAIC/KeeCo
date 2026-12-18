@@ -55,7 +55,6 @@ export function AdminConsoleLayout(props: AdminConsoleLayoutProps) {
   ]);
   return (
     <ManagementDraftBoundary
-      enterprise={props.surface === 'admin'}
       key={scope}
       currentKey={managementTabKey(props.activeKey, props.detailTitle, location.pathname)}
     >

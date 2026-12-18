@@ -88,6 +88,26 @@ describe('插件配置生效', () => {
     expect(screen.queryByText('配置已保存，尚未生效')).toBeNull();
   });
 
+  it('没有独立操作的内置插件区分运行状态和能力', () => {
+    const data = detail(false);
+    renderDetail({
+      ...data,
+      configuration: null,
+      entry: {
+        ...data.entry,
+        enterprise: false,
+        manageable: false,
+        textConfiguration: false,
+        operations: [],
+        capabilities: [],
+        source: '内置',
+        permission: '随产品提供'
+      }
+    });
+    expect(screen.getByText('提供能力').closest('div')?.textContent).toContain('未声明独立操作');
+    expect(screen.queryByRole('button', { name: '编辑配置' })).toBeNull();
+  });
+
   it('没有配置项的插件只提供启用与停用', () => {
     const base = detail(false);
     renderDetail({

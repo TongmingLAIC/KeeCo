@@ -1,3 +1,4 @@
+import { pluginDialogSlots } from '@keeco/components/advanced/market/PluginWorkspaceDialog';
 import { InvitationInputActions } from './InvitationInputActions';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -17,6 +18,7 @@ export type ScanDialogProps = {
   onClose(): void;
   startCamera?: boolean;
   title?: string;
+  renderManualEntry?(preview: (value: string) => void, error: string): ReactNode;
 };
 
 export function ConnectionScanDialog({
@@ -24,6 +26,7 @@ export function ConnectionScanDialog({
   onClose,
   startCamera = true,
   title,
+  renderManualEntry,
   accountOnly = false,
   onAccountConnected,
   renderRemoteDevice
@@ -91,6 +94,7 @@ export function ConnectionScanDialog({
   if (action?.kind === 'agent-card')
     return (
       <Modal
+        classNames={pluginDialogSlots}
         open={open}
         title={<span className="connection-flow-title">{interfaceCopy('KeeCo 智能体名片')}</span>}
         onCancel={onClose}
@@ -124,6 +128,7 @@ export function ConnectionScanDialog({
       <ConnectionConfirmation
         open={open}
         connection={action.connection}
+        workspace={Boolean(renderManualEntry)}
         onClose={onClose}
         rescanLabel={startCamera && nativeCodeScanner() ? '重新扫描' : '更换连接码'}
         {...(onAccountConnected ? { onAccountConnected } : {})}
@@ -133,8 +138,11 @@ export function ConnectionScanDialog({
         }}
       />
     );
+  if (renderManualEntry && manual && !scanning && !accountOnly)
+    return renderManualEntry(accept, error);
   return (
     <Modal
+      classNames={pluginDialogSlots}
       open={open}
       title={
         <span className="connection-flow-title">

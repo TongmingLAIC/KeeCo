@@ -292,7 +292,11 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     const key = 'native/' + s.installation.id + '/keeco-text-tools';
     expect(rows).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ key, status: '已加载', manageable: false })
+        expect.objectContaining({ key, status: '已加载', manageable: false }),
+        expect.objectContaining({
+          key: 'profile/keeco-office',
+          icon: expect.stringMatching(/^data:image\/svg\+xml;base64,/)
+        })
       ])
     );
     expect(JSON.stringify(rows)).not.toMatch(/plain-mcp|metadata-only/);

@@ -17,6 +17,7 @@ export function TenantListToolbar<Value extends string>({
   value,
   options,
   onChange,
+  beforeSearch,
   search,
   onReset,
   moreFilterCount,
@@ -26,6 +27,7 @@ export function TenantListToolbar<Value extends string>({
   value: Value;
   options: ReadonlyArray<{ label: string; value: Value }>;
   onChange: (value: Value) => void;
+  beforeSearch?: ReactNode;
   search: UnifiedSearchInputProps;
   onReset?: () => void;
   moreFilterCount?: number;
@@ -39,7 +41,12 @@ export function TenantListToolbar<Value extends string>({
     <>
       <ListToolbar
         className="tenant-list-toolbar keeco-toolbar-options"
-        actions={<UnifiedSearchInput {...search} className="tenant-list-search" />}
+        actions={
+          <>
+            {beforeSearch}
+            <UnifiedSearchInput {...search} className="tenant-list-search" />
+          </>
+        }
       >
         {compact ? (
           <Select aria-label={label} value={value} options={[...options]} onChange={onChange} />

@@ -3,6 +3,9 @@ import { ActionSurface, ContentState, theme } from '@keeco/components/basic';
 import { Activity, Cpu, HardDrive, MemoryStick } from 'lucide-react';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
 import { useMemo } from 'react';
+import chartIcon from './chart.svg';
+import collectionIcon from './collection.svg';
+import databaseIcon from './database.svg';
 import { formatDuration, formatMetricValue } from './service-metric';
 import type {
   MetricDefinition,
@@ -22,10 +25,18 @@ export function windowAverage(points: MetricsRangePoint[] | undefined): number |
 export function ServiceTrend({
   metric,
   points,
+  enlarged = false,
+  from,
+  to,
+  relative,
   loading
 }: {
   metric: MetricDefinition;
   points?: MetricsRangePoint[];
+  enlarged?: boolean;
+  from?: number;
+  to?: number;
+  relative: boolean;
   loading: boolean;
 }) {
   const { token } = theme.useToken();
@@ -33,7 +44,15 @@ export function ServiceTrend({
     if (!points?.length) return null;
     const peak = points.reduce((a, b) => (a.v > b.v ? a : b));
     const format = (v: number) => formatMetricValue(v, metric.unit);
-    const clock = (sec: number) => new Date(sec * 1000).toLocaleTimeString();
+    const clock = (sec: number) =>
+      new Date(sec * 1000).toLocaleTimeString('zh-CN', { hour12: false });
+    const tick = (time: number) => {
+      const seconds = time / 1000;
+      if (!relative || to == null) return clock(seconds);
+      const delta = Math.round(to - seconds);
+      if (delta === 0) return '当前';
+      return delta < 60 ? delta + ' 秒前' : Math.round(delta / 60) + ' 分钟前';
+    };
     return {
       animation: false,
       grid: { left: 8, right: 30, top: 34, bottom: 4, containLabel: true },
@@ -46,7 +65,14 @@ export function ServiceTrend({
         }
       },
       xAxis: {
-        type: 'time',
+        type: from != null && to != null ? 'value' : 'time',
+        splitLine: { show: false },
+        min: from != null ? from * 1000 : undefined,
+        max: to != null ? to * 1000 : undefined,
+        interval:
+          from != null && to != null
+            ? ((to - from) * 1000) / (to - from === 3600 ? 12 : 5)
+            : undefined,
         boundaryGap: [0, 0],
         splitNumber: 10,
         axisLine: { show: false },
@@ -54,7 +80,7 @@ export function ServiceTrend({
         axisLabel: {
           hideOverlap: true,
           margin: 12,
-          formatter: (time: number) => clock(time / 1000)
+          formatter: tick
         }
       },
       yAxis: {
@@ -86,7 +112,7 @@ export function ServiceTrend({
             }
           },
           data: points.map((p) =>
-            p === peak
+            !enlarged && p === peak
               ? {
                   value: [p.t * 1000, p.v],
                   symbolSize: 10,
@@ -107,7 +133,7 @@ export function ServiceTrend({
         }
       ]
     };
-  }, [metric, points, token]);
+  }, [metric, points, token, enlarged, from, to, relative]);
   if (!option)
     return (
       <ContentState busy={loading} title={loading ? '正在读取指标' : '所选时间范围内没有采样'} />
@@ -121,6 +147,12 @@ const metricIcons = new Map([
   ['rss', MemoryStick],
   ['heap', MemoryStick],
   ['disk', HardDrive]
+]);
+
+const monitorIcons = new Map([
+  ['cpu', chartIcon],
+  ['mem', collectionIcon],
+  ['disk', databaseIcon]
 ]);
 
 export function MetricCardGroup({
@@ -140,6 +172,7 @@ export function MetricCardGroup({
     <MetricGrid label="监控指标">
       {metrics.map((metric) => {
         const average = windowAverage(series?.[metric.key]);
+        const illustration = active == null ? undefined : monitorIcons.get(metric.key);
         return (
           <ActionSurface
             key={metric.key}
@@ -148,13 +181,20 @@ export function MetricCardGroup({
             aria-label={(active == null ? '放大查看 ' : '切换至 ') + metric.title}
             onActivate={() => onSelect(metric)}
           >
+            {illustration && <img className="services-monitor-icon" src={illustration} alt="" />}
             <MetricCard
-              icon={metricIcons.get(metric.key) ?? Activity}
+              icon={illustration ? undefined : (metricIcons.get(metric.key) ?? Activity)}
               label={metric.title}
               loading={loading && !series}
               unavailable={average === null}
               value={average === null ? '—' : formatMetricValue(average, metric.unit)}
-              meta={average === null && !loading ? '暂无采样' : '所选时段均值'}
+              meta={
+                average === null && !loading
+                  ? '暂无采样'
+                  : active == null
+                    ? '所选时段均值'
+                    : undefined
+              }
             />
           </ActionSurface>
         );

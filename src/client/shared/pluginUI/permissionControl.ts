@@ -1,3 +1,4 @@
+import type { MobileDeviceAction, MobilePermission } from '@keeco/contracts/mobile-device';
 import type { ToolApprovalMode } from '@keeco/contracts';
 import type { ReactNode } from 'react';
 
@@ -7,6 +8,8 @@ export interface ApprovalRequest {
   callId: string;
   requestDigest: string;
   action: string;
+  provider?: string;
+  fields?: { label: string; value: string }[];
   unavailable?: boolean;
   executor?: string;
   target?: string;
@@ -15,6 +18,8 @@ export interface ApprovalRequest {
   reason: string;
   changes: string[];
   device?: {
+    operation?: MobileDeviceAction;
+    settingsPermission?: MobilePermission;
     icon: 'chat' | 'profile' | 'calendar' | 'mobile';
     message?: string;
     fields: { label: string; value: string; masked?: string }[];

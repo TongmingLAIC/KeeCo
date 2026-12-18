@@ -23,6 +23,8 @@ import { BookMarked, Link2, Plus, RefreshCw, UserRound } from 'lucide-react';
 import { ServiceAccountRow, serviceAccountName } from './ServiceAccountRow';
 import { isIndexedConnection } from './connectionRows';
 import { listConnections } from './connectionAttempt';
+import { ServiceAccountReview } from './ServiceAccountReview';
+import { ConnectionReviewDialog } from './ConnectionReview';
 import { PluginAccountGrant } from './PluginAccountGrant';
 export { PluginAccountGrant };
 export type PluginAccountProvider = string;
@@ -151,6 +153,10 @@ export function PluginServiceAccounts({
   }
   const hasAccounts = connections.length > 0 || indexed.length > 0;
   const [detailsId, setDetailsId] = useState<string>();
+  const reviewing =
+    ui.domain &&
+    !indexed.some((row) => row.connectionId === detailsId) &&
+    connections.find((row) => row.connectionId === detailsId && row.status !== 'revoked');
   const primaryAvailable = services.some((entry) => entry.connectorId === ui.primaryConnectorId);
   const secondaryAvailable = services.some(
     (entry) => entry.connectorId === ui.secondaryConnectorId
@@ -204,6 +210,15 @@ export function PluginServiceAccounts({
       }}
     />
   );
+  function manageRepositories(connection: ManagedConnection) {
+    setTarget({
+      connectionId: connection.connectionId,
+      provider,
+      accountLabel: connection.accountLabel
+    });
+    setDetailsId(undefined);
+    setOpen(true);
+  }
   function accountRows(id?: string) {
     return (
       <ul className="plugin-service-list">
@@ -309,14 +324,7 @@ export function PluginServiceAccounts({
                               ? { variant: 'outlined' as const }
                               : { type: 'primary' as const })}
                             disabled={!service}
-                            onClick={() => {
-                              setTarget({
-                                connectionId: connection.connectionId,
-                                provider,
-                                accountLabel: connection.accountLabel
-                              });
-                              setOpen(true);
-                            }}
+                            onClick={() => manageRepositories(connection)}
                           >
                             {interfaceCopy(
                               connection.status === 'active' ? '管理仓库访问' : '重新授权'
@@ -449,7 +457,9 @@ export function PluginServiceAccounts({
             title={interfaceCopy(
               hasConnectionMethods && !primaryAvailable && secondaryAvailable
                 ? '日历同步'
-                : '账号认证'
+                : ui.domain
+                  ? '连接与授权'
+                  : '账号认证'
             )}
           >
             {accounts.isSuccess &&
@@ -461,7 +471,13 @@ export function PluginServiceAccounts({
                     row.status === '已连接' && row.webAuthorization ? '已认证' : row.status
                   )}
                   onManage={() => setDetailsId(row.id)}
-                />
+                >
+                  {ui.domain && (
+                    <Button variant="outlined" onClick={() => setDetailsId(row.id)}>
+                      {interfaceCopy('管理连接')}
+                    </Button>
+                  )}
+                </PluginAccountRow>
               ))}
             {accounts.isError || catalog.isError ? (
               <PluginConnectionMessage
@@ -495,12 +511,33 @@ export function PluginServiceAccounts({
               (!hasConnectionMethods || !hasPrimaryAccount) && (
                 <ConnectAccountRow
                   prompt={!summaryRows.length}
+                  hint={
+                    ui.domain &&
+                    !summaryRows.length && (
+                      <span className="service-connect-summary">
+                        <Link2 size={19} aria-hidden />
+                        <span>
+                          <strong>{interfaceCopy('{{v0}} 账号', { v0: ui.title })}</strong>
+                          <small>{interfaceCopy('待连接')}</small>
+                          <span>
+                            {interfaceCopy(
+                              hasResourceBrowser
+                                ? '初次连接仅启用仓库和分支读取。'
+                                : '读取已授权账号的会议日程。'
+                            )}
+                          </span>
+                        </span>
+                      </span>
+                    )
+                  }
                   label={interfaceCopy(
                     hasConnectionMethods && !primaryAvailable
                       ? '配置日历同步'
                       : summaryRows.length
                         ? '连接另一个账号'
-                        : '去认证'
+                        : ui.domain
+                          ? '连接账号'
+                          : '去认证'
                   )}
                   onConnect={() => {
                     setTarget(undefined);
@@ -536,15 +573,55 @@ export function PluginServiceAccounts({
               )}
             </PluginAccessPanel>
           )}
-          {detailsId && (
-            <Modal
-              open
-              footer={null}
-              title={summaryRows.find((row) => row.id === detailsId)?.label}
-              onCancel={() => setDetailsId(undefined)}
+          {reviewing && ui.domain ? (
+            <ServiceAccountReview
+              key={reviewing.connectionId}
+              logo={ui.icon}
+              domain={ui.domain}
+              service={ui.title}
+              name={accountName(reviewing.accountLabel, reviewing.connectorId)}
+              active={reviewing.status === 'active'}
+              status={interfaceCopy(statusLabels[reviewing.status])}
+              permissions={reviewing.grantedOperations.map(
+                (id) =>
+                  services
+                    .find((entry) => entry.connectorId === reviewing.connectorId)
+                    ?.operations.find((op) => op.id === id)?.title ?? id
+              )}
+              onClose={() => setDetailsId(undefined)}
+              onDisconnect={
+                !readOnly && isOwner(reviewing)
+                  ? () => disconnect(reviewing.connectionId)
+                  : undefined
+              }
             >
-              {accountRows(detailsId)}
-            </Modal>
+              {!readOnly && hasResourceBrowser && (
+                <div className="plugin-service-account-actions">
+                  {reviewing.status === 'active' && browseRepositories(reviewing.connectionId)}
+                  {isOwner(reviewing) && (
+                    <Button
+                      variant="outlined"
+                      disabled={!service}
+                      onClick={() => manageRepositories(reviewing)}
+                    >
+                      {interfaceCopy(reviewing.status === 'active' ? '管理仓库访问' : '重新授权')}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </ServiceAccountReview>
+          ) : (
+            detailsId &&
+            summaryRows.some((row) => row.id === detailsId) && (
+              <Modal
+                open
+                footer={null}
+                title={summaryRows.find((row) => row.id === detailsId)?.label}
+                onCancel={() => setDetailsId(undefined)}
+              >
+                {accountRows(detailsId)}
+              </Modal>
+            )
           )}
         </>
       ) : accounts.isPending ? (
@@ -578,44 +655,65 @@ export function PluginServiceAccounts({
         !accounts.isPending &&
         !compact &&
         connectionMethods}
-      {!ConnectionDialog && (
-        <Modal
-          title={
-            <ConnectionDialogTitle mark={ui.icon}>
-              {interfaceCopy(
-                target
-                  ? connections.some(
-                      (item) =>
-                        item.connectionId === target.connectionId && item.status === 'active'
-                    )
-                    ? '管理仓库访问'
-                    : '重新授权'
-                  : '连接账号'
-              )}{' '}
-              · {ui.title}
-            </ConnectionDialogTitle>
-          }
-          open={open}
-          onCancel={() => {
-            if (!busy) setOpen(false);
-          }}
-          closable={!busy}
-          mask={{ closable: !busy }}
-          footer={null}
-          overlaySize="compact"
-          destroyOnHidden
+      {!ConnectionDialog && compact && hasResourceBrowser && open ? (
+        <ConnectionReviewDialog
+          title={interfaceCopy(target ? '管理仓库访问' : '连接账号') + ' · ' + ui.title}
+          busy={busy}
+          onCancel={() => setOpen(false)}
         >
           <ConnectForm
             showTitle={false}
             fixedProvider={provider}
             connection={target}
+            review={{ logo: ui.icon, onClose: () => setOpen(false) }}
             onBusyChange={setBusy}
             onConnected={async () => {
               setOpen(false);
               await refreshAccounts();
             }}
           />
-        </Modal>
+        </ConnectionReviewDialog>
+      ) : (
+        !ConnectionDialog &&
+        !(compact && hasResourceBrowser) && (
+          <Modal
+            title={
+              <ConnectionDialogTitle mark={ui.icon}>
+                {interfaceCopy(
+                  target
+                    ? connections.some(
+                        (item) =>
+                          item.connectionId === target.connectionId && item.status === 'active'
+                      )
+                      ? '管理仓库访问'
+                      : '重新授权'
+                    : '连接账号'
+                )}{' '}
+                · {ui.title}
+              </ConnectionDialogTitle>
+            }
+            open={open}
+            onCancel={() => {
+              if (!busy) setOpen(false);
+            }}
+            closable={!busy}
+            mask={{ closable: !busy }}
+            footer={null}
+            overlaySize="compact"
+            destroyOnHidden
+          >
+            <ConnectForm
+              showTitle={false}
+              fixedProvider={provider}
+              connection={target}
+              onBusyChange={setBusy}
+              onConnected={async () => {
+                setOpen(false);
+                await refreshAccounts();
+              }}
+            />
+          </Modal>
+        )
       )}
       {ConnectionDialog && open && (
         <ConnectionDialog

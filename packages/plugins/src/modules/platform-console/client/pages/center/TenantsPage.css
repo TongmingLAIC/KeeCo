@@ -132,6 +132,12 @@
 .tenant-quota-number {
   width: 100%;
 }
+.tenant-impact-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  font-size: var(--keeco-font-label);
+}
 
 .tenant-directory .keeco-management-list-table :is(th, td):has(input[type='checkbox']) {
   padding-inline: var(--keeco-space-2);
@@ -173,8 +179,9 @@
 .tenant-change-result .platform-resource-state .content-state-actions {
   margin-top: var(--keeco-space-4);
 }
-.platform-record-overlay.keeco-overlay-modal .keeco-field {
-  min-height: calc(var(--keeco-space-12) + var(--keeco-space-3));
+.platform-record-overlay.keeco-overlay-modal .keeco-field,
+.platform-record-overlay.keeco-overlay-modal .platform-record-form .tenant-form-field {
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-4) - var(--keeco-space-1) / 2);
 }
 .platform-record-overlay .platform-record-form .tenant-form-field {
   margin-bottom: 0;
@@ -189,7 +196,7 @@
 }
 @media (min-width: 768px) {
   .platform-record-overlay .platform-record-form .tenant-form-label {
-    flex: 0 0 calc(30% + var(--keeco-space-3));
+    flex: 0 0 calc(29.5% + var(--keeco-space-3));
     align-self: center;
   }
 }
@@ -204,7 +211,18 @@
     --keeco-modal-standard-width: 36.75rem;
   }
   .tenant-create-modal.platform-record-overlay .tenant-modal-body {
-    padding-block: var(--keeco-space-8) var(--keeco-space-5);
+    padding: var(--keeco-space-8) var(--keeco-space-8) var(--keeco-space-5);
+  }
+  .tenant-create-modal.platform-record-overlay .keeco-detail-title-row h2 {
+    font-size: calc(var(--keeco-font-title) + var(--keeco-space-1) / 2);
+  }
+  .tenant-create-modal.platform-record-overlay .tenant-modal-header,
+  .tenant-create-modal.platform-record-overlay .tenant-modal-footer {
+    padding-inline: var(--keeco-space-8);
+  }
+  .tenant-create-modal.platform-record-overlay .tenant-modal-footer .keeco-button {
+    min-height: calc(var(--keeco-touch-target) + var(--keeco-space-1) / 2);
+    min-width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-4));
   }
   .tenant-create-modal .tenant-form-name {
     min-height: var(--keeco-space-12);
@@ -214,7 +232,9 @@
     color: var(--keeco-color-text-secondary);
     font-size: var(--keeco-font-label);
   }
-  .tenant-create-modal.platform-record-overlay .tenant-modal-footer .tenant-create-confirm {
+  .tenant-create-modal.platform-record-overlay
+    .tenant-modal-footer
+    .keeco-button.tenant-create-confirm {
     min-width: calc(var(--keeco-space-12) * 3);
   }
 }

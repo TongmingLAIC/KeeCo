@@ -1,3 +1,4 @@
+import { publicEditions, readPublicEdition } from './briefings.js';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { Plugin } from '@keeco/cordis';
@@ -291,6 +292,19 @@ export class LinkeeCommunity {
     if (response.statusCode >= 500) throw new WebSearchError('upstream_error');
     if (response.statusCode !== 200) throw new CommunityError(502, '社区未返回目录数据。');
     return JSON.parse(response.body.toString('utf8'));
+  }
+  async latestBriefing(actor: CommunityActor) {
+    const { data, site } = await this.catalogRequest(
+      actor,
+      '/api/briefings/published',
+      new URLSearchParams({ page: '1' })
+    );
+    const first = publicEditions.parse(data).items[0];
+    if (!first) return null;
+    // Never combine an index from one publisher with a different site's detail.
+    const url = new URL('/api/briefings/published/detail', site.origin);
+    url.searchParams.set('id', first.id);
+    return readPublicEdition(await this.readCatalog(actor, url), first.id);
   }
   async skillSource(actor: CommunityActor, id: string) {
     try {

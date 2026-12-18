@@ -39,6 +39,41 @@ function pluginFiles(name = 'my-plugin') {
     return file;
   });
 }
+
+it('reviews the desktop import against installed revisions before uploading the folder', async () => {
+  const close = vi.fn();
+  render(
+    <StandardPluginImportModal
+      page
+      installations={[
+        {
+          installation: { id: 'installed', observedState: 'active' },
+          revision: {
+            packageId: 'old',
+            packageKey: 'my-plugin',
+            digest: 'previous-release',
+            originalVersion: '1.1',
+            components: []
+          }
+        }
+      ]}
+      onClose={close}
+      onImported={vi.fn()}
+    />
+  );
+  const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, { target: { files: pluginFiles() } });
+  expect(await screen.findByText('已安装其他版本', {}, { timeout: 10_000 })).toBeTruthy();
+  expect(screen.getByText('plugin.json')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '确认导入并安装' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '查看插件' }));
+  expect(screen.getByRole('button', { name: '确认导入并安装' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
+  expect(close).toHaveBeenCalledOnce();
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
 it('imports immutable folder bytes, retaining the idempotency key when retrying a refused request', async () => {
   const imported = vi.fn();
   vi.mocked(apiCommand).mockRejectedValueOnce(new ApiError(403, 'unauthorized'));
@@ -79,6 +114,56 @@ it('imports immutable folder bytes, retaining the idempotency key when retrying 
     idempotencyKey: payload.idempotencyKey + ':install'
   });
   expect(apiCommand).toHaveBeenCalledTimes(3);
+});
+
+it('reviews declared website hosts without displaying authorization URLs or installing', async () => {
+  const metadata = { name: 'ticket', version: '1.0.0', title: '工单提交', description: '提交工单' };
+  const manifest = {
+    apiVersion: 'keeco.dev/v1alpha1',
+    kind: 'Plugin',
+    metadata,
+    spec: {
+      patches: { insert: [{ id: 'ticket', name: '@example/ticket' }] },
+      connections: {
+        support: {
+          title: '客服工作台',
+          appTypes: ['personal'],
+          clientTypes: ['public'],
+          authMethods: ['secret-input'],
+          scopes: {},
+          endpoints: {
+            authorize: 'https://support.example.com/authorize?client_id=private',
+            origins: ['https://support.example.com', 'https://help.example.com:8443']
+          }
+        }
+      }
+    }
+  };
+  const files = [
+    new File([JSON.stringify(manifest)], 'keeco.yaml'),
+    new File(
+      [
+        JSON.stringify({
+          name: '@example/ticket',
+          version: metadata.version,
+          type: 'module',
+          main: 'index.js'
+        })
+      ],
+      'package.json'
+    ),
+    new File(['export function apply() {}'], 'index.js')
+  ];
+  render(
+    <StandardPluginImportModal page installations={[]} onClose={vi.fn()} onImported={vi.fn()} />
+  );
+  const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, { target: { files } });
+  await screen.findByText('support.example.com · help.example.com:8443');
+  expect(screen.queryByText(/client_id/)).toBeNull();
+  expect(screen.getByText('网站范围')).toBeTruthy();
+  expect(apiCommand).not.toHaveBeenCalled();
 });
 
 it('imports the Model directory unchanged and installs for the organization pending approval', async () => {

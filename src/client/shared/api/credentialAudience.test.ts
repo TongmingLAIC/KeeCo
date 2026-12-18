@@ -13,6 +13,15 @@ it('never infers management from a URL without an activated Web boundary', () =>
   expect(credentialAudienceFor('/api/center/v1/users')).toBe('management');
   expect(credentialAudienceFor('/api/v1/identity/roles-governance')).toBe('management');
 });
+it('selects management only for the explicitly scoped model service connection count', () => {
+  const path = '/api/v1/model-services/connections';
+  expect(credentialAudienceFor(path, 'org')).toBe('use');
+  setManagementCredentialActive(true);
+  expect(credentialAudienceFor(path)).toBe('use');
+  expect(credentialAudienceFor(path, 'org')).toBe('management');
+  expect(credentialAudienceFor(path + '/other', 'org')).toBe('use');
+  expect(credentialAudienceFor('/api/self/v1/maas/model-services', 'org')).toBe('use');
+});
 it('keeps normal use and execution on use credentials while management is open', () => {
   setManagementCredentialActive(true);
   for (const path of [

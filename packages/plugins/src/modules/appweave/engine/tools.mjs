@@ -70,7 +70,7 @@ export const definitions = [
   [
     'appweave.skills.prepare',
     'engine',
-    '从业务操作和 API 证据准备完整技能开发任务，可附带同源语义模型。',
+    '从业务操作和 API 证据准备完整技能开发任务，可附带同源语义模型。src/index.ts 导出 operations，按 skill.json 中的操作 ID 提供 async (input, ctx) 函数。用全局 fetch 和 ctx.site.baseUrl 访问同源接口。返回结果的 runId 取自 ctx.runId，operationId 与操作 ID 一致，并包含 status 和布尔值 complete。',
     z.strictObject({
       contextId: id,
       semanticId: id.optional(),
@@ -100,9 +100,8 @@ export const definitions = [
       path,
       content: z.string().max(64000),
       expectedDigest: z
-        .string()
-        .regex(/^[a-f0-9]{64}$/)
-        .nullable()
+        .union([z.string().regex(/^[a-f0-9]{64}$/), z.null(), z.literal('null')])
+        .describe('新文件传 null，更新已有文件须提供最近读取的 SHA-256 摘要。')
     })
   ],
   [
@@ -138,5 +137,9 @@ export const tools = definitions.map(([name, component, description, input]) => 
 export function argumentsFor(name, value) {
   const definition = definitions.find((d) => d[0] === name);
   if (!definition) throw Error('appweave_unknown_tool');
-  return definition[3].parse(value);
+  const args = definition[3].parse(value);
+  // Some tool callers serialize the create-only sentinel as text. The engine
+  // still compares null with the current digest before allowing any write.
+  if (name === 'appweave.task.write' && args.expectedDigest === 'null') args.expectedDigest = null;
+  return args;
 }

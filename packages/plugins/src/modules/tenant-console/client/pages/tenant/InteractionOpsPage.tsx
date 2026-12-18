@@ -2,7 +2,7 @@ import { RecordOverlayTitle } from './RecordOverlayTitle';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useContext, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Activity, AppWindow, Gauge, Layers, Monitor } from 'lucide-react';
+import { Activity, Gauge, Layers, Monitor } from 'lucide-react';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -14,7 +14,7 @@ import {
   Skeleton,
   Tag
 } from '@keeco/components/basic';
-import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { useMembersGovernance } from '@keeco/shared/hooks';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
@@ -27,7 +27,8 @@ import {
   type InteractionOpsStatus
 } from '@keeco/shared/api/interactions';
 import { useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
-import DeviceConsolePage from './DeviceConsolePage';
+import { DeviceConsolePage, DeviceStatusTag } from './DeviceConsolePage';
+import { useActivityTime } from './useActivityTime';
 import { AvailabilityFacts } from './InteractionAvailability';
 import './InteractionOpsPage.css';
 
@@ -70,16 +71,16 @@ const statusColors: Record<string, string> = {
   provisioning: 'processing',
   ready: 'success',
   active: 'processing',
-  draining: 'warning',
+  draining: 'processing',
   quarantined: 'error',
   unavailable: 'error',
   closed: 'default'
 };
 const resourceName = (row: Resource) => (labels[row.kind] ?? row.kind) + '资源';
 const statusTag = (row: Resource) => (
-  <Tag color={statusColors[row.status] ?? 'default'} bordered={false}>
+  <DeviceStatusTag color={statusColors[row.status] ?? 'default'}>
     {labels[row.status] ?? row.status}
-  </Tag>
+  </DeviceStatusTag>
 );
 
 function useOwnerNames() {
@@ -104,6 +105,7 @@ function ResourceList({
   selected: string;
   onOpen: (id: string) => void;
 }) {
+  const activityTime = useActivityTime();
   if (!resources.length)
     return <ContentState icon={<Layers size={32} aria-hidden />} title="当前企业没有存活资源" />;
   const columns = [
@@ -143,12 +145,23 @@ function ResourceList({
       key: 'updated',
       render: (row: Resource) => (
         <time dateTime={row.updatedAt} title={formatFullDateTime(row.updatedAt)}>
-          {formatFullDateTime(row.updatedAt).slice(5)}
+          {activityTime(row.updatedAt)}
         </time>
       )
     },
-    { title: '状态', key: 'status', render: statusTag },
-    { title: '原因', key: 'reason', render: (row: Resource) => row.statusReason || '—' }
+    {
+      title: '状态',
+      key: 'status',
+      render: (row: Resource) =>
+        row.statusReason ? (
+          <div className="device-console-stack">
+            <span>{statusTag(row)}</span>
+            <span className="device-console-secondary">{row.statusReason}</span>
+          </div>
+        ) : (
+          statusTag(row)
+        )
+    }
   ];
   return (
     <table className="device-console-table" aria-label="存活资源">
@@ -185,42 +198,25 @@ function ResourceList({
 }
 
 function ResourceDetail({ row, owner }: { row: Resource; owner?: string }) {
-  const Icon = row.kind === 'computer' ? Monitor : AppWindow;
   return (
     <>
-      <DetailSummary
-        icon={<Icon size={20} />}
-        title={resourceName(row)}
-        meta={statusTag(row)}
-        subtitle={`归属 ${owner ?? shortId(row.ownerAccountId)} · 更新于 ${formatFullDateTime(row.updatedAt)}`}
+      <p className="device-console-caption">
+        {owner ?? shortId(row.ownerAccountId)} · 更新于 {formatFullDateTime(row.updatedAt)}
+      </p>
+      <FieldGrid
+        columns={1}
+        items={[
+          { label: '归属成员', value: owner || shortId(row.ownerAccountId) },
+          { label: '资源类型', value: labels[row.kind] ?? row.kind },
+          { label: '资源 ID', value: row.resourceId, copy: true },
+          { label: '更新时间', value: formatFullDateTime(row.updatedAt) },
+          { label: '资源状态', value: statusTag(row) },
+          Boolean(row.statusReason) && { label: '状态原因', value: row.statusReason },
+          { label: '账号 ID', value: row.ownerAccountId, copy: true },
+          { label: '工作区 ID', value: row.workspaceId, copy: true },
+          { label: '创建时间', value: formatFullDateTime(row.createdAt) }
+        ]}
       />
-      {row.statusReason && (
-        <DetailSection title="状态原因">
-          <p className="device-console-detail-text">{row.statusReason}</p>
-        </DetailSection>
-      )}
-      <DetailSection title="归属">
-        <FieldGrid
-          columns={1}
-          items={[
-            { label: '归属成员', value: owner },
-            { label: '账号 ID', value: row.ownerAccountId, copy: true },
-            { label: '工作区 ID', value: row.workspaceId, copy: true, wide: true }
-          ]}
-        />
-      </DetailSection>
-      <DetailSection title="资源">
-        <FieldGrid
-          columns={1}
-          items={[
-            { label: '类型', value: labels[row.kind] ?? row.kind },
-            { label: '状态', value: labels[row.status] ?? row.status },
-            { label: '创建时间', value: formatFullDateTime(row.createdAt) },
-            { label: '更新时间', value: formatFullDateTime(row.updatedAt) },
-            { label: '资源 ID', value: row.resourceId, copy: true, wide: true }
-          ]}
-        />
-      </DetailSection>
     </>
   );
 }
@@ -282,7 +278,7 @@ export default function TenantInteractionOpsPage() {
       title="浏览器与桌面"
       description="查看本企业浏览器与桌面资源的容量、运行条件和恢复清扫。"
       active="ops"
-      onRefresh={refresh}
+      onRefresh={status ? refresh : undefined}
       loading={query.isFetching || gatesQuery.isFetching}
     >
       {query.error && status ? (
@@ -334,10 +330,22 @@ export default function TenantInteractionOpsPage() {
       )}
       <Drawer
         overlaySize="standard"
-        title={<RecordOverlayTitle icon={Monitor}>资源详情</RecordOverlayTitle>}
+        title={
+          <RecordOverlayTitle icon={Monitor}>
+            资源详情
+            {resource && (
+              <span role="heading" aria-level={3} className="device-console-subtitle">
+                {resourceName(resource)}
+              </span>
+            )}
+          </RecordOverlayTitle>
+        }
         rootClassName="device-console-detail"
         footer={
           <div className="device-console-footer">
+            <Button color="primary" variant="filled" onClick={() => setResource('')}>
+              取消
+            </Button>
             <Button type="primary" onClick={() => setResource('')}>
               完成
             </Button>
@@ -507,7 +515,7 @@ function OpsSnapshot({
                         ? 'warning'
                         : 'default'
                   }
-                  bordered={false}
+                  variant="filled"
                 >
                   {labels[event.level] ?? event.level}
                 </Tag>

@@ -1,5 +1,5 @@
 import { MemoryRouter } from 'react-router-dom';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import NodePairingGuidePage from './NodePairingGuidePage';
 import type { PairedNodeRow } from '@keeco/shared/api/interactions';
@@ -69,8 +69,11 @@ describe('TenantNodePairingGuidePage (slice ③ node pairing guide)', () => {
     await waitFor(() => expect(screen.getByText('生效')).toBeDefined());
     expect(screen.getByText('已撤销')).toBeDefined();
     expect(screen.getByText(/device_blocked/)).toBeDefined();
-    // 两行台账的授权域相同（并集语义下同域多节点并列），断言行数而非唯一性。
-    expect(screen.getAllByText('keeco-local')).toHaveLength(2);
+    const rows = screen.getAllByRole('button', { name: '查看详情' });
+    expect(rows).toHaveLength(2);
+    fireEvent.click(rows[1]!);
+    expect(await screen.findByText('keeco-local')).toBeDefined();
+    expect(screen.queryByText('撤销凭据')).toBeNull();
   });
 
   it('issues with the default scope, omits an empty deviceId, and shows the code once', async () => {
@@ -98,6 +101,11 @@ describe('TenantNodePairingGuidePage (slice ③ node pairing guide)', () => {
     expect(screen.getByRole('heading', { name: '配对码' })).toBeDefined();
     expect(screen.getByText('Playwright')).toBeDefined();
     expect(screen.getByText('新设备')).toBeDefined();
+    api.listNodes.mockResolvedValueOnce({ nodes: [node()] });
+    fireEvent.click(screen.getByRole('button', { name: '查看节点' }));
+    expect(await screen.findByText('生效')).toBeDefined();
+    expect(screen.queryByText('ABCD1234EFGH')).toBeNull();
+    expect(document.querySelector('.keeco-qr')).toBeNull();
   });
 
   it('states the account, capability, driver and lifetime before issuing', async () => {
@@ -110,12 +118,12 @@ describe('TenantNodePairingGuidePage (slice ③ node pairing guide)', () => {
     await waitFor(() => expect(api.listNodes).toHaveBeenCalled());
     await clickIssue();
     expect(screen.getAllByText('当前账号').length).toBeGreaterThan(0);
-    expect(
-      screen.getByText(
-        '将为当前账号签发浏览器、Playwright，有效期 10 分钟。未填写设备 ID，按新设备配对。'
-      )
-    ).toBeDefined();
-    expect(screen.getByText(/未填写设备 ID，按新设备配对/)).toBeDefined();
+    const scope = within(screen.getByRole('region', { name: '相关信息' }));
+    expect(scope.getByText('浏览器')).toBeDefined();
+    expect(scope.getByText('Playwright')).toBeDefined();
+    expect(scope.getByText('10 分钟')).toBeDefined();
+    expect(scope.getByText('新设备')).toBeDefined();
+    expect(scope.getByText('1 次')).toBeDefined();
     expect(screen.getByText(/配对码仅展示一次，离开后不可再次查看/)).toBeDefined();
   });
 
@@ -152,7 +160,8 @@ describe('TenantNodePairingGuidePage (slice ③ node pairing guide)', () => {
       </MemoryRouter>
     );
     await waitFor(() => expect(screen.getByText('生效')).toBeDefined());
-    fireEvent.click(screen.getByText('撤销凭据'));
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    fireEvent.click(await screen.findByRole('button', { name: '撤销凭据' }));
     await waitFor(() => expect(screen.getByText(/撤销浏览器节点 /)).toBeDefined());
     fireEvent.click(screen.getByText('确认撤销'));
     await waitFor(() =>
@@ -186,6 +195,8 @@ describe('TenantNodePairingGuidePage (slice ③ node pairing guide)', () => {
       </MemoryRouter>
     );
     await waitFor(() => expect(screen.getByText('已撤销')).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByText('节点详情');
     expect(screen.queryByText('撤销凭据')).toBeNull();
   });
 

@@ -83,7 +83,11 @@ export function credentialAudienceFor(path: string, enterpriseId?: unknown): 'us
   if (/^\/api\/v1\/interactions\/computer-use\/(?:apps|status)$/.test(path)) return 'use';
   if (connectionSetupOperation(path) || /^\/api\/v1\/starmap\/agent-groups(?:\/|$)/.test(path))
     return 'management';
-  if (enterpriseId && enterpriseAuthoringOperation(path)) return 'management';
+  if (
+    enterpriseId &&
+    (enterpriseAuthoringOperation(path) || path === '/api/v1/model-services/connections')
+  )
+    return 'management';
   return path.startsWith('/api/center/v1/') ||
     path.startsWith('/prometheus/') ||
     path === '/api/v1/plugin-harness/lifecycle-status' ||

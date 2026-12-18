@@ -16,11 +16,19 @@ interface Settings {
   status: 'unconfigured' | 'configured' | 'unavailable';
 }
 const endpoint = '/api/v1/data/settings';
-export function DataSettings() {
+export function DataSettings({ close }: { close?: () => void } = {}) {
   const { user } = useAuth();
-  return <DataSettingsForm key={authSubjectId(user)} subjectId={authSubjectId(user)} />;
+  return (
+    <DataSettingsForm key={authSubjectId(user)} subjectId={authSubjectId(user)} close={close} />
+  );
 }
-function DataSettingsForm({ subjectId }: { subjectId?: string }) {
+function DataSettingsForm({
+  subjectId,
+  close
+}: {
+  subjectId?: string;
+  close?: (() => void) | undefined;
+}) {
   useInterfaceLanguage();
   const inputId = useId();
   const client = useQueryClient();
@@ -82,7 +90,12 @@ function DataSettingsForm({ subjectId }: { subjectId?: string }) {
     }
   };
   return (
-    <Space orientation="vertical" style={{ width: '100%' }}>
+    <Space
+      className={close ? 'data-settings-form' : undefined}
+      classNames={{ item: 'data-settings-field' }}
+      orientation="vertical"
+      style={{ width: '100%' }}
+    >
       <label htmlFor={inputId}>{interfaceCopy('语义检索模型')}</label>
       <Select
         id={inputId}
@@ -137,14 +150,26 @@ function DataSettingsForm({ subjectId }: { subjectId?: string }) {
           }
         />
       ) : null}
-      <Button
-        type="primary"
-        loading={pending}
-        disabled={!draft || pending}
-        onClick={() => void save()}
-      >
-        {interfaceCopy('保存')}
-      </Button>
+      {close && (
+        <StatusNotice tone="warning">
+          {interfaceCopy('建立索引会调用模型并可能产生费用。保存设置不会自动建立索引。')}
+        </StatusNotice>
+      )}
+      <div className={close ? 'plugin-workspace-actions' : undefined}>
+        {close && (
+          <Button disabled={pending} onClick={close}>
+            {interfaceCopy('取消')}
+          </Button>
+        )}
+        <Button
+          type="primary"
+          loading={pending}
+          disabled={!draft || pending}
+          onClick={() => void save()}
+        >
+          {interfaceCopy('保存')}
+        </Button>
+      </div>
       {saved ? (
         <StatusNotice as="span" tone="success" role="status">
           {interfaceCopy('已保存')}

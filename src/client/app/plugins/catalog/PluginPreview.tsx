@@ -10,12 +10,14 @@ type Display = NonNullable<ReturnType<typeof bundledCatalogDisplay>>;
 
 export function PluginPreview({
   preview,
+  showSummary,
   entries,
   examples,
   onTry,
   onOpen
 }: {
   preview: NonNullable<Display['preview']>;
+  showSummary: boolean;
   entries: Display['examples'];
   examples: string[];
   onTry: ((prompt: string) => void) | undefined;
@@ -41,7 +43,7 @@ export function PluginPreview({
   );
   return (
     <section className="plugin-preview" aria-label={copy(preview.title)}>
-      <p>{copy(preview.summary)}</p>
+      {showSummary && <p>{copy(preview.summary)}</p>}
       {onOpen ? (
         <ListItemButton variant="row" aria-label={copy(preview.title)} onClick={() => onOpen()}>
           {steps}

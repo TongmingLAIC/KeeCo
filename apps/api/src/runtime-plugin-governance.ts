@@ -1,5 +1,5 @@
 import { HarnessOperationError } from '@keeco/harness';
-import { localizedAssetField } from '@keeco/contracts';
+import { localizedAssetField, parseResourceIcon } from '@keeco/contracts';
 import type { Composition } from '@keeco/plugins/composition';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
@@ -75,6 +75,13 @@ function publicFailure(value: string | null) {
     return null;
   return /[\u4e00-\u9fff]/.test(text) ? text : null;
 }
+
+function catalogIcon(value?: string) {
+  // Opening the management inventory must not contact third-party publishers.
+  const icon = parseResourceIcon(value);
+  return icon && 'src' in icon && icon.src.startsWith('data:') ? { icon: icon.src } : {};
+}
+
 function profileRuntime(id: string, active: boolean): RuntimeCopy {
   const key = serviceKey(id);
   if (!active) return { status: '未确认加载', situation: '当前服务未确认加载', note: '' };
@@ -159,6 +166,7 @@ export function registerRuntimePluginGovernance(
         key: 'profile/' + row.id,
         identifier: row.runtime?.key ?? row.name,
         entryId: row.id,
+        ...catalogIcon(doc.product.icon),
         name: row.runtime?.management?.name ?? (label === '未命名插件' ? row.name : label),
         source: '内置',
         publisher: 'KeeCo',
@@ -209,6 +217,7 @@ export function registerRuntimePluginGovernance(
         key: n ? 'native/' + n.installationId + '/' + n.entryId : doc.product.packageKey,
         identifier: n?.moduleName ?? doc.product.packageKey,
         entryId: n?.entryId ?? doc.product.packageKey.replace(/^harness\./, ''),
+        ...catalogIcon(doc.product.icon),
         name: localizedAssetField(doc.product, 'name', 'zh-CN'),
         source: n
           ? doc.product.publisherOrigin === 'first-party'

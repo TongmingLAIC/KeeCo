@@ -550,3 +550,50 @@ it('opens authorized group details from the devices list and preserves the view 
   expect(screen.queryByRole('complementary')).toBeNull();
   expect(vi.mocked(apiRequest).mock.calls.some(([url]) => url.endsWith('/remove'))).toBe(false);
 });
+
+it('shows only active grants in management, keeps past connections and scopes a diagnostic check to the current pairing', async () => {
+  const user = userEvent.setup();
+  let request: unknown;
+  vi.mocked(apiRequest).mockImplementation(async (url, options) => {
+    if (url.endsWith('/account/connection')) return { mode: 'local', connections: [] };
+    if (url.endsWith('/lan/status'))
+      return {
+        ...status,
+        listener: 'listening',
+        endpoint: 'https://127.0.0.1',
+        pairs: [
+          {
+            ...status.pairs[0],
+            grants: [
+              { revoked: true, expiresAt: '2099-01-01T00:00:00Z' },
+              { revoked: false, expiresAt: '2020-01-01T00:00:00Z' },
+              { revoked: false, expiresAt: '2099-01-01T00:00:00Z' }
+            ]
+          },
+          {
+            ...status.pairs[0],
+            id: 'old',
+            label: '旧设备',
+            peerDeviceId: 'old-peer',
+            state: 'revoked'
+          }
+        ]
+      };
+    if (url.endsWith('/lan/check-connection')) {
+      request = options?.body;
+      return {};
+    }
+    throw new Error(url);
+  });
+  show();
+  await user.click(await screen.findByRole('button', { name: '管理连接' }));
+  const row = await screen.findByRole('row', { name: /笔记本/ });
+  expect(within(row).getByRole('cell', { name: '1' })).toBeTruthy();
+  expect(screen.getByRole('row', { name: /旧设备.*已撤销/ })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '网络诊断' }));
+  expect(screen.queryByText('旧设备')).toBeNull();
+  await user.click(screen.getByRole('button', { name: '检测连接' }));
+  await waitFor(() => expect(request).toEqual({ pairingId: 'pair' }));
+  await user.click(screen.getByRole('button', { name: '返回全景拓扑' }));
+  expect(screen.getByRole('tab', { name: '拓扑图', selected: true })).toBeTruthy();
+});

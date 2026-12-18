@@ -154,11 +154,7 @@ export default function CenterLandingPage() {
             }
             to={workspaces ? href(workspaces.to) : undefined}
           />
-          <HomeRequestsMetric
-            figures={figures}
-            unit={null}
-            to={usageHref({ metric: 'requests', group: 'byTenant' })}
-          />
+          <HomeRequestsMetric figures={figures} unit={null} to={usageHref({})} />
           <PlatformHomeStatus to={href('/center/instances')} />
         </MetricGrid>
         <HomeTrendPanel
@@ -212,7 +208,7 @@ export default function CenterLandingPage() {
               columns={[
                 {
                   title: '企业',
-                  width: '31%',
+                  width: '32.3%',
                   render: (_, row) => {
                     const tenant = byId.get(row.id);
                     return tenant ? (
@@ -226,7 +222,7 @@ export default function CenterLandingPage() {
                 },
                 {
                   title: '调用次数',
-                  width: '24%',
+                  width: '23.4%',
                   render: (_, row) => row.requestCount.toLocaleString()
                 },
                 {

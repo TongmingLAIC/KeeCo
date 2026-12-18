@@ -448,6 +448,8 @@
       "exchangeRates": "汇率",
       "resourceGrants": "资源授权",
       "audit": "审计日志",
+      "enterpriseUsage": "企业用量分析",
+      "enterpriseAudit": "企业审计日志",
       "enterpriseIntegration": "企业集成",
       "tags": "标签"
     }

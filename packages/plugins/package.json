@@ -6,6 +6,86 @@
   "type": "module",
   "exports": {
     "./package.json": "./package.json",
+    "./system-alarms/icon.svg": {
+      "browser": "./src/modules/system-alarms/icon.svg",
+      "import": "./src/modules/system-alarms/icon.svg"
+    },
+    "./system-app-usage/icon.svg": {
+      "browser": "./src/modules/system-app-usage/icon.svg",
+      "import": "./src/modules/system-app-usage/icon.svg"
+    },
+    "./system-bluetooth/icon.svg": {
+      "browser": "./src/modules/system-bluetooth/icon.svg",
+      "import": "./src/modules/system-bluetooth/icon.svg"
+    },
+    "./system-calendar/icon.svg": {
+      "browser": "./src/modules/system-calendar/icon.svg",
+      "import": "./src/modules/system-calendar/icon.svg"
+    },
+    "./system-calls/icon.svg": {
+      "browser": "./src/modules/system-calls/icon.svg",
+      "import": "./src/modules/system-calls/icon.svg"
+    },
+    "./system-contacts/icon.svg": {
+      "browser": "./src/modules/system-contacts/icon.svg",
+      "import": "./src/modules/system-contacts/icon.svg"
+    },
+    "./system-device-actions/icon.svg": {
+      "browser": "./src/modules/system-device-actions/icon.svg",
+      "import": "./src/modules/system-device-actions/icon.svg"
+    },
+    "./system-folders/icon.svg": {
+      "browser": "./src/modules/system-folders/icon.svg",
+      "import": "./src/modules/system-folders/icon.svg"
+    },
+    "./system-home/icon.svg": {
+      "browser": "./src/modules/system-home/icon.svg",
+      "import": "./src/modules/system-home/icon.svg"
+    },
+    "./system-location/icon.svg": {
+      "browser": "./src/modules/system-location/icon.svg",
+      "import": "./src/modules/system-location/icon.svg"
+    },
+    "./system-motion/icon.svg": {
+      "browser": "./src/modules/system-motion/icon.svg",
+      "import": "./src/modules/system-motion/icon.svg"
+    },
+    "./system-music/icon.svg": {
+      "browser": "./src/modules/system-music/icon.svg",
+      "import": "./src/modules/system-music/icon.svg"
+    },
+    "./system-notification-access/icon.svg": {
+      "browser": "./src/modules/system-notification-access/icon.svg",
+      "import": "./src/modules/system-notification-access/icon.svg"
+    },
+    "./system-phone-settings/icon.svg": {
+      "browser": "./src/modules/system-phone-settings/icon.svg",
+      "import": "./src/modules/system-phone-settings/icon.svg"
+    },
+    "./system-photos/icon.svg": {
+      "browser": "./src/modules/system-photos/icon.svg",
+      "import": "./src/modules/system-photos/icon.svg"
+    },
+    "./system-reminders/icon.svg": {
+      "browser": "./src/modules/system-reminders/icon.svg",
+      "import": "./src/modules/system-reminders/icon.svg"
+    },
+    "./system-sms/icon.svg": {
+      "browser": "./src/modules/system-sms/icon.svg",
+      "import": "./src/modules/system-sms/icon.svg"
+    },
+    "./system-weather/icon.svg": {
+      "browser": "./src/modules/system-weather/icon.svg",
+      "import": "./src/modules/system-weather/icon.svg"
+    },
+    "./device-execution/icon.svg": {
+      "browser": "./src/modules/device-execution/icon.svg",
+      "import": "./src/modules/device-execution/icon.svg"
+    },
+    "./wechat/icon.svg": {
+      "browser": "./src/modules/wechat/icon.svg",
+      "import": "./src/modules/wechat/icon.svg"
+    },
     "./compatibility/dsh": {
       "types": "./dist/compatibility/dsh/client-target.d.ts",
       "import": "./dist/compatibility/dsh/client-target.js"
@@ -42,6 +122,22 @@
       "import": "./src/modules/appweave/icon.svg"
     },
     "./authoring": "./dist/modules/authoring/index.js",
+    "./authoring/agent-creator/icon.svg": {
+      "browser": "./src/modules/authoring/agent-creator/icon.svg",
+      "import": "./src/modules/authoring/agent-creator/icon.svg"
+    },
+    "./authoring/agent-optimizer/icon.svg": {
+      "browser": "./src/modules/authoring/agent-optimizer/icon.svg",
+      "import": "./src/modules/authoring/agent-optimizer/icon.svg"
+    },
+    "./authoring/skill-creator/icon.svg": {
+      "browser": "./src/modules/authoring/skill-creator/icon.svg",
+      "import": "./src/modules/authoring/skill-creator/icon.svg"
+    },
+    "./authoring/skill-optimizer/icon.svg": {
+      "browser": "./src/modules/authoring/skill-optimizer/icon.svg",
+      "import": "./src/modules/authoring/skill-optimizer/icon.svg"
+    },
     "./authoring/icon.svg": {
       "browser": "./src/modules/authoring/icon.svg",
       "import": "./src/modules/authoring/icon.svg"
@@ -3597,6 +3693,10 @@
     "src/modules/projects/client",
     "src/modules/authoring/client",
     "src/modules/authoring/keeco.yaml",
+    "src/modules/authoring/agent-creator/icon.svg",
+    "src/modules/authoring/agent-optimizer/icon.svg",
+    "src/modules/authoring/skill-creator/icon.svg",
+    "src/modules/authoring/skill-optimizer/icon.svg",
     "src/modules/authoring/icon.svg",
     "src/modules/authoring/skills",
     "src/modules/command-plan/keeco.yaml",

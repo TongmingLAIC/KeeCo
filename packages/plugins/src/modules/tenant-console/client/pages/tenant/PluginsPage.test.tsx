@@ -28,10 +28,29 @@ describe('插件列表', () => {
     vi.clearAllMocks();
   });
 
+  it('详情加载失败时提供刷新与返回入口，避免直接显示服务错误', async () => {
+    vi.mocked(pluginGovernanceApi.list).mockRejectedValue(new Error('internal list error'));
+    vi.mocked(pluginGovernanceApi.detail).mockRejectedValue(new Error('internal plugin error'));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/?plugin=text-tools']}>
+          <ManagementScopeContext.Provider value={{ tenantId: 'tenant' }}>
+            <PluginsPage />
+          </ManagementScopeContext.Provider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText('插件详情读取失败')).toBeTruthy();
+    expect(screen.queryByText(/internal .* error/)).toBeNull();
+    expect(screen.getByRole('button', { name: '返回插件列表' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '刷新列表' })).toBeTruthy();
+  });
+
   it('在记录里保留最后一条插件的运行情况', async () => {
     vi.mocked(pluginGovernanceApi.list).mockResolvedValue({
       observedAt: '2026-11-05T02:12:00.000Z',
       entries: rows.map(([name, identifier, version, situation, note], index) => ({
+        icon: index === 0 ? 'data:image/svg+xml;base64,PHN2Zy8+' : undefined,
         key: identifier,
         name,
         identifier,
@@ -83,6 +102,10 @@ describe('插件列表', () => {
     expect(screen.getByRole('button', { name: '刷新' }).getAttribute('aria-busy')).toBe('false');
     expect(screen.getByRole('status').querySelector('.loading-logo')).toBeTruthy();
     const last = await waitFor(() => screen.getByRole('link', { name: /记忆 · keeco.memory/ }));
+    const first = screen.getByRole('link', { name: /文本规范化 · text-tools/ });
+    expect(first.querySelector('img')?.getAttribute('src')).toBe(
+      'data:image/svg+xml;base64,PHN2Zy8+'
+    );
     expect(last.textContent).toContain('记忆服务可用');
     expect(last.textContent).toContain('只读');
     expect(last.textContent).toContain('随产品提供');

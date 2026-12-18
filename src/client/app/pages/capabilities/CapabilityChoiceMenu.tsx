@@ -14,11 +14,13 @@ export function CapabilityChoiceMenu({
   title,
   choices,
   busy,
+  trailingIcon,
   onChoose
 }: {
   title: string;
   choices: CapabilityChoice[];
   busy?: boolean;
+  trailingIcon?: ReactNode;
   onChoose(choice: CapabilityChoice): void;
 }) {
   return (
@@ -36,7 +38,7 @@ export function CapabilityChoiceMenu({
             {choice.icon}
             <span>{choice.label}</span>
             <small aria-hidden>{choice.note}</small>
-            <ChevronRight size={15} aria-hidden />
+            {trailingIcon ?? <ChevronRight size={15} aria-hidden />}
           </span>
         )
       }))}

@@ -56,6 +56,18 @@ function readSource(row: Record<string, SqliteValue>) {
   };
 }
 
+export async function initializeLinkeeDelivery(db: Pick<SqliteDatabase, 'migrate'>) {
+  await db.migrate('knowledge-linkee-delivery', 1, [
+    {
+      sql: `CREATE TABLE knowledge_linkee_delivery (
+          tenant_id TEXT NOT NULL, owner_id TEXT NOT NULL, origin TEXT NOT NULL,
+          installation_id TEXT NOT NULL, session_id TEXT, last_edition TEXT,
+          PRIMARY KEY(tenant_id,owner_id,origin)
+        )`
+    }
+  ]);
+}
+
 export class KnowledgeSubscriptionPlans {
   private readonly previews = new Map<string, { expires: number; imageHosts: Set<string> }>();
   /** Authorized TTS model ids; injected by the host assembly for save validation. */
@@ -99,6 +111,7 @@ export class KnowledgeSubscriptionPlans {
   ) {}
 
   async initialize() {
+    await initializeLinkeeDelivery(this.db);
     await this.db.migrate('knowledge-subscription-plans', 1, [
       {
         sql: `CREATE TABLE knowledge_subscription_plans (
@@ -571,12 +584,13 @@ export class KnowledgeSubscriptionPlans {
   list(actor: LocalActor) {
     return this.admitted(actor, async () => {
       const customSources = await this.customSources(actor.ownerId);
+      const builtins = await this.builtinSources();
       return {
-        sources: [
-          ...new Set(
-            [...(await this.builtinSources()), ...customSources].map((source) => source.name)
-          )
-        ],
+        sources: [...new Set([...builtins, ...customSources].map((source) => source.name))],
+        builtinSources: builtins.map(({ name, listing }) => ({
+          name,
+          hostname: new URL(listing).hostname
+        })),
         ...(customSources.length ? { customSources } : {}),
         videoAvailable: await this.videoAvailable(),
         plans: (
