@@ -37,6 +37,8 @@ const failures: Record<string, string> = {
   video_poll_retry: '暂时无法查询上游，系统将继续重试。',
   video_cancel_retry: '尚未确认取消，系统将继续重试。',
   video_delivery_retry: '视频下载未完成，系统将继续重试。',
+  video_last_frame_delivery_retry: '尾帧下载未完成，视频已可下载，系统将继续重试尾帧。',
+  video_output_expired: '视频输出已过期，无法下载；如仍需要，请重新生成。',
   video_recovery_retry: '任务恢复处理中，系统将继续重试。'
 };
 export function ModelVideoJobs({ modelId }: { modelId: string }) {
