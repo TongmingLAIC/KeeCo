@@ -240,6 +240,43 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(screen.getByText('失败 429')).toBeTruthy();
   });
 
+  it('opens the enterprise request summary with access to failures and detailed filters', () => {
+    traces.push({
+      requestId: '20260717120000abcdef123456',
+      tenantId: 'Tenant123456',
+      userId: 'user-1',
+      userDisplayName: '张三',
+      callerType: 'tl_agent',
+      platformModel: 'model-demo',
+      status: 'failed',
+      statusCode: 429,
+      latencyMs: 500,
+      totalTokens: 1490,
+      createdAt: '2026-07-17T12:00:00Z'
+    });
+    render(
+      <AntdApp>
+        <ManagementScopeContext.Provider value={{ tenantId: 'Tenant123456' }}>
+          <MemoryRouter initialEntries={['/tenant/traces?tid=Tenant123456']}>
+            <GatewayRequestTracesPage />
+          </MemoryRouter>
+        </ManagementScopeContext.Provider>
+      </AntdApp>
+    );
+    const list = getElement('.gateway-request-list');
+    expect(Array.from(list.querySelectorAll('thead th'), (cell) => cell.textContent)).toEqual([
+      '模型',
+      '用户',
+      '调用方',
+      'Token',
+      '状态'
+    ]);
+    expect(getElement('button[aria-label="查看失败详情 429"]').textContent).toBe('失败');
+    fireEvent.click(getRoleElement(list, 'button', '筛选与明细'));
+    expect(list.querySelector('thead')?.textContent).toContain('时间');
+    expect(screen.getByText('失败 429')).toBeTruthy();
+  });
+
   it('renders compact cells with whole-number tokens and a link into the request', () => {
     traces.push({
       requestId: '20260717120000abcdef123456',
