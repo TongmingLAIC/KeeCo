@@ -273,6 +273,13 @@ function officeCommands(value: unknown, language: string): unknown {
     setSheetWhitespace: interfaceCopy('设置页间空白', {}, language),
     setSheetZeroHeight: interfaceCopy('设置默认行高为零', {}, language),
     setSheetAutoPageBreaks: interfaceCopy('设置自动分页', {}, language),
+    insertTableRow: interfaceCopy('插入表格行', {}, language),
+    insertTableColumn: interfaceCopy('插入表格列', {}, language),
+    deleteTableRow: interfaceCopy('删除表格行', {}, language),
+    deleteTableColumn: interfaceCopy('删除表格列', {}, language),
+    splitTable: interfaceCopy('拆分表格', {}, language),
+    deleteTable: interfaceCopy('删除表格', {}, language),
+    convertTableToText: interfaceCopy('表格转换为文本', {}, language),
     setSlideSize: interfaceCopy('设置幻灯片比例', {}, language),
     setElementOrder: interfaceCopy('调整对象层次', {}, language)
   };
@@ -337,7 +344,9 @@ function officeCommands(value: unknown, language: string): unknown {
     fit: '适应窗口',
     hide: '隐藏',
     zeroHeight: '行高为零',
-    autoPageBreaks: '自动分页'
+    autoPageBreaks: '自动分页',
+    atColumn: '起始列',
+    separator: '分隔符'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
