@@ -49,6 +49,15 @@
   margin: 0;
   line-height: var(--keeco-leading-body);
 }
+.matter-history-member-role,
+.matter-history-member-left {
+  margin-left: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.matter-history-member-left {
+  font-style: italic;
+}
 .matter-history-events {
   list-style: none;
   padding: 0;

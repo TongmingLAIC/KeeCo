@@ -14,6 +14,12 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   error: null as Error | null,
   data: { data: [] } as MatterListResponse,
+  members: [] as Array<{
+    principal: { type: 'human'; id: string };
+    role: 'owner' | 'contributor' | 'reviewer' | 'observer';
+    status: 'active' | 'removed';
+    leftAt?: string | null;
+  }>,
   detail: vi.fn()
 }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -26,7 +32,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   useMatter: () => ({ data: mocks.data.data[0] }),
   useMatterMemory: () => ({ data: { text: '保留的历史正文' } }),
   useMatterFacts: () => ({ data: { data: [] } }),
-  useMatterMembers: () => ({ data: { data: [] } }),
+  useMatterMembers: () => ({ data: { data: mocks.members } }),
   useMatterEvents: () => ({ data: { data: [] } }),
   useMatters: (params: unknown, options: unknown) => {
     mocks.query(params, options);
@@ -37,7 +43,7 @@ vi.mock('@keeco/plugins/work-management/client/hooks', () => ({
   useMatter: () => ({ data: mocks.data.data[0] }),
   useMatterMemory: () => ({ data: { text: '保留的历史正文' } }),
   useMatterFacts: () => ({ data: { data: [] } }),
-  useMatterMembers: () => ({ data: { data: [] } }),
+  useMatterMembers: () => ({ data: { data: mocks.members } }),
   useMatterEvents: () => ({ data: { data: [] } }),
   useMatters: (params: unknown, options: unknown) => {
     mocks.query(params, options);
@@ -76,6 +82,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.status = 'authenticated';
   mocks.error = null;
+  mocks.members = [];
   mocks.data = {
     data: [
       {
@@ -152,6 +159,26 @@ it('opens read-only history and returns to the original filtered list', () => {
   expect(screen.getByLabelText('当前地址').textContent).toBe(
     '/matters?relationship=owned&keyword=质量'
   );
+});
+it('marks a member who left the matter instead of listing them as still active', () => {
+  mocks.members = [
+    {
+      principal: { type: 'human', id: 'owner' },
+      role: 'owner',
+      status: 'active',
+      leftAt: null
+    },
+    {
+      principal: { type: 'human', id: 'gone' },
+      role: 'contributor',
+      status: 'removed',
+      leftAt: '2026-09-07T09:00:00Z'
+    }
+  ];
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText('负责人')).toBeTruthy();
+  expect(screen.getByText(/离开于 2026/)).toBeTruthy();
+  expect(screen.getAllByText('参与者')).toHaveLength(1);
 });
 it('opens a direct historical link without starting or editing a workflow', () => {
   page('/matter?matterId=matter-1');
