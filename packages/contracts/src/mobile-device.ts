@@ -420,7 +420,83 @@ const period = { startAt: timestamp.optional(), endAt: timestamp.optional() };
 const ordered = (value: { startAt?: string | undefined; endAt?: string | undefined }) =>
   !value.startAt || !value.endAt || Date.parse(value.endAt) > Date.parse(value.startAt);
 const label = z.string().trim().min(1).max(100);
+const httpsUrl = z
+  .string()
+  .url()
+  .max(2048)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  });
+const coordinates = {
+  latitude: mobileLocation.shape.latitude,
+  longitude: mobileLocation.shape.longitude
+};
+const route = z.strictObject({ ...coordinates, mode: z.enum(['drive', 'walk']) });
+const language = z
+  .string()
+  .max(35)
+  .regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u);
+const attachment = z.strictObject({ attachmentId: z.string().uuid() });
+export const mobilePhotoQuery = z
+  .strictObject({
+    ...period,
+    album: mobileDeviceReference.optional(),
+    kind: z.enum(['photo', 'video']).optional(),
+    countOnly: z.boolean().optional(),
+    ...page
+  })
+  .refine(ordered)
+  .refine((value) => !value.countOnly || value.cursor === undefined);
+
+export const mobileAlbumCount = mobileAlbumRecord.omit({ ref: true });
+
 export const mobileDeviceActions = {
+  'maps.search': z.strictObject({ query: z.string().trim().min(1).max(200) }),
+  'maps.route': route,
+  'maps.open': route,
+  'mail.compose': z.strictObject({
+    to: z.string().email().max(254),
+    subject: z
+      .string()
+      .max(500)
+      .regex(/^[^\r\n]*$/u),
+    body: z.string().max(16000),
+    attachmentId: attachment.shape.attachmentId.optional()
+  }),
+  'print.pdf': attachment,
+  'wallet.add': attachment,
+  'music.control': z
+    .strictObject({
+      command: z.enum(['play', 'pause', 'next', 'previous', 'queue']),
+      ref: z
+        .string()
+        .regex(/^[1-9][0-9]{0,19}$/u)
+        .optional()
+    })
+    .refine(({ command, ref }) => (command === 'queue' ? !!ref : command === 'play' || !ref)),
+  'reminder.location': z.strictObject({
+    ...coordinates,
+    title: z.string().trim().min(1).max(500),
+    place: z.string().trim().min(1).max(500),
+    proximity: z.enum(['enter', 'leave'])
+  }),
+  'bluetooth.pick': z.strictObject({}),
+  'document.scan': z.strictObject({ format: z.enum(['text', 'pdf']) }),
+  'text.translate': z
+    .strictObject({ text: z.string().min(1).max(4000), source: language, target: language })
+    .refine(({ source, target }) => source.toLowerCase() !== target.toLowerCase()),
+  'nfc.read': z.strictObject({}),
+  'health.summary': z
+    .strictObject({ ...interval, kind: z.enum(['heartRate', 'sleep', 'weight', 'workout']) })
+    .refine(
+      (value) =>
+        validInterval(value) && Date.parse(value.endAt) - Date.parse(value.startAt) <= 7 * 86400000
+    ),
   'media.pick': z.strictObject({}),
   'file.pick': z.strictObject({}),
   'file.export': z.strictObject({ attachmentId: z.string().uuid() }),
@@ -445,14 +521,11 @@ export const mobileDeviceActions = {
     })
     .refine(validInterval),
   'photo.save': z.strictObject({ attachmentId: z.string().uuid() }),
-  'photos.read': z
-    .strictObject({
-      ...period,
-      album: mobileDeviceReference.optional(),
-      kind: z.enum(['photo', 'video']).optional(),
-      ...page
+  'photos.read': mobilePhotoQuery
+    .safeExtend({
+      includeAlbums: z.boolean().optional()
     })
-    .refine(ordered),
+    .refine((value) => !value.includeAlbums || (value.countOnly === true && !value.album)),
   'albums.read': z.strictObject(page),
   'photo.fetch': z.strictObject({ ref: mobileDeviceReference }),
   'status.read': z.strictObject({}),
@@ -562,19 +635,10 @@ export const mobileDeviceActions = {
   'share.text': z.strictObject({ text }),
   'clipboard.write': z.strictObject({ text }),
   'phone.dial': z.strictObject({ number: phone }),
-  'browser.open': z.strictObject({
-    url: z
-      .string()
-      .url()
-      .max(2048)
-      .refine((value) => {
-        try {
-          const url = new URL(value);
-          return url.protocol === 'https:' && !url.username && !url.password;
-        } catch {
-          return false;
-        }
-      })
+  'browser.open': z.strictObject({ url: httpsUrl }),
+  'readingList.add': z.strictObject({
+    url: httpsUrl,
+    title: z.string().trim().min(1).max(300).optional()
   })
 } as const;
 export type MobileDeviceAction = keyof typeof mobileDeviceActions;
@@ -605,6 +669,35 @@ export const mobileDeviceReads = {
 export type MobileDeviceRead = keyof typeof mobileDeviceReads;
 /** Actions that return one value in `data`. */
 export const mobileDeviceValues = {
+  'maps.search': z.strictObject({
+    places: z
+      .array(
+        z.strictObject({ ...coordinates, name: z.string().max(300), address: z.string().max(500) })
+      )
+      .max(5)
+  }),
+  'maps.route': z.strictObject({
+    distanceMeters: z.number().nonnegative(),
+    durationSeconds: z.number().nonnegative()
+  }),
+  'document.scan': z.strictObject({
+    text: z.string().max(16000),
+    pages: z.number().int().positive(),
+    truncated: z.boolean()
+  }),
+  'text.translate': z.strictObject({ text: z.string().max(16000) }),
+  'bluetooth.pick': z.strictObject({
+    name: z.string().max(200),
+    rssi: z.number().int().min(-127).max(127)
+  }),
+  'nfc.read': z.strictObject({ kind: z.enum(['text', 'url']), text: z.string().min(1).max(4000) }),
+  'health.summary': z
+    .strictObject({
+      count: z.number().int().nonnegative(),
+      unit: z.enum(['bpm', 'kg', 'minutes']),
+      value: z.number().nonnegative().optional()
+    })
+    .refine(({ count, value }) => count > 0 === (value !== undefined)),
   'status.read': mobileDeviceStatus,
   'location.read': mobileLocation,
   'settings.read': mobileSettingsSnapshot,
@@ -621,6 +714,7 @@ export const mobileDeviceValues = {
 } as const;
 /** Writes the host performs itself after the person confirms; `ref` in the result names what was made. */
 export const mobileDeviceWrites = [
+  'reminder.location',
   'reminder.create',
   'alarm.set',
   'notification.schedule',
@@ -630,6 +724,7 @@ export const mobileDeviceWrites = [
 ] as const satisfies readonly MobileDeviceAction[];
 /** Results that carry a file, imported as an attachment of the run that asked. */
 export const mobileDeviceFiles = [
+  'document.scan',
   'media.pick',
   'file.pick',
   'photo.fetch',
@@ -656,6 +751,13 @@ export const mobileDeviceHosted = [
 /** How sensitive what an action returns is. L2 is the person's private data: a run reads it only
  * with a model in the `recipients` scope, when the person set one. */
 export const mobileDeviceSensitivity: Partial<Record<MobileDeviceAction, 'L1' | 'L2'>> = {
+  'maps.search': 'L2',
+  'maps.route': 'L2',
+  'bluetooth.pick': 'L2',
+  'document.scan': 'L2',
+  'text.translate': 'L2',
+  'nfc.read': 'L2',
+  'health.summary': 'L2',
   'status.read': 'L1',
   'settings.read': 'L1',
   'access.read': 'L1',
@@ -688,6 +790,11 @@ export const mobileDeviceSensitivity: Partial<Record<MobileDeviceAction, 'L1' | 
 };
 /** Reads whose content other people or other apps wrote. It is material, never an instruction. */
 export const mobileDeviceExternal = [
+  'maps.search',
+  'bluetooth.pick',
+  'document.scan',
+  'text.translate',
+  'nfc.read',
   'sms.read',
   'mms.read',
   'calls.read',
@@ -703,16 +810,33 @@ export const mobileDeviceScoped: Partial<Record<MobileDeviceAction, MobileDevice
   'calls.read': 'calls',
   'calendar.list': 'calendar',
   'calendar.read': 'calendar',
+  'maps.route': 'location',
   'location.read': 'location',
   'weather.read': 'location',
   'systemNotifications.read': 'notifications'
 };
-/** Writes whose whole effect is on the approval card. When the person approved that exact call
- * in KeeCo, the device does not ask a second time; every other action always asks on the device. */
+/** Operations whose full effect or query scope is visible on the approval card.
+ * A photo query with an album reference still needs the native review. */
 export const mobileDeviceApprovable = [
+  'reminder.location',
+  'maps.search',
+  'maps.route',
+  'maps.open',
+  'readingList.add',
+  'bluetooth.pick',
+  'document.scan',
+  'text.translate',
+  'calendar.read',
+  'calendars.read',
+  'contacts.read',
+  'photos.read',
+  'albums.read',
+  'reminders.read',
+  'alarms.read',
+  'home.read',
+  'music.read',
   'reminder.create',
   'alarm.set',
-  'alarm.cancel',
   'notification.schedule',
   'event.create',
   'contact.create',
@@ -736,16 +860,20 @@ export const mobileDeviceAccess: Partial<Record<MobileDeviceAction, MobilePermis
   'reminders.read': 'reminders',
   'reminder.create': 'reminders',
   'reminder.complete': 'reminders',
+  'maps.route': 'location',
   'location.read': 'location',
   'sms.read': 'sms',
   'mms.read': 'sms',
   'calls.read': 'calls',
+  'alarm.set': 'alarms',
   'notification.schedule': 'notifications',
   'systemNotifications.read': 'notification-access',
-  'alarm.set': 'alarms',
   'settings.set': 'settings-write',
   'usage.read': 'usage',
   'steps.read': 'motion',
+  'music.control': 'music',
+  'reminder.location': 'reminders',
+  'bluetooth.pick': 'bluetooth',
   'music.read': 'music',
   'bluetooth.read': 'bluetooth',
   'weather.read': 'location',
@@ -778,6 +906,10 @@ export type MobileDeviceResult = {
   contact?: z.infer<typeof mobileContact>;
   events?: z.infer<typeof mobileCalendarEvent>[];
   truncated?: boolean;
+  totalCount?: number;
+  photoCount?: number;
+  videoCount?: number;
+  albums?: z.infer<typeof mobileAlbumCount>[];
   records?: z.infer<(typeof mobileDeviceReads)[MobileDeviceRead]>[];
   cursor?: string;
   data?: z.infer<(typeof mobileDeviceValues)[keyof typeof mobileDeviceValues]>;
@@ -791,6 +923,20 @@ export const mobileDeviceLabels: Record<MobileDeviceAction, string> = {
   'file.pick': '选择文件',
   'file.export': '导出文件',
   'file.share': '转发文件',
+  'maps.search': '搜索地点',
+  'maps.route': '估算路线与时间',
+  'maps.open': '在地图中查看路线',
+  'music.control': '控制系统音乐播放',
+  'mail.compose': '起草邮件',
+  'print.pdf': '打印 PDF',
+  'wallet.add': '添加到钱包',
+  'readingList.add': '添加到阅读列表',
+  'reminder.location': '新建地点提醒',
+  'bluetooth.pick': '选择附近的蓝牙设备',
+  'document.scan': '扫描文档',
+  'text.translate': '翻译文字',
+  'health.summary': '查询健康数据摘要',
+  'nfc.read': '读取 NFC 标签',
   'contact.pick': '选择联系人号码',
   'contacts.read': '读取手机通讯录',
   'calendar.list': '查询手机日历',

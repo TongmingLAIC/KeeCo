@@ -104,7 +104,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 32L
+    private const val PROTOCOL_MINOR = 33L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -210,6 +210,7 @@ object KeecoNativeBridge {
         "model.settings.get",
         "model.settings.save",
         "model.provider.save",
+        "model.provider.importGateway",
         "model.model.save",
         "model.catalog",
         "model.check",
@@ -349,6 +350,7 @@ object KeecoNativeBridge {
         "model.settings.get" to "model.settings.get",
         "model.settings.save" to "model.settings.save",
         "model.provider.save" to "model.provider.save",
+        "model.provider.importGateway" to "model.provider.importGateway",
         "model.model.save" to "model.model.save",
         "model.catalog" to "model.catalog",
         "model.check" to "model.check",
@@ -818,6 +820,21 @@ object KeecoNativeBridge {
                 val name = payload["defaultModelName"]
                 if (name != null) body["defaultModelName"] = name
                 TrustedWire.write(body)
+            }
+            "model.provider.importGateway" -> {
+                val origin = payload?.get("origin") as? String
+                val ticket = payload?.get("ticket") as? String
+                val providerKey = payload?.get("providerKey") as? String
+                val name = payload?.get("name") as? String
+                if (payload == null || payload.size != 4 ||
+                    origin == null || origin.length > 320 || !origin.matches(Regex("https://[^/@?#\\s]+")) ||
+                    ticket == null || !ticket.matches(Regex("[A-Za-z0-9_-]{43}")) ||
+                    providerKey == null || !PROVIDER_KEY_PATTERN.matches(providerKey) ||
+                    name.isNullOrBlank() || name.length > 256) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(payload)
             }
             "model.provider.save" -> {
                 if (!validModelProviderSavePayload(payload)) {

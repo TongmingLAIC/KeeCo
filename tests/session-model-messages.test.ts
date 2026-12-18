@@ -161,7 +161,7 @@ describe('one reply per actual model dispatch', () => {
       JSON.stringify(await h.store.listEvents(scope, sessionId, { afterSeq: -1 }))
     ).not.toMatch(/先核对|private/);
   });
-  it('keeps successful catalogue preambles in the receipt and out of the public conversation', async () => {
+  it('projects public text alongside catalogue calls without publishing private blocks', async () => {
     const h = await fixture();
     const call: CallCorrelationRecord = {
       ...reply('lookup', '', '2026-10-01T00:00:01Z'),
@@ -174,9 +174,16 @@ describe('one reply per actual model dispatch', () => {
         ]
       }
     };
-    expect(await projectSessionModelMessage(h.store, scope, sessionId, run, call)).toBe(false);
+    expect(readSessionModelMessage(call)).toEqual({
+      text: '我先查询目录。',
+      status: 'succeeded',
+      failure: null
+    });
+    expect(await projectSessionModelMessage(h.store, scope, sessionId, run, call)).toBe(true);
     await h.projection.advance(scope, sessionId);
-    expect(await h.store.listItems(scope, sessionId)).toEqual([]);
+    expect((await h.store.listItems(scope, sessionId)).map((item) => item.itemId)).toEqual([
+      'message:run:lookup'
+    ]);
     expect(
       readSessionModelMessage({ ...call, receipt: { ...call.receipt!, outcome: 'failed' } })?.text
     ).toBe('我先查询目录。');
@@ -246,7 +253,7 @@ describe('one reply per actual model dispatch', () => {
         const items = await store.listItems(scope, sessionId);
         expect(items.map((item) => item.itemId)).toEqual(['message:run:lookup']);
         expect(items[0]?.payload).toMatchObject({
-          outputLength: 0,
+          outputLength: '我先查询目录。'.length,
           reasoningSummaryLength: summary.length,
           answeringInputSeq: 4,
           timelineAt: at
@@ -258,8 +265,11 @@ describe('one reply per actual model dispatch', () => {
           resources: { getSurface: async () => null },
           runBelongsToSession: async () => false
         });
-        expect(hydrated[0]?.payload).toMatchObject({ text: '', reasoningSummary: summary });
-        expect(JSON.stringify(hydrated)).not.toMatch(/private|我先查询目录/);
+        expect(hydrated[0]?.payload).toMatchObject({
+          text: '我先查询目录。',
+          reasoningSummary: summary
+        });
+        expect(JSON.stringify(hydrated)).not.toContain('private');
         const commit = createSessionModelReceiptProjector(store, runs, projectionLedger);
         expect(await commit(run.runId, 'lookup')).toBe(true);
       } finally {
@@ -473,12 +483,12 @@ describe('one reply per actual model dispatch', () => {
   });
 });
 
-it('omits legacy lookup narration while preserving an interrupted message', () => {
+it('keeps legacy public text on both successful and interrupted lookups', () => {
   const call = {
     kind: 'model' as const,
     result: { content: '正在查询', toolCalls: [{ name: 'tools.load' }] },
     error: null
   };
-  expect(readLegacySessionModelMessage({ ...call, status: 'succeeded' })).toBeNull();
+  expect(readLegacySessionModelMessage({ ...call, status: 'succeeded' })?.text).toBe('正在查询');
   expect(readLegacySessionModelMessage({ ...call, status: 'failed' })?.text).toBe('正在查询');
 });

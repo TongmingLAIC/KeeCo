@@ -182,8 +182,9 @@ class KeecoBridgePlugin : Plugin() {
          * any pending back intent as UNKNOWN (its consulted document is
          * going away).
          */
-        private fun onMainFrameNavigationStarted() {
+        private fun onMainFrameNavigationStarted(view: WebView) {
             synchronized(frameStateLock) {
+                if (channelWebView !== view) return
                 frameGeneration += 1
                 mainFrameLoadState = MainFrameLoadState.LOADING
                 mainFrameReplyProxy = null
@@ -193,8 +194,10 @@ class KeecoBridgePlugin : Plugin() {
         }
 
         /** Called when the (main-frame) document finished committing. */
-        private fun onMainFrameLoadFinished() {
-            synchronized(frameStateLock) { mainFrameLoadState = MainFrameLoadState.LOADED }
+        private fun onMainFrameLoadFinished(view: WebView) {
+            synchronized(frameStateLock) {
+                if (channelWebView === view) mainFrameLoadState = MainFrameLoadState.LOADED
+            }
         }
 
         /** Called from onPostMessage AFTER the exact origin/main-frame checks. */
@@ -294,6 +297,18 @@ class KeecoBridgePlugin : Plugin() {
         }
 
         private fun pushImeVisibility(open: Boolean) {
+            pushEvent(org.json.JSONObject().put("kind", "ime.visibility").put("open", open))
+        }
+
+        internal fun pushSessionChange(preview: Boolean) {
+            pushEvent(org.json.JSONObject().put("kind", if (preview) "session.preview" else "session.changed"))
+        }
+
+        internal fun pushTodoOpened() {
+            pushEvent(org.json.JSONObject().put("kind", "todo.opened"))
+        }
+
+        private fun pushEvent(event: org.json.JSONObject) {
             val proxy: JavaScriptReplyProxy?
             val generation: Long
             synchronized(frameStateLock) {
@@ -301,9 +316,6 @@ class KeecoBridgePlugin : Plugin() {
                 generation = frameGeneration
             }
             if (proxy == null) return
-            val event = org.json.JSONObject()
-                .put("kind", "ime.visibility")
-                .put("open", open)
             postPush(org.json.JSONObject().put("__keecoEvent", event).toString(), generation, proxy)
         }
 
@@ -319,6 +331,7 @@ class KeecoBridgePlugin : Plugin() {
               var listeners = [];
               var cleanupSequence = 0;
               window.__keecoNativeBridge = {
+                changeHints: true,
                 request: function (envelope) {
                   return new Promise(function (resolve, reject) {
                     try {
@@ -355,7 +368,9 @@ class KeecoBridgePlugin : Plugin() {
                 var parsed;
                 try { parsed = JSON.parse(raw); } catch (e) { return; }
                 if (parsed && parsed.__keecoEvent) {
-                  for (var i = 0; i < listeners.length; i++) listeners[i](parsed.__keecoEvent);
+                  listeners.slice().forEach(function (listener) {
+                    try { listener(parsed.__keecoEvent); } catch (error) {}
+                  });
                   return;
                 }
                 if (parsed && parsed.key && pending[parsed.key]) {
@@ -568,13 +583,13 @@ class KeecoBridgePlugin : Plugin() {
          */
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             super.onPageStarted(view, url, favicon)
-            onMainFrameNavigationStarted()
+            onMainFrameNavigationStarted(view)
         }
 
         /** The document committed; from here a loaded page exists to consult. */
         override fun onPageFinished(view: WebView, url: String) {
             super.onPageFinished(view, url)
-            onMainFrameLoadFinished()
+            onMainFrameLoadFinished(view)
         }
 
         override fun shouldOverrideUrlLoading(

@@ -99,8 +99,16 @@ final class KeeTrustedNetwork: NSObject, URLSessionDataDelegate, URLSessionTaskD
     guard job.reading, !job.terminal else { return }
     if !job.buffer.isEmpty {
       let bytes = job.buffer.prefix(16384)
-      let text = String(String.UnicodeScalarView(bytes.map { UnicodeScalar(UInt32($0))! }))
-      job.buffer.removeFirst(bytes.count)
+      // The JSC wire carries one UTF-16 code unit per byte, including split UTF-8 sequences.
+      guard let text = NSString(data: bytes, encoding: String.Encoding.isoLatin1.rawValue) else {
+        finish(job, "protocol")
+        return
+      }
+      if bytes.count == job.buffer.count {
+        job.buffer = Data()
+      } else {
+        job.buffer.removeFirst(bytes.count)
+      }
       job.reading = false
       sink?([["kind": "http_chunk", "jobId": job.task.taskIdentifier, "b": text]])
     } else if job.complete {
@@ -214,7 +222,11 @@ final class KeeTrustedNetwork: NSObject, URLSessionDataDelegate, URLSessionTaskD
       finish(job, "too_large")
       return
     }
-    job.buffer.append(data)
+    if job.buffer.isEmpty {
+      job.buffer = data
+    } else {
+      job.buffer.append(data)
+    }
     flush(job)
     if !job.suspended && job.buffer.count >= 65536 {
       job.suspended = true

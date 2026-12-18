@@ -2,7 +2,9 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
 import { KnowledgeSourceDialog } from './KnowledgeSourceDialog';
-import { PersonalPlanFields } from './PersonalPlanFields';
+import { KnowledgeSources } from './KnowledgeSources';
+import { BriefGlyph as Glyph } from './BriefGlyph';
+import { PersonalPlanFields, type SchedulePreference } from './PersonalPlanFields';
 import {
   Check,
   ChevronDown,
@@ -857,6 +859,17 @@ function KnowledgeNetworkSettings() {
   );
 }
 
+export function KnowledgeSettings() {
+  const plans = useKnowledgePlans();
+  return (
+    <>
+      <HostSettings />
+      <KnowledgeNetworkSettings />
+      {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}
+    </>
+  );
+}
+
 export function KnowledgePlanManager({ workspace = false }: { workspace?: boolean } = {}) {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -920,7 +933,8 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
   const [sourceBusy, setSourceBusy] = useState(false);
   const [editing, setEditing] = useState<SubscriptionPlan>();
   const [draft, setDraft] = useState<Draft>();
-  const [scheduleAfterSave, setScheduleAfterSave] = useState(false);
+  const [scheduleAfterSave, setScheduleAfterSave] = useState<SchedulePreference>();
+  const [choosing, setChoosing] = useState(false);
   const [schedulePlanId, setSchedulePlanId] = useState<string>();
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -982,7 +996,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
   };
   const start = (plan?: SubscriptionPlan, preset?: Pick<Draft, 'name' | 'focus' | 'sources'>) => {
     setEditing(plan);
-    setScheduleAfterSave(false);
+    setScheduleAfterSave(undefined);
     setDraft(
       plan
         ? {
@@ -1035,7 +1049,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
   const selected =
     plans.data?.plans.find((plan) => plan.id === params.get('knowledgePlan')) ??
     plans.data?.plans[0];
-  const sourceOptions = draft && (
+  const sourceOptions = !workspace && draft && (
     <>
       <div className="knowledge-source-options">
         {[...new Set([...available, ...draft.sources])].map((source) => {
@@ -1070,7 +1084,6 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
       {draft.sources.length >= 12 && <small>{copy('每个方案最多选择 12 个来源')}</small>}
     </>
   );
-  const personal = workspace && !editing;
   return (
     <>
       <section
@@ -1094,6 +1107,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
               directory={directory}
               plan={selected}
               schedulePlanId={schedulePlanId}
+              schedulePreference={scheduleAfterSave}
               onScheduleOpened={() => setSchedulePlanId(undefined)}
               select={selectPlan}
               start={start}
@@ -1457,22 +1471,30 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
             {sourceError && <Alert type="error" title={sourceError} />}
           </Modal>
         )}
-        {draft && !addingSource && (
+        {draft && choosing && directory && (
+          <KnowledgeSources
+            plan={{ name: draft.name.trim() || copy('新建个人订阅'), sources: draft.sources }}
+            directory={directory}
+            saving={false}
+            error=""
+            close={() => setChoosing(false)}
+            saveSources={async (sources) => {
+              setDraft({ ...draft, sources });
+              return true;
+            }}
+          />
+        )}
+        {draft && !choosing && !addingSource && (
           <Modal
             open
             onCancel={() => {
               if (!saving) setDraft(undefined);
             }}
             title={copy(editing ? '编辑订阅方案' : workspace ? '新建个人订阅' : '新建订阅方案')}
-            rootClassName={
-              personal
-                ? 'knowledge-overlay personal-plan-dialog'
-                : workspace
-                  ? 'knowledge-overlay'
-                  : undefined
-            }
+            rootClassName={workspace ? 'knowledge-overlay personal-plan-dialog' : undefined}
+            closeIcon={workspace ? <Glyph name="close" /> : undefined}
             classNames={
-              personal
+              workspace
                 ? {
                     container: 'personal-plan-container',
                     mask: 'personal-plan-mask',
@@ -1483,11 +1505,11 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
                   }
                 : {}
             }
-            overlaySize={personal ? 'prompt' : workspace ? 'standard' : 'compact'}
+            overlaySize={workspace ? 'prompt' : 'compact'}
             footer={
               <>
                 <Button
-                  variant={personal ? 'outlined' : 'text'}
+                  variant={workspace ? 'outlined' : 'text'}
                   disabled={saving}
                   onClick={() => setDraft(undefined)}
                 >
@@ -1503,22 +1525,24 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
                     !draft.name.trim() ||
                     !draft.sources.length ||
                     !validDays(draft.days) ||
+                    (scheduleAfterSave && !scheduleAfterSave.time) ||
                     draft.sources.some((s) => !available.includes(s))
                   }
                 >
-                  {personal ? copy('保存方案') : copy('保存')}
+                  {workspace ? copy('保存方案') : copy('保存')}
                 </SaveButton>
               </>
             }
           >
             <Form id={formId} layout="vertical" onFinish={() => void save()} disabled={saving}>
-              {personal ? (
+              {workspace ? (
                 <PersonalPlanFields
                   draft={draft}
                   change={setDraft}
                   id={formId}
                   available={available}
-                  sourceOptions={sourceOptions}
+                  chooseSources={() => setChoosing(true)}
+                  editing={!!editing}
                   orientationOptions={planOrientationOptions.map(({ value, label }) => ({
                     value,
                     label: copy(label)
@@ -1588,13 +1612,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
           </Modal>
         )}
       </section>
-      {!workspace && (
-        <>
-          <HostSettings />
-          <KnowledgeNetworkSettings />
-          {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}
-        </>
-      )}
+      {!workspace && <KnowledgeSettings />}
     </>
   );
 }

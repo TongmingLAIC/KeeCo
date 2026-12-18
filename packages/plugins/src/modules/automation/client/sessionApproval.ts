@@ -2,6 +2,9 @@ import { z } from 'zod';
 import type { SessionItemView } from '@keeco/contracts';
 import { record, decodeCallValue, textOf } from '@keeco/shared/pluginUI/callValues';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import type { ApprovalRequest } from '@keeco/shared/pluginUI/permissionControl';
+
+type ReviewIdentifiers = NonNullable<ApprovalRequest['reviewIdentifiers']>;
 
 /** Only use a successful receipt from this session as evidence of a task or agent name. */
 function automationOutput(item: SessionItemView, sessionId: string, tool: string) {
@@ -71,7 +74,8 @@ function automationTaskName(
 function automationAgent(
   item: SessionItemView,
   items: readonly SessionItemView[],
-  agentId: unknown
+  agentId: unknown,
+  identifiers: ReviewIdentifiers
 ) {
   if (typeof agentId !== 'string') return undefined;
   for (const previous of [...items].reverse()) {
@@ -81,13 +85,15 @@ function automationAgent(
     if (typeof agent?.name === 'string' && agent.name.trim())
       return interfaceCopy('执行智能体：{{v0}}', { v0: agent.name });
   }
-  return interfaceCopy('执行智能体名称无法确认，智能体 ID：{{v0}}', { v0: agentId });
+  identifiers.push({ label: interfaceCopy('执行智能体'), value: agentId });
+  return interfaceCopy('执行智能体名称无法确认');
 }
 
 function automationResources(
   item: SessionItemView,
   items: readonly SessionItemView[],
-  value: unknown
+  value: unknown,
+  identifiers: ReviewIdentifiers
 ): string[] {
   if (!Array.isArray(value)) return [];
   const catalog = [...items]
@@ -102,9 +108,10 @@ function automationResources(
         const candidate = record(row?.ref);
         return candidate && ref && candidate.id === ref.id && candidate.provider === ref.provider;
       });
-    return interfaceCopy('插件方案：{{v0}}', {
-      v0: choice && typeof choice.name === 'string' ? choice.name : exactValue(entry)
-    });
+    if (choice && typeof choice.name === 'string' && choice.name.trim())
+      return interfaceCopy('插件方案：{{v0}}', { v0: choice.name });
+    identifiers.push({ label: interfaceCopy('插件方案'), value: exactValue(entry) });
+    return interfaceCopy('插件方案名称无法确认');
   });
 }
 
@@ -155,15 +162,18 @@ function automationSchedule(value: unknown): string[] {
 function automationChanges(
   changes: unknown,
   item: SessionItemView,
-  items: readonly SessionItemView[]
+  items: readonly SessionItemView[],
+  identifiers: ReviewIdentifiers
 ): string[] {
   const fields = record(changes);
   if (!fields) return [interfaceCopy('修改内容无法读取：{{v0}}', { v0: exactValue(changes) })];
   return Object.entries(fields).flatMap(([key, value]) => {
-    if (key === 'resources') return automationResources(item, items, value);
+    if (key === 'resources') return automationResources(item, items, value, identifiers);
     if (key === 'schedule') return automationSchedule(value);
     if (key === 'agentId')
-      return [automationAgent(item, items, value) ?? `agentId：${exactValue(value)}`];
+      return [
+        automationAgent(item, items, value, identifiers) ?? interfaceCopy('执行智能体名称无法确认')
+      ];
     const labels: Record<string, string> = { name: '新名称', prompt: '任务内容' };
     return [`${labels[key] ? interfaceCopy(labels[key]) : key}：${exactValue(value)}`];
   });
@@ -175,6 +185,7 @@ export function automationApproval(
   item: SessionItemView,
   items: readonly SessionItemView[]
 ) {
+  const reviewIdentifiers: ReviewIdentifiers = [];
   if (
     ['automation.update', 'automation.pause', 'automation.resume', 'automation.delete'].includes(
       String(tool)
@@ -182,6 +193,12 @@ export function automationApproval(
   ) {
     const fields = record(input) ?? {};
     const name = automationTaskName(item, items, fields);
+    if (!name && typeof fields.taskId === 'string')
+      reviewIdentifiers.push({ label: interfaceCopy('定时任务'), value: fields.taskId });
+    const changes =
+      tool === 'automation.update'
+        ? automationChanges(fields.changes, item, items, reviewIdentifiers)
+        : [];
     const action = {
       'automation.update': '修改定时任务',
       'automation.pause': '暂停定时任务',
@@ -202,23 +219,15 @@ export function automationApproval(
       ...(name ? { target: name } : {}),
       category: 'tool',
       reason: interfaceCopy(reason),
-      changes: [
-        ...(!name
-          ? [
-              interfaceCopy('任务名称无法确认'),
-              interfaceCopy('任务 ID：{{v0}}', {
-                v0: typeof fields.taskId === 'string' ? fields.taskId : interfaceCopy('无法读取')
-              })
-            ]
-          : []),
-        ...(tool === 'automation.update' ? automationChanges(fields.changes, item, items) : [])
-      ],
+      changes: name ? changes : [interfaceCopy('任务名称无法确认'), ...changes],
+      ...(reviewIdentifiers.length ? { reviewIdentifiers } : {}),
       more: 0
     };
   }
   const task = tool === 'automation.create' ? record(record(input)?.task) : null;
   if (task) {
-    const agent = automationAgent(item, items, task.agentId);
+    const agent = automationAgent(item, items, task.agentId, reviewIdentifiers);
+    const resources = automationResources(item, items, task.resources, reviewIdentifiers);
     const consent = record(task.researchConsent);
     const sources = Array.isArray(consent?.sources)
       ? consent.sources
@@ -240,7 +249,7 @@ export function automationApproval(
         ...automationSchedule(task.schedule),
         interfaceCopy('本期范围与要求：{{v0}}', { v0: textOf(task.prompt) }),
         ...(agent ? [agent] : []),
-        ...automationResources(item, items, task.resources),
+        ...resources,
         interfaceCopy('允许读取：{{v0}}', {
           v0:
             sources ||
@@ -256,6 +265,7 @@ export function automationApproval(
             })
           : interfaceCopy('权限：工具执行仍按请求批准规则处理。')
       ],
+      ...(reviewIdentifiers.length ? { reviewIdentifiers } : {}),
       more: 0
     };
   }

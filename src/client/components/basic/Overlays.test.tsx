@@ -111,17 +111,15 @@ describe('shared overlay behavior', () => {
     fireEvent.click(action);
     expect(confirm).toHaveBeenCalledOnce();
   });
-  it('fills the confirmation as the dialog primary action and keeps cancellation as text', async () => {
+  it('puts neutral cancellation before the primary confirmation', async () => {
     render(<Modal open title="保存确认" okText="保存" cancelText="取消" />);
     const dialog = await screen.findByRole('dialog', { name: '保存确认' });
     const confirm = within(dialog).getByRole('button', { name: '保存' });
     expect(confirm.classList.contains('ant-btn-color-primary')).toBe(true);
     expect(confirm.classList.contains('ant-btn-variant-solid')).toBe(true);
-    expect(
-      within(dialog)
-        .getByRole('button', { name: '取消' })
-        .classList.contains('ant-btn-variant-text')
-    ).toBe(true);
+    const cancel = within(dialog).getByRole('button', { name: '取消' });
+    expect(cancel.classList.contains('keeco-decision-cancel')).toBe(true);
+    expect(cancel.nextElementSibling).toBe(confirm);
   });
   it('fills a dangerous confirmation with the danger color', async () => {
     render(<Modal open title="注销确认" okType="danger" okText="确认注销" />);

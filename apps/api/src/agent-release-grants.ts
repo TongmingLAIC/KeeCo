@@ -5,6 +5,7 @@ import {
   allowedEnterpriseResources,
   enterpriseResourceKey,
   readResourceIdentity,
+  type ResourceAuthentication,
   visibleAgentCardReleaseIds
 } from '@keeco/identity';
 import type { AgentReleaseRecord, AgentSpec, ReleaseChannel } from '@keeco/plugins/agents';
@@ -12,7 +13,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
-type Actor = { tenantId: string; userId: string };
+type Actor = {
+  tenantId: string;
+  userId: string;
+  authentication?: ResourceAuthentication | undefined;
+};
 type Gate = (
   request: FastifyRequest,
   reply: FastifyReply,
@@ -77,7 +82,8 @@ const grantFields = `jsonb_build_object('grantId',g.id,'tenantId',g.tenant_id,'a
 
 async function agentAccess(pool: Pool, actor: Actor, agentIds: string[]) {
   const identity = await readResourceIdentity(pool, {
-    user: { tenantId: actor.tenantId, id: actor.userId }
+    user: { tenantId: actor.tenantId, id: actor.userId },
+    ...(actor.authentication ? { account: actor.authentication } : {})
   });
   const member = identity?.members.find(
     (m) => m.tenant_id === actor.tenantId && m.id === actor.userId
@@ -92,6 +98,27 @@ async function agentAccess(pool: Pool, actor: Actor, agentIds: string[]) {
     organization: member.kind === 'organization',
     has: (id: string) => !granted || granted.has(enterpriseResourceKey({ kind: 'Agent', id }))
   };
+}
+
+/** A missing execution grant can be disclosed only on a separately visible, live card. */
+export async function ungrantedAgentCardReleaseIds(
+  pool: Pool,
+  actor: Actor,
+  releases: readonly AgentReleaseRecord[]
+) {
+  const store = releases.filter((r) => r.tenantId === actor.tenantId && r.audience === 'store');
+  if (!store.length) return new Set<string>();
+  const access = await agentAccess(
+    pool,
+    actor,
+    store.map((r) => r.agentId)
+  );
+  if (!access?.organization) return new Set<string>();
+  return visibleAgentCardReleaseIds(
+    pool,
+    actor,
+    store.filter((r) => !access.has(r.agentId))
+  );
 }
 
 export async function grantedAgentReleaseIds(

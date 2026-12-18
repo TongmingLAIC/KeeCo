@@ -23,7 +23,10 @@ import {
   StandardPluginError,
   type PluginComponentBinding,
   type StandardAssetRecord,
+  type StandardMutation,
   type StandardPluginStore,
+  type StandardResourceSelection,
+  type StandardResourceView,
   type StandardState
 } from './standard-types.js';
 
@@ -334,8 +337,21 @@ const FIELDS = ['packages', 'installations', 'revisions', 'imports', 'controls',
  * The state a mutation works on: a field is copied when the mutation first
  * reaches for it, so `after` holds the committed array of every field it left alone.
  */
-function draft(before: StandardState): { state: StandardState; after(): StandardState } {
+function draft(
+  before: StandardState,
+  hint?: StandardMutation
+): { state: StandardState; after(): StandardState } {
   const copies: Partial<StandardState> = {};
+  // Committed companion rows are deeply frozen. A lifecycle transition reads
+  // existing revisions and only appends audits. Uploads update one job at a time.
+  if (hint === 'lifecycle') {
+    copies.revisions = before.revisions;
+    copies.audits = before.audits.slice();
+  } else if (hint) {
+    copies.imports = before.imports.map((job) =>
+      job.id === hint.importId ? structuredClone(job) : job
+    );
+  }
   const state = {} as StandardState;
   for (const field of FIELDS)
     Object.defineProperty(state, field, {
@@ -462,11 +478,13 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
     tx: Reader,
     tenantId: string,
     ownerKey: string,
-    revision: number
+    revision: number,
+    selection?: StandardResourceSelection
   ): Promise<StandardState> {
     const companions = await this.companions(tx, tenantId, ownerKey, revision);
     const { revisions, imports, controls, audits } = companions;
     const state: StandardState = { ...emptyStandardState(), revisions, imports, controls, audits };
+    if (selection === 'history') return state;
     const owners = new Map(state.revisions.map((row) => [row.packageId, row.owner]));
     const ownerFor = (packageId: string): PluginOwner => {
       const owner = owners.get(packageId);
@@ -481,10 +499,11 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
       a: { createdAt: string; id: string },
       b: { createdAt: string; id: string }
     ) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
-    state.packages = (await this.packages(tx, tenantId))
-      .sort(createdAt)
-      .map((row) => ({ owner: ownerFor(row.id), ...row }));
-    const installations = await pages(tx, tenantId, {
+    if (!selection)
+      state.packages = (await this.packages(tx, tenantId))
+        .sort(createdAt)
+        .map((row) => ({ owner: ownerFor(row.id), ...row }));
+    const query = {
       select: `i.id, i.tenant_id, i.package_id, i.scope_kind, i.scope_id, i.desired_state,
         i.observed_state, i.control_version, i.idempotency_key, i.activated_at, i.revoked_at,
         i.revoke_reason, i.last_error, i.created_at, i.updated_at`,
@@ -492,7 +511,17 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
         JOIN plugin_packages p ON p.id = i.package_id AND p.tenant_id = i.tenant_id`,
       filter: `p.source_namespace IN ${STANDARD_NAMESPACES}`,
       alias: 'i.'
-    });
+    };
+    const installations =
+      typeof selection === 'object'
+        ? (
+            await tx.query(
+              `SELECT ${query.select} FROM ${query.from}
+               WHERE i.tenant_id = ? AND i.id = ? AND ${query.filter}`,
+              [tenantId, selection.installationId]
+            )
+          ).rows
+        : await pages(tx, tenantId, query);
     state.installations = installations.sort(created).map((row) => ({
       owner: ownerFor(String(row['package_id'])),
       id: String(row['id']),
@@ -515,7 +544,10 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
     return state;
   }
 
-  private async snapshot(tenantId: string): Promise<StandardState> {
+  private async snapshot(
+    tenantId: string,
+    selection?: StandardResourceSelection
+  ): Promise<StandardState> {
     const ownerKey = pluginOwnerKey(await this.ownerOf(tenantId));
     return this.engine.transact(async (tx) => {
       if (!(await this.partition(tx, tenantId, ownerKey))) return emptyStandardState();
@@ -527,7 +559,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
           expectRows: 1
         }
       ]);
-      return this.load(tx, tenantId, ownerKey, Number(held!.rows[0]!['revision']));
+      return this.load(tx, tenantId, ownerKey, Number(held!.rows[0]!['revision']), selection);
     });
   }
 
@@ -535,7 +567,19 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
     return structuredClone(read(freeze(await this.snapshot(tenantId))));
   }
 
-  async transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T> {
+  async readStandardResources<T>(
+    tenantId: string,
+    selection: StandardResourceSelection,
+    read: (state: StandardResourceView) => T
+  ): Promise<T> {
+    return structuredClone(read(freeze(await this.snapshot(tenantId, selection))));
+  }
+
+  async transactStandard<T>(
+    tenantId: string,
+    mutate: (state: StandardState) => T,
+    hint?: StandardMutation
+  ): Promise<T> {
     const ownerKey = pluginOwnerKey(await this.ownerOf(tenantId));
     const committed = await this.engine.transact(async (tx) => {
       if (!(await this.partition(tx, tenantId, ownerKey)))
@@ -556,7 +600,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
           [ownerKey, tenantId]
         );
       const before = await this.load(tx, tenantId, ownerKey, partition.revision);
-      const working = draft(before);
+      const working = draft(before, hint);
       const output = structuredClone(mutate(working.state));
       const state = working.after();
       validateState(state, tenantId, ownerKey, before);
@@ -597,6 +641,8 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
       id: (row: R) => string
     ) => {
       if (rows === old) return [];
+      if (old.every((row, index) => rows[index] === row))
+        return rows.slice(old.length).map((row) => ({ row, created: true }));
       const previous = new Map(old.map((row) => [id(row), row]));
       return rows.flatMap((row) => {
         const was = previous.get(id(row));
@@ -954,18 +1000,25 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
 
   async activeStandardInstallations(
     limit: number,
-    after?: { tenantId: string; installationId: string }
+    after?: { tenantId: string; installationId: string },
+    packageKeys?: readonly string[]
   ): Promise<{ tenantId: string; installationId: string }[]> {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
       throw new RangeError('Invalid scan limit');
+    if (packageKeys?.length === 0) return [];
     const { rows } = await this.engine.query(
       `SELECT i.tenant_id, i.id FROM plugin_installations i
        JOIN plugin_packages p ON p.id = i.package_id AND p.tenant_id = i.tenant_id
        WHERE p.source_namespace IN ${STANDARD_NAMESPACES} AND i.desired_state = 'enabled'
          AND i.observed_state IN ('active', 'partially_active')
+         ${packageKeys ? `AND p.package_key IN (${packageKeys.map(() => '?').join(',')})` : ''}
          ${after ? 'AND (i.tenant_id > ? OR (i.tenant_id = ? AND i.id > ?))' : ''}
        ORDER BY i.tenant_id, i.id LIMIT ?`,
-      after ? [after.tenantId, after.tenantId, after.installationId, limit] : [limit]
+      [
+        ...(packageKeys ?? []),
+        ...(after ? [after.tenantId, after.tenantId, after.installationId] : []),
+        limit
+      ]
     );
     return rows.map((row) => ({
       tenantId: String(row['tenant_id']),

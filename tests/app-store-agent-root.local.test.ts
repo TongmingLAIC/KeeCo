@@ -88,7 +88,7 @@ it('publishes through the actual local host authenticated Agent release route', 
     const listed = await searchCatalog('market');
     expect(listed.statusCode, listed.body).toBe(200);
     expect(listed.json().items).toContainEqual(
-      expect.objectContaining({ id: withSkill.receipt.store.item.id, status: 'listed' })
+      expect.objectContaining({ id: withSkill.receipt.store.item.id, status: 'not-installed' })
     );
     expect((await searchCatalog('host', { ...authorized, cookie: '' })).statusCode).toBe(401);
     const planned = await host.app.inject({
@@ -391,7 +391,7 @@ it('publishes through the actual local host authenticated Agent release route', 
     expect(afterDisable.statusCode, afterDisable.body).toBe(200);
     expect(afterDisable.json().items).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: installationId, status: 'unavailable' }),
+        expect.objectContaining({ id: installationId, status: 'disabled' }),
         expect.objectContaining({ id: secondId, status: 'ready' })
       ])
     );

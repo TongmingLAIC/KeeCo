@@ -191,9 +191,7 @@ export async function openTrustedPluginRegistry(input: {
     if (!supportsHostPlatform(bundle, platform)) available.delete(domain);
   const bundles = [...available.values()];
   const hosts = new Map<Domain, Host>();
-  const identities = async () => {
-    const live = await input.resolve();
-    if (!live) throw new Error('local_owner_required');
+  const identityOf = (live: TrustedLocalOwnerView) => {
     const actor: StandardActor = {
       tenantId: live.scope.tenantId,
       subjectId: live.scope.userId,
@@ -201,6 +199,16 @@ export async function openTrustedPluginRegistry(input: {
     };
     return { live, actor };
   };
+  const identities = async () => {
+    const live = await input.resolve();
+    if (!live) throw new Error('local_owner_required');
+    return identityOf(live);
+  };
+  const sameIdentity = (a: TrustedLocalOwnerView, b: TrustedLocalOwnerView) =>
+    a.ownerId === b.ownerId &&
+    a.deviceId === b.deviceId &&
+    a.scope.tenantId === b.scope.tenantId &&
+    a.scope.userId === b.scope.userId;
   const store = await openSqliteStandardPluginStore(input.driver, async (tenantId) => {
     const { live, actor } = await identities();
     if (actor.tenantId !== tenantId) throw new Error('plugin_owner_changed');
@@ -270,12 +278,7 @@ export async function openTrustedPluginRegistry(input: {
     if (!pending) {
       const packageKey = available.get(domain)!.supply.packageKey;
       pending = service
-        .restoreProcessResources(
-          ['bundle-host'],
-          (row, revision) =>
-            storedBuiltinPackageName(revision.packageKey) === packageKey &&
-            eligibleForRestore(row, revision)
-        )
+        .restoreProcessResources(['bundle-host'], eligibleForRestore, packageKey)
         .then(() => {})
         .catch((error: unknown) => {
           restorations.delete(domain);
@@ -287,7 +290,7 @@ export async function openTrustedPluginRegistry(input: {
   }
   // Remember installation identity only. Every use reads the live admission row, so
   // disabling, replacing or revoking a component takes effect on the next check.
-  const installations = new Map<string, Promise<string>>();
+  const installations = new Map<string, Promise<string> | string>();
   const installationKey = (actor: StandardActor, domain: Domain) =>
     JSON.stringify([actor.tenantId, actor.subjectId, domain]);
   const ensureInstallation = (actor: StandardActor, domain: Domain) => {
@@ -296,7 +299,10 @@ export async function openTrustedPluginRegistry(input: {
     let pending = installations.get(key);
     if (!pending) {
       pending = initializeHostBundle(service, actor, available.get(domain)!)
-        .then((row) => row.id)
+        .then((row) => {
+          installations.set(key, row.id);
+          return row.id;
+        })
         .catch((error: unknown) => {
           installations.delete(key);
           throw error;
@@ -340,7 +346,7 @@ export async function openTrustedPluginRegistry(input: {
   async function current(
     domain: Domain,
     capability?: string,
-    verified?: Awaited<ReturnType<typeof identities>>
+    verified?: ReturnType<typeof identityOf>
   ) {
     const implementation = hosts.get(domain);
     if (
@@ -352,15 +358,21 @@ export async function openTrustedPluginRegistry(input: {
     )
       throw new Error('plugin_host_unavailable');
     const identity = verified ?? (await identities());
-    await restore(domain);
     const bundle = available.get(domain)!;
-    const installationId = await ensureInstallation(identity.actor, domain);
+    const installed = installations.get(installationKey(identity.actor, domain));
+    // Provisioning can span a revocation. Re-resolve the owner after waiting for it.
+    if (!installed) await restore(domain);
+    const installationId =
+      typeof installed === 'string'
+        ? installed
+        : await (installed ?? ensureInstallation(identity.actor, domain));
     const admitted = await store.resolveUserComponent(
       identity.actor.tenantId,
       identity.actor.subjectId,
       bundle.supply.packageKey,
       'host',
-      installationId
+      installationId,
+      typeof installed === 'string' ? { kind: 'local-owner', id: identity.live.ownerId } : undefined
     );
     if (!admitted) throw new StandardPluginError('conflict', 'Plugin contribution is unavailable');
     const { binding } = admitted;
@@ -454,17 +466,35 @@ export async function openTrustedPluginRegistry(input: {
       const domain = domainFor(tool);
       if (!domain || (mode === 'revalidate' && !tool.component))
         throw new Error('plugin_component_unavailable');
-      const use = uses.get(domain) ?? (await current(domain, undefined, { live, actor }));
+      let use = uses.get(domain);
+      if (!use) {
+        const verified = uses.size ? await identities() : { live, actor };
+        if (!sameIdentity(verified.live, live)) throw new Error('plugin_owner_changed');
+        use = await current(domain, undefined, verified);
+        uses.set(domain, use);
+      }
       if (tool.component && JSON.stringify(tool.component) !== JSON.stringify(use.binding))
         throw new Error('plugin_component_changed');
-      uses.set(domain, use);
     }
-    return [...uses.values()];
+    return uses;
   };
   const components: NonNullable<ExecutionBindingAuthorityDeps['components']> = {
+    async resolveAll(principal, tools) {
+      const targets = tools.map(domainFor);
+      const owned = tools.filter((_, index) => targets[index] !== undefined);
+      if (!owned.length) return tools.map(() => undefined);
+      const uses = await componentUses(principal, owned, 'resolve');
+      return targets.map((domain) => {
+        if (!domain) return undefined;
+        const use = uses.get(domain);
+        if (!use) throw new Error('plugin_component_unavailable');
+        return use.binding;
+      });
+    },
     async resolve(principal, tool) {
-      if (!domainFor(tool)) return undefined;
-      return (await componentUses(principal, [tool], 'resolve'))[0]!.binding;
+      const domain = domainFor(tool);
+      if (!domain) return undefined;
+      return (await componentUses(principal, [tool], 'resolve')).get(domain)!.binding;
     },
     async revalidate(principal, tool) {
       await componentUses(principal, [tool], 'revalidate');
@@ -481,7 +511,7 @@ export async function openTrustedPluginRegistry(input: {
       };
       const uses = await verify();
       const guards = await Promise.all(
-        uses.map((use) => store.componentUseGuard(use.actor.tenantId, use.binding))
+        [...uses.values()].map((use) => store.componentUseGuard(use.actor.tenantId, use.binding))
       );
       return guard.call(input.driver, guards, async () => {
         await verify();
@@ -690,6 +720,32 @@ export async function openTrustedPluginRegistry(input: {
       (route) => [route.operation, routeEntry(route)] as const
     )
   ]);
+  async function retain(domain: Domain, verified?: ReturnType<typeof identityOf>) {
+    const use = await current(domain, undefined, verified);
+    const fingerprint = JSON.stringify(use.binding);
+    const check = async () => {
+      const next = await current(domain);
+      if (!sameIdentity(next.live, use.live) || JSON.stringify(next.binding) !== fingerprint)
+        throw new Error('plugin_component_changed');
+    };
+    return {
+      check,
+      async run<T>(task: () => Promise<T>): Promise<T> {
+        const guard = input.driver.withCommitGuard;
+        if (!guard) throw new Error('plugin_commit_context_unavailable');
+        return guard.call(
+          input.driver,
+          [await store.componentUseGuard(use.actor.tenantId, use.binding)],
+          async () => {
+            await check();
+            const result = await task();
+            await check();
+            return result;
+          }
+        ) as Promise<T>;
+      }
+    };
+  }
   return {
     service,
     store,
@@ -701,16 +757,10 @@ export async function openTrustedPluginRegistry(input: {
     async authorizeResultTransfer(entry: string, raw: unknown) {
       if (entry !== 'plugin.installations.list' && entry !== 'plugin.packages.list') return null;
       mobilePluginPayloads[entry].parse(raw ?? null);
-      const { live, actor } = await identities();
+      const { live } = await identities();
       return async () => {
         const current = await identities();
-        if (
-          live.ownerId !== current.live.ownerId ||
-          live.deviceId !== current.live.deviceId ||
-          actor.tenantId !== current.actor.tenantId ||
-          actor.subjectId !== current.actor.subjectId
-        )
-          throw new Error('plugin_owner_changed');
+        if (!sameIdentity(live, current.live)) throw new Error('plugin_owner_changed');
       };
     },
     async initialize(domain: Domain) {
@@ -719,34 +769,24 @@ export async function openTrustedPluginRegistry(input: {
       await restore(domain);
       await ensureInstallation(actor, domain);
     },
-    async retain(domain: Domain) {
-      const use = await current(domain);
-      const fingerprint = JSON.stringify(use.binding);
-      const check = async () => {
-        const next = await current(domain);
-        if (
-          next.live.ownerId !== use.live.ownerId ||
-          next.live.deviceId !== use.live.deviceId ||
-          JSON.stringify(next.binding) !== fingerprint
-        )
-          throw new Error('plugin_component_changed');
-      };
-      return {
-        check,
-        async run<T>(task: () => Promise<T>): Promise<T> {
-          const guard = input.driver.withCommitGuard;
-          if (!guard) throw new Error('plugin_commit_context_unavailable');
-          return guard.call(
-            input.driver,
-            [await store.componentUseGuard(use.actor.tenantId, use.binding)],
-            async () => {
-              await check();
-              const result = await task();
-              await check();
-              return result;
-            }
-          ) as Promise<T>;
-        }
+    retain: (domain: Domain) => retain(domain),
+    guardEntry(domain: Domain, handler: TrustedEntryHandler): TrustedEntryHandler {
+      return async (raw) => {
+        // Preserve each entry's original unauthenticated response contract.
+        const live = await input.resolve();
+        if (!live) return handler(raw);
+        const use = await retain(domain, identityOf(live)).catch((error: unknown) => {
+          if (domain !== 'starmap') throw error;
+          return null;
+        });
+        if (!use)
+          return {
+            ok: false,
+            status: 503,
+            code: 'plugin_unavailable',
+            message: '插件暂不可用，请在插件中心查看状态。'
+          };
+        return use.run(() => handler(raw));
       };
     },
     async register(domain: Domain, implementation: Host) {

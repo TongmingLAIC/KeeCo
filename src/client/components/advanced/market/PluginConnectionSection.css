@@ -3,6 +3,82 @@
   font-size: var(--keeco-font-section);
   font-weight: var(--keeco-weight-strong);
 }
+.plugin-account-box:has(> .plugin-connection-card) {
+  --plugin-account-inset: var(--keeco-space-5);
+}
+.plugin-connection-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  min-height: 94px;
+  padding-block: var(--keeco-space-4);
+}
+.plugin-connection-link {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--keeco-catalog-split);
+  background: var(--keeco-color-bg-container);
+  border-radius: var(--keeco-radius-lg);
+}
+.plugin-connection-link::before {
+  content: '';
+  width: 24px;
+  height: 24px;
+  background: var(--keeco-catalog-accent);
+  mask: url('./plugin-connection-link.svg') center no-repeat;
+}
+.plugin-connection-card > div:first-of-type {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+}
+.plugin-connection-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-height: 28px;
+}
+.plugin-connection-heading strong {
+  color: var(--keeco-catalog-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+.plugin-connection-heading bdi {
+  color: var(--keeco-catalog-body);
+}
+.plugin-connection-badge {
+  color: var(--keeco-catalog-secondary);
+  background: var(--keeco-catalog-canvas);
+  border-radius: var(--keeco-radius-sm);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  padding: var(--keeco-space-1) 10px;
+}
+.plugin-connection-badge[data-connected='true'] {
+  color: var(--keeco-catalog-success);
+  background: var(--keeco-catalog-mint);
+}
+.plugin-connection-card > .keeco-button[data-button-type='link']:enabled {
+  color: var(--keeco-color-primary);
+}
+.plugin-connection-description {
+  margin-top: var(--keeco-space-1);
+  color: var(--keeco-catalog-secondary);
+}
+.plugin-connection-card > .keeco-button:not([data-button-type='link']) {
+  min-width: 108px;
+  min-height: 36px;
+}
+.plugin-connection-card > .keeco-button[data-button-type='default']:enabled:not(:hover) {
+  background: var(--keeco-color-bg-container);
+  border-color: var(--keeco-catalog-border);
+}
 .keeco-button.ant-btn[data-connection-action='sheet'] {
   width: 100%;
   min-height: 46px;

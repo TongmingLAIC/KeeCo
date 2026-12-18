@@ -709,10 +709,15 @@
 .mcp-connection-field + .mcp-connection-field {
   border-top: 1px solid var(--keeco-color-split);
 }
-.mcp-field-heading button,
-.mcp-grant-footer button {
+.mcp-field-heading button {
   flex: none;
   white-space: nowrap;
+}
+.mcp-grant-footer button {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .mcp-field-heading strong,
 .mcp-scope-line strong {
@@ -988,7 +993,8 @@
   margin: 0;
 }
 .mcp-grant-actions {
-  flex-wrap: wrap;
+  min-width: 0;
+  justify-content: flex-end;
 }
 
 .mcp-connected-filter {

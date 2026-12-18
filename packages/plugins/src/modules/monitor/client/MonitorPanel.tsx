@@ -58,6 +58,7 @@ const filters = [
 ] as const;
 type View = keyof typeof views;
 const home = {
+  calls: null,
   runId: null,
   sessionId: null,
   itemId: null,
@@ -402,6 +403,7 @@ function Dashboard({
   const [live, setLive] = useState(true);
   const report = useMonitorPerformance(scopeKey, days, live, visible);
   const agent = params.get('monitorAgent');
+  const calls = params.get('calls');
   const all = useMemo(() => combineReports(report.pages), [report.pages]);
   const agents = agentOptions(report.error ? [] : (all?.runs ?? []));
   const data = useMemo(
@@ -524,8 +526,10 @@ function Dashboard({
               </div>
             ) : view === 'overview' ? (
               <MonitorOverview
-                key={JSON.stringify([days, agent])}
+                key={JSON.stringify([days, agent, calls])}
                 report={data}
+                callFilter={calls === 'model' || calls === 'tool' ? calls : undefined}
+                clearCallFilter={() => go({ calls: null }, true)}
                 onOpen={(run, filter) => (filter ? onTrace(run, filter) : open(run, 'detail'))}
               />
             ) : view === 'diagnostics' ? (

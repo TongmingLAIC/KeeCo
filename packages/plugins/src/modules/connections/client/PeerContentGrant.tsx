@@ -127,33 +127,38 @@ export function PeerContentGrant({
           />
         </label>
         <p>{interfaceCopy('此设备上的智能体可读取所选文件。撤销后，已接收的副本仍会保留。')}</p>
-        <Button
-          type="primary"
-          loading={busy}
-          disabled={!projectId || !listing.data || listing.isFetching || listing.isError}
-          onClick={async () => {
-            setBusy(true);
-            setError('');
-            try {
-              await command('grant', {
-                pairingId: target.pairingId,
-                resourceId: target.deviceId,
-                action: 'project.files.read',
-                scope: { projectId, pathPrefix: prefix },
-                purpose: projects.data?.projects.find((p) => p.id === projectId)?.name ?? '',
-                ttlSeconds: ttl
-              });
-              onShared();
-              onClose();
-            } catch (cause) {
-              setError(cause instanceof Error ? cause.message : '授权未完成');
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {interfaceCopy('确认授权')}
-        </Button>
+        <div className="keeco-decision-actions">
+          <Button className="keeco-decision-cancel" onClick={onClose} disabled={busy}>
+            {interfaceCopy('取消')}
+          </Button>
+          <Button
+            type="primary"
+            loading={busy}
+            disabled={!projectId || !listing.data || listing.isFetching || listing.isError}
+            onClick={async () => {
+              setBusy(true);
+              setError('');
+              try {
+                await command('grant', {
+                  pairingId: target.pairingId,
+                  resourceId: target.deviceId,
+                  action: 'project.files.read',
+                  scope: { projectId, pathPrefix: prefix },
+                  purpose: projects.data?.projects.find((p) => p.id === projectId)?.name ?? '',
+                  ttlSeconds: ttl
+                });
+                onShared();
+                onClose();
+              } catch (cause) {
+                setError(cause instanceof Error ? cause.message : '授权未完成');
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {interfaceCopy('确认授权')}
+          </Button>
+        </div>
       </div>
     </Modal>
   );

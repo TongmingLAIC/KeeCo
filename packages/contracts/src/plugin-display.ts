@@ -101,6 +101,7 @@ const release = z.strictObject({
 const context = z.strictObject({
   kind: text,
   admission: text.optional(),
+  admissionReason: z.literal('enterprise_grant_required').optional(),
   installation: text.optional(),
   configuration: text.optional(),
   health: text.optional(),

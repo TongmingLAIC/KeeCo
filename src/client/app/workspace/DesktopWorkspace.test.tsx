@@ -27,6 +27,7 @@ import { tenantMenu, testRegistry } from './menu/fixtures.test-support';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
+import { desktopHomeRoute } from '../session/preloadSessionRoute';
 import { CapabilitiesWorkspace } from './CapabilitiesWorkspace';
 import { ResourcesCenter } from './ResourcesCenter';
 
@@ -680,6 +681,27 @@ describe('unified application shell', () => {
     expect(router.state.location).toBe(location);
     expect(input.value).toBe('窄屏会话草稿');
     expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
+  });
+
+  it('returns from projects to the phone session list even after opening a conversation', async () => {
+    state.appearance = { style: 'ios', compact: true };
+    await desktopHomeRoute.preload();
+    const router = setup('/?homeView=grouped');
+    await screen.findByRole('textbox', { name: '首页草稿' });
+    await act(async () => {
+      await router.navigate('/session/one');
+    });
+    await screen.findByLabelText('会话草稿');
+    await act(async () => {
+      await router.navigate('/projects');
+    });
+    await screen.findByRole('textbox', { name: '项目草稿' });
+    fireEvent.click(screen.getByRole('button', { name: '展开导航' }));
+    const sidebar = within(screen.getByRole('complementary', { name: '主导航' }));
+    fireEvent.click(sidebar.getByRole('link', { name: '主页' }));
+    await screen.findByRole('textbox', { name: '首页草稿' });
+    expect(router.state.location.search).toBe('?homeView=grouped');
+    expect(screen.queryByRole('complementary', { name: '主导航' })).toBeNull();
   });
 
   it('restores retained surfaces and drafts through the mobile menu', async () => {

@@ -213,6 +213,11 @@ for (const path of paths.sort()) {
     platforms: metadata.runtime.bundle.platforms ?? []
   };
 }
+// Give compiled modules a small ESM scope. Otherwise Node repeatedly decodes
+// the entire public export map even when linking private relative imports.
+if (!checkOnly)
+  await writeFile(resolve(root, 'packages/plugins/dist/package.json'), '{"type":"module"}\n');
+
 // Reconcile both generated outputs against the complete source roster. Hidden
 // staging directories belong to potentially concurrent builds and are left alone.
 for (const releases of ['packages/plugins/dist/releases', 'dist/plugins'])

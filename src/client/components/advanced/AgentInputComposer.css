@@ -1362,6 +1362,9 @@
 .agent-home-send .agent-home-spin {
   color: currentColor;
 }
+.agent-input-composer[data-submitting]:not([data-stopping]) .agent-home-send .agent-home-spin {
+  animation-iteration-count: 3;
+}
 
 .agent-home-permission,
 .agent-home-model-config {

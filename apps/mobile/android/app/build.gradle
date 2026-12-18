@@ -72,6 +72,7 @@ android {
     // noBackupFiles so a device backup can never capture test databases and a
     // test failure can never pollute the production trusted database.
     sourceSets {
+        main.assets.srcDir(layout.buildDirectory.dir('generated/trustedBytecode'))
         androidTest {
             assets.srcDirs += ['src/androidTest/assets']
         }
@@ -84,7 +85,15 @@ repositories {
     }
 }
 
+configurations {
+    quickJsCompiler {
+        canBeConsumed = false
+        attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+    }
+}
+
 dependencies {
+    quickJsCompiler "io.github.dokar3:quickjs-kt-jvm:$quickjsKtVersion"
     // Fixed official Shizuku API/provider. MIT; see docs/reviews Shizuku acceptance record.
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
@@ -219,9 +228,22 @@ def syncSharedUi = tasks.register('syncSharedUi', Exec) {
     commandLine 'sh', '-lc', 'npm run build:ui && npx --no-install cap copy android'
 }
 
+def compileTrustedBundle = tasks.register('compileTrustedBundle', JavaExec) {
+    dependsOn verifyTrustedBundle, syncTrustedBundle
+    def compiler = rootProject.file('CompileTrusted.java')
+    def source = file('src/main/assets/keeco/trusted-identity.js')
+    def output = layout.buildDirectory.file('generated/trustedBytecode/keeco/trusted-identity.qbc')
+    inputs.files compiler, source
+    inputs.property 'quickjsKtVersion', quickjsKtVersion
+    outputs.file output
+    classpath = configurations.quickJsCompiler
+    mainClass = compiler.absolutePath
+    args source.absolutePath, output.get().asFile.absolutePath, quickjsKtVersion
+}
+
 tasks.named('preBuild') {
     dependsOn syncSharedUi
-    dependsOn syncTrustedBundle, verifyTrustedBundle
+    dependsOn compileTrustedBundle
 }
 verifyTrustedBundle.configure {
     mustRunAfter syncTrustedBundle

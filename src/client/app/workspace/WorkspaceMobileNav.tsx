@@ -93,11 +93,14 @@ export function WorkspaceMobileNav({
     loadMore: recent?.home?.loadMore,
     onChanged: history?.refreshHistory
   });
+  const localProjects = !tablet && !device && location.pathname === '/projects';
   const home = device
     ? peerHomePath(device)
-    : returnTo?.startsWith('/?') || returnTo === '/'
-      ? returnTo
-      : '/';
+    : localProjects
+      ? (recent?.home?.href ?? '/')
+      : returnTo?.startsWith('/?') || returnTo === '/'
+        ? returnTo
+        : '/';
   const content = (
     <div
       className={tablet ? 'tablet-navigation' : 'mobile-menu-content'}
@@ -167,30 +170,27 @@ export function WorkspaceMobileNav({
           inert={list.selecting}
         >
           {entries.map(({ key, label, href, icon, matches }) => {
-            const scoped = peer && (key === 'home' || key === 'projects');
             const active = projects
               ? key === 'projects'
               : matches(location.pathname, location.search);
             const artwork = mobileIcons[key];
-            const destination = scoped
-              ? peerHomePath(device, key === 'projects' ? 'projects' : undefined)
-              : key === 'capabilities'
-                ? marketRootPath
-                : href;
+            let destination: string | undefined;
+            if (key === 'home' && (peer || localProjects || active)) destination = home;
+            else if (key === 'projects' && peer) destination = peerHomePath(device, 'projects');
+            else if (key === 'capabilities') destination = marketRootPath;
             return (
               <Link
                 key={key}
-                to={destination}
+                to={destination ?? href}
                 aria-current={active ? 'page' : undefined}
                 onClick={(event) => {
+                  if (destination) return guardLink(event);
                   event.preventDefault();
                   if (!beforeNavigate()) return;
                   const retained = [...surfaces]
                     .reverse()
                     .find((item) => matches(item.location.pathname, item.location.search));
-                  if (scoped || key === 'capabilities') navigate(destination);
-                  else if (key === 'home' && (active || retained?.location.state?.newConversation))
-                    navigate(home);
+                  if (key === 'home' && retained?.location.state?.newConversation) navigate(home);
                   else if (retained) activateApplication(retained.id, href);
                   else navigate(href);
                 }}

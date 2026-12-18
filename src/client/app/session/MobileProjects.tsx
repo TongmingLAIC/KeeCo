@@ -9,12 +9,12 @@ import {
   IconButton,
   ListItemButton
 } from '@keeco/components/basic';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, House } from 'lucide-react';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
 import { MobileActionBar } from '@keeco/components/mobile/MobileActionBar';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
-import { MobileTopBar } from '@keeco/components/mobile/MobileTopBar';
+import { MobileTopBar, type MobileBack } from '@keeco/components/mobile/MobileTopBar';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { MobileProjectProgress, useProjectTodos } from './MobileProjectProgress';
 import {
@@ -32,29 +32,25 @@ import openIcon from '@keeco/shared/assets/mobile/arrowUpRight.svg';
 import nextIcon from '@keeco/shared/assets/mobile/chevronRight.svg';
 import referencesIcon from '@keeco/shared/assets/mobile/projects/references.svg';
 import settingsIcon from '@keeco/shared/assets/mobile/projects/settings.svg';
-import plusIcon from '@keeco/shared/assets/mobile/projects/plus.svg';
 import menuIcon from '@keeco/shared/assets/mobile/projects/ellipsis.svg';
 import pinIcon from '@keeco/shared/assets/mobile/pin.svg';
 import moreIcon from '@keeco/shared/assets/mobile/search/more.svg';
 import { mobileSessionTime } from '../desktop/mobileSessionTime';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { ProjectMark } from './ProjectAppearance';
+import { useSharedSessionLayout } from './SessionLayoutContext';
 import { projectNavigationKey, readProjectNavigation } from './projectNavigationPreferences';
 import './MobileProjects.css';
 
 function MobileProjectHeader({
   title,
   actions,
-  backHref
+  back
 }: {
   title: string;
   actions: ReactNode;
-  backHref?: string;
+  back?: MobileBack;
 }) {
-  const navigate = useNavigate();
-  const back = backHref
-    ? { label: interfaceCopy('全部项目'), onBack: () => navigate(backHref) }
-    : undefined;
   const parts = {
     title: <span className="mobile-project-page-title">{title}</span>,
     actions,
@@ -158,6 +154,8 @@ export function MobileProjectListTools({
   disabled: boolean;
 }) {
   const pinned = usePinnedProjects();
+  const layout = useSharedSessionLayout();
+  const navigate = useNavigate();
   const featured = projects.find((project) => pinned.includes(project.id)) ?? projects[0];
   return (
     <>
@@ -165,10 +163,12 @@ export function MobileProjectListTools({
         title={interfaceCopy('项目')}
         actions={
           <IconButton
-            label={interfaceCopy('新建项目')}
-            icon={<img src={plusIcon} alt="" />}
-            onClick={onCreate}
-            disabled={disabled}
+            label={interfaceCopy('返回首页')}
+            icon={<House size={21} strokeWidth={1.8} aria-hidden />}
+            onClick={() => {
+              if (layout?.beforeNavigate?.() !== false)
+                navigate(layout?.recentHistory?.home?.href ?? '/', { replace: true });
+            }}
           />
         }
       />
@@ -243,7 +243,8 @@ export function MobileProjectRow({ project, href }: { project: ProjectView; href
 export function MobileProjectOverview({
   project,
   settingsHref,
-  backHref,
+  back,
+  listHref,
   views,
   onView,
   startConversation,
@@ -253,7 +254,8 @@ export function MobileProjectOverview({
 }: {
   project: ProjectView;
   settingsHref: string;
-  backHref: string;
+  back: MobileBack;
+  listHref: string;
   views: { key: string; label: string }[];
   onView: (view: string) => void;
   startConversation: () => void;
@@ -273,7 +275,7 @@ export function MobileProjectOverview({
     <>
       <MobileProjectHeader
         title={interfaceCopy('项目空间')}
-        backHref={backHref}
+        back={back}
         actions={
           <Dropdown
             trigger={['click']}
@@ -326,7 +328,7 @@ export function MobileProjectOverview({
       </div>
       <div className="mobile-project-section-heading">
         <h2>{interfaceCopy('项目会话')}</h2>
-        <Link to={backHref}>
+        <Link to={listHref}>
           {interfaceCopy('全部项目')} <img src={moreIcon} alt="" />
         </Link>
       </div>

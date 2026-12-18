@@ -63,6 +63,10 @@
 		5A30000000000000000000E5 /* KeePeerSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000E5 /* KeePeerSessionTests.swift */; };
 		5A30000000000000000000F9 /* KeeAppUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A10000000000000000000F9 /* KeeAppUpdateTests.swift */; };
 		5A3000000000000000000101 /* KeeDeviceHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000101 /* KeeDeviceHome.swift */; };
+		5A3000000000000000000201 /* KeeDeviceHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000201 /* KeeDeviceHandoff.swift */; };
+		5A3000000000000000000202 /* KeeDeviceTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000202 /* KeeDeviceTools.swift */; };
+		5A3000000000000000000203 /* KeeDeviceSensors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000203 /* KeeDeviceSensors.swift */; };
+		5A3000000000000000000204 /* KeeDeviceConfirm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000204 /* KeeDeviceConfirm.swift */; };
 		5A3000000000000000000102 /* KeeShareInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000102 /* KeeShareInbox.swift */; };
 		5A3000000000000000000103 /* KeeAlarmNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000103 /* KeeAlarmNote.swift */; };
 		5A3000000000000000000104 /* KeeShareInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1000000000000000000102 /* KeeShareInbox.swift */; };
@@ -181,6 +185,10 @@
 		5A10000000000000000000E5 /* KeePeerSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeePeerSessionTests.swift; sourceTree = "<group>"; };
 		5A10000000000000000000F9 /* KeeAppUpdateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeAppUpdateTests.swift; sourceTree = "<group>"; };
 		5A1000000000000000000101 /* KeeDeviceHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeDeviceHome.swift; sourceTree = "<group>"; };
+		5A1000000000000000000201 /* KeeDeviceHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeDeviceHandoff.swift; sourceTree = "<group>"; };
+		5A1000000000000000000202 /* KeeDeviceTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeDeviceTools.swift; sourceTree = "<group>"; };
+		5A1000000000000000000203 /* KeeDeviceSensors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeDeviceSensors.swift; sourceTree = "<group>"; };
+		5A1000000000000000000204 /* KeeDeviceConfirm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeDeviceConfirm.swift; sourceTree = "<group>"; };
 		5A1000000000000000000102 /* KeeShareInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeShareInbox.swift; sourceTree = "<group>"; };
 		5A1000000000000000000103 /* KeeAlarmNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeAlarmNote.swift; sourceTree = "<group>"; };
 		5A1000000000000000000104 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
@@ -276,6 +284,10 @@
 				5A10000000000000000000F6 /* KeeDeviceSystem.swift */,
 				5A10000000000000000000F7 /* KeeDeviceLibrary.swift */,
 				5A1000000000000000000101 /* KeeDeviceHome.swift */,
+				5A1000000000000000000201 /* KeeDeviceHandoff.swift */,
+				5A1000000000000000000202 /* KeeDeviceTools.swift */,
+				5A1000000000000000000203 /* KeeDeviceSensors.swift */,
+				5A1000000000000000000204 /* KeeDeviceConfirm.swift */,
 				5A1000000000000000000102 /* KeeShareInbox.swift */,
 				5A1000000000000000000103 /* KeeAlarmNote.swift */,
 				5A10000000000000000000F8 /* KeeAppUpdate.swift */,
@@ -548,6 +560,10 @@
 				5A30000000000000000000F6 /* KeeDeviceSystem.swift in Sources */,
 				5A30000000000000000000F7 /* KeeDeviceLibrary.swift in Sources */,
 				5A3000000000000000000101 /* KeeDeviceHome.swift in Sources */,
+				5A3000000000000000000201 /* KeeDeviceHandoff.swift in Sources */,
+				5A3000000000000000000202 /* KeeDeviceTools.swift in Sources */,
+				5A3000000000000000000203 /* KeeDeviceSensors.swift in Sources */,
+				5A3000000000000000000204 /* KeeDeviceConfirm.swift in Sources */,
 				5A3000000000000000000102 /* KeeShareInbox.swift in Sources */,
 				5A3000000000000000000103 /* KeeAlarmNote.swift in Sources */,
 				5A30000000000000000000F8 /* KeeAppUpdate.swift in Sources */,

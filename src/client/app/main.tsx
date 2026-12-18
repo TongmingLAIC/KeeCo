@@ -8,6 +8,10 @@ import { desktopHomeRoute, desktopWorkspaceRoute } from './session/preloadSessio
 
 const banner = prepareStartup(setupI18n().language);
 const client = import('./ClientApplication');
+const routes = import('./routes').then(
+  ({ router }) => router,
+  () => null
+);
 // Start the matched modules while the router and providers are loading.
 if (isDesktopHome(window.location)) {
   void import('./ApplicationRoot').catch(() => {});
@@ -36,10 +40,14 @@ function render(content: ReactNode) {
   );
 }
 
-// Mount the providers as soon as their module arrives, without waiting for
-// React's Suspense fallback reveal delay before starting authentication.
+// Keep the providers mounted while authentication and route loading overlap.
 render(<StartupScreen />);
 void client.then(
-  ({ default: ClientApplication }) => render(<ClientApplication />),
+  ({ default: ClientApplication }) => {
+    render(<ClientApplication />);
+    void routes.then((router) =>
+      render(router ? <ClientApplication router={router} /> : <StartupFailure />)
+    );
+  },
   () => render(<StartupFailure />)
 );

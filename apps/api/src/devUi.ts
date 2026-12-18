@@ -45,6 +45,7 @@ export function registerDevUiProxy(app: FastifyInstance, upstream: URL): void {
   app.route({
     method: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     url: '/*',
+    config: { clientUi: true },
     handler: async (request, reply) => {
       if (isServicePath(request.url)) {
         return reply.code(404).send({

@@ -24,12 +24,13 @@ import { isMcpModule, messagePermissionChoices } from './account-permissions';
 import { browserAuthMethods } from '@keeco/plugins/connections/client/connectionRows';
 import { FeishuAuthorizationStatus, FeishuWebRegistration } from './FeishuWebRegistration';
 import {
+  PluginConnectionOverview,
   PluginConnectionMessage,
   PluginConnectionSection,
   PluginAccountRow,
   ConnectAccountRow
 } from '@keeco/components/advanced/market/PluginAccountRow';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, ChevronRight, Ellipsis } from 'lucide-react';
 import {
@@ -334,7 +335,10 @@ function PersonalAccounts({
     try {
       await saveAccess(disableTarget.connectionId, disableTarget.group.id, false);
       await refresh();
-      if (live.current) setDisableTarget(undefined);
+      if (live.current) {
+        setDisableTarget(undefined);
+        setReviewAccount(undefined);
+      }
     } catch (cause) {
       if (live.current)
         setError(cause instanceof Error ? cause.message : copy('保存失败，请重试。'));
@@ -697,21 +701,24 @@ function PersonalAccounts({
       })}
     </ul>
   );
+  const overview = useContext(PluginConnectionOverview);
+  const features = !managing && renderCapabilities && (
+    <FeishuFeatures
+      toolsOnly={!!overview}
+      pkg={pkg}
+      renderCapabilities={renderCapabilities}
+      catalogLabel={catalog && catalogSummary(catalog)}
+      onManageMcp={
+        installationId && list.isSuccess && !busy && !consent && !renew && mcpGroups.length
+          ? () => setManaging('mcp')
+          : undefined
+      }
+    />
+  );
   return (
     <>
-      {!managing && renderCapabilities && (
-        <FeishuFeatures
-          pkg={pkg}
-          renderCapabilities={renderCapabilities}
-          catalogLabel={catalog && catalogSummary(catalog)}
-          onManageMcp={
-            installationId && list.isSuccess && !busy && !consent && !renew && mcpGroups.length
-              ? () => setManaging('mcp')
-              : undefined
-          }
-        />
-      )}
-      {singleAccount && reviewAccount === singleAccount.id && (
+      {!overview && features}
+      {singleAccount && reviewAccount === singleAccount.id && !modalOpen && (
         <ServiceAccountReview
           key={singleAccount.id}
           logo={<BrandLogoAvatar logo={resolveCommunicationLogo('feishu')} size={32} />}
@@ -765,7 +772,6 @@ function PersonalAccounts({
               <Button
                 variant="outlined"
                 onClick={() => {
-                  setReviewAccount(undefined);
                   requestDisable(documentAccess);
                 }}
               >
@@ -784,7 +790,6 @@ function PersonalAccounts({
             if (busy) return;
             setDisableTarget(undefined);
             setError('');
-            setReviewAccount(singleAccount?.id);
           }}
           onConfirm={() => void confirmDisable()}
         />
@@ -842,8 +847,15 @@ function PersonalAccounts({
                     singleAccount ? setReviewAccount(singleAccount.id) : setManaging('all')
                   }
                   onDocuments={accounts.length === 1 ? authorizeDocuments : undefined}
+                  onManageDocuments={
+                    singleAccount && documentsGranted && documentAccess
+                      ? () => requestDisable(documentAccess)
+                      : undefined
+                  }
                   busy={busy || !!renew || !!consent}
-                />
+                >
+                  {overview && features}
+                </FeishuConnectionSummary>
               ) : (
                 accounts.map((row) => {
                   const label =

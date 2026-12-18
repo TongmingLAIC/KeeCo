@@ -4,25 +4,17 @@ import { apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import type { AutomationRun } from '@keeco/plugins/automation/client/api';
+import type { SchedulePreference } from './PersonalPlanFields';
 import type { SpeechPrefs } from './KnowledgeSubscriptionPlans';
 import videoClose from '@keeco/shared/assets/mobile/deviceClose.svg';
 import videoCamera from './video/camera.svg';
 import videoExpand from './video/expand.svg';
 import videoCheck from './video/checked.svg';
 import videoInfo from './video/info.svg';
-import {
-  ArrowLeft,
-  BookOpenText,
-  Clock3,
-  Pencil,
-  LockKeyhole,
-  ChevronRight,
-  MessageSquare,
-  Rss,
-  History
-} from 'lucide-react';
+import { BriefGlyph as Glyph } from './BriefGlyph';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  type PluginDeliveryDocument,
   type SubscriptionPlan,
   type SubscriptionPlanDirectory,
   knowledgePlanSelection
@@ -59,7 +51,6 @@ import { KnowledgeSources } from './KnowledgeSources';
 import './KnowledgeWorkspace.css';
 
 const personalCover = new URL('./personal-brief.webp', import.meta.url).href;
-const icon = new URL('../icon.svg', import.meta.url).href;
 type Page = 'sources' | 'schedule' | 'video';
 type Mode = SubscriptionPlan['orientation'];
 type Props = {
@@ -67,9 +58,13 @@ type Props = {
   plan?: SubscriptionPlan;
   canSchedule: boolean;
   schedulePlanId?: string | undefined;
+  schedulePreference?: SchedulePreference | undefined;
   onScheduleOpened?(): void;
   select(id: string): void;
-  start(plan?: SubscriptionPlan): void;
+  start(
+    plan?: SubscriptionPlan,
+    preset?: Pick<SubscriptionPlan, 'name' | 'focus' | 'sources'>
+  ): void;
   sources(): void;
   saveSources(values: string[]): Promise<boolean>;
   saving: boolean;
@@ -78,10 +73,18 @@ type Props = {
 
 function displayTime(value?: string) {
   if (!value || !Number.isFinite(Date.parse(value))) return '—';
-  return new Date(value).toLocaleString(interfaceLocale(), {
-    dateStyle: 'medium',
-    timeStyle: 'short'
-  });
+  const date = new Date(value);
+  const locale = interfaceLocale();
+  return (
+    [
+      date.toLocaleDateString(locale, { month: 'long', day: 'numeric' }),
+      date.toLocaleDateString(locale, { weekday: 'long' })
+    ].join('　·　') +
+    '　/　' +
+    copy('{{v0}} 生成', {
+      v0: date.toLocaleTimeString(locale, { timeStyle: 'short' })
+    })
+  );
 }
 
 function BriefResult({ id }: { id: string }) {
@@ -119,9 +122,17 @@ function BriefResult({ id }: { id: string }) {
   );
 }
 
-function ScheduleDraft({ plan, close }: { plan: SubscriptionPlan; close(): void }) {
-  const [time, setTime] = useState('08:30');
-  const [weekdays, setWeekdays] = useState(true);
+function ScheduleDraft({
+  plan,
+  close,
+  preference
+}: {
+  plan: SubscriptionPlan;
+  close(): void;
+  preference?: SchedulePreference | undefined;
+}) {
+  const [time, setTime] = useState(preference?.time ?? '08:30');
+  const [weekdays, setWeekdays] = useState(preference?.weekdays ?? true);
   const [key] = useState(() => createClientIdempotencyKey('automation-create'));
   const create = useCreateAutomationTask({ onSuccess: close });
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -184,19 +195,35 @@ export function KnowledgeWorkspace({
   saveSources,
   canSchedule,
   schedulePlanId,
+  schedulePreference,
   onScheduleOpened,
   saving,
   error
 }: Props) {
   const go = useNavigate();
   const location = useLocation();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const view = params.get('knowledgeView');
   const openSchedule = !!plan && schedulePlanId === plan.id;
+  const [initialSchedule] = useState(openSchedule ? schedulePreference : undefined);
   const [page, setPage] = useState<Page | undefined>(openSchedule ? 'schedule' : undefined);
+  const [selected, setSelected] = useState<string[]>([]);
   useEffect(() => {
     if (openSchedule) onScheduleOpened?.();
   }, [openSchedule, onScheduleOpened]);
-  const [selected, setSelected] = useState<string[]>([]);
+  useEffect(() => {
+    if (view !== 'manage-sources' && view !== 'schedule') return;
+    if (view === 'manage-sources') {
+      setPage('sources');
+    } else if (plan) {
+      setPage('schedule');
+    } else {
+      start();
+    }
+    const next = new URLSearchParams(params);
+    next.set('knowledgeView', 'plans');
+    setParams(next, { replace: true, state: location.state });
+  }, [view, params, setParams, location.state, plan, start]);
   const [taskId, setTaskId] = useState<string>();
   const scheduled = useAutomationTasks({ enabled: canSchedule, retry: false });
   const tasks =
@@ -263,10 +290,14 @@ export function KnowledgeWorkspace({
   );
   const close = () => setPage(undefined);
   const showSources = () => {
-    if (!plan) return sources();
-    setSelected(plan.sources);
     setPage('sources');
   };
+  const create = (values = selected) =>
+    start(undefined, {
+      name: '',
+      focus: '',
+      sources: values.filter((name) => directory.sources.includes(name))
+    });
   const openSession = async (video?: { orientation: Mode; delivery?: string }) => {
     const orientation = video?.orientation;
     if (!plan) return;
@@ -315,6 +346,7 @@ export function KnowledgeWorkspace({
       state={{ sessionReturnTo: location.pathname + location.search }}
     >
       {copy('在会话中打开')}
+      <Glyph name="open" />
     </Link>
   );
   return (
@@ -322,13 +354,13 @@ export function KnowledgeWorkspace({
       <header className="knowledge-line">
         <div className="knowledge-inline">
           <Link to={details} state={location.state} aria-label={copy('返回插件详情')}>
-            <ArrowLeft size={20} aria-hidden />
+            <Glyph name="back" />
           </Link>
-          <img src={icon} width="36" height="36" alt="" />
+          <Glyph name="book-brand" />
           <h1>{copy('KeeCo快内容生成')}</h1>
         </div>
         <BriefSearch />
-        <Button type="primary" onClick={() => start()}>
+        <Button type="primary" onClick={() => create()}>
           {copy('新建订阅')}
         </Button>
       </header>
@@ -337,7 +369,7 @@ export function KnowledgeWorkspace({
           <div className="knowledge-line">
             <div className="knowledge-inline">
               <h2>{plan?.name ?? copy('个人订阅')}</h2>
-              {plan && <small className="personal-badge">{copy('个人生成')}</small>}
+              <small className="personal-badge">{copy('个人生成')}</small>
             </div>
             {delivery?.sessionId && session(delivery.sessionId)}
           </div>
@@ -354,14 +386,14 @@ export function KnowledgeWorkspace({
               <div className="knowledge-brief knowledge-cover">
                 <div>
                   <div className="knowledge-inline">
-                    <BookOpenText size={18} />
-                    {copy('本期简报')}
+                    <Glyph name="code" />
+                    {copy(brief ? '本期简报' : '订阅方案')}
                     {brief?.items[0]?.tag && '　/　' + brief.items[0].tag}
                   </div>
                   <h2>{brief?.title || plan.focus || plan.name}</h2>
                   <p>{brief?.deck || copy('回看最近 {{v0}} 天的公开报道。', { v0: plan.days })}</p>
                 </div>
-                <img src={personalCover} alt="" width="230" height="172" />
+                <img src={personalCover} alt="" width="300" height="225" />
               </div>
               {brief ? (
                 <PersonalBrief brief={brief} />
@@ -407,29 +439,88 @@ export function KnowledgeWorkspace({
                 </Button>
                 <Button type="link" onClick={showSources}>
                   {copy('查看来源')}
-                  <ChevronRight size={15} aria-hidden />
+                  <Glyph name="chevron" />
                 </Button>
               </footer>
             </>
           ) : (
-            <div className="knowledge-empty">
-              <BookOpenText size={40} />
-              <h2>{copy('尚未保存订阅方案')}</h2>
-              <p>{copy('选择新闻来源和关注点，在会话中生成简报。')}</p>
-              <Button type="primary" onClick={() => start()}>
-                {copy('新建个人订阅')}
-              </Button>
-            </div>
+            <>
+              <p className="brief-meta">{copy('尚未保存订阅方案')}</p>
+              <div className="knowledge-brief knowledge-cover">
+                <div>
+                  <div className="knowledge-inline">
+                    <Glyph name="code" />
+                    {copy('图文简报')}
+                  </div>
+                  <h2>{copy('新建个人订阅')}</h2>
+                  <p>{copy('选择新闻来源和关注点，在会话中生成简报。')}</p>
+                </div>
+                <img src={personalCover} alt="" width="300" height="225" />
+              </div>
+              <section>
+                <div className="knowledge-line">
+                  <h3>{copy('公开来源')}</h3>
+                  <Button type="link" onClick={showSources}>
+                    {copy('管理来源')}
+                    <Glyph name="manage" />
+                  </Button>
+                </div>
+                <div className="knowledge-source-options">
+                  {directory.sources.map((name) => {
+                    const active = selected.includes(name);
+                    return (
+                      <Button
+                        key={name}
+                        aria-pressed={active}
+                        disabled={!active && selected.length >= 12}
+                        onClick={() =>
+                          setSelected(
+                            active
+                              ? selected.filter((value) => value !== name)
+                              : [...selected, name]
+                          )
+                        }
+                      >
+                        {name}
+                      </Button>
+                    );
+                  })}
+                  <Button type="link" onClick={showSources}>
+                    {copy('添加来源')}
+                  </Button>
+                </div>
+              </section>
+              <footer className="knowledge-inline">
+                <Button type="primary" onClick={() => create()}>
+                  {copy('新建个人订阅')}
+                </Button>
+                <small>
+                  {copy('已选择 {{v0}} 个来源，最多可选 12 个', { v0: selected.length })}
+                </small>
+              </footer>
+            </>
           )}
         </article>
         <aside>
           <div className="knowledge-line">
             <h3>{copy('订阅方案')}</h3>
-            <Button type="link" onClick={showSources}>
+            <Button type="link" onClick={plan ? showSources : sources}>
               {copy(plan ? '管理来源' : '配置来源')}
-              <ChevronRight size={15} aria-hidden />
+              <Glyph name="manage" />
             </Button>
           </div>
+          {!plan && (
+            <div className="knowledge-plan-summary">
+              <div className="knowledge-inline">
+                <Glyph name="book-summary" />
+                <div>
+                  <strong>{copy('个人订阅')}</strong>
+                  <p>{copy('仅自己可见')}</p>
+                </div>
+              </div>
+              <p>{copy('按主题和来源生成图文简报，也可继续制作视频。')}</p>
+            </div>
+          )}
           {plan && (
             <>
               {directory.plans.length > 1 && (
@@ -443,7 +534,7 @@ export function KnowledgeWorkspace({
               <div className="knowledge-plan-summary">
                 <div className="knowledge-line">
                   <div className="knowledge-inline">
-                    <img src={icon} width="36" height="36" alt="" />
+                    <Glyph name="book-summary" />
                     <div>
                       <strong>{plan.name}</strong>
                       <p>{copy('个人订阅 · 仅自己可见')}</p>
@@ -451,7 +542,7 @@ export function KnowledgeWorkspace({
                   </div>
                   <IconButton
                     label={copy('编辑订阅方案')}
-                    icon={<Pencil size={16} />}
+                    icon={<Glyph name="edit-plan" />}
                     onClick={() => start(plan)}
                   />
                 </div>
@@ -459,22 +550,22 @@ export function KnowledgeWorkspace({
               </div>
               <dl className="knowledge-values">
                 <dt>
-                  <Rss size={16} />
+                  <Glyph name="globe" />
                   {copy('内容来源')}
                 </dt>
                 <dd>
                   <Button type="link" onClick={showSources}>
                     {copy('{{v0}} 个公开来源', { v0: plan.sources.length })}
-                    <ChevronRight size={14} aria-hidden />
+                    <Glyph name="chevron" />
                   </Button>
                 </dd>
                 <dt>
-                  <History size={16} />
+                  <Glyph name="history" />
                   {copy('回看范围')}
                 </dt>
                 <dd>{copy('最近 {{v0}} 天', { v0: plan.days })}</dd>
                 <dt>
-                  <Clock3 size={16} />
+                  <Glyph name="time" />
                   {copy('定时生成')}
                 </dt>
                 <dd>
@@ -484,17 +575,18 @@ export function KnowledgeWorkspace({
                         ? formatScheduleCondition(fromAutomationTaskWire(task).frequency)
                         : copy('已暂停')
                       : copy('未设置')}
-                    <ChevronRight size={14} aria-hidden />
+                    <Glyph name="chevron" />
                   </Button>
                 </dd>
                 <dt>
-                  <MessageSquare size={16} />
+                  <Glyph name="session" />
                   {copy('交付会话')}
                 </dt>
                 <dd>
                   {delivery?.sessionId ? (
                     <Link to={'/session/' + encodeURIComponent(delivery.sessionId)}>
                       {plan.name}
+                      <Glyph name="chevron" />
                     </Link>
                   ) : (
                     '—'
@@ -508,7 +600,7 @@ export function KnowledgeWorkspace({
           )}
           <LinkeeCard directory={directory} />
           <div className="personal-privacy knowledge-inline">
-            <LockKeyhole size={16} aria-hidden />
+            <Glyph name="private" />
             {copy('你的个人方案不会同步给灵玑。')}
             <Link to={details} state={location.state}>
               {copy('插件设置')}
@@ -516,13 +608,19 @@ export function KnowledgeWorkspace({
           </div>
         </aside>
       </div>
-      {page === 'sources' && plan && (
+      {page === 'sources' && (
         <KnowledgeSources
-          plan={plan}
+          plan={plan ?? { name: copy('新建个人订阅'), sources: selected }}
           directory={directory}
-          selected={selected}
-          setSelected={setSelected}
-          saveSources={saveSources}
+          saveSources={
+            plan
+              ? saveSources
+              : async (values) => {
+                  setSelected(values);
+                  create(values);
+                  return true;
+                }
+          }
           saving={saving}
           error={error}
           close={close}
@@ -537,7 +635,7 @@ export function KnowledgeWorkspace({
           open
           title={copy('订阅计划')}
           rootClassName="knowledge-overlay brief-drawer knowledge-schedule"
-          closable={{ placement: 'end' }}
+          closable={{ placement: 'end', closeIcon: <Glyph name="close" /> }}
           classNames={{
             mask: 'brief-mask',
             header: 'brief-heading',
@@ -602,7 +700,7 @@ export function KnowledgeWorkspace({
                 ) : null}
               </ScheduleDetails>
             ) : (
-              <ScheduleDraft plan={plan} close={close} />
+              <ScheduleDraft plan={plan} close={close} preference={initialSchedule} />
             )}
             <ScheduleNote />
           </div>
@@ -612,6 +710,7 @@ export function KnowledgeWorkspace({
         <VideoComposer
           plan={plan}
           latest={delivery}
+          brief={brief}
           error={videoError}
           available={directory.videoAvailable}
           details={details}
@@ -627,6 +726,7 @@ export function VideoComposer({
   plan,
   latest,
   fixedBrief,
+  brief,
   error,
   available,
   details,
@@ -637,6 +737,7 @@ export function VideoComposer({
   latest: Pick<AutomationRun, 'id' | 'sessionId' | 'scheduledAt' | 'finishedAt'> | undefined;
   error?: string;
   fixedBrief?: boolean;
+  brief?: PluginDeliveryDocument | undefined;
   available: boolean;
   details: string;
   close(): void;
@@ -649,6 +750,8 @@ export function VideoComposer({
   const [delivery, setDelivery] = useState(latest?.sessionId ? latest.id : undefined);
   const changed = !!delivery && (!latest?.sessionId || latest.id !== delivery);
   const current = delivery && !changed ? latest : undefined;
+  const preview = current && brief;
+  const title = preview?.title ?? (plan.focus || plan.name);
   const deliveredAt = current?.finishedAt ?? current?.scheduledAt;
   const date =
     deliveredAt && Number.isFinite(Date.parse(deliveredAt)) ? new Date(deliveredAt) : undefined;
@@ -729,6 +832,7 @@ export function VideoComposer({
           <span>{copy('使用已交付的简报')}</span>
         ) : latest?.sessionId || delivery ? (
           <Select
+            className="video-select"
             aria-label={copy('制作内容')}
             variant="borderless"
             suffixIcon={chevron}
@@ -754,20 +858,25 @@ export function VideoComposer({
                 {plan.name}
                 {date && '　/　' + (date.getMonth() + 1) + '.' + date.getDate()}
               </span>
-              <strong title={plan.focus || plan.name}>{plan.focus || plan.name}</strong>
+              <strong title={title}>{title}</strong>
             </div>
             <img alt="" src={personalCover} width="226" height="166" />
           </div>
           <div className="knowledge-video-caption">
             <img alt="" src={videoCamera} />
             <span>{copy('片头预览')}</span>
-            <span>{copy('{{v0}} 个来源 · 含片尾署名', { v0: plan.sources.length })}</span>
+            <span>
+              {preview
+                ? copy('{{v0}} 段内容 · 含片尾来源', { v0: preview.items.length })
+                : copy('{{v0}} 个来源 · 含片尾署名', { v0: plan.sources.length })}
+            </span>
           </div>
         </div>
         <div className="knowledge-video-options">
           <label>
             {copy('画幅')}
             <Select
+              className="video-select"
               value={orientation}
               aria-label={copy('画幅')}
               onChange={setOrientation}
@@ -784,6 +893,7 @@ export function VideoComposer({
           <label>
             {copy('配音')}
             <Select
+              className="video-select"
               aria-label={copy('配音')}
               value="current"
               suffixIcon={chevron}

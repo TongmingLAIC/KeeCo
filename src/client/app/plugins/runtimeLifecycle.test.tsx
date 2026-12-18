@@ -99,7 +99,15 @@ it('loads Office writes only for a matching tool call or a restored writing tab'
   }
 });
 
-it('loads root runtime contributions without placing a pending item in the application layout', async () => {
+it('loads root contributions without blocking the layout on WebViews without AbortSignal.any', async ({
+  onTestFinished
+}) => {
+  class WebViewSignal extends AbortSignal {}
+  Object.defineProperty(WebViewSignal, 'any', { value: undefined });
+  vi.stubGlobal('AbortSignal', WebViewSignal);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const root = new Context();
   const registry = new UISurfaceRegistry(root);
   let finish!: () => void;

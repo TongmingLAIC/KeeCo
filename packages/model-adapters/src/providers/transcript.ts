@@ -81,7 +81,21 @@ export function openAiToolNameRestorer(
     wire.set(sanitized, name);
   };
   for (const tool of tools) register(tool.id);
-  for (const entry of transcript) for (const call of entry.toolCalls ?? []) register(call.name);
+  for (const [index, entry] of transcript.entries()) {
+    for (const call of entry.toolCalls ?? []) {
+      // A rejected call made before discovery may contain the literal wire alias.
+      // It has no capability to restore. Never relax collisions between live tools.
+      if (
+        wire.has(call.name) &&
+        wire.get(call.name) !== call.name &&
+        toolRunAfter(transcript, index).some(
+          (result) => result.toolCallId === call.id && result.isError
+        )
+      )
+        continue;
+      register(call.name);
+    }
+  }
   return (wireName) => wire.get(wireName) ?? wireName;
 }
 

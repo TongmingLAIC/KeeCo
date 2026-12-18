@@ -1764,7 +1764,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .sess-turn[data-reply-pending]::before {
-    animation: sess-reply-breathe 1.8s ease-in-out infinite;
+    animation: sess-reply-breathe 1.8s ease-in-out 2;
   }
 }
 @keyframes sess-reply-breathe {
@@ -1990,7 +1990,7 @@
   inset: 0;
   border-radius: 50%;
   background: inherit;
-  animation: sess-live-breathe 1.8s ease-in-out infinite;
+  animation: sess-live-breathe 1.8s ease-in-out 2;
 }
 .sess-live[data-task-status='waiting'] .sess-live-dot {
   background: var(--keeco-color-warning);

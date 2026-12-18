@@ -86,13 +86,14 @@
 }
 .knowledge-delivery .brief-banner h3 {
   margin: 0;
-  font-size: var(--keeco-page-title-size);
+  font-size: var(--keeco-font-title);
   font-weight: var(--keeco-weight-strong);
   line-height: var(--keeco-leading-title);
   color: var(--brief-ink);
 }
 .knowledge-delivery .brief-banner p {
   margin: var(--keeco-space-1) 0 0;
+  line-height: var(--keeco-leading-body);
 }
 .knowledge-delivery .brief-banner img {
   width: 142px;
@@ -120,6 +121,22 @@
 }
 .knowledge-delivery .sess-pub-item-titles {
   flex: 1 1 200px;
+}
+.sess-pub[data-layout='paper'] .knowledge-delivery .sess-pub-item-titles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--keeco-space-2);
+  .sess-pub-headline {
+    order: -1;
+  }
+  .sess-pub-tag {
+    color: var(--brief-muted);
+    background: var(--keeco-catalog-canvas);
+  }
+  .sess-pub-item-deck {
+    flex-basis: 100%;
+  }
 }
 .knowledge-delivery .sess-pub-headline {
   font-size: var(--keeco-font-label);
@@ -156,8 +173,9 @@
   flex-wrap: wrap;
 }
 .knowledge-delivery footer .brief-make-video {
-  color: var(--brief-accent);
-  border-color: var(--brief-rule);
+  color: var(--keeco-color-primary-on-soft);
+  border-color: var(--keeco-color-primary-border);
+  background: var(--keeco-color-bg-container);
   min-width: 106px;
 }
 .knowledge-delivery .brief-references {

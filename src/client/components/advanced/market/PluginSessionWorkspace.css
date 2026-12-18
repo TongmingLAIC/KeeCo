@@ -41,18 +41,17 @@
     padding: var(--keeco-space-6) clamp(16px, 4vw, 48px);
   }
   .keeco-button[data-button-type='default']:enabled {
-    color: var(--capability-accent);
+    color: var(--keeco-color-primary);
     border-color: var(--capability-line);
   }
   .keeco-button[data-button-type='primary']:enabled {
-    background: var(--capability-accent);
+    background: var(--keeco-primary-fill, var(--keeco-color-primary));
     color: var(--keeco-color-on-primary);
   }
 }
 .plugin-session-workspace {
   --keeco-color-text-body: var(--capability-text);
   --keeco-color-text-heading: var(--capability-ink);
-  --keeco-color-primary: var(--capability-accent);
   --keeco-color-border: var(--capability-line);
   max-width: 1288px;
   margin: auto;
@@ -104,7 +103,7 @@
     color: var(--capability-muted);
   }
   .keeco-button[data-button-type='link'] {
-    color: var(--capability-accent);
+    color: var(--keeco-color-primary);
   }
   .plugin-workspace-title,
   .plugin-session-selector,
@@ -284,7 +283,7 @@
     border: 1px solid var(--capability-line);
     margin-top: auto;
     &:focus-within {
-      border-color: var(--capability-accent);
+      border-color: var(--keeco-color-primary);
     }
   }
 }
@@ -356,11 +355,11 @@
     gap: var(--keeco-space-3);
   }
   .keeco-button[data-button-type='primary']:enabled:not(.plugin-remove-confirm) {
-    background: var(--capability-accent);
+    background: var(--keeco-primary-fill, var(--keeco-color-primary));
     color: var(--keeco-color-on-primary);
   }
   .keeco-button[data-button-type='default']:enabled {
-    color: var(--capability-accent);
+    color: var(--keeco-color-primary);
     border-color: var(--capability-line);
   }
   .plugin-stage-footer .keeco-button {
@@ -513,7 +512,7 @@
     height: var(--keeco-leading-body);
     min-height: 0;
     padding: 0;
-    color: var(--capability-accent);
+    color: var(--keeco-color-primary);
   }
   .plugin-workspace-actions {
     min-height: 40px;

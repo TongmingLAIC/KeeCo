@@ -1,14 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  CalendarDays,
-  ChevronRight,
-  Clock3,
-  FileText,
-  Globe,
-  History,
-  MessageSquare
-} from 'lucide-react';
+import { BriefGlyph as Glyph } from './BriefGlyph';
 import type { SubscriptionPlan } from '@keeco/contracts';
 import { Button, StatusNotice } from '@keeco/components/basic';
 import { useAuth } from '@keeco/shared/auth';
@@ -79,7 +71,7 @@ export function ScheduleNote() {
   const { user } = useAuth();
   return isLocalOwner(user) ? (
     <div className="knowledge-schedule-note">
-      <Clock3 size={17} aria-hidden />
+      <Glyph name="time" />
       {copy('个人方案由本机运行。灵玑统一下发的快报不占用这项定时任务。')}
     </div>
   ) : null;
@@ -111,7 +103,7 @@ export function ScheduleDetails({
       <Link className="knowledge-schedule-next" to={settings} title={copy('查看任务设置')}>
         <span className="knowledge-line">
           <span className="knowledge-inline">
-            <CalendarDays size={18} aria-hidden />
+            <Glyph name="schedule" />
             {copy('下次生成')}
           </span>
           <span className="knowledge-schedule-state" data-enabled={task.enabled}>
@@ -123,36 +115,36 @@ export function ScheduleDetails({
       </Link>
       <dl className="knowledge-schedule-values">
         <dt>
-          <MessageSquare size={16} aria-hidden />
+          <Glyph name="session" />
           {copy('交付会话')}
         </dt>
         <dd>
           {delivered?.sessionId ? (
             <Link to={toSession(delivered.sessionId)}>
               {delivered.taskName || task.name}
-              <ChevronRight size={16} aria-hidden />
+              <Glyph name="chevron" />
             </Link>
           ) : (
             copy('暂无交付记录')
           )}
         </dd>
         <dt>
-          <History size={16} aria-hidden />
+          <Glyph name="history" />
           {copy('回看范围')}
         </dt>
         <dd>{copy('最近 {{v0}} 天', { v0: plan.days })}</dd>
         <dt>
-          <Globe size={16} aria-hidden />
+          <Glyph name="globe" />
           {copy('内容来源')}
         </dt>
         <dd>
           <button type="button" onClick={sources}>
             {copy('{{v0}} 个公开来源', { v0: plan.sources.length })}
-            <ChevronRight size={16} aria-hidden />
+            <Glyph name="chevron" />
           </button>
         </dd>
         <dt>
-          <FileText size={16} aria-hidden />
+          <Glyph name="format" />
           {copy('输出形式')}
         </dt>
         <dd>{copy('图文简报')}</dd>
@@ -183,7 +175,7 @@ export function ScheduleDetails({
           return (
             <Link key={run.id} to={run.sessionId ? toSession(run.sessionId) : settings}>
               <span className="knowledge-schedule-icon">
-                <FileText size={22} aria-hidden />
+                <Glyph name="delivered" />
               </span>
               <span>
                 <b>
@@ -209,7 +201,7 @@ export function ScheduleDetails({
                     : runStatusLabels[run.status]
                 )}
               </span>
-              <ChevronRight size={16} aria-hidden />
+              <Glyph name="chevron" />
             </Link>
           );
         })}

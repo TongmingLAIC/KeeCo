@@ -195,6 +195,9 @@ export default function AppRoot() {
     } catch {
       // Storage can be unavailable in private browsing; the live preference still applies.
     }
+    void readHostBridge()
+      ?.setStartupDark?.(themeMode === 'dark')
+      .catch(() => {});
   }, [themeMode]);
 
   useEffect(() => {
@@ -317,6 +320,7 @@ export default function AppRoot() {
                     <RouteReturnProvider
                       scope={JSON.stringify([authSubjectId(user), user?.tenantId, user?.id])}
                       track={({ pathname }) =>
+                        pathname === '/projects' ||
                         isSettingsManagedPath(pathname) ||
                         isMarketPath(pathname) ||
                         pathname === '/authorizations'

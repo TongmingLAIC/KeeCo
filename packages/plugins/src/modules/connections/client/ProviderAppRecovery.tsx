@@ -89,19 +89,17 @@ export function ProviderAppRecovery({
     );
   return (
     <div className="generic-connection-dialog">
-      {state.loading ? (
-        <Skeleton active />
-      ) : (
-        <>
-          <Alert type="error" title={state.error} />
+      {state.loading ? <Skeleton active /> : <Alert type="error" title={state.error} />}
+      <div className="keeco-decision-actions">
+        <Button className="keeco-decision-cancel" onClick={onClose}>
+          {interfaceCopy('取消')}
+        </Button>
+        {!state.loading && (
           <PrimaryActionButton onClick={() => setReload((value) => value + 1)}>
             {interfaceCopy('重试')}
           </PrimaryActionButton>
-        </>
-      )}
-      <Button type="text" onClick={onClose}>
-        {interfaceCopy('取消')}
-      </Button>
+        )}
+      </div>
     </div>
   );
 }

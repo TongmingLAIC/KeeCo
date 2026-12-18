@@ -8,6 +8,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { nativeCodeScanner, scannerError } from '@keeco/shared/scan/codeScanner';
 import { resolveScanContent, type ScanAction } from '@keeco/shared/scan/scanContent';
 import { ConnectionConfirmation } from './ConnectionConfirmation';
+import { GatewayKeyConfirmation } from './GatewayKeyConfirmation';
 import { ConnectionBrowserButton } from './ConnectionBrowserButton';
 import './ConnectionScanDialog.css';
 
@@ -51,6 +52,7 @@ export function ConnectionScanDialog({
       const next = resolveScanContent(text);
       if (accountOnly && (next.kind !== 'connection' || next.connection.kind === 'device'))
         throw new Error(invalidAccountInput);
+      if (next.kind === 'gateway-key') setValue('');
       setAction(next);
     } catch (cause) {
       setError(accountOnly ? invalidAccountInput : (cause as Error).message);
@@ -91,6 +93,19 @@ export function ConnectionScanDialog({
     };
     // A system scan owns one native request until closed or dispatched.
   }, [open]);
+  const rescan = () => {
+    setAction(null);
+    if (startCamera && nativeCodeScanner()) void scan();
+  };
+  if (action?.kind === 'gateway-key')
+    return (
+      <GatewayKeyConfirmation
+        open={open}
+        transfer={action.transfer}
+        onClose={onClose}
+        onRescan={rescan}
+      />
+    );
   if (action?.kind === 'agent-card')
     return (
       <Modal
@@ -132,10 +147,7 @@ export function ConnectionScanDialog({
         onClose={onClose}
         rescanLabel={startCamera && nativeCodeScanner() ? '重新扫描' : '更换连接码'}
         {...(onAccountConnected ? { onAccountConnected } : {})}
-        onRescan={() => {
-          setAction(null);
-          if (startCamera && nativeCodeScanner()) void scan();
-        }}
+        onRescan={rescan}
       />
     );
   if (renderManualEntry && manual && !scanning && !accountOnly)

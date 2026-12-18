@@ -162,10 +162,11 @@ function DeclaredOperationRow({
   );
 }
 
-export function DeclaredPluginAccessPanel(props: AccessPanelProps) {
+export function DeclaredPluginAccessPanel(props: AccessPanelProps & { inline?: boolean }) {
   return (
     <PluginAccessPanel
       title={props.title}
+      triggerMode={props.inline ? 'link' : 'summary'}
       action={copy('管理权限')}
       renderDialog={(close) => <DeclaredPluginAccessDialog {...props} onClose={close} />}
     />

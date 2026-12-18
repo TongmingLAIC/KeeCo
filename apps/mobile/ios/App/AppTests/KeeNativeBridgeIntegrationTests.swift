@@ -4,6 +4,7 @@ import CoreLocation
 import CoreMotion
 import EventKit
 import MediaPlayer
+import MessageUI
 import Photos
 import Security
 import UserNotifications
@@ -714,6 +715,51 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     }
   }
 
+  func testAlarmReviewAndScheduleExpiry() throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let at = now.addingTimeInterval(60)
+    XCTAssertEqual(try KeeDeviceSystem.scheduledDate(at, asOf: now), at)
+    XCTAssertThrowsError(try KeeDeviceSystem.scheduledDate(at, asOf: now.addingTimeInterval(55))) { error in
+      guard case KeeDeviceData.Failure.refused("schedule_expired") = error else { return XCTFail("\(error)") }
+    }
+    XCTAssertThrowsError(try KeeDeviceSystem.scheduledDate(now.addingTimeInterval(366 * 86400 + 1), asOf: now))
+    let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+    XCTAssertEqual(try KeeDeviceSystem.clockTime(at, asOf: now, timeZone: utc), "08:01")
+    for unsupported in [at.addingTimeInterval(1), at.addingTimeInterval(86400)] {
+      XCTAssertThrowsError(try KeeDeviceSystem.clockTime(unsupported, asOf: now, timeZone: utc))
+    }
+    let label = "Wake + tea &name=other"
+    let next = floor(Date().timeIntervalSince1970 / 60) * 60 + 3600
+    for (action, name) in [("alarm.set","KeeCo 时钟闹钟"), ("timer.start","KeeCo 时钟计时器")] {
+      let input: [String: Any] = action == "alarm.set" ? ["atMs": next * 1000, "label": label] : ["seconds": 180, "label": label]
+      let clock = try KeeDeviceSystem(action, input)
+      let review = try XCTUnwrap(clock.clockReview)
+      let url = try clock.clockShortcutURL()
+      XCTAssertEqual(url.scheme, "shortcuts")
+      XCTAssertEqual(url.host, "run-shortcut")
+      let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+      XCTAssertEqual(query.map(\.name), ["name","input","text"])
+      XCTAssertEqual(query.first?.value, name)
+      let payload = try XCTUnwrap(query.last?.value?.data(using: .utf8))
+      let data = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+      XCTAssertEqual(data["label"] as? String, label)
+      XCTAssertEqual(review.label, label)
+      XCTAssertEqual(review.shortcutName, name)
+      if action == "timer.start" {
+        XCTAssertEqual(data["seconds"] as? Int, 180)
+        XCTAssertEqual(review.value, "00:03:00")
+      } else {
+        let target = Date(timeIntervalSince1970: next)
+        XCTAssertEqual(data["time"] as? String, try KeeDeviceSystem.clockTime(target))
+        XCTAssertEqual(data["time"] as? String, review.value)
+        XCTAssertTrue(review.detail.contains("日") && review.detail.contains("GMT"))
+        XCTAssertThrowsError(try clock.clockShortcutURL(asOf: target.addingTimeInterval(-5))) { error in
+          guard case KeeDeviceData.Failure.refused("schedule_expired") = error else { return XCTFail("\(error)") }
+        }
+      }
+    }
+  }
+
   func testDeviceCapabilitiesAndSystemPickerCancellation() throws {
     let (container, root) = try makeContainer(label: "device-capabilities")
     let keychain = makeAcceptanceKeychain(root: root)
@@ -733,25 +779,110 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     let capabilities = try call("device.describe")
     XCTAssertTrue((capabilities["actions"] as? [String])?.contains("media.pick") == true)
     XCTAssertTrue((capabilities["actions"] as? [String])?.contains("sms.compose") == true)
-    for action in ["media.pick", "file.pick", "contact.pick", "calendar.create", "calendar.list", "calendar.read", "contacts.read", "photos.read",
-      "location.read", "reminders.read", "reminder.create", "notification.schedule", "alarm.set", "timer.start", "wifi.read", "home.read"] {
-    XCTAssertTrue((capabilities["actions"] as? [String])?.contains(action) == true)
-    var input: [String: Any] = [:]
-    if action.hasPrefix("calendar.") { input = ["startAt": "2026-10-28T10:00:00Z", "endAt": "2026-10-28T11:00:00Z"] }
-    if action == "calendar.create" { input["title"] = "Isolated calendar draft" }
-    if action == "reminder.create" { input = ["title": "Isolated reminder draft"] }
-    let soon = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))
-    if action == "notification.schedule" { input = ["at": soon, "title": "Isolated notification draft"] }
-    if action == "alarm.set" { input = ["at": soon, "label": "Isolated alarm draft"] }
-    if action == "timer.start" { input = ["seconds": 90, "label": "Isolated timer draft"] }
-    let started = try call("device.start", ["action": action, "input": input])
-    let id = try XCTUnwrap(started["id"] as? String)
-    let window = try XCTUnwrap(box.ownedWindow)
-    XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController != nil }, timeout: 10))
-    XCTAssertEqual(try call("device.poll", ["id": id])["status"] as? String, "pending")
-    XCTAssertEqual(try call("device.cancel", ["id": id])["status"] as? String, "cancelled")
-    XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController == nil }, timeout: 10))
-    XCTAssertEqual(try call("device.poll", ["id": id])["ok"] as? Bool, false)
+    XCTAssertFalse((capabilities["actions"] as? [String])?.contains("sms.read") == true)
+    let offered = try XCTUnwrap(capabilities["actions"] as? [String])
+    XCTAssertFalse(offered.contains("alarms.read"))
+    XCTAssertFalse(offered.contains("alarm.cancel"))
+    XCTAssertTrue(offered.contains("music.control"))
+    var actions = ["media.pick", "file.pick", "share.text", "sms.compose", "contact.pick", "contact.create", "calendar.create", "event.create",
+      "calendar.list", "calendar.read", "calendars.read", "contacts.read", "photos.read", "albums.read", "music.read",
+      "location.read", "reminders.read", "reminder.create", "notification.schedule", "alarm.set", "reminder.location", "maps.search", "maps.route", "maps.open", "timer.start", "wifi.read", "home.read",
+      "folder.grant", "clipboard.write", "browser.open", "phone.dial", "settings.set"]
+    if CMPedometer.isStepCountingAvailable() { actions.append("steps.read") }
+    if #available(iOS 16.0, *) { actions.append("weather.read") }
+    XCTAssertEqual(offered.contains("mail.compose"), MFMailComposeViewController.canSendMail())
+    #if !targetEnvironment(simulator)
+    if #available(iOS 18.0, *) { XCTAssertTrue(offered.contains("text.translate")) }
+    XCTAssertTrue(offered.contains("bluetooth.pick"))
+    #endif
+    for action in ["document.scan", "text.translate", "bluetooth.pick", "readingList.add", "mail.compose"] where offered.contains(action) {
+      actions.append(action)
+    }
+    for action in ["status.read", "settings.read"] {
+      let params: [String: Any] = action == "settings.read" ? ["keys": ["display.brightness", "sound.volume.media"]] : [:]
+      let id = try XCTUnwrap(try call("device.start", ["action": action, "input": params])["id"] as? String)
+      var result: [String: Any] = [:]
+      XCTAssertTrue(spinMainLoop(until: {
+        result = (try? call("device.poll", ["id": id])) ?? [:]
+        return result["status"] as? String != "pending"
+      }, timeout: 10), action)
+      XCTAssertEqual(result["status"] as? String, "completed", action)
+      let data = try XCTUnwrap(result["data"] as? [String: Any], action)
+      if action == "status.read" { XCTAssertNotNil(data["system"] as? String) }
+      else { XCTAssertEqual((data["settings"] as? [[String: Any]])?.count, 2) }
+      _ = try call("device.cancel", ["id": id])
+    }
+    for action in actions {
+      XCTAssertTrue(offered.contains(action), action)
+      var input: [String: Any] = [:]
+      if action.hasPrefix("calendar.") || action == "event.create" { input = ["startAt": "2026-10-28T10:00:00Z", "endAt": "2026-10-28T11:00:00Z"] }
+      if action == "calendar.create" || action == "event.create" { input["title"] = "Isolated calendar draft" }
+      if action == "contact.create" { input["name"] = "Isolated contact draft" }
+      if action == "sms.compose" { input = ["recipients": ["+12025550142"], "body": "Isolated message draft"] }
+      if action == "document.scan" { input = ["format": "text"] }
+      if action == "text.translate" { input = ["text": "Hello", "source": "en", "target": "zh-Hans"] }
+      if action == "readingList.add" || action == "browser.open" { input = ["url": "https://example.com/"] }
+      if action == "phone.dial" { input = ["number": "+12025550142"] }
+      if action == "settings.set" { input = ["key": "display.brightness", "value": 50] }
+      if action == "mail.compose" { input = ["to": "test@example.com", "subject": "Test", "body": "Unsaved draft"] }
+      if action == "steps.read" {
+        let now = Date(), iso = ISO8601DateFormatter()
+        input = ["startAt": iso.string(from: now.addingTimeInterval(-3600)), "endAt": iso.string(from: now)]
+      }
+      if action == "share.text" || action == "clipboard.write" { input = ["text": "Isolated sharing draft"] }
+      if action == "reminder.create" { input = ["title": "Isolated reminder draft"] }
+      if action == "reminder.location" {
+        input = ["title": "Sample", "proximity": "leave", "place": "Center", "latitude": 1.28, "longitude": 103.86]
+      }
+      if action == "maps.search" { input = ["query": "Museum"] }
+      if ["maps.route", "maps.open"].contains(action) { input = ["latitude": 1.28, "longitude": 103.86, "mode": "walk"] }
+      let soon = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60 + 3600))
+      if action == "notification.schedule" { input = ["at": soon, "title": "Isolated notification draft"] }
+      if action == "alarm.set" { input = ["at": soon, "label": "Isolated alarm draft"] }
+      if action == "timer.start" { input = ["seconds": 90, "label": "Isolated timer draft"] }
+      let started = try call("device.start", ["action": action, "input": input])
+      let id = try XCTUnwrap(started["id"] as? String, action)
+      let window = try XCTUnwrap(box.ownedWindow)
+      if action == "sms.compose", !MFMessageComposeViewController.canSendText() {
+        var result: [String: Any] = [:]
+        XCTAssertTrue(spinMainLoop(until: {
+          result = (try? call("device.poll", ["id": id])) ?? [:]
+          return result["status"] as? String == "failed"
+        }, timeout: 10), action)
+        XCTAssertEqual(result["code"] as? String, "sms_unavailable")
+        XCTAssertNil(window.rootViewController?.presentedViewController)
+        _ = try call("device.cancel", ["id": id])
+        continue
+      }
+      XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController != nil }, timeout: 10), action)
+      XCTAssertEqual(try call("device.poll", ["id": id])["status"] as? String, "pending", action)
+      if ["clipboard.write", "alarm.set", "timer.start"].contains(action) {
+        let dialog = try XCTUnwrap(window.rootViewController?.presentedViewController as? KeeDeviceConfirm)
+        XCTAssertTrue(spinMainLoop(until: { !dialog.isBeingPresented && dialog.viewIfLoaded?.window != nil }, timeout: 5))
+        XCTAssertLessThan(dialog.cancel.frame.maxX, dialog.accept.frame.minX)
+        XCTAssertGreaterThanOrEqual(dialog.cancel.bounds.height, 44)
+        if action == "clipboard.write" {
+          XCTAssertEqual(dialog.message, "Isolated sharing draft")
+          XCTAssertEqual(dialog.accept.configuration?.title, "复制")
+        } else {
+          func labels(_ view: UIView) -> [UILabel] {
+            if let label = view as? UILabel { return [label] }
+            return view.subviews.flatMap(labels)
+          }
+          let visible = labels(dialog.view)
+          let value = action == "alarm.set" ? try KeeDeviceSystem.clockTime(ISO8601DateFormatter().date(from: soon)) : "00:01:30"
+          let digits = try XCTUnwrap(visible.first { $0.text == value })
+          XCTAssertGreaterThan(digits.font.pointSize, UIFont.preferredFont(forTextStyle: .title1).pointSize)
+          XCTAssertTrue(visible.contains { $0.text == input["label"] as? String })
+          XCTAssertTrue(visible.contains { $0.text?.contains("需预先配置") == true && $0.text?.contains("离开 KeeCo") == true })
+          XCTAssertEqual(dialog.accept.configuration?.title, "打开快捷指令")
+        }
+        dialog.cancel.sendActions(for: .touchUpInside)
+        XCTAssertTrue(spinMainLoop(until: { (try? call("device.poll", ["id": id]))?["status"] as? String == "cancelled" }, timeout: 5))
+      }
+      XCTAssertEqual(try call("device.cancel", ["id": id])["status"] as? String, "cancelled", action)
+      XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController == nil }, timeout: 10), action)
+      XCTAssertEqual(try call("device.poll", ["id": id])["ok"] as? Bool, false)
     }
     // No SMS sent, calendar saved, or private data read: actual system UI presentation/cancellation only.
   }
@@ -789,13 +920,12 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       let id = try XCTUnwrap(try call("device.start", ["action": action, "input": input])["id"] as? String)
       XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController != nil }, timeout: 10))
       XCTAssertEqual(try call("device.poll", ["id": id])["status"] as? String, "pending")
-      if let preview = window.rootViewController?.presentedViewController as? KeePhotoConfirm { preview.settle(true) }
-      else {
-        let alert = try XCTUnwrap(window.rootViewController?.presentedViewController as? UIAlertController)
-        let accept = try XCTUnwrap(alert.actions.first { $0.title == "继续" })
-        alert.dismiss(animated: false)
-        XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController == nil }, timeout: 10))
-        unsafeBitCast(accept.value(forKey: "handler") as AnyObject, to: (@convention(block) (UIAlertAction) -> Void).self)(accept)
+      if let preview = window.rootViewController?.presentedViewController as? KeePhotoConfirm {
+        XCTAssertTrue(spinMainLoop(until: { preview.previewReady }, timeout: 10))
+        preview.settle(true)
+      } else {
+        let alert = try XCTUnwrap(window.rootViewController?.presentedViewController as? KeeDeviceConfirm)
+        alert.accept.sendActions(for: .touchUpInside)
       }
       var result: [String: Any] = [:]
       XCTAssertTrue(spinMainLoop(until: { result = (try? call("device.poll", ["id": id])) ?? [:]; return result["status"] as? String != "pending" }, timeout: 10))
@@ -921,7 +1051,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     for action in ["wifi.read", "home.read", "home.set", "share.receive"] { XCTAssertTrue(offered.contains(action), action) }
     func since(_ major: Int) -> Bool { ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: major, minorVersion: 0, patchVersion: 0)) }
     XCTAssertEqual(offered.contains("weather.read"), since(16))
-    XCTAssertEqual(offered.contains("timer.start"), since(26))
+    XCTAssertTrue(offered.contains("timer.start"))
 
     let access = try XCTUnwrap((try unasked("access.read", [:])["data"] as? [String: Any])?["access"] as? [[String: Any]])
     let states = Dictionary(uniqueKeysWithValues: access.map { ($0["permission"] as? String ?? "", $0["state"] as? String ?? "") })
@@ -946,12 +1076,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     XCTAssertEqual(try unasked("home.set", ["ref": UUID().uuidString.lowercased(), "on": true])["status"] as? String, "failed")
 
     let asked = try XCTUnwrap(try call("device.start", ["action": "weather.read", "input": [:]])["id"] as? String)
-    XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController is UIAlertController }, timeout: 10))
-    let alert = try XCTUnwrap(window.rootViewController?.presentedViewController as? UIAlertController)
-    let accept = try XCTUnwrap(alert.actions.first { $0.title == "继续" })
-    alert.dismiss(animated: false)
-    XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController == nil }, timeout: 10))
-    unsafeBitCast(accept.value(forKey: "handler") as AnyObject, to: (@convention(block) (UIAlertAction) -> Void).self)(accept)
+    XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController is KeeDeviceConfirm }, timeout: 10))
+    let alert = try XCTUnwrap(window.rootViewController?.presentedViewController as? KeeDeviceConfirm)
+    alert.accept.sendActions(for: .touchUpInside)
     let weather = try settled(asked)
     // The weather service answers only an app signed for it, which a simulator build is not.
     if weather["status"] as? String == "completed" {
@@ -960,6 +1087,114 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       XCTAssertEqual((data["days"] as? [[String: Any]])?.count, 3)
       XCTAssertNotNil(URL(string: (data["attribution"] as? [String: Any])?["url"] as? String ?? ""))
     } else { XCTAssertEqual(weather["code"] as? String, "weather_unavailable") }
+  }
+
+  func testPagedReadApprovalRequiresTheRightHostFlag() {
+    let card = ["approved": true], next = ["continuation": true]
+    let first: [String: Any] = ["limit": 10], page: [String: Any] = ["limit": 10, "cursor": "10"]
+    for action in ["calendar.read", "calendars.read", "contacts.read", "photos.read", "albums.read",
+      "reminders.read", "music.read", "home.read", "folder.list"] {
+      XCTAssertEqual(KeeDeviceFacilities.hasApproval(for: action, payload: first, envelope: card), action != "folder.list", action)
+      XCTAssertFalse(KeeDeviceFacilities.hasApproval(for: action, payload: first, envelope: next), action)
+      XCTAssertFalse(KeeDeviceFacilities.hasApproval(for: action, payload: page, envelope: card), action)
+      XCTAssertTrue(KeeDeviceFacilities.hasApproval(for: action, payload: page, envelope: next), action)
+    }
+    XCTAssertFalse(KeeDeviceFacilities.hasApproval(for: "photos.read", payload: ["album": "ref", "limit": 10], envelope: card))
+    XCTAssertFalse(KeeDeviceFacilities.hasApproval(for: "photos.read", payload: ["countOnly": true, "cursor": "10"], envelope: next))
+    XCTAssertFalse(KeeDeviceFacilities.hasApproval(for: "contacts.read", payload: ["approved": true, "limit": 10], envelope: [:]))
+    XCTAssertFalse(KeeDeviceFacilities.hasApproval(for: "contacts.read", payload: page, envelope: ["continuation": 1]))
+    for cursor in ["0", "-1", "+1", "01", "invalid"] {
+      XCTAssertFalse(KeeDeviceFacilities.hasApproval(for: "contacts.read", payload: ["cursor": cursor, "limit": 10], envelope: next))
+    }
+    for action in ["photo.fetch", "folder.fetch", "home.set", "event.delete", "alarm.cancel", "reminder.complete"] {
+      XCTAssertFalse(KeeDeviceFacilities.hasApproval(for: action, payload: first, envelope: card), action)
+      XCTAssertFalse(KeeDeviceFacilities.hasApproval(for: action, payload: page, envelope: next), action)
+    }
+    for action in ["reminder.create", "reminder.location", "maps.search", "maps.route", "maps.open", "readingList.add", "document.scan", "text.translate", "bluetooth.pick"] {
+      XCTAssertTrue(KeeDeviceFacilities.hasApproval(for: action, payload: [:], envelope: card), action)
+      XCTAssertFalse(KeeDeviceFacilities.hasApproval(for: action, payload: page, envelope: next), action)
+    }
+  }
+
+  func testPagedReadConfirmationExplainsTheWholeQuery() throws {
+    let first = try KeeDeviceData("contacts.read", ["limit": 10, "name": "Sample"])
+    XCTAssertTrue(first.scope.contains("Sample") && first.scope.contains("电话") && first.scope.contains("本次任务"))
+    XCTAssertEqual(first.scope, try KeeDeviceData("contacts.read", ["limit": 10, "name": "Sample", "cursor": "10"]).scope)
+    let photo = try KeeDeviceData("photo.fetch", ["ref": "sample"])
+    XCTAssertFalse(photo.scope.contains("本次任务") || photo.scope.contains("sample"))
+    let details = try KeeDeviceData("photos.read", ["kind": "photo", "limit": 5])
+    XCTAssertEqual(details.review.action, "允许本次查询")
+    XCTAssertTrue(details.scope.contains("地点") && details.scope.contains("另行确认"))
+    XCTAssertFalse(details.scope.contains("翻页") || details.scope.contains("100"))
+  }
+
+  func testPhotoCountDoesNotGrantPagedAccess() throws {
+    let count = try KeeDeviceData("photos.read", ["countOnly": true, "kind": "photo"])
+    XCTAssertTrue(count.title.contains("照片数量") && count.scope.contains("只返回数量"))
+    XCTAssertEqual(count.review.action, "允许统计")
+    XCTAssertFalse(count.scope.contains("继续读取") || count.scope.contains("相簿") || count.scope.contains("地点"))
+    let report = try KeeDeviceData("photos.read", ["countOnly": true, "includeAlbums": true])
+    XCTAssertTrue(report.title.contains("相簿") && report.scope.contains("名称") && report.scope.contains("100"))
+    XCTAssertFalse(report.scope.contains("继续读取") || report.scope.contains("地点") || report.scope.contains("includeAlbums"))
+    XCTAssertThrowsError(try KeeDeviceData("photos.read", ["includeAlbums": true, "limit": 1]))
+    XCTAssertThrowsError(try KeeDeviceData("photos.read", ["includeAlbums": true, "countOnly": true, "album": "other"]))
+    XCTAssertThrowsError(try KeeDeviceData("photos.read", ["includeAlbums": 1, "countOnly": true]))
+    XCTAssertThrowsError(try KeeDeviceData("photos.read", ["countOnly": true, "limit": 1, "cursor": "1"]))
+    XCTAssertThrowsError(try KeeDeviceData("photos.read", ["countOnly": 1, "limit": 1]))
+    XCTAssertThrowsError(try KeeDeviceData("photos.read", ["countOnly": "true", "limit": 1]))
+  }
+
+  #if targetEnvironment(simulator)
+  func testPhotoBreakdownUsesLibraryFilters() throws {
+    guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
+      throw XCTSkip("Requires a simulator with Photos permission")
+    }
+    let images = PHAsset.fetchAssets(with: .image, options: nil).count
+    let clips = PHAsset.fetchAssets(with: .video, options: nil).count
+    for kind in ["photo", "video", "all"] {
+      var input: [String: Any] = ["countOnly": true, "includeAlbums": true]
+      if kind != "all" { input["kind"] = kind }
+      let summary = try KeeDeviceData("photos.read", input).perform()
+      let photos = kind == "video" ? 0 : images, videos = kind == "photo" ? 0 : clips
+      XCTAssertEqual(summary["photoCount"] as? Int, photos)
+      XCTAssertEqual(summary["videoCount"] as? Int, videos)
+      XCTAssertEqual(summary["totalCount"] as? Int, photos + videos)
+      XCTAssertEqual((summary["records"] as? [[String: Any]])?.count, 0)
+      XCTAssertNil(summary["cursor"])
+      let albums = try XCTUnwrap(summary["albums"] as? [[String: Any]])
+      XCTAssertLessThanOrEqual(albums.count, 100)
+      if photos + videos > 0 { XCTAssertFalse(albums.isEmpty) }
+      for album in albums {
+        XCTAssertEqual(Set(album.keys), ["title", "count"])
+        XCTAssertLessThanOrEqual(try XCTUnwrap(album["count"] as? Int), photos + videos)
+      }
+      input["startMs"] = 4_102_444_799_000.0
+      input["endMs"] = 4_102_444_800_000.0
+      let empty = try KeeDeviceData("photos.read", input).perform()
+      XCTAssertEqual(empty["totalCount"] as? Int, 0)
+      XCTAssertEqual((empty["albums"] as? [[String: Any]])?.count, 0)
+    }
+  }
+  #endif
+
+  func testFolderReadCannotFinishAfterRevocation() throws {
+    let files = FileManager.default
+    let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: folder) }
+    try Data("sample".utf8).write(to: folder.appendingPathComponent("sample.txt"))
+    let ref = try XCTUnwrap(try KeeDeviceFolders.grant(folder)["ref"] as? String)
+    defer { KeeDeviceFolders.revoke(ref) }
+    let fetch = try KeeDeviceLibrary("folder.fetch", ["ref": ref, "path": "sample.txt"])
+    XCTAssertEqual(try fetch.file(6).0, Data("sample".utf8))
+    XCTAssertThrowsError(try fetch.file(5))
+    XCTAssertThrowsError(try KeeDeviceFolders.open(ref, "sample.txt") { _, url in
+      let bytes = try Data(contentsOf: url)
+      KeeDeviceFolders.revoke(ref)
+      return bytes
+    })
+    XCTAssertNil(KeeDeviceFolders.name(ref))
+    XCTAssertThrowsError(try fetch.file(6))
   }
 
   func testConfirmedWritesFoldersAndAccessStates() throws {
@@ -993,13 +1228,14 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     }
     func accept(_ shown: inout String) throws {
       XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController != nil }, timeout: 10))
-      if let preview = window.rootViewController?.presentedViewController as? KeePhotoConfirm { preview.settle(true); return }
-      let alert = try XCTUnwrap(window.rootViewController?.presentedViewController as? UIAlertController)
-      shown = (alert.title ?? "") + "\n" + (alert.message ?? "")
-      let accept = try XCTUnwrap(alert.actions.first { $0.title == "继续" })
-      alert.dismiss(animated: false)
-      XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController == nil }, timeout: 10))
-      unsafeBitCast(accept.value(forKey: "handler") as AnyObject, to: (@convention(block) (UIAlertAction) -> Void).self)(accept)
+      if let preview = window.rootViewController?.presentedViewController as? KeePhotoConfirm {
+        XCTAssertTrue(spinMainLoop(until: { preview.previewReady }, timeout: 10))
+        preview.settle(true)
+        return
+      }
+      let alert = try XCTUnwrap(window.rootViewController?.presentedViewController as? KeeDeviceConfirm)
+      shown = (alert.title ?? "") + "\n" + alert.message
+      alert.accept.sendActions(for: .touchUpInside)
     }
     func settled(_ id: String) throws -> [String: Any] {
       var result: [String: Any] = [:]
@@ -1039,7 +1275,6 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     XCTAssertEqual(states["photos"], "granted"); XCTAssertEqual(states["reminders"], "granted")
     XCTAssertEqual(states["motion"], CMPedometerAvailable() ? states["motion"] : "unavailable")
     XCTAssertNil(states["sms"])
-    XCTAssertEqual((try unasked("access.request", ["permission": "contacts"])["data"] as? [String: Any])?["state"] as? String, "granted")
     XCTAssertEqual((try unasked("access.request", ["permission": "sms"])["data"] as? [String: Any])?["state"] as? String, "unavailable")
 
     let lists = try XCTUnwrap(try confirmed("calendars.read", ["limit": 100], &shown)["records"] as? [[String: Any]])
@@ -1086,7 +1321,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     events.refreshSourcesIfNecessary()
     XCTAssertTrue(spinMainLoop(until: { (events.calendarItem(withIdentifier: reminderRef) as? EKReminder)?.isCompleted == true }, timeout: 10))
 
-    // An approval the trusted realm vouches for replaces this device's own question, for the listed writes only.
+    // A first-page card cannot approve an arbitrary cursor.
     let direct = KeeDeviceFacilities()
     defer { _ = direct.call("close", "{}") }
     func native(_ operation: String, _ input: [String: Any]) throws -> Any? {
@@ -1101,15 +1336,25 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     let approvedRef = try XCTUnwrap(written["ref"] as? String)
     events.refreshSourcesIfNecessary()
     if let reminder = events.calendarItem(withIdentifier: approvedRef) as? EKReminder { try? events.remove(reminder, commit: true) }
-    let asked = try XCTUnwrap(try native("start", ["action": "contacts.read", "input": ["limit": 1], "approved": true]) as? Int)
-    XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController is UIAlertController }, timeout: 10))
+    let asked = try XCTUnwrap(try native("start", ["action": "contacts.read", "input": ["limit": 1, "cursor": "1"], "approved": true]) as? Int)
+    XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController is KeeDeviceConfirm }, timeout: 10))
     _ = try native("release", ["id": asked])
     XCTAssertTrue(spinMainLoop(until: { window.rootViewController?.presentedViewController == nil }, timeout: 10))
 
     let albums = try XCTUnwrap(try confirmed("albums.read", ["limit": 100], &shown)["records"] as? [[String: Any]])
     let album = try XCTUnwrap(albums.first { ($0["count"] as? Int ?? 0) > 0 })
-    let inAlbum = try XCTUnwrap(try confirmed("photos.read", ["album": try XCTUnwrap(album["ref"] as? String), "limit": 100], &shown)["records"] as? [[String: Any]])
-    XCTAssertEqual(inAlbum.count, min(100, try XCTUnwrap(album["count"] as? Int)))
+    let albumRef = try XCTUnwrap(album["ref"] as? String)
+    let albumCount = try XCTUnwrap(album["count"] as? Int)
+    let inAlbum = try confirmed("photos.read", ["album": albumRef, "limit": 100], &shown)
+    XCTAssertEqual((inAlbum["records"] as? [[String: Any]])?.count, min(100, albumCount))
+    XCTAssertEqual(inAlbum["totalCount"] as? Int, albumCount)
+    let counted = try confirmed("photos.read", ["album": albumRef, "countOnly": true], &shown)
+    XCTAssertTrue(shown.contains("只返回数量") && !shown.contains(albumRef))
+    XCTAssertEqual(counted["totalCount"] as? Int, albumCount)
+    XCTAssertEqual((counted["records"] as? [[String: Any]])?.count, 0)
+    XCTAssertNil(counted["cursor"])
+    let photoCount = try KeeDeviceData("photos.read", ["kind": "photo", "countOnly": true, "limit": 1]).perform()
+    XCTAssertEqual(photoCount["totalCount"] as? Int, PHAsset.fetchAssets(with: .image, options: nil).count)
     let stills = try XCTUnwrap(try confirmed("photos.read", ["kind": "photo", "limit": 100], &shown)["records"] as? [[String: Any]])
     XCTAssertTrue(!stills.isEmpty && stills.allSatisfy { $0["kind"] as? String == "photo" && $0["durationSeconds"] == nil })
     let clips = try XCTUnwrap(try confirmed("photos.read", ["kind": "video", "limit": 100], &shown)["records"] as? [[String: Any]])
@@ -1629,7 +1874,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
 
     // The document-start observer script ran AFTER the real facade on the
     // REAL first document — its recorded facts prove the facade existed,
-    // frozen and exactly request+onEvent, before any page script could run.
+    // frozen before any page script could run.
     let facts = XCTestExpectation(description: "document-start facts read")
     var recorded: [String: Any]?
     web.evaluateJavaScript("JSON.stringify(window.__keecoDocumentStartFacts)") {
@@ -1649,9 +1894,8 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       observed["type"] as? String, "object",
       "the facade must already exist at document start on the FIRST document")
     XCTAssertEqual(
-      observed["keys"] as? [String], ["onEvent", "request"],
-      "only request and the optional finite IME event surface onEvent exist "
-        + "— still no cancel, no task stream, no native back")
+      observed["keys"] as? [String], ["changeHints", "onEvent", "request"],
+      "no cancel, no task stream, no native back")
     XCTAssertEqual(
       observed["writable"] as? Bool, false, "the facade must be immutable at injection")
     XCTAssertEqual(
@@ -1694,14 +1938,13 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     XCTAssertEqual(XCTWaiter.wait(for: [overwrite], timeout: 10), .completed)
     let survived = try XCTUnwrap(afterOverwrite)
     XCTAssertEqual(survived["type"] as? String, "object")
-    XCTAssertEqual(survived["keys"] as? [String], ["onEvent", "request"])
+    XCTAssertEqual(survived["keys"] as? [String], ["changeHints", "onEvent", "request"])
   }
 
   // MARK: - The facade's optional IME event surface (bridge v1.4 push)
 
   /**
-   * The frozen facade's `onEvent` (phase 5c-ios): the ONLY event kind is the
-   * typed push `{kind:'ime.visibility',open:Boolean}`. On the REAL document
+   * The frozen facade's typed push `{kind:'ime.visibility',open:Boolean}`. On the REAL document
    * at the pinned origin: Set-backed concurrent listeners (a THROWING
    * listener never blocks a healthy one — both still count every event),
    * strict boolean forwarding (a NON-boolean direct invocation of the fixed
@@ -1713,7 +1956,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
    * viewport container, no injected provider), so the on-subscribe
    * snapshot fetch emits nothing — every fact below comes from the emit
    * path alone. No cancel, task stream or native-back surface exists: the
-   * facade keys stay exactly onEvent+request and the injected properties
+   * facade keys stay fixed and the injected properties
    * stay frozen.
    */
   func testFacadeOnEventDeliversTypedIMEPushesIsolatesThrowingListenersAndUnsubscribes() throws {
@@ -1800,7 +2043,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       healthyEvents(), ["true", "false"],
       "the unsubscribed listener must receive nothing — unsubscribe is idempotent")
 
-    // Frozen surface: the facade carries exactly onEvent+request and stays
+    // Frozen surface: the facade stays
     // non-writable; the fixed IME callback is a non-writable,
     // non-reconfigurable function the page cannot replace.
     let surface = try XCTUnwrap(
@@ -1817,7 +2060,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
         """),
       "the frozen surface facts must be readable")
     XCTAssertEqual(
-      surface["facadeKeys"] as? [String], ["onEvent", "request"],
+      surface["facadeKeys"] as? [String], ["changeHints", "onEvent", "request"],
       "no cancel, no stream, no native-back surface may appear")
     XCTAssertEqual(surface["facadeWritable"] as? Bool, false)
     XCTAssertEqual(surface["imeType"] as? String, "function")
@@ -4688,16 +4931,32 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     let session = try bridgeRequest(web, envelope: envelope(operation: "session.create", payload: ["title":"导航验收会话"]))
     guard case .result = session else { XCTFail("session.create failed"); return }
     _ = evaluate("window.dispatchEvent(new Event('keeco-projects-changed')); return JSON.stringify({ok:true})")
+    try waitFor("document.querySelector('.mobile-home-project')?.textContent.includes('移动端验收项目')")
+    dismissPersonalWelcome(web)
+    try waitFor("!document.querySelector('.personal-welcome')")
     capture("home")
-    _ = evaluate("document.querySelector('.home-mobile-header-button').click(); return JSON.stringify({ok:true})")
-    try waitFor("document.querySelector('.workspace-mobile-sidebar')?.textContent.includes('移动端验收项目')")
-    _ = evaluate("Array.from(document.querySelectorAll('.workspace-mobile-sidebar .sess-project-tree-name')).find(node => node.textContent.includes('移动端验收项目')).click(); return JSON.stringify({ok:true})")
-    try waitFor("Array.from(document.querySelectorAll('.workspace-mobile-sidebar .sess-project-tree-item')).some(node => node.textContent.includes('移动端验收项目') && node.querySelector('.sess-project-tree-name')?.getAttribute('aria-expanded') === 'true' && !node.querySelector('.sess-project-children'))")
+    let groups = #"document.querySelector('.mobile-home-recents button[aria-label="会话筛选"]')"#
+    let projectRow = #"document.querySelector('.mobile-home-recents .sess-project-tree-name[aria-label="移动端验收项目"]')"#
+    _ = evaluate("\(groups).click(); return JSON.stringify({ok:true})")
+    try waitFor("\(projectRow)?.getAttribute('aria-expanded') === 'true'")
+    _ = evaluate("\(projectRow).click(); return JSON.stringify({ok:true})")
+    try waitFor("\(projectRow)?.getAttribute('aria-expanded') === 'false'")
+    _ = evaluate("\(projectRow).click(); return JSON.stringify({ok:true})")
+    try waitFor("\(projectRow)?.getAttribute('aria-expanded') === 'true' && !\(projectRow).closest('.sess-project-tree-item').querySelector('.sess-project-children .sess-history-entry')")
     capture("project-sidebar")
+    _ = evaluate("\(groups).click(); return JSON.stringify({ok:true})")
+    let navigation = #"document.querySelector('.home-mobile-header button[aria-label="展开导航"]')"#
+    _ = evaluate("\(navigation).click(); return JSON.stringify({ok:true})")
+    try waitFor("document.querySelector('.workspace-mobile-sidebar[aria-hidden=false]')?.textContent.includes('导航验收会话')")
     _ = evaluate("document.querySelector('.mobile-menu-heading button').click(); return JSON.stringify({ok:true})")
-    try waitFor("document.querySelector('.sess-main').getBoundingClientRect().x === 0")
+    try waitFor("document.querySelector('.workspace-mobile-sidebar[aria-hidden=true]') && document.querySelector('.sess-main').getBoundingClientRect().x === 0")
 
-    _ = evaluate("document.querySelector('.home-mobile-header button[aria-label=\"搜索全部内容\"]').click(); return JSON.stringify({ok:true})")
+    let actions = #"document.querySelector('.home-mobile-header button[aria-label="添加"]')"#
+    try waitFor(actions)
+    _ = evaluate("\(actions).click(); return JSON.stringify({ok:true})")
+    let search = #"Array.from(document.querySelectorAll('.mobile-home-actions [role=menuitem]')).find(item => item.textContent.trim() === '搜索')"#
+    try waitFor(search)
+    _ = evaluate("\(search).click(); return JSON.stringify({ok:true})")
     let searchInput = #"document.querySelector('[role=combobox][aria-label="搜索工作空间内容"]')"#
     try waitFor(searchInput)
     _ = evaluate("const input=\(searchInput); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'导航验收'); input.dispatchEvent(new Event('input',{bubbles:true})); return JSON.stringify({ok:true})")
@@ -4705,25 +4964,40 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     capture("search")
     _ = evaluate("document.querySelector('[aria-label=\"关闭搜索\"]').click(); return JSON.stringify({ok:true})")
     web.endEditing(true)
-    try waitFor("document.querySelector('.home-mobile-header-button[aria-label=\"展开导航\"]')")
+    try waitFor("\(navigation) && !\(searchInput)")
     let draft = "导航设置返回后保留的草稿"
     _ = evaluate("const input=document.querySelector('.mobile-home-composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,\(jsLiteral(draft))); input.dispatchEvent(new Event('input',{bubbles:true})); return JSON.stringify({ok:true})")
     try waitFor("document.querySelector('.mobile-home-composer textarea').value === \(jsLiteral(draft))")
-    _ = evaluate("document.querySelector('.home-mobile-header-button[aria-label=\"展开导航\"]').click(); return JSON.stringify({ok:true})")
+    _ = evaluate("\(navigation).click(); return JSON.stringify({ok:true})")
     try waitFor("document.querySelector('.sess-root[data-history-open=\"true\"]')")
-    try waitFor("document.querySelector('.sess-main').getBoundingClientRect().x > innerWidth * .7")
+    try waitFor("document.querySelector('.workspace-mobile-sidebar[aria-hidden=false]')?.getBoundingClientRect().right > innerWidth * .7")
     try waitFor("document.querySelector('.mobile-menu-links a[href=\"/files\"]')")
     XCTAssertEqual(evaluate("return JSON.stringify({count:document.querySelectorAll('.mobile-menu-links a[href=\"/session/companion\"]').length})")["count"] as? Int, 0)
     capture("sidebar")
     _ = evaluate("document.querySelector('.mobile-menu-footer [aria-label=\"设置\"]').click(); return JSON.stringify({ok:true})")
-    try waitFor("document.querySelector('.mobile-settings-index')")
+    try waitFor("document.querySelector('.settings-layout-index')")
     capture("settings")
-    try waitFor("document.querySelector('.mobile-settings-index a[href=\"/settings/models\"]')")
+    try waitFor("document.querySelector('.settings-layout-index a[href=\"/settings/models\"]')")
     try waitFor("document.querySelector('[aria-label=\"关闭设置\"]')")
     _ = evaluate("document.querySelector('[aria-label=\"关闭设置\"]').click(); return JSON.stringify({ok:true})")
     try waitFor("document.querySelector('.mobile-home-composer textarea')?.getBoundingClientRect().height > 0 && document.querySelector('.sess-main').getBoundingClientRect().x === 0")
     XCTAssertEqual(evaluate("return JSON.stringify({value:document.querySelector('.mobile-home-composer textarea').value})")["value"] as? String, draft)
     capture("returned-home")
+
+    let projectLink = "document.querySelector('.mobile-home-project')"
+    let home = #"document.querySelector('button[aria-label="返回首页"]')"#
+    let allProjects = "document.querySelector('.mobile-project-section-heading a')"
+    for viaList in [false, true] {
+      try waitFor(projectLink)
+      _ = evaluate("\(projectLink).click(); return JSON.stringify({ok:true})")
+      try waitFor("\(allProjects) && \(home)")
+      if viaList {
+        _ = evaluate("\(allProjects).click(); return JSON.stringify({ok:true})")
+        try waitFor("!\(allProjects) && document.querySelector('.mobile-project-search') && \(home)")
+      }
+      _ = evaluate("\(home).click(); return JSON.stringify({ok:true})")
+      try waitFor("\(projectLink) && \(groups) && document.querySelector('.mobile-home-recents')?.textContent.includes('导航验收会话')")
+    }
   }
 
   func testBundledUiReachesAuthenticatedWorkspaceWarmedControl() throws {

@@ -907,7 +907,7 @@ export async function composeApplications(d: SessionResourcesScope) {
     await restoreLocalBundleResources(service, actor, hostBundles);
     await service.restoreProcessResources(['model-service']);
     readInstalledModelServicesFrom(service);
-    for (const { installation, revision } of await service.listInstallations(
+    for (const { installation, revision, control } of await service.listInstallations(
       actor,
       'bundle-host'
     )) {
@@ -917,7 +917,23 @@ export async function composeApplications(d: SessionResourcesScope) {
         installation.observedState === 'tombstoned'
       )
         continue;
-      await prepareLocalBundle(actor, storedBuiltinPackageName(revision.packageKey));
+      const packageKey = storedBuiltinPackageName(revision.packageKey);
+      if (hostInstallationIds.has(packageKey)) continue;
+      const bundle = hostBundles.find((item) => item.supply.packageKey === packageKey);
+      // Only remember the identity. Uses still check live admission, and upgrades,
+      // interrupted activations and missing manifest bindings still go through provisioning.
+      if (
+        bundle?.supply.digest === revision.digest &&
+        installation.observedState === 'active' &&
+        control.phase === 'idle' &&
+        (!bundle.supply.files.some((file) => file.path === 'keeco.yaml') ||
+          (revision.manifestIndex &&
+            control.manifestBindings?.some((binding) => binding.packageId === revision.packageId)))
+      ) {
+        hostInstallationIds.set(packageKey, installation.id);
+        continue;
+      }
+      await prepareLocalBundle(actor, packageKey);
     }
   };
   const existingMemoryClient = (actor: StandardActor, id: string, url: string) =>

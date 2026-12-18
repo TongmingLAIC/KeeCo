@@ -119,24 +119,25 @@ export default function SkillUpgradeItem({
         {view ? labels[view.upgrade.status] : interfaceCopy('读取中…')}
       </StatusNotice>
       {view?.canApprove && view.upgrade.status === 'pending' && pendingDecision === undefined ? (
-        <>
+        <div className="keeco-decision-actions">
           <ControlButton
             htmlType="button"
+            className="sess-chip-button keeco-decision-cancel"
+            disabled={busy}
+            onClick={() => void decide(false)}
+          >
+            {interfaceCopy('拒绝')}
+          </ControlButton>
+          <ControlButton
+            htmlType="button"
+            type="primary"
             className="sess-chip-button"
             disabled={busy}
             onClick={() => void decide(true)}
           >
             {interfaceCopy('确认发布')}
           </ControlButton>
-          <ControlButton
-            htmlType="button"
-            className="sess-chip-button"
-            disabled={busy}
-            onClick={() => void decide(false)}
-          >
-            {interfaceCopy('拒绝')}
-          </ControlButton>
-        </>
+        </div>
       ) : null}
       {view?.canApprove && view.upgrade.status === 'pending' && pendingDecision !== undefined ? (
         <ControlButton

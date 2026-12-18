@@ -54,16 +54,11 @@ export const starmapCatalogDetail: CatalogDetailProvider = ({
         }
       ]
     },
-    leadingSections: [
-      {
-        key: 'starmap',
-        children: (
-          <AccountConnectionControls.Provider value={hostAccountConnection}>
-            <PluginSurface slot="plugin.detail" id={detailSurfaceId} />
-          </AccountConnectionControls.Provider>
-        )
-      }
-    ]
+    accounts: (
+      <AccountConnectionControls.Provider value={hostAccountConnection}>
+        <PluginSurface slot="plugin.detail" id={detailSurfaceId} />
+      </AccountConnectionControls.Provider>
+    )
   };
 };
 

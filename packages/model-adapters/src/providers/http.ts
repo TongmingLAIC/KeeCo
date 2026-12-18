@@ -27,9 +27,8 @@ function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
 export { versionedBase } from './endpoint-base.js';
 
 /**
- * `touch` re-arms the timeout: a streamed answer is limited by how long the
- * provider stays silent. A separate absolute deadline bounds even a stream
- * that continuously produces content.
+ * The idle deadline follows content. The absolute deadline bounds even a
+ * stream that continuously produces content.
  */
 export function combineSignals(
   timeoutMs: number,
@@ -45,14 +44,21 @@ export function combineSignals(
     timer = undefined;
     absoluteTimer = undefined;
   };
-  const arm = () => {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = setTimeout(() => {
-      const reason = new Error(`timed out after ${timeoutMs}ms`);
-      reason.name = 'TimeoutError';
-      controller.abort(reason);
-    }, timeoutMs);
-    timer.unref?.();
+  // Progress only moves the deadline. Replacing native timers for every
+  // token crosses the host bridge twice on mobile.
+  let idleAt = performance.now() + timeoutMs;
+  const checkIdle = () => {
+    if (timer === undefined) return;
+    const remaining = idleAt - performance.now();
+    if (remaining > 0) {
+      timer = setTimeout(checkIdle, Math.ceil(remaining));
+      timer.unref?.();
+      return;
+    }
+    const reason = new Error(`timed out after ${timeoutMs}ms`);
+    reason.name = 'TimeoutError';
+    controller.abort(reason);
+    clear();
   };
   absoluteTimer = setTimeout(() => {
     const reason = new Error(`stream exceeded ${maxDurationMs}ms`);
@@ -61,13 +67,14 @@ export function combineSignals(
     clear();
   }, maxDurationMs);
   absoluteTimer.unref?.();
-  arm();
+  timer = setTimeout(checkIdle, timeoutMs);
+  timer.unref?.();
   const timeout = controller.signal;
   return {
     timeout,
     signal: caller ? AbortSignal.any([timeout, caller]) : timeout,
     touch: () => {
-      if (!timeout.aborted) arm();
+      if (timer !== undefined) idleAt = performance.now() + timeoutMs;
     },
     clear
   };

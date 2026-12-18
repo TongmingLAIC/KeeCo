@@ -462,11 +462,11 @@ describe('Session event route read boundaries', () => {
     }
   });
 
-  it('checks each queued preview and preserves the order of all visible deltas', async () => {
+  it('checks each queued preview and delivers visible deltas in order before the commit', async () => {
     const gate = deferred<boolean>();
     const readRun = vi.fn(() => gate.promise);
     const visible = vi.fn(sessionRunPreviewVisibility(readRun));
-    const { app, hub } = await fixture({ previewVisible: visible });
+    const { app, hub, reader, store, scope } = await fixture({ previewVisible: visible }, true);
     const abort = new AbortController();
     let text = '';
     try {
@@ -496,8 +496,29 @@ describe('Session event route read boundaries', () => {
           chunkIndex,
           delta: chunkIndex === 12 ? 'private' : 'chunk'
         });
+      const pageRead = deferred<void>();
+      const read = reader.pageWithReason.bind(reader);
+      vi.spyOn(reader, 'pageWithReason').mockImplementation(async (...args) => {
+        const result = await read(...args);
+        if (result.page.events.length) setImmediate(() => pageRead.resolve());
+        return result;
+      });
+      await store.appendEvents(scope, 'stream-session', [
+        {
+          eventId: 'message:r1:x:receipt',
+          type: 'agent.message.committed',
+          itemId: 'message:r1:x',
+          actor: { type: 'agent', id: 'r1' },
+          source: { kind: 'run', id: 'r1', eventId: 'message:r1:x:receipt' },
+          payload: { runId: 'r1', callId: 'x', status: 'succeeded' },
+          occurredAt: new Date()
+        }
+      ]);
+      await pageRead.promise;
       gate.resolve(true);
       await vi.waitFor(() => expect((text.match(/"kind":"preview"/g) ?? []).length).toBe(64));
+      await vi.waitFor(() => expect(text).toContain('agent.message.committed'));
+      expect(text.lastIndexOf('"kind":"preview"')).toBeLessThan(text.indexOf('"kind":"events"'));
       abort.abort();
       await reading;
       const indices = [...text.matchAll(/"chunkIndex":(\d+)/g)].map((match) => Number(match[1]));

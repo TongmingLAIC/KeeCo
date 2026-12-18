@@ -887,6 +887,18 @@ export const gatewayAPIKeysApi = {
   models: () => apiQuery<ListResponse<GatewayKeyModel>>('/api/self/v1/gateway/api-keys/models'),
   copy: (id: string) =>
     apiCommand<{ token: string }>('/api/self/v1/gateway/api-keys/copy', {}, { query: { id } }),
+  transfer: (id: string) =>
+    apiCommand<{ ticket: string; expiresAt: string }>(
+      '/api/self/v1/gateway/api-keys/transfer',
+      {},
+      { query: { id } }
+    ),
+  cancelTransfer: (id: string, ticket: string) =>
+    apiCommand<{ cancelled: boolean }>(
+      '/api/self/v1/gateway/api-keys/transfer/cancel',
+      { ticket },
+      { query: { id }, keepalive: true }
+    ),
   rotate: (id: string) =>
     apiCommand<GatewayAPIKeyView>('/api/self/v1/gateway/api-keys/rotate', {}, { query: { id } }),
   create: (body: CreateGatewayAPIKeyRequest) =>

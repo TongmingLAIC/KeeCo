@@ -20,7 +20,7 @@ import {
   toolCallIds,
   usageFromUnknown
 } from './parse.js';
-import { parseJsonData } from './sse.js';
+import type { JsonSseFrame } from './sse.js';
 import { anthropicInput } from './request-input.js';
 import type {
   AdapterGenerateRequest,
@@ -96,7 +96,7 @@ function parseAnthropicBody(
 }
 
 async function consumeAnthropicSse(
-  frames: AsyncIterable<{ event: string; data: string }>,
+  frames: AsyncIterable<JsonSseFrame>,
   onDelta: AdapterGenerateRequest['onDelta'],
   callId: (wireId: unknown) => string
 ): Promise<ProviderTurn> {
@@ -141,7 +141,7 @@ async function consumeAnthropicSse(
     };
   };
   for await (const frame of frames) {
-    const payload = parseJsonData(frame.data);
+    const { payload } = frame;
     if (!payload) {
       // A dropped frame may contain arguments or an earlier tool item.
       ordered = false;

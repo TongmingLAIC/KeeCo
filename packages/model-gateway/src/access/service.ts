@@ -1,4 +1,5 @@
 import type { SecretsBox } from '@keeco/secrets';
+import { createHash, randomBytes } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { GatewayApiKeyStore } from './port.js';
 import {
@@ -16,6 +17,9 @@ import {
 } from './types.js';
 
 export { hashGatewayToken } from './hashing.js';
+
+type CopyOwner = { accountId: string } | { serviceAccountId: string };
+const transferHash = (ticket: string) => createHash('sha256').update(ticket).digest('base64url');
 
 type KeyBinding = Pick<
   GatewayApiKeyRecord,
@@ -264,31 +268,73 @@ export class GatewayKeyService {
     });
   }
 
-  async copy(
-    tenantId: string,
-    id: string,
-    owner: { accountId: string } | { serviceAccountId: string }
-  ): Promise<string> {
+  private async requireCopyable(key: GatewayApiKeyRecord | undefined, owner: CopyOwner) {
+    if (
+      !key ||
+      ('accountId' in owner
+        ? !!key.serviceAccountId || !owner.accountId || key.ownerAccountId !== owner.accountId
+        : !owner.serviceAccountId || key.serviceAccountId !== owner.serviceAccountId)
+    )
+      throw new GatewayKeyError('gateway_key_not_found', 'API Key 不存在');
+    this.assertUsable(key, this.now());
+    await this.assertAccountAlive(key);
+    if (!key.tokenCiphertext || !this.options.secrets)
+      throw new GatewayKeyError('gateway_key_unavailable', '密钥无法取回，请重新创建');
+    return { key, ciphertext: key.tokenCiphertext, secrets: this.options.secrets };
+  }
+
+  private async copyRecord(record: GatewayApiKeyRecord | undefined, owner: CopyOwner) {
+    const { key, ciphertext, secrets } = await this.requireCopyable(record, owner);
+    try {
+      const token = secrets.decrypt(ciphertext, gatewayKeyContext(key));
+      if (isPlausibleToken(token) && hashGatewayToken(token) === key.tokenHash) return token;
+    } catch {
+      /* Do not expose keyring details. */
+    }
+    throw new GatewayKeyError('gateway_key_unavailable', '无法读取密钥，请联系管理员');
+  }
+
+  async copy(tenantId: string, id: string, owner: CopyOwner): Promise<string> {
+    return this.track(async () => this.copyRecord(await this.store.findById(tenantId, id), owner));
+  }
+
+  async issueTransfer(tenantId: string, id: string, accountId: string) {
     return this.track(async () => {
-      const key = await this.store.findById(tenantId, id);
-      if (
-        !key ||
-        ('accountId' in owner
-          ? !!key.serviceAccountId || !owner.accountId || key.ownerAccountId !== owner.accountId
-          : !owner.serviceAccountId || key.serviceAccountId !== owner.serviceAccountId)
-      )
-        throw new GatewayKeyError('gateway_key_not_found', 'API Key 不存在');
-      this.assertUsable(key, this.now());
-      await this.assertAccountAlive(key);
-      if (!key.tokenCiphertext || !this.options.secrets)
-        throw new GatewayKeyError('gateway_key_unavailable', '密钥无法取回，请重新创建');
-      try {
-        const token = this.options.secrets.decrypt(key.tokenCiphertext, gatewayKeyContext(key));
-        if (isPlausibleToken(token) && hashGatewayToken(token) === key.tokenHash) return token;
-      } catch {
-        /* Do not expose keyring details. */
-      }
-      throw new GatewayKeyError('gateway_key_unavailable', '无法读取密钥，请联系管理员');
+      const { key } = await this.requireCopyable(await this.store.findById(tenantId, id), {
+        accountId
+      });
+      const ticket = randomBytes(32).toString('base64url');
+      const expiresAt = new Date(
+        Math.min(
+          this.now().getTime() + 120_000,
+          key.expiresAt ? Date.parse(key.expiresAt) : Infinity,
+          key.rotationDueAt ? Date.parse(key.rotationDueAt) : Infinity
+        )
+      ).toISOString();
+      if (!key.userId || !(await this.store.issueTransfer(key, transferHash(ticket), expiresAt)))
+        throw new GatewayKeyError('gateway_key_unavailable', '密钥不可用');
+      return { ticket, expiresAt };
+    });
+  }
+
+  async cancelTransfer(tenantId: string, id: string, accountId: string, ticket: string) {
+    return this.track(() =>
+      this.store.cancelTransfer(tenantId, id, accountId, transferHash(ticket))
+    );
+  }
+
+  async redeemTransfer(
+    ticket: string,
+    resolveAccount: (user: { tenantId: string; id: string }) => Promise<string | null>
+  ) {
+    return this.track(async () => {
+      const key = await this.store.takeTransfer(transferHash(ticket), this.now().toISOString());
+      if (!key?.userId || key.serviceAccountId)
+        throw new GatewayKeyError('gateway_key_invalid', '二维码无效');
+      const accountId = await resolveAccount({ tenantId: key.tenantId, id: key.userId });
+      if (!accountId) throw new GatewayKeyError('gateway_key_invalid', '二维码无效');
+      const token = await this.copyRecord(key, { accountId });
+      return { token, id: key.id, tenantId: key.tenantId, userId: key.userId };
     });
   }
 

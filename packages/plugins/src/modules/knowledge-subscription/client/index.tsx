@@ -7,6 +7,7 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import {
   KnowledgePlanManager,
+  KnowledgeSettings,
   PlanLoadError,
   useKnowledgePlans
 } from './KnowledgeSubscriptionPlans';
@@ -21,7 +22,11 @@ function KnowledgeAccess() {
       title={copy('新闻来源')}
       subtitle={copy('按订阅方案访问来源，视频制作使用本机配置。')}
       action={copy('管理来源')}
-      to={capabilityHref(params, { knowledgeView: 'sources' }, '/market/plugins')}
+      to={capabilityHref(
+        params,
+        { knowledgeView: 'manage-sources', panel: null },
+        '/market/plugins'
+      )}
     />
   );
 }
@@ -58,13 +63,25 @@ export const knowledgeSubscriptionCatalogDetail: CatalogDetailProvider = ({
     available &&
     enabledId &&
     !management &&
-    ['plans', 'linkee'].includes(search?.get('knowledgeView') ?? '')
+    ['plans', 'linkee', 'schedule', 'manage-sources', 'create'].includes(
+      search?.get('knowledgeView') ?? ''
+    )
   )
     return { runtimeView: <KnowledgePlanManager workspace /> };
   return {
     ...(!management && {
       overview: {
+        title: copy('KeeCo快内容生成'),
         summary: copy('按主题和来源生成图文简报，也可继续制作视频。'),
+        ...(available &&
+          enabledId &&
+          search && {
+            featureLinks: [
+              undefined,
+              capabilityHref(search, { knowledgeView: 'create', panel: null }, '/market/plugins'),
+              undefined
+            ]
+          }),
         highlights: [
           {
             key: 'sources',
@@ -97,8 +114,13 @@ export const knowledgeSubscriptionCatalogDetail: CatalogDetailProvider = ({
     accountLayout: true,
     ...(available &&
       enabledId && {
-        ...(!management && { accounts: <KnowledgeAccess /> }),
-        body: <KnowledgePlanManager />,
+        ...(!management && search && { accounts: <KnowledgeAccess /> }),
+        body:
+          management || !search || search.get('knowledgeView') === 'sources' ? (
+            <KnowledgePlanManager />
+          ) : (
+            <KnowledgeSettings />
+          ),
         primaryAction: <OpenKnowledge />
       }),
     ...(available &&

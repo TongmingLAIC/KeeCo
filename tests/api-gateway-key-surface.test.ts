@@ -225,6 +225,157 @@ describe('session gateway completion IDs', () => {
 });
 
 describe('self-service gateway API keys', () => {
+  async function transferFixture() {
+    const server = Fastify();
+    cleanup.push(() => server.close());
+    const tenantId = 'tenant-a';
+    const userId = 'user-a';
+    const ownerAccountId = 'account-a';
+    let now = Date.now();
+    const store = new InMemoryGatewayApiKeyStore();
+    const keys = new GatewayKeyService(store, {
+      secrets: new SecretsBox({ masterKey: generateMasterKey() }),
+      now: () => new Date(now)
+    });
+    const input = {
+      tenantId,
+      userId,
+      ownerAccountId,
+      name: 'Phone',
+      scopes: { models: [newEntityId()] }
+    };
+    const { token, key } = await keys.create(input);
+    const actor = { tenantId, userId };
+    const directory = new Map([
+      [userId, ownerAccountId],
+      ['user-b', 'account-b']
+    ]);
+    const audit: string[] = [];
+    registerSelfGatewayRoutes(server, {
+      keys,
+      pool: {
+        query: async (sql: string, [id]: string[]) => ({
+          rows: sql.includes('AS account_id')
+            ? directory.has(id!)
+              ? [
+                  {
+                    account_id: directory.get(id!),
+                    owner_user_id: id,
+                    authentication_mode: 'account'
+                  }
+                ]
+              : []
+            : [{ id: userId, tenant_id: tenantId, kind: 'organization', name: 'tenant' }]
+        })
+      } as never,
+      resolveActor: () => actor,
+      auditCopy: async (_pool, principal, id) => {
+        audit.push([principal.tenantId, principal.userId, id].join('/'));
+      },
+      keyCatalog: async () => [],
+      modelCall: null,
+      listAuthorizedModels: async () => []
+    });
+    const headers = { host: 'keeco.example', origin: 'https://keeco.example' };
+    const transfer = '/api/self/v1/gateway/api-keys/transfer';
+    const issue = (id = key.id, origin = headers.origin) =>
+      server.inject({
+        method: 'POST',
+        url: transfer + '?id=' + id,
+        headers: { ...headers, origin },
+        payload: {}
+      });
+    const cancel = (ticket: string) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/self/v1/gateway/api-keys/transfer/cancel?id=' + key.id,
+        headers,
+        payload: { ticket }
+      });
+    const redeem = (ticket: string) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/llm/v1/key-transfer/redeem',
+        payload: { ticket }
+      });
+    return {
+      keys,
+      store,
+      input,
+      actor,
+      directory,
+      key,
+      token,
+      audit,
+      issue,
+      cancel,
+      redeem,
+      now: () => now,
+      advance: (ms: number) => {
+        now += ms;
+      }
+    };
+  }
+
+  it('delivers a personal gateway key once and audits the owner, even with concurrent scans', async () => {
+    const { key, store, token, issue, cancel, redeem, now, actor, audit } = await transferFixture();
+    expect((await issue(key.id, 'https://other.example')).statusCode).toBe(403);
+    expect((await issue(key.id, 'http://keeco.example')).statusCode).toBe(403);
+    const first = (await issue()).json().ticket;
+    const response = await issue();
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.json()).toEqual({
+      ticket: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+      expiresAt: new Date(now() + 120_000).toISOString()
+    });
+    const { ticket } = response.json();
+    expect(JSON.stringify(store.snapshot().get(key.id))).not.toContain(ticket);
+    expect((await redeem(first)).statusCode).toBe(410);
+    expect((await cancel(first)).json()).toEqual({ cancelled: false });
+    actor.userId = 'user-b';
+    expect((await issue()).statusCode).toBe(404);
+    expect((await cancel(ticket)).json()).toEqual({ cancelled: false });
+    const scans = await Promise.all([redeem(ticket), redeem(ticket)]);
+    expect(scans.map((r) => r.statusCode).sort()).toEqual([200, 410]);
+    for (const scan of scans) expect(scan.headers['cache-control']).toBe('no-store');
+    expect(scans.find((r) => r.statusCode === 200)?.json()).toEqual({ token });
+    expect(audit).toEqual(['tenant-a/user-a/' + key.id]);
+  });
+
+  it('rejects cancelled, expired, reassigned, rotated, revoked and service account key transfers', async () => {
+    const { keys, input, directory, key, issue, cancel, redeem, now, advance, audit } =
+      await transferFixture();
+    const { tenantId, userId, ownerAccountId } = input;
+    const service = await keys.create({ ...input, serviceAccountId: newEntityId() });
+    expect((await issue(service.key.id)).statusCode).toBe(404);
+    const cancelled = (await issue()).json().ticket;
+    const result = await cancel(cancelled);
+    expect(result.headers['cache-control']).toBe('no-store');
+    expect(result.json()).toEqual({ cancelled: true });
+    expect((await redeem(cancelled)).statusCode).toBe(410);
+    const expiresAt = new Date(now() + 1000).toISOString();
+    const short = await keys.create({ ...input, expiresAt });
+    const shortTransfer = (await issue(short.key.id)).json();
+    expect(shortTransfer.expiresAt).toBe(expiresAt);
+    const expired = (await issue()).json().ticket;
+    advance(120_000);
+    expect((await redeem(expired)).statusCode).toBe(410);
+    expect((await redeem(shortTransfer.ticket)).statusCode).toBe(410);
+    const reassigned = (await issue()).json().ticket;
+    directory.set(userId, 'account-b');
+    expect((await redeem(reassigned)).statusCode).toBe(410);
+    directory.set(userId, ownerAccountId);
+    expect((await redeem(reassigned)).statusCode).toBe(410);
+    const rotated = (await issue()).json().ticket;
+    await keys.rotate(tenantId, key.id);
+    expect((await redeem(rotated)).statusCode).toBe(410);
+    const revoked = (await issue()).json().ticket;
+    await keys.revoke(tenantId, key.id);
+    expect((await redeem(revoked)).statusCode).toBe(410);
+    expect(audit).toEqual([]);
+  });
+
   it('resolves the full Gemini path to the granted catalog row and rechecks it before dispatch', async () => {
     const server = Fastify();
     cleanup.push(() => server.close());

@@ -24,11 +24,15 @@ import {
 } from '@keeco/plugin-platform/harness-portable';
 import {
   AgentRunOrchestrator,
+  automaticCodingContextStrategy,
   createBridgedRunRouter,
   GovernedLlmAdapter,
   catalogInvocationResolver,
   boundModelToAgentOptions,
   defineNativeToolDefinitions,
+  registerDiscoveryFilter,
+  registerSessionInitialTools,
+  taskModeAllowsTool,
   nativeSessionHistoryContext,
   nativeCurrentRunContext,
   createRunToolApprovalPolicyCore,
@@ -42,7 +46,11 @@ import {
   SESSION_INTERNAL_TOOLS,
   type PortableSessionTools
 } from '@keeco/execution-plane/portable';
-import type { SessionPreviewFrame } from '@keeco/contracts';
+import {
+  createCapabilityIndex,
+  localizedAssetField,
+  type SessionPreviewFrame
+} from '@keeco/contracts';
 import type { StorageEngine } from '@keeco/storage/driver';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
@@ -67,6 +75,7 @@ export async function openMobileHarness(input: {
   client: ModelClient;
   instructions: ExecutionInstructionProvider;
   tools: readonly BuiltinToolContribution[];
+  readTools: ReadonlySet<string>;
   target: PortableSessionTools;
   publish(frame: SessionPreviewFrame): void;
   onSettled(): void;
@@ -130,6 +139,14 @@ export async function openMobileHarness(input: {
     await host.close();
     throw new Error('harness_context_unavailable');
   }
+  if (input.readTools.size)
+    ctx.effect(
+      () =>
+        composer.addStrategy(
+          automaticCodingContextStrategy(input.stores.runs, [], input.readTools)
+        ),
+      'mobile-read-history'
+    );
   const memoryRuntime = input.memory
     ? await configureMobileMemoryRuntime({
         context: ctx,
@@ -171,6 +188,82 @@ export async function openMobileHarness(input: {
     },
     invoke: (...args) => input.target.invokeTool(...args)
   });
+  const discovery = definitions.find((tool) => tool.name === 'tools.load');
+  if (discovery) {
+    const catalog = new Map(definitions.map((tool) => [tool.name, tool]));
+    registerSessionInitialTools(discovery, async (runId) => {
+      const run = await input.stores.runs.getRun(runId);
+      const principal = run?.input.principal;
+      const session = run?.input.sessionContext;
+      if (
+        !run?.binding ||
+        run.status !== 'running' ||
+        run.barrier.active ||
+        !session ||
+        run.parentRunId ||
+        session.parentRunId ||
+        session.goalContinuation ||
+        run.binding.agent ||
+        run.binding.agentDebug ||
+        run.binding.catalogConsultation ||
+        principal?.subject.kind !== 'user' ||
+        !principal.localOwnerAuthentication ||
+        principal.delegatedBy ||
+        principal.peerAccess ||
+        principal.source === 'automation'
+      )
+        return [];
+      const candidates = run.binding.tools.flatMap((pin) => {
+        const tool = catalog.get(pin.capability);
+        if (
+          !tool ||
+          SESSION_INTERNAL_TOOLS.has(tool.name) ||
+          !taskModeAllowsTool(session.executionOptions?.taskMode, tool)
+        )
+          return [];
+        const owner = pin.component?.packageKey ?? tool.name.split('.')[0]!;
+        return [
+          {
+            name: tool.name,
+            owner,
+            title: localizedAssetField(tool.display, 'operation'),
+            description: tool.description,
+            parameters: tool.parameters,
+            groups: [
+              { id: owner, title: localizedAssetField(tool.display, 'provider'), summary: '' }
+            ]
+          }
+        ];
+      });
+      const allowed = await input.permissions.discoverable(
+        run,
+        candidates.map(({ name }) => name)
+      );
+      const index = createCapabilityIndex(candidates.filter(({ name }) => allowed.has(name)));
+      const route = index.route(run.input.prompt, {
+        minScore: 8,
+        coverDistinctTerms: true,
+        minOwnerShare: 0.5,
+        topK: 5,
+        maxTools: 3,
+        maxBytes: 8192
+      });
+      return route.selected.map((tool) => tool.name);
+    });
+    registerDiscoveryFilter(discovery, async (runId, names) => {
+      const run = await input.stores.runs.getRun(runId);
+      if (
+        !run?.binding ||
+        run.status !== 'running' ||
+        run.barrier.active ||
+        !run.input.sessionContext ||
+        run.input.principal?.subject.kind !== 'user' ||
+        !(await input.stores.runs.revalidateSessionRun(runId)).ok
+      )
+        return new Set();
+      return input.permissions.discoverable(run, names);
+    });
+  }
   for (const definition of definitions) ctx.tools.register(definition);
   // Authorization projects the exact registered schemas, including the shared
   // native bridge constraints; it must not reconstruct a second definition.
@@ -214,6 +307,14 @@ export async function openMobileHarness(input: {
     generation: () => generation,
     instructions: input.instructions,
     sessions: input.stores.sessions,
+    localTimeAtStart: (date) => {
+      const offset = -date.getTimezoneOffset();
+      const local = new Date(date.getTime() + offset * 60000).toISOString().slice(0, 19);
+      const part = (n: number) => String(n).padStart(2, '0');
+      const zone =
+        typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : '';
+      return `${local}${offset < 0 ? '-' : '+'}${part(Math.floor(Math.abs(offset) / 60))}:${part(Math.abs(offset) % 60)} 星期${'日一二三四五六'[date.getDay()]} ${zone || ''}`.trim();
+    },
     historyContext: nativeSessionHistoryContext(input.stores.runs, composer),
     agentOptionsOf: async (binding) => {
       const options = await boundModelToAgentOptions(

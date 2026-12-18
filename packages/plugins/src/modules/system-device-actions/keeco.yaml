@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 系统操作
-  description: 调用手机系统的常用操作：选取、导出或分享文件，复制文字，打开链接，以及调出拨号界面。每一项都由你在系统界面里确认，智能体不能替你完成分享、拨号，也不能直接打开链接。
+  description: 选取、导出或分享文件，复制文字，打开链接或调出拨号界面。在支持的 iOS 设备上，还可起草邮件、打印 PDF、预览钱包票证、添加 Safari 阅读列表项目、扫描文稿和翻译文字。
   purpose: integrations
   section: builtin
   i18n:
     en:
       title: System actions
-      description: 'Uses everyday phone system actions: pick, export or share a file, copy text, open a link, and bring up the dialer. You confirm each one in the system interface; the agent cannot complete a share, place a call or open a link on its own.'
+      description: 'Pick, export or share files, copy text, open links or bring up the dialer. Supported iOS devices also offer email drafts, PDF printing, Wallet pass previews, Safari Reading List, document scanning and text translation.'
   tags:
     zh-CN:
       - 系统操作
@@ -298,3 +298,139 @@ spec:
         device:
           resourceType: device
           action: accesses.read
+    mail.compose:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 撰写邮件
+
+      description: 在 iOS 系统邮件编辑器中填写收件人、主题、正文和可选附件，由你决定发送、保存草稿或取消。
+
+      operation: mail.compose
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/mail.compose
+      permissions:
+        device:
+          resourceType: device
+          action: mail.compose
+    print.pdf:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 打印 PDF
+
+      description: 在 iOS 上打开 AirPrint，由你选择打印机并提交 PDF 打印任务。
+
+      operation: print.pdf
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/print.pdf
+      permissions:
+        device:
+          resourceType: device
+          action: print.pdf
+    wallet.add:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 添加到钱包
+
+      description: 在 iOS 系统钱包中预览已签名的票证，由你决定是否添加。KeeCo 无法确认添加结果。
+
+      operation: wallet.add
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/wallet.add
+      permissions:
+        device:
+          resourceType: device
+          action: wallet.add
+    readingList.add:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 添加到阅读列表
+
+      description: 确认后将指定的 HTTPS 网页加入 Safari 阅读列表。
+
+      operation: readingList.add
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/readingList.add
+      permissions:
+        device:
+          resourceType: device
+          action: readingList.add
+    document.scan:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 扫描文稿
+
+      description: 在支持的 iOS 设备上使用相机扫描文稿，按你的选择返回 PDF 或识别出的文字。
+
+      operation: document.scan
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/document.scan
+      permissions:
+        device:
+          resourceType: device
+          action: document.scan
+    text.translate:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 翻译文本
+
+      description: 在支持的 iOS 设备上使用系统翻译，将指定文本从源语言翻译成目标语言。
+
+      operation: text.translate
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/text.translate
+      permissions:
+        device:
+          resourceType: device
+          action: text.translate
+    health.summary:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 查看健康数据汇总
+
+      description: 仅在支持且已获授权的设备上，汇总指定时段内的心率、睡眠、体重或锻炼数据。每次只查一项，跨度最多 7 天。
+
+      operation: health.summary
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/health.summary
+      permissions:
+        device:
+          resourceType: device
+          action: health.summary
+    nfc.read:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 读取 NFC 标签
+
+      description: 仅在支持的设备上，由你扫描 NDEF 标签。仅读取其中的文本或网址。
+
+      operation: nfc.read
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/nfc.read
+      permissions:
+        device:
+          resourceType: device
+          action: nfc.read

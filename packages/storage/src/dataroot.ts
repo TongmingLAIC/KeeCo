@@ -181,7 +181,7 @@ export function computePersonalDiskWriteReservationBytes(
  */
 export function applyPersonalDiskWriteReservation(
   database: SqliteDatabase,
-  capacity: PersonalDataCapacity
+  capacity: PersonalDiskPreflight
 ): void {
   if (capacity.tier === 'ok') return; // healthy volume: stay 0 / disabled
   if (capacity.writeReservationBytes > 0)
@@ -314,29 +314,44 @@ async function measureDataRootBytes(root: string): Promise<{
   return { bytes, complete: true };
 }
 
-/**
- * Capacity preflight over the filesystem that actually holds the data root.
- * The root directory must already exist (ensurePersonalDataLayout first);
- * failures propagate so callers never mistake a missing volume for free space.
- * Judgment uses ONLY freeBytes and measured dataRoot occupancy per the
- * feat/disk-policy model — totalBytes rides along for observation.
- */
+async function personalVolume(root: string, policy?: PersonalDiskPolicyInput) {
+  const path = resolve(root);
+  const stats = await statfs(path);
+  const limits = resolvePersonalDiskPolicyLimits(policy);
+  const freeBytes = stats.bsize * stats.bavail;
+  const totalBytes = stats.bsize * stats.blocks;
+  return { path, limits, freeBytes, totalBytes };
+}
+
+export type PersonalDiskPreflight =
+  PersonalDataCapacity | { readonly tier: 'ok'; readonly writeReservationBytes: 0 };
+
+export async function preflightPersonalDisk(
+  root: string,
+  policy?: PersonalDiskPolicyInput
+): Promise<PersonalDiskPreflight> {
+  const volume = await personalVolume(root, policy);
+  const { freeBytes, limits } = volume;
+  // Even the largest data root cannot raise either threshold above the ceiling.
+  if (Number.isSafeInteger(freeBytes) && freeBytes >= limits.minFreeCeilingBytes)
+    return { tier: 'ok', writeReservationBytes: 0 };
+  return measureCapacity(volume);
+}
+
 export async function measurePersonalDataCapacity(
   root: string,
   policy?: PersonalDiskPolicyInput
 ): Promise<PersonalDataCapacity> {
-  const stats = await statfs(resolve(root));
-  const freeBytes = Number(stats.bsize) * Number(stats.bavail);
-  const totalBytes = Number(stats.bsize) * Number(stats.blocks);
-  const { bytes: dataDirBytes, complete: dataDirBytesComplete } = await measureDataRootBytes(
-    resolve(root)
-  );
-  const limits = resolvePersonalDiskPolicyLimits(policy);
+  return measureCapacity(await personalVolume(root, policy));
+}
+
+async function measureCapacity(
+  volume: Awaited<ReturnType<typeof personalVolume>>
+): Promise<PersonalDataCapacity> {
+  const { path, freeBytes, totalBytes, limits } = volume;
+  const { bytes: dataDirBytes, complete: dataDirBytesComplete } = await measureDataRootBytes(path);
   const { tier, minFreeBytes, criticalBelowBytes } = classifyPersonalDiskCapacity(
-    {
-      freeBytes,
-      dataDirBytes
-    },
+    { freeBytes, dataDirBytes },
     limits
   );
   return {

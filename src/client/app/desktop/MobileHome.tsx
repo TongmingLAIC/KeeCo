@@ -15,9 +15,6 @@ import { formatDateTime } from '@keeco/shared/dateTime';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { marketRootPath } from '@keeco/shared/menu/marketRoutes';
-import editIcon from '@keeco/shared/assets/mobile/squarePen.svg';
-import searchIcon from '@keeco/shared/assets/mobile/search.svg';
-import headerSearchIcon from '@keeco/shared/assets/mobile/searchHome.svg';
 import filterIcon from '@keeco/shared/assets/mobile/listFilter.svg';
 import nextIcon from '@keeco/shared/assets/mobile/chevronRight.svg';
 import meetingIcon from '@keeco/shared/assets/mobile/audioLines.svg';
@@ -36,7 +33,7 @@ import { homeExcerpt } from './homeOverviewData';
 import { historyDateGroups } from '../session/SessionHistoryGroups';
 import { mobileSessionTime } from './mobileSessionTime';
 import { SessionDirectory, type DirectoryProject } from '../session/SessionDirectory';
-import { ArrowUpRight, Pin, X } from 'lucide-react';
+import { ArrowUpRight, Pin } from 'lucide-react';
 import {
   useContext,
   useEffect,
@@ -57,15 +54,12 @@ import {
   projectNavigationGroups,
   type NavigationProject
 } from '../session/projectNavigationGroups';
-import { homeDeviceParams, peerDirectoryView } from './isDesktopHome';
+import { homeDeviceParams } from './isDesktopHome';
+import { MobileHomeActions } from './MobileHomeActions';
 import { MobileHomeDevices } from './MobileHomeDevices';
 import { MobileDeviceSessions } from './MobileDeviceSessions';
 import { MobileProjectProgress, useProjectTodos } from '../session/MobileProjectProgress';
 import './MobileHome.css';
-
-function search() {
-  window.dispatchEvent(new Event('keeco:open-search'));
-}
 
 export function MobileHome({
   surface,
@@ -94,7 +88,6 @@ export function MobileHome({
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const device = params.get('homeDevice') ?? '';
-  const directoryView = device && peerDirectoryView(params);
   const history = status === 'authenticated' ? layout?.recentHistory : undefined;
   const catalog = history?.home?.catalog;
   const fresh = location.state?.newConversation === true;
@@ -150,38 +143,8 @@ export function MobileHome({
                         }}
                       />
                     )}
-                    {showRecents && !pending ? (
-                      <IconButton
-                        label={interfaceCopy('新会话')}
-                        icon={<img className="mobile-line-icon" alt="" src={editIcon} />}
-                        disabled={!surface.ready}
-                        onClick={() => layout?.requestNewSession?.()}
-                      />
-                    ) : (
-                      <IconButton
-                        surface="soft"
-                        label={interfaceCopy(
-                          directoryView ? '全部会话' : device ? '搜索会话' : '搜索全部内容'
-                        )}
-                        icon={
-                          directoryView ? (
-                            <X size={20} />
-                          ) : (
-                            <img className="mobile-line-icon" alt="" src={headerSearchIcon} />
-                          )
-                        }
-                        onClick={() => {
-                          if (!device) return search();
-                          if (layout?.beforeNavigate?.() === false) return;
-                          const next = new URLSearchParams(params);
-                          next.delete('homeProject');
-                          if (directoryView) next.delete('homeView');
-                          else next.set('homeView', 'search');
-                          setParams(next, { replace: Boolean(directoryView) });
-                        }}
-                      />
-                    )}
                     {status === 'unauthenticated' && <GuestLoginButton variant="home" />}
+                    <MobileHomeActions ready={!pending && surface.ready} />
                   </>
                 }
               />
@@ -462,11 +425,6 @@ function LocalSessions({
           ) : sessions.length > 0 && history.loading && !home.hasMore ? (
             <LoadingLogo size={18} aria-label={interfaceCopy('正在读取会话…')} />
           ) : null}
-          <IconButton
-            label={interfaceCopy('搜索全部内容')}
-            icon={<img className="mobile-line-icon" src={searchIcon} alt="" />}
-            onClick={() => search()}
-          />
           <IconButton
             label={interfaceCopy('会话筛选')}
             icon={<img className="mobile-line-icon" src={filterIcon} alt="" />}

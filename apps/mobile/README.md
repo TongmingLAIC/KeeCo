@@ -27,8 +27,8 @@ owners as the desktop host. Phone-specific code adapts facilities and lifecycle;
 it does not define a separate conversation or meeting data model. Shared file
 content remains read-only in the phone UI.
 
-Tool approval covers one invocation. The preinstalled tool set uses shared
-capability discovery, meeting and memory operations. The shared permission
+Approval covers the requested operation or query. Preinstalled tools use
+shared capability discovery, meeting and memory operations. The shared permission
 owner allows session-owned operations by default and enforces explicit ask
 and deny settings. The trusted host reports which capabilities are available
 so the UI can hide unsupported pages.
@@ -43,7 +43,7 @@ connected-resource authorization owner.
 Both hosts provide SMS composition, one contact phone-number selection, calendar
 query/create, photo/video selection, image saving, file import/export, text
 sharing, clipboard write, dialing and HTTPS opening. The shared conversation
-menu offers photos/videos and files; shared file actions export through the
+menu offers photos/videos and files. Shared file actions export through the
 system document picker and save images to Photos. Other operations are registered
 in the existing tool catalog and use the shared approval owner.
 
@@ -54,12 +54,12 @@ When an agent run reads device data, the host first appends a `device.access`
 event to the run with the action, its scope and the item count, never the
 content.
 
-System operations require the app in the foreground. SMS is sent by the user in
-the system editor; `opened` is never a delivery or save receipt. `contact.pick`
-exposes only the chosen name and phone number. `calendar.list` requests OS
-permission and returns at most 100 events within 31 days; `truncated` requires a
-narrower query. `calendar.create` uses the system editor. The clipboard is never
-read. Weather is deferred at the user's request.
+Keep KeeCo in the foreground for system operations. You send messages and mail
+from the system editor. `opened` only confirms a handoff. For Notes, choose
+Notes in the share sheet and confirm the save there. KeeCo has no direct access
+to the Notes library. `contact.pick` exposes only the chosen name and number.
+`calendar.create` opens the system editor. `event.create` saves directly after
+approval. KeeCo never reads the clipboard.
 
 ### System data
 
@@ -72,12 +72,17 @@ when its `device.describe` lists it.
 | Contacts         | `contacts.read`, `contact.create`, `contact.delete`                            | `contacts`            | yes | yes     |
 | Photos, videos   | `photos.read`, `albums.read`, `photo.fetch`                                    | `photos`              | yes | 9+      |
 | Location         | `location.read`                                                                | `location`            | yes | yes     |
+| Apple Maps       | `maps.search`, `maps.route`, `maps.open`                                       | `location`            | yes | no      |
+| Mail and print   | `mail.compose`, `print.pdf`                                                    | `device-actions`      | yes | no      |
+| Wallet, Safari   | `wallet.add`, `readingList.add`                                                | `device-actions`      | yes | no      |
+| Document scanner | `document.scan`                                                                | `device-actions`      | yes | no      |
+| Translation      | `text.translate`                                                               | `device-actions`      | 18+ | no      |
 | Device status    | `status.read`                                                                  | `device-actions`      | yes | yes     |
 | Permission state | `access.read`                                                                  | `device-actions`      | yes | yes     |
 | Scheduled notice | `notification.schedule`                                                        | `alarms`              | yes | yes     |
-| Alarms           | `alarm.set`, `alarms.read`, `alarm.cancel`                                     | `alarms`              | 26+ | yes     |
-| Timer            | `timer.start`                                                                  | `alarms`              | 26+ | yes     |
-| Reminders        | `reminders.read`, `reminder.create`, `reminder.complete`                       | `reminders`           | yes | no      |
+| Alarm and timer  | `alarm.set`, `timer.start`                                                     | `alarms`              | yes | yes     |
+| Manage alarms    | `alarms.read`, `alarm.cancel`                                                  | `alarms`              | no  | yes     |
+| Reminders        | `reminders.read`, `reminder.create`, `reminder.complete`, `reminder.location`  | `reminders`           | yes | no      |
 | Text messages    | `sms.read`, `mms.read`                                                         | `sms`                 | no  | yes     |
 | Call history     | `calls.read`                                                                   | `calls`               | no  | yes     |
 | Others' notices  | `systemNotifications.read`                                                     | `notification-access` | no  | yes     |
@@ -87,40 +92,35 @@ when its `device.describe` lists it.
 | Home devices     | `home.read`, `home.set`                                                        | `home`                | yes | no      |
 | App usage        | `usage.read`                                                                   | `app-usage`           | no  | yes     |
 | Paired Bluetooth | `bluetooth.read`                                                               | `bluetooth`           | no  | yes     |
+| Nearby Bluetooth | `bluetooth.pick`                                                               | `bluetooth`           | yes | no      |
 | Steps            | `steps.read`                                                                   | `motion`              | yes | no      |
 | Music library    | `music.read`                                                                   | `music`               | yes | yes     |
+| Music playback   | `music.control`                                                                | `music`               | yes | no      |
 | Folders          | `folder.grant`, `folders.read`, `folder.list`, `folder.fetch`, `folder.revoke` | `folders`             | yes | yes     |
 | System settings  | `settings.read`, `settings.set`, `settings.open`                               | `phone-settings`      | yes | yes     |
 
-Every action that reads the person's data or changes something works the same
-way:
+For operations requiring confirmation, KeeCo follows these steps.
 
-1. The app shows exactly what this one action covers — the period, the name or
-   number, the page, or the time and text to be set — and the person confirms.
-   `photo.fetch` shows the photo or the video's frame; a delete or a completion
-   shows the item it names.
-2. The first use of a kind then raises the system permission prompt. It is never
-   raised without that confirmation.
-3. When the system no longer offers the prompt, the action shows a notice with a
-   shortcut to the settings page and ends as `failed` with `permission_denied`.
-   Only the person can turn access back on.
+1. The app shows the query filters or the proposed change for confirmation.
+   `photo.fetch` previews the photo or a video frame. Deletion or completion
+   shows the affected item.
+2. The system may ask for permission on first use.
+3. If the system denies access, open the plugin's system permissions or
+   device settings to review access.
 
 `status.read`, `settings.read`, `access.read`, `folders.read` and `signals.read`
 return what the system gives every app or what the person already handed over,
-so they run without a confirmation. Reads declare `effect: none`; writes declare
-`external-unknown` and also pass the shared approval owner.
+so they run without a confirmation.
 
-A write whose whole effect is on the approval card is confirmed once:
-`mobileDeviceApprovable` in the device contract lists them. When the person
-approved that exact call in KeeCo, the trusted host tells the native side and
-the device does not ask again; the system permission prompt still applies. A
-review, a reusable grant or a mode that never asked is not that approval, and
-the device then confirms as usual. Every other action always confirms on the
-device, because a card cannot show what a `ref` names.
+For operations listed in `mobileDeviceApprovable`, the host can pass the
+person's approval of the exact call to the device. iOS still asks for system
+permission and shows targets that only the device can identify.
 
-A read returns at most 100 records. A `cursor` in the result means more remain;
-pass it back with the same query. Calendar and usage reads span at most 31 days,
-steps 7 days. Records carry a `ref`. A photo `ref` is an opaque token minted by
+Each page returns at most 100 records. On iOS the person confirms the query
+scope once. Continue in the same run with the returned `cursor` and unchanged
+filters. Each page is audited. Opening a file or photo needs separate approval.
+Calendar and usage reads span at most 31 days, steps 7 days. Records carry a
+`ref`. A photo `ref` is an opaque token minted by
 a confirmed `photos.read` and lasts until the app exits; the library's own
 identifier stays native. `photo.fetch` returns an attachment: a photo as a JPEG
 at most 2048 pixels on its long edge without the original's metadata, a video as
@@ -194,15 +194,34 @@ opens its system page for the person to switch.
   Shizuku service takes a catalogue key and a value and nothing else.
 
 An agent on a host that serves `calendar.read` gets that tool in place of
-`calendar.list`.
+`calendar.list`. On iOS, `maps.search` sends a place name or address to Apple
+Maps and returns up to five matches. Clarify ambiguous destinations before
+using a match for directions. `maps.route` rounds the origin to two decimal places
+before estimating distance and travel time when approximate location is enabled.
+`maps.open` hands directions to Apple Maps.
 
-Platform differences:
+### Clock on iOS
 
-- iOS has no API for reading SMS, call history, other apps' notifications or app
-  usage. Its timer is KeeCo's own, through AlarmKit, not the Clock app's.
+In Shortcuts, create two shortcuts with the exact names below. In each one,
+use **Get Dictionary from Input** on **Shortcut Input** to parse the
+[JSON text KeeCo passes to Shortcuts](https://support.apple.com/guide/shortcuts/apd624386f42/ios).
+Use **Get Dictionary Value** on that dictionary for each key.
+
+- `KeeCo 时钟闹钟` — In **Create Alarm**, set the time to `time` (local
+  `HH:mm`) and the label to `label`. Keep repeat off. KeeCo accepts only the
+  next unambiguous occurrence of that minute.
+- `KeeCo 时钟计时器` — In **Start Timer**, set the duration to `seconds` and
+  the unit to seconds.
+
+Check Clock after each handoff. KeeCo cannot verify the result, list or cancel
+iOS alarms. Scheduled notifications are a separate action.
+
+### Platform differences
+
+- On iOS, KeeCo cannot read SMS, call history, other apps' notifications or app
+  usage. The scanner, translation and Bluetooth picker require a physical device.
 - Android has no system weather source and no common home-device API.
-- Alarms belong to KeeCo on both platforms: they do not appear in the system
-  Clock app, and `alarms.read` lists only them.
+- On Android, KeeCo lists and cancels its own alarms. Timers open in Clock.
 - `systemNotifications.read` needs notification access and `usage.read` usage
   access, which Android grants only from its settings pages. The notification
   listener answers confirmed reads; it queues arriving notifications only for
@@ -215,11 +234,17 @@ Platform differences:
   only since boot; `steps.read` is iOS only.
 
 The iOS app carries `ios/App/App/App.entitlements` and two extensions,
-`KeeCoShare` (share sheet) and `KeeCoAlarm` (the countdown AlarmKit requires).
+`KeeCoShare` (share sheet) and `KeeCoAlarm` (compatibility with existing
+AlarmKit countdowns).
 Before a device or TestFlight build signs, the App ID needs App Groups
 (`group.cn.ac.keeco`, also on the share extension), HomeKit, Access Wi-Fi
 Information, WeatherKit and Communication Notifications, and the two extension
 App IDs `ac.cn.tlaic.keeco.share` and `ac.cn.tlaic.keeco.alarm` must exist.
+
+The current signing profile lacks HealthKit and NFC entitlements, so
+`health.summary` and `nfc.read` are unavailable. Enable `KEECO_HEALTHKIT`
+or `KEECO_NFC` only with the matching signed capability. Health queries cover
+one metric for up to seven days. NFC reads only NDEF text and URLs.
 
 The iOS usage strings live in `ios/App/App/AppInfo.plist`. To run the device
 tests on a simulator, grant `calendar`, `contacts`, `photos`, `reminders`,

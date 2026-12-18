@@ -71,48 +71,67 @@ it('stops remote event reads on revocation and never falls back to local resourc
     path: `/api/v1/sessions/${target.sessionId}/events`
   });
 });
-it('delivers authorized live text and reasoning separately from durable events', async () => {
-  const abort = new AbortController();
-  const frame = {
-    sessionId: target.sessionId,
-    runId: target.grantId,
-    itemId: 'message',
-    attemptId: 'attempt',
-    streamEpoch: 'epoch',
-    chunkIndex: 0,
-    delta: '实时片段'
-  };
-  command.mockResolvedValueOnce({
-    status: 200,
-    body: {
-      events: [],
-      cursor: 'cursor-1',
-      resyncRequired: false,
-      policyRevision: 1,
-      previews: [
-        { seq: 1, frame: { ...frame, contentKind: 'reasoning' } },
-        { seq: 2, frame: { ...frame, contentKind: 'text', chunkIndex: 1 } }
-      ],
-      nextPreviewSeq: 2,
-      previewPending: false,
-      previewsTruncated: false
-    }
-  });
-  const envelopes: { kind: string }[] = [];
-  await createRemoteSessionApi(target).streamSessionEvents(
-    target.sessionId,
-    undefined,
-    {
-      onEnvelope(envelope) {
-        envelopes.push(envelope);
-        if (envelopes.length === 3) abort.abort();
+it.each([false, true])(
+  'orders a remote preview before the page replacing it (committed=%s)',
+  async (committed) => {
+    const abort = new AbortController();
+    const frame = {
+      sessionId: target.sessionId,
+      runId: target.grantId,
+      itemId: 'message',
+      attemptId: 'attempt',
+      streamEpoch: 'epoch',
+      chunkIndex: 0,
+      delta: '实时片段'
+    };
+    command.mockResolvedValueOnce({
+      status: 200,
+      body: {
+        events: committed
+          ? [
+              {
+                eventId: 'committed',
+                sessionId: target.sessionId,
+                seq: '2',
+                schemaVersion: 1,
+                source: { kind: 'run', id: frame.runId, eventId: 'message-receipt' },
+                actor: { type: 'agent', id: frame.runId },
+                type: 'agent.message.committed',
+                itemId: frame.itemId,
+                payload: {}
+              }
+            ]
+          : [],
+        cursor: 'cursor-1',
+        resyncRequired: false,
+        policyRevision: 1,
+        previews: [
+          { seq: 1, frame: { ...frame, contentKind: 'reasoning' } },
+          { seq: 2, frame: { ...frame, contentKind: 'text', chunkIndex: 1 } }
+        ],
+        nextPreviewSeq: 2,
+        previewPending: false,
+        previewsTruncated: false
       }
-    },
-    abort.signal
-  );
-  expect(envelopes.map((e) => e.kind)).toEqual(['events', 'preview', 'preview']);
-  expect(command.mock.calls[0]?.[1].query).toEqual({ from: 'head', previewSeq: '0' });
-});
+    });
+    const envelopes: { kind: string }[] = [];
+    await createRemoteSessionApi(target).streamSessionEvents(
+      target.sessionId,
+      undefined,
+      {
+        onEnvelope(envelope) {
+          envelopes.push(envelope);
+          if (envelopes.length === 3) abort.abort();
+        }
+      },
+      abort.signal
+    );
+    expect(envelopes.map((e) => e.kind)).toEqual(
+      committed ? ['preview', 'preview', 'events'] : ['events', 'preview', 'preview']
+    );
+    expect(command.mock.calls[0]?.[1].query).toEqual({ from: 'head', previewSeq: '0' });
+  }
+);
 it('keeps the cursor and grant while shrinking a rejected page, then reuses the smaller limit', async () => {
   const api = createRemoteSessionApi(target);
   const page = { items: [{ itemId: 'saved' }], through: 15, hasMore: true };

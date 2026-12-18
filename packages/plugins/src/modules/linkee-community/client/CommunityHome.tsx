@@ -1,8 +1,10 @@
 import {
+  PluginConnectionCard,
+  PluginConnectionOverview,
   PluginConnectionSection,
   PluginConnectionMessage
 } from '@keeco/components/advanced/market/PluginAccountRow';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { ArrowRight, Link2 } from 'lucide-react';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { Link } from 'react-router-dom';
@@ -36,47 +38,12 @@ const markets = [
   }
 ] as const;
 
-export function CommunityHome() {
-  const introduction = (
-    <section className="community-intro">
-      <h2>{copy('关于灵玑社区')}</h2>
-      <p>
-        {copy(
-          '灵玑社区是开发者分享 AI 技能、插件和智能体的地方。在 KeeCo 可以搜索三个社区市场，查看项目说明与版本，也可以把自己的作品提交社区审核。'
-        )}
-      </p>
-    </section>
-  );
-  const [review, setReview] = useState(false);
-  const connection = useCommunityConnection();
+export function CommunityMarkets() {
+  const { data: status, isSuccess } = useCommunityConnection(false);
   const now = useCommunityTime();
-  const status = connection.data;
-  if (connection.isError || !status?.enabled)
-    return (
-      <div className="community-home">
-        <PluginConnectionSection label={copy('账号与授权')} title={copy('账号认证')}>
-          <PluginConnectionMessage
-            error={connection.isError}
-            action={
-              connection.isError && (
-                <Button onClick={() => void connection.refetch()}>{copy('重试')}</Button>
-              )
-            }
-          >
-            {copy(
-              connection.isError
-                ? '无法读取社区授权状态'
-                : !status
-                  ? '正在读取社区授权状态'
-                  : '启用灵玑社区后，可浏览三个市场并关联社区账号。'
-            )}
-          </PluginConnectionMessage>
-        </PluginConnectionSection>
-        {introduction}
-      </div>
-    );
+  if (!isSuccess || !status?.enabled) return null;
   const canBrowse = canAccessCommunityMarkets(status, now);
-  const directory = (
+  return (
     <nav key="markets" className="community-markets" aria-label={copy('社区市场')}>
       <h2>{copy('社区市场')}</h2>
       <ul>
@@ -109,33 +76,105 @@ export function CommunityHome() {
       </ul>
     </nav>
   );
+}
+
+export function CommunityHome({ includeMarkets = true }: { includeMarkets?: boolean }) {
+  const overview = useContext(PluginConnectionOverview);
+  const introduction = !overview && (
+    <section className="community-intro">
+      <h2>{copy('关于灵玑社区')}</h2>
+      <p>
+        {copy(
+          '灵玑社区是开发者分享 AI 技能、插件和智能体的地方。在 KeeCo 可以搜索三个社区市场，查看项目说明与版本，也可以把自己的作品提交社区审核。'
+        )}
+      </p>
+    </section>
+  );
+  const [review, setReview] = useState(false);
+  const connection = useCommunityConnection();
+  const now = useCommunityTime();
+  const status = connection.data;
+  if (connection.isError || !status?.enabled)
+    return (
+      <div className="community-home">
+        <PluginConnectionSection
+          label={copy('账号与授权')}
+          title={copy(overview ? '连接与授权' : '账号认证')}
+        >
+          <PluginConnectionMessage
+            error={connection.isError}
+            action={
+              connection.isError && (
+                <Button onClick={() => void connection.refetch()}>{copy('重试')}</Button>
+              )
+            }
+          >
+            {copy(
+              connection.isError
+                ? '无法读取社区授权状态'
+                : !status
+                  ? '正在读取社区授权状态'
+                  : '启用灵玑社区后，可浏览三个市场并关联社区账号。'
+            )}
+          </PluginConnectionMessage>
+        </PluginConnectionSection>
+        {introduction}
+      </div>
+    );
   const linked = Boolean(status.account || status.reconnectRequired);
   const phase = connectionPhase(status, now);
   const label = copy(
     status.authorizationRequest ? '继续社区授权' : linked ? '管理社区授权' : '关联社区账号'
   );
+  const connected = phase === 'active' || phase === 'profile';
+  const hint = copy(
+    status.authorizationRequest
+      ? '网页授权中，请前往网页操作。'
+      : !status.credentialStorage
+        ? '凭据库尚未就绪。'
+        : communityGuidance[phase]
+  );
   const account = (
     <PluginConnectionSection key="account" label={copy('账号与授权')} title={copy('连接与授权')}>
-      <div className="community-connection-summary">
-        <span>
-          <Link2 size={19} aria-hidden />
-        </span>
-        <div>
-          <strong>{status.account?.username ?? copy('灵玑社区账号')}</strong>
-          <p role="status">
-            {copy(
-              status.authorizationRequest
-                ? '网页授权中，请前往网页操作。'
-                : !status.credentialStorage
-                  ? '凭据库尚未就绪。'
-                  : communityGuidance[phase]
-            )}
-          </p>
+      {overview ? (
+        <PluginConnectionCard
+          connected={connected}
+          account={status.account?.username}
+          status={
+            status.authorizationRequest
+              ? copy('待确认')
+              : phase === 'expired' || phase === 'reconnect'
+                ? copy('需要重新授权')
+                : phase === 'unavailable'
+                  ? copy('待确认')
+                  : undefined
+          }
+          description={
+            phase === 'unpaired' &&
+            !status.authorizationRequest &&
+            status.credentialStorage ? undefined : (
+              <span role="status">{hint}</span>
+            )
+          }
+          action={{
+            label: status.authorizationRequest ? label : copy(linked ? '管理连接' : '连接账号'),
+            onClick: () => setReview(true)
+          }}
+        />
+      ) : (
+        <div className="community-connection-summary">
+          <span>
+            <Link2 size={19} aria-hidden />
+          </span>
+          <div>
+            <strong>{status.account?.username ?? copy('灵玑社区账号')}</strong>
+            <p role="status">{hint}</p>
+          </div>
+          <Button variant="outlined" onClick={() => setReview(true)} aria-haspopup="dialog">
+            {label}
+          </Button>
         </div>
-        <Button variant="outlined" onClick={() => setReview(true)} aria-haspopup="dialog">
-          {label}
-        </Button>
-      </div>
+      )}
       {review && (
         <CommunityAuthorization
           key={JSON.stringify([status.attribution, status.account?.id, status.settingsUrl])}
@@ -150,7 +189,7 @@ export function CommunityHome() {
   return (
     <div className="community-home">
       {account}
-      {directory}
+      {includeMarkets && <CommunityMarkets />}
       {introduction}
     </div>
   );
