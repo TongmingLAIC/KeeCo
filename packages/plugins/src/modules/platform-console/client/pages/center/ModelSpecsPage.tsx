@@ -71,7 +71,8 @@ const modalityLabels: Record<string, string> = {
   text: '文本',
   image: '图像',
   audio: '音频',
-  video: '视频'
+  video: '视频',
+  document: '文档'
 };
 
 const sourceKindLabels: Record<string, string> = {
