@@ -17,10 +17,11 @@ import {
   memoryScopeRefSchema,
   saveScopedMemorySchema,
   personalMemoryEntryCommandSchema,
-  saveProjectMemorySchema
+  saveProjectMemorySchema,
+  MEMORY_DOCUMENT_BODY_LIMIT
 } from '@keeco/contracts';
 
-const memoryBodyLimit = 4_100_000;
+const memoryBodyLimit = MEMORY_DOCUMENT_BODY_LIMIT;
 
 type MemoryRouteService = Pick<
   CoreMemory<ScopedMemoryActor>,

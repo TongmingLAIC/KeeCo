@@ -542,17 +542,17 @@ describePg('native graph construction (isolated PostgreSQL)', () => {
     await pool.query('DELETE FROM identity_user_roles WHERE user_id=$1', [me.id]);
     await pool.query("UPDATE identity_users SET roles='[]'::jsonb WHERE id=$1", [me.id]);
     const source = graphSpec();
-    const create = async () => {
+    const create = async (spec: typeof source) => {
       const response = await app.inject({
         method: 'POST',
         url: '/api/v1/agents',
         headers,
-        payload: { name: 'Personal graph', spec: source }
+        payload: { name: spec.metadata.name, spec }
       });
       expect(response.statusCode, response.body).toBe(201);
       return response.json().id as string;
     };
-    const id = await create();
+    const id = await create(source);
     const payload = {
       expectedDraftVersion: 1,
       idempotencyKey: 'page-build',
@@ -574,9 +574,11 @@ describePg('native graph construction (isolated PostgreSQL)', () => {
     expect(await new AgentLifecycleService(store).admissionStatus(me.tenantId, candidate.id)).toBe(
       'pending'
     );
-    const end = source.graph.nodes.find((node) => node.kind === 'End')!;
+    const invalidSpec = structuredClone(source);
+    invalidSpec.metadata.name = `${source.metadata.name} invalid`;
+    const end = invalidSpec.graph.nodes.find((node) => node.kind === 'End')!;
     end.inputs[0]!.expression = { kind: 'ref', ref: { reference: 'end.result' } };
-    const invalidId = await create();
+    const invalidId = await create(invalidSpec);
     for (const [url, body] of [
       [
         `/api/v1/agents/construction-runs?agentId=${invalidId}`,

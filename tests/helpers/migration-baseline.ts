@@ -68,6 +68,6 @@ export async function migrateIdentityStoreDependencies(
 }
 
 export async function applyCurrentIdentityColumns(pool: Pick<Pool, 'query'>): Promise<void> {
-  for (const version of ['0110', '0368', '0730'])
+  for (const version of ['0110', '0368'])
     await pool.query(await readFile(await migrationFile(version), 'utf8'));
 }

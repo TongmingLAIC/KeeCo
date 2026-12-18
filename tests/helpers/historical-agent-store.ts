@@ -40,6 +40,20 @@ export async function historicalAgentStore(pool: Pool): Promise<AgentPlatformSto
       updatedAt: agent.updated_at
     };
   };
+  store.listAgents = async (tenantId, options) => {
+    const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
+    const createdBy = options?.createdBy ?? null;
+    const beforeId = options?.beforeId ?? null;
+    const { rows } = await pool.query<{ id: string }>(
+      `SELECT id FROM agents WHERE tenant_id = $1
+       AND ($2::text IS NULL OR created_by = $2)
+       AND ($3::text IS NULL OR id < $3)
+       ORDER BY ${options?.order === 'id' ? 'id DESC' : 'updated_at DESC, id DESC'} LIMIT $4`,
+      [tenantId, createdBy, beforeId, limit]
+    );
+    const agents = await Promise.all(rows.map(({ id }) => store.getAgent(tenantId, id)));
+    return agents.filter((agent) => agent !== null);
+  };
   store.createAgent = async (agent, draft, editor) => {
     const client = await pool.connect();
     try {

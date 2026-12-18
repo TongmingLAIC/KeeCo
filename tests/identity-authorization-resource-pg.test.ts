@@ -85,7 +85,6 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
       // 0079 guards its membership table with the trigger function 0076 defines.
       await pool.query(await readFile(await migrationFile('0076'), 'utf8'));
       await pool.query(await readFile(await migrationFile('0079'), 'utf8'));
-      await pool.query(await readFile(await migrationFile('0730'), 'utf8'));
       await applyCurrentIdentityColumns(pool);
 
       for (const [id, label] of [

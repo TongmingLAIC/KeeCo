@@ -26,6 +26,7 @@ import type {
   RevokePeerInput,
   UpdatePeerInput
 } from './peers.js';
+import { canonicalPeerCardJson } from './peers.js';
 import type {
   A2APeerCredentialRecord,
   A2APeerCredentialVault,
@@ -648,7 +649,7 @@ export class SqlA2APeerApprovalStore implements A2APeerApprovalStore {
             input.peerId,
             input.tenantId,
             input.workspaceId,
-            JSON.stringify(input.cardJson),
+            canonicalPeerCardJson(input.cardJson),
             input.cardVersion,
             input.baseUrl,
             input.credentialRef,
@@ -681,7 +682,7 @@ export class SqlA2APeerApprovalStore implements A2APeerApprovalStore {
       sets.push(`${column} = ?`);
       params.push(value);
     };
-    if (input.cardJson !== undefined) add('card_json', JSON.stringify(input.cardJson));
+    if (input.cardJson !== undefined) add('card_json', canonicalPeerCardJson(input.cardJson));
     if (input.cardVersion !== undefined) add('card_version', input.cardVersion);
     if (input.baseUrl !== undefined) add('base_url', input.baseUrl);
     if (input.credentialRef !== undefined) add('credential_ref', input.credentialRef);
