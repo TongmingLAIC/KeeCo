@@ -72,6 +72,7 @@ function NotificationsPage() {
       <NotificationList
         signedIn={signedIn}
         items={items}
+        unreadCount={notifications.data?.unreadCount ?? 0}
         loading={notifications.isLoading || notifications.isFetching}
         error={Boolean(notifications.error)}
         onRetry={() => void notifications.refetch()}
@@ -86,6 +87,7 @@ function NotificationsPage() {
 function NotificationList({
   signedIn,
   items,
+  unreadCount,
   loading,
   error,
   onRetry,
@@ -95,6 +97,7 @@ function NotificationList({
 }: {
   signedIn: boolean;
   items: AppNotificationView[];
+  unreadCount: number;
   loading: boolean;
   error: boolean;
   onRetry: () => void;
@@ -128,6 +131,11 @@ function NotificationList({
     );
   return (
     <div className="app-notifications-results" aria-busy={loading}>
+      {unreadCount > 0 && (
+        <p className="app-notifications-unread-summary" role="status">
+          {interfaceCopy('共 {{v0}} 条未读', { v0: String(unreadCount) })}
+        </p>
+      )}
       {error ? (
         <Alert
           type="error"
