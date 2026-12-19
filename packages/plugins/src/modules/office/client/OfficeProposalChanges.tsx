@@ -73,6 +73,15 @@ const alignValues: Record<string, string> = {
   fill: '填充对齐',
   general: '常规'
 };
+// Chart kind is a document-model code; name it as the chart composer does.
+const chartKindValues: Record<string, string> = {
+  column: '柱形图',
+  bar: '条形图',
+  line: '折线图',
+  area: '面积图',
+  pie: '饼图',
+  doughnut: '圆环图'
+};
 function elementLabel(name: string, kind: string): string {
   if (/title/i.test(name)) return '标题';
   if (/(body|content|text)/i.test(name)) return '正文';
@@ -155,7 +164,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
           ) ?? []),
           ...(element.chart
             ? [
-                `图表类型：${element.chart.kind}`,
+                `图表类型：${chartKindValues[element.chart.kind] ?? element.chart.kind}`,
                 element.chart.title ? `图表标题：${element.chart.title}` : '',
                 `分类：${element.chart.categories.join('、')}`,
                 ...element.chart.series.map(
