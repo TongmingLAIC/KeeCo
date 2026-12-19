@@ -948,6 +948,24 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names the xlsx default-row-height command instead of its raw type', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([{ type: 'setDefaultRowHeight', sheetId: 's1', height: 20 }])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('setDefaultRowHeight');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置默认行高', 高度: 20 }]
+  });
+});
+
 it('names the xlsx data-validation source and conditional-format none rule', () => {
   const receipt = {
     parameters: {

@@ -248,6 +248,7 @@ function officeCommands(value: unknown, language: string): unknown {
     setColumnWidth: interfaceCopy('设置列宽', {}, language),
     setColumnHidden: interfaceCopy('隐藏或显示列', {}, language),
     setRowHeight: interfaceCopy('设置行高', {}, language),
+    setDefaultRowHeight: interfaceCopy('设置默认行高', {}, language),
     mergeCells: interfaceCopy('合并单元格', {}, language),
     unmergeCells: interfaceCopy('取消合并单元格', {}, language),
     setAutoFilter: interfaceCopy('设置筛选', {}, language),
