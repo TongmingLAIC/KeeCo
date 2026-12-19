@@ -948,6 +948,50 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names pptx drawing-layer fields instead of leaking their raw keys', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'insertDrawing',
+            slideId: 's',
+            layers: [
+              { name: '方块', kind: 'roundRect', x: 1, y: 2, w: 3, h: 4, fill: '#FF0000' },
+              { name: '文字', kind: 'text', text: '标题', size: 24, bold: true }
+            ]
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"layers"', '"kind"', 'roundRect', '"text"'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '插入图形',
+        图层: [
+          {
+            名称: '方块',
+            形状: '圆角矩形',
+            水平位置: 1,
+            垂直位置: 2,
+            宽度: 3,
+            高度: 4,
+            填充: '#FF0000'
+          },
+          { 名称: '文字', 形状: '文本框', 正文: '标题', 字号: 24, 加粗: true }
+        ]
+      }
+    ]
+  });
+});
+
 it('names the pptx rearrange-theme variant instead of leaking its raw id', () => {
   const receipt = {
     parameters: {
