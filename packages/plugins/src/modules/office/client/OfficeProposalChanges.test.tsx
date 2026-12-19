@@ -2150,3 +2150,60 @@ it('shows a slide element, Word block and PDF annotation losing editability', ()
   expect(text).toContain('批注可编辑：否');
   expect(text).toContain('页面旋转可编辑：否');
 });
+
+it('shows a nested slide element and a sheet read-only reason code', () => {
+  const before: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'e1',
+            kind: 'shape',
+            name: '形状',
+            capability: 'editableVerified',
+            text: '子形状',
+            paragraphs: []
+          }
+        ]
+      }
+    ],
+    sheets: [{ sheetId: 's1', name: '数据', rowCount: 3, cells: [], editable: true }]
+  };
+  const after: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'e1',
+            kind: 'shape',
+            name: '形状',
+            capability: 'editableVerified',
+            text: '子形状',
+            paragraphs: [],
+            parentId: 'g1'
+          }
+        ]
+      }
+    ],
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 3,
+        cells: [],
+        editable: false,
+        readOnlyReason: '此工作簿含数据透视表、外部链接或计算链，暂为只读。',
+        readOnlyCode: 'structured_workbook'
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('所属组合：g1');
+  expect(text).toContain('［结构化工作簿］');
+  expect(text).not.toContain('［structured_workbook］');
+});
