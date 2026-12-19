@@ -7,7 +7,8 @@ import {
   type OfficeElement,
   type OfficeInspectResult,
   type OfficeProposalSummary,
-  type OfficeSelection
+  type OfficeSelection,
+  type XlsxSheet
 } from '@keeco/shared/api/types/office';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
 import { officeSlideLayoutLabels } from './OfficePptAdvancedTools';
@@ -788,6 +789,78 @@ function describeDocument(view: OfficeInspectResult): string[] {
     )
   ].filter(Boolean);
 }
+const pageOrientationValues: Record<string, string> = {
+  portrait: '纵向',
+  landscape: '横向'
+};
+const pageOrderValues: Record<string, string> = {
+  downThenOver: '先列后行',
+  overThenDown: '先行后列'
+};
+const cellCommentsValues: Record<string, string> = {
+  none: '不打印',
+  asDisplayed: '按显示',
+  atEnd: '末尾集中'
+};
+const printErrorsValues: Record<string, string> = {
+  displayed: '显示错误值',
+  blank: '留空',
+  dash: '显示为 --'
+};
+/** A worksheet's print setup: orientation, paper, scale, area, titles, breaks
+ *  and header/footer options. None of these change a cell, but each changes
+ *  what the printed page looks like. */
+function describeSheetPrint(sheet: XlsxSheet): string[] {
+  const print = sheet.printOptions;
+  const fit = sheet.pageFit;
+  return [
+    sheet.pageOrientation ? `页面方向：${pageOrientationValues[sheet.pageOrientation]}` : '',
+    sheet.paperSize ? `纸张：${sheet.paperSize}` : '',
+    sheet.pageScale !== undefined && sheet.pageScale !== 100 ? `缩放：${sheet.pageScale}%` : '',
+    fit ? `调整为：${fit.width} 页宽 × ${fit.height} 页高` : '',
+    sheet.printArea ? `打印区域：${sheet.printArea}` : '',
+    sheet.printTitles?.rows ? `重复行：${sheet.printTitles.rows}` : '',
+    sheet.printTitles?.columns ? `重复列：${sheet.printTitles.columns}` : '',
+    sheet.rowPageBreaks?.length ? `分页行：${sheet.rowPageBreaks.join('、')}` : '',
+    sheet.columnPageBreaks?.length ? `分页列：${sheet.columnPageBreaks.join('、')}` : '',
+    sheet.firstPageNumber !== undefined ? `起始页码：${sheet.firstPageNumber}` : '',
+    sheet.pageOrder ? `打印顺序：${pageOrderValues[sheet.pageOrder]}` : '',
+    sheet.printBlackAndWhite ? '黑白打印：是' : '',
+    sheet.printDraft ? '草稿质量：是' : '',
+    sheet.printCopies !== undefined && sheet.printCopies !== 1
+      ? `打印份数：${sheet.printCopies}`
+      : '',
+    sheet.printCellComments ? `批注打印：${cellCommentsValues[sheet.printCellComments]}` : '',
+    sheet.printErrors ? `错误值打印：${printErrorsValues[sheet.printErrors]}` : '',
+    print?.gridLines === false ? '打印网格线：否' : '',
+    print?.headings === false ? '打印行列标号：否' : '',
+    print?.horizontalCentered ? '水平居中：是' : '',
+    print?.verticalCentered ? '垂直居中：是' : '',
+    print?.leftToRight ? '从左到右打印：是' : '',
+    sheet.printHeaderFooter?.header ? `页眉：${sheet.printHeaderFooter.header}` : '',
+    sheet.printHeaderFooter?.footer ? `页脚：${sheet.printHeaderFooter.footer}` : '',
+    sheet.printDifferentFirst ? '首页页眉页脚不同：是' : '',
+    sheet.printDifferentOddEven ? '奇偶页页眉页脚不同：是' : ''
+  ].filter(Boolean);
+}
+const viewModeValues: Record<string, string> = {
+  normal: '普通视图',
+  pageLayout: '页面布局视图',
+  pageBreakPreview: '分页预览'
+};
+/** Column widths / row heights that differ from the default, so the dense
+ *  per-window map does not print every untouched size as a change. */
+function customSizes(
+  label: string,
+  sizes: Record<string | number, number> | undefined,
+  fallback: number | undefined
+): string[] {
+  if (!sizes || fallback === undefined) return [];
+  const changed = Object.entries(sizes)
+    .filter(([, size]) => Math.abs(size - fallback) > 0.0001)
+    .map(([key, size]) => `${key}=${size}`);
+  return changed.length ? [`${label}：${changed.join('、')}`] : [];
+}
 function columnLetter(column: number): string {
   let value = column;
   let label = '';
@@ -798,8 +871,10 @@ function columnLetter(column: number): string {
   }
   return label;
 }
-/** Summarize placed charts and pivot tables without comparing redraw-dependent chart SVG. */
-function describeSheetObjects(sheet: NonNullable<OfficeInspectResult['sheets']>[number]): string[] {
+/** Charts and pivot tables placed on a sheet: their title, placement range and
+ *  (for pivots) the source fields. The chart SVG is not compared — its text
+ *  already lists categories and series, and the SVG differs on every redraw. */
+function describeSheetObjects(sheet: XlsxSheet): string[] {
   return [
     ...(sheet.charts ?? []).map((chart) => {
       const place = `${columnLetter(chart.column)}${chart.row}${
@@ -834,6 +909,328 @@ function describeSheetObjects(sheet: NonNullable<OfficeInspectResult['sheets']>[
       return `数据透视表「${pivot.name}」：${pivot.ref}${fields.length ? `（${fields.join(' · ')}）` : ''}`;
     })
   ];
+}
+/** A worksheet's own structure and on-screen view: merged ranges, frozen panes,
+ *  the auto-filter, Excel tables, row/column sizes and hidden state, and the
+ *  view toggles. None of these live in a cell, so a cell-only diff drops them. */
+function describeSheetStructure(sheet: XlsxSheet): string[] {
+  const margins = sheet.pageMargins;
+  return [
+    sheet.rowCount ? `行数：${sheet.rowCount}` : '',
+    sheet.columnCount ? `列数：${sheet.columnCount}` : '',
+    sheet.mergedCells?.length ? `合并单元格：${sheet.mergedCells.join('、')}` : '',
+    sheet.frozenRows ? `冻结行：${sheet.frozenRows}` : '',
+    sheet.frozenColumns ? `冻结列：${sheet.frozenColumns}` : '',
+    sheet.autoFilter ? `自动筛选：${sheet.autoFilter}` : '',
+    ...(sheet.filterColumns ?? []).map(
+      (filter) => `筛选列 ${filter.colId + 1}：${filter.values.join('、')}`
+    ),
+    ...(sheet.tables ?? []).map((table) => {
+      const flags = [
+        table.headerRows !== undefined && table.headerRows !== 1
+          ? `标题行 ${table.headerRows}`
+          : '',
+        table.totalRows ? `汇总行 ${table.totalRows}` : '',
+        table.rowStripes ? '镶边行' : '',
+        table.columnStripes ? '镶边列' : '',
+        table.firstColumn ? '首列突出' : '',
+        table.lastColumn ? '末列突出' : ''
+      ].filter(Boolean);
+      return `表格 ${table.name}：${table.ref} · ${table.style}${flags.length ? `（${flags.join('、')}）` : ''}`;
+    }),
+    sheet.hiddenColumns?.length ? `隐藏列：${sheet.hiddenColumns.join('、')}` : '',
+    sheet.hiddenRows?.length ? `隐藏行：${sheet.hiddenRows.join('、')}` : '',
+    // dimensionView fills every column/row in the window with its default size,
+    // so only the entries that differ from the default carry a real change.
+    ...customSizes('列宽', sheet.columnWidths, sheet.defaultColumnWidth),
+    ...customSizes('行高', sheet.rowHeights, sheet.defaultRowHeight),
+    sheet.defaultColumnWidth !== undefined ? `默认列宽：${sheet.defaultColumnWidth}` : '',
+    sheet.defaultRowHeight !== undefined ? `默认行高：${sheet.defaultRowHeight}` : '',
+    sheet.zeroHeight ? '零高度隐藏行：是' : '',
+    margins
+      ? `页边距：左 ${margins.left} · 右 ${margins.right} · 上 ${margins.top} · 下 ${margins.bottom} 英寸`
+      : '',
+    sheet.rightToLeft ? '从右到左：是' : '',
+    sheet.showFormulas ? '显示公式：是' : '',
+    sheet.showGridLines === false ? '显示网格线：否' : '',
+    sheet.showRowColHeaders === false ? '显示行列标号：否' : '',
+    sheet.showZeros === false ? '显示零值：否' : '',
+    sheet.zoomScale !== undefined && sheet.zoomScale !== 100 ? `缩放比例：${sheet.zoomScale}%` : '',
+    sheet.zoomScaleNormalView !== undefined && sheet.zoomScaleNormalView !== 100
+      ? `普通视图缩放：${sheet.zoomScaleNormalView}%`
+      : '',
+    sheet.zoomScalePageLayoutView !== undefined && sheet.zoomScalePageLayoutView !== 100
+      ? `页面视图缩放：${sheet.zoomScalePageLayoutView}%`
+      : '',
+    sheet.pageBreakZoom !== undefined && sheet.pageBreakZoom !== 100
+      ? `分页预览缩放：${sheet.pageBreakZoom}%`
+      : '',
+    sheet.zoomToFit ? '按窗口缩放：是' : '',
+    sheet.showRuler ? '显示标尺：是' : '',
+    sheet.hideWhitespace ? '分页预览隐藏空白：是' : '',
+    sheet.viewMode ? `视图模式：${viewModeValues[sheet.viewMode]}` : '',
+    sheet.outlineSymbols === false ? '分级显示符号：隐藏' : '',
+    sheet.outlineSummaryBelow === false ? '汇总行在上方：是' : '',
+    sheet.outlineSummaryRight === false ? '汇总列在左侧：是' : '',
+    sheet.autoPageBreaks === false ? '自动分页：否' : '',
+    sheet.printHeaderScalesWithDoc === false ? '页眉页脚随页面缩放：否' : '',
+    sheet.printHeaderAlignWithMargins === false ? '页眉页脚对齐页边距：否' : '',
+    sheet.pivotRanges?.length ? `透视输出区域：${sheet.pivotRanges.join('、')}` : ''
+  ].filter(Boolean);
+}
+const wordVerticalValues: Record<string, string> = {
+  top: '顶端',
+  middle: '居中',
+  bottom: '底端'
+};
+const wordTextDirectionValues: Record<string, string> = {
+  lrTb: '从左到右',
+  tbRl: '从右到左',
+  btLr: '从下到上'
+};
+/** A Word table's cell-level shading, alignment and per-row height/repeat, none
+ *  of which the table block's own format fields carry. */
+function describeWordTable(block: DocxBlock): string[] {
+  if (block.type !== 'table') return [];
+  const margins = block.cellMarginsPt;
+  const table = [
+    block.tableStyle ? `表格样式：${block.tableStyle}` : '',
+    block.border ? `表格边框：${borderValues[block.border] ?? block.border}` : '',
+    margins
+      ? `默认单元格边距：上 ${margins.top ?? 0} · 左 ${margins.left ?? 0} · 下 ${margins.bottom ?? 0} · 右 ${margins.right ?? 0} pt`
+      : ''
+  ].filter(Boolean);
+  const cells = (block.cells ?? []).flatMap((cell) => {
+    const format = [
+      cell.background ? `填充：#${cell.background}` : '',
+      cell.verticalAlign
+        ? `垂直对齐：${wordVerticalValues[cell.verticalAlign] ?? cell.verticalAlign}`
+        : '',
+      cell.textDirection ? `文字方向：${wordTextDirectionValues[cell.textDirection]}` : '',
+      cell.noWrap ? '不换行' : '',
+      cell.fitText ? '缩小填充' : '',
+      cell.widthPt !== undefined ? `列宽：${cell.widthPt} pt` : '',
+      cell.cellMarginPt !== undefined ? `边距：${cell.cellMarginPt} pt` : '',
+      cell.border === 'box' ? '单元格边框：方框' : '',
+      cell.hideMark ? '隐藏单元格标记' : ''
+    ].filter(Boolean);
+    return format.length ? [`单元格 ${cell.row + 1},${cell.column + 1}：${format.join('、')}`] : [];
+  });
+  const rows = (block.rowStyles ?? []).flatMap((style) => {
+    const format = [
+      style.heightPt !== undefined && style.heightRule !== 'auto' ? `行高：${style.heightPt}` : '',
+      style.repeatHeader ? '重复标题行' : '',
+      style.cantSplit ? '不跨页' : ''
+    ].filter(Boolean);
+    return format.length ? [`第 ${style.row + 1} 行：${format.join('、')}`] : [];
+  });
+  return [...table, ...cells, ...rows];
+}
+type Paragraph = OfficeElement['paragraphs'][number];
+/** A paragraph's own alignment, spacing and bullet, or empty when it inherits
+ *  every one of them. */
+function describeParagraph(paragraph: Paragraph): string {
+  return describe({
+    align: paragraph.align,
+    lineSpacing: paragraph.lineSpacing,
+    spaceBeforePt: paragraph.spaceBeforePt,
+    spaceAfterPt: paragraph.spaceAfterPt,
+    indentLevel: paragraph.indentLevel,
+    bullet: paragraph.bullet,
+    bulletChar: paragraph.bulletChar,
+    bulletColor: paragraph.bulletColor,
+    bulletNumberType: paragraph.bulletNumberType
+  }).replace(/\n/g, '、');
+}
+/** Each paragraph and each of its runs, so alignment and span formatting that
+ *  the element's own style fields do not carry stay reviewable. */
+function describeParagraphs(element: OfficeElement): string[] {
+  return (element.paragraphs ?? []).flatMap((paragraph, index) => {
+    const own = describeParagraph(paragraph);
+    const runs = (paragraph.runs ?? []).flatMap((run, runIndex) => {
+      const text = describe(run).replace(/\n/g, '、');
+      return text ? [`段落 ${index + 1} 片段 ${runIndex + 1}：${text}`] : [];
+    });
+    return [...(own ? [`段落 ${index + 1}：${own}`] : []), ...runs];
+  });
+}
+function describe(value: Record<string, unknown>) {
+  const lum = value['lum'] as { brightness?: number; contrast?: number } | undefined;
+  const lumLines = lum
+    ? [
+        ...(lum.brightness !== undefined ? [`亮度：${lum.brightness}`] : []),
+        ...(lum.contrast !== undefined ? [`对比度：${lum.contrast}`] : [])
+      ]
+    : [];
+  const crop = value['crop'] as
+    { left?: number; top?: number; right?: number; bottom?: number } | undefined;
+  const cropLines = crop
+    ? [
+        `裁剪：左 ${crop.left ?? 0}% · 上 ${crop.top ?? 0}% · 右 ${crop.right ?? 0}% · 下 ${crop.bottom ?? 0}%`
+      ]
+    : [];
+  const insets = value['textInsetsEmu'] as
+    { left?: number; right?: number; top?: number; bottom?: number } | undefined;
+  // A point is 12700 EMU; report the insets in points so a reviewer reads a
+  // familiar unit.
+  const point = (emu: number | undefined) => Math.round(((emu ?? 0) / 12700) * 10) / 10;
+  const insetLines = insets
+    ? [
+        `文字边距：左 ${point(insets.left)} · 上 ${point(insets.top)} · 右 ${point(insets.right)} · 下 ${point(insets.bottom)} pt`
+      ]
+    : [];
+  const tabStops = value['tabStops'] as
+    Array<{ posPt: number; align: string; leader?: string }> | undefined;
+  const tabLines = tabStops?.length
+    ? [
+        `制表位：${tabStops
+          .map(
+            (tab) =>
+              `${tab.posPt} pt ${tabAlignValues[tab.align] ?? tab.align}${
+                tab.leader ? `（${tabLeaderValues[tab.leader] ?? tab.leader}）` : ''
+              }`
+          )
+          .join('、')}`
+      ]
+    : [];
+  return [
+    ...Object.entries(styleLabels).flatMap(([key, label]) => {
+      const entry = value[key];
+      if (entry === undefined) return [];
+      const text =
+        typeof entry === 'boolean'
+          ? entry
+            ? '是'
+            : '否'
+          : typeof entry === 'string' || typeof entry === 'number'
+            ? (codeValueLabels[key]?.[String(entry)] ?? entry)
+            : String(entry);
+      return [`${label}：${text}`];
+    }),
+    ...lumLines,
+    ...cropLines,
+    ...insetLines,
+    ...tabLines
+  ].join('\n');
+}
+function changedLines(before: string, after: string): [string, string] {
+  const previous = before.split('\n');
+  const next = after.split('\n');
+  // Preserve order and duplicate lines. Removing a multiset of shared lines
+  // would display a reordered paragraph as two empty strings.
+  let start = 0;
+  while (start < previous.length && start < next.length && previous[start] === next[start]) start++;
+  let previousEnd = previous.length,
+    nextEnd = next.length;
+  while (
+    previousEnd > start &&
+    nextEnd > start &&
+    previous[previousEnd - 1] === next[nextEnd - 1]
+  ) {
+    previousEnd--;
+    nextEnd--;
+  }
+  return [previous.slice(start, previousEnd).join('\n'), next.slice(start, nextEnd).join('\n')];
+}
+const pageNumberFormatValues: Record<string, string> = {
+  decimal: '阿拉伯数字',
+  upperRoman: '大写罗马数字',
+  lowerRoman: '小写罗马数字',
+  upperLetter: '大写字母',
+  lowerLetter: '小写字母'
+};
+const encodingValues: Record<string, string> = {
+  'utf-8': 'UTF-8',
+  'utf-8-bom': 'UTF-8（含 BOM）',
+  'utf-16le': 'UTF-16 小端',
+  'utf-16be': 'UTF-16 大端'
+};
+// statistics keys per engine: docx paragraphs/tables/characters, xlsx
+// sheets/rows, pdf pages.
+const statisticValues: Record<string, string> = {
+  paragraphs: '段落数',
+  tables: '表格数',
+  characters: '字符数',
+  sheets: '工作表数',
+  rows: '行数',
+  pages: '页数'
+};
+const textPositionStatusValues: Record<string, string> = {
+  partial: '部分可定位',
+  unavailable: '无法定位'
+};
+const pageVerticalAlignValues: Record<string, string> = {
+  center: '居中',
+  bottom: '底端',
+  both: '两端对齐'
+};
+/** Document-level facts that are not tied to one block: a Word section's page
+ *  setup and page background, or a deck's theme and master background. */
+function describeDocument(view: OfficeInspectResult): string[] {
+  // A partial (selection) view omits the document-level facts entirely, so
+  // absence there is not evidence that the setup was removed.
+  if (view.partial) return [];
+  const layout = view.pageLayout;
+  const layoutLines = layout
+    ? [
+        `页面：${layout.pageSize} · ${
+          layout.orientation === 'landscape' ? '横向' : '纵向'
+        } · ${layout.widthPt} × ${layout.heightPt} pt`,
+        `页边距：上 ${layout.marginTopPt} · 下 ${layout.marginBottomPt} · 左 ${layout.marginLeftPt} · 右 ${layout.marginRightPt} pt`,
+        layout.gutterPt ? `装订线：${layout.gutterPt} pt` : '',
+        layout.columns && layout.columns > 1 ? `分栏：${layout.columns}` : '',
+        layout.pageNumberFormat
+          ? `页码格式：${pageNumberFormatValues[layout.pageNumberFormat]}`
+          : '',
+        layout.pageNumberStart !== undefined ? `起始页码：${layout.pageNumberStart}` : '',
+        layout.pageBorder === 'box' ? '页面边框：方框' : '',
+        layout.pageVerticalAlign && layout.pageVerticalAlign !== 'top'
+          ? `垂直对齐：${pageVerticalAlignValues[layout.pageVerticalAlign]}`
+          : ''
+      ].filter(Boolean)
+    : [];
+  const theme = view.theme;
+  return [
+    ...layoutLines,
+    view.documentBackground ? `页面背景：${view.documentBackground}` : '',
+    theme ? `主题：${theme.label}` : '',
+    view.masterBackground?.startsWith('#') ? `母版背景：${view.masterBackground}` : '',
+    // Footnote/endnote text is a separate story from the body; a change to the
+    // note's words never touches a block's text.
+    ...(view.notes ?? []).map(
+      (note) => `${note.kind === 'footnote' ? '脚注' : '尾注'} ${note.id}：${note.text}`
+    ),
+    // Header/footer stories belong to a section, not a body block, so the body
+    // diff drops a changed header, footer or page number.
+    ...(view.pageStories ?? []).flatMap((story, index) => {
+      const kinds: Array<[keyof typeof story, string]> = [
+        ['header', '页眉'],
+        ['footer', '页脚'],
+        ['firstHeader', '首页页眉'],
+        ['firstFooter', '首页页脚'],
+        ['evenHeader', '偶数页页眉'],
+        ['evenFooter', '偶数页页脚']
+      ];
+      return kinds.flatMap(([key, label]) => {
+        const paragraphs = story[key];
+        if (!paragraphs?.length) return [];
+        const text = paragraphs
+          .map((paragraph) => paragraphStoryText(paragraph))
+          .filter(Boolean)
+          .join(' / ');
+        return text ? [`第 ${index + 1} 节${label}：${text}`] : [];
+      });
+    })
+  ].filter(Boolean);
+}
+/** A header/footer paragraph as text, naming a page-number field instead of
+ *  printing a bare marker. */
+function paragraphStoryText(paragraph: WordPageStoryParagraph): string {
+  return paragraph.runs
+    .map((run) =>
+      'field' in run ? (run.field === 'page' ? '〔页码〕' : `〔${run.field}〕`) : run.text
+    )
+    .join('');
 }
 function entries(view?: OfficeInspectResult): Map<string, Entry> {
   const result = new Map<string, Entry>();
@@ -948,13 +1345,19 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
       label: interfaceCopy('工作表 · {{v0}}', { v0: sheet.name }),
       content: [
         `名称：${sheet.name} · 顺序：${index + 1}`,
-        sheet.tabColor !== undefined ? `标签颜色：${sheet.tabColor || '无'}` : '',
+        sheet.tabColor !== undefined
+          ? `标签颜色：${sheet.tabColor || '无'}`
+          : sheet.tabColored
+            ? '标签颜色：主题色'
+            : '',
         sheet.visibility
           ? `可见性：${sheet.visibility === 'veryHidden' ? '深度隐藏' : '隐藏'}`
           : sheet.hidden
             ? '可见性：隐藏'
             : '',
-        ...describeSheetObjects(sheet)
+        ...(view.partial ? [] : describeSheetStructure(sheet)),
+        ...describeSheetObjects(sheet),
+        ...describeSheetPrint(sheet)
       ]
         .filter(Boolean)
         .join('\n')
