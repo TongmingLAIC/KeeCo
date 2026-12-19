@@ -250,6 +250,27 @@ function officeCommands(value: unknown, language: string): unknown {
     setPageScale: interfaceCopy('设置打印缩放', {}, language),
     setPrintArea: interfaceCopy('设置打印区域', {}, language),
     setPrintTitles: interfaceCopy('设置打印标题', {}, language),
+    setPageMargins: interfaceCopy('设置页边距', {}, language),
+    setPageMarginsHeaderFooter: interfaceCopy('设置页眉页脚边距', {}, language),
+    setPrintOptions: interfaceCopy('设置打印选项', {}, language),
+    setPageBlackAndWhite: interfaceCopy('设置黑白打印', {}, language),
+    setPageCopies: interfaceCopy('设置打印份数', {}, language),
+    setPageDraft: interfaceCopy('设置草稿打印', {}, language),
+    setPageCellComments: interfaceCopy('设置批注打印方式', {}, language),
+    setPageErrors: interfaceCopy('设置错误值打印方式', {}, language),
+    setHeaderFooterOddEven: interfaceCopy('设置奇偶页页眉页脚', {}, language),
+    setHeaderFooterFirstPage: interfaceCopy('设置首页页眉页脚', {}, language),
+    setHeaderFooterScaleWithDoc: interfaceCopy('设置页眉页脚随文档缩放', {}, language),
+    setHeaderFooterAlignWithMargins: interfaceCopy('设置页眉页脚对齐页边距', {}, language),
+    setSheetPageBreakZoom: interfaceCopy('设置分页预览缩放', {}, language),
+    setSheetPageLayoutZoom: interfaceCopy('设置页面布局缩放', {}, language),
+    setSheetNormalZoom: interfaceCopy('设置普通视图缩放', {}, language),
+    setFirstPageNumber: interfaceCopy('设置起始页码', {}, language),
+    setPageOrder: interfaceCopy('设置打印顺序', {}, language),
+    setPageFit: interfaceCopy('设置打印页数', {}, language),
+    setColumnPageBreak: interfaceCopy('设置列分页符', {}, language),
+    setRowPageBreak: interfaceCopy('设置行分页符', {}, language),
+    setPrintHeaderFooter: interfaceCopy('设置打印页眉页脚', {}, language),
     setRowHidden: interfaceCopy('隐藏或显示行', {}, language),
     setCellStyle: interfaceCopy('设置单元格样式', {}, language),
     setHyperlink: interfaceCopy('设置超链接', {}, language),
@@ -379,7 +400,27 @@ function officeCommands(value: unknown, language: string): unknown {
     topPt: '上边距',
     leftPt: '左边距',
     bottomPt: '下边距',
-    rightPt: '右边距'
+    rightPt: '右边距',
+    preset: '边距预设',
+    header: '页眉',
+    footer: '页脚',
+    gridLines: '打印网格线',
+    headings: '打印行列标题',
+    horizontalCentered: '水平居中',
+    verticalCentered: '垂直居中',
+    leftToRight: '从左到右',
+    blackAndWhite: '黑白打印',
+    copies: '份数',
+    draft: '草稿质量',
+    cellComments: '批注',
+    errors: '错误值',
+    differentOddEven: '奇偶页不同',
+    differentFirst: '首页不同',
+    scaleWithDoc: '随文档缩放',
+    alignWithMargins: '对齐页边距',
+    zoom: '缩放比例',
+    firstPageNumber: '起始页码',
+    order: '打印顺序'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
@@ -423,6 +464,25 @@ function officeCommands(value: unknown, language: string): unknown {
       continuous: interfaceCopy('连续', {}, language),
       evenPage: interfaceCopy('偶数页', {}, language),
       oddPage: interfaceCopy('奇数页', {}, language)
+    },
+    preset: {
+      normal: interfaceCopy('常规', {}, language),
+      narrow: interfaceCopy('窄', {}, language),
+      wide: interfaceCopy('宽', {}, language)
+    },
+    cellComments: {
+      none: interfaceCopy('无', {}, language),
+      asDisplayed: interfaceCopy('按显示', {}, language),
+      atEnd: interfaceCopy('在末尾', {}, language)
+    },
+    errors: {
+      displayed: interfaceCopy('显示', {}, language),
+      blank: interfaceCopy('空白', {}, language),
+      dash: interfaceCopy('显示为 --', {}, language)
+    },
+    order: {
+      downThenOver: interfaceCopy('先向下后向右', {}, language),
+      overThenDown: interfaceCopy('先向右后向下', {}, language)
     }
   };
   const label = (key: string, entry: unknown) => {

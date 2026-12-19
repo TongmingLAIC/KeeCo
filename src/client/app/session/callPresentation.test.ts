@@ -574,6 +574,100 @@ it('names print and page setup spreadsheet edits instead of leaking raw command 
   });
 });
 
+it('names the remaining page-setup spreadsheet edits instead of leaking raw command names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 6,
+        commands: JSON.stringify([
+          { type: 'setPageMargins', sheetId: 's1', preset: 'narrow' },
+          { type: 'setPageMarginsHeaderFooter', sheetId: 's1', header: 0.3, footer: 0.3 },
+          { type: 'setPrintOptions', sheetId: 's1', gridLines: true, horizontalCentered: true },
+          { type: 'setPageBlackAndWhite', sheetId: 's1', blackAndWhite: true },
+          { type: 'setPageCopies', sheetId: 's1', copies: 2 },
+          { type: 'setPageDraft', sheetId: 's1', draft: true },
+          { type: 'setPageCellComments', sheetId: 's1', cellComments: 'atEnd' },
+          { type: 'setPageErrors', sheetId: 's1', errors: 'dash' },
+          { type: 'setHeaderFooterOddEven', sheetId: 's1', differentOddEven: true },
+          { type: 'setHeaderFooterFirstPage', sheetId: 's1', differentFirst: true },
+          { type: 'setHeaderFooterScaleWithDoc', sheetId: 's1', scaleWithDoc: false },
+          { type: 'setHeaderFooterAlignWithMargins', sheetId: 's1', alignWithMargins: true },
+          { type: 'setSheetPageBreakZoom', sheetId: 's1', zoom: 75 },
+          { type: 'setSheetPageLayoutZoom', sheetId: 's1', zoomScale: 90 },
+          { type: 'setSheetNormalZoom', sheetId: 's1', zoomScale: 120 },
+          { type: 'setFirstPageNumber', sheetId: 's1', firstPageNumber: 3 },
+          { type: 'setPageOrder', sheetId: 's1', order: 'overThenDown' },
+          { type: 'setPageFit', sheetId: 's1', width: 1, height: 2 },
+          { type: 'setColumnPageBreak', sheetId: 's1', columns: [3], enabled: true },
+          { type: 'setRowPageBreak', sheetId: 's1', rows: [5], enabled: true },
+          { type: 'setPrintHeaderFooter', sheetId: 's1', header: '标题', footer: '页码' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setPageMargins',
+    'setPrintOptions',
+    'setPageBlackAndWhite',
+    'setPageCopies',
+    'setPageDraft',
+    'setPageCellComments',
+    'setPageErrors',
+    'setHeaderFooterOddEven',
+    'setHeaderFooterFirstPage',
+    'setHeaderFooterScaleWithDoc',
+    'setHeaderFooterAlignWithMargins',
+    'setSheetPageBreakZoom',
+    'setSheetPageLayoutZoom',
+    'setSheetNormalZoom',
+    'setFirstPageNumber',
+    'setPageOrder',
+    'setPageFit',
+    'setColumnPageBreak',
+    'setRowPageBreak',
+    'setPrintHeaderFooter',
+    'preset',
+    'blackAndWhite',
+    'cellComments',
+    'differentOddEven',
+    'differentFirst',
+    'scaleWithDoc',
+    'alignWithMargins',
+    'firstPageNumber',
+    'overThenDown'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 6,
+    修改内容: [
+      { 操作: '设置页边距', 边距预设: '窄' },
+      { 操作: '设置页眉页脚边距', 页眉: 0.3, 页脚: 0.3 },
+      { 操作: '设置打印选项', 打印网格线: true, 水平居中: true },
+      { 操作: '设置黑白打印', 黑白打印: true },
+      { 操作: '设置打印份数', 份数: 2 },
+      { 操作: '设置草稿打印', 草稿质量: true },
+      { 操作: '设置批注打印方式', 批注: '在末尾' },
+      { 操作: '设置错误值打印方式', 错误值: '显示为 --' },
+      { 操作: '设置奇偶页页眉页脚', 奇偶页不同: true },
+      { 操作: '设置首页页眉页脚', 首页不同: true },
+      { 操作: '设置页眉页脚随文档缩放', 随文档缩放: false },
+      { 操作: '设置页眉页脚对齐页边距', 对齐页边距: true },
+      { 操作: '设置分页预览缩放', 缩放比例: 75 },
+      { 操作: '设置页面布局缩放', 缩放比例: 90 },
+      { 操作: '设置普通视图缩放', 缩放比例: 120 },
+      { 操作: '设置起始页码', 起始页码: 3 },
+      { 操作: '设置打印顺序', 打印顺序: '先向右后向下' },
+      { 操作: '设置打印页数', 宽度: 1, 高度: 2 },
+      { 操作: '设置列分页符', 列数: [3], 启用: true },
+      { 操作: '设置行分页符', 行数: [5], 启用: true },
+      { 操作: '设置打印页眉页脚', 页眉: '标题', 页脚: '页码' }
+    ]
+  });
+});
+
 it('names cell style and hyperlink spreadsheet edits instead of leaking raw command and field names', () => {
   const receipt = {
     parameters: {
