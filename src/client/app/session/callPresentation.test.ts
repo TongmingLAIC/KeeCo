@@ -803,7 +803,7 @@ it('names range-style and conditional-format spreadsheet edits, including their 
           加粗: true,
           文字颜色: '#FF0000',
           填充颜色: '#FFFF00',
-          对齐: 'center'
+          对齐: '居中'
         }
       },
       {
@@ -884,6 +884,88 @@ it('names Word table cell and row styling edits instead of leaking raw command a
       { 操作: '设置表格行样式', 重复标题行: true, 行高: 24, 高度规则: '固定值' },
       { 操作: '设置表格边框', 边框: '全部边框', 颜色: '#000000' },
       { 操作: '设置表格宽度', 百分比: 80, 模式: '通栏' }
+    ]
+  });
+});
+
+it('names Word paragraph and run style edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setParagraphStyle',
+            blockId: 'p1',
+            align: 'justify',
+            lineSpacingPercent: 150,
+            lineSpacingRule: 'exact',
+            spaceBeforePt: 6,
+            keepNext: true,
+            textAlignment: 'center',
+            outlineLevel: 1
+          },
+          {
+            type: 'setRunStyle',
+            blockId: 'p1',
+            start: 0,
+            count: 4,
+            bold: true,
+            italic: true,
+            underline: 'wave',
+            highlight: 'yellow',
+            verticalAlign: 'superscript',
+            fontLatin: 'Arial',
+            caps: true
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setParagraphStyle',
+    'setRunStyle',
+    'lineSpacingPercent',
+    'lineSpacingRule',
+    'spaceBeforePt',
+    'keepNext',
+    'textAlignment',
+    'outlineLevel',
+    'justify',
+    'wave',
+    'superscript',
+    'fontLatin',
+    'highlight'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置段落样式',
+        对齐: '两端对齐',
+        行距比例: 150,
+        行距规则: '固定值',
+        段前距: 6,
+        与下段同页: true,
+        文字对齐: '居中',
+        大纲级别: 1
+      },
+      {
+        操作: '设置文字样式',
+        起始位置: 0,
+        数量: 4,
+        加粗: true,
+        斜体: true,
+        下划线: '波浪线',
+        突出显示: '黄色',
+        垂直对齐: '上标',
+        西文字体: 'Arial',
+        全部大写: true
+      }
     ]
   });
 });
@@ -1187,7 +1269,7 @@ it('names Word table layout and split edits instead of leaking raw command and f
   expect(view.input).toEqual({
     基于版本: 1,
     修改内容: [
-      { 操作: '设置表格布局', 对齐: 'center', 缩进: 6 },
+      { 操作: '设置表格布局', 对齐: '居中', 缩进: 6 },
       { 操作: '设置表格列宽', 列: 0, 列宽: 120 },
       { 操作: '设置表格自适应', 自适应: false },
       { 操作: '设置表格单元格边距', 上边距: 0, 左边距: 5 }
