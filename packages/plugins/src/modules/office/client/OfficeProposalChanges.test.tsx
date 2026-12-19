@@ -2093,3 +2093,60 @@ it('shows a sheet becoming read-only and unrenameable, and a workbook lock', () 
   expect(text).toContain('不可重命名：受保护');
   expect(text).toContain('不可删除：被图表引用');
 });
+
+it('shows a slide element, Word block and PDF annotation losing editability', () => {
+  const before: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'e1',
+            kind: 'shape',
+            name: '标题',
+            capability: 'editableVerified',
+            text: '',
+            paragraphs: [],
+            transformEditable: true
+          }
+        ]
+      }
+    ],
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }],
+    pages: [
+      {
+        page: 1,
+        widthPt: 600,
+        heightPt: 800,
+        rotation: 0,
+        viewBox: [0, 0, 600, 800],
+        annotations: [
+          {
+            annotationId: 'a1',
+            objectNumber: 1,
+            type: 'Highlight',
+            text: '高亮',
+            rect: [0, 0, 10, 10],
+            editable: true
+          }
+        ]
+      }
+    ]
+  };
+  const after = structuredClone(before);
+  after.slides![0]!.elements[0]!.capability = 'preserveOnly';
+  after.slides![0]!.elements[0]!.transformEditable = false;
+  after.blocks![0]!.editable = false;
+  after.pages![0]!.annotations[0]!.editable = false;
+  after.annotationEditable = false;
+  after.pageRotationEditable = false;
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('可编辑文字：否（仅保留）');
+  expect(text).toContain('可变换：否');
+  expect(text).toContain('可编辑：否');
+  expect(text).toContain('批注可编辑：否');
+  expect(text).toContain('页面旋转可编辑：否');
+});
