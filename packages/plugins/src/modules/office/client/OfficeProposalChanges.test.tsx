@@ -796,6 +796,55 @@ it('shows pptx table cell fill/anchor and style banding changes in Chinese', () 
   expect(text).not.toContain('center');
 });
 
+it('shows spreadsheet print-setup changes in Chinese', () => {
+  const before: OfficeInspectResult = {
+    sheets: [{ sheetId: 's1', name: '表', cells: [] }]
+  };
+  const after: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '表',
+        cells: [],
+        pageOrientation: 'landscape',
+        paperSize: 'A3',
+        pageScale: 80,
+        printArea: 'A1:D20',
+        printTitles: { rows: '1:2' },
+        rowPageBreaks: [10],
+        firstPageNumber: 5,
+        pageOrder: 'overThenDown',
+        printBlackAndWhite: true,
+        printErrors: 'dash',
+        printOptions: { gridLines: false, horizontalCentered: true },
+        printHeaderFooter: { header: '公司', footer: '机密' },
+        printDifferentFirst: true
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('页面方向：横向');
+  expect(text).toContain('纸张：A3');
+  expect(text).toContain('缩放：80%');
+  expect(text).toContain('打印区域：A1:D20');
+  expect(text).toContain('重复行：1:2');
+  expect(text).toContain('分页行：10');
+  expect(text).toContain('起始页码：5');
+  expect(text).toContain('打印顺序：先行后列');
+  expect(text).toContain('黑白打印：是');
+  expect(text).toContain('错误值打印：显示为 --');
+  expect(text).toContain('打印网格线：否');
+  expect(text).toContain('水平居中：是');
+  expect(text).toContain('页眉：公司');
+  expect(text).toContain('页脚：机密');
+  expect(text).toContain('首页页眉页脚不同：是');
+  expect(text).not.toContain('overThenDown');
+  expect(text).not.toContain('landscape');
+});
+
 it('shows spreadsheet tab colour and visibility changes in Chinese', () => {
   const before: OfficeInspectResult = {
     sheets: [{ sheetId: 's1', name: '数据', cells: [], tabColor: '#FF0000' }]
