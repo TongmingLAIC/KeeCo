@@ -2055,3 +2055,41 @@ it('shows a PDF text layer word count and view box', () => {
   expect(text).toContain('视图框：10, 20, 610, 820 pt');
   expect(text).toContain('文字层：2 词（省略 3 词）');
 });
+
+it('shows a sheet becoming read-only and unrenameable, and a workbook lock', () => {
+  const before: OfficeInspectResult = {
+    editable: true,
+    sheets: [{ sheetId: 's1', name: '数据', rowCount: 5, cells: [], editable: true }]
+  };
+  const after: OfficeInspectResult = {
+    editable: false,
+    readOnlyReason: '此工作簿受保护，暂为只读。',
+    sheetStructureEditable: false,
+    sheetStructureReason: '当前文件含图表、透视表，不能安全复制工作表',
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 5,
+        cells: [],
+        editable: false,
+        readOnlyReason: '此工作表受保护，暂为只读。',
+        renameBlocked: true,
+        renameReason: '受保护',
+        deleteBlocked: true,
+        deleteReason: '被图表引用',
+        pivotReadOnly: true
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('可编辑：否（此工作簿受保护，暂为只读。）');
+  expect(text).toContain('工作表结构可编辑：否（当前文件含图表、透视表，不能安全复制工作表）');
+  expect(text).toContain('可编辑：否（此工作表受保护，暂为只读。）');
+  expect(text).toContain('透视区域只读：是');
+  expect(text).toContain('不可重命名：受保护');
+  expect(text).toContain('不可删除：被图表引用');
+});
