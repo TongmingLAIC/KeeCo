@@ -127,7 +127,57 @@ const styleLabels: Record<string, string> = {
   rotationDeg: '旋转角度',
   flipH: '水平翻转',
   flipV: '垂直翻转',
-  border: '边框'
+  border: '边框',
+  underlineColor: '下划线颜色',
+  shading: '底纹',
+  characterBorder: '字符边框',
+  emphasisMark: '着重号',
+  hidden: '隐藏文字',
+  noProof: '不检查拼写',
+  rtl: '从右到左',
+  webHidden: '网页中隐藏',
+  caps: '全部大写',
+  smallCaps: '小型大写',
+  specVanish: '特殊视图隐藏',
+  complexScript: '复杂文本',
+  characterScale: '字符缩放',
+  lineSpacingPercent: '行距百分比',
+  lineSpacingPt: '固定行距',
+  lineSpacingRule: '行距规则',
+  firstLineChars: '首行缩进字符',
+  leftChars: '左缩进字符',
+  hangingChars: '悬挂缩进字符',
+  rightChars: '右缩进字符',
+  positionPt: '基线偏移',
+  kerningPt: '字距调整',
+  spaceBeforeLines: '段前行数',
+  spaceAfterLines: '段后行数',
+  borderColor: '边框颜色',
+  outline: '空心',
+  emboss: '阳文',
+  imprint: '阴文',
+  keepNext: '与下段同页',
+  keepLines: '段中不分页',
+  widowControl: '孤行控制',
+  pageBreakBefore: '段前分页',
+  contextualSpacing: '按样式合并间距',
+  snapToGrid: '对齐网格',
+  autoSpaceDE: '中西文间距',
+  autoSpaceDN: '中文数字间距',
+  overflowPunct: '标点溢出',
+  wordWrap: '允许西文断词',
+  rightToLeft: '从右到左',
+  suppressAutoHyphens: '禁用自动断字',
+  suppressLineNumbers: '不计行号',
+  kinsoku: '允许标点压缩',
+  topLinePunct: '行首标点压缩',
+  adjustRightInd: '自动调整右缩进',
+  textAlignment: '字符垂直对齐',
+  outlineLevel: '大纲级别',
+  paragraphShading: '段落底纹',
+  mirrorIndents: '镜像缩进',
+  listLevel: '列表级别',
+  numberingId: '编号定义'
 };
 // align carries a horizontal-alignment code from the engine's document model
 // (pptx/docx: left/center/right/justify/distribute; xlsx adds fill and the
@@ -349,6 +399,29 @@ const textDirectionValues: Record<string, string> = {
 // Border carries a different code per model: xlsx cell weight (thin/medium/…),
 // docx paragraph (horizontal/box) and docx table (box/outer). One table names
 // them all.
+const lineSpacingRuleValues: Record<string, string> = {
+  exact: '固定值',
+  atLeast: '最小值'
+};
+const textAlignmentValues: Record<string, string> = {
+  auto: '自动',
+  top: '顶端',
+  center: '居中',
+  baseline: '基线',
+  bottom: '底端'
+};
+const tabAlignValues: Record<string, string> = {
+  left: '左对齐',
+  right: '右对齐',
+  center: '居中',
+  decimal: '小数点',
+  bar: '竖线'
+};
+const tabLeaderValues: Record<string, string> = {
+  dot: '点线',
+  hyphen: '短划线',
+  underscore: '下划线'
+};
 const borderValues: Record<string, string> = {
   thin: '细线',
   medium: '中等线',
@@ -376,7 +449,9 @@ const codeValueLabels: Record<string, Record<string, string>> = {
   autoFit: autoFitValues,
   shapePreset: shapePresetValues,
   readingOrder: readingOrderValues,
-  textDirection: textDirectionValues
+  textDirection: textDirectionValues,
+  lineSpacingRule: lineSpacingRuleValues,
+  textAlignment: textAlignmentValues
 };
 const cellAnchorValues: Record<string, string> = {
   top: '顶端',
@@ -576,6 +651,20 @@ function describe(value: Record<string, unknown>) {
         `文字边距：左 ${point(insets.left)} · 上 ${point(insets.top)} · 右 ${point(insets.right)} · 下 ${point(insets.bottom)} pt`
       ]
     : [];
+  const tabStops = value['tabStops'] as
+    Array<{ posPt: number; align: string; leader?: string }> | undefined;
+  const tabLines = tabStops?.length
+    ? [
+        `制表位：${tabStops
+          .map(
+            (tab) =>
+              `${tab.posPt} pt ${tabAlignValues[tab.align] ?? tab.align}${
+                tab.leader ? `（${tabLeaderValues[tab.leader] ?? tab.leader}）` : ''
+              }`
+          )
+          .join('、')}`
+      ]
+    : [];
   return [
     ...Object.entries(styleLabels).flatMap(([key, label]) => {
       const entry = value[key];
@@ -592,7 +681,8 @@ function describe(value: Record<string, unknown>) {
     }),
     ...lumLines,
     ...cropLines,
-    ...insetLines
+    ...insetLines,
+    ...tabLines
   ].join('\n');
 }
 function changedLines(before: string, after: string): [string, string] {

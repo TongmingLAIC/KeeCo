@@ -1813,3 +1813,55 @@ it('shows a plain-text encoding and character/line count change', () => {
   expect(text).toContain('行数：12');
   expect(text).not.toContain('编码：utf-16le');
 });
+
+it('shows Word character and paragraph format changes the labels now cover', () => {
+  const before: OfficeInspectResult = {
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', format: {} }]
+  };
+  const after: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 'p1',
+        type: 'paragraph',
+        text: '正文',
+        format: {
+          underlineColor: '#FF0000',
+          shading: '#FFFF00',
+          characterBorder: true,
+          emphasisMark: true,
+          caps: true,
+          characterScale: 120,
+          lineSpacingPercent: 150,
+          keepNext: true,
+          widowControl: true,
+          outline: true,
+          lineSpacingRule: 'exact',
+          textAlignment: 'center',
+          tabStops: [
+            { posPt: 36, align: 'left' },
+            { posPt: 72, align: 'decimal', leader: 'dot' }
+          ]
+        }
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('下划线颜色：#FF0000');
+  expect(text).toContain('底纹：#FFFF00');
+  expect(text).toContain('字符边框：是');
+  expect(text).toContain('着重号：是');
+  expect(text).toContain('全部大写：是');
+  expect(text).toContain('字符缩放：120');
+  expect(text).toContain('行距百分比：150');
+  expect(text).toContain('与下段同页：是');
+  expect(text).toContain('孤行控制：是');
+  expect(text).toContain('空心：是');
+  expect(text).toContain('行距规则：固定值');
+  expect(text).toContain('字符垂直对齐：居中');
+  expect(text).toContain('制表位：36 pt 左对齐、72 pt 小数点（点线）');
+  expect(text).not.toContain('行距规则：exact');
+  expect(text).not.toContain('制表位：36 pt left');
+});
