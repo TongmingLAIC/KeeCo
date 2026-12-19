@@ -584,6 +584,40 @@ it('names a cell vertAlign, diagonal border and table-to-text separator instead 
   });
 });
 
+it('names a cell fill pattern and text-body style policy instead of leaking their raw values', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', style: { fillPattern: 'gray125' } },
+          {
+            type: 'setTextBody',
+            elementId: 'e1',
+            stylePolicy: 'preserveRuns',
+            paragraphs: [{ runs: [{ text: 'x' }] }]
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('gray125');
+  expect(JSON.stringify(view.input)).not.toContain('preserveRuns');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置单元格样式', 单元格: 'A1', 样式: { 填充图案: '12.5% 灰' } },
+      {
+        操作: '设置正文',
+        样式处理: '保留现有格式',
+        段落: [{ runs: [{ text: 'x' }] }]
+      }
+    ]
+  });
+});
+
 it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
   const receipt = {
     parameters: {
