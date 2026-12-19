@@ -570,6 +570,9 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
             ? [
                 `图表类型：${chartKindValues[element.chart.kind] ?? element.chart.kind}`,
                 element.chart.title ? `图表标题：${element.chart.title}` : '',
+                element.chart.showLegend !== undefined
+                  ? `显示图例：${element.chart.showLegend ? '是' : '否'}`
+                  : '',
                 `分类：${element.chart.categories.join('、')}`,
                 ...element.chart.series.map(
                   (series) => `${series.name}：${series.values.join('、')}`
@@ -589,7 +592,10 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
         block.text,
         block.type === 'table' ? `${block.rows} 行 × ${block.columns} 列` : '',
         ...describeWordBlock(block),
-        ...describeWordTable(block)
+        ...describeWordTable(block),
+        ...(block.images?.map(
+          (image, index) => `图片 ${index + 1}：${image.alt || '无替代文字'}`
+        ) ?? [])
       ]
         .filter(Boolean)
         .join('\n'),
