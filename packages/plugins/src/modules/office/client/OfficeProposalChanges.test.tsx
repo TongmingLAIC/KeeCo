@@ -796,6 +796,57 @@ it('shows pptx table cell fill/anchor and style banding changes in Chinese', () 
   expect(text).not.toContain('center');
 });
 
+it('shows pptx element crop, text columns/direction and hyperlink changes in Chinese', () => {
+  const element = (over: Record<string, unknown>) =>
+    ({
+      elementId: 'e1',
+      name: '形状',
+      kind: 'shape',
+      capability: 'editableVerified',
+      text: '',
+      paragraphs: [],
+      ...over
+    }) as unknown as NonNullable<OfficeInspectResult['slides']>[number]['elements'][number];
+  const before: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          element({
+            crop: { left: 0, top: 0, right: 0, bottom: 0 },
+            textColumns: 1,
+            hyperlink: 'https://a.example'
+          })
+        ]
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          element({
+            crop: { left: 10, top: 5, right: 10, bottom: 5 },
+            textColumns: 2,
+            textDirection: 'vert',
+            hyperlink: 'https://b.example'
+          })
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('裁剪：左 10% · 上 5% · 右 10% · 下 5%');
+  expect(text).toContain('分栏：2');
+  expect(text).toContain('文字方向：竖排');
+  expect(text).toContain('链接：https://b.example');
+  expect(text).not.toContain('文字方向：vert');
+});
+
 it('shows workbook named ranges, calculation mode and cell styles in Chinese', () => {
   const before: OfficeInspectResult = {
     definedNames: [{ name: 'Rate', refersTo: 'Sheet1!$A$1' }],
