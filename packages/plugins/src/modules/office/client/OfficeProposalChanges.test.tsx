@@ -394,6 +394,30 @@ it('locates an existing native PDF annotation, but not a newly proposed or missi
   expect(screen.queryByRole('button', { name: /定位到/ })).toBeNull();
 });
 
+it('shows highlight, vertical-align and font changes in Chinese instead of leaking raw codes', () => {
+  const before: OfficeInspectResult = {
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '文字', format: { highlight: 'yellow' } }]
+  };
+  const after: OfficeInspectResult = {
+    blocks: [
+      {
+        ...before.blocks![0],
+        format: { highlight: 'red', verticalAlign: 'superscript', fontLatin: 'Arial' }
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const format = container.querySelector('details');
+  expect(format?.textContent).toContain('高亮：红色');
+  expect(format?.textContent).toContain('高亮：黄色');
+  expect(format?.textContent).toContain('上下标：上标');
+  expect(format?.textContent).toContain('西文字体：Arial');
+  expect(format?.textContent).not.toContain('yellow');
+  expect(format?.textContent).not.toContain('superscript');
+});
+
 it('names an alignment format change in Chinese instead of leaking the raw align code', () => {
   const before: OfficeInspectResult = {
     blocks: [{ blockId: 'p1', type: 'paragraph', text: '标题', format: { align: 'left' } }]
