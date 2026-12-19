@@ -796,6 +796,64 @@ it('shows pptx table cell fill/anchor and style banding changes in Chinese', () 
   expect(text).not.toContain('center');
 });
 
+it('shows pptx element position, size, rotation, flip and text-inset changes', () => {
+  const element = (over: Record<string, unknown>) =>
+    ({
+      elementId: 'e1',
+      name: '形状',
+      kind: 'shape',
+      capability: 'editableVerified',
+      text: '',
+      paragraphs: [],
+      ...over
+    }) as unknown as NonNullable<OfficeInspectResult['slides']>[number]['elements'][number];
+  const before: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          element({
+            xEmu: 12700,
+            yEmu: 25400,
+            cxEmu: 38100,
+            cyEmu: 50800,
+            rotationDeg: 0,
+            textInsetsEmu: { left: 0, right: 0, top: 0, bottom: 0 }
+          })
+        ]
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          element({
+            xEmu: 63500,
+            yEmu: 25400,
+            cxEmu: 38100,
+            cyEmu: 76200,
+            rotationDeg: 45,
+            flipH: true,
+            textInsetsEmu: { left: 91440, right: 0, top: 0, bottom: 0 }
+          })
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('位置：5, 2 pt');
+  expect(text).toContain('位置：1, 2 pt');
+  expect(text).toContain('尺寸：3 × 6 pt');
+  expect(text).toContain('旋转角度：45');
+  expect(text).toContain('水平翻转：是');
+  expect(text).toContain('文字边距：左 7.2 · 上 0 · 右 0 · 下 0 pt');
+});
+
 it('shows pptx element crop, text columns/direction and hyperlink changes in Chinese', () => {
   const element = (over: Record<string, unknown>) =>
     ({
