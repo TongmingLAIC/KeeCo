@@ -948,6 +948,40 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names pptx bullet and table-row source fields instead of raw keys', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setParagraphProps',
+            elementId: 'e1',
+            bullet: 'char',
+            bulletChar: '•',
+            bulletColor: '#FF0000'
+          },
+          { type: 'insertTableRow', elementId: 'e2', row: 1, sourceRow: 0 },
+          { type: 'insertTableColumn', elementId: 'e3', column: 1, sourceColumn: 0 }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['bulletChar', 'bulletColor', 'sourceRow', 'sourceColumn']) {
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  }
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置段落属性', 项目符号: '字符', 符号字符: '•', 符号颜色: '#FF0000' },
+      { 操作: '插入表格行', 行: 1, 源行: 0 },
+      { 操作: '插入表格列', 列: 1, 源列: 0 }
+    ]
+  });
+});
+
 it('names pptx style, table-style, theme-font and chart fields instead of raw keys', () => {
   const receipt = {
     parameters: {
