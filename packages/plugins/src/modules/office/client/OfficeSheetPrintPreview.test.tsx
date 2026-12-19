@@ -419,6 +419,23 @@ it('blanks a numeric zero when the sheet hides zeros', () => {
   expect(texts).not.toContain('0');
 });
 
+it('drops the row-number column from the colgroup when headings are off', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, printOptions: { headings: false } } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  // Two printed columns, no row-number gutter: the colgroup must not carry an
+  // extra leading <col> or every column width shifts by one.
+  const cols = container.querySelectorAll('colgroup col');
+  expect(cols.length).toBe(2);
+  // No headings means no column-letter band either.
+  expect(container.querySelector('thead')).toBeNull();
+});
+
 it('prints a right-to-left sheet right-to-left unless leftToRight overrides it', () => {
   const rtl = { ...sheet, rightToLeft: true } as XlsxSheet;
   const { container } = render(
