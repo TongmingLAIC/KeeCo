@@ -1277,6 +1277,35 @@ it('collapses a merged area into one spanning cell in the read-only sheet', asyn
   expect(title.colSpan).toBe(3);
 });
 
+it('spans a read-only merge only over the columns that actually show', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '合并',
+            rowCount: 2,
+            columnCount: 3,
+            mergedCells: ['A1:C1'],
+            hiddenColumns: ['B'],
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: '合并标题', calculation: '' }]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="合并.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '合并' });
+  const title = screen.getByText('合并标题').closest('td') as HTMLTableCellElement;
+  // Column B is hidden, so the merge spans A and C only.
+  expect(title.colSpan).toBe(2);
+});
+
 it('rotates a read-only sheet cell by its text rotation', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
