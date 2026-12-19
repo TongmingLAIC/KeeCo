@@ -478,6 +478,77 @@ function describeSheetPrint(sheet: XlsxSheet): string[] {
     sheet.printDifferentOddEven ? '奇偶页页眉页脚不同：是' : ''
   ].filter(Boolean);
 }
+const viewModeValues: Record<string, string> = {
+  normal: '普通视图',
+  pageLayout: '页面布局视图',
+  pageBreakPreview: '分页预览'
+};
+/** Column widths / row heights that differ from the default, so the dense
+ *  per-window map does not print every untouched size as a change. */
+function customSizes(
+  label: string,
+  sizes: Record<string | number, number> | undefined,
+  fallback: number | undefined
+): string[] {
+  if (!sizes || fallback === undefined) return [];
+  const changed = Object.entries(sizes)
+    .filter(([, size]) => Math.abs(size - fallback) > 0.0001)
+    .map(([key, size]) => `${key}=${size}`);
+  return changed.length ? [`${label}：${changed.join('、')}`] : [];
+}
+/** A worksheet's own structure and on-screen view: merged ranges, frozen panes,
+ *  the auto-filter, Excel tables, row/column sizes and hidden state, and the
+ *  view toggles. None of these live in a cell, so a cell-only diff drops them. */
+function describeSheetStructure(sheet: XlsxSheet): string[] {
+  const margins = sheet.pageMargins;
+  return [
+    sheet.rowCount ? `行数：${sheet.rowCount}` : '',
+    sheet.columnCount ? `列数：${sheet.columnCount}` : '',
+    sheet.mergedCells?.length ? `合并单元格：${sheet.mergedCells.join('、')}` : '',
+    sheet.frozenRows ? `冻结行：${sheet.frozenRows}` : '',
+    sheet.frozenColumns ? `冻结列：${sheet.frozenColumns}` : '',
+    sheet.autoFilter ? `自动筛选：${sheet.autoFilter}` : '',
+    ...(sheet.filterColumns ?? []).map(
+      (filter) => `筛选列 ${filter.colId + 1}：${filter.values.join('、')}`
+    ),
+    ...(sheet.tables ?? []).map((table) => {
+      const flags = [
+        table.headerRows !== undefined && table.headerRows !== 1
+          ? `标题行 ${table.headerRows}`
+          : '',
+        table.totalRows ? `汇总行 ${table.totalRows}` : '',
+        table.rowStripes ? '镶边行' : '',
+        table.columnStripes ? '镶边列' : '',
+        table.firstColumn ? '首列突出' : '',
+        table.lastColumn ? '末列突出' : ''
+      ].filter(Boolean);
+      return `表格 ${table.name}：${table.ref} · ${table.style}${flags.length ? `（${flags.join('、')}）` : ''}`;
+    }),
+    sheet.hiddenColumns?.length ? `隐藏列：${sheet.hiddenColumns.join('、')}` : '',
+    sheet.hiddenRows?.length ? `隐藏行：${sheet.hiddenRows.join('、')}` : '',
+    // dimensionView fills every column/row in the window with its default size,
+    // so only the entries that differ from the default carry a real change.
+    ...customSizes('列宽', sheet.columnWidths, sheet.defaultColumnWidth),
+    ...customSizes('行高', sheet.rowHeights, sheet.defaultRowHeight),
+    sheet.defaultColumnWidth !== undefined ? `默认列宽：${sheet.defaultColumnWidth}` : '',
+    sheet.defaultRowHeight !== undefined ? `默认行高：${sheet.defaultRowHeight}` : '',
+    sheet.zeroHeight ? '零高度隐藏行：是' : '',
+    margins
+      ? `页边距：左 ${margins.left} · 右 ${margins.right} · 上 ${margins.top} · 下 ${margins.bottom} 英寸`
+      : '',
+    sheet.rightToLeft ? '从右到左：是' : '',
+    sheet.showFormulas ? '显示公式：是' : '',
+    sheet.showGridLines === false ? '显示网格线：否' : '',
+    sheet.showRowColHeaders === false ? '显示行列标号：否' : '',
+    sheet.showZeros === false ? '显示零值：否' : '',
+    sheet.zoomScale !== undefined && sheet.zoomScale !== 100 ? `缩放比例：${sheet.zoomScale}%` : '',
+    sheet.viewMode ? `视图模式：${viewModeValues[sheet.viewMode]}` : '',
+    sheet.outlineSymbols === false ? '分级显示符号：隐藏' : '',
+    sheet.outlineSummaryBelow === false ? '汇总行在上方：是' : '',
+    sheet.outlineSummaryRight === false ? '汇总列在左侧：是' : '',
+    sheet.autoPageBreaks === false ? '自动分页：否' : ''
+  ].filter(Boolean);
+}
 const wordVerticalValues: Record<string, string> = {
   top: '顶端',
   middle: '居中',
@@ -740,6 +811,9 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
           : sheet.hidden
             ? '可见性：隐藏'
             : '',
+        // A partial window carries none of the sheet-wide structure, so its
+        // absence is not a removal; only a complete catalogue proves it.
+        ...(view.partial ? [] : describeSheetStructure(sheet)),
         ...describeSheetPrint(sheet)
       ]
         .filter(Boolean)
