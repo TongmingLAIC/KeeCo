@@ -2310,3 +2310,46 @@ it('shows a pptx table cell editability and a chart series color change', () => 
   expect(text).toContain('华东（#00FF00）：1');
   expect(text).toContain('华东（#FF0000）：1');
 });
+
+it('shows a PDF annotation object number and a created-note mapping', () => {
+  const before: OfficeInspectResult = {
+    pages: [
+      {
+        page: 1,
+        widthPt: 600,
+        heightPt: 800,
+        rotation: 0,
+        viewBox: [0, 0, 600, 800],
+        annotations: []
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    pages: [
+      {
+        page: 1,
+        widthPt: 600,
+        heightPt: 800,
+        rotation: 0,
+        viewBox: [0, 0, 600, 800],
+        annotations: [
+          {
+            annotationId: '',
+            objectNumber: 7,
+            type: 'Highlight',
+            text: '高亮',
+            rect: [0, 0, 10, 10],
+            editable: true
+          }
+        ]
+      }
+    ],
+    createdPdfNotes: [{ clientRef: 'r1', annotationId: 'new-1' }]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('对象号：7');
+  expect(text).toContain('新建批注：r1 → new-1');
+});
