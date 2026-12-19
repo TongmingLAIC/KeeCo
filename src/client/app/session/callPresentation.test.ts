@@ -643,7 +643,7 @@ it('names the remaining page-setup spreadsheet edits instead of leaking raw comm
   expect(view.input).toEqual({
     基于版本: 6,
     修改内容: [
-      { 操作: '设置页边距', 边距预设: '窄' },
+      { 操作: '设置页边距', 预设: '窄' },
       { 操作: '设置页眉页脚边距', 页眉: 0.3, 页脚: 0.3 },
       { 操作: '设置打印选项', 打印网格线: true, 水平居中: true },
       { 操作: '设置黑白打印', 黑白打印: true },
@@ -746,6 +746,77 @@ it('names table, chart and defined-name spreadsheet edits instead of leaking raw
       { 操作: '删除图表', 图表标识: 'chart-1' },
       { 操作: '设置名称', 名称: '区间', 引用位置: 'Sheet1!$A$1:$B$2' },
       { 操作: '删除名称', 名称: '区间' }
+    ]
+  });
+});
+
+it('names range-style and conditional-format spreadsheet edits, including their nested objects', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 8,
+        commands: JSON.stringify([
+          {
+            type: 'setRangeStyle',
+            sheetId: 's1',
+            range: 'A1:C3',
+            style: { bold: true, textColor: '#FF0000', fillColor: '#FFFF00', align: 'center' }
+          },
+          {
+            type: 'setConditionalFormat',
+            sheetId: 's1',
+            range: 'A1:C3',
+            rule: { operator: 'greaterThan', value1: '100', fill: '#FF0000' }
+          },
+          {
+            type: 'setConditionalFormat',
+            sheetId: 's1',
+            range: 'D1:D9',
+            rule: { preset: 'duplicate', fill: '#00FF00' }
+          },
+          { type: 'setConditionalFormat', sheetId: 's1', range: 'E1:E9', rule: 'none' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setRangeStyle',
+    'setConditionalFormat',
+    'textColor',
+    'fillColor',
+    'greaterThan',
+    'value1',
+    'duplicate',
+    'operator'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 8,
+    修改内容: [
+      {
+        操作: '设置区域样式',
+        单元格区域: 'A1:C3',
+        样式: {
+          加粗: true,
+          文字颜色: '#FF0000',
+          填充颜色: '#FFFF00',
+          对齐: 'center'
+        }
+      },
+      {
+        操作: '设置条件格式',
+        单元格区域: 'A1:C3',
+        规则: { 比较方式: '大于', 值1: '100', 填充: '#FF0000' }
+      },
+      {
+        操作: '设置条件格式',
+        单元格区域: 'D1:D9',
+        规则: { 预设: '重复值', 填充: '#00FF00' }
+      },
+      { 操作: '设置条件格式', 单元格区域: 'E1:E9', 规则: 'none' }
     ]
   });
 });
