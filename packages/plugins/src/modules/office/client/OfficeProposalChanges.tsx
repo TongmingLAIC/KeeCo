@@ -741,7 +741,15 @@ function describeSheetStructure(sheet: XlsxSheet): string[] {
     sheet.autoPageBreaks === false ? '自动分页：否' : '',
     sheet.printHeaderScalesWithDoc === false ? '页眉页脚随页面缩放：否' : '',
     sheet.printHeaderAlignWithMargins === false ? '页眉页脚对齐页边距：否' : '',
-    sheet.pivotRanges?.length ? `透视输出区域：${sheet.pivotRanges.join('、')}` : ''
+    sheet.pivotRanges?.length ? `透视输出区域：${sheet.pivotRanges.join('、')}` : '',
+    // A sheet that becomes read-only, or can no longer be renamed/deleted,
+    // changes what the reviewer can do; the engine states the reason.
+    sheet.editable === false
+      ? `可编辑：否${sheet.readOnlyReason ? `（${sheet.readOnlyReason}）` : ''}`
+      : '',
+    sheet.pivotReadOnly ? '透视区域只读：是' : '',
+    sheet.renameBlocked ? `不可重命名${sheet.renameReason ? `：${sheet.renameReason}` : ''}` : '',
+    sheet.deleteBlocked ? `不可删除${sheet.deleteReason ? `：${sheet.deleteReason}` : ''}` : ''
   ].filter(Boolean);
 }
 const imageReasonValues: Record<string, string> = {
@@ -1030,6 +1038,12 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
       : '',
     view.pageCount !== undefined ? `页数：${view.pageCount}` : '',
     view.layouts?.length ? `版式：${view.layouts.join('、')}` : '',
+    view.editable === false
+      ? `可编辑：否${view.readOnlyReason ? `（${view.readOnlyReason}）` : ''}`
+      : '',
+    view.sheetStructureEditable === false
+      ? `工作表结构可编辑：否${view.sheetStructureReason ? `（${view.sheetStructureReason}）` : ''}`
+      : '',
     view.encoding ? `编码：${encodingValues[view.encoding] ?? view.encoding}` : '',
     view.characterCount !== undefined ? `字符数：${view.characterCount}` : '',
     view.lineCount !== undefined ? `行数：${view.lineCount}` : '',
