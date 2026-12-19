@@ -1,6 +1,7 @@
 import type { EmbeddingClient, EmbeddingResponse, NativeModelCall } from '@keeco/agent-protocol';
 import { decodeBase64Text } from '@keeco/contracts/base64';
 import { ProviderHttpError } from './errors.js';
+import { classifyHttpFailure } from './http.js';
 import { asRecord } from './parse.js';
 import { multimodalEmbeddingItems } from './multimodal-embeddings.js';
 
@@ -58,55 +59,57 @@ export function validateEmbeddingResponse(
     );
   const indexes = new Set<number>();
   let dimension = typeof request['dimensions'] === 'number' ? request['dimensions'] : undefined;
-  const data = body['data'].map((item: unknown) => {
-    const row = asRecord(item);
-    const index = row?.['index'];
-    const embedding = row?.['embedding'];
-    if (
-      typeof index !== 'number' ||
-      !Number.isSafeInteger(index) ||
-      index < 0 ||
-      index >= count ||
-      indexes.has(index)
-    )
-      throw new ProviderHttpError(
-        'provider_invalid_response',
-        502,
-        'Embedding response indexes do not match the input'
-      );
-    indexes.add(index);
-    let vector: number[];
-    if (request['encoding_format'] === 'base64') {
+  const data = body['data']
+    .map((item: unknown) => {
+      const row = asRecord(item);
+      const index = row?.['index'];
+      const embedding = row?.['embedding'];
       if (
-        typeof embedding !== 'string' ||
-        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(embedding)
+        typeof index !== 'number' ||
+        !Number.isSafeInteger(index) ||
+        index < 0 ||
+        index >= count ||
+        indexes.has(index)
       )
-        throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid base64 embedding');
-      const bytes = decodeBase64Text(embedding);
-      if (bytes.length % 4 !== 0)
         throw new ProviderHttpError(
           'provider_invalid_response',
           502,
-          'Invalid embedding byte length'
+          'Embedding response indexes do not match the input'
         );
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      vector = Array.from({ length: bytes.length / 4 }, (_, i) => view.getFloat32(i * 4, true));
-    } else if (Array.isArray(embedding)) vector = embedding as number[];
-    else
-      throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid embedding encoding');
-    dimension ??= vector.length;
-    if (
-      !dimension ||
-      vector.length !== dimension ||
-      vector.some((n) => typeof n !== 'number' || !Number.isFinite(n))
-    )
-      throw new ProviderHttpError(
-        'provider_invalid_response',
-        502,
-        'Embedding vector dimension or values are invalid'
-      );
-    return { index, embedding: embedding as number[] | string };
-  });
+      indexes.add(index);
+      let vector: number[];
+      if (request['encoding_format'] === 'base64') {
+        if (
+          typeof embedding !== 'string' ||
+          !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(embedding)
+        )
+          throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid base64 embedding');
+        const bytes = decodeBase64Text(embedding);
+        if (bytes.length % 4 !== 0)
+          throw new ProviderHttpError(
+            'provider_invalid_response',
+            502,
+            'Invalid embedding byte length'
+          );
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        vector = Array.from({ length: bytes.length / 4 }, (_, i) => view.getFloat32(i * 4, true));
+      } else if (Array.isArray(embedding)) vector = embedding as number[];
+      else
+        throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid embedding encoding');
+      dimension ??= vector.length;
+      if (
+        !dimension ||
+        vector.length !== dimension ||
+        vector.some((n) => typeof n !== 'number' || !Number.isFinite(n))
+      )
+        throw new ProviderHttpError(
+          'provider_invalid_response',
+          502,
+          'Embedding vector dimension or values are invalid'
+        );
+      return { index, embedding: embedding as number[] | string };
+    })
+    .sort((left, right) => left.index - right.index);
   const usage = asRecord(body['usage']);
   const inputTokens = usage?.['prompt_tokens'];
   const totalTokens = usage?.['total_tokens'];
@@ -145,20 +148,38 @@ export function createEmbeddingClient(
         ...(request.task ? { task: request.task } : {})
       };
       validateEmbeddingInput(body);
+      const protocol =
+        request.protocol ??
+        (Array.isArray(request.input) &&
+        request.input.some((item) => item && typeof item === 'object' && !Array.isArray(item))
+          ? 'multimodal.embeddings'
+          : 'openai.embeddings');
       const response = await call({
         ...binding,
         request: {
-          protocol:
-            request.protocol ??
-            (Array.isArray(request.input) &&
-            request.input.some((item) => item && typeof item === 'object' && !Array.isArray(item))
-              ? 'multimodal.embeddings'
-              : 'openai.embeddings'),
+          protocol,
           body,
           ...(request.signal ? { signal: request.signal } : {})
         }
       });
-      return validateEmbeddingResponse(await new Response(response.body).json(), body);
+      const httpResponse = new Response(response.body, {
+        status: response.status,
+        headers: response.headers
+      });
+      if (!httpResponse.ok) {
+        throw await classifyHttpFailure(httpResponse, 'https://embedding.invalid', protocol);
+      }
+      let parsed: unknown;
+      try {
+        parsed = await httpResponse.json();
+      } catch {
+        throw new ProviderHttpError(
+          'provider_invalid_response',
+          502,
+          'Embedding response is not valid JSON'
+        );
+      }
+      return validateEmbeddingResponse(parsed, body);
     }
   };
 }
