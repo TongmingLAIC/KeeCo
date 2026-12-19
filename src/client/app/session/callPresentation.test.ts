@@ -948,6 +948,47 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names pptx picture-placement and canvas-headline nested fields', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'insertImage',
+            picture: { fit: 'cover', focusX: 50, focusY: 50, behindText: true },
+            slideId: 's',
+            clientRef: 'c',
+            assetId: 'x'
+          },
+          {
+            type: 'insertSlide',
+            clientRef: 'c',
+            headline: { x: 1, y: 2, w: 3, h: 4, size: 5 }
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"picture"', 'focusX', 'focusY', 'behindText', '"headline"'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '插入图片',
+        图片摆放: { 填充方式: '填充', 水平焦点: 50, 垂直焦点: 50, 置于文字后: true }
+      },
+      {
+        操作: '新增幻灯片',
+        标题区域: { 水平位置: 1, 垂直位置: 2, 宽度: 3, 高度: 4, 字号: 5 }
+      }
+    ]
+  });
+});
+
 it('names pptx theme, chart-placeholder and table-style fields instead of raw ids', () => {
   const receipt = {
     parameters: {
