@@ -1450,3 +1450,63 @@ it('names a worksheet view mode instead of printing its code', () => {
   expect(text).toContain('从右到左：是');
   expect(text).not.toContain('视图模式：pageBreakPreview');
 });
+
+it('shows a native pptx table geometry change that the cell text does not carry', () => {
+  const before: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 't1',
+            kind: 'table',
+            name: 'Table 1',
+            capability: 'preserveOnly',
+            text: '',
+            paragraphs: [],
+            tableGeometry: { headerRows: 1, rowHeights: [20, 30], columnWidths: [80, 120] }
+          }
+        ]
+      }
+    ]
+  };
+  const after = structuredClone(before);
+  after.slides![0]!.elements[0]!.tableGeometry = {
+    headerRows: 2,
+    rowHeights: [25, 30],
+    columnWidths: [90, 120]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('表格行高：25、30 pt');
+  expect(text).toContain('表格列宽：90、120 pt');
+  expect(text).toContain('表头行数：2');
+  expect(text).toContain('表格行高：20、30 pt');
+});
+
+it('shows a Word heading outline level and list numbering change', () => {
+  const before: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 'p1',
+        type: 'paragraph',
+        text: '一级标题',
+        outlineLevel: 0,
+        list: { label: '1.', level: 0, format: 'decimal' }
+      }
+    ]
+  };
+  const after = structuredClone(before);
+  after.blocks![0]!.outlineLevel = 1;
+  after.blocks![0]!.list = { label: 'a.', level: 1, format: 'lowerLetter' };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('大纲级别：1');
+  expect(text).toContain('大纲级别：2');
+  expect(text).toContain('列表：1.（第 1 级 · 阿拉伯数字）');
+  expect(text).toContain('列表：a.（第 2 级 · 小写字母）');
+});
