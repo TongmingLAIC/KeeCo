@@ -189,6 +189,7 @@ const officeAddressFields = new Set([
   'titleElementId',
   'bodyElementId',
   'clientRef',
+  'generationId',
   'proposalId',
   'reviewScopes',
   'reviewAnnotations',
@@ -846,13 +847,74 @@ export function presentOfficeCall(
     format: '格式',
     baseVersion: '基于版本',
     textSearch: '查找文字',
-    commands: '修改内容'
+    commands: '修改内容',
+    theme: '主题',
+    variant: '配色',
+    themeId: '主题',
+    brandId: '品牌',
+    preflight: '预览',
+    pageIndex: '页码',
+    overwrite: '覆盖',
+    outline: '大纲',
+    plan: '计划',
+    targetVersion: '目标版本',
+    resumeReview: '继续审阅',
+    sourceSearch: '查找原文',
+    formulaDependencies: '公式依赖',
+    template: '模板',
+    acceptedPatchIndexes: '接受的修改',
+    acceptedCommandIndexes: '接受的修改'
+  };
+  // Server enums that name a theme or a color variant: arguments.ts maps the
+  // catalog id to a Chinese theme name and OFFICE_THEME_VARIANTS names each
+  // variant, so the session view shows the same words the picker offers.
+  const inputValues: Record<string, Record<string, string>> = {
+    theme: {
+      briefing: '商务汇报',
+      launch: '科技发布',
+      defense: '学术答辩',
+      civic: '政务',
+      studio: '创意',
+      plain: '极简',
+      blank: '空白',
+      business: '简约商务',
+      training: '培训讲义',
+      report: '项目汇报',
+      tech: '科技紫',
+      vibrant: '活力暖橙',
+      finance: '稳健墨绿',
+      government: '政务庄重',
+      medical: '医疗健康',
+      education: '教育学堂',
+      legal: '法务严谨',
+      industrial: '智能制造',
+      luxury: '轻奢雅金'
+    },
+    variant: {
+      default: '默认',
+      business: '简约商务',
+      training: '培训讲义',
+      report: '项目汇报',
+      tech: '科技紫',
+      vibrant: '活力暖橙',
+      finance: '稳健墨绿',
+      government: '政务庄重',
+      medical: '医疗健康',
+      education: '教育学堂',
+      legal: '法务严谨',
+      industrial: '智能制造',
+      luxury: '轻奢雅金'
+    }
   };
   if (fields)
     input = Object.fromEntries(
       Object.entries(fields).map(([key, value]) => [
         labels[key] ?? key,
-        key === 'commands' ? officeCommands(value, language) : value
+        key === 'commands'
+          ? officeCommands(value, language)
+          : typeof value === 'string' && inputValues[key]
+            ? (inputValues[key][value] ?? value)
+            : value
       ])
     );
   const renderResult = operation === 'render' ? record(record(output)?.result) : undefined;

@@ -2041,3 +2041,76 @@ it('shows an interrupted graph as requiring verification', () => {
     resultSummary: '步骤已中断，请先核对页面结果。'
   });
 });
+
+it('names theme, variant and generation controls instead of leaking raw operation field names', () => {
+  const create = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'create',
+        arguments: { title: '报告', format: 'docx', theme: 'civic', variant: 'government' }
+      }
+    }
+  });
+  expect(JSON.stringify(create.input)).not.toContain('"theme"');
+  expect(JSON.stringify(create.input)).not.toContain('civic');
+  expect(create.input).toEqual({ 文档名称: '报告', 格式: 'docx', 主题: '政务', 配色: '政务庄重' });
+
+  const render = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'render',
+        arguments: { documentId: 'd', theme: 'briefing', variant: 'default', preflight: true }
+      }
+    }
+  });
+  expect(render.input).toEqual({ 主题: '商务汇报', 配色: '默认', 预览: true });
+
+  const page = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'generatepage',
+        arguments: {
+          documentId: 'd',
+          generationId: 'internal-generation',
+          pageIndex: 2,
+          overwrite: true
+        }
+      }
+    }
+  });
+  expect(JSON.stringify(page.input)).not.toContain('pageIndex');
+  expect(JSON.stringify(page.input)).not.toContain('internal-generation');
+  expect(page.input).toEqual({ 页码: 2, 覆盖: true });
+
+  const outline = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'startgeneration',
+        arguments: { documentId: 'd', outline: { title: '报告' } }
+      }
+    }
+  });
+  expect(JSON.stringify(outline.input)).not.toContain('"outline"');
+  expect(outline.input).toHaveProperty('大纲');
+
+  const compose = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'compose',
+        arguments: {
+          documentId: 'd',
+          baseVersion: 1,
+          baseDigest: 'a'.repeat(64),
+          plan: { title: '报告' }
+        }
+      }
+    }
+  });
+  expect(JSON.stringify(compose.input)).not.toContain('"plan"');
+  expect(compose.input).toHaveProperty('计划');
+});
