@@ -45,6 +45,10 @@ export function OfficeSheetCharts({
     );
   const rowHeight = (row: number) =>
     Math.max(1, ((sheet.rowHeights?.[row] ?? sheet.defaultRowHeight ?? 15) * 4) / 3);
+  // A hidden row or column never renders, so it takes no room in the grid; the
+  // chart's stored cell offset must skip it or the overlay drifts from the grid.
+  const hiddenRows = new Set(sheet.hiddenRows ?? []);
+  const hiddenColumns = new Set(sheet.hiddenColumns ?? []);
   // Browser table layout can enlarge cells beyond their stored XLSX dimensions.
   // Convert each traversed cell separately so persisted markers match the drop point.
   const documentDelta = (chartId: string, dx: number, dy: number) => {
@@ -150,10 +154,12 @@ export function OfficeSheetCharts({
           column < Math.max(columnStart, chart.column);
           column++
         ) {
+          if (hiddenColumns.has(sheetColumnName(column))) continue;
           left += columnStart <= chart.column ? columnWidth(column) : -columnWidth(column);
         }
         let top = 27;
         for (let row = Math.min(rowStart, chart.row); row < Math.max(rowStart, chart.row); row++) {
+          if (hiddenRows.has(row)) continue;
           top += rowStart <= chart.row ? rowHeight(row) : -rowHeight(row);
         }
         left =
