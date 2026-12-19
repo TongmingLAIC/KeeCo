@@ -869,6 +869,12 @@ export function presentOfficeCall(
     tag: '标签',
     key: '标识',
     name: '名称',
+    offset: '偏移',
+    contentOffset: '内容偏移',
+    sourceOffset: '原文偏移',
+    purposes: '用途',
+    colors: '颜色',
+    fonts: '字体',
     acceptedPatchIndexes: '接受的修改',
     acceptedCommandIndexes: '接受的修改'
   };
@@ -943,7 +949,17 @@ export function presentOfficeCall(
       builtin: '内置'
     }
   };
-  const templateLabels: Record<string, string> = { preserveStructure: '保留结构' };
+  const nestedLabels: Record<string, Record<string, string>> = {
+    template: { preserveStructure: '保留结构' },
+    purposes: { order: '顺序', purpose: '用途说明' }
+  };
+  const relabel = (value: unknown, table: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(record(value)!).map(([inner, innerValue]) => [
+        table[inner] ?? inner,
+        innerValue
+      ])
+    );
   if (fields)
     input = Object.fromEntries(
       Object.entries(fields).map(([key, value]) => [
@@ -952,14 +968,11 @@ export function presentOfficeCall(
           ? officeCommands(value, language)
           : typeof value === 'string' && inputValues[key]
             ? (inputValues[key][value] ?? value)
-            : key === 'template' && record(value)
-              ? Object.fromEntries(
-                  Object.entries(record(value)!).map(([inner, innerValue]) => [
-                    templateLabels[inner] ?? labels[inner] ?? inner,
-                    innerValue
-                  ])
-                )
-              : value
+            : nestedLabels[key] && record(value)
+              ? relabel(value, nestedLabels[key])
+              : nestedLabels[key] && Array.isArray(value)
+                ? value.map((entry) => (record(entry) ? relabel(entry, nestedLabels[key]) : entry))
+                : value
       ])
     );
   const renderResult = operation === 'render' ? record(record(output)?.result) : undefined;
