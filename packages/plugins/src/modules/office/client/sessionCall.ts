@@ -595,6 +595,11 @@ function officeCommands(value: unknown, language: string): unknown {
     bulletNumberType: '编号类型',
     sourceRow: '源行',
     sourceColumn: '源列',
+    allowOverflow: '允许溢出',
+    offset: '偏移',
+    action: '换行操作',
+    startScalar: '起始位置',
+    endScalar: '结束位置',
     indentLevel: '缩进级别',
     repeatHeader: '重复标题行',
     cantSplit: '禁止跨页',
@@ -922,6 +927,10 @@ function officeCommands(value: unknown, language: string): unknown {
       char: interfaceCopy('字符', {}, language),
       number: interfaceCopy('数字', {}, language)
     },
+    action: {
+      insert: interfaceCopy('插入', {}, language),
+      remove: interfaceCopy('移除', {}, language)
+    },
     bulletNumberType: {
       arabicPeriod: interfaceCopy('阿拉伯数字加句点', {}, language),
       alphaLcPeriod: interfaceCopy('小写字母加句点', {}, language),
@@ -1140,6 +1149,7 @@ function officeCommands(value: unknown, language: string): unknown {
     'rule',
     'pageLayout',
     'ranges',
+    'range',
     'tabStops',
     'crop',
     'textInsets'
@@ -1147,7 +1157,12 @@ function officeCommands(value: unknown, language: string): unknown {
   // `order` means print order for xlsx setPageOrder but stacking depth for pptx
   // setElementOrder; the shared field label would misname the latter.
   const fieldLabel = (commandType: unknown, key: string) =>
-    key === 'order' && commandType === 'setElementOrder' ? '层次' : (fields[key] ?? key);
+    key === 'order' && commandType === 'setElementOrder'
+      ? '层次'
+      : key === 'range' &&
+          (commandType === 'setTextRangeStyle' || commandType === 'replaceTextRange')
+        ? '文字区间'
+        : (fields[key] ?? key);
   return commands.map((command) => {
     const visible = record(officeContent(command));
     return visible
