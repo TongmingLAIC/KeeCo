@@ -948,6 +948,32 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names xlsx paper-size codes Letter and Legal while keeping A-series', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setPaperSize', sheetId: 's1', paperSize: 'Letter' },
+          { type: 'setPaperSize', sheetId: 's1', paperSize: 'Legal' },
+          { type: 'setPaperSize', sheetId: 's1', paperSize: 'A4' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"Letter"', '"Legal"']) expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置纸张大小', 纸张大小: '信纸' },
+      { 操作: '设置纸张大小', 纸张大小: '法律文书' },
+      { 操作: '设置纸张大小', 纸张大小: 'A4' }
+    ]
+  });
+});
+
 it('names the xlsx default-column-width command instead of its raw type', () => {
   const receipt = {
     parameters: {
