@@ -948,6 +948,28 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names the docx delete-paragraph command and paragraph link field', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'deleteParagraph', blockId: 'p1' },
+          { type: 'insertParagraph', afterBlockId: 'p1', text: 'x', link: '#书签' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"deleteParagraph"', '"link"'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '删除段落' }, { 操作: '插入段落', 正文: 'x', 内部链接: '#书签' }]
+  });
+});
+
 it('names docx image commands and alt text while hiding image locators', () => {
   const receipt = {
     parameters: {
