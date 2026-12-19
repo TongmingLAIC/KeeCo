@@ -468,6 +468,7 @@ function officeCommands(value: unknown, language: string): unknown {
     target: '目标',
     alt: '替代文字',
     link: '内部链接',
+    source: '来源',
     at: '位置',
     label: '题注标签',
     start: '起始位置',
@@ -906,6 +907,9 @@ function officeCommands(value: unknown, language: string): unknown {
       inherit: interfaceCopy('跟随母版', {}, language),
       none: interfaceCopy('无', {}, language)
     },
+    rule: {
+      none: interfaceCopy('无', {}, language)
+    },
     effect: {
       none: interfaceCopy('无', {}, language),
       fade: interfaceCopy('淡入淡出', {}, language),
@@ -1301,7 +1305,9 @@ function officeCommands(value: unknown, language: string): unknown {
                 : key === 'headline'
                   ? '标题区域'
                   : fieldLabel(visible['type'], key),
-              NESTED_OBJECT_KEYS.has(key) || override
+              (NESTED_OBJECT_KEYS.has(key) || override) &&
+              typeof entry === 'object' &&
+              entry !== null
                 ? localize(entry, override, key === 'layers' ? layerValue : undefined)
                 : label(key, entry)
             ];
