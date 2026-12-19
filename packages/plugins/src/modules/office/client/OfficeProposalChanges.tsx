@@ -485,6 +485,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
               ? '结果：待重算'
               : `结果：${cell.value}`
             : '',
+          cell.hyperlink !== undefined ? `链接：${cell.hyperlink || '无'}` : '',
           describe({ ...cell.format })
         ]
           .filter(Boolean)
