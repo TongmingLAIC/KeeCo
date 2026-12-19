@@ -510,6 +510,34 @@ function officeCommands(value: unknown, language: string): unknown {
     textColor: '文字颜色',
     fillColor: '填充颜色',
     fillPattern: '填充图案',
+    fillTransparency: '填充透明度',
+    lineColor: '线条颜色',
+    lineWidthPt: '线条宽度',
+    lineStartArrow: '起点箭头',
+    lineEndArrow: '终点箭头',
+    lineTransparency: '线条透明度',
+    glow: '发光',
+    highlightColor: '高亮颜色',
+    characterSpacingPt: '字间距',
+    baseline: '基线偏移',
+    softEdgePt: '柔化边缘',
+    textInsets: '文字内边距',
+    firstRow: '首行特殊格式',
+    lastRow: '末行特殊格式',
+    firstColumn: '首列特殊格式',
+    lastColumn: '末列特殊格式',
+    bandColumn: '镶边列',
+    bandRow: '镶边行',
+    majorLatin: '标题西文字体',
+    majorEa: '标题中文字体',
+    minorLatin: '正文西文字体',
+    minorEa: '正文中文字体',
+    showLegend: '显示图例',
+    highlightCategory: '突出分类',
+    categories: '分类',
+    series: '数据系列',
+    colors: '颜色',
+    layers: '图层',
     vertical: '垂直对齐',
     textRotation: '文字旋转',
     indent: '缩进',
@@ -1098,7 +1126,15 @@ function officeCommands(value: unknown, language: string): unknown {
             ])
           )
         : entry;
-  const NESTED_OBJECT_KEYS = new Set(['style', 'rule', 'pageLayout', 'ranges', 'tabStops', 'crop']);
+  const NESTED_OBJECT_KEYS = new Set([
+    'style',
+    'rule',
+    'pageLayout',
+    'ranges',
+    'tabStops',
+    'crop',
+    'textInsets'
+  ]);
   // `order` means print order for xlsx setPageOrder but stacking depth for pptx
   // setElementOrder; the shared field label would misname the latter.
   const fieldLabel = (commandType: unknown, key: string) =>

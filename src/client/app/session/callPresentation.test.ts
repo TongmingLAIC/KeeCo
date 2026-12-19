@@ -895,6 +895,54 @@ it('names pptx geometry, picture and slide-size fields instead of leaking raw ke
   });
 });
 
+it('names pptx style, table-style, theme-font and chart fields instead of raw keys', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setElementStyle',
+            elementId: 'e1',
+            lineColor: '#FF0000',
+            lineWidthPt: 2,
+            glow: true,
+            characterSpacingPt: 3,
+            softEdgePt: 5,
+            textInsets: { left: 1, top: 2, right: 3, bottom: 4 }
+          },
+          { type: 'setTableStyle', elementId: 'e2', firstRow: true, bandRow: true },
+          { type: 'setThemeFonts', majorLatin: 'Arial', minorEa: '宋体' },
+          {
+            type: 'insertChart',
+            slideId: 's1',
+            clientRef: 'c1',
+            showLegend: true,
+            categories: ['A']
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'lineColor',
+    'lineWidthPt',
+    'glow',
+    'characterSpacingPt',
+    'softEdgePt',
+    'textInsets',
+    'firstRow',
+    'bandRow',
+    'majorLatin',
+    'minorEa',
+    'showLegend',
+    'categories'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+});
+
 it('names the pptx element style command and its line dash, text anchor and auto fit', () => {
   const receipt = {
     parameters: {
