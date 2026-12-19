@@ -912,6 +912,17 @@ function officeCommands(value: unknown, language: string): unknown {
     rule: {
       none: interfaceCopy('无', {}, language)
     },
+    paperSize: {
+      A4: interfaceCopy('A4', {}, language),
+      A3: interfaceCopy('A3', {}, language),
+      A5: interfaceCopy('A5', {}, language),
+      Letter: interfaceCopy('信纸', {}, language),
+      Legal: interfaceCopy('法律文书', {}, language)
+    },
+    pageSize: {
+      A4: interfaceCopy('A4', {}, language),
+      Letter: interfaceCopy('信纸', {}, language)
+    },
     effect: {
       none: interfaceCopy('无', {}, language),
       fade: interfaceCopy('淡入淡出', {}, language),
