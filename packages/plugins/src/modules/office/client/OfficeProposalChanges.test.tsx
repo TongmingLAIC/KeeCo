@@ -648,6 +648,42 @@ it('names the chart kind in Chinese instead of leaking the raw kind code', () =>
   expect(container.textContent).not.toContain('图表类型：column');
 });
 
+it('shows Word paragraph page/column break and checkbox changes in Chinese', () => {
+  const before: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 'p1',
+        type: 'paragraph',
+        text: '事项',
+        checkbox: { checked: false },
+        bookmarks: [{ name: 'mark', start: 0, end: 2 }]
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 'p1',
+        type: 'paragraph',
+        text: '事项',
+        pageBreakBefore: true,
+        columnBreak: true,
+        checkbox: { checked: true },
+        bookmarks: [{ name: 'target', start: 0, end: 1 }]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('段前分页：是');
+  expect(text).toContain('分栏符：是');
+  expect(text).toContain('待办：已完成');
+  expect(text).toContain('待办：未完成');
+  expect(text).toContain('书签：target');
+});
+
 it('shows Word table cell shading/alignment and row height changes in Chinese', () => {
   const before: OfficeInspectResult = {
     blocks: [
