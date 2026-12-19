@@ -1336,6 +1336,9 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
     view.annotationEditable === false ? '批注可编辑：否' : '',
     view.pageRotationEditable === false ? '页面旋转可编辑：否' : '',
     view.pageStructureEditable === false ? '页面结构可编辑：否' : '',
+    ...(view.createdPdfNotes ?? []).map(
+      (note) => `新建批注：${note.clientRef} → ${note.annotationId}`
+    ),
     view.encoding ? `编码：${encodingValues[view.encoding] ?? view.encoding}` : '',
     view.characterCount !== undefined ? `字符数：${view.characterCount}` : '',
     view.lineCount !== undefined ? `行数：${view.lineCount}` : '',
@@ -1552,9 +1555,16 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
           v0: page.page,
           v1: interfaceCopy(pdfAnnotationTypes[note.type] ?? note.type)
         }),
-        content: `${note.text}\n位置：${note.rect.join(', ')} pt${
-          note.editable === false ? '\n可编辑：否' : ''
-        }`
+        content: [
+          note.text,
+          `位置：${note.rect.join(', ')} pt`,
+          // An annotation without a /NM name is identified only by its object
+          // number; naming it lets a reviewer match the diff to the PDF object.
+          note.annotationId ? '' : `对象号：${note.objectNumber}`,
+          note.editable === false ? '可编辑：否' : ''
+        ]
+          .filter(Boolean)
+          .join('\n')
       })
     );
   });
