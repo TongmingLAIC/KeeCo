@@ -38,6 +38,24 @@ const ERROR_VALUES = new Set([
 ]);
 
 /**
+ * A worksheet header/footer string as printable text. Excel codes select an
+ * alignment (`&L`/`&C`/`&R`), the sheet name (`&A`), the page number (`&P`),
+ * the page count (`&N`) and the file name (`&F`). The preview is one continuous
+ * browser page, so the page-number codes have no value and are dropped; the
+ * sheet name expands and the rest of the text prints.
+ */
+function printedHeaderFooter(text: string | undefined, sheetName: string): string {
+  if (!text) return '';
+  return text
+    .replace(/&[LCR]/g, '')
+    .replace(/&A/g, sheetName)
+    .replace(/&[PN]/g, '')
+    .replace(/&F/g, '')
+    .replace(/&&/g, '&')
+    .trim();
+}
+
+/**
  * The text a cell prints, matching what the grid shows: a deferred formula
  * prints its "待重算" placeholder, sheetView@showFormulas prints the formula
  * instead of its result, and sheetView@showZeros=false blanks a numeric zero.
@@ -320,6 +338,13 @@ export function OfficeSheetPrintPreview({
       <div
         className={`office-sheet-print-pages${horizontalCentered ? ' is-horizontal-centered' : ''}${verticalCentered ? ' is-vertical-centered' : ''}`}
       >
+        {/* headerFooter@oddHeader/oddFooter print above and below the sheet;
+            the alignment codes are already stripped by printedHeaderFooter. */}
+        {printedHeaderFooter(sheet.printHeaderFooter?.header, sheet.name) ? (
+          <div className="office-sheet-print-header">
+            {printedHeaderFooter(sheet.printHeaderFooter?.header, sheet.name)}
+          </div>
+        ) : null}
         <table
           className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}
           aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}
@@ -366,6 +391,11 @@ export function OfficeSheetPrintPreview({
           <tbody>{bodyRows.map(renderRow)}</tbody>
         </table>
         {/* Draft quality skips graphics, so a draft sheet prints no charts. */}
+        {printedHeaderFooter(sheet.printHeaderFooter?.footer, sheet.name) ? (
+          <div className="office-sheet-print-footer">
+            {printedHeaderFooter(sheet.printHeaderFooter?.footer, sheet.name)}
+          </div>
+        ) : null}
         {!sheet.printDraft && sheet.charts?.length ? (
           <div className="office-sheet-print-charts" aria-label={interfaceCopy('图表')}>
             {sheet.charts.map((chart) =>
