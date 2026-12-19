@@ -334,7 +334,9 @@ function officeCommands(value: unknown, language: string): unknown {
     setTableShading: interfaceCopy('设置表格底纹', {}, language),
     setTableRowStyle: interfaceCopy('设置表格行样式', {}, language),
     setTableBorders: interfaceCopy('设置表格边框', {}, language),
-    setTableWidth: interfaceCopy('设置表格宽度', {}, language)
+    setTableWidth: interfaceCopy('设置表格宽度', {}, language),
+    setParagraphStyle: interfaceCopy('设置段落样式', {}, language),
+    setRunStyle: interfaceCopy('设置文字样式', {}, language)
   };
   const fields: Record<string, string> = {
     type: '操作',
@@ -480,7 +482,63 @@ function officeCommands(value: unknown, language: string): unknown {
     cantSplit: '禁止跨页',
     rowHeightPt: '行高',
     heightRule: '高度规则',
-    percent: '百分比'
+    percent: '百分比',
+    lineSpacingPercent: '行距比例',
+    lineSpacingPt: '行距',
+    lineSpacingRule: '行距规则',
+    spaceBeforePt: '段前距',
+    spaceAfterPt: '段后距',
+    firstLineChars: '首行缩进字符',
+    leftChars: '左缩进字符',
+    rightChars: '右缩进字符',
+    hangingChars: '悬挂缩进字符',
+    keepNext: '与下段同页',
+    keepLines: '段中不分页',
+    widowControl: '孤行控制',
+    pageBreakBefore: '段前分页',
+    contextualSpacing: '上下文间距',
+    snapToGrid: '对齐网格',
+    autoSpaceDE: '中英文自动间距',
+    autoSpaceDN: '中数字自动间距',
+    overflowPunct: '标点溢出',
+    wordWrap: '允许西文换行',
+    suppressAutoHyphens: '禁止自动断字',
+    suppressLineNumbers: '禁止行号',
+    kinsoku: '禁则控制',
+    topLinePunct: '顶格标点',
+    adjustRightInd: '调整右缩进',
+    textAlignment: '文字对齐',
+    outlineLevel: '大纲级别',
+    paragraphShading: '段落底纹',
+    mirrorIndents: '镜像缩进',
+    spaceBeforeLines: '段前距（行）',
+    spaceAfterLines: '段后距（行）',
+    borderColor: '边框颜色',
+    tabStops: '制表位',
+    charSpacingPt: '字间距',
+    underlineColor: '下划线颜色',
+    doubleStrike: '双删除线',
+    highlight: '突出显示',
+    shading: '底纹',
+    characterBorder: '字符边框',
+    emphasisMark: '着重号',
+    outline: '空心字',
+    shadow: '阴影',
+    emboss: '阳文',
+    imprint: '阴文',
+    positionPt: '位置',
+    kerningPt: '字距调整',
+    noProof: '不检查拼写',
+    rtl: '从右到左',
+    webHidden: '网页隐藏',
+    caps: '全部大写',
+    smallCaps: '小型大写',
+    specVanish: '隐藏',
+    complexScript: '复杂文本',
+    clearFormatting: '清除格式',
+    fontLatin: '西文字体',
+    fontEa: '中文字体',
+    characterScale: '字符缩放'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
@@ -583,6 +641,53 @@ function officeCommands(value: unknown, language: string): unknown {
       outer: interfaceCopy('外侧边框', {}, language),
       horizontal: interfaceCopy('水平线', {}, language),
       none: interfaceCopy('无边框', {}, language)
+    },
+    align: {
+      left: interfaceCopy('左对齐', {}, language),
+      center: interfaceCopy('居中', {}, language),
+      right: interfaceCopy('右对齐', {}, language),
+      justify: interfaceCopy('两端对齐', {}, language),
+      distribute: interfaceCopy('分散对齐', {}, language)
+    },
+    textAlignment: {
+      auto: interfaceCopy('自动', {}, language),
+      top: interfaceCopy('顶端', {}, language),
+      center: interfaceCopy('居中', {}, language),
+      baseline: interfaceCopy('基线', {}, language),
+      bottom: interfaceCopy('底端', {}, language)
+    },
+    lineSpacingRule: {
+      exact: interfaceCopy('固定值', {}, language),
+      atLeast: interfaceCopy('最小值', {}, language)
+    },
+    underline: {
+      single: interfaceCopy('单实线', {}, language),
+      double: interfaceCopy('双线', {}, language),
+      thick: interfaceCopy('粗线', {}, language),
+      dotted: interfaceCopy('点线', {}, language),
+      dashed: interfaceCopy('虚线', {}, language),
+      dotDash: interfaceCopy('点划线', {}, language),
+      dotDotDash: interfaceCopy('双点划线', {}, language),
+      wave: interfaceCopy('波浪线', {}, language)
+    },
+    highlight: {
+      none: interfaceCopy('无高亮', {}, language),
+      black: interfaceCopy('黑色', {}, language),
+      blue: interfaceCopy('蓝色', {}, language),
+      cyan: interfaceCopy('青色', {}, language),
+      green: interfaceCopy('绿色', {}, language),
+      magenta: interfaceCopy('品红色', {}, language),
+      red: interfaceCopy('红色', {}, language),
+      yellow: interfaceCopy('黄色', {}, language),
+      white: interfaceCopy('白色', {}, language),
+      darkBlue: interfaceCopy('深蓝色', {}, language),
+      darkCyan: interfaceCopy('深青色', {}, language),
+      darkGreen: interfaceCopy('深绿色', {}, language),
+      darkMagenta: interfaceCopy('深品红色', {}, language),
+      darkRed: interfaceCopy('深红色', {}, language),
+      darkYellow: interfaceCopy('深黄色', {}, language),
+      darkGray: interfaceCopy('深灰色', {}, language),
+      lightGray: interfaceCopy('浅灰色', {}, language)
     }
   };
   const label = (key: string, entry: unknown) => {
