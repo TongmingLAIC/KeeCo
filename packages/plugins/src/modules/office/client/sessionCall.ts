@@ -733,6 +733,22 @@ function officeCommands(value: unknown, language: string): unknown {
       visible: interfaceCopy('显示', {}, language),
       hidden: interfaceCopy('隐藏', {}, language)
     },
+    vertAlign: {
+      superscript: interfaceCopy('上标', {}, language),
+      subscript: interfaceCopy('下标', {}, language),
+      baseline: interfaceCopy('基线', {}, language)
+    },
+    diagonalBorder: {
+      up: interfaceCopy('向上', {}, language),
+      down: interfaceCopy('向下', {}, language),
+      both: interfaceCopy('双向', {}, language),
+      none: interfaceCopy('无', {}, language)
+    },
+    separator: {
+      tab: interfaceCopy('制表符', {}, language),
+      comma: interfaceCopy('逗号', {}, language),
+      paragraph: interfaceCopy('段落标记', {}, language)
+    },
     highlight: {
       none: interfaceCopy('无高亮', {}, language),
       black: interfaceCopy('黑色', {}, language),

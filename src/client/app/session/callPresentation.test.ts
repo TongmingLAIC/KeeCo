@@ -553,6 +553,37 @@ it('names a worksheet visibility change instead of leaking its raw value', () =>
   });
 });
 
+it('names a cell vertAlign, diagonal border and table-to-text separator instead of leaking their raw values', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setCellStyle',
+            sheetId: 's1',
+            cell: 'A1',
+            style: { vertAlign: 'superscript', diagonalBorder: 'up' }
+          },
+          { type: 'convertTableToText', blockId: 't1', separator: 'comma' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('superscript');
+  expect(JSON.stringify(view.input)).not.toContain('"up"');
+  expect(JSON.stringify(view.input)).not.toContain('"comma"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置单元格样式', 单元格: 'A1', 样式: { 上下标: '上标', 对角线: '向上' } },
+      { 操作: '表格转换为文本', 分隔符: '逗号' }
+    ]
+  });
+});
+
 it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
   const receipt = {
     parameters: {
