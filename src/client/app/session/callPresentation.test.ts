@@ -836,6 +836,65 @@ it('names the remaining pptx structural commands instead of leaking their raw id
     expect(JSON.stringify(view.input)).not.toContain(raw);
 });
 
+it('names pptx geometry, picture and slide-size fields instead of leaking raw keys', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setTransform',
+            elementId: 'e1',
+            xEmu: 100,
+            yEmu: 200,
+            cxEmu: 300,
+            cyEmu: 400,
+            rotationDeg: 45,
+            flipH: true
+          },
+          { type: 'setPictureTransparency', elementId: 'e2', transparency: 30 },
+          {
+            type: 'setPictureCrop',
+            elementId: 'e3',
+            crop: { left: 5, top: 5, right: 5, bottom: 5 }
+          },
+          { type: 'setSlideSize', size: 'widescreen' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'xEmu',
+    'yEmu',
+    'cxEmu',
+    'cyEmu',
+    'rotationDeg',
+    'flipH',
+    'transparency',
+    'widescreen'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '调整对象位置尺寸',
+        水平位置: 100,
+        垂直位置: 200,
+        宽度: 300,
+        高度: 400,
+        旋转角度: 45,
+        水平翻转: true
+      },
+      { 操作: '设置图片透明度', 透明度: 30 },
+      { 操作: '裁剪图片', 裁剪: { 左: 5, 上: 5, 右: 5, 下: 5 } },
+      { 操作: '设置幻灯片比例', 比例: '宽屏' }
+    ]
+  });
+});
+
 it('names the pptx element style command and its line dash, text anchor and auto fit', () => {
   const receipt = {
     parameters: {
