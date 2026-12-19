@@ -527,6 +527,29 @@ it('repeats the print title rows on every page as a header block', () => {
   expect(bodyRows.map((row) => row.textContent).join('|')).toContain('铅笔');
 });
 
+it('spans a merged area only over the columns that actually print', () => {
+  // Column B is hidden, so it never reaches the page; a merge across A:C must
+  // span the two printed columns, not the three in the stored range.
+  const hiddenB = {
+    ...sheet,
+    window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 3 },
+    mergedCells: ['A1:C1'],
+    hiddenColumns: ['B']
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={hiddenB}
+      cells={new Map([['A1', { value: '合并' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const title = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '合并'
+  )!;
+  expect(title.colSpan).toBe(2);
+});
+
 it('repeats the print title columns at the left of the printed sheet', () => {
   const titled = {
     ...sheet,
