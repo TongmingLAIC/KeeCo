@@ -872,6 +872,31 @@ it('prints the saved header and footer text above and below the sheet', () => {
   expect(within(dialog).getByText('内部资料')).toBeTruthy();
 });
 
+it('strips the Excel header font and style codes from the printed text', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={
+        {
+          ...sheet,
+          printHeaderFooter: {
+            header: '&"Arial,Bold"&14机密&B&C &A',
+            footer: '&KFF0000&U内部&T'
+          }
+        } as XlsxSheet
+      }
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  // Font name/style, size, bold, underline, colour and time codes drop; only
+  // the sheet-name expansion and the literal text print.
+  expect(within(dialog).getByText('机密 销售')).toBeTruthy();
+  expect(within(dialog).getByText('内部')).toBeTruthy();
+});
+
 it('scales the header with the page unless the sheet turns scaling off', () => {
   const onClose = vi.fn();
   const { rerender } = render(

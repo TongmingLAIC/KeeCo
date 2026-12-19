@@ -51,17 +51,35 @@ const ERROR_VALUES = new Set([
  * alignment (`&L`/`&C`/`&R`), the sheet name (`&A`), the page number (`&P`),
  * the page count (`&N`) and the file name (`&F`). The preview is one continuous
  * browser page, so the page-number codes have no value and are dropped; the
- * sheet name expands and the rest of the text prints.
+ * sheet name expands and the rest of the text prints. The remaining formatting
+ * codes (font name/style, size, bold/italic/underline/strike, colour, date and
+ * time) carry no printable text and are stripped so they never leak as `&…`.
  */
 function printedHeaderFooter(text: string | undefined, sheetName: string): string {
   if (!text) return '';
-  return text
-    .replace(/&[LCR]/g, '')
-    .replace(/&A/g, sheetName)
-    .replace(/&[PN]/g, '')
-    .replace(/&F/g, '')
-    .replace(/&&/g, '&')
-    .trim();
+  return (
+    text
+      // `&&` is an escaped ampersand; guard it first so the other codes below
+      // never match it.
+      .replace(/&&/g, '\u0000')
+      // `&"Font,Style"` names the header font; the quoted name carries no text.
+      .replace(/&"[^"]*"/g, '')
+      // `&nn` sets the size (Excel limits it to 8–72); `&nn` may also be the
+      // 8–72 form, so consume a two-digit run after the ampersand.
+      .replace(/&\d{1,2}/g, '')
+      .replace(/&[LCR]/g, '')
+      .replace(/&A/g, sheetName)
+      .replace(/&[PNF]/g, '')
+      // Bold, italic, underline (single/double), strike, superscript and
+      // subscript toggle styles only.
+      .replace(/&[BIUSDX]/g, '')
+      // `&KRRGGBB` is the text colour.
+      .replace(/&K[0-9A-Fa-f]{6}/g, '')
+      // Date and time fields have no value in a single-page preview.
+      .replace(/&[DTZ]/g, '')
+      .replace(/\u0000/g, '&')
+      .trim()
+  );
 }
 
 /**
