@@ -298,6 +298,19 @@ describe('AgentObservabilityPage', () => {
     expect(screen.queryByText('conversation')).toBeNull();
   });
 
+  it('names an agent-call-triggered workflow run instead of leaking its camelCase code', () => {
+    executions = [{ ...executions[0]!, workflowId: 'flow', triggerKind: 'agentCall' }];
+    render(
+      <MemoryRouter>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('会话调用')).toBeTruthy();
+    expect(screen.queryByText('agentCall')).toBeNull();
+  });
+
   it('does not report zero pending decisions when the current execution has no attention projection', () => {
     executions = [{ ...executions[0]!, status: 'running', failureCode: '' }];
     render(
