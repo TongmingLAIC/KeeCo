@@ -658,6 +658,31 @@ it('names a cell border line style instead of leaking its raw value', () => {
   });
 });
 
+it('names a word shape preset instead of leaking its DrawingML code', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'insertShape', blockId: 'p1', preset: 'roundRect', widthPt: 100, heightPt: 50 },
+          { type: 'insertShape', blockId: 'p2', preset: 'smileyFace', widthPt: 60, heightPt: 60 }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('roundRect');
+  expect(JSON.stringify(view.input)).not.toContain('smileyFace');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '插入形状', 预设: '圆角矩形', 宽度: 100, 高度: 50 },
+      { 操作: '插入形状', 预设: '笑脸', 宽度: 60, 高度: 60 }
+    ]
+  });
+});
+
 it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
   const receipt = {
     parameters: {
@@ -1181,7 +1206,7 @@ it('names Word ruby, range, TOC, shape and page-layout edits instead of leaking 
       { 操作: '插入目录', 标题级别: 3 },
       { 操作: '更新目录', 标题级别: 2 },
       { 操作: '设置文档背景', 颜色: '#FFFFFF' },
-      { 操作: '插入形状', 预设: 'rect', 宽度: 100, 高度: 50 },
+      { 操作: '插入形状', 预设: '矩形', 宽度: 100, 高度: 50 },
       { 操作: '插入文本框', 宽度: 120, 高度: 40, 正文: '说明' },
       {
         操作: '设置页面布局',
