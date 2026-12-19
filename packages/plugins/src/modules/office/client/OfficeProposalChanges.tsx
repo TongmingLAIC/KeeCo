@@ -59,6 +59,20 @@ const styleLabels: Record<string, string> = {
   numberFormatId: '内置数字格式',
   style: '段落样式'
 };
+// align carries a horizontal-alignment code from the engine's document model
+// (pptx/docx: left/center/right/justify/distribute; xlsx adds fill and the
+// continuous/distributed variants). Name it instead of printing the code.
+const alignValues: Record<string, string> = {
+  left: '左对齐',
+  center: '居中',
+  right: '右对齐',
+  justify: '两端对齐',
+  distribute: '分散对齐',
+  distributed: '分散对齐',
+  centerContinuous: '跨列居中',
+  fill: '填充对齐',
+  general: '常规'
+};
 function elementLabel(name: string, kind: string): string {
   if (/title/i.test(name)) return '标题';
   if (/(body|content|text)/i.test(name)) return '正文';
@@ -85,13 +99,19 @@ function wordBlockLabel(block: DocxBlock): string {
 }
 function describe(value: Record<string, unknown>) {
   return Object.entries(styleLabels)
-    .flatMap(([key, label]) =>
-      value[key] !== undefined
-        ? [
-            `${label}：${typeof value[key] === 'boolean' ? (value[key] ? '是' : '否') : String(value[key])}`
-          ]
-        : []
-    )
+    .flatMap(([key, label]) => {
+      const entry = value[key];
+      if (entry === undefined) return [];
+      const text =
+        typeof entry === 'boolean'
+          ? entry
+            ? '是'
+            : '否'
+          : key === 'align' && typeof entry === 'string'
+            ? (alignValues[entry] ?? entry)
+            : String(entry);
+      return [`${label}：${text}`];
+    })
     .join('\n');
 }
 function changedLines(before: string, after: string): [string, string] {

@@ -393,3 +393,20 @@ it('locates an existing native PDF annotation, but not a newly proposed or missi
   expect(screen.queryByText('已定位')).toBeNull();
   expect(screen.queryByRole('button', { name: /定位到/ })).toBeNull();
 });
+
+it('names an alignment format change in Chinese instead of leaking the raw align code', () => {
+  const before: OfficeInspectResult = {
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '标题', format: { align: 'left' } }]
+  };
+  const after: OfficeInspectResult = {
+    blocks: [{ ...before.blocks![0], format: { align: 'center' } }]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const format = container.querySelector('details');
+  expect(format?.textContent).toContain('对齐：居中');
+  expect(format?.textContent).not.toContain('center');
+  expect(format?.textContent).toContain('对齐：左对齐');
+  expect(format?.textContent).not.toContain('left');
+});
