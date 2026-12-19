@@ -796,6 +796,50 @@ it('shows pptx table cell fill/anchor and style banding changes in Chinese', () 
   expect(text).not.toContain('center');
 });
 
+it('shows pptx chart legend and Word image alt-text changes in Chinese', () => {
+  const chart = (showLegend: boolean) =>
+    ({
+      slides: [
+        {
+          slideId: 's1',
+          elements: [
+            {
+              elementId: 'c1',
+              kind: 'chart',
+              name: 'Chart 1',
+              capability: 'editableVerified',
+              text: '',
+              paragraphs: [],
+              chart: {
+                kind: 'column' as const,
+                title: '趋势',
+                showLegend,
+                categories: ['Q1'],
+                series: [{ name: '收入', values: [1], color: '#000000' }]
+              }
+            }
+          ]
+        }
+      ]
+    }) as unknown as OfficeInspectResult;
+  const chartChanges = officeProposalChanges(chart(true), chart(false), false);
+  expect(chartChanges[0]?.after).toContain('显示图例：否');
+
+  const image = (alt: string): OfficeInspectResult => ({
+    blocks: [
+      {
+        blockId: 'p1',
+        type: 'paragraph',
+        text: '',
+        images: [{ imageId: 'i1', textOffset: 0, alt, placement: 'inline', previewable: true }]
+      }
+    ]
+  });
+  const imageChanges = officeProposalChanges(image('旧图'), image('新图'), false);
+  expect(imageChanges[0]?.after).toContain('图片 1：新图');
+  expect(imageChanges[0]?.before).toContain('图片 1：旧图');
+});
+
 it('shows pptx element position, size, rotation, flip and text-inset changes', () => {
   const element = (over: Record<string, unknown>) =>
     ({
