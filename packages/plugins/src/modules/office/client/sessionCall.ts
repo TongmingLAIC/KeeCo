@@ -895,7 +895,8 @@ function officeCommands(value: unknown, language: string): unknown {
     },
     color: {
       transparent: interfaceCopy('透明', {}, language),
-      inherit: interfaceCopy('跟随母版', {}, language)
+      inherit: interfaceCopy('跟随母版', {}, language),
+      none: interfaceCopy('无', {}, language)
     },
     effect: {
       none: interfaceCopy('无', {}, language),

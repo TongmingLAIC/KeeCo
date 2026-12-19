@@ -948,6 +948,24 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names the docx document-background none keyword instead of the raw token', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([{ type: 'setDocumentBackground', color: 'none' }])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('"none"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置文档背景', 颜色: '无' }]
+  });
+});
+
 it('names pptx background colour keywords instead of raw tokens', () => {
   const receipt = {
     parameters: {
