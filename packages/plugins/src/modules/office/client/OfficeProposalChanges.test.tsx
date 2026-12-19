@@ -648,6 +648,31 @@ it('names the chart kind in Chinese instead of leaking the raw kind code', () =>
   expect(container.textContent).not.toContain('图表类型：column');
 });
 
+it('shows a spreadsheet hyperlink change instead of dropping it', () => {
+  const before: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        cells: [{ cell: 'A1', value: '链接', hyperlink: 'https://a.example' }]
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        cells: [{ cell: 'A1', value: '链接', hyperlink: 'https://b.example' }]
+      }
+    ]
+  };
+  const changes = officeProposalChanges(before, after, false);
+  expect(changes).toHaveLength(1);
+  expect(changes[0]?.before).toContain('链接：https://a.example');
+  expect(changes[0]?.after).toContain('链接：https://b.example');
+});
+
 it('shows pptx paragraph alignment and run formatting changes in Chinese', () => {
   const element = {
     elementId: 'e1',
