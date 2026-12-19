@@ -805,6 +805,43 @@ it('names a slide element stacking order instead of reusing the print order labe
   });
 });
 
+it('names the pptx element style command and its line dash, text anchor and auto fit', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setElementStyle',
+            elementId: 'e1',
+            lineDash: 'lgDash',
+            textAnchor: 'bottom',
+            autoFit: 'shrinkText',
+            align: 'right'
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('setElementStyle');
+  expect(JSON.stringify(view.input)).not.toContain('lgDash');
+  expect(JSON.stringify(view.input)).not.toContain('shrinkText');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置对象样式',
+        线型: '长虚线',
+        文字锚点: '底端对齐',
+        自动调整: '缩小文字',
+        对齐: '右对齐'
+      }
+    ]
+  });
+});
+
 it('names text direction, slide transition and table cell anchor commands and values', () => {
   const receipt = {
     parameters: {
