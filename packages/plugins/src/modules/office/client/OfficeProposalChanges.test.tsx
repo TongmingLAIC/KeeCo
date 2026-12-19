@@ -1610,3 +1610,59 @@ it('shows a cell display value, deferred-recalc reason and truncation', () => {
   expect(text).toContain('内容已截断');
   expect(text).not.toContain('显示：1234.5');
 });
+
+it('shows a Word run link, note reference and paragraph base format', () => {
+  const before: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 'p1',
+        type: 'paragraph',
+        text: '正文脚注',
+        runs: [{ text: '正文' }],
+        textBaseFormat: { fontSizePt: 12, fontLatin: 'Arial' }
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 'p1',
+        type: 'paragraph',
+        text: '正文脚注',
+        runs: [
+          { text: '正文', link: 'https://example.com' },
+          { text: '1', note: { kind: 'footnote', id: 1 } }
+        ],
+        textBaseFormat: { fontSizePt: 14, fontLatin: 'Arial' }
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('片段 1（正文）：链接：https://example.com');
+  expect(text).toContain('片段 2（1）：脚注 1');
+  expect(text).toContain('基础格式：字号：14、西文字体：Arial');
+  // The before/after columns each keep their own base format.
+  expect(text).toContain('基础格式：字号：12、西文字体：Arial');
+});
+
+it('shows footnote and endnote text changes that no block carries', () => {
+  const before: OfficeInspectResult = {
+    notes: [{ id: 1, kind: 'footnote', text: '旧脚注' }]
+  };
+  const after: OfficeInspectResult = {
+    notes: [
+      { id: 1, kind: 'footnote', text: '新脚注' },
+      { id: 2, kind: 'endnote', text: '尾注文本' }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('脚注 1：新脚注');
+  expect(text).toContain('尾注 2：尾注文本');
+  expect(text).toContain('脚注 1：旧脚注');
+});
