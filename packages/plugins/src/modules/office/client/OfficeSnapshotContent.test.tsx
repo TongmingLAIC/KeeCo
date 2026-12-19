@@ -239,6 +239,44 @@ it('collapses a merged area into one spanning snapshot cell', async () => {
   expect((firstBodyRow.querySelector('td') as HTMLTableCellElement).colSpan).toBe(2);
 });
 
+it('spans a snapshot merge only over the columns that actually show', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 2, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 2,
+            columnCount: 3,
+            mergedCells: ['A1:C1'],
+            hiddenColumns: ['B'],
+            cells: [{ cell: 'A1', value: '合并' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const title = (await screen.findByText('合并')).closest('td') as HTMLTableCellElement;
+  // Column B is hidden, so the merge spans A and C only.
+  expect(title.colSpan).toBe(2);
+});
+
 it('sizes snapshot columns and rows by their stored widths and heights', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',
