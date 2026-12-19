@@ -410,7 +410,17 @@ function describeWordBlock(block: DocxBlock): string[] {
     block.pageBreakBefore ? '段前分页：是' : '',
     block.columnBreak ? '分栏符：是' : '',
     block.checkbox ? `待办：${block.checkbox.checked ? '已完成' : '未完成'}` : '',
-    block.bookmarks?.length ? `书签：${block.bookmarks.map((mark) => mark.name).join('、')}` : ''
+    block.bookmarks?.length ? `书签：${block.bookmarks.map((mark) => mark.name).join('、')}` : '',
+    // Inline objects are nested stories, not part of the paragraph text, so a
+    // diff over text alone would miss an added shape, text box or ruby guide.
+    ...(block.shapes ?? []).map(
+      (shape) =>
+        `形状：${shapePresetValues[shape.preset] ?? shape.preset}（${shape.widthPt} × ${shape.heightPt} pt）`
+    ),
+    ...(block.textBoxes ?? []).map(
+      (box) => `文本框：${box.text}（${box.widthPt} × ${box.heightPt} pt）`
+    ),
+    ...(block.ruby ?? []).map((guide) => `注音：${guide.text}（${guide.rubyText}）`)
   ].filter(Boolean);
   return lines;
 }
@@ -482,6 +492,14 @@ const wordTextDirectionValues: Record<string, string> = {
  *  of which the table block's own format fields carry. */
 function describeWordTable(block: DocxBlock): string[] {
   if (block.type !== 'table') return [];
+  const margins = block.cellMarginsPt;
+  const table = [
+    block.tableStyle ? `表格样式：${block.tableStyle}` : '',
+    block.border ? `表格边框：${borderValues[block.border] ?? block.border}` : '',
+    margins
+      ? `默认单元格边距：上 ${margins.top ?? 0} · 左 ${margins.left ?? 0} · 下 ${margins.bottom ?? 0} · 右 ${margins.right ?? 0} pt`
+      : ''
+  ].filter(Boolean);
   const cells = (block.cells ?? []).flatMap((cell) => {
     const format = [
       cell.background ? `填充：#${cell.background}` : '',
@@ -490,7 +508,11 @@ function describeWordTable(block: DocxBlock): string[] {
         : '',
       cell.textDirection ? `文字方向：${wordTextDirectionValues[cell.textDirection]}` : '',
       cell.noWrap ? '不换行' : '',
-      cell.fitText ? '缩小填充' : ''
+      cell.fitText ? '缩小填充' : '',
+      cell.widthPt !== undefined ? `列宽：${cell.widthPt} pt` : '',
+      cell.cellMarginPt !== undefined ? `边距：${cell.cellMarginPt} pt` : '',
+      cell.border === 'box' ? '单元格边框：方框' : '',
+      cell.hideMark ? '隐藏单元格标记' : ''
     ].filter(Boolean);
     return format.length ? [`单元格 ${cell.row + 1},${cell.column + 1}：${format.join('、')}`] : [];
   });
@@ -502,7 +524,7 @@ function describeWordTable(block: DocxBlock): string[] {
     ].filter(Boolean);
     return format.length ? [`第 ${style.row + 1} 行：${format.join('、')}`] : [];
   });
-  return [...cells, ...rows];
+  return [...table, ...cells, ...rows];
 }
 type Paragraph = OfficeElement['paragraphs'][number];
 /** A paragraph's own alignment, spacing and bullet, or empty when it inherits
