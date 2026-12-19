@@ -621,6 +621,10 @@ const pageNumberFormatValues: Record<string, string> = {
   upperLetter: '大写字母',
   lowerLetter: '小写字母'
 };
+const textPositionStatusValues: Record<string, string> = {
+  partial: '部分可定位',
+  unavailable: '无法定位'
+};
 const pageVerticalAlignValues: Record<string, string> = {
   center: '居中',
   bottom: '底端',
@@ -809,10 +813,33 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
       label: interfaceCopy('文档 · 页面设置'),
       content: documentLines.join('\n')
     });
+  // A PDF's bookmarks point at pages and carry titles no page holds; a changed
+  // heading or destination is otherwise invisible.
+  if (view.outline?.length)
+    result.set('pdf:outline', {
+      label: interfaceCopy('PDF · 书签'),
+      content: view.outline
+        .map((entry) => `${'　'.repeat(entry.level)}${entry.title} → 第 ${entry.page} 页`)
+        .join('\n')
+    });
   view.pages?.forEach((page) => {
     result.set(`pdf-page:${page.page}`, {
       label: interfaceCopy('PDF 页位置 · {{v0}}', { v0: page.page }),
-      content: `${page.widthPt} × ${page.heightPt} pt · 旋转 ${page.rotation}°`
+      content: [
+        `${page.widthPt} × ${page.heightPt} pt · 旋转 ${page.rotation}°`,
+        // A rotated page shows its swapped crop size, and the extracted text
+        // is the page's own story: both change without moving the page box.
+        page.displayWidthPt !== undefined && page.displayHeightPt !== undefined
+          ? `显示尺寸：${page.displayWidthPt} × ${page.displayHeightPt} pt`
+          : '',
+        page.text ? `文字：${page.text}` : '',
+        page.textPositionStatus && page.textPositionStatus !== 'available'
+          ? `文字定位：${textPositionStatusValues[page.textPositionStatus]}`
+          : '',
+        page.truncated ? '文字已截断' : ''
+      ]
+        .filter(Boolean)
+        .join('\n')
     });
     page.annotations.forEach((note) =>
       result.set(`pdf-note:${page.page}:${note.annotationId || note.objectNumber}`, {

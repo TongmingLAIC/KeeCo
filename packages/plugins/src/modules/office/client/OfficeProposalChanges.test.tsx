@@ -1666,3 +1666,66 @@ it('shows footnote and endnote text changes that no block carries', () => {
   expect(text).toContain('尾注 2：尾注文本');
   expect(text).toContain('脚注 1：旧脚注');
 });
+
+it('shows a PDF page rotation, display size and extracted text change', () => {
+  const before: OfficeInspectResult = {
+    pages: [
+      {
+        page: 1,
+        widthPt: 600,
+        heightPt: 800,
+        rotation: 0,
+        viewBox: [0, 0, 600, 800],
+        annotations: []
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    pages: [
+      {
+        page: 1,
+        widthPt: 600,
+        heightPt: 800,
+        rotation: 90,
+        displayWidthPt: 800,
+        displayHeightPt: 600,
+        viewBox: [0, 0, 600, 800],
+        text: '页面文字',
+        textPositionStatus: 'partial',
+        truncated: true,
+        annotations: []
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('旋转 90°');
+  expect(text).toContain('显示尺寸：800 × 600 pt');
+  expect(text).toContain('文字：页面文字');
+  expect(text).toContain('文字定位：部分可定位');
+  expect(text).toContain('文字已截断');
+  expect(text).not.toContain('文字定位：partial');
+});
+
+it('shows a PDF bookmark title and target change that no page carries', () => {
+  const before: OfficeInspectResult = {
+    outline: [
+      { title: '第一章', page: 1, level: 0 },
+      { title: '第一节', page: 2, level: 1 }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    outline: [
+      { title: '第一章', page: 1, level: 0 },
+      { title: '第一节（修订）', page: 3, level: 1 }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('第一节（修订） → 第 3 页');
+  expect(text).toContain('第一节 → 第 2 页');
+});
