@@ -319,7 +319,15 @@ function officeCommands(value: unknown, language: string): unknown {
     distributeTableColumns: interfaceCopy('平均分布表格列', {}, language),
     insertColumnBreak: interfaceCopy('插入分栏符', {}, language),
     setSlideSize: interfaceCopy('设置幻灯片比例', {}, language),
-    setElementOrder: interfaceCopy('调整对象层次', {}, language)
+    setElementOrder: interfaceCopy('调整对象层次', {}, language),
+    setTable: interfaceCopy('创建表格', {}, language),
+    setTableStyle: interfaceCopy('设置表格样式', {}, language),
+    removeTable: interfaceCopy('转换为普通区域', {}, language),
+    insertChart: interfaceCopy('插入图表', {}, language),
+    moveChart: interfaceCopy('移动图表', {}, language),
+    deleteChart: interfaceCopy('删除图表', {}, language),
+    setDefinedName: interfaceCopy('设置名称', {}, language),
+    deleteDefinedName: interfaceCopy('删除名称', {}, language)
   };
   const fields: Record<string, string> = {
     type: '操作',
@@ -420,7 +428,16 @@ function officeCommands(value: unknown, language: string): unknown {
     alignWithMargins: '对齐页边距',
     zoom: '缩放比例',
     firstPageNumber: '起始页码',
-    order: '打印顺序'
+    order: '打印顺序',
+    tableName: '表格名称',
+    styleName: '表格样式',
+    totalsRow: '汇总行',
+    chartType: '图表类型',
+    showValues: '显示数值',
+    chartId: '图表标识',
+    deltaX: '水平位移',
+    deltaY: '垂直位移',
+    refersTo: '引用位置'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
@@ -483,6 +500,14 @@ function officeCommands(value: unknown, language: string): unknown {
     order: {
       downThenOver: interfaceCopy('先向下后向右', {}, language),
       overThenDown: interfaceCopy('先向右后向下', {}, language)
+    },
+    chartType: {
+      column: interfaceCopy('柱形图', {}, language),
+      bar: interfaceCopy('条形图', {}, language),
+      line: interfaceCopy('折线图', {}, language),
+      area: interfaceCopy('面积图', {}, language),
+      pie: interfaceCopy('饼图', {}, language),
+      doughnut: interfaceCopy('圆环图', {}, language)
     }
   };
   const label = (key: string, entry: unknown) => {

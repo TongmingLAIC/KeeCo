@@ -668,6 +668,88 @@ it('names the remaining page-setup spreadsheet edits instead of leaking raw comm
   });
 });
 
+it('names table, chart and defined-name spreadsheet edits instead of leaking raw command names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 7,
+        commands: JSON.stringify([
+          {
+            type: 'setTable',
+            sheetId: 's1',
+            range: 'A1:C4',
+            name: '销售',
+            styleName: 'TableStyleMedium2',
+            totalsRow: true
+          },
+          {
+            type: 'setTableStyle',
+            sheetId: 's1',
+            tableName: '销售',
+            styleName: 'TableStyleMedium4'
+          },
+          { type: 'removeTable', sheetId: 's1', tableName: '销售' },
+          {
+            type: 'insertChart',
+            sheetId: 's1',
+            range: 'A1:C4',
+            chartType: 'line',
+            title: '趋势',
+            showValues: true
+          },
+          { type: 'moveChart', sheetId: 's1', chartId: 'chart-1', deltaX: 20, deltaY: -10 },
+          { type: 'deleteChart', sheetId: 's1', chartId: 'chart-1' },
+          { type: 'setDefinedName', name: '区间', refersTo: 'Sheet1!$A$1:$B$2' },
+          { type: 'deleteDefinedName', name: '区间' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setTable',
+    'setTableStyle',
+    'removeTable',
+    'insertChart',
+    'moveChart',
+    'deleteChart',
+    'setDefinedName',
+    'deleteDefinedName',
+    'tableName',
+    'styleName',
+    'totalsRow',
+    'chartType',
+    'showValues',
+    'chartId',
+    'deltaX',
+    'deltaY',
+    'refersTo',
+    'doughnut'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 7,
+    修改内容: [
+      {
+        操作: '创建表格',
+        单元格区域: 'A1:C4',
+        名称: '销售',
+        表格样式: 'TableStyleMedium2',
+        汇总行: true
+      },
+      { 操作: '设置表格样式', 表格名称: '销售', 表格样式: 'TableStyleMedium4' },
+      { 操作: '转换为普通区域', 表格名称: '销售' },
+      { 操作: '插入图表', 单元格区域: 'A1:C4', 图表类型: '折线图', 标题: '趋势', 显示数值: true },
+      { 操作: '移动图表', 图表标识: 'chart-1', 水平位移: 20, 垂直位移: -10 },
+      { 操作: '删除图表', 图表标识: 'chart-1' },
+      { 操作: '设置名称', 名称: '区间', 引用位置: 'Sheet1!$A$1:$B$2' },
+      { 操作: '删除名称', 名称: '区间' }
+    ]
+  });
+});
+
 it('names cell style and hyperlink spreadsheet edits instead of leaking raw command and field names', () => {
   const receipt = {
     parameters: {
