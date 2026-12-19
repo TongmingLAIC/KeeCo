@@ -230,6 +230,16 @@ export function OfficeSheetPrintPreview({
     merges.find(
       (area) => column >= area.left && column <= area.right && row >= area.top && row <= area.bottom
     );
+  // A merged area spans only the printed columns inside it: a hidden column or
+  // one outside the print area never renders, so the span must skip it or the
+  // row misaligns against the columns that do print.
+  const printedColumnSet = new Set(columns);
+  const mergeColumnSpan = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let count = 0;
+    for (let column = area.left; column <= area.right; column++)
+      if (printedColumnSet.has(column)) count++;
+    return Math.max(1, count);
+  };
   // Page setup drives the browser's print page: paper size and orientation from
   // pageSetup, margins from pageMargins (inches). Absent keeps the browser
   // default, so a sheet without page setup prints exactly as before.
@@ -373,7 +383,7 @@ export function OfficeSheetPrintPreview({
           <td
             key={address}
             rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
-            colSpan={merge ? merge.right - merge.left + 1 : undefined}
+            colSpan={merge ? mergeColumnSpan(merge) : undefined}
             style={{
               // A manual column page break at column N starts the following
               // content on a new page before column N.
