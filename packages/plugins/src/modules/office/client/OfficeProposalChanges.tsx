@@ -782,7 +782,13 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
   const meta = [
     view.title ? `标题：${view.title}` : '',
     view.summary ? `摘要：${view.summary}` : '',
+    view.pageWidthEmu !== undefined && view.pageHeightEmu !== undefined
+      ? `画布：${Math.round((view.pageWidthEmu / 12700) * 10) / 10} × ${
+          Math.round((view.pageHeightEmu / 12700) * 10) / 10
+        } pt`
+      : '',
     view.pageCount !== undefined ? `页数：${view.pageCount}` : '',
+    view.layouts?.length ? `版式：${view.layouts.join('、')}` : '',
     view.encoding ? `编码：${encodingValues[view.encoding] ?? view.encoding}` : '',
     view.characterCount !== undefined ? `字符数：${view.characterCount}` : '',
     view.lineCount !== undefined ? `行数：${view.lineCount}` : '',
@@ -790,7 +796,9 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
       ([key, value]) => `${statisticValues[key] ?? key}：${value}`
     )
   ].filter(Boolean);
-  if (meta.length)
+  // A partial (selection) view carries only the selected objects, so it does
+  // not prove the document totals were removed.
+  if (!view.partial && meta.length)
     result.set('document:meta', {
       label: interfaceCopy('文档 · 概要'),
       content: meta.join('\n')
@@ -960,7 +968,15 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
         page.textPositionStatus && page.textPositionStatus !== 'available'
           ? `文字定位：${textPositionStatusValues[page.textPositionStatus]}`
           : '',
-        page.truncated ? '文字已截断' : ''
+        page.truncated ? '文字已截断' : '',
+        `视图框：${page.viewBox.join(', ')} pt`,
+        ...(page.textLayer
+          ? [
+              `文字层：${page.textLayer.words.length} 词${
+                page.textLayer.truncated ? `（省略 ${page.textLayer.omittedWords} 词）` : ''
+              }`
+            ]
+          : [])
       ]
         .filter(Boolean)
         .join('\n')
