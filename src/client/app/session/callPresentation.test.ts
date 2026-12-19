@@ -683,6 +683,37 @@ it('names a word shape preset instead of leaking its DrawingML code', () => {
   });
 });
 
+it('names paragraph tab stop fields and values instead of leaking their raw names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setParagraphStyle',
+            blockId: 'p1',
+            tabStops: [{ posPt: 100, align: 'decimal', leader: 'dot' }]
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('posPt');
+  expect(JSON.stringify(view.input)).not.toContain('"decimal"');
+  expect(JSON.stringify(view.input)).not.toContain('"dot"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置段落样式',
+        制表位: [{ 位置: 100, 对齐: '小数点对齐', 前导符: '点' }]
+      }
+    ]
+  });
+});
+
 it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
   const receipt = {
     parameters: {
