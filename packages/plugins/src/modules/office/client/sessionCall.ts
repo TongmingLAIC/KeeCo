@@ -738,7 +738,11 @@ function officeCommands(value: unknown, language: string): unknown {
     },
     order: {
       downThenOver: interfaceCopy('先向下后向右', {}, language),
-      overThenDown: interfaceCopy('先向右后向下', {}, language)
+      overThenDown: interfaceCopy('先向右后向下', {}, language),
+      front: interfaceCopy('置于顶层', {}, language),
+      back: interfaceCopy('置于底层', {}, language),
+      forward: interfaceCopy('上移一层', {}, language),
+      backward: interfaceCopy('下移一层', {}, language)
     },
     chartType: {
       column: interfaceCopy('柱形图', {}, language),
@@ -973,12 +977,16 @@ function officeCommands(value: unknown, language: string): unknown {
           )
         : entry;
   const NESTED_OBJECT_KEYS = new Set(['style', 'rule', 'pageLayout', 'ranges', 'tabStops']);
+  // `order` means print order for xlsx setPageOrder but stacking depth for pptx
+  // setElementOrder; the shared field label would misname the latter.
+  const fieldLabel = (commandType: unknown, key: string) =>
+    key === 'order' && commandType === 'setElementOrder' ? '层次' : (fields[key] ?? key);
   return commands.map((command) => {
     const visible = record(officeContent(command));
     return visible
       ? Object.fromEntries(
           Object.entries(visible).map(([key, entry]) => [
-            fields[key] ?? key,
+            fieldLabel(visible['type'], key),
             NESTED_OBJECT_KEYS.has(key) ? localize(entry) : label(key, entry)
           ])
         )
