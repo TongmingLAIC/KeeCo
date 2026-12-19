@@ -394,6 +394,56 @@ it('locates an existing native PDF annotation, but not a newly proposed or missi
   expect(screen.queryByRole('button', { name: /定位到/ })).toBeNull();
 });
 
+it('shows xlsx cell format fields like wrap, vert-align, fill pattern and rotation in Chinese', () => {
+  const before: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        cells: [{ cell: 'A1', value: 'x', format: { wrapText: true, vertAlign: 'superscript' } }]
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        cells: [
+          {
+            cell: 'A1',
+            value: 'x',
+            format: {
+              wrapText: false,
+              vertAlign: 'subscript',
+              fontName: '宋体',
+              fillPattern: 'solid',
+              vertical: 'top',
+              textRotation: 45,
+              shrinkToFit: true,
+              diagonalBorder: 'up'
+            }
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('自动换行：否');
+  expect(text).toContain('上下标：下标');
+  expect(text).toContain('字体：宋体');
+  expect(text).toContain('填充图案：纯色填充');
+  expect(text).toContain('垂直对齐：顶端');
+  expect(text).toContain('文字旋转：45');
+  expect(text).toContain('缩小字体填充：是');
+  expect(text).toContain('对角边框：向上');
+  expect(text).not.toContain('superscript');
+  expect(text).not.toContain('solid');
+});
+
 it('shows highlight, vertical-align and font changes in Chinese instead of leaking raw codes', () => {
   const before: OfficeInspectResult = {
     blocks: [{ blockId: 'p1', type: 'paragraph', text: '文字', format: { highlight: 'yellow' } }]

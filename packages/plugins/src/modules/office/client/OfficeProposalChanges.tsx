@@ -62,19 +62,30 @@ const styleLabels: Record<string, string> = {
   bold: '加粗',
   italic: '斜体',
   underline: '下划线',
+  doubleUnderline: '双下划线',
   strike: '删除线',
   doubleStrike: '双删除线',
   fontSizePt: '字号',
   textColor: '文字颜色',
   fillColor: '填充',
+  fillPattern: '填充图案',
   align: '对齐',
+  vertical: '垂直对齐',
+  textRotation: '文字旋转',
+  indent: '缩进',
+  shrinkToFit: '缩小字体填充',
+  wrapText: '自动换行',
   numberFormat: '数字格式',
   numberFormatId: '内置数字格式',
   style: '段落样式',
+  styleName: '单元格样式',
   highlight: '高亮',
   verticalAlign: '上下标',
+  vertAlign: '上下标',
   fontLatin: '西文字体',
-  fontEa: '中文字体'
+  fontEa: '中文字体',
+  fontName: '字体',
+  diagonalBorder: '对角边框'
 };
 // align carries a horizontal-alignment code from the engine's document model
 // (pptx/docx: left/center/right/justify/distribute; xlsx adds fill and the
@@ -114,6 +125,38 @@ const verticalAlignValues: Record<string, string> = {
   baseline: '基线',
   superscript: '上标',
   subscript: '下标'
+};
+// xlsx cell vertical alignment carries the raw OOXML code.
+const cellVerticalValues: Record<string, string> = {
+  top: '顶端',
+  center: '居中',
+  bottom: '底端',
+  justify: '两端',
+  distributed: '分散'
+};
+const fillPatternValues: Record<string, string> = {
+  solid: '纯色填充',
+  none: '无填充',
+  gray125: '12.5% 灰',
+  gray0625: '6.25% 灰',
+  lightGray: '浅灰',
+  mediumGray: '中灰',
+  darkGray: '深灰',
+  lightUp: '浅色上对角线',
+  lightDown: '浅色下对角线',
+  lightHorizontal: '浅色横线',
+  lightVertical: '浅色竖线',
+  lightTrellis: '浅色斜线',
+  darkUp: '深色上对角线',
+  darkDown: '深色下对角线',
+  darkHorizontal: '深色横线',
+  darkVertical: '深色竖线',
+  darkTrellis: '深色斜线'
+};
+const diagonalBorderValues: Record<string, string> = {
+  up: '向上',
+  down: '向下',
+  both: '双向'
 };
 // Chart kind is a document-model code; name it as the chart composer does.
 const chartKindValues: Record<string, string> = {
@@ -167,6 +210,15 @@ function wordBlockLabel(block: DocxBlock): string {
   if (!text.length) return block.type === 'paragraph' ? '空白段落' : location;
   return `${location} · ${text.slice(0, 28).join('')}${text.length > 28 || block.truncated ? '…' : ''}`;
 }
+const codeValueLabels: Record<string, Record<string, string>> = {
+  align: alignValues,
+  highlight: highlightValues,
+  verticalAlign: verticalAlignValues,
+  vertAlign: verticalAlignValues,
+  vertical: cellVerticalValues,
+  fillPattern: fillPatternValues,
+  diagonalBorder: diagonalBorderValues
+};
 function describe(value: Record<string, unknown>) {
   return Object.entries(styleLabels)
     .flatMap(([key, label]) => {
@@ -178,13 +230,7 @@ function describe(value: Record<string, unknown>) {
             ? '是'
             : '否'
           : typeof entry === 'string'
-            ? ((key === 'align'
-                ? alignValues[entry]
-                : key === 'highlight'
-                  ? highlightValues[entry]
-                  : key === 'verticalAlign'
-                    ? verticalAlignValues[entry]
-                    : undefined) ?? entry)
+            ? (codeValueLabels[key]?.[entry] ?? entry)
             : String(entry);
       return [`${label}：${text}`];
     })
