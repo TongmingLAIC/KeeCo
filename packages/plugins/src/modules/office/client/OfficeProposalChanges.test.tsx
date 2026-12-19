@@ -1366,3 +1366,87 @@ it('shows Word table style, default cell margins and per-cell width/border chang
   expect(text).toContain('隐藏单元格标记');
   expect(text).not.toContain('表格边框：outer');
 });
+
+it('reports worksheet structure: merges, freeze, filter, tables and hidden rows', () => {
+  const before: OfficeInspectResult = {
+    sheets: [{ sheetId: 's1', name: '数据', rowCount: 20, columnCount: 8, cells: [] }]
+  };
+  const after: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 20,
+        columnCount: 8,
+        cells: [],
+        mergedCells: ['A1:B2'],
+        frozenRows: 2,
+        frozenColumns: 1,
+        autoFilter: 'A1:D20',
+        filterColumns: [{ colId: 1, values: ['华东'] }],
+        tables: [
+          {
+            name: '销售表',
+            ref: 'A1:D5',
+            style: 'TableStyleMedium2',
+            headerRows: 1,
+            rowStripes: true
+          }
+        ],
+        hiddenColumns: ['C'],
+        hiddenRows: [5],
+        defaultColumnWidth: 8.43,
+        defaultRowHeight: 15,
+        columnWidths: { A: 8.43, B: 20 },
+        rowHeights: { 1: 15, 2: 30 }
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('合并单元格：A1:B2');
+  expect(text).toContain('冻结行：2');
+  expect(text).toContain('冻结列：1');
+  expect(text).toContain('自动筛选：A1:D20');
+  expect(text).toContain('筛选列 2：华东');
+  expect(text).toContain('表格 销售表：A1:D5 · TableStyleMedium2（镶边行）');
+  expect(text).toContain('隐藏列：C');
+  expect(text).toContain('隐藏行：5');
+  expect(text).toContain('列宽：B=20');
+  expect(text).toContain('行高：2=30');
+  expect(text).not.toContain('列宽：A=8.43');
+  expect(text).not.toContain('行高：1=15');
+});
+
+it('names a worksheet view mode instead of printing its code', () => {
+  const before: OfficeInspectResult = {
+    sheets: [{ sheetId: 's1', name: '数据', rowCount: 5, cells: [] }]
+  };
+  const after: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 5,
+        cells: [],
+        viewMode: 'pageBreakPreview',
+        showGridLines: false,
+        showZeros: false,
+        zoomScale: 150,
+        rightToLeft: true
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('视图模式：分页预览');
+  expect(text).toContain('显示网格线：否');
+  expect(text).toContain('显示零值：否');
+  expect(text).toContain('缩放比例：150%');
+  expect(text).toContain('从右到左：是');
+  expect(text).not.toContain('视图模式：pageBreakPreview');
+});
