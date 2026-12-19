@@ -327,7 +327,9 @@ function officeCommands(value: unknown, language: string): unknown {
     moveChart: interfaceCopy('移动图表', {}, language),
     deleteChart: interfaceCopy('删除图表', {}, language),
     setDefinedName: interfaceCopy('设置名称', {}, language),
-    deleteDefinedName: interfaceCopy('删除名称', {}, language)
+    deleteDefinedName: interfaceCopy('删除名称', {}, language),
+    setRangeStyle: interfaceCopy('设置区域样式', {}, language),
+    setConditionalFormat: interfaceCopy('设置条件格式', {}, language)
   };
   const fields: Record<string, string> = {
     type: '操作',
@@ -409,7 +411,7 @@ function officeCommands(value: unknown, language: string): unknown {
     leftPt: '左边距',
     bottomPt: '下边距',
     rightPt: '右边距',
-    preset: '边距预设',
+    preset: '预设',
     header: '页眉',
     footer: '页脚',
     gridLines: '打印网格线',
@@ -437,7 +439,30 @@ function officeCommands(value: unknown, language: string): unknown {
     chartId: '图表标识',
     deltaX: '水平位移',
     deltaY: '垂直位移',
-    refersTo: '引用位置'
+    refersTo: '引用位置',
+    italic: '斜体',
+    underline: '下划线',
+    doubleUnderline: '双下划线',
+    strike: '删除线',
+    vertAlign: '上下标',
+    wrapText: '自动换行',
+    fontName: '字体',
+    textColor: '文字颜色',
+    fillColor: '填充颜色',
+    fillPattern: '填充图案',
+    vertical: '垂直对齐',
+    textRotation: '文字旋转',
+    indent: '缩进',
+    shrinkToFit: '缩小填充',
+    readingOrder: '阅读顺序',
+    locked: '锁定',
+    formulaHidden: '隐藏公式',
+    border: '边框',
+    diagonalBorder: '对角线',
+    numberFormat: '数字格式',
+    rule: '规则',
+    fill: '填充',
+    expression: '公式条件'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
@@ -485,7 +510,9 @@ function officeCommands(value: unknown, language: string): unknown {
     preset: {
       normal: interfaceCopy('常规', {}, language),
       narrow: interfaceCopy('窄', {}, language),
-      wide: interfaceCopy('宽', {}, language)
+      wide: interfaceCopy('宽', {}, language),
+      duplicate: interfaceCopy('重复值', {}, language),
+      unique: interfaceCopy('唯一值', {}, language)
     },
     cellComments: {
       none: interfaceCopy('无', {}, language),
@@ -515,11 +542,28 @@ function officeCommands(value: unknown, language: string): unknown {
     if (key === 'type') return actions[entry] ?? entry;
     return valueLabels[key]?.[entry] ?? entry;
   };
+  // setRangeStyle nests a style patch and setConditionalFormat nests a rule;
+  // localize those object keys and values with the same tables so the session
+  // view does not leak raw field names such as textColor or operator. Other
+  // nested arrays (docx paragraphs, runs) keep their original shape.
+  const localize = (entry: unknown): unknown =>
+    record(entry)
+      ? Object.fromEntries(
+          Object.entries(record(entry)!).map(([key, value]) => [
+            fields[key] ?? key,
+            label(key, value)
+          ])
+        )
+      : entry;
+  const NESTED_OBJECT_KEYS = new Set(['style', 'rule']);
   return commands.map((command) => {
     const visible = record(officeContent(command));
     return visible
       ? Object.fromEntries(
-          Object.entries(visible).map(([key, entry]) => [fields[key] ?? key, label(key, entry)])
+          Object.entries(visible).map(([key, entry]) => [
+            fields[key] ?? key,
+            NESTED_OBJECT_KEYS.has(key) && record(entry) ? localize(entry) : label(key, entry)
+          ])
         )
       : command;
   });
