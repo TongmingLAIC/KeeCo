@@ -227,6 +227,7 @@ function officeCommands(value: unknown, language: string): unknown {
     setTextDirection: interfaceCopy('设置文字方向', {}, language),
     setSlideTransition: interfaceCopy('设置幻灯片切换', {}, language),
     setTableCellAnchor: interfaceCopy('设置表格单元格垂直对齐', {}, language),
+    setElementStyle: interfaceCopy('设置对象样式', {}, language),
     moveSlide: interfaceCopy('移动幻灯片', {}, language),
     deleteSlide: interfaceCopy('删除幻灯片', {}, language),
     addSheet: interfaceCopy('新增工作表', {}, language),
@@ -503,6 +504,9 @@ function officeCommands(value: unknown, language: string): unknown {
     effect: '切换效果',
     durationMs: '时长',
     anchor: '垂直对齐',
+    lineDash: '线型',
+    textAnchor: '文字锚点',
+    autoFit: '自动调整',
     repeatHeader: '重复标题行',
     cantSplit: '禁止跨页',
     rowHeightPt: '行高',
@@ -797,6 +801,28 @@ function officeCommands(value: unknown, language: string): unknown {
       top: interfaceCopy('顶端对齐', {}, language),
       center: interfaceCopy('居中', {}, language),
       bottom: interfaceCopy('底端对齐', {}, language)
+    },
+    textAnchor: {
+      top: interfaceCopy('顶端对齐', {}, language),
+      center: interfaceCopy('居中', {}, language),
+      bottom: interfaceCopy('底端对齐', {}, language)
+    },
+    autoFit: {
+      none: interfaceCopy('不调整', {}, language),
+      shrinkText: interfaceCopy('缩小文字', {}, language),
+      resizeShape: interfaceCopy('调整形状', {}, language)
+    },
+    lineDash: {
+      solid: interfaceCopy('实线', {}, language),
+      dash: interfaceCopy('虚线', {}, language),
+      dot: interfaceCopy('点线', {}, language),
+      sysDash: interfaceCopy('系统虚线', {}, language),
+      sysDot: interfaceCopy('系统点线', {}, language),
+      sysDashDot: interfaceCopy('系统点划线', {}, language),
+      sysDashDotDot: interfaceCopy('系统双点划线', {}, language),
+      lgDash: interfaceCopy('长虚线', {}, language),
+      lgDashDot: interfaceCopy('长点划线', {}, language),
+      lgDashDotDot: interfaceCopy('长双点划线', {}, language)
     },
     heightRule: {
       auto: interfaceCopy('自动', {}, language),
