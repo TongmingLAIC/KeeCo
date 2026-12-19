@@ -6,7 +6,8 @@ import {
   type DocxBlock,
   type OfficeElement,
   type OfficeInspectResult,
-  type OfficeSelection
+  type OfficeSelection,
+  type XlsxSheet
 } from '@keeco/shared/api/types/office';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
 import { officeSlideLayoutLabels } from './OfficePptAdvancedTools';
@@ -371,6 +372,60 @@ function describeWordBlock(block: DocxBlock): string[] {
   ].filter(Boolean);
   return lines;
 }
+const pageOrientationValues: Record<string, string> = {
+  portrait: '纵向',
+  landscape: '横向'
+};
+const pageOrderValues: Record<string, string> = {
+  downThenOver: '先列后行',
+  overThenDown: '先行后列'
+};
+const cellCommentsValues: Record<string, string> = {
+  none: '不打印',
+  asDisplayed: '按显示',
+  atEnd: '末尾集中'
+};
+const printErrorsValues: Record<string, string> = {
+  displayed: '显示错误值',
+  blank: '留空',
+  dash: '显示为 --'
+};
+/** A worksheet's print setup: orientation, paper, scale, area, titles, breaks
+ *  and header/footer options. None of these change a cell, but each changes
+ *  what the printed page looks like. */
+function describeSheetPrint(sheet: XlsxSheet): string[] {
+  const print = sheet.printOptions;
+  const fit = sheet.pageFit;
+  return [
+    sheet.pageOrientation ? `页面方向：${pageOrientationValues[sheet.pageOrientation]}` : '',
+    sheet.paperSize ? `纸张：${sheet.paperSize}` : '',
+    sheet.pageScale !== undefined && sheet.pageScale !== 100 ? `缩放：${sheet.pageScale}%` : '',
+    fit ? `调整为：${fit.width} 页宽 × ${fit.height} 页高` : '',
+    sheet.printArea ? `打印区域：${sheet.printArea}` : '',
+    sheet.printTitles?.rows ? `重复行：${sheet.printTitles.rows}` : '',
+    sheet.printTitles?.columns ? `重复列：${sheet.printTitles.columns}` : '',
+    sheet.rowPageBreaks?.length ? `分页行：${sheet.rowPageBreaks.join('、')}` : '',
+    sheet.columnPageBreaks?.length ? `分页列：${sheet.columnPageBreaks.join('、')}` : '',
+    sheet.firstPageNumber !== undefined ? `起始页码：${sheet.firstPageNumber}` : '',
+    sheet.pageOrder ? `打印顺序：${pageOrderValues[sheet.pageOrder]}` : '',
+    sheet.printBlackAndWhite ? '黑白打印：是' : '',
+    sheet.printDraft ? '草稿质量：是' : '',
+    sheet.printCopies !== undefined && sheet.printCopies !== 1
+      ? `打印份数：${sheet.printCopies}`
+      : '',
+    sheet.printCellComments ? `批注打印：${cellCommentsValues[sheet.printCellComments]}` : '',
+    sheet.printErrors ? `错误值打印：${printErrorsValues[sheet.printErrors]}` : '',
+    print?.gridLines === false ? '打印网格线：否' : '',
+    print?.headings === false ? '打印行列标号：否' : '',
+    print?.horizontalCentered ? '水平居中：是' : '',
+    print?.verticalCentered ? '垂直居中：是' : '',
+    print?.leftToRight ? '从左到右打印：是' : '',
+    sheet.printHeaderFooter?.header ? `页眉：${sheet.printHeaderFooter.header}` : '',
+    sheet.printHeaderFooter?.footer ? `页脚：${sheet.printHeaderFooter.footer}` : '',
+    sheet.printDifferentFirst ? '首页页眉页脚不同：是' : '',
+    sheet.printDifferentOddEven ? '奇偶页页眉页脚不同：是' : ''
+  ].filter(Boolean);
+}
 const wordVerticalValues: Record<string, string> = {
   top: '顶端',
   middle: '居中',
@@ -549,7 +604,8 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
           ? `可见性：${sheet.visibility === 'veryHidden' ? '深度隐藏' : '隐藏'}`
           : sheet.hidden
             ? '可见性：隐藏'
-            : ''
+            : '',
+        ...describeSheetPrint(sheet)
       ]
         .filter(Boolean)
         .join('\n')
