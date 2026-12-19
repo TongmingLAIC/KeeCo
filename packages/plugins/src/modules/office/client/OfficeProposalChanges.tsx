@@ -51,13 +51,19 @@ const styleLabels: Record<string, string> = {
   bold: '加粗',
   italic: '斜体',
   underline: '下划线',
+  strike: '删除线',
+  doubleStrike: '双删除线',
   fontSizePt: '字号',
   textColor: '文字颜色',
   fillColor: '填充',
   align: '对齐',
   numberFormat: '数字格式',
   numberFormatId: '内置数字格式',
-  style: '段落样式'
+  style: '段落样式',
+  highlight: '高亮',
+  verticalAlign: '上下标',
+  fontLatin: '西文字体',
+  fontEa: '中文字体'
 };
 // align carries a horizontal-alignment code from the engine's document model
 // (pptx/docx: left/center/right/justify/distribute; xlsx adds fill and the
@@ -72,6 +78,31 @@ const alignValues: Record<string, string> = {
   centerContinuous: '跨列居中',
   fill: '填充对齐',
   general: '常规'
+};
+// Run highlight and vertical-align are document-model codes; name them.
+const highlightValues: Record<string, string> = {
+  none: '无高亮',
+  black: '黑色',
+  blue: '蓝色',
+  cyan: '青色',
+  green: '绿色',
+  magenta: '品红色',
+  red: '红色',
+  yellow: '黄色',
+  white: '白色',
+  darkBlue: '深蓝色',
+  darkCyan: '深青色',
+  darkGreen: '深绿色',
+  darkMagenta: '深品红色',
+  darkRed: '深红色',
+  darkYellow: '深黄色',
+  darkGray: '深灰色',
+  lightGray: '浅灰色'
+};
+const verticalAlignValues: Record<string, string> = {
+  baseline: '基线',
+  superscript: '上标',
+  subscript: '下标'
 };
 // Chart kind is a document-model code; name it as the chart composer does.
 const chartKindValues: Record<string, string> = {
@@ -135,8 +166,14 @@ function describe(value: Record<string, unknown>) {
           ? entry
             ? '是'
             : '否'
-          : key === 'align' && typeof entry === 'string'
-            ? (alignValues[entry] ?? entry)
+          : typeof entry === 'string'
+            ? ((key === 'align'
+                ? alignValues[entry]
+                : key === 'highlight'
+                  ? highlightValues[entry]
+                  : key === 'verticalAlign'
+                    ? verticalAlignValues[entry]
+                    : undefined) ?? entry)
             : String(entry);
       return [`${label}：${text}`];
     })
