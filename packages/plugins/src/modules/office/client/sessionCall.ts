@@ -772,6 +772,11 @@ function officeCommands(value: unknown, language: string): unknown {
       inheritFirstRun: interfaceCopy('沿用首个文字格式', {}, language),
       preserveRuns: interfaceCopy('保留现有格式', {}, language)
     },
+    readingOrder: {
+      '0': interfaceCopy('上下文', {}, language),
+      '1': interfaceCopy('从左到右', {}, language),
+      '2': interfaceCopy('从右到左', {}, language)
+    },
     highlight: {
       none: interfaceCopy('无高亮', {}, language),
       black: interfaceCopy('黑色', {}, language),
@@ -793,9 +798,9 @@ function officeCommands(value: unknown, language: string): unknown {
     }
   };
   const label = (key: string, entry: unknown) => {
-    if (typeof entry !== 'string') return entry;
-    if (key === 'type') return actions[entry] ?? entry;
-    return valueLabels[key]?.[entry] ?? entry;
+    if (key === 'type' && typeof entry === 'string') return actions[entry] ?? entry;
+    if (typeof entry !== 'string' && typeof entry !== 'number') return entry;
+    return valueLabels[key]?.[String(entry)] ?? entry;
   };
   // A few commands nest a structured payload: setRangeStyle's style patch,
   // setConditionalFormat's rule, setPageLayout's pageLayout and the
