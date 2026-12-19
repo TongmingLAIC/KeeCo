@@ -2158,3 +2158,27 @@ it('names template and brand catalog controls instead of leaking raw field names
   expect(JSON.stringify(defaults.input)).not.toContain('civic');
   expect(defaults.input).toEqual({ 主题: '政务', 品牌: 'b', 格式: 'pptx' });
 });
+
+it('names the template selection controls while keeping template locators out of the input', () => {
+  const view = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'create',
+        arguments: {
+          title: '报告',
+          format: 'docx',
+          template: {
+            templateId: 'internal-template',
+            revisionId: 'internal-revision',
+            preserveStructure: false
+          }
+        }
+      }
+    }
+  });
+  expect(JSON.stringify(view.input)).not.toContain('templateId');
+  expect(JSON.stringify(view.input)).not.toContain('internal-template');
+  expect(JSON.stringify(view.input)).not.toContain('revisionId');
+  expect(view.input).toEqual({ 文档名称: '报告', 格式: 'docx', 模板: { 保留结构: false } });
+});

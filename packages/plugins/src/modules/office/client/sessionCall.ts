@@ -191,6 +191,8 @@ const officeAddressFields = new Set([
   'clientRef',
   'generationId',
   'proposalId',
+  'templateId',
+  'revisionId',
   'reviewScopes',
   'reviewAnnotations',
   'tenantId',
@@ -941,6 +943,7 @@ export function presentOfficeCall(
       builtin: '内置'
     }
   };
+  const templateLabels: Record<string, string> = { preserveStructure: '保留结构' };
   if (fields)
     input = Object.fromEntries(
       Object.entries(fields).map(([key, value]) => [
@@ -949,7 +952,14 @@ export function presentOfficeCall(
           ? officeCommands(value, language)
           : typeof value === 'string' && inputValues[key]
             ? (inputValues[key][value] ?? value)
-            : value
+            : key === 'template' && record(value)
+              ? Object.fromEntries(
+                  Object.entries(record(value)!).map(([inner, innerValue]) => [
+                    templateLabels[inner] ?? labels[inner] ?? inner,
+                    innerValue
+                  ])
+                )
+              : value
       ])
     );
   const renderResult = operation === 'render' ? record(record(output)?.result) : undefined;
