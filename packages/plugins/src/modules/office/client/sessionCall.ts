@@ -749,6 +749,29 @@ function officeCommands(value: unknown, language: string): unknown {
       comma: interfaceCopy('逗号', {}, language),
       paragraph: interfaceCopy('段落标记', {}, language)
     },
+    fillPattern: {
+      solid: interfaceCopy('纯色填充', {}, language),
+      none: interfaceCopy('无填充', {}, language),
+      gray125: interfaceCopy('12.5% 灰', {}, language),
+      gray0625: interfaceCopy('6.25% 灰', {}, language),
+      lightGray: interfaceCopy('浅灰', {}, language),
+      mediumGray: interfaceCopy('中灰', {}, language),
+      darkGray: interfaceCopy('深灰', {}, language),
+      lightUp: interfaceCopy('浅斜线上', {}, language),
+      lightDown: interfaceCopy('浅斜线下', {}, language),
+      lightHorizontal: interfaceCopy('浅横线', {}, language),
+      lightVertical: interfaceCopy('浅竖线', {}, language),
+      lightTrellis: interfaceCopy('浅网格', {}, language),
+      darkUp: interfaceCopy('深斜线上', {}, language),
+      darkDown: interfaceCopy('深斜线下', {}, language),
+      darkHorizontal: interfaceCopy('深横线', {}, language),
+      darkVertical: interfaceCopy('深竖线', {}, language),
+      darkTrellis: interfaceCopy('深网格', {}, language)
+    },
+    stylePolicy: {
+      inheritFirstRun: interfaceCopy('沿用首个文字格式', {}, language),
+      preserveRuns: interfaceCopy('保留现有格式', {}, language)
+    },
     highlight: {
       none: interfaceCopy('无高亮', {}, language),
       black: interfaceCopy('黑色', {}, language),
