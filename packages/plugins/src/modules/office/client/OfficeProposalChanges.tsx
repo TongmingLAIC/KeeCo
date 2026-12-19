@@ -7,6 +7,7 @@ import {
   type OfficeElement,
   type OfficeInspectResult,
   type OfficeSelection,
+  type WordPageStoryParagraph,
   type XlsxSheet
 } from '@keeco/shared/api/types/office';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
@@ -829,8 +830,38 @@ function describeDocument(view: OfficeInspectResult): string[] {
     // note's words never touches a block's text.
     ...(view.notes ?? []).map(
       (note) => `${note.kind === 'footnote' ? '脚注' : '尾注'} ${note.id}：${note.text}`
-    )
+    ),
+    // Header/footer stories belong to a section, not a body block, so the body
+    // diff drops a changed header, footer or page number.
+    ...(view.pageStories ?? []).flatMap((story, index) => {
+      const kinds: Array<[keyof typeof story, string]> = [
+        ['header', '页眉'],
+        ['footer', '页脚'],
+        ['firstHeader', '首页页眉'],
+        ['firstFooter', '首页页脚'],
+        ['evenHeader', '偶数页页眉'],
+        ['evenFooter', '偶数页页脚']
+      ];
+      return kinds.flatMap(([key, label]) => {
+        const paragraphs = story[key];
+        if (!paragraphs?.length) return [];
+        const text = paragraphs
+          .map((paragraph) => paragraphStoryText(paragraph))
+          .filter(Boolean)
+          .join(' / ');
+        return text ? [`第 ${index + 1} 节${label}：${text}`] : [];
+      });
+    })
   ].filter(Boolean);
+}
+/** A header/footer paragraph as text, naming a page-number field instead of
+ *  printing a bare marker. */
+function paragraphStoryText(paragraph: WordPageStoryParagraph): string {
+  return paragraph.runs
+    .map((run) =>
+      'field' in run ? (run.field === 'page' ? '〔页码〕' : `〔${run.field}〕`) : run.text
+    )
+    .join('');
 }
 function entries(view?: OfficeInspectResult): Map<string, Entry> {
   const result = new Map<string, Entry>();
@@ -972,6 +1003,40 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
     result.set('workbook:styles', {
       label: interfaceCopy('工作簿 · 单元格样式'),
       content: `样式：${view.cellStyles.map((style) => style.name).join('、')}`
+    });
+  // A Word document's declared paragraph styles, list definitions and table
+  // styles live in styles.xml/numbering.xml, not in any block, so a change to a
+  // style's format or a list's marker is otherwise invisible.
+  if (!view.partial && view.styles?.length)
+    result.set('word:styles', {
+      label: interfaceCopy('文档 · 段落样式'),
+      content: view.styles
+        .map((style) => {
+          const format = style.format ? describe({ ...style.format }).replace(/\n/g, '、') : '';
+          return `${style.name}${style.default ? '（默认）' : ''}${format ? `：${format}` : ''}`;
+        })
+        .join('\n')
+    });
+  if (!view.partial && view.numbering?.length)
+    result.set('word:numbering', {
+      label: interfaceCopy('文档 · 编号定义'),
+      content: view.numbering
+        .flatMap((list) =>
+          list.levels.map(
+            (level) =>
+              `列表 ${list.numId} · 第 ${level.level + 1} 级：${level.text || '（空）'}${
+                listFormatValues[level.format] ? ` · ${listFormatValues[level.format]}` : ''
+              }`
+          )
+        )
+        .join('\n')
+    });
+  if (!view.partial && view.tableStyles?.length)
+    result.set('word:tableStyles', {
+      label: interfaceCopy('文档 · 表格样式'),
+      content: view.tableStyles
+        .map((style) => `${style.name}${style.note ? `：${style.note}` : ''}`)
+        .join('\n')
     });
   // Page setup, page background, theme and master background describe the
   // whole document rather than one block. They share one review entry so a

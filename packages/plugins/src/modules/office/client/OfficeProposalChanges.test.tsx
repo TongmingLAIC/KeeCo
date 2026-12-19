@@ -1729,3 +1729,52 @@ it('shows a PDF bookmark title and target change that no page carries', () => {
   expect(text).toContain('第一节（修订） → 第 3 页');
   expect(text).toContain('第一节 → 第 2 页');
 });
+
+it('shows a Word section header/footer change that no body block carries', () => {
+  const before: OfficeInspectResult = {
+    pageStories: [{ header: [{ runs: [{ text: '旧页眉' }] }] }]
+  };
+  const after: OfficeInspectResult = {
+    pageStories: [
+      {
+        header: [{ runs: [{ text: '公司机密' }] }],
+        footer: [{ align: 'center', runs: [{ field: 'page' }] }],
+        firstHeader: [{ runs: [{ text: '首页页眉' }] }]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('第 1 节页眉：公司机密');
+  expect(text).toContain('第 1 节页脚：〔页码〕');
+  expect(text).toContain('第 1 节首页页眉：首页页眉');
+  expect(text).toContain('第 1 节页眉：旧页眉');
+  expect(text).not.toContain('第 1 节页脚：page');
+});
+
+it('shows a declared Word style, list definition and table style change', () => {
+  const before: OfficeInspectResult = {
+    styles: [{ id: 'Heading1', name: '标题 1', default: false, format: { fontSizePt: 16 } }],
+    numbering: [{ numId: '1', levels: [{ level: 0, format: 'decimal', text: '%1.' }] }],
+    tableStyles: [{ styleId: 'TableGrid', name: '网格型' }]
+  };
+  const after: OfficeInspectResult = {
+    styles: [
+      { id: 'Heading1', name: '标题 1', default: true, format: { fontSizePt: 18, bold: true } }
+    ],
+    numbering: [{ numId: '1', levels: [{ level: 0, format: 'lowerLetter', text: '%a)' }] }],
+    tableStyles: [{ styleId: 'TableGrid', name: '网格型', note: '细线网格' }]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('标题 1（默认）：加粗：是、字号：18');
+  expect(text).toContain('标题 1：字号：16');
+  expect(text).toContain('列表 1 · 第 1 级：%a) · 小写字母');
+  expect(text).toContain('列表 1 · 第 1 级：%1. · 阿拉伯数字');
+  expect(text).toContain('网格型：细线网格');
+  expect(text).not.toContain('列表 1 · 第 1 级：%a) · lowerLetter');
+});
