@@ -1569,3 +1569,44 @@ it('shows a placed chart and pivot table that a cell-only diff drops', () => {
   expect(text).toContain('图表「图表 2」：无标题 · 位置 A1（数据源已删除：华东、华南）');
   expect(text).toContain('数据透视表「透视表1」：A3:B6（数据源 数据!A1:C20 · 行 地区 · 值 销量）');
 });
+
+it('shows a cell display value, deferred-recalc reason and truncation', () => {
+  const before: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 2,
+        cells: [{ cell: 'A1', value: '1234.5', displayValue: '1234.5' }]
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 2,
+        cells: [
+          {
+            cell: 'A1',
+            value: '1234.5',
+            displayValue: '¥1,234.50',
+            formula: 'B1*2',
+            calculation: 'deferred',
+            calculationReason: '公式依赖尚未计算。',
+            truncated: true
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('显示：¥1,234.50');
+  expect(text).toContain('重算说明：公式依赖尚未计算。');
+  expect(text).toContain('内容已截断');
+  expect(text).not.toContain('显示：1234.5');
+});

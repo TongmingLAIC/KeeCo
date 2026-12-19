@@ -918,6 +918,15 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
               ? '结果：待重算'
               : `结果：${cell.value}`
             : '',
+          // The number format renders the stored value; a display change with
+          // an unchanged value (¥1,234.50 vs 1234.5) is invisible without it.
+          cell.displayValue !== undefined && cell.displayValue !== cell.value
+            ? `显示：${cell.displayValue}`
+            : '',
+          cell.formula && cell.calculation === 'deferred' && cell.calculationReason
+            ? `重算说明：${cell.calculationReason}`
+            : '',
+          cell.truncated ? '内容已截断' : '',
           cell.hyperlink !== undefined ? `链接：${cell.hyperlink || '无'}` : '',
           describe({ ...cell.format })
         ]
