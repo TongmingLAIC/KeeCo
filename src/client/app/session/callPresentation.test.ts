@@ -948,6 +948,48 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names pptx theme-colour slots and chart-series fields instead of raw keys', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setThemeColors',
+            colors: { ink: '#111111', accent: '#FF0000', accent3: '#00FF00' }
+          },
+          {
+            type: 'setChartData',
+            elementId: 'e',
+            chartType: 'bar',
+            categories: ['A'],
+            series: [{ name: '销量', values: [1, 2] }]
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['accent3', '"ink"', '"accent"', '"values"'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置主题颜色',
+        颜色: { 主文字: '#111111', 强调色: '#FF0000', '强调色 3': '#00FF00' }
+      },
+      {
+        操作: '设置图表数据',
+        图表类型: '条形图',
+        分类: ['A'],
+        数据系列: [{ 名称: '销量', 内容: [1, 2] }]
+      }
+    ]
+  });
+});
+
 it('names pptx drawing-layer fields instead of leaking their raw keys', () => {
   const receipt = {
     parameters: {
