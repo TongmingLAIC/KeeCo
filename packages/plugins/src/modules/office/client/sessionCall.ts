@@ -862,6 +862,11 @@ export function presentOfficeCall(
     sourceSearch: '查找原文',
     formulaDependencies: '公式依赖',
     template: '模板',
+    kind: '类型',
+    source: '来源',
+    tag: '标签',
+    key: '标识',
+    name: '名称',
     acceptedPatchIndexes: '接受的修改',
     acceptedCommandIndexes: '接受的修改'
   };
@@ -870,6 +875,27 @@ export function presentOfficeCall(
   // variant, so the session view shows the same words the picker offers.
   const inputValues: Record<string, Record<string, string>> = {
     theme: {
+      briefing: '商务汇报',
+      launch: '科技发布',
+      defense: '学术答辩',
+      civic: '政务',
+      studio: '创意',
+      plain: '极简',
+      blank: '空白',
+      business: '简约商务',
+      training: '培训讲义',
+      report: '项目汇报',
+      tech: '科技紫',
+      vibrant: '活力暖橙',
+      finance: '稳健墨绿',
+      government: '政务庄重',
+      medical: '医疗健康',
+      education: '教育学堂',
+      legal: '法务严谨',
+      industrial: '智能制造',
+      luxury: '轻奢雅金'
+    },
+    themeId: {
       briefing: '商务汇报',
       launch: '科技发布',
       defense: '学术答辩',
@@ -904,6 +930,15 @@ export function presentOfficeCall(
       legal: '法务严谨',
       industrial: '智能制造',
       luxury: '轻奢雅金'
+    },
+    kind: {
+      theme: '主题',
+      template: '内容模板'
+    },
+    source: {
+      personal: '个人',
+      enterprise: '企业',
+      builtin: '内置'
     }
   };
   if (fields)
