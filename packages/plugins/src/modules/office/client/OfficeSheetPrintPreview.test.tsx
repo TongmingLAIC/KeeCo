@@ -567,6 +567,30 @@ it('spans a merged area only over the columns that actually print', () => {
   expect(title.colSpan).toBe(2);
 });
 
+it('spans a merged area only over the rows that actually print', () => {
+  // Row 2 is hidden, so it never reaches the page; a merge down A1:A3 must span
+  // the two printed rows, not the three in the stored range.
+  const hidden2 = {
+    ...sheet,
+    rowCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 1 },
+    mergedCells: ['A1:A3'],
+    hiddenRows: [2]
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={hidden2}
+      cells={new Map([['A1', { value: '合并' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const title = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '合并'
+  )!;
+  expect(title.rowSpan).toBe(2);
+});
+
 it('repeats a print title row that sits above the print area', () => {
   const titled = {
     ...sheet,
