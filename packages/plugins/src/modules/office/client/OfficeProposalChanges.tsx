@@ -745,13 +745,23 @@ function describeSheetStructure(sheet: XlsxSheet): string[] {
     // A sheet that becomes read-only, or can no longer be renamed/deleted,
     // changes what the reviewer can do; the engine states the reason.
     sheet.editable === false
-      ? `可编辑：否${sheet.readOnlyReason ? `（${sheet.readOnlyReason}）` : ''}`
+      ? `可编辑：否${sheet.readOnlyReason ? `（${sheet.readOnlyReason}）` : ''}${
+          sheet.readOnlyCode
+            ? `［${readOnlyCodeValues[sheet.readOnlyCode] ?? sheet.readOnlyCode}］`
+            : ''
+        }`
       : '',
     sheet.pivotReadOnly ? '透视区域只读：是' : '',
     sheet.renameBlocked ? `不可重命名${sheet.renameReason ? `：${sheet.renameReason}` : ''}` : '',
     sheet.deleteBlocked ? `不可删除${sheet.deleteReason ? `：${sheet.deleteReason}` : ''}` : ''
   ].filter(Boolean);
 }
+const readOnlyCodeValues: Record<string, string> = {
+  protected_worksheet: '工作表受保护',
+  protected_workbook: '工作簿受保护',
+  structured_workbook: '结构化工作簿',
+  sparse_range_exceeded: '稀疏范围过大'
+};
 const capabilityValues: Record<string, string> = {
   preserveOnly: '仅保留',
   readOnly: '只读',
@@ -1046,6 +1056,9 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
     view.editable === false
       ? `可编辑：否${view.readOnlyReason ? `（${view.readOnlyReason}）` : ''}`
       : '',
+    view.readOnlyCode
+      ? `只读原因码：${readOnlyCodeValues[view.readOnlyCode] ?? view.readOnlyCode}`
+      : '',
     view.sheetStructureEditable === false
       ? `工作表结构可编辑：否${view.sheetStructureReason ? `（${view.sheetStructureReason}）` : ''}`
       : '',
@@ -1086,6 +1099,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
             ? `可编辑文字：否（${capabilityValues[element.capability] ?? element.capability}）`
             : '',
           element.transformEditable === false ? '可变换：否' : '',
+          element.parentId ? `所属组合：${element.parentId}` : '',
           describe(element as unknown as Record<string, unknown>),
           ...describeParagraphs(element),
           ...describeTableStyle(element),
