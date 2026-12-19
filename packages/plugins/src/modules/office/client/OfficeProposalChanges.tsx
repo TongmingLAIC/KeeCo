@@ -788,6 +788,53 @@ function describeDocument(view: OfficeInspectResult): string[] {
     )
   ].filter(Boolean);
 }
+function columnLetter(column: number): string {
+  let value = column;
+  let label = '';
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    label = String.fromCharCode(65 + remainder) + label;
+    value = Math.floor((value - 1) / 26);
+  }
+  return label;
+}
+/** Summarize placed charts and pivot tables without comparing redraw-dependent chart SVG. */
+function describeSheetObjects(sheet: NonNullable<OfficeInspectResult['sheets']>[number]): string[] {
+  return [
+    ...(sheet.charts ?? []).map((chart) => {
+      const place = `${columnLetter(chart.column)}${chart.row}${
+        chart.offsetX || chart.offsetY
+          ? ` · 偏移 ${Math.round(chart.offsetX)}, ${Math.round(chart.offsetY)} px`
+          : ''
+      }`;
+      const lost = [
+        chart.dataSourceDeleted?.length
+          ? `数据源已删除：${chart.dataSourceDeleted.join('、')}`
+          : '',
+        chart.titleSourceDeleted ? '标题数据源已删除' : ''
+      ].filter(Boolean);
+      return `图表「${chart.name}」：${chart.title || '无标题'} · 位置 ${place}${
+        lost.length ? `（${lost.join('、')}）` : ''
+      }`;
+    }),
+    ...(sheet.pivots ?? []).map((pivot) => {
+      const summary = pivot.summary;
+      const fields = summary
+        ? [
+            summary.source ? `数据源 ${summary.source}` : '',
+            summary.rows.length ? `行 ${summary.rows.map((field) => field.name).join('、')}` : '',
+            summary.columns.length
+              ? `列 ${summary.columns.map((field) => field.name).join('、')}`
+              : '',
+            summary.values.length
+              ? `值 ${summary.values.map((field) => field.name).join('、')}`
+              : ''
+          ].filter(Boolean)
+        : [];
+      return `数据透视表「${pivot.name}」：${pivot.ref}${fields.length ? `（${fields.join(' · ')}）` : ''}`;
+    })
+  ];
+}
 function entries(view?: OfficeInspectResult): Map<string, Entry> {
   const result = new Map<string, Entry>();
   if (!view) return result;
@@ -906,7 +953,8 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
           ? `可见性：${sheet.visibility === 'veryHidden' ? '深度隐藏' : '隐藏'}`
           : sheet.hidden
             ? '可见性：隐藏'
-            : ''
+            : '',
+        ...describeSheetObjects(sheet)
       ]
         .filter(Boolean)
         .join('\n')
