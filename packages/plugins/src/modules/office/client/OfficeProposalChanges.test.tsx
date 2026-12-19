@@ -410,3 +410,34 @@ it('names an alignment format change in Chinese instead of leaking the raw align
   expect(format?.textContent).toContain('对齐：左对齐');
   expect(format?.textContent).not.toContain('left');
 });
+
+it('names the chart kind in Chinese instead of leaking the raw kind code', () => {
+  const after = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'c1',
+            kind: 'chart',
+            name: 'Chart 1',
+            capability: 'editableVerified',
+            text: '',
+            paragraphs: [],
+            chart: {
+              kind: 'column' as const,
+              title: '季度趋势',
+              categories: ['Q1', 'Q2'],
+              series: [{ name: '收入', values: [12, 18], color: '#396FC5' }]
+            }
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={{ slides: [] }} after={after} stale={false} />
+  );
+  expect(container.textContent).toContain('图表类型：柱形图');
+  expect(container.textContent).not.toContain('图表类型：column');
+});
