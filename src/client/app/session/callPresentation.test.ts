@@ -948,6 +948,36 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names the xlsx data-validation source and conditional-format none rule', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setDataValidation',
+            sheetId: 's1',
+            range: 'A1:A5',
+            kind: 'listSource',
+            source: '$D$1:$D$3'
+          },
+          { type: 'setConditionalFormat', sheetId: 's1', range: 'A1:B2', rule: 'none' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"source"', 'none']) expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置数据验证', 单元格区域: 'A1:A5', 验证类型: '列表来源', 来源: '$D$1:$D$3' },
+      { 操作: '设置条件格式', 单元格区域: 'A1:B2', 规则: '无' }
+    ]
+  });
+});
+
 it('names the docx delete-paragraph command and paragraph link field', () => {
   const receipt = {
     parameters: {
@@ -1777,7 +1807,7 @@ it('names range-style and conditional-format spreadsheet edits, including their 
         单元格区域: 'D1:D9',
         规则: { 预设: '重复值', 填充: '#00FF00' }
       },
-      { 操作: '设置条件格式', 单元格区域: 'E1:E9', 规则: 'none' }
+      { 操作: '设置条件格式', 单元格区域: 'E1:E9', 规则: '无' }
     ]
   });
 });
