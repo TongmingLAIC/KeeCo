@@ -37,6 +37,7 @@ import { OfficeSheetCellText } from './OfficeSheetCellText';
 import {
   officeSheetTabs,
   sheetCellTextAlign,
+  sheetColumnName,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
   sheetFormulaTitle,
@@ -879,6 +880,15 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
       (area) => index >= area.left && index <= area.right && row >= area.top && row <= area.bottom
     );
   };
+  // A merge spans every column inside it except a hidden one: a hidden column
+  // never renders, so the anchor's colSpan must skip it or the row misaligns.
+  // Columns inside the merge that carry no cell still belong to the span.
+  const mergeColumnSpan = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let count = 0;
+    for (let column = area.left; column <= area.right; column++)
+      if (!hiddenColumns.has(sheetColumnName(column))) count++;
+    return Math.max(1, count);
+  };
   const cellStyle = (format: XlsxCellFormat | undefined): CSSProperties => {
     if (!format) return {};
     const fillPattern = sheetFillPatternImage(format.fillPattern);
@@ -1026,7 +1036,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                   <td
                     key={column}
                     rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
-                    colSpan={merge ? merge.right - merge.left + 1 : undefined}
+                    colSpan={merge ? mergeColumnSpan(merge) : undefined}
                     title={sheetFormulaTitle(cell)}
                     style={cellStyle(format)}
                   >

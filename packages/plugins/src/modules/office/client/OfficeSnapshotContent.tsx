@@ -545,6 +545,15 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
   const shownColumns = Array.from({ length: columns }, (_, column) => column).filter(
     (column) => !hiddenColumns.has(sheetColumnName(position.columnStart + column))
   );
+  // A merge spans only the columns that actually show: a hidden column never
+  // renders, so the anchor's colSpan must skip it or the row misaligns.
+  const shownColumnSet = new Set(shownColumns.map((column) => position.columnStart + column));
+  const mergeColumnSpan = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let count = 0;
+    for (let column = area.left; column <= area.right; column++)
+      if (shownColumnSet.has(column)) count++;
+    return Math.max(1, count);
+  };
   return (
     <div className="office-snapshot-sheet">
       <nav className="tm-option-switch" aria-label={interfaceCopy('快照工作表')}>
@@ -743,7 +752,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                       <td
                         key={column}
                         rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
-                        colSpan={merge ? merge.right - merge.left + 1 : undefined}
+                        colSpan={merge ? mergeColumnSpan(merge) : undefined}
                         title={sheetFormulaTitle(value)}
                         style={{
                           backgroundColor: format?.fillColor,
