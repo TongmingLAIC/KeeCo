@@ -39,8 +39,12 @@ export function OfficeSheetCharts({
     | undefined
   >(undefined);
   const columnWidth = (column: number) =>
-    Math.max(40, (sheet.columnWidths?.[sheetColumnName(column)] ?? 8.43) * 7 + 5);
-  const rowHeight = (row: number) => Math.max(1, ((sheet.rowHeights?.[row] ?? 15) * 4) / 3);
+    Math.max(
+      40,
+      (sheet.columnWidths?.[sheetColumnName(column)] ?? sheet.defaultColumnWidth ?? 8.43) * 7 + 5
+    );
+  const rowHeight = (row: number) =>
+    Math.max(1, ((sheet.rowHeights?.[row] ?? sheet.defaultRowHeight ?? 15) * 4) / 3);
   // Browser table layout can enlarge cells beyond their stored XLSX dimensions.
   // Convert each traversed cell separately so persisted markers match the drop point.
   const documentDelta = (chartId: string, dx: number, dy: number) => {
@@ -146,16 +150,11 @@ export function OfficeSheetCharts({
           column < Math.max(columnStart, chart.column);
           column++
         ) {
-          const width = Math.max(
-            40,
-            (sheet.columnWidths?.[sheetColumnName(column)] ?? 8.54) * 7 + 5
-          );
-          left += columnStart <= chart.column ? width : -width;
+          left += columnStart <= chart.column ? columnWidth(column) : -columnWidth(column);
         }
         let top = 27;
         for (let row = Math.min(rowStart, chart.row); row < Math.max(rowStart, chart.row); row++) {
-          const height = ((sheet.rowHeights?.[row] ?? 16.8) * 4) / 3;
-          top += rowStart <= chart.row ? height : -height;
+          top += rowStart <= chart.row ? rowHeight(row) : -rowHeight(row);
         }
         left =
           (positions[index]?.left ?? left) +
