@@ -551,6 +551,51 @@ function changedLines(before: string, after: string): [string, string] {
   }
   return [previous.slice(start, previousEnd).join('\n'), next.slice(start, nextEnd).join('\n')];
 }
+const pageNumberFormatValues: Record<string, string> = {
+  decimal: '阿拉伯数字',
+  upperRoman: '大写罗马数字',
+  lowerRoman: '小写罗马数字',
+  upperLetter: '大写字母',
+  lowerLetter: '小写字母'
+};
+const pageVerticalAlignValues: Record<string, string> = {
+  center: '居中',
+  bottom: '底端',
+  both: '两端对齐'
+};
+/** Document-level facts that are not tied to one block: a Word section's page
+ *  setup and page background, or a deck's theme and master background. */
+function describeDocument(view: OfficeInspectResult): string[] {
+  // A partial (selection) view omits the document-level facts entirely, so
+  // absence there is not evidence that the setup was removed.
+  if (view.partial) return [];
+  const layout = view.pageLayout;
+  const layoutLines = layout
+    ? [
+        `页面：${layout.pageSize} · ${
+          layout.orientation === 'landscape' ? '横向' : '纵向'
+        } · ${layout.widthPt} × ${layout.heightPt} pt`,
+        `页边距：上 ${layout.marginTopPt} · 下 ${layout.marginBottomPt} · 左 ${layout.marginLeftPt} · 右 ${layout.marginRightPt} pt`,
+        layout.gutterPt ? `装订线：${layout.gutterPt} pt` : '',
+        layout.columns && layout.columns > 1 ? `分栏：${layout.columns}` : '',
+        layout.pageNumberFormat
+          ? `页码格式：${pageNumberFormatValues[layout.pageNumberFormat]}`
+          : '',
+        layout.pageNumberStart !== undefined ? `起始页码：${layout.pageNumberStart}` : '',
+        layout.pageBorder === 'box' ? '页面边框：方框' : '',
+        layout.pageVerticalAlign && layout.pageVerticalAlign !== 'top'
+          ? `垂直对齐：${pageVerticalAlignValues[layout.pageVerticalAlign]}`
+          : ''
+      ].filter(Boolean)
+    : [];
+  const theme = view.theme;
+  return [
+    ...layoutLines,
+    view.documentBackground ? `页面背景：${view.documentBackground}` : '',
+    theme ? `主题：${theme.label}` : '',
+    view.masterBackground?.startsWith('#') ? `母版背景：${view.masterBackground}` : ''
+  ].filter(Boolean);
+}
 function entries(view?: OfficeInspectResult): Map<string, Entry> {
   const result = new Map<string, Entry>();
   if (!view) return result;
@@ -667,6 +712,15 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
     result.set('workbook:styles', {
       label: interfaceCopy('工作簿 · 单元格样式'),
       content: `样式：${view.cellStyles.map((style) => style.name).join('、')}`
+    });
+  // Page setup, page background, theme and master background describe the
+  // whole document rather than one block. They share one review entry so a
+  // margin or paper change is not silently dropped from the diff.
+  const documentLines = describeDocument(view);
+  if (documentLines.length)
+    result.set('document:setup', {
+      label: interfaceCopy('文档 · 页面设置'),
+      content: documentLines.join('\n')
     });
   view.pages?.forEach((page) => {
     result.set(`pdf-page:${page.page}`, {

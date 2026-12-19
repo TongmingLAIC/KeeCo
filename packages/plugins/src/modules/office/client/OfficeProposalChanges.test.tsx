@@ -1226,3 +1226,64 @@ it('names a non-text PDF annotation in Chinese instead of leaking its PDF subtyp
   expect(note?.label).toContain('高亮');
   expect(note?.label).not.toContain('Highlight');
 });
+
+it('reports a page setup, page background and theme change that belong to no block', () => {
+  const before: OfficeInspectResult = {
+    pageLayout: {
+      pageSize: 'A4',
+      orientation: 'portrait',
+      widthPt: 595.3,
+      heightPt: 841.9,
+      marginTopPt: 72,
+      marginBottomPt: 72,
+      marginLeftPt: 90,
+      marginRightPt: 90
+    }
+  };
+  const after: OfficeInspectResult = {
+    pageLayout: {
+      pageSize: 'A4',
+      orientation: 'landscape',
+      widthPt: 841.9,
+      heightPt: 595.3,
+      marginTopPt: 50,
+      marginBottomPt: 50,
+      marginLeftPt: 60,
+      marginRightPt: 60,
+      gutterPt: 20,
+      columns: 2,
+      pageNumberFormat: 'upperRoman',
+      pageNumberStart: 3,
+      pageBorder: 'box',
+      pageVerticalAlign: 'center'
+    },
+    documentBackground: '#F2F2F2',
+    theme: {
+      label: 'Office 主题',
+      ink: '000000',
+      accent: '4472C4',
+      paper: 'FFFFFF',
+      soft: 'F2F2F2',
+      muted: '808080'
+    },
+    masterBackground: '#FFFFFF'
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('页面：A4 · 横向');
+  expect(text).toContain('页边距：上 50 · 下 50 · 左 60 · 右 60 pt');
+  expect(text).toContain('装订线：20 pt');
+  expect(text).toContain('分栏：2');
+  expect(text).toContain('页码格式：大写罗马数字');
+  expect(text).toContain('起始页码：3');
+  expect(text).toContain('页面边框：方框');
+  expect(text).toContain('垂直对齐：居中');
+  expect(text).toContain('页面背景：#F2F2F2');
+  expect(text).toContain('主题：Office 主题');
+  expect(text).toContain('母版背景：#FFFFFF');
+  expect(text).not.toContain('页码格式：upperRoman');
+  expect(text).not.toContain('垂直对齐：center');
+  expect(text).not.toContain('横向 · 595.3');
+});
