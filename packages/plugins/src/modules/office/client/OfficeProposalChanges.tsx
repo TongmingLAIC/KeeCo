@@ -395,9 +395,27 @@ const tableStyleFlags: Array<[keyof NonNullable<OfficeElement['tableStyle']>, st
  *  DrawingML GUID and carries no readable name, so only the flags are shown. */
 function describeTableStyle(element: OfficeElement): string[] {
   const style = element.tableStyle;
-  if (!style) return [];
-  const on = tableStyleFlags.filter(([key]) => style[key] === true).map(([, label]) => label);
-  return on.length ? [`表格样式：${on.join('、')}`] : [];
+  const geometry = element.tableGeometry;
+  const lines = [
+    ...(style
+      ? [
+          (() => {
+            const on = tableStyleFlags
+              .filter(([key]) => style[key] === true)
+              .map(([, label]) => label);
+            return on.length ? `表格样式：${on.join('、')}` : '';
+          })()
+        ]
+      : []),
+    // A native table's declared row heights and column widths set how the grid
+    // lays out; the cell text alone does not carry them.
+    geometry && geometry.rowHeights.length ? `表格行高：${geometry.rowHeights.join('、')} pt` : '',
+    geometry && geometry.columnWidths.length
+      ? `表格列宽：${geometry.columnWidths.join('、')} pt`
+      : '',
+    geometry?.headerRows ? `表头行数：${geometry.headerRows}` : ''
+  ].filter(Boolean);
+  return lines;
 }
 /** An element's position and size in points (EMU is 12700 per point). */
 function describeGeometry(element: OfficeElement): string[] {
@@ -413,6 +431,17 @@ function describeGeometry(element: OfficeElement): string[] {
   ].filter(Boolean);
   return parts;
 }
+const listFormatValues: Record<string, string> = {
+  bullet: '项目符号',
+  decimal: '阿拉伯数字',
+  decimalZero: '前导零数字',
+  lowerLetter: '小写字母',
+  upperLetter: '大写字母',
+  lowerRoman: '小写罗马数字',
+  upperRoman: '大写罗马数字',
+  chineseCounting: '中文数字',
+  chineseCountingThousand: '中文数字（千）'
+};
 /** A Word paragraph's own breaks and inline controls: a page/column break, a
  *  checkbox state and its bookmark anchors. */
 function describeWordBlock(block: DocxBlock): string[] {
@@ -674,6 +703,16 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
       content: [
         block.text,
         block.type === 'table' ? `${block.rows} 行 × ${block.columns} 列` : '',
+        // A heading's outline level and a list item's numbering are carried on
+        // the block, not in its text or format, so the text diff drops them.
+        block.outlineLevel !== undefined && block.outlineLevel < 9
+          ? `大纲级别：${block.outlineLevel + 1}`
+          : '',
+        block.list
+          ? `列表：${block.list.label}（第 ${block.list.level + 1} 级${
+              listFormatValues[block.list.format] ? ` · ${listFormatValues[block.list.format]}` : ''
+            }）`
+          : '',
         ...describeWordBlock(block),
         ...describeWordTable(block),
         ...(block.images?.map(
