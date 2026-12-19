@@ -462,7 +462,17 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
   view.sheets?.forEach((sheet, index) => {
     result.set(`sheet:${sheet.sheetId}`, {
       label: interfaceCopy('工作表 · {{v0}}', { v0: sheet.name }),
-      content: `名称：${sheet.name} · 顺序：${index + 1}`
+      content: [
+        `名称：${sheet.name} · 顺序：${index + 1}`,
+        sheet.tabColor !== undefined ? `标签颜色：${sheet.tabColor || '无'}` : '',
+        sheet.visibility
+          ? `可见性：${sheet.visibility === 'veryHidden' ? '深度隐藏' : '隐藏'}`
+          : sheet.hidden
+            ? '可见性：隐藏'
+            : ''
+      ]
+        .filter(Boolean)
+        .join('\n')
     });
     sheet.cells.forEach((cell) =>
       result.set(`cell:${sheet.sheetId}:${cell.cell}`, {
