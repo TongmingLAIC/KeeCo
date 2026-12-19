@@ -1132,8 +1132,8 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
               cell.anchor ? `垂直对齐：${cellAnchorValues[cell.anchor] ?? cell.anchor}` : ''
             ].filter(Boolean);
             return `表格 ${cell.row + 1},${cell.column + 1}：${cell.text}${
-              format.length ? `（${format.join('、')}）` : ''
-            }`;
+              cell.editable === false ? '（不可编辑）' : ''
+            }${format.length ? `（${format.join('、')}）` : ''}`;
           }) ?? []),
           ...(element.chart
             ? [
@@ -1144,7 +1144,12 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
                   : '',
                 `分类：${element.chart.categories.join('、')}`,
                 ...element.chart.series.map(
-                  (series) => `${series.name}：${series.values.join('、')}`
+                  (series) =>
+                    `${series.name}${
+                      series.color
+                        ? `（${series.color.startsWith('#') ? series.color : `#${series.color}`}）`
+                        : ''
+                    }：${series.values.join('、')}`
                 )
               ]
             : [])
