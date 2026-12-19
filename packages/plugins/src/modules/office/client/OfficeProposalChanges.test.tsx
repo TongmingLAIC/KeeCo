@@ -648,6 +648,59 @@ it('names the chart kind in Chinese instead of leaking the raw kind code', () =>
   expect(container.textContent).not.toContain('图表类型：column');
 });
 
+it('shows pptx paragraph alignment and run formatting changes in Chinese', () => {
+  const element = {
+    elementId: 'e1',
+    name: '正文',
+    kind: 'shape',
+    capability: 'editableVerified',
+    text: '同一段文字',
+    paragraphs: [
+      {
+        paragraphId: 'p1',
+        text: '同一段文字',
+        align: 'left' as const,
+        bullet: 'char' as const,
+        runs: [{ startScalar: 0, endScalar: 5, bold: true }]
+      }
+    ]
+  };
+  const before: OfficeInspectResult = { slides: [{ slideId: 's1', elements: [element] }] };
+  const after: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            ...element,
+            paragraphs: [
+              {
+                ...element.paragraphs[0],
+                align: 'center',
+                bullet: 'number',
+                bulletNumberType: 'arabicPeriod',
+                runs: [{ startScalar: 0, endScalar: 5, bold: false, color: '#FF0000' }]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('段落 1：对齐：居中');
+  expect(text).toContain('对齐：左对齐');
+  expect(text).toContain('项目符号：数字');
+  expect(text).toContain('编号类型：阿拉伯数字加句点');
+  expect(text).toContain('段落 1 片段 1：加粗：否、文字颜色：#FF0000');
+  expect(text).not.toContain('对齐：center');
+  expect(text).not.toContain('项目符号：number');
+  expect(text).not.toContain('bulletNumberType');
+});
+
 it('shows slide layout, footer, page-number, hidden and transition changes in Chinese', () => {
   const before: OfficeInspectResult = {
     slides: [
