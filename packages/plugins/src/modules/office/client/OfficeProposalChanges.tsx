@@ -89,6 +89,8 @@ const styleLabels: Record<string, string> = {
   lineColor: '线条颜色',
   lineWidthPt: '线条宽度',
   lineDash: '线型',
+  transparency: '透明度',
+  grayscale: '灰度',
   lineStartArrow: '起点箭头',
   lineEndArrow: '终点箭头',
   lineTransparency: '线条透明度',
@@ -276,8 +278,15 @@ const codeValueLabels: Record<string, Record<string, string>> = {
   shapePreset: shapePresetValues
 };
 function describe(value: Record<string, unknown>) {
-  return Object.entries(styleLabels)
-    .flatMap(([key, label]) => {
+  const lum = value['lum'] as { brightness?: number; contrast?: number } | undefined;
+  const lumLines = lum
+    ? [
+        ...(lum.brightness !== undefined ? [`亮度：${lum.brightness}`] : []),
+        ...(lum.contrast !== undefined ? [`对比度：${lum.contrast}`] : [])
+      ]
+    : [];
+  return [
+    ...Object.entries(styleLabels).flatMap(([key, label]) => {
       const entry = value[key];
       if (entry === undefined) return [];
       const text =
@@ -289,8 +298,9 @@ function describe(value: Record<string, unknown>) {
             ? (codeValueLabels[key]?.[entry] ?? entry)
             : String(entry);
       return [`${label}：${text}`];
-    })
-    .join('\n');
+    }),
+    ...lumLines
+  ].join('\n');
 }
 function changedLines(before: string, after: string): [string, string] {
   const previous = before.split('\n');

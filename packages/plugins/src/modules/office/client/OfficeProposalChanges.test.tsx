@@ -394,6 +394,50 @@ it('locates an existing native PDF annotation, but not a newly proposed or missi
   expect(screen.queryByRole('button', { name: /定位到/ })).toBeNull();
 });
 
+it('shows pptx picture brightness, transparency and grayscale changes in Chinese', () => {
+  const before: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'pic',
+            name: '图片',
+            kind: 'picture',
+            capability: 'editableVerified',
+            text: '',
+            paragraphs: [],
+            lum: { brightness: 0, contrast: 0 }
+          }
+        ]
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            ...before.slides![0].elements[0],
+            lum: { brightness: 20, contrast: -10 },
+            transparency: 30,
+            grayscale: true
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('亮度：20');
+  expect(text).toContain('对比度：-10');
+  expect(text).toContain('透明度：30');
+  expect(text).toContain('灰度：是');
+});
+
 it('shows pptx element line, shadow and anchor changes in Chinese instead of leaking codes', () => {
   const before: OfficeInspectResult = {
     slides: [
