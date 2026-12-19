@@ -7686,6 +7686,11 @@ export function OfficeSheetEditor({
                               columnStart + c + 1 <= merge.right
                           )
                         : [];
+                      // A hidden row never renders, so a merge across it spans
+                      // only the visible rows or the table misaligns.
+                      const mergeRowCount = fullMerge
+                        ? visibleRows.filter((r) => r >= merge.top && r <= merge.bottom).length
+                        : 0;
                       if (fullMerge && (row !== merge.top || column !== mergeColumns[0]))
                         return null;
                       const multiline = Boolean(
@@ -7939,7 +7944,7 @@ export function OfficeSheetEditor({
                             }
                           }}
                           colSpan={fullMerge ? mergeColumns.length : undefined}
-                          rowSpan={fullMerge ? merge.bottom - merge.top + 1 : undefined}
+                          rowSpan={fullMerge ? mergeRowCount : undefined}
                           data-in-range={inRange(cell) || undefined}
                           className={`${activeCell === cell ? 'is-active' : ''}${
                             proposalKeys.includes(cellKey) ||
