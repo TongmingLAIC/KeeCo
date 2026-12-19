@@ -168,6 +168,11 @@ export function OfficeSheetPrintPreview({
     { length: printedRows.count },
     (_, index) => printedRows.start + index
   ).filter((row) => !hiddenRows.has(row));
+  // The loaded window's visible rows, before the print area narrows them: a
+  // print title row may sit above the print area and still repeats.
+  const windowRows = Array.from({ length: rowCount }, (_, index) => rowStart + index).filter(
+    (row) => !hiddenRows.has(row)
+  );
   const areaColumns = Array.from(
     { length: printedColumns.count },
     (_, index) => printedColumns.start + index
@@ -215,9 +220,15 @@ export function OfficeSheetPrintPreview({
     return top <= bottom ? { top, bottom } : undefined;
   })();
   const titleRows = titleRowBounds
-    ? rows.filter((row) => row >= titleRowBounds.top && row <= titleRowBounds.bottom)
+    ? windowRows.filter((row) => row >= titleRowBounds.top && row <= titleRowBounds.bottom)
     : [];
+  // The body keeps the print area's rows; a title row inside it moves to the
+  // repeating header instead of printing twice.
   const bodyRows = titleRows.length ? rows.filter((row) => !titleRows.includes(row)) : rows;
+  // Every row the page prints, in order: the repeating title rows then the
+  // body. Sizing the fit-to-page zoom needs this union, not the print area
+  // alone, because a title row can sit above it.
+  const printedRowsAll = [...titleRows, ...bodyRows];
   // Merged areas collapse into one spanning cell; the covered cells are skipped
   // so the printed table keeps the same spans as the sheet.
   const merges = (sheet.mergedCells ?? [])
@@ -284,7 +295,7 @@ export function OfficeSheetPrintPreview({
         0
       ) + (showHeadings ? 44 : 0);
     const contentHeight =
-      rows.reduce(
+      printedRowsAll.reduce(
         (sum, row) => sum + (sheet.rowHeights?.[row] ?? sheet.defaultRowHeight ?? 15) * (4 / 3),
         0
       ) + (showHeadings ? 24 : 0);
