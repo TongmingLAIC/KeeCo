@@ -525,6 +525,55 @@ function customSizes(
     .map(([key, size]) => `${key}=${size}`);
   return changed.length ? [`${label}：${changed.join('、')}`] : [];
 }
+function columnLetter(column: number): string {
+  let value = column;
+  let label = '';
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    label = String.fromCharCode(65 + remainder) + label;
+    value = Math.floor((value - 1) / 26);
+  }
+  return label;
+}
+/** Charts and pivot tables placed on a sheet: their title, placement range and
+ *  (for pivots) the source fields. The chart SVG is not compared — its text
+ *  already lists categories and series, and the SVG differs on every redraw. */
+function describeSheetObjects(sheet: XlsxSheet): string[] {
+  return [
+    ...(sheet.charts ?? []).map((chart) => {
+      const place = `${columnLetter(chart.column)}${chart.row}${
+        chart.offsetX || chart.offsetY
+          ? ` · 偏移 ${Math.round(chart.offsetX)}, ${Math.round(chart.offsetY)} px`
+          : ''
+      }`;
+      const lost = [
+        chart.dataSourceDeleted?.length
+          ? `数据源已删除：${chart.dataSourceDeleted.join('、')}`
+          : '',
+        chart.titleSourceDeleted ? '标题数据源已删除' : ''
+      ].filter(Boolean);
+      return `图表「${chart.name}」：${chart.title || '无标题'} · 位置 ${place}${
+        lost.length ? `（${lost.join('、')}）` : ''
+      }`;
+    }),
+    ...(sheet.pivots ?? []).map((pivot) => {
+      const summary = pivot.summary;
+      const fields = summary
+        ? [
+            summary.source ? `数据源 ${summary.source}` : '',
+            summary.rows.length ? `行 ${summary.rows.map((field) => field.name).join('、')}` : '',
+            summary.columns.length
+              ? `列 ${summary.columns.map((field) => field.name).join('、')}`
+              : '',
+            summary.values.length
+              ? `值 ${summary.values.map((field) => field.name).join('、')}`
+              : ''
+          ].filter(Boolean)
+        : [];
+      return `数据透视表「${pivot.name}」：${pivot.ref}${fields.length ? `（${fields.join(' · ')}）` : ''}`;
+    })
+  ];
+}
 /** A worksheet's own structure and on-screen view: merged ranges, frozen panes,
  *  the auto-filter, Excel tables, row/column sizes and hidden state, and the
  *  view toggles. None of these live in a cell, so a cell-only diff drops them. */
@@ -853,6 +902,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
         // A partial window carries none of the sheet-wide structure, so its
         // absence is not a removal; only a complete catalogue proves it.
         ...(view.partial ? [] : describeSheetStructure(sheet)),
+        ...describeSheetObjects(sheet),
         ...describeSheetPrint(sheet)
       ]
         .filter(Boolean)
