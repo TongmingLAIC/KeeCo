@@ -708,11 +708,26 @@ function describeSheetStructure(sheet: XlsxSheet): string[] {
     sheet.showRowColHeaders === false ? '显示行列标号：否' : '',
     sheet.showZeros === false ? '显示零值：否' : '',
     sheet.zoomScale !== undefined && sheet.zoomScale !== 100 ? `缩放比例：${sheet.zoomScale}%` : '',
+    sheet.zoomScaleNormalView !== undefined && sheet.zoomScaleNormalView !== 100
+      ? `普通视图缩放：${sheet.zoomScaleNormalView}%`
+      : '',
+    sheet.zoomScalePageLayoutView !== undefined && sheet.zoomScalePageLayoutView !== 100
+      ? `页面视图缩放：${sheet.zoomScalePageLayoutView}%`
+      : '',
+    sheet.pageBreakZoom !== undefined && sheet.pageBreakZoom !== 100
+      ? `分页预览缩放：${sheet.pageBreakZoom}%`
+      : '',
+    sheet.zoomToFit ? '按窗口缩放：是' : '',
+    sheet.showRuler ? '显示标尺：是' : '',
+    sheet.hideWhitespace ? '分页预览隐藏空白：是' : '',
     sheet.viewMode ? `视图模式：${viewModeValues[sheet.viewMode]}` : '',
     sheet.outlineSymbols === false ? '分级显示符号：隐藏' : '',
     sheet.outlineSummaryBelow === false ? '汇总行在上方：是' : '',
     sheet.outlineSummaryRight === false ? '汇总列在左侧：是' : '',
-    sheet.autoPageBreaks === false ? '自动分页：否' : ''
+    sheet.autoPageBreaks === false ? '自动分页：否' : '',
+    sheet.printHeaderScalesWithDoc === false ? '页眉页脚随页面缩放：否' : '',
+    sheet.printHeaderAlignWithMargins === false ? '页眉页脚对齐页边距：否' : '',
+    sheet.pivotRanges?.length ? `透视输出区域：${sheet.pivotRanges.join('、')}` : ''
   ].filter(Boolean);
 }
 const wordVerticalValues: Record<string, string> = {
@@ -1069,7 +1084,11 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
       label: interfaceCopy('工作表 · {{v0}}', { v0: sheet.name }),
       content: [
         `名称：${sheet.name} · 顺序：${index + 1}`,
-        sheet.tabColor !== undefined ? `标签颜色：${sheet.tabColor || '无'}` : '',
+        sheet.tabColor !== undefined
+          ? `标签颜色：${sheet.tabColor || '无'}`
+          : sheet.tabColored
+            ? '标签颜色：主题色'
+            : '',
         sheet.visibility
           ? `可见性：${sheet.visibility === 'veryHidden' ? '深度隐藏' : '隐藏'}`
           : sheet.hidden

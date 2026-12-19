@@ -1865,3 +1865,54 @@ it('shows Word character and paragraph format changes the labels now cover', () 
   expect(text).not.toContain('行距规则：exact');
   expect(text).not.toContain('制表位：36 pt left');
 });
+
+it('shows a worksheet view zoom, ruler and page-header option change', () => {
+  const before: OfficeInspectResult = {
+    sheets: [{ sheetId: 's1', name: '数据', rowCount: 5, cells: [] }]
+  };
+  const after: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 5,
+        cells: [],
+        zoomScaleNormalView: 110,
+        zoomScalePageLayoutView: 90,
+        pageBreakZoom: 80,
+        zoomToFit: true,
+        showRuler: true,
+        hideWhitespace: true,
+        printHeaderScalesWithDoc: false,
+        printHeaderAlignWithMargins: false,
+        pivotRanges: ['A3:B6']
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('普通视图缩放：110%');
+  expect(text).toContain('页面视图缩放：90%');
+  expect(text).toContain('分页预览缩放：80%');
+  expect(text).toContain('按窗口缩放：是');
+  expect(text).toContain('显示标尺：是');
+  expect(text).toContain('分页预览隐藏空白：是');
+  expect(text).toContain('页眉页脚随页面缩放：否');
+  expect(text).toContain('页眉页脚对齐页边距：否');
+  expect(text).toContain('透视输出区域：A3:B6');
+});
+
+it('shows a theme-colored worksheet tab that carries no rgb value', () => {
+  const before: OfficeInspectResult = {
+    sheets: [{ sheetId: 's1', name: '数据', rowCount: 5, cells: [] }]
+  };
+  const after: OfficeInspectResult = {
+    sheets: [{ sheetId: 's1', name: '数据', rowCount: 5, cells: [], tabColored: true }]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  expect(container.textContent ?? '').toContain('标签颜色：主题色');
+});
