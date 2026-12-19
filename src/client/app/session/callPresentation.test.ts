@@ -780,6 +780,31 @@ it('names a slide layout instead of leaking its code and the setSlideLayout comm
   });
 });
 
+it('names a slide element stacking order instead of reusing the print order label', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setElementOrder', elementId: 'e1', order: 'front' },
+          { type: 'setElementOrder', elementId: 'e2', order: 'backward' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('"front"');
+  expect(JSON.stringify(view.input)).not.toContain('"backward"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '调整对象层次', 层次: '置于顶层' },
+      { 操作: '调整对象层次', 层次: '下移一层' }
+    ]
+  });
+});
+
 it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
   const receipt = {
     parameters: {
