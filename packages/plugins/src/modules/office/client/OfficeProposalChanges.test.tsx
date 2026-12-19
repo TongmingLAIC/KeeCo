@@ -2207,3 +2207,23 @@ it('shows a nested slide element and a sheet read-only reason code', () => {
   expect(text).toContain('［结构化工作簿］');
   expect(text).not.toContain('［structured_workbook］');
 });
+
+it('shows a sheet-structure constraint and rename lock change', () => {
+  const before: OfficeInspectResult = {
+    sheetStructureEditable: true,
+    sheetRenameEditable: true
+  };
+  const after: OfficeInspectResult = {
+    sheetStructureEditable: false,
+    sheetStructureReason: '当前文件受保护或含图表、透视表、外部链接，不能安全复制工作表',
+    sheetStructureConstraint: 'external_or_structured_references',
+    sheetRenameEditable: false
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('［含外部链接或结构化对象］');
+  expect(text).toContain('工作表重命名：否');
+  expect(text).not.toContain('［external_or_structured_references］');
+});
