@@ -256,6 +256,16 @@ export function OfficeSheetPrintPreview({
     for (let row = area.top; row <= area.bottom; row++) if (printedRowSet.has(row)) count++;
     return Math.max(1, count);
   };
+  // A merge's anchor can fall outside the print area or on a hidden row/column;
+  // its value lives at the stored top-left, but the printed anchor is the first
+  // printed cell inside the merge, or the whole merge disappears.
+  const mergeAnchor = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let column = area.left;
+    while (column <= area.right && !printedColumnSet.has(column)) column++;
+    let row = area.top;
+    while (row <= area.bottom && !printedRowSet.has(row)) row++;
+    return { column, row };
+  };
   // Page setup drives the browser's print page: paper size and orientation from
   // pageSetup, margins from pageMargins (inches). Absent keeps the browser
   // default, so a sheet without page setup prints exactly as before.
@@ -335,16 +345,22 @@ export function OfficeSheetPrintPreview({
       {showHeadings ? <th scope="row">{row}</th> : null}
       {columns.map((column) => {
         const address = `${sheetColumnName(column)}${row}`;
-        const cell = cells.get(address);
+        const merge = mergeAt(column, row);
+        const anchor = merge ? mergeAnchor(merge) : undefined;
+        // Only the printed anchor renders the merge; the rest of its cells are
+        // skipped so the table keeps the span.
+        if (merge && (column !== anchor!.column || row !== anchor!.row)) return null;
+        // The merge's value and format live at its stored top-left cell, which
+        // may sit outside the print area or on a hidden row/column.
+        const source = merge ? `${sheetColumnName(merge.left)}${merge.top}` : address;
+        const cell = cells.get(source);
         // A table style paints banding, header and first/last column
         // emphasis as inherited display; the cell's own format
         // overrides it, matching the grid.
         const format: XlsxCellFormat = {
-          ...sheetTableCellFormat(sheet.tables, address),
-          ...cellFormat(address)
+          ...sheetTableCellFormat(sheet.tables, source),
+          ...cellFormat(source)
         };
-        const merge = mergeAt(column, row);
-        if (merge && (merge.left !== column || merge.top !== row)) return null;
         // Draft quality skips fills and graphics; text, borders and
         // gridlines still print.
         const fillPattern = sheet.printDraft

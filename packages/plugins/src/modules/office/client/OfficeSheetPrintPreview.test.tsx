@@ -591,6 +591,32 @@ it('spans a merged area only over the rows that actually print', () => {
   expect(title.rowSpan).toBe(2);
 });
 
+it('prints the part of a merge whose anchor sits outside the print area', () => {
+  // The merge A1:B3 starts above the print area A2:B3; Excel prints its A2:B3
+  // part, so the visible anchor is A2, not the stored A1.
+  const merged = {
+    ...sheet,
+    rowCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 2 },
+    printArea: 'A2:B3',
+    mergedCells: ['A1:B3']
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={merged}
+      cells={new Map([['A1', { value: '合并' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const cell = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '合并'
+  );
+  expect(cell).toBeTruthy();
+  expect(cell!.rowSpan).toBe(2);
+  expect(cell!.colSpan).toBe(2);
+});
+
 it('repeats a print title row that sits above the print area', () => {
   const titled = {
     ...sheet,
