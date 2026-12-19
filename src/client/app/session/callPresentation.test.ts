@@ -948,6 +948,42 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names pptx theme, chart-placeholder and table-style fields instead of raw ids', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'insertSlide', clientRef: 'c', theme: 'tech' },
+          { type: 'applyTheme', theme: 'civic' },
+          {
+            type: 'insertChart',
+            sharePlaceholder: true,
+            slideId: 's',
+            clientRef: 'c',
+            chartType: 'column',
+            categories: ['A']
+          },
+          { type: 'setTableStyle', elementId: 'e', styleId: '{5C225BA2}' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"theme"', 'sharePlaceholder', 'styleId', 'tech', 'civic'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '新增幻灯片', 主题: '科技紫' },
+      { 操作: '应用主题', 主题: '政务' },
+      { 操作: '插入图表', 共享占位符: true, 图表类型: '柱形图', 分类: ['A'] },
+      { 操作: '设置表格样式', 表格样式: '{5C225BA2}' }
+    ]
+  });
+});
+
 it('names pptx text-edit overflow, soft-break and range fields instead of raw keys', () => {
   const receipt = {
     parameters: {

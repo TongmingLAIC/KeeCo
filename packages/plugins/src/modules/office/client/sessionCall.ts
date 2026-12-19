@@ -498,6 +498,9 @@ function officeCommands(value: unknown, language: string): unknown {
     order: '打印顺序',
     tableName: '表格名称',
     styleName: '表格样式',
+    styleId: '表格样式',
+    theme: '主题',
+    sharePlaceholder: '共享占位符',
     totalsRow: '汇总行',
     chartType: '图表类型',
     showValues: '显示数值',
@@ -930,6 +933,26 @@ function officeCommands(value: unknown, language: string): unknown {
     action: {
       insert: interfaceCopy('插入', {}, language),
       remove: interfaceCopy('移除', {}, language)
+    },
+    theme: {
+      briefing: interfaceCopy('商务汇报', {}, language),
+      launch: interfaceCopy('科技发布', {}, language),
+      defense: interfaceCopy('学术答辩', {}, language),
+      civic: interfaceCopy('政务', {}, language),
+      studio: interfaceCopy('创意', {}, language),
+      plain: interfaceCopy('极简', {}, language),
+      business: interfaceCopy('简约商务', {}, language),
+      training: interfaceCopy('培训讲义', {}, language),
+      report: interfaceCopy('项目汇报', {}, language),
+      tech: interfaceCopy('科技紫', {}, language),
+      vibrant: interfaceCopy('活力暖橙', {}, language),
+      finance: interfaceCopy('稳健墨绿', {}, language),
+      government: interfaceCopy('政务庄重', {}, language),
+      medical: interfaceCopy('医疗健康', {}, language),
+      education: interfaceCopy('教育学堂', {}, language),
+      legal: interfaceCopy('法务严谨', {}, language),
+      industrial: interfaceCopy('智能制造', {}, language),
+      luxury: interfaceCopy('轻奢雅金', {}, language)
     },
     bulletNumberType: {
       arabicPeriod: interfaceCopy('阿拉伯数字加句点', {}, language),
