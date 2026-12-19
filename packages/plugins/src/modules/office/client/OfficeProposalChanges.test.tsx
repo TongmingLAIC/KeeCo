@@ -796,6 +796,29 @@ it('shows pptx table cell fill/anchor and style banding changes in Chinese', () 
   expect(text).not.toContain('center');
 });
 
+it('shows workbook named ranges, calculation mode and cell styles in Chinese', () => {
+  const before: OfficeInspectResult = {
+    definedNames: [{ name: 'Rate', refersTo: 'Sheet1!$A$1' }],
+    calcMode: 'auto',
+    cellStyles: [{ name: 'Header' }]
+  };
+  const after: OfficeInspectResult = {
+    definedNames: [{ name: 'Rate', refersTo: 'Sheet1!$B$1' }],
+    calcMode: 'manual',
+    cellStyles: [{ name: 'Header' }, { name: 'Total' }]
+  };
+  const changes = officeProposalChanges(before, after, false);
+  const names = changes.find((change) => change.key === 'workbook:names');
+  expect(names?.before).toContain('Rate：Sheet1!$A$1');
+  expect(names?.after).toContain('Rate：Sheet1!$B$1');
+  expect(changes.find((change) => change.key === 'workbook:calc')?.after).toContain(
+    '计算方式：手动'
+  );
+  expect(changes.find((change) => change.key === 'workbook:styles')?.after).toContain(
+    '样式：Header、Total'
+  );
+});
+
 it('shows spreadsheet print-setup changes in Chinese', () => {
   const before: OfficeInspectResult = {
     sheets: [{ sheetId: 's1', name: '表', cells: [] }]
