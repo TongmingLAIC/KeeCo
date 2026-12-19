@@ -9,6 +9,8 @@ import {
   type OfficeSelection
 } from '@keeco/shared/api/types/office';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
+import { officeSlideLayoutLabels } from './OfficePptAdvancedTools';
+import { officeThemeLayoutNames } from './officeThemeLayoutNames';
 
 type Entry = { label: string; content: string; format?: string };
 type Change = {
@@ -220,6 +222,18 @@ const readingOrderValues: Record<string, string> = {
   '1': '从左到右',
   '2': '从右到左'
 };
+// Slide transitions carry the OOXML show-effect code; name them like the
+// transition picker does.
+const transitionValues: Record<string, string> = {
+  none: '无',
+  fade: '淡入淡出',
+  push: '推入',
+  wipe: '擦除',
+  cover: '覆盖',
+  zoom: '缩放',
+  flip: '翻转',
+  cut: '切换'
+};
 // Chart kind is a document-model code; name it as the chart composer does.
 const chartKindValues: Record<string, string> = {
   column: '柱形图',
@@ -248,6 +262,27 @@ const pdfAnnotationTypes: Record<string, string> = {
   Stamp: '图章',
   Popup: '弹出注释'
 };
+function slideLayoutLabel(layout: string): string {
+  return officeThemeLayoutNames[layout] ?? officeSlideLayoutLabels[layout] ?? layout;
+}
+/** The slide-level facts a deck edits besides its elements: layout, footer,
+ *  page-number placeholder, hidden flag, background and show transition. */
+function describeSlide(slide: NonNullable<OfficeInspectResult['slides']>[number]): string {
+  const transition = slide.transition;
+  const lines = [
+    slide.layout ? `版式：${slideLayoutLabel(slide.layout)}` : '',
+    slide.footer !== undefined ? `页脚：${slide.footer || '无'}` : '',
+    slide.slideNumber ? '显示页码：是' : '',
+    slide.hidden ? '隐藏：是' : '',
+    slide.backgroundColor ? `背景：${slide.backgroundColor}` : '',
+    transition
+      ? `切换效果：${transitionValues[transition.effect] ?? transition.effect}${
+          transition.durationMs !== undefined ? `（${transition.durationMs} 毫秒）` : ''
+        }`
+      : ''
+  ];
+  return lines.filter(Boolean).join('\n');
+}
 function elementLabel(name: string, kind: string): string {
   if (/title/i.test(name)) return '标题';
   if (/(body|content|text)/i.test(name)) return '正文';
@@ -336,7 +371,9 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
   view.slides?.forEach((slide, index) => {
     result.set(`slide:${slide.slideId}`, {
       label: interfaceCopy('幻灯片 · {{v0}}', { v0: index + 1 }),
-      content: `顺序：${index + 1}\n备注：${slide.notes || '无'}`
+      content: [`顺序：${index + 1}`, `备注：${slide.notes || '无'}`, describeSlide(slide)]
+        .filter(Boolean)
+        .join('\n')
     });
     slide.elements.forEach((element) =>
       result.set(`element:${element.elementId}`, {

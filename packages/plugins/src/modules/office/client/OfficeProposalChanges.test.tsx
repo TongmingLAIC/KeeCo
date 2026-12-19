@@ -648,6 +648,49 @@ it('names the chart kind in Chinese instead of leaking the raw kind code', () =>
   expect(container.textContent).not.toContain('图表类型：column');
 });
 
+it('shows slide layout, footer, page-number, hidden and transition changes in Chinese', () => {
+  const before: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [],
+        notes: '备注',
+        layout: 'cover',
+        footer: '旧页脚',
+        transition: { effect: 'none' }
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [],
+        notes: '备注',
+        layout: 'agenda',
+        footer: '新页脚',
+        slideNumber: true,
+        hidden: true,
+        backgroundColor: '#112233',
+        transition: { effect: 'fade', durationMs: 500 }
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('版式：封面');
+  expect(text).toContain('版式：目录');
+  expect(text).toContain('页脚：新页脚');
+  expect(text).toContain('显示页码：是');
+  expect(text).toContain('隐藏：是');
+  expect(text).toContain('背景：#112233');
+  expect(text).toContain('切换效果：淡入淡出（500 毫秒）');
+  expect(text).not.toContain('切换效果：fade');
+  expect(text).not.toContain('版式：agenda');
+});
+
 it('names a non-text PDF annotation in Chinese instead of leaking its PDF subtype', () => {
   const pdf: OfficeInspectResult = {
     pages: [
