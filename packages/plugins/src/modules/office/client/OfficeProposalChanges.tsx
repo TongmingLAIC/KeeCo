@@ -449,7 +449,19 @@ function describeWordBlock(block: DocxBlock): string[] {
     ...(block.textBoxes ?? []).map(
       (box) => `文本框：${box.text}（${box.widthPt} × ${box.heightPt} pt）`
     ),
-    ...(block.ruby ?? []).map((guide) => `注音：${guide.text}（${guide.rubyText}）`)
+    ...(block.ruby ?? []).map((guide) => `注音：${guide.text}（${guide.rubyText}）`),
+    // A run's link target and footnote/endnote reference are carried on the
+    // run, not the paragraph text, so a text-only diff drops them.
+    ...(block.runs ?? []).flatMap((run, index) => {
+      const parts = [
+        run.link ? `链接：${run.link}` : '',
+        run.note ? `${run.note.kind === 'footnote' ? '脚注' : '尾注'} ${run.note.id}` : ''
+      ].filter(Boolean);
+      return parts.length ? [`片段 ${index + 1}（${run.text}）：${parts.join('、')}`] : [];
+    }),
+    ...(block.textBaseFormat
+      ? [`基础格式：${describe({ ...block.textBaseFormat }).replace(/\n/g, '、')}`]
+      : [])
   ].filter(Boolean);
   return lines;
 }
@@ -808,7 +820,12 @@ function describeDocument(view: OfficeInspectResult): string[] {
     ...layoutLines,
     view.documentBackground ? `页面背景：${view.documentBackground}` : '',
     theme ? `主题：${theme.label}` : '',
-    view.masterBackground?.startsWith('#') ? `母版背景：${view.masterBackground}` : ''
+    view.masterBackground?.startsWith('#') ? `母版背景：${view.masterBackground}` : '',
+    // Footnote/endnote text is a separate story from the body; a change to the
+    // note's words never touches a block's text.
+    ...(view.notes ?? []).map(
+      (note) => `${note.kind === 'footnote' ? '脚注' : '尾注'} ${note.id}：${note.text}`
+    )
   ].filter(Boolean);
 }
 function entries(view?: OfficeInspectResult): Map<string, Entry> {
