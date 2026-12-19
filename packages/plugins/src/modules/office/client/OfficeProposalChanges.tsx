@@ -1000,6 +1000,11 @@ function describeSheetStructure(sheet: XlsxSheet): string[] {
     sheet.deleteBlocked ? `不可删除${sheet.deleteReason ? `：${sheet.deleteReason}` : ''}` : ''
   ].filter(Boolean);
 }
+const capabilityValues: Record<string, string> = {
+  preserveOnly: '仅保留',
+  readOnly: '只读',
+  rejected: '不支持'
+};
 const imageReasonValues: Record<string, string> = {
   external: '外部图片',
   unsupported: '不支持的格式',
@@ -1292,6 +1297,9 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
     view.sheetStructureEditable === false
       ? `工作表结构可编辑：否${view.sheetStructureReason ? `（${view.sheetStructureReason}）` : ''}`
       : '',
+    view.annotationEditable === false ? '批注可编辑：否' : '',
+    view.pageRotationEditable === false ? '页面旋转可编辑：否' : '',
+    view.pageStructureEditable === false ? '页面结构可编辑：否' : '',
     view.encoding ? `编码：${encodingValues[view.encoding] ?? view.encoding}` : '',
     view.characterCount !== undefined ? `字符数：${view.characterCount}` : '',
     view.lineCount !== undefined ? `行数：${view.lineCount}` : '',
@@ -1322,6 +1330,10 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
         content: [
           element.text,
           ...describeGeometry(element),
+          element.capability !== 'editableVerified'
+            ? `可编辑文字：否（${capabilityValues[element.capability] ?? element.capability}）`
+            : '',
+          element.transformEditable === false ? '可变换：否' : '',
           describe(element as unknown as Record<string, unknown>),
           ...describeParagraphs(element),
           ...describeTableStyle(element),
@@ -1364,6 +1376,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
       content: [
         block.text,
         block.type === 'table' ? `${block.rows} 行 × ${block.columns} 列` : '',
+        block.editable === false ? '可编辑：否' : '',
         // A heading's outline level and a list item's numbering are carried on
         // the block, not in its text or format, so the text diff drops them.
         block.outlineLevel !== undefined && block.outlineLevel < 9
@@ -1502,7 +1515,9 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
           v0: page.page,
           v1: interfaceCopy(pdfAnnotationTypes[note.type] ?? note.type)
         }),
-        content: `${note.text}\n位置：${note.rect.join(', ')} pt`
+        content: `${note.text}\n位置：${note.rect.join(', ')} pt${
+          note.editable === false ? '\n可编辑：否' : ''
+        }`
       })
     );
   });
