@@ -329,7 +329,12 @@ function officeCommands(value: unknown, language: string): unknown {
     setDefinedName: interfaceCopy('设置名称', {}, language),
     deleteDefinedName: interfaceCopy('删除名称', {}, language),
     setRangeStyle: interfaceCopy('设置区域样式', {}, language),
-    setConditionalFormat: interfaceCopy('设置条件格式', {}, language)
+    setConditionalFormat: interfaceCopy('设置条件格式', {}, language),
+    setTableCellStyle: interfaceCopy('设置表格单元格样式', {}, language),
+    setTableShading: interfaceCopy('设置表格底纹', {}, language),
+    setTableRowStyle: interfaceCopy('设置表格行样式', {}, language),
+    setTableBorders: interfaceCopy('设置表格边框', {}, language),
+    setTableWidth: interfaceCopy('设置表格宽度', {}, language)
   };
   const fields: Record<string, string> = {
     type: '操作',
@@ -462,7 +467,20 @@ function officeCommands(value: unknown, language: string): unknown {
     numberFormat: '数字格式',
     rule: '规则',
     fill: '填充',
-    expression: '公式条件'
+    expression: '公式条件',
+    background: '背景',
+    verticalAlign: '垂直对齐',
+    horizontalAlign: '水平对齐',
+    hideMark: '隐藏标记',
+    fitText: '适应文字',
+    noWrap: '不换行',
+    cellMarginPt: '单元格边距',
+    textDirection: '文字方向',
+    repeatHeader: '重复标题行',
+    cantSplit: '禁止跨页',
+    rowHeightPt: '行高',
+    heightRule: '高度规则',
+    percent: '百分比'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
@@ -495,7 +513,8 @@ function officeCommands(value: unknown, language: string): unknown {
       pageLayout: interfaceCopy('页面布局', {}, language),
       pageBreakPreview: interfaceCopy('分页预览', {}, language),
       auto: interfaceCopy('自动', {}, language),
-      manual: interfaceCopy('手动', {}, language)
+      manual: interfaceCopy('手动', {}, language),
+      full: interfaceCopy('通栏', {}, language)
     },
     target: {
       header: interfaceCopy('页眉', {}, language),
@@ -535,6 +554,35 @@ function officeCommands(value: unknown, language: string): unknown {
       area: interfaceCopy('面积图', {}, language),
       pie: interfaceCopy('饼图', {}, language),
       doughnut: interfaceCopy('圆环图', {}, language)
+    },
+    verticalAlign: {
+      top: interfaceCopy('顶端对齐', {}, language),
+      center: interfaceCopy('居中', {}, language),
+      bottom: interfaceCopy('底端对齐', {}, language),
+      baseline: interfaceCopy('基线', {}, language),
+      superscript: interfaceCopy('上标', {}, language),
+      subscript: interfaceCopy('下标', {}, language)
+    },
+    horizontalAlign: {
+      left: interfaceCopy('左对齐', {}, language),
+      center: interfaceCopy('居中', {}, language),
+      right: interfaceCopy('右对齐', {}, language)
+    },
+    textDirection: {
+      lrTb: interfaceCopy('从左到右', {}, language),
+      tbRl: interfaceCopy('从上到下（右）', {}, language),
+      btLr: interfaceCopy('从下到上', {}, language)
+    },
+    heightRule: {
+      auto: interfaceCopy('自动', {}, language),
+      atLeast: interfaceCopy('最小值', {}, language),
+      exact: interfaceCopy('固定值', {}, language)
+    },
+    border: {
+      box: interfaceCopy('全部边框', {}, language),
+      outer: interfaceCopy('外侧边框', {}, language),
+      horizontal: interfaceCopy('水平线', {}, language),
+      none: interfaceCopy('无边框', {}, language)
     }
   };
   const label = (key: string, entry: unknown) => {
