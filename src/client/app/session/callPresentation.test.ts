@@ -948,6 +948,31 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names pptx background colour keywords instead of raw tokens', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setMasterBackground', color: 'transparent' },
+          { type: 'setSlideBackground', slideId: 's', color: 'inherit' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['transparent', 'inherit'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置母版背景', 颜色: '透明' },
+      { 操作: '设置幻灯片背景', 颜色: '跟随母版' }
+    ]
+  });
+});
+
 it('names pptx theme-colour slots and chart-series fields instead of raw keys', () => {
   const receipt = {
     parameters: {
