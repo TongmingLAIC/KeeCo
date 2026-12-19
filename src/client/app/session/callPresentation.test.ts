@@ -948,6 +948,27 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names the pptx rearrange-theme variant instead of leaking its raw id', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'rearrangeTheme', theme: 'civic', variant: 'government' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['"variant"', 'government'])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '调整主题配色', 主题: '政务', 配色: '政务庄重' }]
+  });
+});
+
 it('names pptx picture-placement and canvas-headline nested fields', () => {
   const receipt = {
     parameters: {
