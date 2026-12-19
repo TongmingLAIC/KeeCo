@@ -1990,3 +1990,68 @@ it('shows a Word block section, text segments and an unpreviewable image reason'
   expect(text).toContain('图片（img1）：不可预览（外部图片）');
   expect(text).not.toContain('不可预览（external）');
 });
+
+it('shows a slide canvas size and layout catalog change', () => {
+  const before: OfficeInspectResult = {
+    pageWidthEmu: 9144000,
+    pageHeightEmu: 6858000,
+    layouts: ['标题幻灯片']
+  };
+  const after: OfficeInspectResult = {
+    pageWidthEmu: 12192000,
+    pageHeightEmu: 6858000,
+    layouts: ['标题幻灯片', '目录', '结尾']
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('画布：960 × 540 pt');
+  expect(text).toContain('版式：标题幻灯片、目录、结尾');
+  expect(text).toContain('画布：720 × 540 pt');
+});
+
+it('shows a PDF text layer word count and view box', () => {
+  const before: OfficeInspectResult = {
+    pages: [
+      {
+        page: 1,
+        widthPt: 600,
+        heightPt: 800,
+        rotation: 0,
+        viewBox: [0, 0, 600, 800],
+        annotations: []
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    pages: [
+      {
+        page: 1,
+        widthPt: 600,
+        heightPt: 800,
+        rotation: 0,
+        viewBox: [10, 20, 610, 820],
+        annotations: [],
+        textLayer: {
+          source: 'pdftotext-bbox-layout',
+          coordinateSpace: 'displayedCropPageTopLeftPt',
+          widthPt: 600,
+          heightPt: 800,
+          words: [
+            { index: 0, flow: 0, line: 0, text: '你好', rect: [10, 20, 30, 36] },
+            { index: 1, flow: 0, line: 0, text: '世界', rect: [40, 20, 60, 36] }
+          ],
+          truncated: true,
+          omittedWords: 3
+        }
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('视图框：10, 20, 610, 820 pt');
+  expect(text).toContain('文字层：2 词（省略 3 词）');
+});
