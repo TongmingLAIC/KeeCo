@@ -334,7 +334,7 @@ it('surfaces native chart data changes for proposal review', () => {
   next.slides[0]!.elements[0]!.chart.series[0]!.values = [20, 28];
   const changes = officeProposalChanges(base, next);
   expect(changes).toHaveLength(1);
-  expect(changes[0]?.after).toContain('收入：20、28');
+  expect(changes[0]?.after).toContain('收入（#396FC5）：20、28');
 });
 
 it('locates an existing native PDF annotation, but not a newly proposed or missing note', () => {
@@ -2273,4 +2273,40 @@ it('shows the page-setup details beyond size and margins', () => {
   expect(text).toContain('行网格：20 pt');
   expect(text).toContain('行号：连续编号');
   expect(text).not.toContain('行号：continuous');
+});
+
+it('shows a pptx table cell editability and a chart series color change', () => {
+  const before: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'e1',
+            kind: 'chart',
+            name: '图表',
+            capability: 'editableVerified',
+            text: '',
+            paragraphs: [],
+            cells: [{ row: 0, column: 0, text: 'A', editable: true }],
+            chart: {
+              kind: 'column',
+              categories: ['Q1'],
+              series: [{ name: '华东', values: [1], color: 'FF0000' }]
+            }
+          }
+        ]
+      }
+    ]
+  };
+  const after = structuredClone(before);
+  after.slides![0]!.elements[0]!.cells![0]!.editable = false;
+  after.slides![0]!.elements[0]!.chart!.series[0]!.color = '00FF00';
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('表格 1,1：A（不可编辑）');
+  expect(text).toContain('华东（#00FF00）：1');
+  expect(text).toContain('华东（#FF0000）：1');
 });
