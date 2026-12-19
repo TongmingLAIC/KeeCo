@@ -893,6 +893,10 @@ function officeCommands(value: unknown, language: string): unknown {
       cover: interfaceCopy('填充', {}, language),
       contain: interfaceCopy('完整显示', {}, language)
     },
+    color: {
+      transparent: interfaceCopy('透明', {}, language),
+      inherit: interfaceCopy('跟随母版', {}, language)
+    },
     effect: {
       none: interfaceCopy('无', {}, language),
       fade: interfaceCopy('淡入淡出', {}, language),
