@@ -648,6 +648,43 @@ it('names the chart kind in Chinese instead of leaking the raw kind code', () =>
   expect(container.textContent).not.toContain('图表类型：column');
 });
 
+it('shows Word table cell shading/alignment and row height changes in Chinese', () => {
+  const before: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 't1',
+        type: 'table',
+        rows: 1,
+        columns: 1,
+        cells: [
+          {
+            row: 0,
+            column: 0,
+            rowSpan: 1,
+            columnSpan: 1,
+            children: [],
+            background: 'FFFFFF',
+            verticalAlign: 'top'
+          }
+        ],
+        rowStyles: [{ row: 0, repeatHeader: true, heightPt: 20 }]
+      }
+    ]
+  };
+  const after = structuredClone(before);
+  after.blocks![0]!.cells![0]!.background = 'FF0000';
+  after.blocks![0]!.cells![0]!.verticalAlign = 'middle';
+  after.blocks![0]!.rowStyles = [{ row: 0, cantSplit: true, heightPt: 30 }];
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('填充：#FF0000');
+  expect(text).toContain('垂直对齐：居中');
+  expect(text).toContain('第 1 行：行高：30、不跨页');
+  expect(text).toContain('第 1 行：行高：20、重复标题行');
+});
+
 it('shows pptx table cell fill/anchor and style banding changes in Chinese', () => {
   const table = (cells: unknown, tableStyle: unknown) =>
     ({
