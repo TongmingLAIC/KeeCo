@@ -394,6 +394,60 @@ it('locates an existing native PDF annotation, but not a newly proposed or missi
   expect(screen.queryByRole('button', { name: /定位到/ })).toBeNull();
 });
 
+it('shows pptx element line, shadow and anchor changes in Chinese instead of leaking codes', () => {
+  const before: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'e1',
+            name: '形状',
+            kind: 'shape',
+            capability: 'editableVerified',
+            text: '',
+            paragraphs: [],
+            lineColor: '#000000',
+            lineDash: 'solid'
+          }
+        ]
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            ...before.slides![0].elements[0],
+            lineColor: '#FF0000',
+            lineWidthPt: 2,
+            lineDash: 'dash',
+            shadow: true,
+            textAnchor: 'center',
+            autoFit: 'shrinkText',
+            shapePreset: 'roundRect'
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('线条颜色：#FF0000');
+  expect(text).toContain('线条宽度：2');
+  expect(text).toContain('线型：虚线');
+  expect(text).toContain('阴影：是');
+  expect(text).toContain('文字锚点：居中');
+  expect(text).toContain('自动调整：缩小文字');
+  expect(text).toContain('形状：圆角矩形');
+  expect(text).not.toContain('线型：dash');
+  expect(text).not.toContain('shrinkText');
+});
+
 it('shows xlsx cell format fields like wrap, vert-align, fill pattern and rotation in Chinese', () => {
   const before: OfficeInspectResult = {
     sheets: [
