@@ -538,6 +538,24 @@ function officeCommands(value: unknown, language: string): unknown {
     lineDash: '线型',
     textAnchor: '文字锚点',
     autoFit: '自动调整',
+    xEmu: '水平位置',
+    yEmu: '垂直位置',
+    cxEmu: '宽度',
+    cyEmu: '高度',
+    rotationDeg: '旋转角度',
+    flipH: '水平翻转',
+    flipV: '垂直翻转',
+    brightness: '亮度',
+    contrast: '对比度',
+    transparency: '透明度',
+    grayscale: '灰度',
+    spacingEmu: '间距',
+    crop: '裁剪',
+    left: '左',
+    top: '上',
+    right: '右',
+    bottom: '下',
+    size: '比例',
     bullet: '项目符号',
     bulletNumberType: '编号类型',
     indentLevel: '缩进级别',
@@ -821,6 +839,10 @@ function officeCommands(value: unknown, language: string): unknown {
       vert270: interfaceCopy('竖排（逆时针）', {}, language),
       eaVert: interfaceCopy('东亚竖排', {}, language)
     },
+    size: {
+      standard: interfaceCopy('标准', {}, language),
+      widescreen: interfaceCopy('宽屏', {}, language)
+    },
     effect: {
       none: interfaceCopy('无', {}, language),
       fade: interfaceCopy('淡入淡出', {}, language),
@@ -1076,7 +1098,7 @@ function officeCommands(value: unknown, language: string): unknown {
             ])
           )
         : entry;
-  const NESTED_OBJECT_KEYS = new Set(['style', 'rule', 'pageLayout', 'ranges', 'tabStops']);
+  const NESTED_OBJECT_KEYS = new Set(['style', 'rule', 'pageLayout', 'ranges', 'tabStops', 'crop']);
   // `order` means print order for xlsx setPageOrder but stacking depth for pptx
   // setElementOrder; the shared field label would misname the latter.
   const fieldLabel = (commandType: unknown, key: string) =>
