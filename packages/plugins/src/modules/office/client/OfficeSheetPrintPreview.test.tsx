@@ -527,6 +527,45 @@ it('repeats the print title rows on every page as a header block', () => {
   expect(bodyRows.map((row) => row.textContent).join('|')).toContain('铅笔');
 });
 
+it('repeats the print title columns at the left of the printed sheet', () => {
+  const titled = {
+    ...sheet,
+    window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 3 },
+    // The print area starts at B, so Excel still repeats the title column A.
+    printArea: 'B1:C2',
+    printTitles: { columns: 'A:A' }
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={titled}
+      cells={
+        new Map([
+          ['A1', { value: '序号' }],
+          ['A2', { value: '1' }],
+          ['B1', { value: '产品' }],
+          ['B2', { value: '铅笔' }],
+          ['C1', { value: '销量' }],
+          ['C2', { value: '120' }]
+        ])
+      }
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  // Column A sits left of the print area and repeats as the first column.
+  const headerCells = [...container.querySelectorAll('thead tr')]
+    .flatMap((row) => [...row.querySelectorAll('th')])
+    .map((cell) => cell.textContent);
+  expect(headerCells).toContain('A');
+  const bodyRows = [...container.querySelectorAll<HTMLTableRowElement>('tbody tr')];
+  // cells[0] is the row-number header; the repeated title column follows it.
+  expect(bodyRows[0]!.cells[1]!.textContent).toContain('序号');
+  expect(bodyRows[1]!.cells[1]!.textContent).toContain('1');
+  // The print area's own columns still print after the repeated title column.
+  expect(bodyRows[0]!.textContent).toContain('产品');
+  expect(bodyRows[0]!.textContent).toContain('销量');
+});
+
 it('warns when the sheet is only partially loaded before printing', () => {
   render(
     <OfficeSheetPrintPreview

@@ -150,10 +150,35 @@ export function OfficeSheetPrintPreview({
     { length: printedRows.count },
     (_, index) => printedRows.start + index
   ).filter((row) => !hiddenRows.has(row));
-  const columns = Array.from(
+  const areaColumns = Array.from(
     { length: printedColumns.count },
     (_, index) => printedColumns.start + index
   ).filter((column) => !hiddenColumns.has(sheetColumnName(column)));
+  // Print titles repeat their columns at the left of every printed page. The
+  // preview is one continuous table, so a title column sits left of the print
+  // area's own columns rather than repeating per browser page; a title column
+  // already inside the print area prints once, matching Excel.
+  const titleColumnBounds = (() => {
+    const match = /^([A-Za-z]{1,3}):([A-Za-z]{1,3})$/.exec(sheet.printTitles?.columns ?? '');
+    if (!match) return undefined;
+    const index = (letters: string) =>
+      [...letters.toUpperCase()].reduce(
+        (value, letter) => value * 26 + letter.charCodeAt(0) - 64,
+        0
+      );
+    const left = index(match[1]!);
+    const right = index(match[2]!);
+    return left <= right ? { left, right } : undefined;
+  })();
+  const titleColumns = titleColumnBounds
+    ? Array.from(
+        { length: titleColumnBounds.right - titleColumnBounds.left + 1 },
+        (_, offset) => titleColumnBounds.left + offset
+      ).filter(
+        (column) => !areaColumns.includes(column) && !hiddenColumns.has(sheetColumnName(column))
+      )
+    : [];
+  const columns = [...titleColumns, ...areaColumns];
   // A manual row page break at id=N starts a new page after row N, and a manual
   // column page break at id=N starts a new page before column N.
   const rowBreakAfter = new Set(sheet.rowPageBreaks ?? []);
