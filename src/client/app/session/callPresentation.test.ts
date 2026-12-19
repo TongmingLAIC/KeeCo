@@ -948,6 +948,32 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names the xlsx reorder-range-rows source rows field', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'reorderRangeRows',
+            sheetId: 's1',
+            range: 'A1:B4',
+            sourceRows: [0, 1],
+            toIndex: 2
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('sourceRows');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '排序', 单元格区域: 'A1:B4', 源行: [0, 1], 目标位置: 2 }]
+  });
+});
+
 it('names xlsx paper-size codes Letter and Legal while keeping A-series', () => {
   const receipt = {
     parameters: {
