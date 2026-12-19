@@ -119,3 +119,18 @@
     box-shadow: none;
   }
 }
+/* headerFooter@oddHeader/oddFooter print above and below the value grid, at
+   the page edges Excel reserves for them. */
+.office-sheet-print-header,
+.office-sheet-print-footer {
+  align-self: stretch;
+  padding: 0 6px;
+  color: var(--keeco-color-text-secondary);
+  font-size: 12px;
+}
+.office-sheet-print-header {
+  margin-bottom: -8px;
+}
+.office-sheet-print-footer {
+  margin-top: -8px;
+}

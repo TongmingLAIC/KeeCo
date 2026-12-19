@@ -810,3 +810,25 @@ it('centers the printed area vertically when verticalCentered is set', () => {
   // printOptions@verticalCentered centers the printed area on the page vertically.
   expect(pages().classList.contains('is-vertical-centered')).toBe(true);
 });
+
+it('prints the saved header and footer text above and below the sheet', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={
+        {
+          ...sheet,
+          printHeaderFooter: { header: '&C季度报告 &A', footer: '内部资料' }
+        } as XlsxSheet
+      }
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  // The sheet-name code expands to the tab name; the remaining Excel header
+  // codes are stripped because the browser paginates the preview itself.
+  expect(within(dialog).getByText('季度报告 销售')).toBeTruthy();
+  expect(within(dialog).getByText('内部资料')).toBeTruthy();
+});
