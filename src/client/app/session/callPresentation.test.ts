@@ -638,6 +638,26 @@ it('names a cell reading order number instead of leaking the raw value', () => {
   });
 });
 
+it('names a cell border line style instead of leaking its raw value', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', style: { border: 'thin' } }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('"thin"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置单元格样式', 单元格: 'A1', 样式: { 边框: '细线' } }]
+  });
+});
+
 it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
   const receipt = {
     parameters: {

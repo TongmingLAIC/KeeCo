@@ -681,7 +681,14 @@ function officeCommands(value: unknown, language: string): unknown {
       box: interfaceCopy('全部边框', {}, language),
       outer: interfaceCopy('外侧边框', {}, language),
       horizontal: interfaceCopy('水平线', {}, language),
-      none: interfaceCopy('无边框', {}, language)
+      none: interfaceCopy('无边框', {}, language),
+      '': interfaceCopy('无边框', {}, language),
+      thin: interfaceCopy('细线', {}, language),
+      medium: interfaceCopy('中等线', {}, language),
+      thick: interfaceCopy('粗线', {}, language),
+      dashed: interfaceCopy('虚线', {}, language),
+      dotted: interfaceCopy('点线', {}, language),
+      double: interfaceCopy('双线', {}, language)
     },
     align: {
       left: interfaceCopy('左对齐', {}, language),
