@@ -786,6 +786,22 @@ const pageNumberFormatValues: Record<string, string> = {
   upperLetter: '大写字母',
   lowerLetter: '小写字母'
 };
+const encodingValues: Record<string, string> = {
+  'utf-8': 'UTF-8',
+  'utf-8-bom': 'UTF-8（含 BOM）',
+  'utf-16le': 'UTF-16 小端',
+  'utf-16be': 'UTF-16 大端'
+};
+// statistics keys per engine: docx paragraphs/tables/characters, xlsx
+// sheets/rows, pdf pages.
+const statisticValues: Record<string, string> = {
+  paragraphs: '段落数',
+  tables: '表格数',
+  characters: '字符数',
+  sheets: '工作表数',
+  rows: '行数',
+  pages: '页数'
+};
 const textPositionStatusValues: Record<string, string> = {
   partial: '部分可定位',
   unavailable: '无法定位'
@@ -866,6 +882,24 @@ function paragraphStoryText(paragraph: WordPageStoryParagraph): string {
 function entries(view?: OfficeInspectResult): Map<string, Entry> {
   const result = new Map<string, Entry>();
   if (!view) return result;
+  // Document identity and totals: a renamed title or a changed page/character
+  // count is a real change but belongs to no slide, block, sheet or page.
+  const meta = [
+    view.title ? `标题：${view.title}` : '',
+    view.summary ? `摘要：${view.summary}` : '',
+    view.pageCount !== undefined ? `页数：${view.pageCount}` : '',
+    view.encoding ? `编码：${encodingValues[view.encoding] ?? view.encoding}` : '',
+    view.characterCount !== undefined ? `字符数：${view.characterCount}` : '',
+    view.lineCount !== undefined ? `行数：${view.lineCount}` : '',
+    ...Object.entries(view.statistics ?? {}).map(
+      ([key, value]) => `${statisticValues[key] ?? key}：${value}`
+    )
+  ].filter(Boolean);
+  if (meta.length)
+    result.set('document:meta', {
+      label: interfaceCopy('文档 · 概要'),
+      content: meta.join('\n')
+    });
   view.slides?.forEach((slide, index) => {
     result.set(`slide:${slide.slideId}`, {
       label: interfaceCopy('幻灯片 · {{v0}}', { v0: index + 1 }),

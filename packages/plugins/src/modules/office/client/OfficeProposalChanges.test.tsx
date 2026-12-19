@@ -1778,3 +1778,38 @@ it('shows a declared Word style, list definition and table style change', () => 
   expect(text).toContain('网格型：细线网格');
   expect(text).not.toContain('列表 1 · 第 1 级：%a) · lowerLetter');
 });
+
+it('shows a document title, page count and totals that no block carries', () => {
+  const before: OfficeInspectResult = {
+    title: '旧标题',
+    statistics: { paragraphs: 8, characters: 2000 }
+  };
+  const after: OfficeInspectResult = {
+    title: '季度报告',
+    pageCount: 12,
+    statistics: { paragraphs: 10, tables: 2, characters: 3000 }
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('标题：季度报告');
+  expect(text).toContain('页数：12');
+  expect(text).toContain('段落数：10');
+  expect(text).toContain('表格数：2');
+  expect(text).toContain('字符数：3000');
+  expect(text).toContain('标题：旧标题');
+});
+
+it('shows a plain-text encoding and character/line count change', () => {
+  const before: OfficeInspectResult = { encoding: 'utf-8', characterCount: 100, lineCount: 10 };
+  const after: OfficeInspectResult = { encoding: 'utf-16le', characterCount: 120, lineCount: 12 };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('编码：UTF-16 小端');
+  expect(text).toContain('字符数：120');
+  expect(text).toContain('行数：12');
+  expect(text).not.toContain('编码：utf-16le');
+});
