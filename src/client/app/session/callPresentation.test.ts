@@ -948,6 +948,24 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names the xlsx default-column-width command instead of its raw type', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([{ type: 'setDefaultColumnWidth', sheetId: 's1', width: 12 }])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('setDefaultColumnWidth');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置默认列宽', 宽度: 12 }]
+  });
+});
+
 it('names the xlsx default-row-height command instead of its raw type', () => {
   const receipt = {
     parameters: {
