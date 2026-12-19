@@ -948,6 +948,66 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names docx image commands and alt text while hiding image locators', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'insertImage',
+            blockId: 'p1',
+            segmentIndex: 0,
+            start: 5,
+            assetId: 'asset-internal',
+            widthPt: 100,
+            heightPt: 50,
+            alt: '示意图'
+          },
+          {
+            type: 'replaceImage',
+            blockId: 'p1',
+            imageId: 'image-internal',
+            imageIndex: 0,
+            assetId: 'asset-internal'
+          },
+          {
+            type: 'setImageProperties',
+            blockId: 'p1',
+            imageId: 'image-internal',
+            imageIndex: 0,
+            widthPt: 100,
+            alt: '示意图'
+          },
+          { type: 'deleteImage', blockId: 'p1', imageId: 'image-internal', imageIndex: 0 }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    '"replaceImage"',
+    '"setImageProperties"',
+    '"deleteImage"',
+    'image-internal',
+    '"imageId"',
+    'imageIndex',
+    '"alt"',
+    'asset-internal'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '插入图片', 片段序号: 0, 起始位置: 5, 宽度: 100, 高度: 50, 替代文字: '示意图' },
+      { 操作: '替换图片' },
+      { 操作: '设置图片属性', 宽度: 100, 替代文字: '示意图' },
+      { 操作: '删除图片' }
+    ]
+  });
+});
+
 it('names the docx document-background none keyword instead of the raw token', () => {
   const receipt = {
     parameters: {
