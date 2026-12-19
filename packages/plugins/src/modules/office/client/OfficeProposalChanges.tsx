@@ -110,7 +110,10 @@ const styleLabels: Record<string, string> = {
   bullet: '项目符号',
   bulletChar: '符号字符',
   bulletColor: '符号颜色',
-  bulletNumberType: '编号类型'
+  bulletNumberType: '编号类型',
+  textColumns: '分栏',
+  textDirection: '文字方向',
+  hyperlink: '链接'
 };
 // align carries a horizontal-alignment code from the engine's document model
 // (pptx/docx: left/center/right/justify/distribute; xlsx adds fill and the
@@ -324,6 +327,11 @@ const bulletNumberTypeValues: Record<string, string> = {
   romanLcPeriod: '小写罗马数字加句点',
   romanUcPeriod: '大写罗马数字加句点'
 };
+const textDirectionValues: Record<string, string> = {
+  vert: '竖排',
+  vert270: '竖排旋转 270°',
+  eaVert: '东亚竖排'
+};
 const codeValueLabels: Record<string, Record<string, string>> = {
   align: alignValues,
   bullet: bulletValues,
@@ -338,7 +346,8 @@ const codeValueLabels: Record<string, Record<string, string>> = {
   textAnchor: textAnchorValues,
   autoFit: autoFitValues,
   shapePreset: shapePresetValues,
-  readingOrder: readingOrderValues
+  readingOrder: readingOrderValues,
+  textDirection: textDirectionValues
 };
 const cellAnchorValues: Record<string, string> = {
   top: '顶端',
@@ -498,6 +507,13 @@ function describe(value: Record<string, unknown>) {
         ...(lum.contrast !== undefined ? [`对比度：${lum.contrast}`] : [])
       ]
     : [];
+  const crop = value['crop'] as
+    { left?: number; top?: number; right?: number; bottom?: number } | undefined;
+  const cropLines = crop
+    ? [
+        `裁剪：左 ${crop.left ?? 0}% · 上 ${crop.top ?? 0}% · 右 ${crop.right ?? 0}% · 下 ${crop.bottom ?? 0}%`
+      ]
+    : [];
   return [
     ...Object.entries(styleLabels).flatMap(([key, label]) => {
       const entry = value[key];
@@ -512,7 +528,8 @@ function describe(value: Record<string, unknown>) {
             : String(entry);
       return [`${label}：${text}`];
     }),
-    ...lumLines
+    ...lumLines,
+    ...cropLines
   ].join('\n');
 }
 function changedLines(before: string, after: string): [string, string] {
