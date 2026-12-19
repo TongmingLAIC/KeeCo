@@ -4,6 +4,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { isSourceDocumentFormat } from '@keeco/shared/domain/documentFormat';
 import {
   type DocxBlock,
+  type OfficeElement,
   type OfficeInspectResult,
   type OfficeSelection
 } from '@keeco/shared/api/types/office';
@@ -94,7 +95,21 @@ const styleLabels: Record<string, string> = {
   softEdgePt: '柔化边缘',
   shapePreset: '形状',
   textAnchor: '文字锚点',
-  autoFit: '自动调整'
+  autoFit: '自动调整',
+  highlightColor: '高亮颜色',
+  color: '文字颜色',
+  latin: '西文字体',
+  ea: '中文字体',
+  characterSpacingPt: '字符间距',
+  baseline: '基线',
+  lineSpacing: '行距',
+  spaceBeforePt: '段前间距',
+  spaceAfterPt: '段后间距',
+  indentLevel: '缩进级别',
+  bullet: '项目符号',
+  bulletChar: '符号字符',
+  bulletColor: '符号颜色',
+  bulletNumberType: '编号类型'
 };
 // align carries a horizontal-alignment code from the engine's document model
 // (pptx/docx: left/center/right/justify/distribute; xlsx adds fill and the
@@ -296,8 +311,22 @@ function wordBlockLabel(block: DocxBlock): string {
   if (!text.length) return block.type === 'paragraph' ? '空白段落' : location;
   return `${location} · ${text.slice(0, 28).join('')}${text.length > 28 || block.truncated ? '…' : ''}`;
 }
+const bulletValues: Record<string, string> = {
+  none: '无',
+  char: '字符',
+  number: '数字'
+};
+const bulletNumberTypeValues: Record<string, string> = {
+  arabicPeriod: '阿拉伯数字加句点',
+  alphaLcPeriod: '小写字母加句点',
+  alphaUcPeriod: '大写字母加句点',
+  romanLcPeriod: '小写罗马数字加句点',
+  romanUcPeriod: '大写罗马数字加句点'
+};
 const codeValueLabels: Record<string, Record<string, string>> = {
   align: alignValues,
+  bullet: bulletValues,
+  bulletNumberType: bulletNumberTypeValues,
   highlight: highlightValues,
   verticalAlign: verticalAlignValues,
   vertAlign: verticalAlignValues,
@@ -310,6 +339,34 @@ const codeValueLabels: Record<string, Record<string, string>> = {
   shapePreset: shapePresetValues,
   readingOrder: readingOrderValues
 };
+type Paragraph = OfficeElement['paragraphs'][number];
+/** A paragraph's own alignment, spacing and bullet, or empty when it inherits
+ *  every one of them. */
+function describeParagraph(paragraph: Paragraph): string {
+  return describe({
+    align: paragraph.align,
+    lineSpacing: paragraph.lineSpacing,
+    spaceBeforePt: paragraph.spaceBeforePt,
+    spaceAfterPt: paragraph.spaceAfterPt,
+    indentLevel: paragraph.indentLevel,
+    bullet: paragraph.bullet,
+    bulletChar: paragraph.bulletChar,
+    bulletColor: paragraph.bulletColor,
+    bulletNumberType: paragraph.bulletNumberType
+  }).replace(/\n/g, '、');
+}
+/** Each paragraph and each of its runs, so alignment and span formatting that
+ *  the element's own style fields do not carry stay reviewable. */
+function describeParagraphs(element: OfficeElement): string[] {
+  return (element.paragraphs ?? []).flatMap((paragraph, index) => {
+    const own = describeParagraph(paragraph);
+    const runs = (paragraph.runs ?? []).flatMap((run, runIndex) => {
+      const text = describe(run).replace(/\n/g, '、');
+      return text ? [`段落 ${index + 1} 片段 ${runIndex + 1}：${text}`] : [];
+    });
+    return [...(own ? [`段落 ${index + 1}：${own}`] : []), ...runs];
+  });
+}
 function describe(value: Record<string, unknown>) {
   const lum = value['lum'] as { brightness?: number; contrast?: number } | undefined;
   const lumLines = lum
@@ -373,6 +430,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
         content: [
           element.text,
           describe(element as unknown as Record<string, unknown>),
+          ...describeParagraphs(element),
           ...(element.cells?.map(
             (cell) => `表格 ${cell.row + 1},${cell.column + 1}：${cell.text}`
           ) ?? []),
