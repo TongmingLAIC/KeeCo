@@ -441,3 +441,31 @@ it('names the chart kind in Chinese instead of leaking the raw kind code', () =>
   expect(container.textContent).toContain('图表类型：柱形图');
   expect(container.textContent).not.toContain('图表类型：column');
 });
+
+it('names a non-text PDF annotation in Chinese instead of leaking its PDF subtype', () => {
+  const pdf: OfficeInspectResult = {
+    pages: [
+      {
+        page: 1,
+        widthPt: 600,
+        heightPt: 800,
+        rotation: 0,
+        viewBox: [0, 0, 600, 800],
+        annotations: [
+          {
+            annotationId: 'hl',
+            objectNumber: 2,
+            type: 'Highlight',
+            text: '高亮片段',
+            rect: [10, 10, 60, 24],
+            editable: false
+          }
+        ]
+      }
+    ]
+  };
+  const changes = officeProposalChanges(undefined, pdf);
+  const note = changes.find((change) => change.key.startsWith('pdf-note:'));
+  expect(note?.label).toContain('高亮');
+  expect(note?.label).not.toContain('Highlight');
+});

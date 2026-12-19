@@ -82,6 +82,25 @@ const chartKindValues: Record<string, string> = {
   pie: '饼图',
   doughnut: '圆环图'
 };
+// A PDF page carries every annotation the file declares; its `type` is the raw
+// PDF subtype. Name the common ones; an unlisted subtype stays as written.
+const pdfAnnotationTypes: Record<string, string> = {
+  Text: '批注',
+  Highlight: '高亮',
+  Underline: '下划线',
+  StrikeOut: '删除线',
+  Squiggly: '波浪线',
+  Square: '方框',
+  Circle: '圆形',
+  Line: '线条',
+  Ink: '手绘',
+  FreeText: '文本框',
+  Link: '链接',
+  Widget: '表单字段',
+  FileAttachment: '附件',
+  Stamp: '图章',
+  Popup: '弹出注释'
+};
 function elementLabel(name: string, kind: string): string {
   if (/title/i.test(name)) return '标题';
   if (/(body|content|text)/i.test(name)) return '正文';
@@ -218,7 +237,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
       result.set(`pdf-note:${page.page}:${note.annotationId || note.objectNumber}`, {
         label: interfaceCopy('第 {{v0}} 页 · {{v1}}', {
           v0: page.page,
-          v1: note.type === 'Text' ? interfaceCopy('批注') : note.type
+          v1: interfaceCopy(pdfAnnotationTypes[note.type] ?? note.type)
         }),
         content: `${note.text}\n位置：${note.rect.join(', ')} pt`
       })
