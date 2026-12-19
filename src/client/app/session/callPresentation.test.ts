@@ -948,6 +948,58 @@ it('names pptx table cells, row height and image fields while hiding asset ids',
   });
 });
 
+it('names pptx text-edit overflow, soft-break and range fields instead of raw keys', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'replaceText',
+            elementId: 'e',
+            expectedText: 'a',
+            text: 'b',
+            allowOverflow: true
+          },
+          {
+            type: 'setSoftBreak',
+            elementId: 'e',
+            paragraphId: 'p',
+            offset: 3,
+            expectedText: 'q',
+            action: 'insert'
+          },
+          {
+            type: 'setTextRangeStyle',
+            elementId: 'e',
+            range: { startScalar: 0, endScalar: 2 },
+            expectedText: 'ab',
+            baseline: 30000
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of ['allowOverflow', 'offset', 'action', 'startScalar', 'endScalar']) {
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  }
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '替换文字', 原文: 'a', 正文: 'b', 允许溢出: true },
+      { 操作: '设置软换行', 偏移: 3, 原文: 'q', 换行操作: '插入' },
+      {
+        操作: '设置文字区间样式',
+        文字区间: { 起始位置: 0, 结束位置: 2 },
+        原文: 'ab',
+        基线偏移: 30000
+      }
+    ]
+  });
+});
+
 it('names pptx bullet and table-row source fields instead of raw keys', () => {
   const receipt = {
     parameters: {
