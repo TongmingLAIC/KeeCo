@@ -888,6 +888,10 @@ function officeCommands(value: unknown, language: string): unknown {
       standard: interfaceCopy('标准', {}, language),
       widescreen: interfaceCopy('宽屏', {}, language)
     },
+    fit: {
+      cover: interfaceCopy('填充', {}, language),
+      contain: interfaceCopy('完整显示', {}, language)
+    },
     effect: {
       none: interfaceCopy('无', {}, language),
       fade: interfaceCopy('淡入淡出', {}, language),
@@ -1156,14 +1160,16 @@ function officeCommands(value: unknown, language: string): unknown {
   // values with the same tables so the session view does not leak raw field
   // names such as textColor, operator or marginTopPt. Other nested arrays
   // (docx paragraphs, runs) keep their original shape.
-  const localize = (entry: unknown): unknown =>
+  const localize = (entry: unknown, override?: (key: string) => string | undefined): unknown =>
     Array.isArray(entry)
-      ? entry.map(localize)
+      ? entry.map((item) => localize(item, override))
       : record(entry)
         ? Object.fromEntries(
             Object.entries(record(entry)!).map(([key, value]) => [
-              fields[key] ?? key,
-              typeof value === 'object' && value !== null ? localize(value) : label(key, value)
+              override?.(key) ?? fields[key] ?? key,
+              typeof value === 'object' && value !== null
+                ? localize(value, override)
+                : label(key, value)
             ])
           )
         : entry;
@@ -1177,6 +1183,27 @@ function officeCommands(value: unknown, language: string): unknown {
     'crop',
     'textInsets'
   ]);
+  // insertImage.picture and insertSlide.headline nest geometry with their own
+  // meaning: picture.fit names cover/contain, and headline.size is a title
+  // font size rather than the slide aspect ratio that top-level size names.
+  const pictureLabels: Record<string, string> = {
+    fit: '填充方式',
+    focusX: '水平焦点',
+    focusY: '垂直焦点',
+    behindText: '置于文字后'
+  };
+  const headlineLabels: Record<string, string> = {
+    x: '水平位置',
+    y: '垂直位置',
+    w: '宽度',
+    h: '高度',
+    size: '字号'
+  };
+  const nestedOverride = (key: string) => {
+    if (key === 'picture') return (inner: string) => pictureLabels[inner];
+    if (key === 'headline') return (inner: string) => headlineLabels[inner];
+    return undefined;
+  };
   // `order` means print order for xlsx setPageOrder but stacking depth for pptx
   // setElementOrder; the shared field label would misname the latter.
   const fieldLabel = (commandType: unknown, key: string) =>
@@ -1190,10 +1217,19 @@ function officeCommands(value: unknown, language: string): unknown {
     const visible = record(officeContent(command));
     return visible
       ? Object.fromEntries(
-          Object.entries(visible).map(([key, entry]) => [
-            fieldLabel(visible['type'], key),
-            NESTED_OBJECT_KEYS.has(key) ? localize(entry) : label(key, entry)
-          ])
+          Object.entries(visible).map(([key, entry]) => {
+            const override = nestedOverride(key);
+            return [
+              key === 'picture'
+                ? '图片摆放'
+                : key === 'headline'
+                  ? '标题区域'
+                  : fieldLabel(visible['type'], key),
+              NESTED_OBJECT_KEYS.has(key) || override
+                ? localize(entry, override)
+                : label(key, entry)
+            ];
+          })
         )
       : command;
   });
