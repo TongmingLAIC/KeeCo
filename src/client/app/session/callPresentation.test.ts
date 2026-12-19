@@ -2114,3 +2114,47 @@ it('names theme, variant and generation controls instead of leaking raw operatio
   expect(JSON.stringify(compose.input)).not.toContain('"plan"');
   expect(compose.input).toHaveProperty('计划');
 });
+
+it('names template and brand catalog controls instead of leaking raw field names and enum codes', () => {
+  const list = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'listtemplates',
+        arguments: { kind: 'theme', source: 'builtin', tag: '商务', format: 'pptx' }
+      }
+    }
+  });
+  expect(JSON.stringify(list.input)).not.toContain('"kind"');
+  expect(JSON.stringify(list.input)).not.toContain('"source"');
+  expect(JSON.stringify(list.input)).not.toContain('builtin');
+  expect(list.input).toEqual({ 类型: '主题', 来源: '内置', 标签: '商务', 格式: 'pptx' });
+
+  const save = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'savetemplate',
+        arguments: { key: 'my-template', name: '我的模板', format: 'docx', kind: 'template' }
+      }
+    }
+  });
+  expect(save.input).toEqual({
+    标识: 'my-template',
+    名称: '我的模板',
+    格式: 'docx',
+    类型: '内容模板'
+  });
+
+  const defaults = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'setdefaults',
+        arguments: { themeId: 'civic', brandId: 'b', format: 'pptx' }
+      }
+    }
+  });
+  expect(JSON.stringify(defaults.input)).not.toContain('civic');
+  expect(defaults.input).toEqual({ 主题: '政务', 品牌: 'b', 格式: 'pptx' });
+});
