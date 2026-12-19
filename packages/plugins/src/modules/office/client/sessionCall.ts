@@ -336,7 +336,18 @@ function officeCommands(value: unknown, language: string): unknown {
     setTableBorders: interfaceCopy('设置表格边框', {}, language),
     setTableWidth: interfaceCopy('设置表格宽度', {}, language),
     setParagraphStyle: interfaceCopy('设置段落样式', {}, language),
-    setRunStyle: interfaceCopy('设置文字样式', {}, language)
+    setRunStyle: interfaceCopy('设置文字样式', {}, language),
+    setRuby: interfaceCopy('设置拼音指南', {}, language),
+    setTextSegment: interfaceCopy('替换文字片段', {}, language),
+    splitParagraph: interfaceCopy('拆分段落', {}, language),
+    deleteParagraphRange: interfaceCopy('删除文字区间', {}, language),
+    replaceParagraphRange: interfaceCopy('替换文字区间', {}, language),
+    updateTableOfContents: interfaceCopy('更新目录', {}, language),
+    insertTableOfContents: interfaceCopy('插入目录', {}, language),
+    setDocumentBackground: interfaceCopy('设置文档背景', {}, language),
+    insertShape: interfaceCopy('插入形状', {}, language),
+    insertTextBox: interfaceCopy('插入文本框', {}, language),
+    setPageLayout: interfaceCopy('设置页面布局', {}, language)
   };
   const fields: Record<string, string> = {
     type: '操作',
@@ -412,7 +423,8 @@ function officeCommands(value: unknown, language: string): unknown {
     breakType: '分节类型',
     align: '对齐',
     indentPt: '缩进',
-    widthPt: '列宽',
+    widthPt: '宽度',
+    heightPt: '高度',
     autofit: '自适应',
     topPt: '上边距',
     leftPt: '左边距',
@@ -538,7 +550,33 @@ function officeCommands(value: unknown, language: string): unknown {
     clearFormatting: '清除格式',
     fontLatin: '西文字体',
     fontEa: '中文字体',
-    characterScale: '字符缩放'
+    characterScale: '字符缩放',
+    rubyText: '拼音',
+    segmentIndex: '片段序号',
+    nextStyle: '下一段样式',
+    ranges: '文本区间',
+    end: '结束位置',
+    position: '插入位置',
+    maxLevel: '标题级别',
+    pageLayout: '页面布局',
+    pageSize: '纸张大小',
+    marginTopPt: '上边距',
+    marginBottomPt: '下边距',
+    marginLeftPt: '左边距',
+    marginRightPt: '右边距',
+    headerDistancePt: '页眉距离',
+    footerDistancePt: '页脚距离',
+    gutterPt: '装订线',
+    mirrorMargins: '镜像页边距',
+    lineGridPt: '行网格',
+    columnSpacePt: '分栏间距',
+    pageNumberFormat: '页码格式',
+    pageNumberStart: '起始页码',
+    lineNumbers: '行号',
+    lineNumberRestart: '行号重新编号',
+    pageBorder: '页面边框',
+    pageVerticalAlign: '页面垂直对齐',
+    differentFirstPage: '首页不同'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
@@ -670,6 +708,24 @@ function officeCommands(value: unknown, language: string): unknown {
       dotDotDash: interfaceCopy('双点划线', {}, language),
       wave: interfaceCopy('波浪线', {}, language)
     },
+    pageNumberFormat: {
+      decimal: interfaceCopy('阿拉伯数字', {}, language),
+      upperRoman: interfaceCopy('大写罗马数字', {}, language),
+      lowerRoman: interfaceCopy('小写罗马数字', {}, language),
+      upperLetter: interfaceCopy('大写字母', {}, language),
+      lowerLetter: interfaceCopy('小写字母', {}, language)
+    },
+    lineNumberRestart: {
+      newPage: interfaceCopy('每页重新编号', {}, language),
+      newSection: interfaceCopy('每节重新编号', {}, language),
+      continuous: interfaceCopy('连续编号', {}, language)
+    },
+    pageVerticalAlign: {
+      top: interfaceCopy('顶端', {}, language),
+      center: interfaceCopy('居中', {}, language),
+      bottom: interfaceCopy('底端', {}, language),
+      both: interfaceCopy('两端', {}, language)
+    },
     highlight: {
       none: interfaceCopy('无高亮', {}, language),
       black: interfaceCopy('黑色', {}, language),
@@ -695,27 +751,31 @@ function officeCommands(value: unknown, language: string): unknown {
     if (key === 'type') return actions[entry] ?? entry;
     return valueLabels[key]?.[entry] ?? entry;
   };
-  // setRangeStyle nests a style patch and setConditionalFormat nests a rule;
-  // localize those object keys and values with the same tables so the session
-  // view does not leak raw field names such as textColor or operator. Other
-  // nested arrays (docx paragraphs, runs) keep their original shape.
+  // A few commands nest a structured payload: setRangeStyle's style patch,
+  // setConditionalFormat's rule, setPageLayout's pageLayout and the
+  // delete/replaceParagraphRange ranges array. Localize those object keys and
+  // values with the same tables so the session view does not leak raw field
+  // names such as textColor, operator or marginTopPt. Other nested arrays
+  // (docx paragraphs, runs) keep their original shape.
   const localize = (entry: unknown): unknown =>
-    record(entry)
-      ? Object.fromEntries(
-          Object.entries(record(entry)!).map(([key, value]) => [
-            fields[key] ?? key,
-            label(key, value)
-          ])
-        )
-      : entry;
-  const NESTED_OBJECT_KEYS = new Set(['style', 'rule']);
+    Array.isArray(entry)
+      ? entry.map(localize)
+      : record(entry)
+        ? Object.fromEntries(
+            Object.entries(record(entry)!).map(([key, value]) => [
+              fields[key] ?? key,
+              typeof value === 'object' && value !== null ? localize(value) : label(key, value)
+            ])
+          )
+        : entry;
+  const NESTED_OBJECT_KEYS = new Set(['style', 'rule', 'pageLayout', 'ranges']);
   return commands.map((command) => {
     const visible = record(officeContent(command));
     return visible
       ? Object.fromEntries(
           Object.entries(visible).map(([key, entry]) => [
             fields[key] ?? key,
-            NESTED_OBJECT_KEYS.has(key) && record(entry) ? localize(entry) : label(key, entry)
+            NESTED_OBJECT_KEYS.has(key) ? localize(entry) : label(key, entry)
           ])
         )
       : command;

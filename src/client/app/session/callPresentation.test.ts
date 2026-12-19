@@ -970,6 +970,107 @@ it('names Word paragraph and run style edits instead of leaking raw command and 
   });
 });
 
+it('names Word ruby, range, TOC, shape and page-layout edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setRuby', blockId: 'p1', start: 0, count: 2, rubyText: 'かんじ' },
+          { type: 'setTextSegment', blockId: 'p1', segmentIndex: 1, text: '新文字' },
+          { type: 'splitParagraph', blockId: 'p1', start: 2, count: 0, nextStyle: 'Normal' },
+          {
+            type: 'deleteParagraphRange',
+            ranges: [
+              { blockId: 'p1', start: 0, end: 3, expectedText: 'abc' },
+              { blockId: 'p2', start: 1, end: 4, expectedText: 'def' }
+            ]
+          },
+          {
+            type: 'replaceParagraphRange',
+            text: '新文本',
+            ranges: [{ blockId: 'p1', start: 0, end: 3, expectedText: 'abc' }]
+          },
+          { type: 'insertTableOfContents', afterBlockId: 'p1', maxLevel: 3 },
+          { type: 'updateTableOfContents', maxLevel: 2 },
+          { type: 'setDocumentBackground', color: '#FFFFFF' },
+          { type: 'insertShape', afterBlockId: 'p1', preset: 'rect', widthPt: 100, heightPt: 50 },
+          { type: 'insertTextBox', afterBlockId: 'p1', widthPt: 120, heightPt: 40, text: '说明' },
+          {
+            type: 'setPageLayout',
+            pageLayout: {
+              pageSize: 'A4',
+              orientation: 'landscape',
+              marginTopPt: 36,
+              pageNumberFormat: 'upperRoman'
+            }
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setRuby',
+    'setTextSegment',
+    'splitParagraph',
+    'deleteParagraphRange',
+    'replaceParagraphRange',
+    'insertTableOfContents',
+    'updateTableOfContents',
+    'setDocumentBackground',
+    'insertShape',
+    'insertTextBox',
+    'setPageLayout',
+    'rubyText',
+    'segmentIndex',
+    'nextStyle',
+    'ranges',
+    'maxLevel',
+    'marginTopPt',
+    'pageNumberFormat',
+    'upperRoman',
+    'landscape'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置拼音指南', 起始位置: 0, 数量: 2, 拼音: 'かんじ' },
+      { 操作: '替换文字片段', 片段序号: 1, 正文: '新文字' },
+      { 操作: '拆分段落', 起始位置: 2, 数量: 0, 下一段样式: 'Normal' },
+      {
+        操作: '删除文字区间',
+        文本区间: [
+          { 起始位置: 0, 结束位置: 3, 原文: 'abc' },
+          { 起始位置: 1, 结束位置: 4, 原文: 'def' }
+        ]
+      },
+      {
+        操作: '替换文字区间',
+        正文: '新文本',
+        文本区间: [{ 起始位置: 0, 结束位置: 3, 原文: 'abc' }]
+      },
+      { 操作: '插入目录', 标题级别: 3 },
+      { 操作: '更新目录', 标题级别: 2 },
+      { 操作: '设置文档背景', 颜色: '#FFFFFF' },
+      { 操作: '插入形状', 预设: 'rect', 宽度: 100, 高度: 50 },
+      { 操作: '插入文本框', 宽度: 120, 高度: 40, 正文: '说明' },
+      {
+        操作: '设置页面布局',
+        页面布局: {
+          纸张大小: 'A4',
+          页面方向: '横向',
+          上边距: 36,
+          页码格式: '大写罗马数字'
+        }
+      }
+    ]
+  });
+});
+
 it('names cell style and hyperlink spreadsheet edits instead of leaking raw command and field names', () => {
   const receipt = {
     parameters: {
@@ -1270,7 +1371,7 @@ it('names Word table layout and split edits instead of leaking raw command and f
     基于版本: 1,
     修改内容: [
       { 操作: '设置表格布局', 对齐: '居中', 缩进: 6 },
-      { 操作: '设置表格列宽', 列: 0, 列宽: 120 },
+      { 操作: '设置表格列宽', 列: 0, 宽度: 120 },
       { 操作: '设置表格自适应', 自适应: false },
       { 操作: '设置表格单元格边距', 上边距: 0, 左边距: 5 }
     ]
