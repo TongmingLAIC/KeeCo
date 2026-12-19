@@ -116,7 +116,8 @@ const styleLabels: Record<string, string> = {
   hyperlink: '链接',
   rotationDeg: '旋转角度',
   flipH: '水平翻转',
-  flipV: '垂直翻转'
+  flipV: '垂直翻转',
+  border: '边框'
 };
 // align carries a horizontal-alignment code from the engine's document model
 // (pptx/docx: left/center/right/justify/distribute; xlsx adds fill and the
@@ -335,8 +336,23 @@ const textDirectionValues: Record<string, string> = {
   vert270: '竖排旋转 270°',
   eaVert: '东亚竖排'
 };
+// Border carries a different code per model: xlsx cell weight (thin/medium/…),
+// docx paragraph (horizontal/box) and docx table (box/outer). One table names
+// them all.
+const borderValues: Record<string, string> = {
+  thin: '细线',
+  medium: '中等线',
+  thick: '粗线',
+  double: '双线',
+  dashed: '虚线',
+  dotted: '点线',
+  horizontal: '横线',
+  box: '方框',
+  outer: '外框'
+};
 const codeValueLabels: Record<string, Record<string, string>> = {
   align: alignValues,
+  border: borderValues,
   bullet: bulletValues,
   bulletNumberType: bulletNumberTypeValues,
   highlight: highlightValues,

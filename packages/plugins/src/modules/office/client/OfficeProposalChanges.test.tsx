@@ -796,6 +796,39 @@ it('shows pptx table cell fill/anchor and style banding changes in Chinese', () 
   expect(text).not.toContain('center');
 });
 
+it('shows spreadsheet cell and Word paragraph border changes in Chinese', () => {
+  const before: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '表',
+        cells: [{ cell: 'A1', value: '1', format: { border: 'thin' } }]
+      }
+    ],
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: 'x', format: { border: 'horizontal' } }]
+  };
+  const after: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '表',
+        cells: [{ cell: 'A1', value: '1', format: { border: 'double' } }]
+      }
+    ],
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: 'x', format: { border: 'box' } }]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('边框：双线');
+  expect(text).toContain('边框：细线');
+  expect(text).toContain('边框：方框');
+  expect(text).toContain('边框：横线');
+  expect(text).not.toContain('边框：double');
+  expect(text).not.toContain('边框：horizontal');
+});
+
 it('shows pptx chart legend and Word image alt-text changes in Chinese', () => {
   const chart = (showLegend: boolean) =>
     ({
