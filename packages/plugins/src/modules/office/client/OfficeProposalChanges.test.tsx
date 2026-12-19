@@ -394,6 +394,40 @@ it('locates an existing native PDF annotation, but not a newly proposed or missi
   expect(screen.queryByRole('button', { name: /定位到/ })).toBeNull();
 });
 
+it('shows xlsx cell protection and reading-order changes in Chinese', () => {
+  const before: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        cells: [{ cell: 'A1', value: 'x', format: { locked: true, readingOrder: 0 } }]
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        cells: [
+          {
+            cell: 'A1',
+            value: 'x',
+            format: { locked: false, formulaHidden: true, readingOrder: 2 }
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('锁定：否');
+  expect(text).toContain('隐藏公式：是');
+  expect(text).toContain('阅读顺序：从右到左');
+});
+
 it('shows pptx picture brightness, transparency and grayscale changes in Chinese', () => {
   const before: OfficeInspectResult = {
     slides: [
