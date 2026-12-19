@@ -805,6 +805,36 @@ it('names a slide element stacking order instead of reusing the print order labe
   });
 });
 
+it('names text direction, slide transition and table cell anchor commands and values', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setTextDirection', elementId: 'e1', direction: 'vert270' },
+          { type: 'setSlideTransition', slideId: 's1', effect: 'wipe', durationMs: 500 },
+          { type: 'setTableCellAnchor', elementId: 'e2', row: 0, column: 0, anchor: 'center' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('setTextDirection');
+  expect(JSON.stringify(view.input)).not.toContain('setSlideTransition');
+  expect(JSON.stringify(view.input)).not.toContain('setTableCellAnchor');
+  expect(JSON.stringify(view.input)).not.toContain('"vert270"');
+  expect(JSON.stringify(view.input)).not.toContain('"wipe"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '设置文字方向', 文字方向: '竖排（逆时针）' },
+      { 操作: '设置幻灯片切换', 切换效果: '擦除', 时长: 500 },
+      { 操作: '设置表格单元格垂直对齐', 行: 0, 列: 0, 垂直对齐: '居中' }
+    ]
+  });
+});
+
 it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
   const receipt = {
     parameters: {
