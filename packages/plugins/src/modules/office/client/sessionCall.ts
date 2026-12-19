@@ -1176,16 +1176,20 @@ function officeCommands(value: unknown, language: string): unknown {
   // values with the same tables so the session view does not leak raw field
   // names such as textColor, operator or marginTopPt. Other nested arrays
   // (docx paragraphs, runs) keep their original shape.
-  const localize = (entry: unknown, override?: (key: string) => string | undefined): unknown =>
+  const localize = (
+    entry: unknown,
+    override?: (key: string) => string | undefined,
+    valueOverride?: (key: string, value: unknown) => string | undefined
+  ): unknown =>
     Array.isArray(entry)
-      ? entry.map((item) => localize(item, override))
+      ? entry.map((item) => localize(item, override, valueOverride))
       : record(entry)
         ? Object.fromEntries(
             Object.entries(record(entry)!).map(([key, value]) => [
               override?.(key) ?? fields[key] ?? key,
               typeof value === 'object' && value !== null
-                ? localize(value, override)
-                : label(key, value)
+                ? localize(value, override, valueOverride)
+                : (valueOverride?.(key, value) ?? label(key, value))
             ])
           )
         : entry;
@@ -1197,7 +1201,8 @@ function officeCommands(value: unknown, language: string): unknown {
     'range',
     'tabStops',
     'crop',
-    'textInsets'
+    'textInsets',
+    'layers'
   ]);
   // insertImage.picture and insertSlide.headline nest geometry with their own
   // meaning: picture.fit names cover/contain, and headline.size is a title
@@ -1215,11 +1220,38 @@ function officeCommands(value: unknown, language: string): unknown {
     h: '高度',
     size: '字号'
   };
+  // Drawing layers reuse x/y/w/h and size for their own frame and text, and
+  // kind names a shape preset rather than the xlsx validation type the shared
+  // kind label would suggest.
+  const layerLabels: Record<string, string> = {
+    kind: '形状',
+    x: '水平位置',
+    y: '垂直位置',
+    w: '宽度',
+    h: '高度',
+    size: '字号',
+    fill: '填充',
+    gradientTo: '渐变到',
+    gradientAngle: '渐变角度',
+    opacity: '不透明度',
+    stroke: '描边颜色',
+    strokeWidth: '描边宽度',
+    headEnd: '起点箭头',
+    tailEnd: '终点箭头',
+    path: '路径',
+    text: '正文',
+    color: '文字颜色'
+  };
   const nestedOverride = (key: string) => {
     if (key === 'picture') return (inner: string) => pictureLabels[inner];
     if (key === 'headline') return (inner: string) => headlineLabels[inner];
+    if (key === 'layers') return (inner: string) => layerLabels[inner];
     return undefined;
   };
+  // A layer kind names a shape preset, so reuse the preset value table instead
+  // of the xlsx validation kind table.
+  const layerValue = (key: string, value: unknown) =>
+    key === 'kind' && typeof value === 'string' ? valueLabels['preset']?.[value] : undefined;
   // `order` means print order for xlsx setPageOrder but stacking depth for pptx
   // setElementOrder; the shared field label would misname the latter.
   const fieldLabel = (commandType: unknown, key: string) =>
@@ -1242,7 +1274,7 @@ function officeCommands(value: unknown, language: string): unknown {
                   ? '标题区域'
                   : fieldLabel(visible['type'], key),
               NESTED_OBJECT_KEYS.has(key) || override
-                ? localize(entry, override)
+                ? localize(entry, override, key === 'layers' ? layerValue : undefined)
                 : label(key, entry)
             ];
           })
