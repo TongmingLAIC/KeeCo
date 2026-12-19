@@ -5545,6 +5545,21 @@ it('renders fill across merged spreadsheet cells with vertical alignment', async
   expect(cell.getAttribute('colspan')).toBe('1');
 });
 
+it('spans a merged cell only over the visible rows', async () => {
+  // Row 2 is hidden, so the grid never renders it; a merge down A1:A3 must
+  // span the two visible rows, not the three in the stored range.
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 3;
+  sheet.columnCount = 1;
+  sheet.mergedCells = ['A1:A3'];
+  sheet.hiddenRows = [2];
+  sheet.cells = [{ cell: 'A1', value: '合并内容' }];
+  render(<OfficeDocumentEditor documentId="word" name="合并单元格.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect(cell.getAttribute('rowspan')).toBe('2');
+});
+
 it('strikes through a cell whose font carries the strike style', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
