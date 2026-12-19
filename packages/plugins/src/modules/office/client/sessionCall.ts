@@ -851,6 +851,10 @@ function officeCommands(value: unknown, language: string): unknown {
       visible: interfaceCopy('显示', {}, language),
       hidden: interfaceCopy('隐藏', {}, language)
     },
+    pageBorder: {
+      box: interfaceCopy('方框', {}, language),
+      none: interfaceCopy('无', {}, language)
+    },
     vertAlign: {
       superscript: interfaceCopy('上标', {}, language),
       subscript: interfaceCopy('下标', {}, language),
