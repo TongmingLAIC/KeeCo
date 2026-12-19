@@ -610,6 +610,7 @@ function officeCommands(value: unknown, language: string): unknown {
     bulletNumberType: '编号类型',
     sourceRow: '源行',
     sourceColumn: '源列',
+    sourceRows: '源行',
     allowOverflow: '允许溢出',
     offset: '偏移',
     action: '换行操作',
