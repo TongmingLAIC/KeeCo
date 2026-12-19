@@ -371,6 +371,17 @@ function describeTableStyle(element: OfficeElement): string[] {
   const on = tableStyleFlags.filter(([key]) => style[key] === true).map(([, label]) => label);
   return on.length ? [`表格样式：${on.join('、')}`] : [];
 }
+/** A Word paragraph's own breaks and inline controls: a page/column break, a
+ *  checkbox state and its bookmark anchors. */
+function describeWordBlock(block: DocxBlock): string[] {
+  const lines = [
+    block.pageBreakBefore ? '段前分页：是' : '',
+    block.columnBreak ? '分栏符：是' : '',
+    block.checkbox ? `待办：${block.checkbox.checked ? '已完成' : '未完成'}` : '',
+    block.bookmarks?.length ? `书签：${block.bookmarks.map((mark) => mark.name).join('、')}` : ''
+  ].filter(Boolean);
+  return lines;
+}
 const wordVerticalValues: Record<string, string> = {
   top: '顶端',
   middle: '居中',
@@ -531,6 +542,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
       content: [
         block.text,
         block.type === 'table' ? `${block.rows} 行 × ${block.columns} 列` : '',
+        ...describeWordBlock(block),
         ...describeWordTable(block)
       ]
         .filter(Boolean)
