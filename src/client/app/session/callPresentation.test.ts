@@ -805,6 +805,37 @@ it('names a slide element stacking order instead of reusing the print order labe
   });
 });
 
+it('names the remaining pptx structural commands instead of leaking their raw ids', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'duplicateElement', elementId: 'e1', clientRef: 'c1' },
+          { type: 'deleteElement', elementId: 'e2' },
+          { type: 'groupElements', slideId: 's1', elementIds: ['e3', 'e4'] },
+          { type: 'ungroupElement', elementId: 'e5' },
+          { type: 'applyTheme', theme: 'tech' },
+          { type: 'setSlideHidden', slideId: 's1', hidden: true },
+          { type: 'setBrandMark', assetId: 'a1' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'duplicateElement',
+    'deleteElement',
+    'groupElements',
+    'ungroupElement',
+    'applyTheme',
+    'setSlideHidden',
+    'setBrandMark'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+});
+
 it('names the pptx element style command and its line dash, text anchor and auto fit', () => {
   const receipt = {
     parameters: {
