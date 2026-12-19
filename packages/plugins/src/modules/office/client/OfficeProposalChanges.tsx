@@ -113,7 +113,10 @@ const styleLabels: Record<string, string> = {
   bulletNumberType: '编号类型',
   textColumns: '分栏',
   textDirection: '文字方向',
-  hyperlink: '链接'
+  hyperlink: '链接',
+  rotationDeg: '旋转角度',
+  flipH: '水平翻转',
+  flipV: '垂直翻转'
 };
 // align carries a horizontal-alignment code from the engine's document model
 // (pptx/docx: left/center/right/justify/distribute; xlsx adds fill and the
@@ -370,6 +373,20 @@ function describeTableStyle(element: OfficeElement): string[] {
   const on = tableStyleFlags.filter(([key]) => style[key] === true).map(([, label]) => label);
   return on.length ? [`表格样式：${on.join('、')}`] : [];
 }
+/** An element's position and size in points (EMU is 12700 per point). */
+function describeGeometry(element: OfficeElement): string[] {
+  const pt = (emu: number | undefined) =>
+    emu === undefined ? undefined : Math.round((emu / 12700) * 10) / 10;
+  const x = pt(element.xEmu);
+  const y = pt(element.yEmu);
+  const width = pt(element.cxEmu);
+  const height = pt(element.cyEmu);
+  const parts = [
+    x !== undefined || y !== undefined ? `位置：${x ?? 0}, ${y ?? 0} pt` : '',
+    width !== undefined || height !== undefined ? `尺寸：${width ?? 0} × ${height ?? 0} pt` : ''
+  ].filter(Boolean);
+  return parts;
+}
 /** A Word paragraph's own breaks and inline controls: a page/column break, a
  *  checkbox state and its bookmark anchors. */
 function describeWordBlock(block: DocxBlock): string[] {
@@ -514,6 +531,16 @@ function describe(value: Record<string, unknown>) {
         `裁剪：左 ${crop.left ?? 0}% · 上 ${crop.top ?? 0}% · 右 ${crop.right ?? 0}% · 下 ${crop.bottom ?? 0}%`
       ]
     : [];
+  const insets = value['textInsetsEmu'] as
+    { left?: number; right?: number; top?: number; bottom?: number } | undefined;
+  // A point is 12700 EMU; report the insets in points so a reviewer reads a
+  // familiar unit.
+  const point = (emu: number | undefined) => Math.round(((emu ?? 0) / 12700) * 10) / 10;
+  const insetLines = insets
+    ? [
+        `文字边距：左 ${point(insets.left)} · 上 ${point(insets.top)} · 右 ${point(insets.right)} · 下 ${point(insets.bottom)} pt`
+      ]
+    : [];
   return [
     ...Object.entries(styleLabels).flatMap(([key, label]) => {
       const entry = value[key];
@@ -529,7 +556,8 @@ function describe(value: Record<string, unknown>) {
       return [`${label}：${text}`];
     }),
     ...lumLines,
-    ...cropLines
+    ...cropLines,
+    ...insetLines
   ].join('\n');
 }
 function changedLines(before: string, after: string): [string, string] {
@@ -569,6 +597,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
         }),
         content: [
           element.text,
+          ...describeGeometry(element),
           describe(element as unknown as Record<string, unknown>),
           ...describeParagraphs(element),
           ...describeTableStyle(element),
