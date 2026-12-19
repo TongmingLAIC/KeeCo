@@ -583,6 +583,23 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
       })
     );
   });
+  // Workbook-level facts: named ranges, calculation mode and named cell styles.
+  // They are not tied to one sheet, so they share one review entry each.
+  if (view.definedNames?.length)
+    result.set('workbook:names', {
+      label: interfaceCopy('工作簿 · 名称管理器'),
+      content: view.definedNames.map((entry) => `${entry.name}：${entry.refersTo}`).join('\n')
+    });
+  if (view.calcMode)
+    result.set('workbook:calc', {
+      label: interfaceCopy('工作簿 · 计算方式'),
+      content: `计算方式：${view.calcMode === 'manual' ? '手动' : '自动'}`
+    });
+  if (view.cellStyles?.length)
+    result.set('workbook:styles', {
+      label: interfaceCopy('工作簿 · 单元格样式'),
+      content: `样式：${view.cellStyles.map((style) => style.name).join('、')}`
+    });
   view.pages?.forEach((page) => {
     result.set(`pdf-page:${page.page}`, {
       label: interfaceCopy('PDF 页位置 · {{v0}}', { v0: page.page }),
@@ -626,8 +643,9 @@ export function officeProposalChanges(
   const covered = (view: OfficeInspectResult | undefined, key: string) => {
     if (!view?.partial) return true;
     // Spreadsheet catalogues are complete even when their cell windows are
-    // partial. Other format excerpts cannot prove that an unseen item vanished.
-    if (key.startsWith('sheet:')) return true;
+    // partial, and workbook-level facts are not windowed at all. Other format
+    // excerpts cannot prove that an unseen item vanished.
+    if (key.startsWith('sheet:') || key.startsWith('workbook:')) return true;
     if (!key.startsWith('cell:')) return (view === before ? previous : next).has(key);
     const [, sheetId, address] = key.split(':');
     const sheet = view.sheets?.find((item) => item.sheetId === sheetId);
