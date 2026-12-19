@@ -714,6 +714,26 @@ it('names paragraph tab stop fields and values instead of leaking their raw name
   });
 });
 
+it('names a paragraph list format instead of leaking its numbering code', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setParagraphList', blockId: 'p1', format: 'lowerRoman', level: 1 }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('lowerRoman');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置段落列表', 格式: '小写罗马数字', 级别: 1 }]
+  });
+});
+
 it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
   const receipt = {
     parameters: {
