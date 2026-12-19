@@ -729,6 +729,10 @@ function officeCommands(value: unknown, language: string): unknown {
       bottom: interfaceCopy('底端', {}, language),
       both: interfaceCopy('两端', {}, language)
     },
+    visibility: {
+      visible: interfaceCopy('显示', {}, language),
+      hidden: interfaceCopy('隐藏', {}, language)
+    },
     highlight: {
       none: interfaceCopy('无高亮', {}, language),
       black: interfaceCopy('黑色', {}, language),

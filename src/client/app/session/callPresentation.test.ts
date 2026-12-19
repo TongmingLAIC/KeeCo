@@ -533,6 +533,26 @@ it('names row and column structural edits instead of leaking their raw command a
   });
 });
 
+it('names a worksheet visibility change instead of leaking its raw value', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setSheetVisibility', sheetId: 's1', visibility: 'hidden' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('"hidden"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '工作表可见性', 可见性: '隐藏' }]
+  });
+});
+
 it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
   const receipt = {
     parameters: {
