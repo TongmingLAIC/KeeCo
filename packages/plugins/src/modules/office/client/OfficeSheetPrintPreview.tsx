@@ -478,7 +478,7 @@ export function OfficeSheetPrintPreview({
           }}
         >
           <colgroup>
-            <col />
+            {showHeadings ? <col /> : null}
             {columns.map((column) => {
               // A custom column width prints at its native size; absent falls
               // back to sheetFormatPr@defaultColWidth before the CSS min-width.
