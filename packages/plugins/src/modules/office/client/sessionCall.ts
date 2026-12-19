@@ -228,6 +228,7 @@ function officeCommands(value: unknown, language: string): unknown {
     setSlideTransition: interfaceCopy('设置幻灯片切换', {}, language),
     setTableCellAnchor: interfaceCopy('设置表格单元格垂直对齐', {}, language),
     setElementStyle: interfaceCopy('设置对象样式', {}, language),
+    setParagraphProps: interfaceCopy('设置段落属性', {}, language),
     moveSlide: interfaceCopy('移动幻灯片', {}, language),
     deleteSlide: interfaceCopy('删除幻灯片', {}, language),
     addSheet: interfaceCopy('新增工作表', {}, language),
@@ -507,6 +508,9 @@ function officeCommands(value: unknown, language: string): unknown {
     lineDash: '线型',
     textAnchor: '文字锚点',
     autoFit: '自动调整',
+    bullet: '项目符号',
+    bulletNumberType: '编号类型',
+    indentLevel: '缩进级别',
     repeatHeader: '重复标题行',
     cantSplit: '禁止跨页',
     rowHeightPt: '行高',
@@ -823,6 +827,18 @@ function officeCommands(value: unknown, language: string): unknown {
       lgDash: interfaceCopy('长虚线', {}, language),
       lgDashDot: interfaceCopy('长点划线', {}, language),
       lgDashDotDot: interfaceCopy('长双点划线', {}, language)
+    },
+    bullet: {
+      none: interfaceCopy('无', {}, language),
+      char: interfaceCopy('字符', {}, language),
+      number: interfaceCopy('数字', {}, language)
+    },
+    bulletNumberType: {
+      arabicPeriod: interfaceCopy('阿拉伯数字加句点', {}, language),
+      alphaLcPeriod: interfaceCopy('小写字母加句点', {}, language),
+      alphaUcPeriod: interfaceCopy('大写字母加句点', {}, language),
+      romanLcPeriod: interfaceCopy('小写罗马数字加句点', {}, language),
+      romanUcPeriod: interfaceCopy('大写罗马数字加句点', {}, language)
     },
     heightRule: {
       auto: interfaceCopy('自动', {}, language),
