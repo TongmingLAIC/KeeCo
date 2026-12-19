@@ -371,6 +371,42 @@ function describeTableStyle(element: OfficeElement): string[] {
   const on = tableStyleFlags.filter(([key]) => style[key] === true).map(([, label]) => label);
   return on.length ? [`表格样式：${on.join('、')}`] : [];
 }
+const wordVerticalValues: Record<string, string> = {
+  top: '顶端',
+  middle: '居中',
+  bottom: '底端'
+};
+const wordTextDirectionValues: Record<string, string> = {
+  lrTb: '从左到右',
+  tbRl: '从右到左',
+  btLr: '从下到上'
+};
+/** A Word table's cell-level shading, alignment and per-row height/repeat, none
+ *  of which the table block's own format fields carry. */
+function describeWordTable(block: DocxBlock): string[] {
+  if (block.type !== 'table') return [];
+  const cells = (block.cells ?? []).flatMap((cell) => {
+    const format = [
+      cell.background ? `填充：#${cell.background}` : '',
+      cell.verticalAlign
+        ? `垂直对齐：${wordVerticalValues[cell.verticalAlign] ?? cell.verticalAlign}`
+        : '',
+      cell.textDirection ? `文字方向：${wordTextDirectionValues[cell.textDirection]}` : '',
+      cell.noWrap ? '不换行' : '',
+      cell.fitText ? '缩小填充' : ''
+    ].filter(Boolean);
+    return format.length ? [`单元格 ${cell.row + 1},${cell.column + 1}：${format.join('、')}`] : [];
+  });
+  const rows = (block.rowStyles ?? []).flatMap((style) => {
+    const format = [
+      style.heightPt !== undefined && style.heightRule !== 'auto' ? `行高：${style.heightPt}` : '',
+      style.repeatHeader ? '重复标题行' : '',
+      style.cantSplit ? '不跨页' : ''
+    ].filter(Boolean);
+    return format.length ? [`第 ${style.row + 1} 行：${format.join('、')}`] : [];
+  });
+  return [...cells, ...rows];
+}
 type Paragraph = OfficeElement['paragraphs'][number];
 /** A paragraph's own alignment, spacing and bullet, or empty when it inherits
  *  every one of them. */
@@ -492,7 +528,11 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
   view.blocks?.forEach((block) =>
     result.set(`word:${block.blockId}`, {
       label: wordBlockLabel(block),
-      content: [block.text, block.type === 'table' ? `${block.rows} 行 × ${block.columns} 列` : '']
+      content: [
+        block.text,
+        block.type === 'table' ? `${block.rows} 行 × ${block.columns} 列` : '',
+        ...describeWordTable(block)
+      ]
         .filter(Boolean)
         .join('\n'),
       format: describe({ ...block.format, style: block.style })
