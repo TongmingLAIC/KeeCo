@@ -1510,3 +1510,62 @@ it('shows a Word heading outline level and list numbering change', () => {
   expect(text).toContain('列表：1.（第 1 级 · 阿拉伯数字）');
   expect(text).toContain('列表：a.（第 2 级 · 小写字母）');
 });
+
+it('shows a placed chart and pivot table that a cell-only diff drops', () => {
+  const before: OfficeInspectResult = {
+    sheets: [{ sheetId: 's1', name: '数据', rowCount: 10, cells: [] }]
+  };
+  const after: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 10,
+        cells: [],
+        charts: [
+          {
+            chartId: 'c1',
+            name: '图表 1',
+            title: '销售',
+            row: 2,
+            column: 4,
+            offsetX: 0,
+            offsetY: 0,
+            svg: '<svg/>'
+          },
+          {
+            chartId: 'c2',
+            name: '图表 2',
+            title: '',
+            row: 1,
+            column: 1,
+            offsetX: 0,
+            offsetY: 0,
+            svg: '<svg/>',
+            dataSourceDeleted: ['华东', '华南']
+          }
+        ],
+        pivots: [
+          {
+            name: '透视表1',
+            ref: 'A3:B6',
+            cacheId: '1',
+            summary: {
+              source: '数据!A1:C20',
+              rows: [{ name: '地区' }],
+              columns: [],
+              values: [{ name: '销量' }]
+            }
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('图表「图表 1」：销售 · 位置 D2');
+  expect(text).toContain('图表「图表 2」：无标题 · 位置 A1（数据源已删除：华东、华南）');
+  expect(text).toContain('数据透视表「透视表1」：A3:B6（数据源 数据!A1:C20 · 行 地区 · 值 销量）');
+});
