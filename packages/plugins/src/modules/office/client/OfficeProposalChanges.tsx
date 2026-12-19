@@ -512,6 +512,20 @@ const listFormatValues: Record<string, string> = {
  *  checkbox state and its bookmark anchors. */
 function describeWordBlock(block: DocxBlock): string[] {
   const lines = [
+    block.sectionIndex !== undefined ? `节：${block.sectionIndex + 1}` : '',
+    block.hasHyperlinks ? '含链接：是' : '',
+    block.parentTable ? `所属表格：${block.parentTable}` : '',
+    block.textSegments && block.textSegments.length > 1
+      ? `文字分段：${block.textSegments.join(' ｜ ')}`
+      : '',
+    ...(block.images ?? [])
+      .filter((image) => !image.previewable)
+      .map(
+        (image) =>
+          `图片（${image.imageId}）：不可预览${
+            image.reason ? `（${imageReasonValues[image.reason] ?? image.reason}）` : ''
+          }`
+      ),
     block.pageBreakBefore ? '段前分页：是' : '',
     block.columnBreak ? '分栏符：是' : '',
     block.checkbox ? `待办：${block.checkbox.checked ? '已完成' : '未完成'}` : '',
@@ -730,6 +744,11 @@ function describeSheetStructure(sheet: XlsxSheet): string[] {
     sheet.pivotRanges?.length ? `透视输出区域：${sheet.pivotRanges.join('、')}` : ''
   ].filter(Boolean);
 }
+const imageReasonValues: Record<string, string> = {
+  external: '外部图片',
+  unsupported: '不支持的格式',
+  missing: '图片缺失'
+};
 const wordVerticalValues: Record<string, string> = {
   top: '顶端',
   middle: '居中',
@@ -750,7 +769,19 @@ function describeWordTable(block: DocxBlock): string[] {
     block.border ? `表格边框：${borderValues[block.border] ?? block.border}` : '',
     margins
       ? `默认单元格边距：上 ${margins.top ?? 0} · 左 ${margins.left ?? 0} · 下 ${margins.bottom ?? 0} · 右 ${margins.right ?? 0} pt`
-      : ''
+      : '',
+    block.gridWidthsPt?.length ? `列宽：${block.gridWidthsPt.join('、')} pt` : '',
+    block.widthPercent !== undefined
+      ? `表格宽度：${block.widthPercent}%`
+      : block.widthPt !== undefined
+        ? `表格宽度：${block.widthPt} pt`
+        : '',
+    block.widthMode ? `宽度方式：${block.widthMode === 'full' ? '满宽' : '按内容'}` : '',
+    block.autofit !== undefined ? `自动调整：${block.autofit ? '是' : '否'}` : '',
+    block.align ? `表格对齐：${alignValues[block.align] ?? block.align}` : '',
+    block.background ? `表格底纹：#${block.background}` : '',
+    block.indentPt !== undefined ? `表格缩进：${block.indentPt} pt` : '',
+    ...(block.layoutWarnings ?? []).map((warning) => `布局警告：${warning}`)
   ].filter(Boolean);
   const cells = (block.cells ?? []).flatMap((cell) => {
     const format = [

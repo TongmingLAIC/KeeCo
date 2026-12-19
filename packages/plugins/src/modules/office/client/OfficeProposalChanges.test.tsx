@@ -1916,3 +1916,77 @@ it('shows a theme-colored worksheet tab that carries no rgb value', () => {
   );
   expect(container.textContent ?? '').toContain('标签颜色：主题色');
 });
+
+it('shows a Word table width, indent, alignment and layout warning change', () => {
+  const before: OfficeInspectResult = {
+    blocks: [{ blockId: 't1', type: 'table', text: '', rows: 2, columns: 2 }]
+  };
+  const after: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 't1',
+        type: 'table',
+        text: '',
+        rows: 2,
+        columns: 2,
+        gridWidthsPt: [80, 120],
+        widthPercent: 90,
+        widthMode: 'full',
+        autofit: true,
+        align: 'center',
+        background: 'EEEEEE',
+        indentPt: 6,
+        layoutWarnings: ['表格宽度超出页面']
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('列宽：80、120 pt');
+  expect(text).toContain('表格宽度：90%');
+  expect(text).toContain('宽度方式：满宽');
+  expect(text).toContain('自动调整：是');
+  expect(text).toContain('表格对齐：居中');
+  expect(text).toContain('表格底纹：#EEEEEE');
+  expect(text).toContain('表格缩进：6 pt');
+  expect(text).toContain('布局警告：表格宽度超出页面');
+});
+
+it('shows a Word block section, text segments and an unpreviewable image reason', () => {
+  const before: OfficeInspectResult = {
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文' }]
+  };
+  const after: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 'p1',
+        type: 'paragraph',
+        text: '正文',
+        sectionIndex: 1,
+        textSegments: ['前段', '后段'],
+        hasHyperlinks: true,
+        images: [
+          {
+            imageId: 'img1',
+            textOffset: 0,
+            alt: '',
+            placement: 'inline',
+            previewable: false,
+            reason: 'external'
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('节：2');
+  expect(text).toContain('含链接：是');
+  expect(text).toContain('文字分段：前段 ｜ 后段');
+  expect(text).toContain('图片（img1）：不可预览（外部图片）');
+  expect(text).not.toContain('不可预览（external）');
+});
