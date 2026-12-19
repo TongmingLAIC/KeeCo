@@ -756,6 +756,10 @@ function describeSheetStructure(sheet: XlsxSheet): string[] {
     sheet.deleteBlocked ? `不可删除${sheet.deleteReason ? `：${sheet.deleteReason}` : ''}` : ''
   ].filter(Boolean);
 }
+const structureConstraintValues: Record<string, string> = {
+  protected_workbook: '工作簿受保护',
+  external_or_structured_references: '含外部链接或结构化对象'
+};
 const readOnlyCodeValues: Record<string, string> = {
   protected_worksheet: '工作表受保护',
   protected_workbook: '工作簿受保护',
@@ -1060,8 +1064,13 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
       ? `只读原因码：${readOnlyCodeValues[view.readOnlyCode] ?? view.readOnlyCode}`
       : '',
     view.sheetStructureEditable === false
-      ? `工作表结构可编辑：否${view.sheetStructureReason ? `（${view.sheetStructureReason}）` : ''}`
+      ? `工作表结构可编辑：否${view.sheetStructureReason ? `（${view.sheetStructureReason}）` : ''}${
+          view.sheetStructureConstraint
+            ? `［${structureConstraintValues[view.sheetStructureConstraint] ?? view.sheetStructureConstraint}］`
+            : ''
+        }`
       : '',
+    view.sheetRenameEditable === false ? '工作表重命名：否' : '',
     view.annotationEditable === false ? '批注可编辑：否' : '',
     view.pageRotationEditable === false ? '页面旋转可编辑：否' : '',
     view.pageStructureEditable === false ? '页面结构可编辑：否' : '',
