@@ -138,6 +138,36 @@ it('offers only shipped theme layouts for a new presentation outline', () => {
   expect(labels).not.toContain('timeline');
 });
 
+it('names the picture and data layouts in Chinese instead of leaking their ids', () => {
+  const run = vi.fn(async () => true);
+  render(
+    <OfficeOutlineEditor
+      session={
+        {
+          run,
+          capabilities: { layouts: ['cover', 'picture', 'data'] },
+          document: { result: { inspect: { layouts: ['picture', 'data'] } } }
+        } as unknown as OfficeSession
+      }
+      generation={{
+        ...generation,
+        format: 'pptx',
+        designMode: 'newTheme',
+        pages: [{ title: '封面', purpose: '开场', status: 'pending', layout: 'cover' }]
+      }}
+      onClose={() => {}}
+    />
+  );
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '大纲第 1 页版式' }));
+  const visible = Array.from(document.querySelectorAll('.ant-select-item-option-content')).map(
+    (option) => option.textContent
+  );
+  expect(visible).toContain('图片');
+  expect(visible).toContain('数据');
+  expect(visible).not.toContain('picture');
+  expect(visible).not.toContain('data');
+});
+
 it('reorders pending instructions, removes pending pages and adds a new page without restarting generation', async () => {
   const run = vi.fn(async () => true);
   render(<OfficeOutlineEditor session={session(run)} generation={generation} onClose={() => {}} />);

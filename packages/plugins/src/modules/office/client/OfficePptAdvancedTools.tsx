@@ -115,6 +115,12 @@ export const officeSlideLayoutLabels: Record<string, string> = {
   get comparison() {
     return interfaceCopy('对比');
   },
+  get picture() {
+    return interfaceCopy('图片');
+  },
+  get data() {
+    return interfaceCopy('数据');
+  },
   get steps() {
     return interfaceCopy('步骤');
   },
