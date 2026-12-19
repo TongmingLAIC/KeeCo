@@ -1287,3 +1287,82 @@ it('reports a page setup, page background and theme change that belong to no blo
   expect(text).not.toContain('垂直对齐：center');
   expect(text).not.toContain('横向 · 595.3');
 });
+
+it('reports inline Word shapes, text boxes and ruby guides that are not part of the text', () => {
+  const before: OfficeInspectResult = {
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文' }]
+  };
+  const after: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 'p1',
+        type: 'paragraph',
+        text: '正文',
+        shapes: [{ preset: 'roundRect', widthPt: 100, heightPt: 40 }],
+        textBoxes: [{ text: '框内文字', widthPt: 120, heightPt: 60 }],
+        ruby: [{ text: '漢', rubyText: 'かん', start: 0 }]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('形状：圆角矩形（100 × 40 pt）');
+  expect(text).toContain('文本框：框内文字（120 × 60 pt）');
+  expect(text).toContain('注音：漢（かん）');
+  expect(text).not.toContain('roundRect');
+});
+
+it('shows Word table style, default cell margins and per-cell width/border changes', () => {
+  const before: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 't1',
+        type: 'table',
+        rows: 1,
+        columns: 1,
+        tableStyle: 'TableGrid',
+        cells: [{ row: 0, column: 0, rowSpan: 1, columnSpan: 1, children: [] }]
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 't1',
+        type: 'table',
+        rows: 1,
+        columns: 1,
+        tableStyle: 'LightShading',
+        border: 'outer',
+        cellMarginsPt: { top: 2, left: 4, bottom: 2, right: 4 },
+        cells: [
+          {
+            row: 0,
+            column: 0,
+            rowSpan: 1,
+            columnSpan: 1,
+            children: [],
+            widthPt: 80,
+            cellMarginPt: 6,
+            border: 'box',
+            hideMark: true
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('表格样式：LightShading');
+  expect(text).toContain('表格边框：外框');
+  expect(text).toContain('默认单元格边距：上 2 · 左 4 · 下 2 · 右 4 pt');
+  expect(text).toContain('列宽：80 pt');
+  expect(text).toContain('边距：6 pt');
+  expect(text).toContain('单元格边框：方框');
+  expect(text).toContain('隐藏单元格标记');
+  expect(text).not.toContain('表格边框：outer');
+});
