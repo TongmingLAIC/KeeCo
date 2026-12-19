@@ -872,3 +872,21 @@ it('scales the header with the page unless the sheet turns scaling off', () => {
   expect(unscaled.style.zoom).toBe('');
   expect(unscaled.style.padding).toBe('0px');
 });
+
+it('scales a fit-to-page sheet so it fits the requested page count', () => {
+  const onClose = vi.fn();
+  const wide = {
+    ...sheet,
+    columnCount: 20,
+    window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 20 },
+    pageFit: { width: 1, height: 0 }
+  } as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview sheet={wide} cells={cells} cellFormat={cellFormat} onClose={onClose} />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const table = within(dialog).getByRole('table');
+  const zoom = Number(table.style.zoom);
+  expect(zoom).toBeGreaterThan(0.1);
+  expect(zoom).toBeLessThan(1);
+});
