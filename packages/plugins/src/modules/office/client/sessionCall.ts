@@ -224,6 +224,9 @@ function officeCommands(value: unknown, language: string): unknown {
     insertSlide: interfaceCopy('新增幻灯片', {}, language),
     duplicateSlide: interfaceCopy('复制幻灯片', {}, language),
     setSlideLayout: interfaceCopy('设置幻灯片版式', {}, language),
+    setTextDirection: interfaceCopy('设置文字方向', {}, language),
+    setSlideTransition: interfaceCopy('设置幻灯片切换', {}, language),
+    setTableCellAnchor: interfaceCopy('设置表格单元格垂直对齐', {}, language),
     moveSlide: interfaceCopy('移动幻灯片', {}, language),
     deleteSlide: interfaceCopy('删除幻灯片', {}, language),
     addSheet: interfaceCopy('新增工作表', {}, language),
@@ -496,6 +499,10 @@ function officeCommands(value: unknown, language: string): unknown {
     noWrap: '不换行',
     cellMarginPt: '单元格边距',
     textDirection: '文字方向',
+    direction: '文字方向',
+    effect: '切换效果',
+    durationMs: '时长',
+    anchor: '垂直对齐',
     repeatHeader: '重复标题行',
     cantSplit: '禁止跨页',
     rowHeightPt: '行高',
@@ -769,6 +776,27 @@ function officeCommands(value: unknown, language: string): unknown {
       lrTb: interfaceCopy('从左到右', {}, language),
       tbRl: interfaceCopy('从上到下（右）', {}, language),
       btLr: interfaceCopy('从下到上', {}, language)
+    },
+    direction: {
+      horz: interfaceCopy('横排', {}, language),
+      vert: interfaceCopy('竖排', {}, language),
+      vert270: interfaceCopy('竖排（逆时针）', {}, language),
+      eaVert: interfaceCopy('东亚竖排', {}, language)
+    },
+    effect: {
+      none: interfaceCopy('无', {}, language),
+      fade: interfaceCopy('淡入淡出', {}, language),
+      push: interfaceCopy('推入', {}, language),
+      wipe: interfaceCopy('擦除', {}, language),
+      cover: interfaceCopy('覆盖', {}, language),
+      zoom: interfaceCopy('缩放', {}, language),
+      flip: interfaceCopy('翻转', {}, language),
+      cut: interfaceCopy('切换', {}, language)
+    },
+    anchor: {
+      top: interfaceCopy('顶端对齐', {}, language),
+      center: interfaceCopy('居中', {}, language),
+      bottom: interfaceCopy('底端对齐', {}, language)
     },
     heightRule: {
       auto: interfaceCopy('自动', {}, language),
