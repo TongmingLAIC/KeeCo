@@ -74,7 +74,20 @@ const styleLabels: Record<string, string> = {
   fontLatin: '西文字体',
   fontEa: '中文字体',
   fontName: '字体',
-  diagonalBorder: '对角边框'
+  diagonalBorder: '对角边框',
+  lineColor: '线条颜色',
+  lineWidthPt: '线条宽度',
+  lineDash: '线型',
+  lineStartArrow: '起点箭头',
+  lineEndArrow: '终点箭头',
+  lineTransparency: '线条透明度',
+  fillTransparency: '填充透明度',
+  shadow: '阴影',
+  glow: '发光',
+  softEdgePt: '柔化边缘',
+  shapePreset: '形状',
+  textAnchor: '文字锚点',
+  autoFit: '自动调整'
 };
 // align carries a horizontal-alignment code from the engine's document model
 // (pptx/docx: left/center/right/justify/distribute; xlsx adds fill and the
@@ -147,6 +160,45 @@ const diagonalBorderValues: Record<string, string> = {
   down: '向下',
   both: '双向'
 };
+const lineDashValues: Record<string, string> = {
+  solid: '实线',
+  dash: '虚线',
+  dot: '点线',
+  sysDash: '系统虚线',
+  sysDot: '系统点线',
+  sysDashDot: '系统点划线',
+  sysDashDotDot: '系统双点划线',
+  lgDash: '长虚线',
+  lgDashDot: '长点划线',
+  lgDashDotDot: '长双点划线'
+};
+const textAnchorValues: Record<string, string> = {
+  top: '顶端',
+  center: '居中',
+  bottom: '底端'
+};
+const autoFitValues: Record<string, string> = {
+  none: '不调整',
+  shrinkText: '缩小文字',
+  resizeShape: '调整形状'
+};
+// Common shape presets; an unlisted preset stays as written.
+const shapePresetValues: Record<string, string> = {
+  rect: '矩形',
+  roundRect: '圆角矩形',
+  ellipse: '椭圆',
+  diamond: '菱形',
+  triangle: '三角形',
+  hexagon: '六边形',
+  chevron: '折角箭头',
+  rightArrow: '右箭头',
+  leftArrow: '左箭头',
+  upArrow: '上箭头',
+  downArrow: '下箭头',
+  star5: '五角星',
+  line: '直线',
+  text: '文本框'
+};
 // Chart kind is a document-model code; name it as the chart composer does.
 const chartKindValues: Record<string, string> = {
   column: '柱形图',
@@ -206,7 +258,11 @@ const codeValueLabels: Record<string, Record<string, string>> = {
   vertAlign: verticalAlignValues,
   vertical: cellVerticalValues,
   fillPattern: fillPatternValues,
-  diagonalBorder: diagonalBorderValues
+  diagonalBorder: diagonalBorderValues,
+  lineDash: lineDashValues,
+  textAnchor: textAnchorValues,
+  autoFit: autoFitValues,
+  shapePreset: shapePresetValues
 };
 function describe(value: Record<string, unknown>) {
   return Object.entries(styleLabels)
