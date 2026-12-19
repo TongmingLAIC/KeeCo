@@ -24,6 +24,15 @@ type PrintCell = {
   format?: XlsxCellFormat;
 };
 
+/** Usable paper dimensions in points, keyed by the engine's paper name. */
+const PAPER_SIZES_PT: Record<string, { width: number; height: number }> = {
+  A4: { width: 595.3, height: 841.9 },
+  A3: { width: 841.9, height: 1190.6 },
+  A5: { width: 419.5, height: 595.3 },
+  Letter: { width: 612, height: 792 },
+  Legal: { width: 612, height: 1008 }
+};
+
 /** Excel error literals an error cell holds; pageSetup@errors replaces these
  *  on the printed page rather than any text that happens to start with `#`. */
 const ERROR_VALUES = new Set([
@@ -201,6 +210,42 @@ export function OfficeSheetPrintPreview({
   // aligns it to the page margins (absent follows the default of aligning).
   // Without margin alignment the text sits at the page edge, so the preview
   // drops the margin padding to match.
+  // pageFit (调整为 N 页宽 × M 页高) shrinks the sheet to fit the requested
+  // page count. The browser paginates the preview itself, so the fit is applied
+  // as a zoom computed from the printed content size and the paper's usable
+  // area; a 0 dimension means automatic and is left to the browser. pageSetup
+  // @scale takes precedence when the sheet sets a manual scale instead.
+  const fitZoom = (() => {
+    const fit = sheet.pageFit;
+    if (!fit || sheet.pageScale) return undefined;
+    const paper = PAPER_SIZES_PT[sheet.paperSize ?? 'A4'] ?? PAPER_SIZES_PT.A4!;
+    const landscape = sheet.pageOrientation === 'landscape';
+    const pageWidth = (landscape ? paper.height : paper.width) * (96 / 72);
+    const pageHeight = (landscape ? paper.width : paper.height) * (96 / 72);
+    const margins = sheet.pageMargins;
+    const usableWidth = pageWidth - ((margins?.left ?? 0.7) + (margins?.right ?? 0.7)) * 96;
+    const usableHeight = pageHeight - ((margins?.top ?? 0.75) + (margins?.bottom ?? 0.75)) * 96;
+    const contentWidth =
+      columns.reduce(
+        (sum, column) =>
+          sum +
+          (sheet.columnWidths?.[sheetColumnName(column)] ?? sheet.defaultColumnWidth ?? 8.43) * 7 +
+          5,
+        0
+      ) + (showHeadings ? 44 : 0);
+    const contentHeight =
+      rows.reduce(
+        (sum, row) => sum + (sheet.rowHeights?.[row] ?? sheet.defaultRowHeight ?? 15) * (4 / 3),
+        0
+      ) + (showHeadings ? 24 : 0);
+    const widthZoom =
+      fit.width > 0 && contentWidth > 0 ? (usableWidth * fit.width) / contentWidth : Infinity;
+    const heightZoom =
+      fit.height > 0 && contentHeight > 0 ? (usableHeight * fit.height) / contentHeight : Infinity;
+    const zoom = Math.min(widthZoom, heightZoom);
+    // Excel's scale range is 10–400%; clamp so a huge sheet never disappears.
+    return Number.isFinite(zoom) ? Math.min(4, Math.max(0.1, zoom)) : undefined;
+  })();
   const headerFooterStyle: CSSProperties = {
     ...(sheet.pageScale && sheet.pageScale !== 100 && sheet.printHeaderScalesWithDoc !== false
       ? { zoom: sheet.pageScale / 100 }
@@ -368,7 +413,11 @@ export function OfficeSheetPrintPreview({
           // saved colours. A right-to-left sheet prints right-to-left unless
           // printOptions@leftToRight overrides it, matching the grid.
           style={{
-            ...(sheet.pageScale && sheet.pageScale !== 100 ? { zoom: sheet.pageScale / 100 } : {}),
+            ...(sheet.pageScale && sheet.pageScale !== 100
+              ? { zoom: sheet.pageScale / 100 }
+              : fitZoom !== undefined && fitZoom !== 1
+                ? { zoom: fitZoom }
+                : {}),
             ...(sheet.printBlackAndWhite ? { filter: 'grayscale(1)' } : {}),
             ...(sheet.rightToLeft && sheet.printOptions?.leftToRight !== true
               ? { direction: 'rtl' as const }
