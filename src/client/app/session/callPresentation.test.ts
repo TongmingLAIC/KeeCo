@@ -2182,3 +2182,50 @@ it('names the template selection controls while keeping template locators out of
   expect(JSON.stringify(view.input)).not.toContain('revisionId');
   expect(view.input).toEqual({ 文档名称: '报告', 格式: 'docx', 模板: { 保留结构: false } });
 });
+
+it('names the inspect window, template purposes and brand swatches instead of leaking raw field names', () => {
+  const inspect = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'inspect',
+        arguments: { documentId: 'd', offset: 2, contentOffset: 100, sourceOffset: 5 }
+      }
+    }
+  });
+  expect(JSON.stringify(inspect.input)).not.toContain('Offset');
+  expect(inspect.input).toEqual({ 偏移: 2, 内容偏移: 100, 原文偏移: 5 });
+
+  const purposes = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'confirmtemplate',
+        arguments: { revisionId: 'r', purposes: [{ order: 1, purpose: '汇报' }] }
+      }
+    }
+  });
+  expect(JSON.stringify(purposes.input)).not.toContain('"order"');
+  expect(purposes.input).toEqual({ 用途: [{ 顺序: 1, 用途说明: '汇报' }] });
+
+  const brand = presentCall({
+    tool: 'office.use',
+    receipt: {
+      parameters: {
+        operation: 'savebrand',
+        arguments: {
+          key: 'b',
+          name: '品牌',
+          colors: { accent: '#f00' },
+          fonts: { majorLatin: 'Arial' }
+        }
+      }
+    }
+  });
+  expect(brand.input).toEqual({
+    标识: 'b',
+    名称: '品牌',
+    颜色: { accent: '#f00' },
+    字体: { majorLatin: 'Arial' }
+  });
+});
