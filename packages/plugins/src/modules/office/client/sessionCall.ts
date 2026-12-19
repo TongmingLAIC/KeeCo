@@ -1202,7 +1202,9 @@ function officeCommands(value: unknown, language: string): unknown {
     'tabStops',
     'crop',
     'textInsets',
-    'layers'
+    'layers',
+    'colors',
+    'series'
   ]);
   // insertImage.picture and insertSlide.headline nest geometry with their own
   // meaning: picture.fit names cover/contain, and headline.size is a title
@@ -1242,10 +1244,23 @@ function officeCommands(value: unknown, language: string): unknown {
     text: '正文',
     color: '文字颜色'
   };
+  // setThemeColors.colors uses the semantic slot names the theme picker offers.
+  const colorLabels: Record<string, string> = {
+    ink: '主文字',
+    accent: '强调色',
+    paper: '背景',
+    soft: '浅色强调',
+    muted: '次要文字',
+    accent3: '强调色 3',
+    accent4: '强调色 4',
+    accent5: '强调色 5',
+    accent6: '强调色 6'
+  };
   const nestedOverride = (key: string) => {
     if (key === 'picture') return (inner: string) => pictureLabels[inner];
     if (key === 'headline') return (inner: string) => headlineLabels[inner];
     if (key === 'layers') return (inner: string) => layerLabels[inner];
+    if (key === 'colors') return (inner: string) => colorLabels[inner];
     return undefined;
   };
   // A layer kind names a shape preset, so reuse the preset value table instead
