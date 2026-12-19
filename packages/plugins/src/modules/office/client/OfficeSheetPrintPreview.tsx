@@ -193,6 +193,17 @@ export function OfficeSheetPrintPreview({
   // printOptions@verticalCentered centers it between the top and bottom margins;
   // absent keeps Excel's default of aligning it to the top margin.
   const verticalCentered = sheet.printOptions?.verticalCentered === true;
+  // headerFooter@scaleWithDoc scales the header/footer with pageSetup@scale
+  // (absent follows Excel's default of scaling); headerFooter@alignWithMargins
+  // aligns it to the page margins (absent follows the default of aligning).
+  // Without margin alignment the text sits at the page edge, so the preview
+  // drops the margin padding to match.
+  const headerFooterStyle: CSSProperties = {
+    ...(sheet.pageScale && sheet.pageScale !== 100 && sheet.printHeaderScalesWithDoc !== false
+      ? { zoom: sheet.pageScale / 100 }
+      : {}),
+    ...(sheet.printHeaderAlignWithMargins === false ? { padding: 0 } : {})
+  };
 
   const renderRow = (row: number) => (
     <tr
@@ -341,7 +352,7 @@ export function OfficeSheetPrintPreview({
         {/* headerFooter@oddHeader/oddFooter print above and below the sheet;
             the alignment codes are already stripped by printedHeaderFooter. */}
         {printedHeaderFooter(sheet.printHeaderFooter?.header, sheet.name) ? (
-          <div className="office-sheet-print-header">
+          <div className="office-sheet-print-header" style={headerFooterStyle}>
             {printedHeaderFooter(sheet.printHeaderFooter?.header, sheet.name)}
           </div>
         ) : null}
@@ -392,7 +403,7 @@ export function OfficeSheetPrintPreview({
         </table>
         {/* Draft quality skips graphics, so a draft sheet prints no charts. */}
         {printedHeaderFooter(sheet.printHeaderFooter?.footer, sheet.name) ? (
-          <div className="office-sheet-print-footer">
+          <div className="office-sheet-print-footer" style={headerFooterStyle}>
             {printedHeaderFooter(sheet.printHeaderFooter?.footer, sheet.name)}
           </div>
         ) : null}

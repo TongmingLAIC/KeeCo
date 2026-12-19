@@ -832,3 +832,43 @@ it('prints the saved header and footer text above and below the sheet', () => {
   expect(within(dialog).getByText('季度报告 销售')).toBeTruthy();
   expect(within(dialog).getByText('内部资料')).toBeTruthy();
 });
+
+it('scales the header with the page unless the sheet turns scaling off', () => {
+  const onClose = vi.fn();
+  const { rerender } = render(
+    <OfficeSheetPrintPreview
+      sheet={
+        {
+          ...sheet,
+          pageScale: 80,
+          printHeaderFooter: { header: '报表' }
+        } as XlsxSheet
+      }
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const header = within(dialog).getByText('报表');
+  expect(header.style.zoom).toBe('0.8');
+  rerender(
+    <OfficeSheetPrintPreview
+      sheet={
+        {
+          ...sheet,
+          pageScale: 80,
+          printHeaderScalesWithDoc: false,
+          printHeaderAlignWithMargins: false,
+          printHeaderFooter: { header: '报表' }
+        } as XlsxSheet
+      }
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const unscaled = within(dialog).getByText('报表');
+  expect(unscaled.style.zoom).toBe('');
+  expect(unscaled.style.padding).toBe('0px');
+});
