@@ -364,6 +364,7 @@ function officeCommands(value: unknown, language: string): unknown {
     rows: '行数',
     columns: '列数',
     style: '样式',
+    format: '格式',
     name: '名称',
     title: '标题',
     paragraphs: '段落',
@@ -827,6 +828,18 @@ function officeCommands(value: unknown, language: string): unknown {
       newPage: interfaceCopy('每页重新编号', {}, language),
       newSection: interfaceCopy('每节重新编号', {}, language),
       continuous: interfaceCopy('连续编号', {}, language)
+    },
+    format: {
+      bullet: interfaceCopy('项目符号', {}, language),
+      decimal: interfaceCopy('阿拉伯数字', {}, language),
+      decimalZero: interfaceCopy('带前导零数字', {}, language),
+      lowerLetter: interfaceCopy('小写字母', {}, language),
+      upperLetter: interfaceCopy('大写字母', {}, language),
+      lowerRoman: interfaceCopy('小写罗马数字', {}, language),
+      upperRoman: interfaceCopy('大写罗马数字', {}, language),
+      chineseCounting: interfaceCopy('中文数字', {}, language),
+      chineseCountingThousand: interfaceCopy('中文数字（千）', {}, language),
+      none: interfaceCopy('无', {}, language)
     },
     pageVerticalAlign: {
       top: interfaceCopy('顶端', {}, language),
