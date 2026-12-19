@@ -754,6 +754,32 @@ it('names a page border mode instead of leaking its raw value', () => {
   });
 });
 
+it('names a slide layout instead of leaking its code and the setSlideLayout command', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'insertSlide', clientRef: 'c1', title: 'T', layout: 'metrics' },
+          { type: 'setSlideLayout', slideId: 's1', layout: 'case-study' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('metrics');
+  expect(JSON.stringify(view.input)).not.toContain('case-study');
+  expect(JSON.stringify(view.input)).not.toContain('setSlideLayout');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      { 操作: '新增幻灯片', 标题: 'T', 版式: '关键指标' },
+      { 操作: '设置幻灯片版式', 版式: '案例对照' }
+    ]
+  });
+});
+
 it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
   const receipt = {
     parameters: {
