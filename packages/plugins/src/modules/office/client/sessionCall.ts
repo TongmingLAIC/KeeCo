@@ -530,6 +530,8 @@ function officeCommands(value: unknown, language: string): unknown {
     spaceAfterLines: '段后距（行）',
     borderColor: '边框颜色',
     tabStops: '制表位',
+    posPt: '位置',
+    leader: '前导符',
     charSpacingPt: '字间距',
     underlineColor: '下划线颜色',
     doubleStrike: '双删除线',
@@ -784,7 +786,14 @@ function officeCommands(value: unknown, language: string): unknown {
       center: interfaceCopy('居中', {}, language),
       right: interfaceCopy('右对齐', {}, language),
       justify: interfaceCopy('两端对齐', {}, language),
-      distribute: interfaceCopy('分散对齐', {}, language)
+      distribute: interfaceCopy('分散对齐', {}, language),
+      decimal: interfaceCopy('小数点对齐', {}, language),
+      bar: interfaceCopy('竖线', {}, language)
+    },
+    leader: {
+      dot: interfaceCopy('点', {}, language),
+      hyphen: interfaceCopy('短横线', {}, language),
+      underscore: interfaceCopy('下划线', {}, language)
     },
     textAlignment: {
       auto: interfaceCopy('自动', {}, language),
@@ -915,7 +924,7 @@ function officeCommands(value: unknown, language: string): unknown {
             ])
           )
         : entry;
-  const NESTED_OBJECT_KEYS = new Set(['style', 'rule', 'pageLayout', 'ranges']);
+  const NESTED_OBJECT_KEYS = new Set(['style', 'rule', 'pageLayout', 'ranges', 'tabStops']);
   return commands.map((command) => {
     const visible = record(officeContent(command));
     return visible
