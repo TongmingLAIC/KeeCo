@@ -80,6 +80,9 @@ const styleLabels: Record<string, string> = {
   lineDash: '线型',
   transparency: '透明度',
   grayscale: '灰度',
+  locked: '锁定',
+  formulaHidden: '隐藏公式',
+  readingOrder: '阅读顺序',
   lineStartArrow: '起点箭头',
   lineEndArrow: '终点箭头',
   lineTransparency: '线条透明度',
@@ -201,6 +204,11 @@ const shapePresetValues: Record<string, string> = {
   line: '直线',
   text: '文本框'
 };
+const readingOrderValues: Record<string, string> = {
+  '0': '上下文',
+  '1': '从左到右',
+  '2': '从右到左'
+};
 // Chart kind is a document-model code; name it as the chart composer does.
 const chartKindValues: Record<string, string> = {
   column: '柱形图',
@@ -264,7 +272,8 @@ const codeValueLabels: Record<string, Record<string, string>> = {
   lineDash: lineDashValues,
   textAnchor: textAnchorValues,
   autoFit: autoFitValues,
-  shapePreset: shapePresetValues
+  shapePreset: shapePresetValues,
+  readingOrder: readingOrderValues
 };
 function describe(value: Record<string, unknown>) {
   const lum = value['lum'] as { brightness?: number; contrast?: number } | undefined;
@@ -283,8 +292,8 @@ function describe(value: Record<string, unknown>) {
           ? entry
             ? '是'
             : '否'
-          : typeof entry === 'string'
-            ? (codeValueLabels[key]?.[entry] ?? entry)
+          : typeof entry === 'string' || typeof entry === 'number'
+            ? (codeValueLabels[key]?.[String(entry)] ?? entry)
             : String(entry);
       return [`${label}：${text}`];
     }),
