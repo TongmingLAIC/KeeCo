@@ -842,6 +842,42 @@ it('names the pptx element style command and its line dash, text anchor and auto
   });
 });
 
+it('names the pptx paragraph props command and its bullet mode and numbering', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setParagraphProps',
+            elementId: 'e1',
+            paragraphId: 'p1',
+            bullet: 'number',
+            bulletNumberType: 'alphaLcPeriod',
+            indentLevel: 2
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('setParagraphProps');
+  expect(JSON.stringify(view.input)).not.toContain('"number"');
+  expect(JSON.stringify(view.input)).not.toContain('alphaLcPeriod');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置段落属性',
+        项目符号: '数字',
+        编号类型: '小写字母加句点',
+        缩进级别: 2
+      }
+    ]
+  });
+});
+
 it('names text direction, slide transition and table cell anchor commands and values', () => {
   const receipt = {
     parameters: {
