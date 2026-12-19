@@ -648,6 +648,81 @@ it('names the chart kind in Chinese instead of leaking the raw kind code', () =>
   expect(container.textContent).not.toContain('图表类型：column');
 });
 
+it('shows pptx table cell fill/anchor and style banding changes in Chinese', () => {
+  const table = (cells: unknown, tableStyle: unknown) =>
+    ({
+      elementId: 't1',
+      name: 'Table',
+      kind: 'table',
+      capability: 'editableVerified',
+      text: '',
+      paragraphs: [],
+      cells,
+      tableStyle
+    }) as unknown as NonNullable<OfficeInspectResult['slides']>[number]['elements'][number];
+  const off = {
+    firstRow: false,
+    lastRow: false,
+    firstColumn: false,
+    lastColumn: false,
+    bandColumn: false,
+    bandRow: false
+  };
+  const before: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          table(
+            [
+              {
+                row: 0,
+                column: 0,
+                text: '甲',
+                editable: true,
+                fillColor: '#FFFFFF',
+                anchor: 'top'
+              }
+            ],
+            { ...off, firstRow: true, bandRow: true }
+          )
+        ]
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          table(
+            [
+              {
+                row: 0,
+                column: 0,
+                text: '甲',
+                editable: true,
+                fillColor: '#FF0000',
+                anchor: 'center'
+              }
+            ],
+            { ...off, lastRow: true }
+          )
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('填充：#FF0000');
+  expect(text).toContain('垂直对齐：居中');
+  expect(text).toContain('表格样式：首行、镶边行');
+  expect(text).toContain('表格样式：末行');
+  expect(text).not.toContain('center');
+});
+
 it('shows spreadsheet tab colour and visibility changes in Chinese', () => {
   const before: OfficeInspectResult = {
     sheets: [{ sheetId: 's1', name: '数据', cells: [], tabColor: '#FF0000' }]
