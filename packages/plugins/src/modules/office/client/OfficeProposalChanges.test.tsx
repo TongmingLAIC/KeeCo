@@ -2227,3 +2227,50 @@ it('shows a sheet-structure constraint and rename lock change', () => {
   expect(text).toContain('工作表重命名：否');
   expect(text).not.toContain('［external_or_structured_references］');
 });
+
+it('shows the page-setup details beyond size and margins', () => {
+  const before: OfficeInspectResult = {
+    pageLayout: {
+      pageSize: 'A4',
+      orientation: 'portrait',
+      widthPt: 595.3,
+      heightPt: 841.9,
+      marginTopPt: 72,
+      marginBottomPt: 72,
+      marginLeftPt: 90,
+      marginRightPt: 90
+    }
+  };
+  const after: OfficeInspectResult = {
+    pageLayout: {
+      pageSize: 'A4',
+      orientation: 'portrait',
+      widthPt: 595.3,
+      heightPt: 841.9,
+      marginTopPt: 72,
+      marginBottomPt: 72,
+      marginLeftPt: 90,
+      marginRightPt: 90,
+      headerDistancePt: 36,
+      footerDistancePt: 30,
+      mirrorMargins: true,
+      differentFirstPage: true,
+      columnSpacePt: 18,
+      lineGridPt: 20,
+      lineNumbers: true,
+      lineNumberRestart: 'continuous'
+    }
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('页眉距边：36 pt');
+  expect(text).toContain('页脚距边：30 pt');
+  expect(text).toContain('镜像页边距：是');
+  expect(text).toContain('首页不同：是');
+  expect(text).toContain('分栏间距：18 pt');
+  expect(text).toContain('行网格：20 pt');
+  expect(text).toContain('行号：连续编号');
+  expect(text).not.toContain('行号：continuous');
+});

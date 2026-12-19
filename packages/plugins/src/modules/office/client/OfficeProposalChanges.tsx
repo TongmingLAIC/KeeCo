@@ -727,6 +727,11 @@ const statisticValues: Record<string, string> = {
   rows: '行数',
   pages: '页数'
 };
+const lineNumberRestartValues: Record<string, string> = {
+  newPage: '每页重新编号',
+  newSection: '每节重新编号',
+  continuous: '连续编号'
+};
 const textPositionStatusValues: Record<string, string> = {
   partial: '部分可定位',
   unavailable: '无法定位'
@@ -749,8 +754,17 @@ function describeDocument(view: OfficeInspectResult): string[] {
           layout.orientation === 'landscape' ? '横向' : '纵向'
         } · ${layout.widthPt} × ${layout.heightPt} pt`,
         `页边距：上 ${layout.marginTopPt} · 下 ${layout.marginBottomPt} · 左 ${layout.marginLeftPt} · 右 ${layout.marginRightPt} pt`,
+        layout.headerDistancePt !== undefined ? `页眉距边：${layout.headerDistancePt} pt` : '',
+        layout.footerDistancePt !== undefined ? `页脚距边：${layout.footerDistancePt} pt` : '',
         layout.gutterPt ? `装订线：${layout.gutterPt} pt` : '',
+        layout.mirrorMargins ? '镜像页边距：是' : '',
+        layout.differentFirstPage ? '首页不同：是' : '',
         layout.columns && layout.columns > 1 ? `分栏：${layout.columns}` : '',
+        layout.columnSpacePt !== undefined ? `分栏间距：${layout.columnSpacePt} pt` : '',
+        layout.lineGridPt !== undefined ? `行网格：${layout.lineGridPt} pt` : '',
+        layout.lineNumbers
+          ? `行号：${layout.lineNumberRestart ? lineNumberRestartValues[layout.lineNumberRestart] : '开'}`
+          : '',
         layout.pageNumberFormat
           ? `页码格式：${pageNumberFormatValues[layout.pageNumberFormat]}`
           : '',
