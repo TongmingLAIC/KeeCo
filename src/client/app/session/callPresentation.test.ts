@@ -895,6 +895,59 @@ it('names pptx geometry, picture and slide-size fields instead of leaking raw ke
   });
 });
 
+it('names pptx table cells, row height and image fields while hiding asset ids', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'insertTable',
+            slideId: 's1',
+            clientRef: 'c1',
+            rows: 2,
+            columns: 2,
+            cells: [
+              ['a', 'b'],
+              ['d', 'e']
+            ]
+          },
+          { type: 'setTableRowHeight', elementId: 'e1', row: 0, heightEmu: 100 },
+          {
+            type: 'insertImage',
+            slideId: 's1',
+            clientRef: 'c1',
+            assetId: 'asset-internal',
+            requirePlaceholder: true
+          }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('asset-internal');
+  expect(JSON.stringify(view.input)).not.toContain('"cells"');
+  expect(JSON.stringify(view.input)).not.toContain('heightEmu');
+  expect(JSON.stringify(view.input)).not.toContain('requirePlaceholder');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '插入表格',
+        行数: 2,
+        列数: 2,
+        单元格: [
+          ['a', 'b'],
+          ['d', 'e']
+        ]
+      },
+      { 操作: '设置表格行高', 行: 0, 行高: 100 },
+      { 操作: '插入图片', 使用占位符: true }
+    ]
+  });
+});
+
 it('names pptx style, table-style, theme-font and chart fields instead of raw keys', () => {
   const receipt = {
     parameters: {
