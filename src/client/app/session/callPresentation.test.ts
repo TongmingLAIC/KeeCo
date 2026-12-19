@@ -734,6 +734,26 @@ it('names a paragraph list format instead of leaking its numbering code', () => 
   });
 });
 
+it('names a page border mode instead of leaking its raw value', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        baseVersion: 1,
+        commands: JSON.stringify([
+          { type: 'setPageLayout', blockId: 'p1', pageLayout: { pageBorder: 'box' } }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  expect(JSON.stringify(view.input)).not.toContain('"box"');
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [{ 操作: '设置页面布局', 页面布局: { 页面边框: '方框' } }]
+  });
+});
+
 it('names print and page setup spreadsheet edits instead of leaking raw command names', () => {
   const receipt = {
     parameters: {
