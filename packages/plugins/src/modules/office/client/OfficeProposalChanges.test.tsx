@@ -648,6 +648,30 @@ it('names the chart kind in Chinese instead of leaking the raw kind code', () =>
   expect(container.textContent).not.toContain('图表类型：column');
 });
 
+it('shows spreadsheet tab colour and visibility changes in Chinese', () => {
+  const before: OfficeInspectResult = {
+    sheets: [{ sheetId: 's1', name: '数据', cells: [], tabColor: '#FF0000' }]
+  };
+  const after: OfficeInspectResult = {
+    sheets: [
+      {
+        sheetId: 's1',
+        name: '数据',
+        cells: [],
+        tabColor: '#00FF00',
+        hidden: true,
+        visibility: 'veryHidden'
+      }
+    ]
+  };
+  const changes = officeProposalChanges(before, after, false);
+  expect(changes).toHaveLength(1);
+  expect(changes[0]?.before).toContain('标签颜色：#FF0000');
+  expect(changes[0]?.after).toContain('标签颜色：#00FF00');
+  expect(changes[0]?.after).toContain('可见性：深度隐藏');
+  expect(changes[0]?.after).not.toContain('veryHidden');
+});
+
 it('shows a spreadsheet hyperlink change instead of dropping it', () => {
   const before: OfficeInspectResult = {
     sheets: [
