@@ -339,6 +339,27 @@ const codeValueLabels: Record<string, Record<string, string>> = {
   shapePreset: shapePresetValues,
   readingOrder: readingOrderValues
 };
+const cellAnchorValues: Record<string, string> = {
+  top: '顶端',
+  center: '居中',
+  bottom: '底端'
+};
+const tableStyleFlags: Array<[keyof NonNullable<OfficeElement['tableStyle']>, string]> = [
+  ['firstRow', '首行'],
+  ['lastRow', '末行'],
+  ['firstColumn', '首列'],
+  ['lastColumn', '末列'],
+  ['bandRow', '镶边行'],
+  ['bandColumn', '镶边列']
+];
+/** A native table's banding/header emphasis. The styleId is an opaque
+ *  DrawingML GUID and carries no readable name, so only the flags are shown. */
+function describeTableStyle(element: OfficeElement): string[] {
+  const style = element.tableStyle;
+  if (!style) return [];
+  const on = tableStyleFlags.filter(([key]) => style[key] === true).map(([, label]) => label);
+  return on.length ? [`表格样式：${on.join('、')}`] : [];
+}
 type Paragraph = OfficeElement['paragraphs'][number];
 /** A paragraph's own alignment, spacing and bullet, or empty when it inherits
  *  every one of them. */
@@ -431,9 +452,16 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
           element.text,
           describe(element as unknown as Record<string, unknown>),
           ...describeParagraphs(element),
-          ...(element.cells?.map(
-            (cell) => `表格 ${cell.row + 1},${cell.column + 1}：${cell.text}`
-          ) ?? []),
+          ...describeTableStyle(element),
+          ...(element.cells?.map((cell) => {
+            const format = [
+              cell.fillColor ? `填充：${cell.fillColor}` : '',
+              cell.anchor ? `垂直对齐：${cellAnchorValues[cell.anchor] ?? cell.anchor}` : ''
+            ].filter(Boolean);
+            return `表格 ${cell.row + 1},${cell.column + 1}：${cell.text}${
+              format.length ? `（${format.join('、')}）` : ''
+            }`;
+          }) ?? []),
           ...(element.chart
             ? [
                 `图表类型：${chartKindValues[element.chart.kind] ?? element.chart.kind}`,
