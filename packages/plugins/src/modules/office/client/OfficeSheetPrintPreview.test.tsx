@@ -567,6 +567,36 @@ it('spans a merged area only over the columns that actually print', () => {
   expect(title.colSpan).toBe(2);
 });
 
+it('repeats a print title row that sits above the print area', () => {
+  const titled = {
+    ...sheet,
+    rowCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 2 },
+    // The print area starts at row 2; the title row 1 still repeats.
+    printArea: 'A2:B3',
+    printTitles: { rows: '1:1' }
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={titled}
+      cells={
+        new Map([
+          ['A1', { value: '标题' }],
+          ['A2', { value: '铅笔' }],
+          ['B2', { value: '120' }]
+        ])
+      }
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const headerRows = [...container.querySelectorAll<HTMLElement>('thead tr')];
+  expect(headerRows.at(-1)!.textContent).toContain('标题');
+  const bodyRows = [...container.querySelectorAll<HTMLElement>('tbody tr')];
+  expect(bodyRows.map((row) => row.textContent).join('|')).not.toContain('标题');
+  expect(bodyRows.map((row) => row.textContent).join('|')).toContain('铅笔');
+});
+
 it('repeats the print title columns at the left of the printed sheet', () => {
   const titled = {
     ...sheet,
