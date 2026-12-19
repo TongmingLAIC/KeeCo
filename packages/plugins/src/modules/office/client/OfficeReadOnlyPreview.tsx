@@ -889,6 +889,13 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
       if (!hiddenColumns.has(sheetColumnName(column))) count++;
     return Math.max(1, count);
   };
+  // A merge likewise spans every row inside it except a hidden one; rows inside
+  // the merge that carry no cell still belong to the span.
+  const mergeRowSpan = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let count = 0;
+    for (let row = area.top; row <= area.bottom; row++) if (!hiddenRows.has(row)) count++;
+    return Math.max(1, count);
+  };
   const cellStyle = (format: XlsxCellFormat | undefined): CSSProperties => {
     if (!format) return {};
     const fillPattern = sheetFillPatternImage(format.fillPattern);
@@ -1035,7 +1042,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                 return (
                   <td
                     key={column}
-                    rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
+                    rowSpan={merge ? mergeRowSpan(merge) : undefined}
                     colSpan={merge ? mergeColumnSpan(merge) : undefined}
                     title={sheetFormulaTitle(cell)}
                     style={cellStyle(format)}
