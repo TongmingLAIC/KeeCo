@@ -215,6 +215,7 @@ export function MobileAgendaList({
       {!loading && groups.length === 0 && <p>{copy('暂无日程')}</p>}
       {groups.map(([key, items]) =>
         items.map(({ event }) => {
+          const source = sources.find((item) => item.id === event.sourceId);
           const prefix =
             key === day || key === 'undated'
               ? ''
@@ -244,6 +245,9 @@ export function MobileAgendaList({
                   )}
                   {event.location?.name && (
                     <small className="mobile-agenda-location">{event.location.name}</small>
+                  )}
+                  {source && (
+                    <small className="mobile-agenda-source">{agendaSourceName(source)}</small>
                   )}
                 </span>
                 <ChevronRight size={15} aria-hidden />
