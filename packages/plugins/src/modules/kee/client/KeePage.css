@@ -755,6 +755,13 @@
   line-height: var(--keeco-leading-body);
 }
 
+.kee-settings-skill-description {
+  margin: 0 0 var(--keeco-space-3);
+  overflow-wrap: anywhere;
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-text-secondary);
+}
+
 .kee-settings-fields > label > input {
   min-block-size: calc(var(--keeco-space-8) + var(--keeco-space-1));
   inline-size: 100%;
