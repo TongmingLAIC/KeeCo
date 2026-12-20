@@ -490,6 +490,57 @@ it('shows a snapshot sheet chart below the value grid', async () => {
   expect(gallery.textContent).toContain('销量');
 });
 
+it('names the deleted chart sources in the snapshot chart label', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '图表表', rowCount: 3, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '图表表',
+            rowCount: 3,
+            columnCount: 3,
+            cells: [{ cell: 'A1', value: '数据' }],
+            charts: [
+              {
+                chartId: 'rId1',
+                name: 'Chart 1',
+                title: '销量',
+                row: 1,
+                column: 1,
+                offsetX: 0,
+                offsetY: 0,
+                svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+                titleSourceDeleted: true,
+                dataSourceDeleted: ['系列 1']
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('数据');
+  const image = document.querySelector('.office-snapshot-charts img') as HTMLImageElement;
+  // The snapshot label names the deleted sources, matching the grid.
+  expect(image.getAttribute('alt')).toBe('销量（数据源已删除：标题、系列 1）');
+});
+
 it('notes a snapshot cell whose text was only partially loaded', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',
