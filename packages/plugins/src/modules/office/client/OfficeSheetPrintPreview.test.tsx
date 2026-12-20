@@ -1017,6 +1017,28 @@ it('strips the Excel header font and style codes from the printed text', () => {
   expect(within(dialog).getByText('内部')).toBeTruthy();
 });
 
+it('drops the header image placeholder code from the printed text', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={
+        {
+          ...sheet,
+          // &G stands for an embedded header image, which a text preview cannot
+          // draw; it must not leak as the literal &G.
+          printHeaderFooter: { header: '&L&G&C报告' }
+        } as XlsxSheet
+      }
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText('报告')).toBeTruthy();
+  expect(dialog.textContent).not.toContain('&G');
+});
+
 it('scales the header with the page unless the sheet turns scaling off', () => {
   const onClose = vi.fn();
   const { rerender } = render(

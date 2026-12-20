@@ -75,6 +75,8 @@ function printedHeaderFooter(text: string | undefined, sheetName: string): strin
       .replace(/&[BIUSDX]/g, '')
       // `&KRRGGBB` is the text colour.
       .replace(/&K[0-9A-Fa-f]{6}/g, '')
+      // `&G` inserts an embedded image, which a text preview cannot draw.
+      .replace(/&G/g, '')
       // Date and time fields have no value in a single-page preview.
       .replace(/&[DTZ]/g, '')
       .replace(/\u0000/g, '&')
