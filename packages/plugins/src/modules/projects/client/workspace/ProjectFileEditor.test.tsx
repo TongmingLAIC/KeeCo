@@ -104,6 +104,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('shows when the read-only file was last updated', async () => {
+  const updatedAt = '2026-12-03T09:30:00Z';
+  vi.mocked(readProjectFileContent).mockResolvedValue({
+    file: { ...file, updatedAt },
+    formatClass: 'text',
+    text: 'old',
+    offset: 0,
+    totalCharacters: 3,
+    nextOffset: null
+  });
+  const { container } = render(<ProjectFileReader projectId="p" path="a.ts" />);
+  await screen.findByText('old');
+  // The read-only preview otherwise drops the file's modified time; the reader
+  // must surface it the way the file list does.
+  expect(container.querySelector(`time[datetime="${updatedAt}"]`)).not.toBeNull();
+});
+
 it('requests the saved revision again when the read-only preview is retried', async () => {
   const revision = { version: file.version, digest: 'a'.repeat(64) };
   vi.mocked(readProjectFileContent).mockRejectedValueOnce(new Error('文件已变化，请重新读取。'));
