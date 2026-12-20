@@ -1,6 +1,7 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -84,6 +85,12 @@ export function RepositoryReviewWorkspace({ reference }: { reference: Repository
           → {pull.base.ref || interfaceCopy('目标分支不可用')}{' '}
           <code>{pull.base.sha?.slice(0, 8)}</code>
         </p>
+        {pull.updatedAt && (
+          <p>
+            {interfaceCopy('最近更新：')}
+            <time dateTime={pull.updatedAt}>{formatDateTime(pull.updatedAt)}</time>
+          </p>
+        )}
         {pull.body && (
           <Disclosure>
             <Disclosure.Summary>
