@@ -914,6 +914,47 @@ it('shows a read-only sheet chart below the value grid', async () => {
   expect(gallery.textContent).toContain('销量');
 });
 
+it('names the deleted chart sources in the read-only chart label', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '图表表',
+            rowCount: 3,
+            columnCount: 3,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: '数据', calculation: '' }],
+            charts: [
+              {
+                chartId: 'rId1',
+                name: 'Chart 1',
+                title: '销量',
+                row: 1,
+                column: 1,
+                offsetX: 0,
+                offsetY: 0,
+                svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+                titleSourceDeleted: true,
+                dataSourceDeleted: ['系列 1', '系列 2']
+              }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="图表.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '图表表' });
+  const image = document.querySelector('.office-readonly-charts img') as HTMLImageElement;
+  // The reader label names the deleted sources, matching the grid.
+  expect(image.getAttribute('alt')).toBe('销量（数据源已删除：标题、系列 1、系列 2）');
+});
+
 it('shows formulas and blanks zero cells in the read-only sheet like the grid', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
