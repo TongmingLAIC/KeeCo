@@ -3,6 +3,7 @@ import { memoryScopeHref } from '@keeco/plugins/memory/client/sections';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
@@ -917,6 +918,12 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
                   : state.lastCommand.exitCode
             })
           : ''}
+        {state?.lastCommand?.at && (
+          <>
+            {' · '}
+            <time dateTime={state.lastCommand.at}>{formatDateTime(state.lastCommand.at)}</time>
+          </>
+        )}
       </p>
       <div className="sess-project-workspace-actions">
         <TextButton
