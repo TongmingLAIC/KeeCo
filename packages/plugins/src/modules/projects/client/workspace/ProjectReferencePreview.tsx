@@ -1,5 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic';
 import type { OfficeDocument } from '@keeco/shared/api/types/office';
@@ -75,6 +76,16 @@ export function ProjectReferencePreview({
           <small>
             {interfaceCopy('固定 v')}
             {material.pinnedVersion} · {materialStatus(material).label} {interfaceCopy(' · 只读')}
+            {material.addedAt && (
+              <>
+                {' · '}
+                <time dateTime={material.addedAt}>
+                  {interfaceCopy('加入于 {{time}}', {
+                    time: new Date(material.addedAt).toLocaleDateString(interfaceLocale())
+                  })}
+                </time>
+              </>
+            )}
           </small>
         )}
       </header>
