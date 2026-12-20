@@ -520,6 +520,37 @@ function textParts(value: unknown): string {
     .map((part) => String(record(part)['text'] ?? ''))
     .join('');
 }
+function openaiUsage(raw: Json, kind: 'anthropic' | 'gemini' | 'responses'): Json {
+  const prompt =
+    Number(raw[kind === 'gemini' ? 'promptTokenCount' : 'input_tokens'] ?? 0) +
+    (kind === 'anthropic'
+      ? Number(raw['cache_read_input_tokens'] ?? 0) +
+        Number(raw['cache_creation_input_tokens'] ?? 0)
+      : 0);
+  const completion = Number(raw[kind === 'gemini' ? 'candidatesTokenCount' : 'output_tokens'] ?? 0);
+  return {
+    prompt_tokens: prompt,
+    completion_tokens: completion,
+    total_tokens: prompt + completion
+  };
+}
+function mergeAnthropicUsage(base: Json, patch: Json): Json {
+  const next: Json = { ...base };
+  for (const key of [
+    'input_tokens',
+    'output_tokens',
+    'cache_read_input_tokens',
+    'cache_creation_input_tokens'
+  ]) {
+    const value = patch[key];
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      const prior = next[key];
+      next[key] =
+        typeof prior === 'number' && Number.isFinite(prior) ? Math.max(prior, value) : value;
+    }
+  }
+  return next;
+}
 function canonicalResponse(protocol: string, body: Json): Completion {
   const mint = callIdMinter(protocol);
   if (chat(protocol)) {
@@ -554,6 +585,8 @@ function canonicalResponse(protocol: string, body: Json): Completion {
   }
   if (protocol === 'anthropic.messages') {
     if (!body['stop_reason']) invalid();
+    if (body['stop_reason'] === 'refusal')
+      throw new ProviderHttpError('provider_refused', 502, 'Model provider refused the request');
     if (
       list(body['content']).some(
         (part) => !['text', 'tool_use'].includes(String(record(part)['type']))
@@ -570,7 +603,7 @@ function canonicalResponse(protocol: string, body: Json): Completion {
           return {
             id: callIdFrom(t['id'], mint),
             name: String(t['name']),
-            arguments: JSON.stringify(t['input'])
+            arguments: JSON.stringify(t['input'] ?? {})
           };
         }),
       finish:
@@ -579,14 +612,7 @@ function canonicalResponse(protocol: string, body: Json): Completion {
           : body['stop_reason'] === 'max_tokens'
             ? 'length'
             : 'stop',
-      ...(body['usage']
-        ? {
-            usage: {
-              prompt_tokens: usage['input_tokens'],
-              completion_tokens: usage['output_tokens']
-            }
-          }
-        : {})
+      ...(body['usage'] ? { usage: openaiUsage(usage, 'anthropic') } : {})
     };
   }
   if (protocol === 'gemini.generate_content') {
@@ -616,7 +642,7 @@ function canonicalResponse(protocol: string, body: Json): Completion {
           return {
             id: newEntityId(),
             name: String(fn['name']),
-            arguments: JSON.stringify(fn['args'])
+            arguments: JSON.stringify(fn['args'] ?? {})
           };
         }),
       finish: candidate['finishReason'] === 'MAX_TOKENS' ? 'length' : 'stop',
@@ -1145,26 +1171,11 @@ async function* canonicalFrames(
 ): AsyncGenerator<Json> {
   let anthropicUsage: Json = {},
     toolIndex = 0;
+  const anthropicTools = new Map<number, boolean>();
   const chunk = (delta: Json, finish: string | null = null, usage?: Json): Json => ({
     choices: [{ index: 0, delta, finish_reason: finish }],
     ...(usage ? { usage } : {})
   });
-  const openaiUsage = (raw: Json, kind: 'anthropic' | 'gemini' | 'responses'): Json => {
-    const prompt =
-      Number(raw[kind === 'gemini' ? 'promptTokenCount' : 'input_tokens'] ?? 0) +
-      (kind === 'anthropic'
-        ? Number(raw['cache_read_input_tokens'] ?? 0) +
-          Number(raw['cache_creation_input_tokens'] ?? 0)
-        : 0);
-    const completion = Number(
-      raw[kind === 'gemini' ? 'candidatesTokenCount' : 'output_tokens'] ?? 0
-    );
-    return {
-      prompt_tokens: prompt,
-      completion_tokens: completion,
-      total_tokens: prompt + completion
-    };
-  };
   for await (const item of iterateSse(new Response(body), MAX_BYTES, 120_000, signal)) {
     if (item.data === '[DONE]') continue;
     let event: Json;
@@ -1184,7 +1195,10 @@ async function* canonicalFrames(
       if (event['type'] === 'message_start')
         anthropicUsage = record(record(event['message'])['usage']);
       if (event['type'] === 'content_block_start') {
-        if (block['type'] === 'tool_use')
+        if (block['type'] === 'tool_use') {
+          const hasInitialInput = Object.keys(record(block['input'])).length > 0;
+          if (typeof event['index'] === 'number')
+            anthropicTools.set(event['index'], hasInitialInput);
           yield chunk({
             tool_calls: [
               {
@@ -1193,28 +1207,49 @@ async function* canonicalFrames(
                 type: 'function',
                 function: {
                   name: block['name'],
-                  arguments: Object.keys(record(block['input'])).length
-                    ? JSON.stringify(block['input'])
-                    : ''
+                  arguments: hasInitialInput ? JSON.stringify(block['input']) : ''
                 }
               }
             ]
           });
-        else if (block['type'] === 'text') {
+        } else if (block['type'] === 'text') {
           if (block['text']) yield chunk({ content: block['text'] });
         } else requireNative();
       }
       if (event['type'] === 'content_block_delta') {
         if (delta['type'] === 'text_delta') yield chunk({ content: delta['text'] });
-        else if (delta['type'] === 'input_json_delta')
+        else if (delta['type'] === 'input_json_delta') {
+          const partial = typeof delta['partial_json'] === 'string' ? delta['partial_json'] : '';
+          if (
+            partial.length > 0 &&
+            typeof event['index'] === 'number' &&
+            anthropicTools.has(event['index'])
+          )
+            anthropicTools.set(event['index'], true);
           yield chunk({
             tool_calls: [{ index: event['index'], function: { arguments: delta['partial_json'] } }]
           });
-        else requireNative();
+        } else requireNative();
+      }
+      if (event['type'] === 'content_block_stop') {
+        if (typeof event['index'] === 'number' && anthropicTools.has(event['index'])) {
+          const hasArgs = anthropicTools.get(event['index']) === true;
+          anthropicTools.delete(event['index']);
+          if (!hasArgs)
+            yield chunk({
+              tool_calls: [{ index: event['index'], function: { arguments: '{}' } }]
+            });
+        }
       }
       if (event['type'] === 'message_delta') {
-        anthropicUsage = { ...anthropicUsage, ...record(event['usage']) };
+        anthropicUsage = mergeAnthropicUsage(anthropicUsage, record(event['usage']));
         const reason = delta['stop_reason'];
+        if (reason === 'refusal')
+          throw new ProviderHttpError(
+            'provider_refused',
+            502,
+            'Model provider refused the request'
+          );
         if (reason)
           yield chunk(
             {},
@@ -1236,7 +1271,7 @@ async function* canonicalFrames(
                 index: toolIndex++,
                 id: newEntityId(),
                 type: 'function',
-                function: { name: fn['name'], arguments: JSON.stringify(fn['args']) }
+                function: { name: fn['name'], arguments: JSON.stringify(fn['args'] ?? {}) }
               }
             ]
           });
