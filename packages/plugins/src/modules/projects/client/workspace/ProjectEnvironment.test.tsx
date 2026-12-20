@@ -84,6 +84,9 @@ it('restores an active preparation and requests cancellation without declaring i
   await screen.findByText('已请求取消，正在等待准备任务停止。');
   expect(api.cancelProjectEnvironment).toHaveBeenCalledWith('p', 'record');
   expect(screen.getByText('准备中')).toBeTruthy();
+  // An in-progress preparation carries startedAt; show when it began so the
+  // wait is not just an undated "准备中".
+  expect(document.querySelector('time[datetime="2026-10-22T00:00:00Z"]')).not.toBeNull();
   expect((screen.getByRole('button', { name: /清理缓存/ }) as HTMLButtonElement).disabled).toBe(
     true
   );
