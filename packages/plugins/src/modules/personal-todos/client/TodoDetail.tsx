@@ -371,7 +371,17 @@ export function TodoDetail({
                 : todo.meetingAction
                   ? '来自会议'
                   : '仅自己可见'}
-              <span>{formatDateTime(todo.updatedAt)} 更新</span>
+              <span>
+                {interfaceCopy('创建于 ')}
+                <time dateTime={todo.createdAt}>{formatDateTime(todo.createdAt)}</time>
+                {todo.updatedAt !== todo.createdAt && (
+                  <>
+                    {' · '}
+                    <time dateTime={todo.updatedAt}>{formatDateTime(todo.updatedAt)}</time>
+                    {interfaceCopy(' 更新')}
+                  </>
+                )}
+              </span>
             </footer>
           </div>
         </div>
