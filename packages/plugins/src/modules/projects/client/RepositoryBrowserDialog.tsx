@@ -430,6 +430,12 @@ function RepositoryBrowser({
               <span className="repository-browser-entry">
                 <strong>{repo.fullName}</strong>
                 {repo.description && <small>{repo.description}</small>}
+                {repo.updatedAt && (
+                  <small>
+                    {interfaceCopy('最近更新：')}
+                    <time dateTime={repo.updatedAt}>{formatDateTime(repo.updatedAt)}</time>
+                  </small>
+                )}
               </span>
               {repo.private && <LockKeyhole aria-label={interfaceCopy('私有仓库')} size={14} />}
               {repo.archived && <small>{interfaceCopy('已归档')}</small>}

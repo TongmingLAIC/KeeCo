@@ -167,6 +167,19 @@ it('browses real account-scoped repository and branch responses with explicit pa
     repo: 'app'
   });
 });
+it('shows when each repository was last updated in the list', async () => {
+  const updated = { ...repo, updatedAt: '2026-11-02T03:04:00.000Z' };
+  vi.mocked(apiGet).mockImplementation(async (path) => {
+    if (path === '/api/v1/connections') return { connections: [connection] };
+    if (path === '/api/v1/repositories')
+      return { repositories: [updated], page: 1, hasMore: false };
+    throw Error('unexpected request');
+  });
+  show(<RepositoryBrowserDialog open onClose={vi.fn()} />);
+  await screen.findByText('owner/app');
+  expect(document.querySelector(`time[datetime="${updated.updatedAt}"]`)).not.toBeNull();
+});
+
 it('shows when a repository was last updated in its detail', async () => {
   const updated = { ...repo, updatedAt: '2026-11-02T03:04:00.000Z' };
   vi.mocked(apiGet).mockImplementation(async (path) => {
