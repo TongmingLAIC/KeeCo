@@ -698,9 +698,17 @@ export class SqlAutomationStore implements AutomationStore {
   }
   /** The lease fence every write of a claimed occurrence carries. */
   private leased(work: AutomationWork, now: string) {
+    const owns = this.owns();
     return {
-      sql: 'id=? AND tenant_id=? AND owner_user_id=? AND fence=? AND lease_until>?',
-      params: [work.run.id, work.run.tenantId, work.run.ownerUserId, fenceOf(work), now]
+      sql: `${owns.sql} AND id=? AND tenant_id=? AND owner_user_id=? AND fence=? AND lease_until>?`,
+      params: [
+        ...owns.params,
+        work.run.id,
+        work.run.tenantId,
+        work.run.ownerUserId,
+        fenceOf(work),
+        now
+      ]
     };
   }
   async savePrepared(work: AutomationWork, prepared: Record<string, unknown>): Promise<boolean> {

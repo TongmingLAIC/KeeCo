@@ -2,9 +2,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
   openSqliteAutomationStore,
+  SqlAutomationStore,
   AutomationDispatcher,
   automationSessionProjection,
   type AutomationWork,
@@ -355,6 +356,86 @@ it('converts recorded executions in place and keeps one native Run per occurrenc
     await expect(records.record(work('occ-1'), { ...run, id: 'run-1' }, null)).resolves.toBe(
       'exe-1'
     );
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('rejects cross-scope lease mutations across savePrepared, started, release, and finish', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-automation-scope-'));
+  const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  let now = new Date('2026-10-01T00:00:00Z');
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const unscoped = await openSqliteAutomationStore(db, { now: () => now });
+  const baseEngine = sqliteEngine(db);
+  const scopeA = new SqlAutomationStore(
+    { ...baseEngine, executionScope: 'scope-a' },
+    { now: () => now }
+  );
+  const scopeB = new SqlAutomationStore(
+    { ...baseEngine, executionScope: 'scope-b' },
+    { now: () => now }
+  );
+  try {
+    await scopeA.write(actor, {
+      name: 'Scoped task',
+      prompt: 'Run in scope-a',
+      agentId: newEntityId(),
+      enabled: true,
+      schedule: { kind: 'daily', time: '09:00', timezone: 'Asia/Shanghai' }
+    });
+    now = new Date('2026-10-01T02:00:00Z');
+    expect(await scopeA.materializeDue()).toBe(1);
+    const work = await scopeA.claim(10_000);
+    expect(work).not.toBeNull();
+
+    // Foreign scoped store and unscoped store must not mutate scope-a's leased pending run.
+    for (const foreign of [scopeB, unscoped]) {
+      expect(await foreign.savePrepared(work!, { seal: 'hijacked' })).toBe(false);
+      expect(await foreign.release(work!, 5_000)).toBe(false);
+      expect(await foreign.finish(work!, 'failed', 'hijacked')).toBe(false);
+    }
+
+    // Owning scope can seal prepared handoff; foreign scopes still cannot start it.
+    expect(await scopeA.savePrepared(work!, { seal: 'legit' })).toBe(true);
+    for (const foreign of [scopeB, unscoped]) {
+      expect(await foreign.started(work!, newEntityId())).toBe(false);
+    }
+
+    // Owning scope starts and re-claims the running occurrence; foreign scopes cannot finish or release it.
+    expect(await scopeA.started(work!, newEntityId())).toBe(true);
+    const running = await scopeA.claim(10_000);
+    expect(running?.run.id).toBe(work!.run.id);
+    for (const foreign of [scopeB, unscoped]) {
+      expect(await foreign.release(running!, 5_000)).toBe(false);
+      expect(await foreign.finish(running!, 'succeeded')).toBe(false);
+      expect(await foreign.finish(running!, 'failed', 'hijacked')).toBe(false);
+    }
+
+    expect(await scopeA.finish(running!, 'succeeded')).toBe(true);
+    expect((await scopeA.listRuns(actor, undefined, 1, running!.run.id))[0]?.status).toBe(
+      'succeeded'
+    );
+
+    // Reverse direction: a scoped store must not mutate an unscoped (NULL execution_scope) run.
+    await unscoped.write(actor, {
+      name: 'Unscoped task',
+      prompt: 'Run unscoped',
+      agentId: newEntityId(),
+      enabled: true,
+      schedule: { kind: 'daily', time: '11:00', timezone: 'Asia/Shanghai' }
+    });
+    now = new Date('2026-10-01T04:00:00Z');
+    expect(await unscoped.materializeDue()).toBe(1);
+    const unscopedWork = await unscoped.claim(10_000);
+    expect(unscopedWork).not.toBeNull();
+    expect(await scopeA.savePrepared(unscopedWork!, { seal: 'hijacked' })).toBe(false);
+    expect(await scopeA.release(unscopedWork!, 5_000)).toBe(false);
+    expect(await scopeA.finish(unscopedWork!, 'failed', 'hijacked')).toBe(false);
+    expect(await unscoped.savePrepared(unscopedWork!, { seal: 'ok' })).toBe(true);
+    expect(await scopeA.started(unscopedWork!, newEntityId())).toBe(false);
+    expect(await unscoped.started(unscopedWork!, newEntityId())).toBe(true);
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });
