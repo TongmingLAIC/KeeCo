@@ -252,6 +252,18 @@ function EnvironmentView({ projectId }: { projectId: string }) {
               {bytes(review.record.totalBytes)}
             </p>
           )}
+          {review.record?.completedAt &&
+            (review.record.status === 'failed' || review.record.status === 'interrupted') && (
+              // A failed run caches no bytes, so it never reaches the prepared
+              // line; its end time would otherwise be missing entirely.
+              <p className="project-environment-prepared">
+                {interfaceCopy('已于 ')}
+                <time dateTime={review.record.completedAt}>
+                  {formatDateTime(review.record.completedAt)}
+                </time>
+                {interfaceCopy(' 结束')}
+              </p>
+            )}
           <p>
             {ready
               ? interfaceCopy('当前锁文件对应的依赖已缓存，可在项目会话中运行构建和测试。')
