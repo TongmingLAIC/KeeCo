@@ -441,6 +441,7 @@ it('lists nearby discovery candidates without identity claims and identifies pai
     body: { candidates: [{ address: '192.0.2.20', port: 4311 }] }
   });
   expect(screen.getByText('版本不兼容')).toBeTruthy();
+  expect(document.querySelector('time[datetime="2030-01-01T00:00:00Z"]')).not.toBeNull();
   verifies = false;
   fireEvent.click(screen.getByRole('button', { name: '重新扫描' }));
   await screen.findByText('KeeCo-a1b2c3');
