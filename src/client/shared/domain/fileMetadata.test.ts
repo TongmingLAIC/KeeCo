@@ -10,3 +10,9 @@ it('keeps whole bytes and one decimal for larger files', () => {
 it('rolls a rounded 1024.0 KB label into megabytes', () => {
   expect(formatFileSize(1_048_525)).toBe('1.0 MB');
 });
+
+it('keeps multi-gigabyte files in gigabytes instead of a raw megabyte count', () => {
+  expect(formatFileSize(1024 ** 3)).toBe('1.0 GB');
+  expect(formatFileSize(1.5 * 1024 ** 3)).toBe('1.5 GB');
+  expect(formatFileSize(5 * 1024 ** 3)).toBe('5.0 GB');
+});
