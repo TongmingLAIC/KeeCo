@@ -315,6 +315,47 @@ it('spans a snapshot merge only over the columns that actually show', async () =
   expect(title.colSpan).toBe(2);
 });
 
+it('shows a snapshot merge whose stored anchor sits on a hidden row', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 2, columnCount: 2, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 2,
+            columnCount: 2,
+            // The merge's stored top-left (A1) is on a hidden row, so the value
+            // must anchor on the first shown row instead of vanishing.
+            mergedCells: ['A1:B2'],
+            hiddenRows: [1],
+            cells: [{ cell: 'A1', value: '合并' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const title = (await screen.findByText('合并')).closest('td') as HTMLTableCellElement;
+  // Only row 2 shows, so the merge spans that one row and both columns.
+  expect(title.rowSpan).toBe(1);
+  expect(title.colSpan).toBe(2);
+});
+
 it('sizes snapshot columns and rows by their stored widths and heights', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',

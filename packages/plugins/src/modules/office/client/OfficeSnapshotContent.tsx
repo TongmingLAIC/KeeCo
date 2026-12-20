@@ -562,6 +562,16 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
     for (let row = area.top; row <= area.bottom; row++) if (shownRowSet.has(row)) count++;
     return Math.max(1, count);
   };
+  // A merge's value lives at its stored top-left; when that cell is hidden or
+  // outside the window the visible part would vanish, so anchor it on the first
+  // shown column/row instead.
+  const mergeAnchor = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let column = area.left;
+    while (column <= area.right && !shownColumnSet.has(column)) column++;
+    let row = area.top;
+    while (row <= area.bottom && !shownRowSet.has(row)) row++;
+    return { column, row };
+  };
   return (
     <div className="office-snapshot-sheet">
       <nav className="tm-option-switch" aria-label={interfaceCopy('快照工作表')}>
@@ -691,8 +701,19 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                 >
                   {hideHeaders ? null : <th>{position.rowStart + row}</th>}
                   {shownColumns.map((column) => {
-                    const cell =
+                    const address =
                       sheetColumnName(position.columnStart + column) + (position.rowStart + row);
+                    const merge = mergeAt(position.columnStart + column, position.rowStart + row);
+                    const anchor = merge ? mergeAnchor(merge) : undefined;
+                    if (
+                      merge &&
+                      (position.columnStart + column !== anchor!.column ||
+                        position.rowStart + row !== anchor!.row)
+                    )
+                      return null;
+                    // The merge keeps the stored top-left's value and format even
+                    // when that cell is the one hidden.
+                    const cell = merge ? sheetColumnName(merge.left) + merge.top : address;
                     const value = cells.get(cell);
                     // A table style paints banding, header and first/last column
                     // emphasis as inherited display; the cell's own format
@@ -701,13 +722,6 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                       ...sheetTableCellFormat(current?.sheet?.tables, cell),
                       ...value?.format
                     };
-                    const merge = mergeAt(position.columnStart + column, position.rowStart + row);
-                    if (
-                      merge &&
-                      (merge.left !== position.columnStart + column ||
-                        merge.top !== position.rowStart + row)
-                    )
-                      return null;
                     const text =
                       value?.calculation === 'deferred'
                         ? interfaceCopy('待重算')
