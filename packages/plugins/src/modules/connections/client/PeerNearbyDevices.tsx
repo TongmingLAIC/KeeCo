@@ -13,6 +13,7 @@ import { Alert, Button, ProductStatus, Select } from '@keeco/components/basic';
 import { Radio, ScanSearch } from 'lucide-react';
 import { apiRequest } from '@keeco/shared/api/client';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import './LocalPeerConnections.css';
 
 const discoveryRequest = <T,>(action: 'interfaces' | 'scan', body: unknown = {}) =>
@@ -284,6 +285,12 @@ export function PeerNearbyDevices({
         <StatusNotice as="p" tone="loading" role="status">
           {interfaceCopy('正在扫描附近设备…')}
         </StatusNotice>
+      )}
+      {result && !scanning && (
+        <p className="peer-connect-hint">
+          {interfaceCopy('扫描于 ')}
+          <time dateTime={result.completedAt}>{formatDateTime(result.completedAt)}</time>
+        </p>
       )}
       {result && !scanning && !candidates.length && (
         <StatusNotice as="p" tone="info" role="status">
