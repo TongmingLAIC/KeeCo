@@ -47,3 +47,39 @@ it('shows supplier categories directly and lets them receive Space with the grap
   expect(fireEvent.keyDown(modelRows[0]!, { key: ' ', code: 'Space' })).toBe(true);
   expect(supply.querySelectorAll('details')).toHaveLength(2);
 });
+
+it('names the provider behind each supplied resource', () => {
+  const source = { id: 'research', name: '研发中心', kind: 'organization' };
+  render(
+    <EnterpriseSupply
+      language="zh-CN"
+      recipient="我的电脑"
+      sources={[
+        {
+          connection: {
+            id: source.id,
+            accountId: 'account',
+            deviceId: 'device',
+            baseUrl: 'https://enterprise.example',
+            state: 'connected',
+            availability: 'available'
+          },
+          status: 'ready',
+          catalog: {
+            models: [
+              {
+                id: 'model',
+                name: '通义千问',
+                providerName: '阿里云',
+                source
+              }
+            ],
+            agents: []
+          }
+        }
+      ]}
+    />
+  );
+  const supply = screen.getByRole('region', { name: '资源供给' });
+  expect(within(supply).getByText('阿里云')).toBeTruthy();
+});
