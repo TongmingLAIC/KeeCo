@@ -793,6 +793,18 @@ it('shows the authoritative folder and opens its files, ignoring external source
   );
 });
 
+it('shows the project session count and last update in its detail header', async () => {
+  mocks.get.mockResolvedValue({ project: { ...project, sessionCount: 7 } });
+  render(
+    <MemoryRouter>
+      <ProjectDetails projectId={project.id} onAvailability={() => {}} />
+    </MemoryRouter>
+  );
+  const heading = (await screen.findByRole('heading', { name: project.name })).closest('header')!;
+  expect(within(heading).getByText('7 个会话')).toBeTruthy();
+  expect(within(heading).getByText(/更新于/)).toBeTruthy();
+});
+
 it('does not infer folder access from an imported agent path', async () => {
   mocks.get.mockResolvedValue({
     project: {
