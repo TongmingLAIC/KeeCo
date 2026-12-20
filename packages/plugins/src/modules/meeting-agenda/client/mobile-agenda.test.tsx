@@ -1,0 +1,52 @@
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import { App } from 'antd';
+import { i18n } from '@keeco/shared/i18n';
+import type { AgendaEvent } from '@keeco/contracts';
+import { MobileAgendaList } from './mobile-agenda';
+
+const event: AgendaEvent = {
+  id: 'e1',
+  sourceId: 's1',
+  externalId: 'x1',
+  title: '季度评审',
+  startsAt: '2026-12-20T02:00:00.000Z',
+  endsAt: '2026-12-20T03:00:00.000Z',
+  joinUrl: null,
+  status: 'scheduled',
+  evidence: 'manual',
+  observedAt: '2026-12-18T00:00:00.000Z',
+  revisionAt: '2026-12-18T00:00:00.000Z',
+  dismissedUntil: null,
+  location: { name: '总部大楼' }
+};
+
+afterEach(async () => {
+  await act(() => i18n.changeLanguage('zh-CN'));
+});
+
+it('shows the event location in the mobile agenda row, matching the desktop list', async () => {
+  render(
+    <App>
+      <MobileAgendaList
+        day="2026-12-20"
+        today="2026-12-20"
+        zone="Asia/Shanghai"
+        groups={[['2026-12-20', [{ event }]]]}
+        onEvent={() => {}}
+        onSources={() => {}}
+        onDate={() => {}}
+        canRead={false}
+        filter="all"
+        sources={[]}
+        failed={false}
+        onFilter={() => {}}
+        span={1}
+        loading={false}
+      />
+    </App>
+  );
+  // The desktop agenda row renders location.name (page.tsx); the mobile row must
+  // not silently drop a field the provider carries.
+  expect(await screen.findByText('总部大楼')).toBeTruthy();
+});
