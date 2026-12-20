@@ -143,6 +143,11 @@
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
 }
+.project-management-updated {
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
 .project-management-folder > svg,
 .project-management-card-actions svg {
   flex-shrink: 0;
