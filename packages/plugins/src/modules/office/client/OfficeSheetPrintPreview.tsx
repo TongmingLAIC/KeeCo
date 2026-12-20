@@ -297,11 +297,12 @@ export function OfficeSheetPrintPreview({
   // pageFit (调整为 N 页宽 × M 页高) shrinks the sheet to fit the requested
   // page count. The browser paginates the preview itself, so the fit is applied
   // as a zoom computed from the printed content size and the paper's usable
-  // area; a 0 dimension means automatic and is left to the browser. pageSetup
-  // @scale takes precedence when the sheet sets a manual scale instead.
+  // area; a 0 dimension means automatic and is left to the browser. Excel turns
+  // fitToPage on instead of a manual scale, and the engine emits pageFit only
+  // then, so the fit wins even if a stale pageSetup@scale is present.
   const fitZoom = (() => {
     const fit = sheet.pageFit;
-    if (!fit || sheet.pageScale) return undefined;
+    if (!fit) return undefined;
     const paper = PAPER_SIZES_PT[sheet.paperSize ?? 'A4'] ?? PAPER_SIZES_PT.A4!;
     const landscape = sheet.pageOrientation === 'landscape';
     const pageWidth = (landscape ? paper.height : paper.width) * (96 / 72);
@@ -497,16 +498,17 @@ export function OfficeSheetPrintPreview({
         <table
           className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}
           aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}
-          // pageSetup@scale shrinks or enlarges the printed sheet; absent keeps
-          // 100%. Zoom scales the whole table, columns and rows together.
+          // pageFit shrinks the sheet to its page count; absent falls back to
+          // pageSetup@scale, which shrinks or enlarges the printed sheet (absent
+          // keeps 100%). Zoom scales the whole table, columns and rows together.
           // pageSetup@blackAndWhite desaturates the print without changing the
           // saved colours. A right-to-left sheet prints right-to-left unless
           // printOptions@leftToRight overrides it, matching the grid.
           style={{
-            ...(sheet.pageScale && sheet.pageScale !== 100
-              ? { zoom: sheet.pageScale / 100 }
-              : fitZoom !== undefined && fitZoom !== 1
-                ? { zoom: fitZoom }
+            ...(fitZoom !== undefined && fitZoom !== 1
+              ? { zoom: fitZoom }
+              : sheet.pageScale && sheet.pageScale !== 100
+                ? { zoom: sheet.pageScale / 100 }
                 : {}),
             ...(sheet.printBlackAndWhite ? { filter: 'grayscale(1)' } : {}),
             ...(sheet.rightToLeft && sheet.printOptions?.leftToRight !== true
