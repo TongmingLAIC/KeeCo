@@ -82,6 +82,26 @@ it('renders the newer board when a poll returns a higher version', async () => {
   expect(screen.getByTitle('Board renamed')).toBeDefined();
 });
 
+// The library list shows each board's last update; the open board header must
+// keep that same fact instead of dropping it once the board is opened.
+it('shows the board last update in the header, matching the library list', async () => {
+  vi.useFakeTimers();
+  const stamped = { ...board(2, 'Board'), updatedAt: '2026-12-05T10:00:00.000Z' };
+  answerWith(stamped);
+  render(
+    <WhiteboardEditor
+      boardId="board-1"
+      tabKey="tab"
+      onOpen={() => {}}
+      onAsk={() => {}}
+      registerGuard={() => {}}
+    />
+  );
+  await act(async () => await vi.advanceTimersByTimeAsync(0));
+  const header = document.querySelector('.wb-header')!;
+  expect(header.querySelector('time[datetime="2026-12-05T10:00:00.000Z"]')).toBeTruthy();
+});
+
 // An operation records when it happened; the history panel is the only place a
 // reader can place an edit in time, so the stored timestamp has to be shown.
 it('shows when each change was made in the history panel', async () => {
