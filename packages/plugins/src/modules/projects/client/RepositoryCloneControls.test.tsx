@@ -112,9 +112,19 @@ function job(status: RepositoryCloneView['status']) {
     destination: '/chosen/app',
     phasePercent: null,
     projectId: 'project',
-    error: null
+    error: null,
+    createdAt: '2026-11-02T03:04:00.000Z',
+    updatedAt: '2026-11-02T03:04:00.000Z'
   } as RepositoryCloneView;
 }
+it('shows when a clone job was created', async () => {
+  vi.mocked(apiGet).mockImplementation(async (path) =>
+    path.endsWith('/connectors') ? catalog() : { clones: [job('completed')] }
+  );
+  show(<RepositoryCloneJobs />);
+  await screen.findByText('owner/app');
+  expect(document.querySelector('time[datetime="2026-11-02T03:04:00.000Z"]')).not.toBeNull();
+});
 it('opens the bound project and closes the enclosing repository dialog', async () => {
   vi.mocked(apiGet).mockImplementation(async (path) =>
     path.endsWith('/connectors') ? catalog() : { clones: [job('completed')] }
