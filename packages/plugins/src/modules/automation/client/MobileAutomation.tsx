@@ -27,7 +27,7 @@ import {
   type AutomationRunRecord,
   type AutomationTask
 } from './automationTaskModel';
-import { RunStatus, TaskStatus, occurrenceTime } from './AutomationDirectory';
+import { RunStatus, TaskStatus, executionTime, occurrenceTime } from './AutomationDirectory';
 import { timezoneLabel } from './automationTimezones';
 import './MobileAutomation.css';
 
@@ -300,6 +300,7 @@ export function MobileRuns({
               <span>
                 <strong>{run.automationName}</strong>
                 <small>{occurrenceTime(run.scheduledAt)}</small>
+                {run.startedAt && <small>{executionTime(run)}</small>}
               </span>
               <RunStatus run={run} />
             </Link>
