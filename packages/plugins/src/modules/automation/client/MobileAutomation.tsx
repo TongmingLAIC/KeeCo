@@ -194,6 +194,32 @@ export function MobileTaskSettings({
             </span>
           </ListItemButton>
         ))}
+        <div className="mobile-automation-field">
+          <span>
+            <img src={history} alt="" />
+          </span>
+          <span>
+            <strong>{copy('上次执行')}</strong>
+            <small>
+              {task.lastRunAt ? (
+                <time dateTime={task.lastRunAt}>{occurrenceTime(task.lastRunAt)}</time>
+              ) : (
+                copy('尚未执行')
+              )}
+            </small>
+          </span>
+        </div>
+        <div className="mobile-automation-field">
+          <span>
+            <img src={plan} alt="" />
+          </span>
+          <span>
+            <strong>{copy('创建于')}</strong>
+            <small>
+              <time dateTime={task.createdAt}>{occurrenceTime(task.createdAt)}</time>
+            </small>
+          </span>
+        </div>
         <Link to={historyPath}>
           <span>
             <img src={history} alt="" />
