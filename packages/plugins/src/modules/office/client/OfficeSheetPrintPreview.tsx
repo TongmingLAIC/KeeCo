@@ -7,6 +7,7 @@ import {
   sheetColumnName,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
+  sheetFormulaTitle,
   sheetReferenceRange,
   sheetShrinkStyle
 } from './officeSheetEditing';
@@ -432,6 +433,7 @@ export function OfficeSheetPrintPreview({
             key={address}
             rowSpan={merge ? mergeRowSpan(merge) : undefined}
             colSpan={merge ? mergeColumnSpan(merge) : undefined}
+            title={sheetFormulaTitle(cell)}
             style={{
               // A manual column page break at column N starts the following
               // content on a new page before column N.
