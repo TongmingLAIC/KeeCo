@@ -129,6 +129,22 @@ it('does not mark an excerpt whose source text still matches', async () => {
   expect(screen.queryByText('原文已变化')).toBeNull();
 });
 
+it('keeps the highlight’s last update time in the detail dialog, matching the collection page', async () => {
+  const updatedAt = '2026-12-19T08:15:00.000Z';
+  mocks.list.mockResolvedValue({
+    highlights: [{ ...driftedView(), updatedAt }],
+    total: 1,
+    nextCursor: null
+  });
+  mount();
+  fireEvent.click(await screen.findByText('发布前先灰度'));
+  // Editing the title/note moves updatedAt past createdAt; the detail dialog
+  // must show when it was last changed, not just when it was collected.
+  await waitFor(() =>
+    expect(document.querySelector(`time[datetime="${updatedAt}"]`)).not.toBeNull()
+  );
+});
+
 it('shows when a cancelled highlight was dismissed', async () => {
   mocks.list.mockResolvedValue({
     highlights: [
