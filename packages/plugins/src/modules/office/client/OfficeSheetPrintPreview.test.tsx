@@ -47,6 +47,24 @@ it('renders the loaded cells with column letters and row numbers, and prints', (
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it('notes a cell whose text was only partially loaded', () => {
+  const truncated = new Map([
+    ['A1', { value: '产品', truncated: true }],
+    ['B1', { value: '销量' }]
+  ]);
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={truncated}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  // A cell the engine could not load fully is flagged, matching the readers.
+  expect(within(dialog).getByText('内容未完整载入')).toBeTruthy();
+});
+
 it('drops the headings and gridlines when the sheet turns them off for printing', () => {
   const onClose = vi.fn();
   render(
