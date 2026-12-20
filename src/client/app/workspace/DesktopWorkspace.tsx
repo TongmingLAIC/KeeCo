@@ -172,8 +172,11 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
     <LocalFoldersProvider host={readHostBridge()?.localFiles}>
       <WorkspaceMainTabsProvider>
         <SessionLayout
-          historyAvailable={homeActive}
-          historyVisited={surfaces.some(({ id }) => id === 'home' || id === 'session')}
+          // 会话侧栏历史列全桌面常驻（三栏布局 redo 语义，替代上游的 home 门控）；
+          // 上游 SessionLayout 的 historyAvailable/historyVisited API 保持原样，
+          // 持久化意图在调用点表达：列常开，目录拉取随列常开。
+          historyAvailable
+          historyVisited
           routeBackRefusal={routeBackRefusal}
           navigation={
             <WorkspaceNavigation

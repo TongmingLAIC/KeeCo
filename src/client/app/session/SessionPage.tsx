@@ -2628,7 +2628,7 @@ function SessionPageContent({
                           }
                         : {})}
                       {...(interactionResourcesAvailable
-                        ? { onPluginWebsite: openPluginWebsite }
+                        ? { onPluginWebsite: openPluginWebsite, onOpenTool: openTool }
                         : {})}
                       questionPanel={
                         !remoteSession &&

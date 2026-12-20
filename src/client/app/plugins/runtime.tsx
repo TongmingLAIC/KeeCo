@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { apiQuery } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
 import { useAuth } from '@keeco/shared/auth';
+import WebOpsDock from '../session/WebOpsDock';
 import {
   UISurfaceRegistry,
   UISurfaceProvider,
@@ -128,6 +129,23 @@ export function createApplicationUI(
       }
     ]
   ]);
+  // Host-owned Web 操作 dock. It is not a bundled plugin binding: the dock must
+  // exist whenever the composer renders, and its buttons decide visibility from
+  // catalog and install facts themselves. No plugin directory is touched.
+  const hostDockFiber = root.plugin({
+    name: 'keeco-webops-host-ui',
+    inject: ['uiSurfaces'],
+    apply(ctx) {
+      ctx.uiSurfaces.register(ctx, {
+        pluginKey: 'keeco.webops',
+        version: '0.1.0',
+        contractVersion: 1,
+        id: 'keeco.webops.dock',
+        slot: 'session.composer.dock',
+        load: async () => WebOpsDock
+      });
+    }
+  });
   const fibers = new Map<
     string,
     {
@@ -385,6 +403,7 @@ export function createApplicationUI(
       closed = true;
       pending?.abort();
       await chain.catch(() => {});
+      await hostDockFiber.dispose();
       await Promise.all(
         [...fibers.values()].map(async (b) => {
           await b.fiber.dispose();

@@ -49,6 +49,17 @@ export default function SessionComposerInput(
     clientScope?: string;
     remoteAttachments?: boolean;
     remoteOptions?: Partial<AgentInputComposerProps> | undefined;
+    /** Dock bridge forwarded to `session.composer.dock` contributions; remote stays disabled. */
+    composerDock?: {
+      prefill: (
+        text: string,
+        attach?: {
+          selection: import('@keeco/contracts').SessionPluginSelection;
+          operations: string[];
+        }
+      ) => void;
+      openTool?: (kind: 'browser') => void;
+    };
   }
 ) {
   useInterfaceLanguage();
@@ -111,7 +122,11 @@ export default function SessionComposerInput(
           <>
             {props.leadingChrome}
             <SessionInstallationsContext.Provider value={[...installations, ...decorations.ids]}>
-              <PluginSurface slot="session.composer.dock" />
+              <PluginSurface
+                slot="session.composer.dock"
+                composerPrefill={props.composerDock?.prefill}
+                composerToolOpen={props.composerDock?.openTool}
+              />
             </SessionInstallationsContext.Provider>
           </>
         )
