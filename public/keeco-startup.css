@@ -338,3 +338,28 @@
     }
   }
 }
+
+/* 线性启动长条（我方语义）：跟随上游阶段通道平滑推进，完成段补满。 */
+.startup-bar {
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: 18%;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  overflow: hidden;
+}
+.startup-bar-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: inherit;
+  background: currentColor;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .startup-bar-fill {
+    transition: width 0.2s linear;
+  }
+}

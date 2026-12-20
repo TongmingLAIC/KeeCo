@@ -254,6 +254,12 @@ if (process.isMainFrame && globalThis.location.protocol === 'data:') {
     () => {
       const stage = globalThis.document.querySelector('[data-startup-stage]');
       const track = globalThis.document.querySelector('[data-startup-track]');
+      const bar = globalThis.document.getElementById('startup-bar-fill');
+      if (bar)
+        // 线性长条：预载只转发阶段序号，平滑推进由页面内渲染循环负责。
+        ipcRenderer.on(CHANNELS.startupProgress, (_event, progress) => {
+          globalThis.__startupStageIndex = progress.index;
+        });
       if (stage && track)
         ipcRenderer.on(CHANNELS.startupProgress, (_event, progress) => {
           stage.textContent = progress.label;

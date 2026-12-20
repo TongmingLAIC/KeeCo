@@ -95,6 +95,72 @@ function progressPanel(
   </div></aside>`;
 }
 
+/** 线性长条的阶段配重与预期时长（对齐上游 StartupStage 五阶段，含 service）。 */
+const BAR_STAGE_WEIGHTS = [30, 20, 20, 20, 10];
+const BAR_STAGE_EXPECTED_MS = [12_000, 8_000, 15_000, 16_000, 4_000];
+/** Eased fraction never exceeds this inside a stage. */
+const BAR_STAGE_EASE_CAP = 0.9;
+/** Shown percent chases its target with this time constant, so stage-boundary
+ * jumps become fast continuous motion (线性平滑：shown 永不回退)。 */
+const BAR_CHASE_TAU_MS = 120;
+
+/** The splash 长条: weights/floors driving the smooth fill, as a page-side script. */
+function startupBarScript(): string {
+  const weights = JSON.stringify(BAR_STAGE_WEIGHTS);
+  const expected = JSON.stringify(BAR_STAGE_EXPECTED_MS);
+  const floors = JSON.stringify(
+    BAR_STAGE_WEIGHTS.map((_, index) =>
+      BAR_STAGE_WEIGHTS.slice(0, index).reduce((sum, weight) => sum + weight, 0)
+    )
+  );
+  return `<script>(function () {
+    if (window.__startupBarLoop || typeof requestAnimationFrame !== 'function') return;
+    window.__startupBarLoop = true;
+    var weights = ${weights};
+    var expected = ${expected};
+    var floors = ${floors};
+    var shown = 0;
+    var index = 0;
+    var enteredAt = Date.now();
+    var lastAt = 0;
+    var lastSeen = -1;
+    var done = false;
+    function frame() {
+      var seen = typeof window.__startupStageIndex === 'number' ? window.__startupStageIndex : 0;
+      if (seen !== lastSeen) {
+        if (seen > index) {
+          index = seen;
+          enteredAt = Date.now();
+        }
+        lastSeen = seen;
+      }
+      var stage = Math.min(index, weights.length - 1);
+      var last = index >= weights.length - 1;
+      var now = Date.now();
+      var inStageMs = now - enteredAt;
+      var eased = Math.min(${BAR_STAGE_EASE_CAP}, inStageMs / (expected[stage] * 1.5) * ${BAR_STAGE_EASE_CAP});
+      var target = Math.min(
+        last ? 92 : floors[stage] + weights[stage],
+        floors[stage] + eased * weights[stage]
+      );
+      if (done) target = 100;
+      lastAt || (lastAt = now);
+      var dt = Math.max(0, now - lastAt);
+      lastAt = now;
+      if (target > shown) shown += (target - shown) * (1 - Math.exp(-dt / ${BAR_CHASE_TAU_MS}));
+      shown = Math.max(shown, 0);
+      var fill = document.getElementById('startup-bar-fill');
+      if (fill) fill.style.width = Math.min(100, shown).toFixed(4) + '%';
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    // A follow-up navigation (workspace replacing the splash) ends the bar at full.
+    window.addEventListener('pagehide', function () {
+      done = true;
+    });
+  })();</script>`;
+}
+
 export function startupPageUrl(
   language: DesktopLanguage,
   art: StartupAssets,
@@ -108,7 +174,7 @@ export function startupPageUrl(
     return staticPageUrl(
       language,
       'KeeCo',
-      `<div class="keeco-startup" data-boot role="status" aria-label="${label}">${art.logo && styles ? '<span class="keeco-startup-mark" aria-hidden="true"></span>' : label}</div>`,
+      `<div class="keeco-startup" data-boot role="status" aria-label="${label}">${art.logo && styles ? '<span class="keeco-startup-mark" aria-hidden="true"></span>' : label}<div class="startup-bar" aria-hidden="true"><span class="startup-bar-fill" id="startup-bar-fill"></span></div></div>${startupBarScript()}`,
       `:root { --keeco-startup-logo: url(data:image/svg+xml;base64,${art.logo}); ${silk} }\n${styles}`
     );
   }
