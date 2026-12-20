@@ -8,7 +8,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Button, ContentState, Tag } from '@keeco/components/basic';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useAuth } from '@keeco/shared/auth';
-import type { MatterMemberView, MatterPriority } from '@keeco/shared/api';
+import type { MatterMemberView, MatterPriority, MatterState } from '@keeco/shared/api';
 import { MatterFactDetails, MatterFactStatus } from './matterFactPresentation';
 import {
   useMatter,
@@ -110,10 +110,16 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
       <header className="matter-history-heading">
         <h1>{record.data.title}</h1>
         <Tag>{interfaceCopy('只读')}</Tag>
+        <Tag>{matterStateLabels[record.data.state] ?? record.data.state}</Tag>
       </header>
       <StatusNotice as="p" tone="info" className="matter-history-notice">
         {interfaceCopy('此事项已保留为只读历史。后续工作请在会话或项目中继续。')}
       </StatusNotice>
+      <p className="matter-history-muted">
+        {interfaceCopy('最近更新 · {{time}}', {
+          time: formatHistoryDate(record.data.updatedAt)
+        })}
+      </p>
       {record.data.description && (
         <p className="matter-history-description">{record.data.description}</p>
       )}
@@ -327,6 +333,13 @@ const matterPriorityLabels: Record<MatterPriority, string> = {
   normal: '普通',
   high: '高',
   urgent: '紧急'
+};
+const matterStateLabels: Record<MatterState, string> = {
+  draft: '草稿',
+  active: '进行中',
+  blocked: '受阻',
+  completed: '已完成',
+  cancelled: '已取消'
 };
 const memberRoles: Record<MatterMemberView['role'], string> = {
   owner: '负责人',

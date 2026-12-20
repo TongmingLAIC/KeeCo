@@ -196,6 +196,10 @@ it('opens read-only history and returns to the original filtered list', () => {
   fireEvent.click(screen.getByRole('link', { name: /质量整改/ }));
   expect(screen.getByRole('heading', { name: '质量整改' })).toBeTruthy();
   expect(screen.getByText('保留的历史正文')).toBeTruthy();
+  // The read-only history must show the matter's final state and last update,
+  // which the list renders but the detail used to drop.
+  expect(screen.getByText('受阻')).toBeTruthy();
+  expect(screen.getByText(/最近更新 ·/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: '继续处理' })).toBeNull();
   fireEvent.click(screen.getByRole('link', { name: '返回历史事项' }));
   expect(screen.getByLabelText('当前地址').textContent).toBe(
