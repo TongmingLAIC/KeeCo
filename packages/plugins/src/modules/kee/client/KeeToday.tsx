@@ -122,6 +122,9 @@ function DueItems({
               >
                 {item.title}
               </Link>
+              {!candidate && item.remindedAt && (
+                <KeeBadge tone="warning">{copy('待回应提醒')}</KeeBadge>
+              )}
               {item.remindReason && (
                 <p className="kee-item-reason">{formatAttentionSourceText(item.remindReason)}</p>
               )}
