@@ -19,6 +19,7 @@ import {
   filePreviewKind
 } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import type { ProjectFileRevision } from '@keeco/shared/pluginUI/fileNavigation';
 import '@keeco/plugins/documents/client/OfficeSourceEditor.css';
 import './WorkspaceFiles.css';
@@ -102,6 +103,15 @@ export function ProjectFileReader({
             {version !== undefined && (
               <span className="file-reader-access">
                 {interfaceCopy('固定版本 {{v0}}', { v0: version })}
+              </span>
+            )}
+            {content?.file.updatedAt && (
+              <span className="file-reader-access">
+                <time dateTime={content.file.updatedAt}>
+                  {interfaceCopy('更新于 {{time}}', {
+                    time: formatDateTime(content.file.updatedAt)
+                  })}
+                </time>
               </span>
             )}
             <IconButton
