@@ -478,6 +478,9 @@ it('shows workspace branch, dirty count and last command, with diff and history 
     </MemoryRouter>
   );
   expect(await screen.findByText(/最近命令 npm test（exit 0）/)).toBeTruthy();
+  // The recorded command carries the time it ran; without it the panel only
+  // says which command last ran, not when.
+  expect(document.querySelector('time[datetime="2026-10-09T00:00:00Z"]')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '查看差异' }));
   expect(await screen.findByText('+export const value = 2;')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /提交历史/ }));
