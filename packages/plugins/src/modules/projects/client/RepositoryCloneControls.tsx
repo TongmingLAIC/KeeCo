@@ -269,6 +269,12 @@ export function RepositoryCloneJobs({ onOpenProject }: { onOpenProject?: () => v
             {interfaceCopy('创建于：')}
             <time dateTime={job.createdAt}>{formatDateTime(job.createdAt)}</time>
           </small>
+          {job.updatedAt !== job.createdAt && (
+            <small>
+              {interfaceCopy('最近进展：')}
+              <time dateTime={job.updatedAt}>{formatDateTime(job.updatedAt)}</time>
+            </small>
+          )}
           <StatusNotice as="p" tone="error" role="status">
             {job.status === 'canceling'
               ? interfaceCopy('正在停止…')
