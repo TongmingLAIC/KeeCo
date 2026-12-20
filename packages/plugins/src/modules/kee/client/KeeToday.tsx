@@ -133,6 +133,13 @@ function DueItems({
                   {copy('截止 {{time}}', { time: time.format(new Date(item.dueAt)) })}
                 </time>
               )}
+              {candidate && (
+                // A candidate has no due or review time; the items list dates it
+                // by createdAt so the row is not undated.
+                <time className="kee-item-reason" dateTime={item.createdAt}>
+                  {copy('记下于 {{time}}', { time: time.format(new Date(item.createdAt)) })}
+                </time>
+              )}
             </div>
             <OwnerItemActions item={item} change={changeItem} reminder />
           </li>
