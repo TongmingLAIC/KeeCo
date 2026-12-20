@@ -5579,6 +5579,18 @@ it('spans a merged cell only over the visible rows', async () => {
   expect(cell.getAttribute('rowspan')).toBe('2');
 });
 
+it('flags a partially loaded grid cell with a title so the editor explains why it is locked', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [{ cell: 'A1', value: '长文本', truncated: true }];
+  render(<OfficeDocumentEditor documentId="word" name="截断.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  // The disabled input cannot show a tooltip, so the cell carries the reason.
+  expect(cell.getAttribute('title')).toBe('内容未完整载入');
+});
+
 it('anchors a merged cell on the first visible row when its top row is hidden', async () => {
   // The merge's stored top-left (A1) sits on a hidden row, so the value must
   // render on the first visible row (A2) instead of vanishing.

@@ -7949,6 +7949,9 @@ export function OfficeSheetEditor({
                           }}
                           colSpan={fullMerge ? mergeColumns.length : undefined}
                           rowSpan={fullMerge ? mergeRowCount : undefined}
+                          // A disabled cell input cannot show a tooltip, so the
+                          // reason it is locked rides the cell itself.
+                          title={value?.truncated ? interfaceCopy('内容未完整载入') : undefined}
                           data-in-range={inRange(cell) || undefined}
                           className={`${activeCell === cell ? 'is-active' : ''}${
                             proposalKeys.includes(cellKey) ||
