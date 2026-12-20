@@ -935,6 +935,9 @@ export default function WhiteboardEditor({
               <MoreHorizontal size={20} />
             </Button>
           </Dropdown>
+          <time className="wb-updated" dateTime={board.updatedAt}>
+            {formatDateTime(board.updatedAt)}
+          </time>
           <span
             role="status"
             className="wb-save-state"
