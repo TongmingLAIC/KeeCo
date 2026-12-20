@@ -628,6 +628,16 @@ export function HighlightsList({
                 {interfaceCopy('来源：')}
                 {selected.source.label} ·{' '}
                 {new Date(selected.createdAt).toLocaleString(interfaceLocale())}
+                {selected.updatedAt !== selected.createdAt && (
+                  <>
+                    {' · '}
+                    <time dateTime={selected.updatedAt}>
+                      {interfaceCopy('更新于 {{time}}', {
+                        time: new Date(selected.updatedAt).toLocaleString(interfaceLocale())
+                      })}
+                    </time>
+                  </>
+                )}
               </p>
               {selected.source.available && (
                 <ControlButton className="sess-hl-link" onClick={() => source(selected)}>
