@@ -190,6 +190,15 @@ it('lists every project including archived projects and uses its authoritative s
   );
 });
 
+it('shows when each project was last updated on the desktop list', async () => {
+  mount();
+  await screen.findByRole('link', { name: '项目 0 的会话' });
+  const card = screen.getByRole('link', { name: '项目 0 的会话' }).closest('li')!;
+  const time = card.querySelector('time');
+  expect(time?.getAttribute('datetime')).toBe('2026-11-10');
+  expect(time?.textContent).toBe('2026-11-10 08:00:00');
+});
+
 it('keeps search and status when visiting conversations and returning to the project list', async () => {
   mount();
   await screen.findByRole('link', { name: '项目 0 的会话' });
