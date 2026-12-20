@@ -116,6 +116,11 @@ export default function HighlightsPage() {
               <div className="materials-detail-body">
                 {active.source.available ? (
                   <>
+                    {active.excerptDrifted && (
+                      <StatusNotice as="p" tone="warning" role="status">
+                        {interfaceCopy('原文已变化，以上引用是收藏时的原文。')}
+                      </StatusNotice>
+                    )}
                     {active.excerpt && <p>{active.excerpt}</p>}
                     {active.note && active.note !== active.excerpt && (
                       <p className="materials-detail-note">{active.note}</p>
