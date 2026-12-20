@@ -212,6 +212,16 @@ export function MobileTaskSettings({
               ) : (
                 nextOccurrenceText(task)
               )}
+              {task.frequency.kind === 'change' && task.observation?.checkedAt && (
+                <>
+                  {' · '}
+                  <time dateTime={task.observation.checkedAt}>
+                    {copy('上次检查 {{v0}}', {
+                      v0: occurrenceTime(task.observation.checkedAt)
+                    })}
+                  </time>
+                </>
+              )}
             </small>
           </span>
         </div>
