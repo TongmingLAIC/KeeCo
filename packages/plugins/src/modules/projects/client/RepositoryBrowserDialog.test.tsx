@@ -167,6 +167,23 @@ it('browses real account-scoped repository and branch responses with explicit pa
     repo: 'app'
   });
 });
+it('shows when a repository was last updated in its detail', async () => {
+  const updated = { ...repo, updatedAt: '2026-11-02T03:04:00.000Z' };
+  vi.mocked(apiGet).mockImplementation(async (path) => {
+    if (path === '/api/v1/connections') return { connections: [connection] };
+    if (path === '/api/v1/repositories')
+      return { repositories: [updated], page: 1, hasMore: false };
+    if (path === '/api/v1/repositories/branches') return { branches: [], page: 1, hasMore: false };
+    throw Error('unexpected request');
+  });
+  show(<RepositoryBrowserDialog open onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByText('owner/app'));
+  await screen.findByRole('button', { name: '返回仓库' });
+  // The host reports the repository's own last-update time; the detail must not
+  // hide it, or the reader cannot judge how stale the repository is before cloning.
+  expect(document.querySelector(`time[datetime="${updated.updatedAt}"]`)).not.toBeNull();
+});
+
 it('does not render an access failure as an empty repository list', async () => {
   vi.mocked(apiGet).mockImplementation(async (path) => {
     if (path === '/api/v1/connections') return { connections: [connection] };

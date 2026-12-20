@@ -3,6 +3,7 @@ import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { RepositoryAuthorization } from './RepositoryAuthorization';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { RepositoryFetchControls } from './RepositoryFetchControls';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -526,6 +527,12 @@ function RepositoryDetail({
         {interfaceCopy(' · 默认分支：')}
         {repository.defaultBranch ?? interfaceCopy('尚无默认分支')}
       </p>
+      {repository.updatedAt && (
+        <p>
+          {interfaceCopy('最近更新：')}
+          <time dateTime={repository.updatedAt}>{formatDateTime(repository.updatedAt)}</time>
+        </p>
+      )}
       <a href={repository.webUrl} target="_blank" rel="noreferrer">
         {interfaceCopy('在 ')}
         {providerTitle}
