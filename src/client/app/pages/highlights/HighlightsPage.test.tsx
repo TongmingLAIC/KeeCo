@@ -76,6 +76,20 @@ it('shows the live status a favorite carries, not only its frozen occurrence', a
   expect(await screen.findByText(/已到期/)).toBeTruthy();
 });
 
+it('shows when a favorite was marked, not only when it last changed', async () => {
+  renderPage(
+    favorite(null, {
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z'
+    })
+  );
+  // The session list shows the capture date; re-pinning or editing only moves
+  // updatedAt. The favorites detail must keep the original "收藏于" time so a
+  // freshly touched favorite does not read as if marked today.
+  fireEvent.click(await screen.findByRole('button', { name: '设计结论' }));
+  expect(await screen.findByText(/收藏于/)).toBeTruthy();
+});
+
 it('shows the evidence a favorite was formed from', async () => {
   renderPage(
     favorite(null, {
