@@ -231,7 +231,17 @@ export function ProjectGitOperationPanel({
             </p>
             <ul className="workspace-git-commit-files">
               {review.affectedPaths.map((path) => (
-                <li key={path}>{path}</li>
+                <li key={path}>
+                  {path}
+                  {review.stagedPaths.includes(path) && (
+                    // Only staged files are consumed by the current step; the
+                    // rest still need handling before the operation can continue.
+                    <span className="project-git-operation-staged">
+                      {' · '}
+                      {interfaceCopy('已暂存')}
+                    </span>
+                  )}
+                </li>
               ))}
             </ul>
             {action === 'continue' && (

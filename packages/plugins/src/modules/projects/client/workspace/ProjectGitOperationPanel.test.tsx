@@ -112,6 +112,25 @@ it('names the branch the in-progress operation applies to', async () => {
   // only names the operation, so the branch context is lost.
   await screen.findByText((text) => text.includes('feature/login'));
 });
+it('marks which listed files are already staged for the current step', async () => {
+  vi.mocked(getProjectGitOperation).mockResolvedValue(
+    review({ affectedPaths: ['a.ts', 'b.ts'], stagedPaths: ['b.ts'] })
+  );
+  render(
+    <ProjectGitOperationPanel projectId="p" revision={1} disabled={false} onChanged={vi.fn()} />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '继续合并' }));
+  const dialog = await screen.findByRole('dialog');
+  // The review distinguishes staged files, which the current step consumes,
+  // from the rest of the operation's affected files. The list flattened them.
+  const staged = await waitFor(() => {
+    const node = dialog.querySelector('.project-git-operation-staged');
+    expect(node).not.toBeNull();
+    return node!;
+  });
+  expect(staged.closest('li')?.textContent).toContain('b.ts');
+});
+
 it('reports partial or unknown execution without claiming completion', async () => {
   vi.mocked(getProjectGitOperation).mockResolvedValue(
     review({ kind: 'rebase', step: 2, total: 3 })
