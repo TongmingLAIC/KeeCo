@@ -27,6 +27,7 @@ import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import { useAuth } from '@keeco/shared/auth';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import openIcon from '@keeco/shared/assets/mobile/arrowUpRight.svg';
 import nextIcon from '@keeco/shared/assets/mobile/chevronRight.svg';
@@ -436,6 +437,17 @@ function MobileProjectMaterials({ projectId }: { projectId: string }) {
                   })}{' '}
                   · {materialStatus(material).label}
                 </small>
+                {material.addedAt && (
+                  // The desktop reference list dates each reference with addedAt;
+                  // the phone must keep when it was pinned, not just its version.
+                  <small>
+                    <time dateTime={material.addedAt}>
+                      {interfaceCopy('加入于 {{time}}', {
+                        time: new Date(material.addedAt).toLocaleDateString(interfaceLocale())
+                      })}
+                    </time>
+                  </small>
+                )}
               </span>
               {material.source !== 'missing' && <img src={nextIcon} alt="" />}
             </ListItemButton>
