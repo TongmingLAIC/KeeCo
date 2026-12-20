@@ -1059,8 +1059,8 @@ it('keeps catalog filters above the loading, failure and retry results', async (
 });
 
 it.each([
-  ['plugins', '此分类暂无可用内容', '技能', '技能注册中心', '暂无已登记的技能'],
-  ['skills', '暂无已登记的技能', '插件', '插件', '此分类暂无可用内容']
+  ['plugins', '此分类暂无可用内容', '技能', '技能', '暂无市场技能'],
+  ['skills', '暂无市场技能', '插件', '插件', '此分类暂无可用内容']
 ])(
   'keeps capability navigation available when switching from %s',
   async (from, empty, name, title, nextEmpty) => {
@@ -1087,7 +1087,7 @@ it.each([
     expect(target.getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('heading', { name: title })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: '搜索' + name })).toBeTruthy();
-    expect(screen.getByRole('group', { name: '来源' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '来源：全部' })).toBeTruthy();
     expect(screen.getByRole('status', { name: '正在读取目录' })).toBeTruthy();
 
     finishLoading();
@@ -3850,6 +3850,8 @@ it('lists independently created, imported and published skills without plugin me
   memberCatalog();
   mount('/market/skills');
   const directory = within(await screen.findByLabelText('技能'));
+  // The market greets the category; the registry switch carries created skills.
+  fireEvent.click(await screen.findByRole('button', { name: '已登记技能' }));
   await screen.findByText('周报写作');
   expect(await directory.findByText('整理笔记')).toBeTruthy();
   expect(directory.queryByText('报表核对')).toBeNull();
@@ -3895,7 +3897,10 @@ it('opens the skill registry from a retired link filter bookmark', async () => {
   memberCatalog();
   mount('/market/skills?group=linked&source=user');
   expect(await screen.findByText('周报写作')).toBeTruthy();
-  expect(screen.getByLabelText('location').textContent).toBe('/market/skills?source=user');
+  // The retired bookmark lands on the registry view, no longer the default.
+  expect(screen.getByLabelText('location').textContent).toBe(
+    '/market/skills?source=user&view=registry'
+  );
   expect(vi.mocked(pluginApiGet).mock.calls.map(([path]) => path)).not.toContain(
     '/api/v1/standard-plugins/frameworks/links'
   );
@@ -3926,6 +3931,9 @@ it('does not open controls for a different revision of a managed installation', 
 it('combines the skill source with search and keeps it when switching to discovery', async () => {
   memberCatalog();
   mount('/market/skills');
+  // The registry view (installed and created skills) is where the source filter
+  // meets created rows.
+  fireEvent.click(await screen.findByRole('button', { name: '已登记技能' }));
   const sources = within(await screen.findByRole('group', { name: '来源' }));
   // The row only offers sources once the catalog has loaded.
   fireEvent.click(await sources.findByRole('button', { name: '仅用户' }));
