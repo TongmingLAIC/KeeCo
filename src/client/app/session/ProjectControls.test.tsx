@@ -70,6 +70,19 @@ it('shows the free space of the chosen volume in gigabytes rather than a capped 
   expect(reason).not.toContain('MB');
 });
 
+it('names the free-space threshold the ladder required when it fell back to the data directory', () => {
+  // "未找到满足条件的外部盘" leaves "条件" unstated; the ladder's threshold is
+  // the condition, so the fallback must say what free space it required.
+  const reason = workspaceReason({
+    root: '/data/workspaces',
+    source: 'data-root-fallback',
+    freeBytes: 2 * GIB,
+    thresholdBytes: 8 * GIB
+  });
+  expect(reason).toContain('8.0 GB');
+  expect(reason).toContain('/data/workspaces');
+});
+
 it('keeps project creation in the selector menu without projects', async () => {
   render(<ProjectPicker projectId={null} onSelect={vi.fn()} />);
   const picker = screen.getByRole('button', { name: '选择项目' });
