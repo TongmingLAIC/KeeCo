@@ -505,6 +505,13 @@ function SkillVersions({
         <>
           <h3>{display(detail.data).name}</h3>
           <p>{display(detail.data).description}</p>
+          {detail.data.stale && (
+            // A failed refresh serves the cached detail marked stale; the
+            // search list already says so, but the version picker must too.
+            <StatusNotice as="p" tone="loading" role="status">
+              {copy('正在显示缓存结果')}
+            </StatusNotice>
+          )}
           {(detail.data.author || (detail.data.installs ?? 0) > 0) && (
             <p className="skill-install-meta">
               {[

@@ -67,6 +67,14 @@ it('shows what changed in the selected version', async () => {
   expect(await screen.findByText(/本版说明：支持按周自动生成/)).toBeTruthy();
 });
 
+it('marks a cached skill detail as stale before the user downloads a version', async () => {
+  vi.mocked(skillHubApi.detail).mockResolvedValue({ data: { ...detail, stale: true } });
+  mount();
+  // A failed refresh serves the cached detail marked stale; installing from it
+  // would act on possibly outdated versions unless the page says so.
+  expect(await screen.findByText('正在显示缓存结果')).toBeTruthy();
+});
+
 it('shows who authored the skill and how many times it was installed', async () => {
   vi.mocked(skillHubApi.detail).mockResolvedValue({
     data: { ...detail, author: '周报小组', installs: 128 }
