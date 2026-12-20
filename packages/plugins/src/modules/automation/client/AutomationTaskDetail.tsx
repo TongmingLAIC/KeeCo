@@ -201,7 +201,21 @@ export function AutomationTaskDetail({
               </div>
               <div>
                 <dt>{interfaceCopy('下次执行')}</dt>
-                <dd>{nextOccurrenceText(task)}</dd>
+                <dd>
+                  {nextOccurrenceText(task)}
+                  {changeTriggered && task.observation?.checkedAt && (
+                    // A change task only says it is waiting on the source; surface
+                    // when it last checked so the wait is not undated.
+                    <>
+                      {' · '}
+                      <time dateTime={task.observation.checkedAt}>
+                        {interfaceCopy('上次检查 {{v0}}', {
+                          v0: occurrenceTime(task.observation.checkedAt)
+                        })}
+                      </time>
+                    </>
+                  )}
+                </dd>
               </div>
               <div>
                 <dt>{interfaceCopy('上次执行')}</dt>
