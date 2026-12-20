@@ -3725,6 +3725,45 @@ it('renames a worksheet from the tab menu while unrelated objects only lock dele
   expect(screen.queryByRole('textbox', { name: '工作表名称' })).toBeNull();
 });
 
+it('announces slicer and timeline shapes a sheet delete cascaded off surviving sheets', async () => {
+  const sheetWindow = { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 };
+  const sheets = [
+    { sheetId: 's1', name: '透视', rowCount: 1, columnCount: 1, cells: [], window: sheetWindow },
+    { sheetId: 's2', name: '汇总', rowCount: 1, columnCount: 1, cells: [], window: sheetWindow }
+  ];
+  const inspect = (next: typeof sheets) => ({ kind: 'xlsx' as const, sheets: next });
+  view = { ...view, format: 'xlsx', result: { inspect: inspect(sheets) } };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['deleteSheet'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  let deleted = false;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      deleted = true;
+      return {
+        ...view,
+        version: 2,
+        digest: 'deleted',
+        result: {
+          ...view.result,
+          sheetDeletionCascade: [{ sheet: '汇总', kind: 'slicer', name: '项目' }]
+        }
+      };
+    }
+    if (operation === 'inspect' && deleted) {
+      return { ...view, version: 2, digest: 'deleted', result: { inspect: inspect([sheets[1]!]) } };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '透视' }));
+  const menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByText('删除工作表'));
+  expect(
+    await screen.findByText('已同时删除「汇总」上的切片器「项目」（其数据源透视表随工作表删除）')
+  ).toBeTruthy();
+});
+
 /** A workbook whose 数据 tab is referenced by a legacy control the engine does
  * not maintain: the blocker is per sheet, so 汇总 stays renamable and delete —
  * an independent capability — stays available on both tabs. */
