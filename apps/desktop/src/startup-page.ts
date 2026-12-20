@@ -4,7 +4,7 @@ export const lightStartupBackground = '#f7f8fa';
 export const darkStartupBackground = '#0f1115';
 
 /**
- * Ordered stage plan behind the central progress ring. Weights follow the
+ * Ordered stage plan behind the startup progress bar. Weights follow the
  * measured cold-start segments of the packaged backend (module load, local
  * data init, built-in app init, interface assembly); `expectedMs` drives the
  * in-stage time easing and is deliberately chosen between the warm and cold
@@ -33,8 +33,6 @@ const STAGE_EASE_CAP = 0.9;
 const CHASE_TAU_MS = 120;
 /** Overall percent cap before the whole startup actually finishes. */
 const READY_CAP = 99;
-const RING_RADIUS = 44;
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 /** Localized stage label; reused by the timeout dialog for stuck-stage attribution. */
 export function startupStageLabel(stage: DesktopStartupStage, language: DesktopLanguage): string {
@@ -44,29 +42,32 @@ export function startupStageLabel(stage: DesktopStartupStage, language: DesktopL
 export function startupPageUrl(language: DesktopLanguage, logo: string): string {
   const text = (source: string) => escapeHtml(desktopText(source, language));
   const first = startupStages.environment.label;
+  const label = text('正在启动 KeeCo');
+  const mark = logo
+    ? '<span class="keeco-startup-mark" aria-hidden="true"></span>'
+    : `<strong class="keeco-startup-name">${label}</strong>`;
+  const pageVars = logo
+    ? `:root { --keeco-startup-logo: url(data:image/svg+xml;base64,${logo}); }\n`
+    : '';
   return staticPageUrl(
     language,
     '正在启动 KeeCo',
-    `<main class="startup">
-      ${logo ? `<div class="startup-logo" aria-hidden="true" style="--logo: url(data:image/svg+xml;base64,${logo})"></div>` : ''}
-      <h1>${text('正在启动 KeeCo')}</h1>
-      <div class="ring" aria-hidden="true">
-        <svg viewBox="0 0 100 100">
-          <circle class="ring-track" cx="50" cy="50" r="${RING_RADIUS}"/>
-          <circle class="ring-meter" id="startup-ring" cx="50" cy="50" r="${RING_RADIUS}"/>
-        </svg>
-        <span id="startup-percent">0%</span>
+    `<div class="keeco-startup" role="status" aria-label="${label}">
+      ${mark}
+      <div class="startup-progress">
+        <div class="startup-bar" aria-hidden="true"><span class="startup-bar-fill" id="startup-bar-fill"></span></div>
+        <p class="startup-caption"><span id="startup-percent">0%</span><span id="startup-stage">${text(first)}</span></p>
       </div>
-      <p id="startup-stage">${text(first)}</p>
       <p id="startup-detail" hidden></p>
       <p id="startup-waiting" hidden></p>
       <p id="startup-status" class="visually-hidden" role="status">${text(first)}</p>
-    </main>`
+    </div>`,
+    pageVars
   );
 }
 
 /**
- * Advance the ring to a stage. The page keeps its own state object between
+ * Advance the bar to a stage. The page keeps its own state object between
  * executeJavaScript calls (page CSP blocks inline scripts, so the host carries
  * the renderer in each payload; a requestAnimationFrame loop installed on first
  * payload then advances the bar per frame). Stage changes only move the chase
@@ -80,7 +81,7 @@ export function startupStageScript(
 ): string {
   const index = stageOrder.indexOf(stage);
   const payload = JSON.stringify({ index, progress: progress ?? null });
-  return `${ringRenderer(language)}
+  return `${barRenderer(language)}
     (() => {
     if (location.href !== ${JSON.stringify(url)}) return;
     const state = (window.__startup ??= {
@@ -112,7 +113,7 @@ export function ringTickScript(
   timeoutMs: number,
   language: DesktopLanguage
 ): string {
-  return `${ringRenderer(language)}
+  return `${barRenderer(language)}
     (() => {
     if (location.href !== ${JSON.stringify(url)}) return;
     window.__startupElapsed = ${JSON.stringify(elapsedMs)};
@@ -123,13 +124,13 @@ export function ringTickScript(
 }
 
 /**
- * Close-out: sweep the ring from wherever it is to 100% before the host swaps
- * in the client. Resolves once the full ring paints (or parks its resolver
+ * Close-out: sweep the bar from wherever it is to 100% before the host swaps
+ * in the client. Resolves once the full bar paints (or parks its resolver
  * where a rAF-less sandbox can fire it); the host races a timeout so a wedged
  * page can never delay startup.
  */
 export function startupCompleteScript(url: string, language: DesktopLanguage): string {
-  return `${ringRenderer(language)}
+  return `${barRenderer(language)}
     (() => {
     if (location.href !== ${JSON.stringify(url)}) return;
     const state = (window.__startup ??= {
@@ -153,7 +154,7 @@ export function startupCompleteScript(url: string, language: DesktopLanguage): s
 }
 
 /** Page-side renderer, delivered inside each host-driven script payload. */
-function ringRenderer(language: DesktopLanguage): string {
+function barRenderer(language: DesktopLanguage): string {
   const labels = stageOrder.map((stage) => desktopText(startupStages[stage].label, language));
   const waitingTemplate = desktopTemplate('仍在等待：{{v0}}，已 {{v1}} 秒', language);
   return `function startStartupLoop() {
@@ -214,18 +215,13 @@ function ringRenderer(language: DesktopLanguage): string {
       const percentNode = document.getElementById('startup-percent');
       if (percentNode) percentNode.textContent = percentText;
     }
-    const offset = ${RING_CIRCUMFERENCE.toFixed(4)} * (1 - shown / 100);
-    const offsetText = offset.toFixed(4);
-    if (painted.offset !== offsetText) {
-      painted.offset = offsetText;
-      const ring = document.getElementById('startup-ring');
-      if (ring) {
-        ring.style.strokeDasharray = ${RING_CIRCUMFERENCE.toFixed(4)};
-        ring.style.strokeDashoffset = offsetText;
-      }
+    const widthText = Math.min(100, shown).toFixed(4) + '%';
+    if (painted.width !== widthText) {
+      painted.width = widthText;
+      const fill = document.getElementById('startup-bar-fill');
+      if (fill) fill.style.width = widthText;
     }
-    const labels = ${JSON.stringify(labels)};
-    const activeLabel = labels[state.index] ?? '';
+    const activeLabel = (${JSON.stringify(labels)})[state.index] ?? '';
     const stageNode = document.getElementById('startup-stage');
     if (stageNode) stageNode.textContent = activeLabel;
     const detailNode = document.getElementById('startup-detail');
@@ -277,15 +273,21 @@ export function fatalPageUrl(
   );
 }
 
-function staticPageUrl(language: DesktopLanguage, title: string, content: string): string {
+function staticPageUrl(
+  language: DesktopLanguage,
+  title: string,
+  content: string,
+  pageVars = ''
+): string {
   const html = `<!doctype html>
 <html lang="${language}">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>${escapeHtml(desktopText(title, language))}</title>
 <style>
-  :root {
+  ${pageVars}:root {
     color-scheme: light dark;
     --background: ${lightStartupBackground};
     --foreground: #1b2331;
@@ -309,44 +311,57 @@ function staticPageUrl(language: DesktopLanguage, title: string, content: string
   body {
     margin: 0;
     min-height: 100vh;
-    display: grid;
-    place-items: center;
     background: var(--background);
     color: var(--foreground);
-    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
   }
-  main { max-width: 520px; padding: 32px; }
-  h1 { font-size: 20px; font-weight: 600; margin: 0; }
-  .startup { width: min(240px, 75vw); text-align: center; }
-  .startup-logo {
-    width: 46px;
-    height: 46px;
-    margin: 0 auto 14px;
-    mask: var(--logo) center / 140% no-repeat;
-    background: var(--foreground);
-    opacity: 0.62;
-  }
-  .ring {
-    position: relative;
-    width: 132px;
-    margin: 18px auto 0;
-  }
-  .ring svg { display: block; width: 100%; height: auto; transform: rotate(-90deg); }
-  .ring circle { fill: none; stroke-width: 6; }
-  .ring-track { stroke: var(--track); }
-  .ring-meter { stroke: var(--accent); stroke-linecap: round; }
-  .ring span {
-    position: absolute;
+  .keeco-startup {
+    position: fixed;
     inset: 0;
+    z-index: 40;
     display: grid;
     place-items: center;
-    font-size: 22px;
-    font-weight: 600;
+    color: var(--foreground);
+    background: var(--background);
+  }
+  .keeco-startup-mark {
+    display: block;
+    width: 48px;
+    height: 48px;
+    mask: var(--keeco-startup-logo) center / 140% no-repeat;
+    background: currentColor;
+    opacity: 0.4;
+    forced-color-adjust: none;
+  }
+  .startup-progress {
+    width: min(220px, 70vw);
+    margin-top: 28px;
+    text-align: center;
+  }
+  .startup-bar {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--track);
+    overflow: hidden;
+  }
+  .startup-bar-fill {
+    display: block;
+    width: 0%;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+  }
+  .startup-caption {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin: 10px 0 0;
+    font-size: 13px;
+    color: var(--secondary);
     font-variant-numeric: tabular-nums;
   }
-  #startup-stage { margin: 14px 0 0; font-weight: 600; }
   #startup-detail, #startup-waiting {
-    margin: 4px 0 0;
+    margin: 4px 0;
     font-size: 13px;
     color: var(--secondary);
     font-variant-numeric: tabular-nums;
@@ -362,10 +377,9 @@ function staticPageUrl(language: DesktopLanguage, title: string, content: string
     white-space: nowrap;
   }
   @media (prefers-reduced-motion: no-preference) {
-    .startup-logo { animation: startup-logo-breathe 2.8s ease-in-out infinite; }
-    @keyframes startup-logo-breathe {
-      0%, 100% { opacity: 0.28; }
-      50% { opacity: 0.78; }
+    .keeco-startup-mark { animation: keeco-startup-breathe 2.8s ease-in-out 0.8s infinite; }
+    @keyframes keeco-startup-breathe {
+      50% { opacity: 0.56; }
     }
   }
   .failure-symbol { width: 40px; height: 40px; margin-bottom: 20px; color: var(--error); }

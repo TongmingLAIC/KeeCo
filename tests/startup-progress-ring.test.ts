@@ -129,11 +129,12 @@ describe('readLocalHostStartupStage protocol', () => {
   });
 });
 
-describe('progress ring page scripts', () => {
+describe('startup progress bar page scripts', () => {
   it('starts at zero and eases inside a stage without crossing the cap', () => {
     const page = makeSandbox();
     page.run(startupStageScript(PAGE_URL, 'environment', 'zh-CN'));
     expect(page.node('startup-percent').textContent).toBe('0%');
+    expect(page.node('startup-bar-fill').style.width).toBe('0.0000%');
     page.advance(9_000); // 9s of 12s expected: eased 0.45 of the 35 weight
     page.run(ringTickScript(PAGE_URL, 9_000, 180_000, 'zh-CN'));
     const eased = Number(page.node('startup-percent').textContent.replace('%', ''));
@@ -158,7 +159,7 @@ describe('progress ring page scripts', () => {
     page.advance(0);
     page.run(ringTickScript(PAGE_URL, 0, 180_000, 'zh-CN'));
     expect(page.node('startup-percent').textContent).toBe('64%');
-    // A late i/n frame (2/17) must not drag the ring backwards either.
+    // A late i/n frame (2/17) must not drag the bar backwards either.
     page.run(startupStageScript(PAGE_URL, 'builtin-apps', 'zh-CN', { current: 2, total: 17 }));
     expect(Number(page.node('startup-percent').textContent.replace('%', ''))).toBe(64);
   });
@@ -181,8 +182,10 @@ describe('progress ring page scripts', () => {
     expect(samples[0]).toBeGreaterThan(32);
     expect(samples[0]).toBeLessThan(35);
     for (let step = 1; step < samples.length; step++) {
-      expect(samples[step]).toBeGreaterThanOrEqual(samples[step - 1]);
-      expect(samples[step] - samples[step - 1]).toBeLessThanOrEqual(2);
+      const previous = samples[step - 1]!;
+      const current = samples[step]!;
+      expect(current).toBeGreaterThanOrEqual(previous);
+      expect(current - previous).toBeLessThanOrEqual(2);
     }
     expect(samples[samples.length - 1]).toBeLessThanOrEqual(35);
   });
@@ -206,11 +209,13 @@ describe('progress ring page scripts', () => {
     }
     expect(page.window.__startupComplete).toBe(true);
     expect(samples[samples.length - 1]).toBe(100);
-    expect(page.node('startup-ring').style.strokeDashoffset).toBe('0.0000');
+    expect(page.node('startup-bar-fill').style.width).toBe('100.0000%');
     for (let step = 1; step < samples.length; step++) {
-      expect(samples[step]).toBeGreaterThanOrEqual(samples[step - 1]);
+      const previous = samples[step - 1]!;
+      const current = samples[step]!;
+      expect(current).toBeGreaterThanOrEqual(previous);
       // No single 100 ms sample may leap the remaining gap in one jump.
-      expect(samples[step] - samples[step - 1]).toBeLessThanOrEqual(5);
+      expect(current - previous).toBeLessThanOrEqual(5);
     }
   });
 
