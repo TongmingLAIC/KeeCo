@@ -1121,6 +1121,26 @@ it('prefers fit-to-page over a manual scale when both are set', () => {
   expect(Number(table.style.zoom)).toBeLessThan(1);
 });
 
+it('scales the header with the fit-to-page zoom', () => {
+  const onClose = vi.fn();
+  // fitToPage scales the whole print output; with scaleWithDoc on (default),
+  // the header shrinks with the table rather than staying at its full size.
+  const both = {
+    ...sheet,
+    columnCount: 20,
+    window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 20 },
+    pageFit: { width: 1, height: 0 },
+    printHeaderFooter: { header: '报表' }
+  } as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview sheet={both} cells={cells} cellFormat={cellFormat} onClose={onClose} />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const header = within(dialog).getByText('报表');
+  const table = within(dialog).getByRole('table');
+  expect(header.style.zoom).toBe(table.style.zoom);
+});
+
 it('scales a fit-to-page sheet so it fits the requested page count', () => {
   const onClose = vi.fn();
   const wide = {

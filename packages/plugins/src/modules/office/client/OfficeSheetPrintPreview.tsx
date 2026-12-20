@@ -331,9 +331,17 @@ export function OfficeSheetPrintPreview({
     // Excel's scale range is 10–400%; clamp so a huge sheet never disappears.
     return Number.isFinite(zoom) ? Math.min(4, Math.max(0.1, zoom)) : undefined;
   })();
+  // headerFooter@scaleWithDoc scales the header/footer with the document zoom:
+  // the fit-to-page zoom when the sheet fits to pages, else pageSetup@scale.
+  const documentZoom =
+    fitZoom !== undefined && fitZoom !== 1
+      ? fitZoom
+      : sheet.pageScale && sheet.pageScale !== 100
+        ? sheet.pageScale / 100
+        : undefined;
   const headerFooterStyle: CSSProperties = {
-    ...(sheet.pageScale && sheet.pageScale !== 100 && sheet.printHeaderScalesWithDoc !== false
-      ? { zoom: sheet.pageScale / 100 }
+    ...(documentZoom !== undefined && sheet.printHeaderScalesWithDoc !== false
+      ? { zoom: documentZoom }
       : {}),
     ...(sheet.printHeaderAlignWithMargins === false ? { padding: 0 } : {})
   };
