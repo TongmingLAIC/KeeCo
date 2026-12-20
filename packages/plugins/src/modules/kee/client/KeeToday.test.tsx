@@ -593,6 +593,38 @@ it('flags a live item that is waiting for the owner to answer a reminder', async
   expect(await screen.findByText('待回应提醒')).toBeTruthy();
 });
 
+it('shows when a live item was captured when it has no other time', async () => {
+  api.get.mockResolvedValue({
+    items: [
+      {
+        id: 'live',
+        kind: 'commitment',
+        title: '周五前给财务回数字',
+        outcome: null,
+        state: 'open',
+        nextActor: 'owner',
+        counterpartContactId: null,
+        reviewAt: null,
+        dueAt: null,
+        trust: 'owner',
+        createdBy: 'conversation',
+        ignored: 0,
+        remindedAt: null,
+        remindReason: null,
+        revision: 2,
+        createdAt: '2026-12-09T01:00:00Z',
+        updatedAt: '2026-12-12T08:00:00Z',
+        closedAt: null
+      }
+    ]
+  });
+  show(<KeeItems scope={[]} />);
+  // A live item with no due or follow-up date otherwise shows no time at all;
+  // surface when it was captured so the row is not undated.
+  expect(await screen.findByText(/记下于/)).toBeTruthy();
+  expect(document.querySelector('time[datetime="2026-12-09T01:00:00Z"]')).not.toBeNull();
+});
+
 it('shows when a closed item ended rather than its last edit time', async () => {
   api.get.mockResolvedValue({
     items: [
