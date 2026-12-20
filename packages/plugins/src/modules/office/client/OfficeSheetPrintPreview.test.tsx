@@ -771,6 +771,37 @@ it('prints a sheet chart below the value grid', () => {
   expect(gallery.textContent).toContain('销量');
 });
 
+it('names the deleted chart sources in the printed chart label', () => {
+  const charted = {
+    ...sheet,
+    charts: [
+      {
+        chartId: 'rId1',
+        name: 'Chart 1',
+        title: '销量',
+        row: 1,
+        column: 1,
+        offsetX: 0,
+        offsetY: 0,
+        svg: '<svg xmlns="http://www.w3.org/svg"></svg>',
+        titleSourceDeleted: true,
+        dataSourceDeleted: ['系列 1', '系列 2']
+      }
+    ]
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={charted}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const image = container.querySelector('.office-sheet-print-charts img') as HTMLImageElement;
+  // The print label names the deleted sources, matching the grid's chart label.
+  expect(image.getAttribute('alt')).toBe('销量（数据源已删除：标题、系列 1、系列 2）');
+});
+
 it('starts a new page after a manual row page break', () => {
   const broken = {
     ...sheet,
