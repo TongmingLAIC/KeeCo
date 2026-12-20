@@ -1032,16 +1032,25 @@ describe('asr outbound dialers over a local ws server', () => {
         JSON.stringify({
           action: 'result',
           code: '0',
-          data: JSON.stringify([null, { ls: true, ws: [null, { cw: [null, { w: 'ok' }] }] }])
+          data: JSON.stringify([{ ls: true, ws: [{ cw: [{ w: 'ok' }] }] }])
         })
       )
     ).toEqual([{ kind: 'final', text: 'ok' }]);
+    expect(
+      parseXfyunRTASRMessage(
+        JSON.stringify({ action: 'result', code: '0', data: JSON.stringify([null]) })
+      )[0]?.kind
+    ).toBe('error');
     const [oaiNull, oaiNullMeaningful] = parseOpenAICompatibleMessage('null');
     expect(oaiNullMeaningful).toBe(true);
     expect(oaiNull?.kind).toBe('error');
     const [oaiBadType, oaiBadTypeMeaningful] = parseOpenAICompatibleMessage('{"type":123}');
     expect(oaiBadTypeMeaningful).toBe(true);
     expect(oaiBadType?.kind).toBe('error');
+    expect(parseOpenAICompatibleMessage('{"type":null,"text":"ignored frame"}')).toEqual([
+      null,
+      false
+    ]);
   });
 
   it('dialAliyunDashScopeAt rejects when the server closes before task-started', async () => {

@@ -79,13 +79,38 @@ export function parseXfyunRTASRMessage(data: string): AsrEvent[] {
       let text = '';
       let final = false;
       for (const segment of segments) {
-        if (!isPlainObject(segment)) continue;
+        if (!isPlainObject(segment) || (segment.ws !== undefined && !Array.isArray(segment.ws))) {
+          return [
+            {
+              kind: 'error',
+              cause: new AsrProviderError('xfyun_rtasr', 'malformed result segment')
+            }
+          ];
+        }
         if (Array.isArray(segment.ws)) {
           for (const word of segment.ws) {
-            if (!isPlainObject(word) || !Array.isArray(word.cw)) continue;
-            for (const candidate of word.cw) {
-              if (isPlainObject(candidate) && typeof candidate.w === 'string') {
-                text += candidate.w;
+            if (!isPlainObject(word) || (word.cw !== undefined && !Array.isArray(word.cw))) {
+              return [
+                {
+                  kind: 'error',
+                  cause: new AsrProviderError('xfyun_rtasr', 'malformed result word')
+                }
+              ];
+            }
+            if (Array.isArray(word.cw)) {
+              for (const candidate of word.cw) {
+                if (
+                  !isPlainObject(candidate) ||
+                  (candidate.w !== undefined && typeof candidate.w !== 'string')
+                ) {
+                  return [
+                    {
+                      kind: 'error',
+                      cause: new AsrProviderError('xfyun_rtasr', 'malformed result candidate')
+                    }
+                  ];
+                }
+                if (typeof candidate.w === 'string') text += candidate.w;
               }
             }
           }

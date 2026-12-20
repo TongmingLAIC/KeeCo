@@ -25,7 +25,7 @@ export function parseOpenAICompatibleMessage(data: string): [AsrEvent | null, bo
     transcript?: string;
     delta?: string;
   };
-  if (message.type !== undefined && typeof message.type !== 'string') {
+  if (message.type !== undefined && message.type !== null && typeof message.type !== 'string') {
     return [
       {
         kind: 'error',
