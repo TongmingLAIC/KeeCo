@@ -223,6 +223,12 @@ export function AutomationTaskDetail({
                 <dt>{interfaceCopy('完成后通知')}</dt>
                 <dd>{interfaceCopy(task.notifyOnCompletion ? '已开启' : '已关闭')}</dd>
               </div>
+              <div>
+                <dt>{interfaceCopy('创建于')}</dt>
+                <dd>
+                  <time dateTime={task.createdAt}>{occurrenceTime(task.createdAt)}</time>
+                </dd>
+              </div>
             </dl>
           </SystemCard>
           <SystemCard
