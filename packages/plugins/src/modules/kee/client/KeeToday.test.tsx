@@ -153,6 +153,9 @@ it('lists unanswered background reminders and records the owner response in one 
   expect(dueRows).toHaveLength(2);
   expect(dueRows[0]!.textContent).toContain('已逾期');
   expect(dueRows[1]!.textContent).toContain('要不要记下');
+  // A candidate carries no due or review time; the items list dates it by
+  // createdAt, so the today panel must not leave it undated.
+  expect(dueRows[1]!.querySelector('time')?.getAttribute('datetime')).toBe(candidate.createdAt);
   fireEvent.click(within(due).getByRole('button', { name: '忽略' }));
   await waitFor(() =>
     expect(api.command).toHaveBeenCalledWith('/api/v1/owner-items/due/respond', {
