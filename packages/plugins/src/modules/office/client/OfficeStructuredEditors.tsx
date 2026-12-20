@@ -7660,10 +7660,14 @@ export function OfficeSheetEditor({
                         : [];
                       // A hidden row never renders, so a merge across it spans
                       // only the visible rows or the table misaligns.
-                      const mergeRowCount = fullMerge
-                        ? visibleRows.filter((r) => r >= merge.top && r <= merge.bottom).length
-                        : 0;
-                      if (fullMerge && (row !== merge.top || column !== mergeColumns[0]))
+                      const mergeRows = fullMerge
+                        ? visibleRows.filter((r) => r >= merge.top && r <= merge.bottom)
+                        : [];
+                      // A hidden top row never renders, so the merge anchors on the
+                      // first visible row instead of vanishing, matching the column
+                      // anchor (mergeColumns[0]).
+                      const mergeRowCount = mergeRows.length;
+                      if (fullMerge && (row !== mergeRows[0] || column !== mergeColumns[0]))
                         return null;
                       const multiline = Boolean(
                         // shrinkToFit keeps the cell on one line; wrap is off.

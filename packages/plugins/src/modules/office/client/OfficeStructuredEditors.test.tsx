@@ -5560,6 +5560,21 @@ it('spans a merged cell only over the visible rows', async () => {
   expect(cell.getAttribute('rowspan')).toBe('2');
 });
 
+it('anchors a merged cell on the first visible row when its top row is hidden', async () => {
+  // The merge's stored top-left (A1) sits on a hidden row, so the value must
+  // render on the first visible row (A2) instead of vanishing.
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 3;
+  sheet.columnCount = 1;
+  sheet.mergedCells = ['A1:A3'];
+  sheet.hiddenRows = [1];
+  sheet.cells = [{ cell: 'A1', value: '合并内容' }];
+  render(<OfficeDocumentEditor documentId="word" name="合并单元格.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A2 单元格' });
+  expect(cell.getAttribute('rowspan')).toBe('2');
+});
+
 it('strikes through a cell whose font carries the strike style', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
