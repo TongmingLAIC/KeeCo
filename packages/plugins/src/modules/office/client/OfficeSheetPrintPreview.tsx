@@ -21,6 +21,8 @@ type PrintCell = {
   formula?: string;
   calculation?: '' | 'calculated' | 'deferred';
   hyperlink?: string;
+  /** The engine could not load the full cell text; the preview flags it. */
+  truncated?: boolean;
   format?: XlsxCellFormat;
 };
 
@@ -480,6 +482,16 @@ export function OfficeSheetPrintPreview({
             ) : (
               <span style={textStyle}>{text}</span>
             )}
+            {cell?.truncated ? (
+              <StatusNotice
+                as="span"
+                tone="info"
+                role="status"
+                className="office-sheet-print-truncated"
+              >
+                {interfaceCopy('内容未完整载入')}
+              </StatusNotice>
+            ) : null}
           </td>
         );
       })}
