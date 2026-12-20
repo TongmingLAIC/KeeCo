@@ -480,6 +480,39 @@ it('moves a bundled daily item to the device time zone before enabling it', asyn
   ]);
 });
 
+it('shows a bundled skill description in the settings instructions', async () => {
+  show(
+    <KeeSettings
+      resident={{
+        ...resident(),
+        skills: [
+          {
+            name: 'daily-brief',
+            title: '每日简报',
+            description: '从待处理目标、等待所有者确认的事项和今天的日程生成简报。',
+            instruction: '核对当前未完成目标。'
+          }
+        ]
+      }}
+      modelLabel=""
+      ratings={[]}
+      changeStatus={vi.fn()}
+      savingStatus={false}
+      failedStatus={false}
+      saveQuietHours={vi.fn()}
+      savingQuietHours={false}
+      failedQuietHours={false}
+      refresh={vi.fn()}
+    />
+  );
+  // The resident binding carries a skill's description alongside its
+  // instruction; settings must show what the skill is for, not only its body.
+  fireEvent.click(screen.getByText('每日简报'));
+  expect(
+    await screen.findByText('从待处理目标、等待所有者确认的事项和今天的日程生成简报。')
+  ).toBeTruthy();
+});
+
 it('edits stored workflows as ordinary memories without a plugin', async () => {
   const entry = {
     id: '01920612-1000-7000-8000-000000000003',
