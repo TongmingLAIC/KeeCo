@@ -27,7 +27,13 @@ import {
   type AutomationRunRecord,
   type AutomationTask
 } from './automationTaskModel';
-import { RunStatus, TaskStatus, executionTime, occurrenceTime } from './AutomationDirectory';
+import {
+  RunStatus,
+  TaskStatus,
+  executionTime,
+  nextOccurrenceText,
+  occurrenceTime
+} from './AutomationDirectory';
 import { timezoneLabel } from './automationTimezones';
 import './MobileAutomation.css';
 
@@ -194,6 +200,21 @@ export function MobileTaskSettings({
             </span>
           </ListItemButton>
         ))}
+        <div className="mobile-automation-field">
+          <span>
+            <img src={plan} alt="" />
+          </span>
+          <span>
+            <strong>{copy('下次执行')}</strong>
+            <small>
+              {task.nextDueAt ? (
+                <time dateTime={task.nextDueAt}>{nextOccurrenceText(task)}</time>
+              ) : (
+                nextOccurrenceText(task)
+              )}
+            </small>
+          </span>
+        </div>
         <div className="mobile-automation-field">
           <span>
             <img src={history} alt="" />
