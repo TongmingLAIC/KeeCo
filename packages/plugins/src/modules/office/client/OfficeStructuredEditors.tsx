@@ -7359,6 +7359,16 @@ export function OfficeSheetEditor({
           </TextButton>
         }
       />
+      {session.layoutNotice ? (
+        <StatusNotice
+          as="div"
+          tone="info"
+          className="office-grid-status office-grid-cascade-status"
+          role="status"
+        >
+          {session.layoutNotice}
+        </StatusNotice>
+      ) : null}
       {clipboard.state.kind !== 'idle' ? (
         <StatusNotice
           as="div"
