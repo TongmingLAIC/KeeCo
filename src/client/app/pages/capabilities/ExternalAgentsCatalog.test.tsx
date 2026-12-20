@@ -140,8 +140,13 @@ beforeEach(() => {
     state: 'ready',
     projects: [{ path: '/native', name: 'Native project' }],
     sessions: [
-      { externalRef: 'first', title: 'Original session', projectPath: '/native' },
-      { externalRef: 'second', title: 'Other session', projectPath: null }
+      {
+        externalRef: 'first',
+        title: 'Original session',
+        projectPath: '/native',
+        updatedAt: '2026-07-01T10:00:00.000Z'
+      },
+      { externalRef: 'second', title: 'Other session', projectPath: null, updatedAt: null }
     ],
     resumeSupported: false,
     truncated: false
@@ -229,6 +234,15 @@ it('keeps native-only history on the selected agent page and loads it without wr
   fireEvent.click(screen.getByRole('button', { name: '返回' }));
   expect(await screen.findByRole('link', { name: /Kimi Work/ })).toBeTruthy();
   expect(screen.getByLabelText('navigation').textContent).not.toContain('tab=history');
+});
+it('shows when each native session was last updated', async () => {
+  mount();
+  fireEvent.click(within(await menu()).getByRole('menuitem', { name: '查看项目与会话' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Native project，1 个会话' }));
+  await screen.findByText('Original session');
+  // The library session carries updatedAt from the source app; the row would
+  // otherwise show only the title and look undated.
+  expect(document.querySelector('time[datetime="2026-07-01T10:00:00.000Z"]')).not.toBeNull();
 });
 it('keeps a failed history load actionable on the agent page', async () => {
   mocks.library.mockRejectedValue(new Error('offline'));
