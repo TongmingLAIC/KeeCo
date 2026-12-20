@@ -236,7 +236,12 @@ export function MobileAgendaList({
               <span className="mobile-agenda-item">
                 <CalendarDays size={17} aria-hidden />
                 <strong>{[prefix, label].filter(Boolean).join(' ')}</strong>
-                <span>{event.title}</span>
+                <span>
+                  {event.title}
+                  {event.location?.name && (
+                    <small className="mobile-agenda-location">{event.location.name}</small>
+                  )}
+                </span>
                 <ChevronRight size={15} aria-hidden />
               </span>
             </ListItemButton>
