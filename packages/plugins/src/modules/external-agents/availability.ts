@@ -9,7 +9,7 @@ import type { DesktopExternalAgentSetup } from './setup.js';
 export async function externalAgentConnectionAvailability(
   agent: ExternalAgentAvailability,
   accountId: string,
-  setup?: Pick<DesktopExternalAgentSetup, 'view'>
+  setup?: Pick<DesktopExternalAgentSetup, 'view' | 'check'>
 ): Promise<ExternalAgentAvailability> {
   const gatewayModel =
     setup &&
@@ -27,7 +27,14 @@ export async function externalAgentConnectionAvailability(
     agent.available &&
     !['deepseek-harness', 'openclaw', 'hermes-agent'].includes(agent.provider)
   ) {
-    const state = await setup.view(accountId, agent.provider);
+    let state = await setup.view(accountId, agent.provider);
+    // A stale local-auth view (e.g. after the provider CLI signed out) reads as
+    // unauthenticated; one active re-check falls back to the view on failure so
+    // availability reflects the real CLI state instead of the cached one.
+    if (state.authMode === 'local' && !['signed-in', 'configured'].includes(state.authentication))
+      state = await setup
+        .check(accountId, agent.provider)
+        .catch(() => setup.view(accountId, agent.provider));
     if (!['signed-in', 'configured'].includes(state.authentication))
       return {
         ...agent,

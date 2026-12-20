@@ -66,6 +66,14 @@
   text-align: center;
 }
 
+.console-home-ranking-header {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 var(--keeco-space-3);
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+}
+
 .console-home-ranking {
   display: grid;
   margin: 0;

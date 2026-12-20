@@ -8,6 +8,7 @@ import { ProjectGitBranchDialog } from './ProjectGitBranchDialog';
 import { ProjectGitCommitDialog } from './ProjectGitCommitDialog';
 import type { ProjectGitIndexReview } from '@keeco/contracts';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
 import {
   FileDiff,
@@ -87,7 +88,28 @@ function ProjectGitView({
   const log = currentDetails?.kind === 'log' ? currentDetails.entries : undefined;
   const [diffOptions, setDiffOptions] = useState({ split: false, wrap: false });
   const [diffToolbar, setDiffToolbar] = useState<HTMLDivElement | null>(null);
-  const [treePosition, setTreePosition] = useState<'left' | 'right' | 'hidden'>('left');
+  // Persist the chosen tree side across mounts; absent or corrupt = 'left'.
+  const [treePosition, setTreePositionState] = useState<'left' | 'right' | 'hidden'>(() => {
+    try {
+      const value = localStorage.getItem('keeco.git-workspace.tree-position');
+      return value === 'right' || value === 'hidden' ? value : 'left';
+    } catch {
+      return 'left';
+    }
+  });
+  const setTreePosition: Dispatch<
+    SetStateAction<'left' | 'right' | 'hidden'>
+  > = (action) => {
+    setTreePositionState((value) => {
+      const next = typeof action === 'function' ? action(value) : action;
+      try {
+        localStorage.setItem('keeco.git-workspace.tree-position', next);
+      } catch {
+        // Storage unavailable (private mode); the choice stays session-scoped.
+      }
+      return next;
+    });
+  };
   const [loadingDiff, setLoadingDiff] = useState(false);
   const wasActive = useRef(active);
   useEffect(() => {

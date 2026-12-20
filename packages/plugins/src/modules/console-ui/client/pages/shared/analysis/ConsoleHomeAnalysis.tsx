@@ -429,7 +429,7 @@ export function HomeRankingPanel({
         ) : table ? (
           <ModelUsageTable rows={items} href={table.href} />
         ) : (
-          <HomeRanking items={items} icon={icon} unit={unit} />
+          <HomeRanking items={items} icon={icon} unit={unit} numericHeader="调用" />
         ))}
     </PagePanel>
   );
@@ -482,15 +482,24 @@ function RankingPlaceholder({ loading, state }: { loading: boolean; state: strin
 function HomeRanking({
   items,
   icon,
-  unit
+  unit,
+  numericHeader
 }: {
   items: AnalysisRankItem[];
   icon?: ReactNode;
   unit?: string;
+  /** Column label above the numeric column; purely visual, values self-describe. */
+  numericHeader?: string;
 }) {
   const top = Math.max(1, ...items.map((item) => item.total));
   return (
-    <ol className="console-home-ranking">
+    <>
+      {numericHeader && (
+        <div className="console-home-ranking-header" aria-hidden="true">
+          <span>{numericHeader}</span>
+        </div>
+      )}
+      <ol className="console-home-ranking">
       {items.map((item, index) => (
         <li key={item.id}>
           <span className="console-home-ranking-mark" aria-hidden>
@@ -509,6 +518,7 @@ function HomeRanking({
         </li>
       ))}
     </ol>
+    </>
   );
 }
 
