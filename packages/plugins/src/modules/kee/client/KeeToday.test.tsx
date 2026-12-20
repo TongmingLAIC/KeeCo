@@ -491,6 +491,50 @@ it('edits stored workflows as ordinary memories without a plugin', async () => {
   });
 });
 
+it('flags a due item in 该看的事 that is waiting for the owner to answer a reminder', async () => {
+  const base: OwnerItem = {
+    id: 'reminded',
+    kind: 'commitment',
+    title: '周五前给财务回数字',
+    outcome: null,
+    state: 'open',
+    nextActor: 'owner',
+    counterpartContactId: null,
+    reviewAt: null,
+    dueAt: '2026-01-01T00:00:00Z',
+    trust: 'owner',
+    createdBy: 'conversation',
+    ignored: 0,
+    remindedAt: '2026-12-10T01:00:00Z',
+    remindReason: null,
+    revision: 2,
+    createdAt: '2026-12-09T01:00:00Z',
+    updatedAt: '2026-12-10T01:00:00Z',
+    closedAt: null
+  };
+  function Today() {
+    return (
+      <KeeToday
+        resident={resident()}
+        running={{ value: 0 }}
+        waiting={{ value: 0 }}
+        waitingSessions={[]}
+        activity={{ runs: [], items: [], ratings: [], goals: [], nextCursor: null }}
+        activityFailed={false}
+        refreshActivity={vi.fn()}
+        items={[base]}
+        changeItem={useOwnerItemChange([])}
+      />
+    );
+  }
+  show(<Today />);
+  // The full item list marks a live item that is waiting for the owner to
+  // answer a reminder; the 该看的事 dashboard shows the same due item and must
+  // carry the same flag instead of hiding that the owner owes an answer.
+  const due = screen.getByRole('region', { name: '该看的事' });
+  expect(within(due).getByText('待回应提醒')).toBeTruthy();
+});
+
 it('shows who must act next on a live item', async () => {
   api.get.mockResolvedValue({
     items: [
