@@ -1,7 +1,11 @@
 import { ArrowLeft, ChevronLeft } from 'lucide-react';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { Link } from 'react-router-dom';
-import type { PeerConnectionView, PeerSessionDirectoryGroup } from '@keeco/contracts';
+import {
+  peerErrorMessage,
+  type PeerConnectionView,
+  type PeerSessionDirectoryGroup
+} from '@keeco/contracts';
 import { Button, Modal, StatusNotice } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
@@ -36,13 +40,23 @@ export function MobilePeerDetails({
   // A failed or in-progress connection outranks the last successful path, so the
   // detail does not keep claiming "recently reached over the local network"
   // while the connection is actually blocked or unreachable.
+  // The state names the class of failure; connection.error carries the exact
+  // peer code (e.g. peer_not_authorized) and is the only place that reason lives.
+  const connectionReason =
+    pair.connection?.error && pair.connection.state !== 'connected'
+      ? peerErrorMessage(pair.connection.error)
+      : undefined;
   const connectionState =
     pair.connection?.state === 'connecting'
       ? '正在连接…'
       : pair.connection?.state === 'blocked'
-        ? '连接已停止，请检查身份或访问权限'
+        ? connectionReason
+          ? '连接已停止，请检查身份或访问权限（' + connectionReason + '）'
+          : '连接已停止，请检查身份或访问权限'
         : pair.connection?.state === 'unavailable'
-          ? '暂时无法连接，可重试检查连接'
+          ? connectionReason
+            ? '暂时无法连接，可重试检查连接（' + connectionReason + '）'
+            : '暂时无法连接，可重试检查连接'
           : undefined;
   const connectionLabel =
     connectionState ??
