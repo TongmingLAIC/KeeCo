@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { NativeModelRequest, NativeModelResult } from '@keeco/agent-protocol';
 import {
   ProviderHttpError,
-  translateProtocolResult,
-  type NativeModelRequest,
-  type NativeModelResult
+  translateProtocolResult
 } from '@keeco/model-adapters';
 
 function jsonResult(body: unknown): NativeModelResult {
