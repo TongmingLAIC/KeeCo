@@ -75,3 +75,20 @@ it('shows the live status a favorite carries, not only its frozen occurrence', a
   fireEvent.click(await screen.findByRole('button', { name: '设计结论' }));
   expect(await screen.findByText(/已到期/)).toBeTruthy();
 });
+
+it('shows the evidence a favorite was formed from', async () => {
+  renderPage(
+    favorite(null, {
+      evidence: [
+        { itemId: 'e1', text: '用户的原话', role: 'user_message' },
+        { itemId: 'e2', text: '助手的回答', role: 'assistant' }
+      ]
+    })
+  );
+  // A highlight can record the messages it was distilled from; the session list
+  // offers them under 观点形成依据. The favorites page must not silently drop
+  // them, or the reader loses the basis for the saved viewpoint.
+  fireEvent.click(await screen.findByRole('button', { name: '设计结论' }));
+  expect(await screen.findByText(/用户的原话/)).toBeTruthy();
+  expect(screen.getByText(/助手的回答/)).toBeTruthy();
+});
