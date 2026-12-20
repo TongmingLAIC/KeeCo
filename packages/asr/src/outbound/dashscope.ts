@@ -33,6 +33,10 @@ interface DashScopeMessage {
   };
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function dashScopeFailure(message: DashScopeMessage): AsrProviderError {
   return new AsrProviderError(
     'aliyun_dashscope',
@@ -42,12 +46,21 @@ function dashScopeFailure(message: DashScopeMessage): AsrProviderError {
 
 /** Legacy parseDashScopeMessage. */
 export function parseDashScopeMessage(data: string): AsrEvent[] {
-  let message: DashScopeMessage;
+  let parsed: unknown;
   try {
-    message = JSON.parse(data) as DashScopeMessage;
+    parsed = JSON.parse(data);
   } catch (cause) {
     return [{ kind: 'error', cause }];
   }
+  if (!isPlainObject(parsed)) {
+    return [
+      {
+        kind: 'error',
+        cause: new AsrProviderError('aliyun_dashscope', 'malformed message payload')
+      }
+    ];
+  }
+  const message = parsed as DashScopeMessage;
   switch (message.header?.event) {
     case 'task-started':
       return [];
@@ -59,7 +72,12 @@ export function parseDashScopeMessage(data: string): AsrEvent[] {
       const duration = message.payload?.usage?.duration;
       if (typeof duration === 'number' && Number.isSafeInteger(duration) && duration >= 0)
         events.push({ kind: 'usage', audioSeconds: duration });
-      if (sentence && !sentence.heartbeat && sentence.text)
+      if (
+        isPlainObject(sentence) &&
+        !sentence.heartbeat &&
+        typeof sentence.text === 'string' &&
+        sentence.text
+      )
         events.push({ kind: sentence.sentence_end ? 'final' : 'partial', text: sentence.text });
       return events;
     }
@@ -147,6 +165,7 @@ class DashScopeClient implements AsrStreamClient {
         () => reject(new Error('asr outbound: write timed out')),
         WRITE_TIMEOUT_MS
       );
+      timer.unref?.();
       this.socket.send(payload, (error) => {
         clearTimeout(timer);
         if (error) reject(error);
@@ -156,12 +175,18 @@ class DashScopeClient implements AsrStreamClient {
   }
 }
 
+export interface DashScopeDialOptions {
+  readonly ackTimeoutMs?: number;
+}
+
 /** Legacy dialAliyunDashScopeAt: endpoint injectable for tests. */
 export function dialAliyunDashScopeAt(
   config: Readonly<Record<string, string>>,
-  endpoint: string
+  endpoint: string,
+  options?: DashScopeDialOptions
 ): Promise<AsrStreamClient> {
   const taskId = randomUUID();
+  const ackTimeoutMs = options?.ackTimeoutMs ?? DIAL_TIMEOUT_MS;
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(endpoint, {
       handshakeTimeout: DIAL_TIMEOUT_MS,
@@ -172,13 +197,70 @@ export function dialAliyunDashScopeAt(
         'user-agent': 'tlaic-asr-relay/1'
       }
     });
+    let settled = false;
+    let ackTimer: NodeJS.Timeout | null = null;
+    const cleanup = (): void => {
+      if (ackTimer) {
+        clearTimeout(ackTimer);
+        ackTimer = null;
+      }
+      socket.removeListener('open', onOpen);
+      socket.removeListener('error', onError);
+      socket.removeListener('close', onClose);
+      socket.removeListener('message', onAckMessage);
+    };
     const fail = (error: unknown): void => {
-      socket.removeAllListeners();
-      socket.close();
+      if (settled) return;
+      settled = true;
+      cleanup();
+      // Keep a no-op error handler while tearing down so terminating an in-flight
+      // or resetting socket cannot surface as an uncaught 'error' event.
+      socket.on('error', () => {});
+      socket.terminate();
       reject(error instanceof Error ? error : new Error(String(error)));
     };
-    socket.once('error', fail);
-    socket.once('open', () => {
+    const onError = (error: Error): void => fail(error);
+    const onClose = (): void =>
+      fail(new AsrProviderError('aliyun_dashscope', 'connection closed before task started'));
+    const onAckMessage = (raw: Buffer, isBinary: boolean): void => {
+      if (settled) return;
+      if (isBinary) {
+        fail(new AsrProviderError('aliyun_dashscope', 'unexpected task start acknowledgement'));
+        return;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw.toString('utf8'));
+      } catch (parseError) {
+        fail(parseError);
+        return;
+      }
+      if (!isPlainObject(parsed)) {
+        fail(new AsrProviderError('aliyun_dashscope', 'unexpected task start acknowledgement'));
+        return;
+      }
+      const message = parsed as DashScopeMessage;
+      if (message.header?.event === 'task-failed') {
+        fail(dashScopeFailure(message));
+        return;
+      }
+      if (message.header?.event !== 'task-started' || message.header.task_id !== taskId) {
+        fail(new AsrProviderError('aliyun_dashscope', 'unexpected task start acknowledgement'));
+        return;
+      }
+      settled = true;
+      cleanup();
+      resolve(new DashScopeClient(socket, taskId));
+    };
+    const onOpen = (): void => {
+      ackTimer = setTimeout(
+        () =>
+          fail(new AsrProviderError('aliyun_dashscope', 'task start acknowledgement timed out')),
+        ackTimeoutMs
+      );
+      ackTimer.unref?.();
+      // Register before send so an immediate server reply cannot race the send callback.
+      socket.once('message', onAckMessage);
       const runTask = {
         header: { action: 'run-task', task_id: taskId, streaming: 'duplex' },
         payload: {
@@ -191,32 +273,12 @@ export function dialAliyunDashScopeAt(
         }
       };
       socket.send(JSON.stringify(runTask), (error) => {
-        if (error) {
-          fail(error);
-          return;
-        }
-        // Await the task-started acknowledgement before resolving.
-        socket.once('message', (raw: Buffer) => {
-          socket.removeListener('error', fail);
-          let message: DashScopeMessage;
-          try {
-            message = JSON.parse(raw.toString('utf8')) as DashScopeMessage;
-          } catch (parseError) {
-            fail(parseError);
-            return;
-          }
-          if (message.header?.event === 'task-failed') {
-            fail(dashScopeFailure(message));
-            return;
-          }
-          if (message.header?.event !== 'task-started' || message.header.task_id !== taskId) {
-            fail(new AsrProviderError('aliyun_dashscope', 'unexpected task start acknowledgement'));
-            return;
-          }
-          resolve(new DashScopeClient(socket, taskId));
-        });
+        if (error) fail(error);
       });
-    });
+    };
+    socket.once('error', onError);
+    socket.once('close', onClose);
+    socket.once('open', onOpen);
   });
 }
 

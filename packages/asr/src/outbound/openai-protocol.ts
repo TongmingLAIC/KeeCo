@@ -3,17 +3,36 @@ import { AsrProviderError, firstNonEmpty } from './queue.js';
 
 /** Legacy ParseOpenAICompatibleMessage: [event, meaningful]. */
 export function parseOpenAICompatibleMessage(data: string): [AsrEvent | null, boolean] {
-  let message: {
-    type?: string;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data);
+  } catch (cause) {
+    return [{ kind: 'error', cause }, true];
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return [
+      {
+        kind: 'error',
+        cause: new AsrProviderError('openai_compatible', 'malformed message payload')
+      },
+      true
+    ];
+  }
+  const message = parsed as {
+    type?: unknown;
     error?: { message?: string } | null;
     text?: string;
     transcript?: string;
     delta?: string;
   };
-  try {
-    message = JSON.parse(data) as typeof message;
-  } catch (cause) {
-    return [{ kind: 'error', cause }, true];
+  if (message.type !== undefined && typeof message.type !== 'string') {
+    return [
+      {
+        kind: 'error',
+        cause: new AsrProviderError('openai_compatible', 'malformed message type')
+      },
+      true
+    ];
   }
   const eventType = (message.type ?? '').trim();
   if (eventType === '') return [null, false];
