@@ -1101,6 +1101,26 @@ it('scales the header with the page unless the sheet turns scaling off', () => {
   expect(unscaled.style.padding).toBe('0px');
 });
 
+it('prefers fit-to-page over a manual scale when both are set', () => {
+  const onClose = vi.fn();
+  // Excel ignores pageSetup@scale while fitToPage is on; the engine only emits
+  // pageFit when fitToPage is set, so the fit must win over a stale scale.
+  const both = {
+    ...sheet,
+    columnCount: 20,
+    window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 20 },
+    pageFit: { width: 1, height: 0 },
+    pageScale: 150
+  } as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview sheet={both} cells={cells} cellFormat={cellFormat} onClose={onClose} />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const table = within(dialog).getByRole('table');
+  // A 150% scale would zoom to 1.5; the fit shrinks a wide sheet below 1.
+  expect(Number(table.style.zoom)).toBeLessThan(1);
+});
+
 it('scales a fit-to-page sheet so it fits the requested page count', () => {
   const onClose = vi.fn();
   const wide = {
