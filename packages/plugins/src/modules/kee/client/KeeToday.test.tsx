@@ -559,6 +559,36 @@ it('flags a due item in 该看的事 that is waiting for the owner to answer a r
   expect(within(due).getByText('待回应提醒')).toBeTruthy();
 });
 
+it('dates a running goal on the today panel, as the follow-up page does', () => {
+  const goal = {
+    id: 'goal',
+    sessionId: 'session',
+    title: '会话',
+    status: 'active',
+    updatedAt: '2026-12-09T01:00:00Z',
+    objective: '推进季度目标'
+  };
+  function Today() {
+    return (
+      <KeeToday
+        resident={resident()}
+        running={{ value: 0 }}
+        waiting={{ value: 0 }}
+        waitingSessions={[]}
+        activity={{ runs: [], items: [], ratings: [], goals: [goal], nextCursor: null }}
+        activityFailed={false}
+        refreshActivity={vi.fn()}
+        items={[]}
+        changeItem={useOwnerItemChange([])}
+      />
+    );
+  }
+  const { container } = show(<Today />);
+  // The follow-up page dates each goal by updatedAt; the today panel must not
+  // drop that fact.
+  expect(container.querySelector(`time[datetime="${goal.updatedAt}"]`)).not.toBeNull();
+});
+
 it('shows who must act next on a live item', async () => {
   api.get.mockResolvedValue({
     items: [
