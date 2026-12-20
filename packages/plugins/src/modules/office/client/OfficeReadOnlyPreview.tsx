@@ -813,6 +813,11 @@ function SheetWindowReader({ document, sheet }: { document: OfficeDocument; shee
         </StatusNotice>
       ) : null}
       <SheetReader sheet={shown} />
+      {shown?.truncated ? (
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('此处只显示已载入的区域，可用下方翻页查看其他位置。')}
+        </StatusNotice>
+      ) : null}
       <div className="office-readonly-actions office-sheet-navigation">
         <Button
           type="text"

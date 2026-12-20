@@ -1262,6 +1262,34 @@ it('applies a spreadsheet cell format in the read-only preview', async () => {
   expect(plain.verticalAlign).toBe('bottom');
 });
 
+it('flags a read-only sheet whose window was only partially loaded', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '大表',
+            rowCount: 100000,
+            columnCount: 2,
+            truncated: true,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: '首行', calculation: '' }]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="大表.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '大表' });
+  // A truncated window shows the loaded part with a hint to move elsewhere,
+  // matching the snapshot and print preview.
+  expect(screen.getByText('此处只显示已载入的区域，可用下方翻页查看其他位置。')).toBeTruthy();
+});
+
 it('lays out the read-only sheet right-to-left and drops hidden headers', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
