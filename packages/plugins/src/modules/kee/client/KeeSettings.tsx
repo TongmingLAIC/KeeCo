@@ -463,6 +463,9 @@ export function KeeSettings({
         </SettingPopover>
         {resident.skills.map((skill) => (
           <SettingPopover title={skill.title ?? skill.name} key={skill.name} wide>
+            {skill.description && (
+              <p className="kee-settings-skill-description">{skill.description}</p>
+            )}
             <p className="kee-settings-instruction">{skill.instruction}</p>
           </SettingPopover>
         ))}
