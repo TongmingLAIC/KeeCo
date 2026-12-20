@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -264,6 +265,10 @@ export function RepositoryCloneJobs({ onOpenProject }: { onOpenProject?: () => v
         <article key={job.id}>
           <strong>{job.repository}</strong>
           <small className="repository-clone-path">{job.destination}</small>
+          <small>
+            {interfaceCopy('创建于：')}
+            <time dateTime={job.createdAt}>{formatDateTime(job.createdAt)}</time>
+          </small>
           <StatusNotice as="p" tone="error" role="status">
             {job.status === 'canceling'
               ? interfaceCopy('正在停止…')
