@@ -432,6 +432,17 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
                           })}
                         </time>
                       )}
+                      {/* Without a follow-up, due or end time a row would be
+                          undated; surface when it was captured instead. */}
+                      {!item.dueAt &&
+                        !(item.reviewAt && Date.parse(item.reviewAt) > now) &&
+                        !(!live.includes(item.state) && item.closedAt) && (
+                          <time dateTime={item.createdAt}>
+                            {copy('记下于 {{time}}', {
+                              time: time.format(new Date(item.createdAt))
+                            })}
+                          </time>
+                        )}
                     </div>
                   </div>
                   <OwnerItemActions item={item} change={change} />
