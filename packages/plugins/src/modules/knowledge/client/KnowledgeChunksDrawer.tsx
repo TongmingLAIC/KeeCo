@@ -26,6 +26,7 @@ import {
   useUpdateKnowledgeChunk
 } from '@keeco/plugins/knowledge/client/hooks';
 import { documentTypeLabel, documentStatusLabels } from './knowledgePresentation';
+import { formatFullDateTime } from '@keeco/shared/domain';
 
 /**
  * Chunk editor for one document. Chunks live in the retrieval engine; this
@@ -107,6 +108,9 @@ export function KnowledgeChunksDrawer({
         <Space wrap>
           <span>{document.name}</span>
           <Tag variant="filled">{documentTypeLabel(document.mimeType)}</Tag>
+          <time className="knowledge-document-updated" dateTime={document.updatedAt}>
+            {interfaceCopy('更新于 {{time}}', { time: formatFullDateTime(document.updatedAt) })}
+          </time>
         </Space>
       }
       overlaySize="standard"
