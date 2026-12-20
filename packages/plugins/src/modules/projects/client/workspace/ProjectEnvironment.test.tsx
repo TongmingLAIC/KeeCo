@@ -89,6 +89,23 @@ it('restores an active preparation and requests cancellation without declaring i
   );
 });
 
+it('shows when the cached dependencies were prepared and how large they are', async () => {
+  vi.mocked(api.getProjectEnvironment).mockResolvedValue({
+    ...review,
+    current: true,
+    record: {
+      ...record,
+      status: 'prepared',
+      completedAt: '2026-10-22T01:02:03Z',
+      totalBytes: 2048
+    }
+  });
+  render(<ProjectEnvironment projectId="p" />);
+  await screen.findByText('已就绪');
+  expect(document.querySelector('time[datetime="2026-10-22T01:02:03Z"]')).not.toBeNull();
+  expect(screen.getByText(/2\.0 KB/)).toBeTruthy();
+});
+
 it('does not display an older preparing observation beside a confirmed ready receipt', async () => {
   vi.mocked(api.getProjectEnvironment).mockResolvedValue({
     ...review,

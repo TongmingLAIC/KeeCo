@@ -16,6 +16,7 @@ import {
 } from '@keeco/plugins/projects/client/projectApi';
 import './ProjectEnvironment.css';
 import { formatEnvironmentBytes as bytes } from './environment-bytes';
+import { formatDateTime } from '@keeco/shared/dateTime';
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : interfaceCopy('操作失败，请重试。');
@@ -189,6 +190,16 @@ function EnvironmentView({ projectId }: { projectId: string }) {
               npm · {review.packageCount} {interfaceCopy(' 个软件包')}
             </span>
           </div>
+          {review.record?.completedAt && review.record.totalBytes > 0 && (
+            <p className="project-environment-prepared">
+              {interfaceCopy('已于 ')}
+              <time dateTime={review.record.completedAt}>
+                {formatDateTime(review.record.completedAt)}
+              </time>
+              {interfaceCopy(' 准备 · ')}
+              {bytes(review.record.totalBytes)}
+            </p>
+          )}
           <p>
             {ready
               ? interfaceCopy('当前锁文件对应的依赖已缓存，可在项目会话中运行构建和测试。')
