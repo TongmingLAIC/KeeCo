@@ -1,0 +1,45 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { KnowledgeDocument } from '@keeco/shared/api/types/knowledge';
+import { KnowledgeChunksDrawer } from './KnowledgeChunksDrawer';
+
+vi.mock('@keeco/plugins/knowledge/client/hooks', () => ({
+  useKnowledgeChunks: () => ({ data: [], isLoading: false, error: null, refetch: vi.fn() }),
+  useAddKnowledgeChunk: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateKnowledgeChunk: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteKnowledgeChunk: () => ({ mutateAsync: vi.fn(), isPending: false })
+}));
+
+const document: KnowledgeDocument = {
+  id: 'doc-1',
+  knowledgeBaseId: 'kb-1',
+  name: '产品手册',
+  mimeType: 'text/markdown',
+  sizeBytes: 1024,
+  chunkCount: 0,
+  checksum: 'sha256:0',
+  uploaderUserId: 'u1',
+  status: 'indexed',
+  parseProgress: 100,
+  engineDocumentId: 'engine-1',
+  createdAt: '2026-11-01T00:00:00Z',
+  updatedAt: '2026-12-03T09:30:00Z'
+};
+
+afterEach(cleanup);
+
+it('shows when the document was last updated, matching the document list', () => {
+  render(
+    <KnowledgeChunksDrawer
+      scope="personal"
+      knowledgeBaseId="kb-1"
+      document={document}
+      canManage={false}
+      onClose={() => {}}
+    />
+  );
+  // The document list renders updatedAt as its "modified" column; the drawer
+  // must keep that fact instead of dropping it once a document is opened.
+  const node = window.document.querySelector('time[datetime="2026-12-03T09:30:00Z"]');
+  expect(node).not.toBeNull();
+});
