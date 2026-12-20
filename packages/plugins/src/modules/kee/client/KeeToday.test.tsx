@@ -248,6 +248,27 @@ it('renders a saved memory as Markdown in preview and expanded views', async () 
   expect(screen.getByRole('button', { name: '展开全文', expanded: false })).toBeTruthy();
 });
 
+it('keeps the memory write time visible after a correction advances the update time', async () => {
+  vi.spyOn(scopedMemoryApi, 'entries').mockResolvedValue([
+    {
+      id: '01920612-1000-7000-8000-000000000002',
+      kind: 'workflow',
+      text: '更正后的内容',
+      revision: 2,
+      createdAt: '2026-12-01T01:00:00Z',
+      updatedAt: '2026-12-09T01:00:00Z'
+    }
+  ]);
+  function Memories() {
+    return <KeeMemories entries={useKeeMemoryEntries(['owner'], true)} />;
+  }
+  const { container } = show(<Memories />);
+  await screen.findByText('更正后的内容');
+  // A correction bumps updatedAt but keeps createdAt; the card must not drop
+  // when the memory was first written.
+  expect(container.querySelector('time[datetime="2026-12-01T01:00:00Z"]')).not.toBeNull();
+});
+
 it('saves a scenario preference only on confirmation and edits or revokes the same entry', async () => {
   const entry = {
     id: '01920612-1000-7000-8000-000000000002',
