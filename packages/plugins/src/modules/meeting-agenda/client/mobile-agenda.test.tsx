@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { App } from 'antd';
 import { i18n } from '@keeco/shared/i18n';
-import type { AgendaEvent } from '@keeco/contracts';
+import type { AgendaEvent, AgendaSource } from '@keeco/contracts';
 import { MobileAgendaList } from './mobile-agenda';
 
 const event: AgendaEvent = {
@@ -81,4 +81,38 @@ it('shows the event location in the mobile agenda row, matching the desktop list
   // The desktop agenda row renders location.name (page.tsx); the mobile row must
   // not silently drop a field the provider carries.
   expect(await screen.findByText('总部大楼')).toBeTruthy();
+});
+
+it('shows each event’s calendar source in the mobile agenda row, matching the desktop list', async () => {
+  const source: AgendaSource = {
+    id: 's1',
+    provider: 'feishu',
+    label: '团队日历',
+    enabled: true,
+    connection: 'connected',
+    createdAt: '2026-12-01T00:00:00.000Z'
+  };
+  render(
+    <App>
+      <MobileAgendaList
+        day="2026-12-20"
+        today="2026-12-20"
+        zone="Asia/Shanghai"
+        groups={[['2026-12-20', [{ event }]]]}
+        onEvent={() => {}}
+        onSources={() => {}}
+        onDate={() => {}}
+        canRead={false}
+        filter="all"
+        sources={[source]}
+        failed={false}
+        onFilter={() => {}}
+        span={1}
+        loading={false}
+      />
+    </App>
+  );
+  // The desktop row names the calendar the event came from (page.tsx); with
+  // several sources the phone must not leave every event looking identical.
+  expect(await screen.findByText(/团队日历/)).toBeTruthy();
 });
