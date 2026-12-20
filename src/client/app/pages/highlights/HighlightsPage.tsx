@@ -110,6 +110,13 @@ export default function HighlightsPage() {
                 meta={
                   <>
                     <span>{sourceLabel(active)}</span>
+                    {active.createdAt !== active.updatedAt && (
+                      <span>
+                        {interfaceCopy('收藏于 {{time}}', {
+                          time: formatMaterialTime(active.createdAt)
+                        })}
+                      </span>
+                    )}
                     <span>{formatMaterialTime(active.updatedAt)}</span>
                     {active.currentStatus && <span>{active.currentStatus}</span>}
                   </>
