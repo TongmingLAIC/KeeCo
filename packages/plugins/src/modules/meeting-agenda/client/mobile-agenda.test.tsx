@@ -25,6 +25,38 @@ afterEach(async () => {
   await act(() => i18n.changeLanguage('zh-CN'));
 });
 
+it('marks an ended event in the mobile agenda row, matching the desktop list', async () => {
+  const ended: AgendaEvent = {
+    ...event,
+    startsAt: '2020-01-01T02:00:00.000Z',
+    endsAt: '2020-01-01T03:00:00.000Z',
+    location: undefined
+  };
+  render(
+    <App>
+      <MobileAgendaList
+        day="2020-01-01"
+        today="2020-01-01"
+        zone="Asia/Shanghai"
+        groups={[['2020-01-01', [{ event: ended }]]]}
+        onEvent={() => {}}
+        onSources={() => {}}
+        onDate={() => {}}
+        canRead={false}
+        filter="all"
+        sources={[]}
+        failed={false}
+        onFilter={() => {}}
+        span={1}
+        loading={false}
+      />
+    </App>
+  );
+  // The desktop agenda list marks an ended event with "已结束" (page.tsx);
+  // the mobile row must not present a past event as upcoming.
+  expect(await screen.findByText('已结束')).toBeTruthy();
+});
+
 it('shows the event location in the mobile agenda row, matching the desktop list', async () => {
   render(
     <App>

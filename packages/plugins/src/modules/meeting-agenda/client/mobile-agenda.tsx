@@ -25,6 +25,7 @@ import {
   monthDay,
   validAgendaDay
 } from './schedule-format';
+import { agendaHasEnded } from './card';
 import './mobile-agenda.css';
 
 export function useCalendarActions(enabled: boolean) {
@@ -238,6 +239,9 @@ export function MobileAgendaList({
                 <strong>{[prefix, label].filter(Boolean).join(' ')}</strong>
                 <span>
                   {event.title}
+                  {agendaHasEnded(event) && (
+                    <small className="mobile-agenda-ended">{copy('已结束')}</small>
+                  )}
                   {event.location?.name && (
                     <small className="mobile-agenda-location">{event.location.name}</small>
                   )}
