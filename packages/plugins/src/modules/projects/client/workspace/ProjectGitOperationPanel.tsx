@@ -160,6 +160,7 @@ export function ProjectGitOperationPanel({
             <strong>
               {label}
               {interfaceCopy('进行中')}
+              {review.branch && ` · ${review.branch}`}
               {review.step && review.total ? ` · ${review.step}/${review.total}` : ''}
             </strong>
             <span>
