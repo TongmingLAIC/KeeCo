@@ -1,0 +1,213 @@
+/* One unified left sidebar: the brand rail absorbs the session column.
+   Collapsed it is the pure icon rail; expanded it carries the brand lockup,
+   the new-session entry, itemized navigation and the session column. */
+.workspace-sidebar {
+  --workspace-sidebar-width: 57px;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  position: relative;
+  width: var(--workspace-sidebar-width);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--sess-border);
+  background: color-mix(in srgb, var(--sess-accent) 4%, var(--sess-surface));
+  scrollbar-width: thin;
+  transition: width 180ms ease-out;
+}
+.workspace-sidebar[data-expanded] {
+  /* Same proportion as the retired history column preference. */
+  --workspace-sidebar-width: clamp(240px, 16vw, 320px);
+}
+.workspace-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  min-height: 56px;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+.workspace-sidebar-brand .workspace-sidebar-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  border-radius: var(--keeco-radius-md);
+  color: var(--sess-text);
+  text-decoration: none;
+}
+.workspace-sidebar-brand .workspace-sidebar-logo:hover {
+  background: var(--sess-subtle);
+}
+.workspace-sidebar-brand .workspace-sidebar-lockup {
+  max-height: 28px;
+  max-width: 100%;
+  object-fit: contain;
+}
+.workspace-sidebar-brand .workspace-sidebar-mark {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+/* Collapsed: hover or keyboard focus on the logo swaps the mark for the
+   expand glyph; the click expands the sidebar. */
+.workspace-sidebar .workspace-sidebar-expand {
+  position: relative;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.workspace-sidebar .workspace-sidebar-expand .workspace-sidebar-mark {
+  transition: opacity 120ms ease;
+}
+.workspace-sidebar .workspace-sidebar-expand .workspace-sidebar-expand-glyph {
+  position: absolute;
+  color: var(--sess-text);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.workspace-sidebar .workspace-sidebar-expand:hover .workspace-sidebar-mark,
+.workspace-sidebar .workspace-sidebar-expand:focus-visible .workspace-sidebar-mark {
+  opacity: 0;
+}
+.workspace-sidebar .workspace-sidebar-expand:hover .workspace-sidebar-expand-glyph,
+.workspace-sidebar .workspace-sidebar-expand:focus-visible .workspace-sidebar-expand-glyph {
+  opacity: 1;
+}
+.workspace-sidebar-toggle {
+  flex: 0 0 auto;
+}
+.workspace-sidebar .workspace-sidebar-new-session {
+  flex: 0 0 auto;
+  margin: 0 8px 8px;
+  min-height: 36px;
+}
+.workspace-sidebar .workspace-rail-primary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding: 0 8px;
+}
+.workspace-sidebar.is-collapsed {
+  gap: 12px;
+  padding-top: 8px;
+}
+.workspace-sidebar.is-collapsed .workspace-rail-primary {
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+}
+.workspace-sidebar.is-collapsed .workspace-sidebar-brand {
+  flex-direction: column;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 8px;
+}
+/* Expanded: the rail entries become icon + label rows. */
+.workspace-sidebar[data-expanded] .workspace-sidebar-entry {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  width: 100%;
+  border: none;
+  border-radius: var(--keeco-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: start;
+}
+.workspace-sidebar[data-expanded] .workspace-sidebar-entry:hover {
+  background: color-mix(in srgb, var(--keeco-color-text-body) 6%, transparent);
+}
+.workspace-sidebar[data-expanded] .workspace-sidebar-entry[aria-current='page'] {
+  position: relative;
+  background: color-mix(in srgb, var(--keeco-color-text-body) 10%, transparent);
+  color: var(--sess-text);
+  font-weight: var(--keeco-weight-strong);
+}
+.workspace-sidebar[data-expanded] .workspace-sidebar-entry[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-start: 0;
+  width: 2px;
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-text-heading);
+}
+.workspace-sidebar[data-expanded] .workspace-sidebar-entry span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-sidebar-history {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.workspace-sidebar.is-collapsed .workspace-sidebar-history {
+  display: none;
+}
+/* The absorbed session column keeps its history presentation. */
+.workspace-sidebar[data-expanded] .sess-history-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 12px 10px 0;
+  container: sess-history / inline-size;
+}
+.workspace-sidebar[data-expanded] .sess-history-scroll {
+  flex: 1;
+  min-height: 0;
+}
+.workspace-sidebar .workspace-rail-utilities {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 8px 8px 10px;
+  margin-top: auto;
+}
+.workspace-sidebar[data-expanded] .workspace-rail-utilities {
+  flex-direction: row;
+  justify-content: flex-end;
+}
+/* Drag handle on the sidebar's right edge: a 6px hot zone that reads as part
+   of the seam (same pattern as the app sidebar resizer). */
+.workspace-sidebar-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 5;
+}
+.workspace-sidebar.is-resizing {
+  transition: none;
+  user-select: none;
+}
+.workspace-sidebar.is-resizing .workspace-sidebar-resizer {
+  background: var(--keeco-color-primary, #4f46e5);
+  opacity: 0.25;
+}
+.workspace-sidebar-resizer:focus-visible {
+  outline: 2px solid var(--keeco-color-primary, #4f46e5);
+  outline-offset: -2px;
+  opacity: 1;
+}

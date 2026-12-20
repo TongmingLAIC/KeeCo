@@ -3,7 +3,7 @@ import type { SessionTab } from './useWorkspaceTabs';
 /** Display disambiguation never changes authoritative resource identity or stored names. */
 export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
   const fixed: Partial<Record<SessionTab['kind'], string>> = {
-    start: '新标签页',
+    start: '工具',
     changes: '产物与变更',
     goals: '目标与续行',
     participants: '参与与权限',
@@ -12,21 +12,35 @@ export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
     computer: '电脑操作',
     git: '源代码管理',
     'project-files': '文件',
-    'project-environment': '项目依赖'
+    'project-environment': '项目依赖',
+    'editor-container': '文件',
+    'browser-container': '浏览器',
+    'terminal-container': '终端'
   };
   if (tab.kind === 'plugin') {
     const label = interfaceCopy(tab.title);
     return { label, description: label };
   }
   const source = fixed[tab.kind];
+  // Start tabs persist their creation-time title ('新标签页' before the
+  // 工具 rename): both stored spellings resolve to the live label.
+  const legacyTitles =
+    tab.kind === 'start'
+      ? ['新标签页', interfaceCopy('新标签页', {}, 'zh-CN'), interfaceCopy('新标签页', {}, 'en-US')]
+      : tab.kind === 'computer'
+        ? ['Computer Use']
+        : [];
   if (
     source &&
-    [
-      source,
-      interfaceCopy(source, {}, 'zh-CN'),
-      interfaceCopy(source, {}, 'en-US'),
-      ...(tab.kind === 'computer' ? ['Computer Use'] : [])
-    ].includes(tab.title)
+    // Container titles are managed placeholders; legacy storage may still carry the
+    // retired 编辑器 title, so the files container label never falls back to it.
+    (tab.kind === 'editor-container' ||
+      [
+        source,
+        interfaceCopy(source, {}, 'zh-CN'),
+        interfaceCopy(source, {}, 'en-US'),
+        ...legacyTitles
+      ].includes(tab.title))
   ) {
     const label = interfaceCopy(source);
     return { label, description: label };
