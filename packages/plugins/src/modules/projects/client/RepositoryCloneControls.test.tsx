@@ -125,6 +125,16 @@ it('shows when a clone job was created', async () => {
   await screen.findByText('owner/app');
   expect(document.querySelector('time[datetime="2026-11-02T03:04:00.000Z"]')).not.toBeNull();
 });
+it('shows when a clone job last made progress', async () => {
+  vi.mocked(apiGet).mockImplementation(async (path) =>
+    path.endsWith('/connectors')
+      ? catalog()
+      : { clones: [{ ...job('running'), updatedAt: '2026-11-02T05:06:07.000Z' }] }
+  );
+  show(<RepositoryCloneJobs />);
+  await screen.findByText('owner/app');
+  expect(document.querySelector('time[datetime="2026-11-02T05:06:07.000Z"]')).not.toBeNull();
+});
 it('opens the bound project and closes the enclosing repository dialog', async () => {
   vi.mocked(apiGet).mockImplementation(async (path) =>
     path.endsWith('/connectors') ? catalog() : { clones: [job('completed')] }
