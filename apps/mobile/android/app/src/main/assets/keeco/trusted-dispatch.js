@@ -1,4 +1,4 @@
-/* global __keecoTodoReminders, __keecoDevice, __keecoFiles, __keecoSocket, __keecoPeer, __keecoLifecycleSettled, __keecoAsyncFail, __keecoActiveKeyId, __keecoHttpCancel, __keecoHttpOpen, __keecoHttpRead, __keecoNow, __keecoOpen, __keecoOpenAad, __keecoRandomBytes, __keecoSeal, __keecoSealAad, __keecoSealedByActiveKey, __keecoSettle, __keecoSha256Hex, __keecoSqlite, __keecoTakeAsyncEvents, __keecoTakePending, __keecoTimerClear, __keecoTimerStart, __keecoToken, keecoTrusted */
+/* global __keecoTodoReminders, __keecoDevice, __keecoFiles, __keecoSocket, __keecoPeer, __keecoLifecycleSettled, __keecoSessionChanged, __keecoAsyncFail, __keecoActiveKeyId, __keecoHttpCancel, __keecoHttpOpen, __keecoHttpRead, __keecoNow, __keecoOpen, __keecoOpenAad, __keecoRandomBytes, __keecoSeal, __keecoSealAad, __keecoSealedByActiveKey, __keecoSettle, __keecoSha256Hex, __keecoSqlite, __keecoTakeAsyncEvents, __keecoTakePending, __keecoTimerClear, __keecoTimerStart, __keecoToken, keecoTrusted */
 /*
  * KeeCo fixed native adapter — dispatch layer (phase 4).
  *
@@ -290,6 +290,9 @@
           .initialize({
             facilities: {
               platform: 'android',
+              sessionChanged: function (preview) {
+                __keecoSessionChanged(preview);
+              },
               reminders: {
                 call: function (operation, payload) {
                   return __keecoTodoReminders(operation, payload);

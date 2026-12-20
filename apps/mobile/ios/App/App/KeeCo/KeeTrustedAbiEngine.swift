@@ -1039,6 +1039,13 @@ public final class KeeTrustedAbiEngine {
   private func buildFacilities(in context: JSContext) -> JSValue {
     let facilities = JSValue(newObjectIn: context)
     facilities?.setObject("ios", forKeyedSubscript: "platform" as NSString)
+    let sessionChanged: @convention(block) (Bool) -> Void = { preview in
+      DispatchQueue.main.async {
+        NotificationCenter.default.post(
+          name: Notification.Name("KeeCoSessionChanged"), object: nil, userInfo: ["preview": preview])
+      }
+    }
+    facilities?.setObject(sessionChanged, forKeyedSubscript: "sessionChanged" as NSString)
     let crypto = buildCryptoFacility(in: context)
     cryptoFacility = crypto // retained for the verification probes
     facilities?.setObject(crypto, forKeyedSubscript: "crypto" as NSString)

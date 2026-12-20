@@ -19,6 +19,7 @@ vi.mock('@keeco/components/basic/ProductStatus', async (importOriginal) => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.mocked(productStatusPresentation).mockClear();
   list.mockReset();
   Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
@@ -28,6 +29,53 @@ it('clears settled runs instead of labeling every run object as running', () => 
   expect(liveSessionActivity({ status: 'waiting' })).toBe('waiting');
   for (const status of ['succeeded', 'failed', 'cancelled', 'unknown'])
     expect(liveSessionActivity({ status })).toBeNull();
+});
+it('backs off an idle native roster and wakes on changes and submissions, ignoring previews', async () => {
+  vi.useFakeTimers();
+  let emit!: (event: unknown) => void;
+  const stop = vi.fn();
+  vi.stubGlobal('__keecoNativeBridge', {
+    request: vi.fn(),
+    changeHints: true,
+    onEvent(listener: typeof emit) {
+      emit = listener;
+      return stop;
+    }
+  });
+  list.mockResolvedValue({ sessions: [] });
+  const view = render(
+    <SessionActivityProvider active={null} enabled>
+      <SessionActivityIndicator sessionId="bg" />
+    </SessionActivityProvider>
+  );
+  await act(async () => {});
+  emit({ kind: 'session.preview' });
+  await act(async () => vi.advanceTimersByTimeAsync(59_999));
+  expect(list).toHaveBeenCalledTimes(1);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(list).toHaveBeenCalledTimes(2);
+
+  list.mockResolvedValue({ sessions: [{ id: 'bg', liveRun: { status: 'running' } }] });
+  emit({ kind: 'session.changed' });
+  emit({ kind: 'session.changed' });
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  expect(list).toHaveBeenCalledTimes(3);
+  expect(screen.getByRole('img', { name: '进行中' })).toBeTruthy();
+  let finishRead!: (page: { sessions: [] }) => void;
+  list.mockImplementationOnce(() => new Promise((resolve) => (finishRead = resolve)));
+  emit({ kind: 'session.changed' });
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(list).toHaveBeenCalledTimes(4);
+  // Another run begins just as the last active read is about to return empty.
+  emit({ kind: 'session.changed' });
+  await act(async () => finishRead({ sessions: [] }));
+  expect(screen.queryByRole('img')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(250));
+  expect(screen.getByRole('img', { name: '进行中' })).toBeTruthy();
+  await act(async () => fireEvent(window, new Event('keeco:mobile-session-changed')));
+  expect(list).toHaveBeenCalledTimes(6);
+  view.unmount();
+  expect(stop).toHaveBeenCalledOnce();
 });
 it('updates the active row immediately and reconciles background rows from the live roster', async () => {
   vi.useFakeTimers();

@@ -66,7 +66,7 @@ spec:
       version: 1.0.0
       title: 读取相册
 
-      description: 列出相册里照片的拍摄时间和尺寸，每次读取都由你在手机上确认。
+      description: 按授权范围统计或列出照片和视频。只需数量时使用 countOnly，查询返回 totalCount。
 
       operation: photos.read
       availability: host

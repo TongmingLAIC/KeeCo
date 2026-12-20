@@ -56,6 +56,7 @@ export default {
       ...(!generated && {
         overview: {
           summary: copy('把重复的网站操作编排成可安装的插件。'),
+          featureLinks: [path + '?panel=sources', path + '?view=graph', path + '?view=compile'],
           highlights: [
             {
               key: 'capture',

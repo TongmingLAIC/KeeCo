@@ -5244,6 +5244,24 @@ describe('XLSX worksheet structure edits', () => {
   );
 
   test.each(['slicer', 'timeline'] as const)(
+    'reports cascaded %s shapes on surviving sheets in the deleteSheet metadata',
+    (kind) => {
+      const engine = new XlsxFormatEngine();
+      // Deleting Pivot recycles the pivot cache and cascades both shapes off
+      // Host and Second, which both survive; the UI needs that list (#1482).
+      const source = slicerWorkbook({ kind, secondUser: true });
+      const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }]);
+      expect(result.metadata.sheetDeletionCascade).toEqual([
+        { sheet: 'Host', kind, name: '项目' },
+        { sheet: 'Second', kind, name: '项目2' }
+      ]);
+      // A delete that cascades nothing keeps the metadata field absent.
+      const unrelated = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+      expect(unrelated.metadata).not.toHaveProperty('sheetDeletionCascade');
+    }
+  );
+
+  test.each(['slicer', 'timeline'] as const)(
     'recycles the slicer or timeline cache with its pivot cache',
     (kind) => {
       const engine = new XlsxFormatEngine();

@@ -37,7 +37,7 @@ export function ConnectionReview({
         {phase === 'connected' || phase === 'failed' ? (
           <Symbol size={22} aria-hidden />
         ) : (
-          <Ellipsis size={38} aria-hidden />
+          <Ellipsis size={44} aria-hidden />
         )}
         <span>{logo}</span>
       </div>

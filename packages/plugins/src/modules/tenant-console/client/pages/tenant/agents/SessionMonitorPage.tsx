@@ -389,7 +389,7 @@ interface EnterpriseSession {
   createdAt: string;
   updatedAt: string;
 }
-const ownerTypes: Record<string, string> = { human: '成员', agent: '智能体' };
+const ownerTypes: Record<string, string> = { human: '成员', agent: '智能体', service: '服务账号' };
 function ownerLabel(s: EnterpriseSession) {
   return s.ownerName || s.ownerEmail || `${ownerTypes[s.ownerType] ?? '服务'}（未返回姓名）`;
 }
@@ -428,6 +428,7 @@ const reasons: Record<string, string> = {
 const modes: Record<string, string> = {
   always_ask: '每次询问',
   on_demand: '按需询问',
+  on_risk: '自动审查',
   full_access: '完全访问'
 };
 function SessionAuthorizations({ tid, id, paused }: { tid: string; id: string; paused: boolean }) {

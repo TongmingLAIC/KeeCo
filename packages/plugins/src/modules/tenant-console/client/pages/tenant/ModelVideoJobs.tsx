@@ -37,6 +37,8 @@ const failures: Record<string, string> = {
   video_poll_retry: '暂时无法查询上游，系统将继续重试。',
   video_cancel_retry: '尚未确认取消，系统将继续重试。',
   video_delivery_retry: '视频下载未完成，系统将继续重试。',
+  video_last_frame_delivery_retry: '尾帧下载未完成，视频已可下载，系统将继续重试尾帧。',
+  video_output_expired: '视频输出已过期，无法下载；如仍需要，请重新生成。',
   video_recovery_retry: '任务恢复处理中，系统将继续重试。'
 };
 export function ModelVideoJobs({ modelId }: { modelId: string }) {
@@ -102,6 +104,9 @@ export function ModelVideoJobs({ modelId }: { modelId: string }) {
                   {labels[job.status] ?? job.status}
                   {job.cancelRequested && job.status !== 'cancelled' ? ' · 已请求取消' : ''}
                 </Tag>
+                {job.status === 'running' && job.progress != null && (
+                  <span className="model-video-progress">已生成 {job.progress}%</span>
+                )}
                 {job.errorCode && (
                   <StatusNotice as="span" tone="info">
                     {failures[job.errorCode] ?? '任务需要核对，请查看请求记录。'}
@@ -129,6 +134,8 @@ export function ModelVideoJobs({ modelId }: { modelId: string }) {
                 >
                   下载视频
                 </Button>
+              ) : job.delivery === 'unavailable' ? (
+                '视频不可用'
               ) : job.status === 'succeeded' ? (
                 '正在保存视频'
               ) : (

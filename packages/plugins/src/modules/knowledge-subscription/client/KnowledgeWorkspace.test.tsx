@@ -42,7 +42,8 @@ function Route() {
     </output>
   );
 }
-function mount(videoAvailable: boolean, scheduled = false) {
+function mount(videoAvailable: boolean, scheduled = false, firstUse = false) {
+  const start = vi.fn();
   tasks.create.mockClear();
   speech.mockReset().mockResolvedValue(null);
   tasks.list.mockReturnValue({
@@ -75,13 +76,17 @@ function mount(videoAvailable: boolean, scheduled = false) {
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter initialEntries={['/market/plugins?knowledgeView=plans']}>
+      <MemoryRouter
+        initialEntries={[
+          '/market/plugins?knowledgeView=' + (firstUse ? 'manage-sources' : 'plans')
+        ]}
+      >
         <KnowledgeWorkspace
-          directory={{ plans: [plan], sources: plan.sources, videoAvailable }}
-          plan={plan}
-          canSchedule
+          directory={{ plans: firstUse ? [] : [plan], sources: plan.sources, videoAvailable }}
+          {...(!firstUse && { plan })}
+          canSchedule={!firstUse}
           select={vi.fn()}
-          start={vi.fn()}
+          start={start}
           sources={vi.fn()}
           saveSources={vi.fn()}
           saving={false}
@@ -91,7 +96,18 @@ function mount(videoAvailable: boolean, scheduled = false) {
       </MemoryRouter>
     </QueryClientProvider>
   );
+  return start;
 }
+
+it('opens source selection from the catalog and passes the choice to a new draft', async () => {
+  const start = mount(false, false, true);
+  const drawer = within(await screen.findByRole('dialog', { name: '管理来源' }));
+  fireEvent.click(drawer.getByText('技术新闻'));
+  expect(start).not.toHaveBeenCalled();
+  fireEvent.click(drawer.getByRole('button', { name: '完成' }));
+  expect(start).toHaveBeenCalledWith(undefined, { name: '', focus: '', sources: ['技术新闻'] });
+  expect(tasks.create).not.toHaveBeenCalled();
+});
 
 it('opens only the selected plan in a chat and preserves the return path', () => {
   mount(false);

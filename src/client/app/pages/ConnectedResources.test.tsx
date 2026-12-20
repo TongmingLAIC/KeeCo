@@ -120,8 +120,8 @@ it('asks for one Agent operation and sends only the displayed approval digest', 
           : [
               {
                 callId: 'call',
-                name: '读取资料',
-                arguments: { document: '本次材料' },
+                name: 'session.resource.read',
+                arguments: { document: '本次材料', resourceId: 'internal-resource' },
                 requestDigest: 'digest'
               }
             ]
@@ -136,6 +136,12 @@ it('asks for one Agent operation and sends only the displayed approval digest', 
   fireEvent.click(await screen.findByRole('link', { name: /企业助手/ }));
   fireEvent.change(screen.getByLabelText('输入内容'), { target: { value: '分析本次材料' } });
   fireEvent.click(screen.getByRole('button', { name: '发送' }));
+  expect(await screen.findByText('智能体请求执行：读取资料')).toBeTruthy();
+  expect(screen.getByText('文档 · 本次材料')).toBeTruthy();
+  const details = screen.getByText(/internal-resource/).closest('details')!;
+  expect(details.open).toBe(false);
+  fireEvent.click(screen.getByText('查看技术详情'));
+  expect(details.open).toBe(true);
   fireEvent.click(await screen.findByRole('button', { name: '允许本次操作' }));
   expect(await screen.findByText('完成')).toBeTruthy();
   expect(request).toHaveBeenCalledWith('/api/v1/account/resources/approval', {

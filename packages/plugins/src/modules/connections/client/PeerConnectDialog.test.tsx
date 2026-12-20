@@ -252,7 +252,10 @@ it.each(['desktop default', 'unchecked', 'unavailable', 'rejected', 'mobile defa
     else expect(ownDevice?.checked).toBe(!mobile);
     if (scenario === 'unchecked') fireEvent.click(ownDevice!);
     const approve = scenario !== 'rejected';
-    fireEvent.click(screen.getByRole('button', { name: approve ? '一致，允许连接' : '拒绝' }));
+    const deny = screen.getByRole('button', { name: '拒绝' });
+    const allow = screen.getByRole('button', { name: '一致，允许连接' });
+    expect(deny.nextElementSibling).toBe(allow);
+    fireEvent.click(approve ? allow : deny);
     await screen.findByText(approve ? '等待另一台设备确认完成…' : '已拒绝连接');
     expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/decide', {
       method: 'POST',
@@ -438,6 +441,7 @@ it('lists nearby discovery candidates without identity claims and identifies pai
     body: { candidates: [{ address: '192.0.2.20', port: 4311 }] }
   });
   expect(screen.getByText('版本不兼容')).toBeTruthy();
+  expect(document.querySelector('time[datetime="2030-01-01T00:00:00Z"]')).not.toBeNull();
   verifies = false;
   fireEvent.click(screen.getByRole('button', { name: '重新扫描' }));
   await screen.findByText('KeeCo-a1b2c3');

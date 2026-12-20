@@ -37,13 +37,9 @@ it('keeps steps in order after completion and restores expanded details when reo
   const props = { items, answer, renderEntry };
   const view = render(<ProcessDisclosure {...props} process={process} />);
   const seat = screen.getByText('普通步骤');
-  expect(seat.closest('[hidden]')).not.toBeNull();
-  expect(screen.getByText('后续步骤').closest('[hidden]')).not.toBeNull();
-  const liveGroup = screen.getByRole('button', { name: /操作组/ });
-  fireEvent.click(liveGroup);
   expect(seat.closest('[hidden]')).toBeNull();
   expect(screen.getByText('后续步骤').closest('[hidden]')).toBeNull();
-  fireEvent.click(liveGroup);
+  fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
   expect(seat.closest('[hidden]')).not.toBeNull();
   expect(screen.queryByRole('button', { name: /处理过程：/ })).toBeNull();
   const completed = {
@@ -115,9 +111,11 @@ it('retains a recovered failure at its original position when the completed proc
       renderEntry={renderEntry}
     />
   );
-  expect(screen.queryByText('失败步骤')).toBeNull();
-  expect(screen.queryByText('已完成步骤')).toBeNull();
+  expect(screen.getByText('失败步骤').closest('[hidden]')).toBeNull();
+  expect(screen.getByText('已完成步骤').closest('[hidden]')).toBeNull();
   expect(screen.queryByText(/次调用异常/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
+  expect(screen.getByText('失败步骤').closest('[hidden]')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
   expect(screen.getAllByText('失败步骤')).toHaveLength(1);
   expect(screen.getByText('已完成步骤')).toBeTruthy();
@@ -156,8 +154,9 @@ it('folds completed tools with approval receipts and the completed plan', () => 
       renderEntry={renderEntry}
     />
   );
-  expect(screen.queryByText('批准后完成的工具')).toBeNull();
-  expect(screen.queryByText('随后完成的工具')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
+  expect(screen.getByText('批准后完成的工具').closest('[hidden]')).not.toBeNull();
+  expect(screen.getByText('随后完成的工具').closest('[hidden]')).not.toBeNull();
   expect(screen.getByText('已完成计划').closest('[hidden]')).toBeNull();
   expect(screen.getByText('公开进展回复')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /操作组/ }));

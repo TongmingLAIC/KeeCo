@@ -2,7 +2,7 @@ import { assetLocalization } from '@keeco/contracts';
 import type { Pool } from 'pg';
 import type { SessionPluginSelection, PluginDocumentationFile } from '@keeco/contracts';
 import type { HarnessBootstrap } from '@keeco/execution-plane';
-import type { PluginPlatformStore } from '@keeco/plugin-platform';
+import type { PluginInstallationRecord, PluginPlatformStore } from '@keeco/plugin-platform';
 import type { BundledPluginDocument } from './bundled-plugin-catalog.js';
 import {
   TEXT_CONTENT_DIGEST,
@@ -48,6 +48,7 @@ export interface CordisPluginDocument {
     kind: 'enterprise' | 'public';
     configuration?: 'required' | 'optional';
     admission?: 'session_available' | 'session_unavailable' | 'platform_service';
+    admissionReason?: 'enterprise_grant_required';
   };
   native?: {
     installationId: string;
@@ -77,6 +78,8 @@ export interface CordisPluginDocument {
     id: string;
     controlVersion: number;
     scopeKind: 'tenant' | 'workspace' | 'user';
+    desiredState?: PluginInstallationRecord['desiredState'];
+    observedState?: PluginInstallationRecord['observedState'];
   };
   actions: [];
 }

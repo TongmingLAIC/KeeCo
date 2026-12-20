@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 770 360">
+  <defs>
+    <!-- Each stroke ends at offset 100 minus its pathLength. The finer bristles extend beyond the broad stroke. -->
+    <g id="strokes" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round">
+      <path pathLength="100" d="M105 53 C92 37 74 36 59 50 L33 73 C16 88 17 112 33 126 C48 139 67 138 82 125 L155 68 C173 54 194 56 207 68 C224 83 225 106 209 121 C195 135 176 133 163 120">
+        <animate attributeName="stroke-dashoffset" dur="6s" repeatCount="indefinite"
+          values="114;77;37;0;0" keyTimes="0;.079;.155;.24;1" calcMode="spline"
+          keySplines=".28 .06 .62 .75; .35 .23 .7 .82; .35 .24 .6 .96; 0 0 1 1"/>
+      </path>
+      <path pathLength="24" d="M293 55 V133">
+        <animate attributeName="stroke-dashoffset" dur="6s" repeatCount="indefinite"
+          values="114;114;76;76" keyTimes="0;.246;.301;1" calcMode="spline"
+          keySplines="0 0 1 1; .3 0 .46 1; 0 0 1 1"/>
+      </path>
+      <path pathLength="26" d="M357 55 L296 119">
+        <animate attributeName="stroke-dashoffset" dur="6s" repeatCount="indefinite"
+          values="114;114;74;74" keyTimes="0;.309;.363;1" calcMode="spline"
+          keySplines="0 0 1 1; .35 0 .65 1; 0 0 1 1"/>
+      </path>
+      <path pathLength="19" d="M329 88 Q349 119 359 133">
+        <animate attributeName="stroke-dashoffset" dur="6s" repeatCount="indefinite"
+          values="114;114;81;81" keyTimes="0;.358;.407;1" calcMode="spline"
+          keySplines="0 0 1 1; .35 0 .55 .96; 0 0 1 1"/>
+      </path>
+      <path pathLength="68" transform="translate(0 104) scale(1 .65)" d="M395 0 H446 C446 -60 395 -60 395 3 C395 62 432 61 446 35">
+        <animate attributeName="stroke-dashoffset" dur="6s" repeatCount="indefinite"
+          values="114;114;94;62;32;32" keyTimes="0;.409;.437;.482;.522;1" calcMode="spline"
+          keySplines="0 0 1 1; .28 .18 .6 .86; .31 .12 .58 .8; .27 .32 .77 .92; 0 0 1 1"/>
+      </path>
+      <path pathLength="68" transform="translate(87.5 104) scale(1 .65)" d="M395 0 H446 C446 -60 395 -60 395 3 C395 62 432 61 446 35">
+        <animate attributeName="stroke-dashoffset" dur="6s" repeatCount="indefinite"
+          values="114;114;94;62;32;32" keyTimes="0;.52;.545;.587;.626;1" calcMode="spline"
+          keySplines="0 0 1 1; .28 .22 .6 .85; .3 .12 .58 .78; .27 .32 .67 1; 0 0 1 1"/>
+      </path>
+      <path pathLength="56" d="M640 74 C630 42 573 44 573 94 C573 144 630 146 640 114">
+        <animate attributeName="stroke-dashoffset" dur="6s" repeatCount="indefinite"
+          values="114;114;74;44;44" keyTimes="0;.641;.71;.757;1" calcMode="spline"
+          keySplines="0 0 1 1; .36 .04 .61 .68; .3 .24 .71 .92; 0 0 1 1"/>
+      </path>
+      <path pathLength="50" d="M706.5 75 C671 75 671 137 706.5 137 C742 137 742 75 706.5 75 Q699 75 694 78">
+        <animate attributeName="stroke-dashoffset" dur="6s" repeatCount="indefinite"
+          values="114;114;79;50;50" keyTimes="0;.755;.807;.865;1" calcMode="spline"
+          keySplines="0 0 1 1; .29 .16 .6 .65; .34 .48 .56 1; 0 0 1 1"/>
+      </path>
+    </g>
+  </defs>
+  <rect y="14" width="770" height="152" opacity=".14"/>
+  <g>
+    <animate attributeName="opacity" values="1;1;0" keyTimes="0;.914;1" dur="6s" repeatCount="indefinite" calcMode="spline" keySplines="0 0 1 1; .4 0 .6 1"/>
+    <use xlink:href="#strokes" stroke-width="38" stroke-dasharray="100 200"/>
+    <use xlink:href="#strokes" stroke-width="27" stroke-dasharray="104 200" opacity=".64"/>
+    <use xlink:href="#strokes" stroke-width="16" stroke-dasharray="108 200"/>
+    <use xlink:href="#strokes" stroke-width="7" stroke-dasharray="111 200" transform="translate(2 -2)"/>
+    <use xlink:href="#strokes" stroke-width="2" stroke-dasharray="113 200" transform="translate(4 -4)" opacity=".8"/>
+  </g>
+  <!-- The lower half carries only the fleeting joins outside the logo silhouette. -->
+  <g transform="translate(0 180)" fill="none" stroke="black" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="100 200">
+    <path pathLength="100" d="M356 129 Q367 147 377 125 T399 104">
+      <animate attributeName="stroke-dashoffset" values="101;101;0;0" keyTimes="0;.394;.418;1" dur="6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;.8;0;0" keyTimes="0;.415;.478;1" dur="6s" repeatCount="indefinite"/>
+    </path>
+    <path pathLength="100" d="M442 131 C454 119 461 104 486 104">
+      <animate attributeName="stroke-dashoffset" values="101;101;0;0" keyTimes="0;.506;.528;1" dur="6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;.76;0;0" keyTimes="0;.526;.594;1" dur="6s" repeatCount="indefinite"/>
+    </path>
+    <path pathLength="100" d="M636 123 C648 98 669 74 706 75">
+      <animate attributeName="stroke-dashoffset" values="101;101;0;0" keyTimes="0;.743;.765;1" dur="6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;.76;0;0" keyTimes="0;.76;.83;1" dur="6s" repeatCount="indefinite"/>
+    </path>
+  </g>
+</svg>

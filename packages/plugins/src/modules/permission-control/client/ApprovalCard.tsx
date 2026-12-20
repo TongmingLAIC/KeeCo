@@ -1,6 +1,5 @@
 import { SessionActionCard } from '@keeco/components/advanced/SessionActionCard';
-import { DeviceReview } from './DeviceReview';
-import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
+import { DeviceActionIcon, DeviceReview } from './DeviceReview';
 import './DeviceApproval.css';
 import { approvalOptionsKey } from '@keeco/shared/pluginUI/permissionControl';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -28,29 +27,30 @@ export function ApprovalCard({
     allowTaskPermission &&
     taskOffer === approvalOptionsKey(request.runId, request.callId, request.requestDigest);
   const mobile = useMobileForm();
-  const deviceActions = mobile && request.category === 'device';
+  const clock = request.device?.clock;
+  const deviceFields = request.device?.fields.filter((field) => !clock || !field.clock);
   const decisions = (
     <>
       <ControlButton
         htmlType="button"
-        className="sess-dock-button"
+        className="sess-dock-button keeco-decision-cancel"
         type="text"
-        mobileAction={deviceActions ? 'secondary' : undefined}
+        mobileAction={mobile ? 'secondary' : undefined}
         disabled={busy}
         onClick={() => onDecide('rejected')}
       >
-        {interfaceCopy('拒绝')}
+        {request.device ? interfaceCopy('取消') : interfaceCopy('拒绝')}
       </ControlButton>
       <ControlButton
         htmlType="button"
         className="sess-dock-button"
-        mobileAction={deviceActions ? (taskPrimary ? 'secondary' : 'primary') : undefined}
+        mobileAction={mobile ? (taskPrimary ? 'secondary' : 'primary') : undefined}
         {...(taskPrimary ? { variant: 'outlined' as const } : { type: 'primary' as const })}
         icon={<Check size={15} aria-hidden />}
         disabled={busy || request.unavailable}
         onClick={() => onDecide('approved')}
       >
-        {interfaceCopy('仅本次允许')}
+        {request.device?.confirmLabel ?? interfaceCopy('仅本次允许')}
       </ControlButton>
     </>
   );
@@ -61,6 +61,21 @@ export function ApprovalCard({
   );
   const details = (
     <>
+      {request.reviewIdentifiers?.length ? (
+        <Disclosure className="sess-dock-permission-detail">
+          <Disclosure.Summary>{interfaceCopy('查看技术详情')}</Disclosure.Summary>
+          <dl className="sess-dock-permission-body">
+            {request.reviewIdentifiers.map(({ label, value }, index) => (
+              <div key={index}>
+                <dt>{label}</dt>
+                <dd>
+                  <bdi>{value}</bdi>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Disclosure>
+      ) : null}
       {request.fileChange ? (
         <ReviewContent
           label={interfaceCopy('修改内容')}
@@ -141,7 +156,7 @@ export function ApprovalCard({
       <header className="sess-dock-head">
         <span className="sess-dock-icon" aria-hidden>
           {request.device ? (
-            <SpectrumIcon name={request.device.icon} size={36} />
+            <DeviceActionIcon device={request.device} />
           ) : (
             <ShieldCheck size={20} />
           )}
@@ -156,24 +171,24 @@ export function ApprovalCard({
       {request.executor && <p>{interfaceCopy('申请执行者：{{v0}}', { v0: request.executor })}</p>}
       {unavailable}
       {request.reason ? <p className="sess-dock-reason">{request.reason}</p> : null}
-      {deviceActions && request.device?.operation && (
-        <DeviceReview
-          key={approvalOptionsKey(request.runId, request.callId, request.requestDigest)}
-          request={request}
-          busy={busy}
-          onDecide={onDecide}
-          {...(error ? { error } : {})}
-        />
-      )}
       {request.device && (
         <>
-          {request.device.message && (
+          {!clock && request.device.message && (
             <p className="device-message" dir="auto">
               {request.device.message}
             </p>
           )}
           <dl className="device-review" aria-label={interfaceCopy('操作范围与参数')}>
-            {request.device.fields.map(({ label, value, masked }, index) => (
+            {clock && (
+              <div className="device-clock-review">
+                <dt>{clock.caption}</dt>
+                <dd>
+                  <strong dir="ltr">{clock.time}</strong>
+                  {request.device.message && <bdi>{request.device.message}</bdi>}
+                </dd>
+              </div>
+            )}
+            {deviceFields?.map(({ label, value, masked }, index) => (
               <div key={index}>
                 <dt>{label}</dt>
                 <dd>
@@ -193,7 +208,29 @@ export function ApprovalCard({
               </div>
             ))}
           </dl>
-          <p className="device-hint">{request.device.hint}</p>
+          <div className="device-notes">
+            <p className="device-hint">{request.device.hint}</p>
+            {mobile &&
+              request.category === 'device' &&
+              request.device?.operation &&
+              !clock?.handoff && (
+                <DeviceReview
+                  key={approvalOptionsKey(request.runId, request.callId, request.requestDigest)}
+                  request={request}
+                  busy={busy}
+                  onDecide={onDecide}
+                  {...(error ? { error } : {})}
+                />
+              )}
+          </div>
+          {request.device.reviewNote && (
+            <Disclosure key={request.requestDigest} className="sess-dock-permission-detail">
+              <Disclosure.Summary>{interfaceCopy('确认原因')}</Disclosure.Summary>
+              <p className="sess-dock-reason" dir="auto">
+                {request.device.reviewNote}
+              </p>
+            </Disclosure>
+          )}
         </>
       )}
       {request.changes.length ? (

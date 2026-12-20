@@ -47,6 +47,24 @@ it('renders the loaded cells with column letters and row numbers, and prints', (
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it('notes a cell whose text was only partially loaded', () => {
+  const truncated = new Map([
+    ['A1', { value: '产品', truncated: true }],
+    ['B1', { value: '销量' }]
+  ]);
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={truncated}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  // A cell the engine could not load fully is flagged, matching the readers.
+  expect(within(dialog).getByText('内容未完整载入')).toBeTruthy();
+});
+
 it('drops the headings and gridlines when the sheet turns them off for printing', () => {
   const onClose = vi.fn();
   render(
@@ -405,6 +423,21 @@ it('prints the formula itself when the sheet shows formulas', () => {
   expect([...container.querySelectorAll('td')].map((td) => td.textContent)).toContain('=1+2');
 });
 
+it('shows a formula cell its formula on hover', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '3', formula: '1+2' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  // A formula cell prints its result but reveals the formula on hover, matching
+  // the snapshot and read-only sheet.
+  const td = [...container.querySelectorAll('td')].find((cell) => cell.textContent === '3')!;
+  expect(td.getAttribute('title')).toBe('=1+2');
+});
+
 it('blanks a numeric zero when the sheet hides zeros', () => {
   const hidden = { ...sheet, showZeros: false } as XlsxSheet;
   const { container } = render(
@@ -417,6 +450,23 @@ it('blanks a numeric zero when the sheet hides zeros', () => {
   );
   const texts = [...container.querySelectorAll('td')].map((td) => td.textContent);
   expect(texts).not.toContain('0');
+});
+
+it('drops the row-number column from the colgroup when headings are off', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, printOptions: { headings: false } } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  // Two printed columns, no row-number gutter: the colgroup must not carry an
+  // extra leading <col> or every column width shifts by one.
+  const cols = container.querySelectorAll('colgroup col');
+  expect(cols.length).toBe(2);
+  // No headings means no column-letter band either.
+  expect(container.querySelector('thead')).toBeNull();
 });
 
 it('prints a right-to-left sheet right-to-left unless leftToRight overrides it', () => {
@@ -527,6 +577,148 @@ it('repeats the print title rows on every page as a header block', () => {
   expect(bodyRows.map((row) => row.textContent).join('|')).toContain('铅笔');
 });
 
+it('spans a merged area only over the columns that actually print', () => {
+  // Column B is hidden, so it never reaches the page; a merge across A:C must
+  // span the two printed columns, not the three in the stored range.
+  const hiddenB = {
+    ...sheet,
+    window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 3 },
+    mergedCells: ['A1:C1'],
+    hiddenColumns: ['B']
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={hiddenB}
+      cells={new Map([['A1', { value: '合并' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const title = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '合并'
+  )!;
+  expect(title.colSpan).toBe(2);
+});
+
+it('spans a merged area only over the rows that actually print', () => {
+  // Row 2 is hidden, so it never reaches the page; a merge down A1:A3 must span
+  // the two printed rows, not the three in the stored range.
+  const hidden2 = {
+    ...sheet,
+    rowCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 1 },
+    mergedCells: ['A1:A3'],
+    hiddenRows: [2]
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={hidden2}
+      cells={new Map([['A1', { value: '合并' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const title = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '合并'
+  )!;
+  expect(title.rowSpan).toBe(2);
+});
+
+it('prints the part of a merge whose anchor sits outside the print area', () => {
+  // The merge A1:B3 starts above the print area A2:B3; Excel prints its A2:B3
+  // part, so the visible anchor is A2, not the stored A1.
+  const merged = {
+    ...sheet,
+    rowCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 2 },
+    printArea: 'A2:B3',
+    mergedCells: ['A1:B3']
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={merged}
+      cells={new Map([['A1', { value: '合并' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const cell = [...container.querySelectorAll<HTMLTableCellElement>('td')].find(
+    (td) => td.textContent === '合并'
+  );
+  expect(cell).toBeTruthy();
+  expect(cell!.rowSpan).toBe(2);
+  expect(cell!.colSpan).toBe(2);
+});
+
+it('repeats a print title row that sits above the print area', () => {
+  const titled = {
+    ...sheet,
+    rowCount: 3,
+    window: { rowStart: 1, columnStart: 1, rowCount: 3, columnCount: 2 },
+    // The print area starts at row 2; the title row 1 still repeats.
+    printArea: 'A2:B3',
+    printTitles: { rows: '1:1' }
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={titled}
+      cells={
+        new Map([
+          ['A1', { value: '标题' }],
+          ['A2', { value: '铅笔' }],
+          ['B2', { value: '120' }]
+        ])
+      }
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const headerRows = [...container.querySelectorAll<HTMLElement>('thead tr')];
+  expect(headerRows.at(-1)!.textContent).toContain('标题');
+  const bodyRows = [...container.querySelectorAll<HTMLElement>('tbody tr')];
+  expect(bodyRows.map((row) => row.textContent).join('|')).not.toContain('标题');
+  expect(bodyRows.map((row) => row.textContent).join('|')).toContain('铅笔');
+});
+
+it('repeats the print title columns at the left of the printed sheet', () => {
+  const titled = {
+    ...sheet,
+    window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 3 },
+    // The print area starts at B, so Excel still repeats the title column A.
+    printArea: 'B1:C2',
+    printTitles: { columns: 'A:A' }
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={titled}
+      cells={
+        new Map([
+          ['A1', { value: '序号' }],
+          ['A2', { value: '1' }],
+          ['B1', { value: '产品' }],
+          ['B2', { value: '铅笔' }],
+          ['C1', { value: '销量' }],
+          ['C2', { value: '120' }]
+        ])
+      }
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  // Column A sits left of the print area and repeats as the first column.
+  const headerCells = [...container.querySelectorAll('thead tr')]
+    .flatMap((row) => [...row.querySelectorAll('th')])
+    .map((cell) => cell.textContent);
+  expect(headerCells).toContain('A');
+  const bodyRows = [...container.querySelectorAll<HTMLTableRowElement>('tbody tr')];
+  // cells[0] is the row-number header; the repeated title column follows it.
+  expect(bodyRows[0]!.cells[1]!.textContent).toContain('序号');
+  expect(bodyRows[1]!.cells[1]!.textContent).toContain('1');
+  // The print area's own columns still print after the repeated title column.
+  expect(bodyRows[0]!.textContent).toContain('产品');
+  expect(bodyRows[0]!.textContent).toContain('销量');
+});
+
 it('warns when the sheet is only partially loaded before printing', () => {
   render(
     <OfficeSheetPrintPreview
@@ -610,6 +802,37 @@ it('prints a sheet chart below the value grid', () => {
   expect(image.getAttribute('alt')).toBe('销量');
   expect(image.getAttribute('src')?.startsWith('data:image/svg+xml')).toBe(true);
   expect(gallery.textContent).toContain('销量');
+});
+
+it('names the deleted chart sources in the printed chart label', () => {
+  const charted = {
+    ...sheet,
+    charts: [
+      {
+        chartId: 'rId1',
+        name: 'Chart 1',
+        title: '销量',
+        row: 1,
+        column: 1,
+        offsetX: 0,
+        offsetY: 0,
+        svg: '<svg xmlns="http://www.w3.org/svg"></svg>',
+        titleSourceDeleted: true,
+        dataSourceDeleted: ['系列 1', '系列 2']
+      }
+    ]
+  } as unknown as XlsxSheet;
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={charted}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  const image = container.querySelector('.office-sheet-print-charts img') as HTMLImageElement;
+  // The print label names the deleted sources, matching the grid's chart label.
+  expect(image.getAttribute('alt')).toBe('销量（数据源已删除：标题、系列 1、系列 2）');
 });
 
 it('starts a new page after a manual row page break', () => {
@@ -809,4 +1032,193 @@ it('centers the printed area vertically when verticalCentered is set', () => {
   );
   // printOptions@verticalCentered centers the printed area on the page vertically.
   expect(pages().classList.contains('is-vertical-centered')).toBe(true);
+});
+
+it('prints the saved header and footer text above and below the sheet', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={
+        {
+          ...sheet,
+          printHeaderFooter: { header: '&C季度报告 &A', footer: '内部资料' }
+        } as XlsxSheet
+      }
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  // The sheet-name code expands to the tab name; the remaining Excel header
+  // codes are stripped because the browser paginates the preview itself.
+  expect(within(dialog).getByText('季度报告 销售')).toBeTruthy();
+  expect(within(dialog).getByText('内部资料')).toBeTruthy();
+});
+
+it('strips the Excel header font and style codes from the printed text', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={
+        {
+          ...sheet,
+          printHeaderFooter: {
+            header: '&"Arial,Bold"&14机密&B&C &A',
+            footer: '&KFF0000&U内部&T'
+          }
+        } as XlsxSheet
+      }
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  // Font name/style, size, bold, underline, colour and time codes drop; only
+  // the sheet-name expansion and the literal text print.
+  expect(within(dialog).getByText('机密 销售')).toBeTruthy();
+  expect(within(dialog).getByText('内部')).toBeTruthy();
+});
+
+it('strips the double-underline and subscript header codes', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={
+        {
+          ...sheet,
+          // &E is double underline and &Y is subscript; neither carries text.
+          printHeaderFooter: { header: '&E双下划线&Y下标&C报表' }
+        } as XlsxSheet
+      }
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText('双下划线下标报表')).toBeTruthy();
+  expect(dialog.textContent).not.toContain('&E');
+  expect(dialog.textContent).not.toContain('&Y');
+});
+
+it('drops the header image placeholder code from the printed text', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={
+        {
+          ...sheet,
+          // &G stands for an embedded header image, which a text preview cannot
+          // draw; it must not leak as the literal &G.
+          printHeaderFooter: { header: '&L&G&C报告' }
+        } as XlsxSheet
+      }
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText('报告')).toBeTruthy();
+  expect(dialog.textContent).not.toContain('&G');
+});
+
+it('scales the header with the page unless the sheet turns scaling off', () => {
+  const onClose = vi.fn();
+  const { rerender } = render(
+    <OfficeSheetPrintPreview
+      sheet={
+        {
+          ...sheet,
+          pageScale: 80,
+          printHeaderFooter: { header: '报表' }
+        } as XlsxSheet
+      }
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const header = within(dialog).getByText('报表');
+  expect(header.style.zoom).toBe('0.8');
+  rerender(
+    <OfficeSheetPrintPreview
+      sheet={
+        {
+          ...sheet,
+          pageScale: 80,
+          printHeaderScalesWithDoc: false,
+          printHeaderAlignWithMargins: false,
+          printHeaderFooter: { header: '报表' }
+        } as XlsxSheet
+      }
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const unscaled = within(dialog).getByText('报表');
+  expect(unscaled.style.zoom).toBe('');
+  expect(unscaled.style.padding).toBe('0px');
+});
+
+it('prefers fit-to-page over a manual scale when both are set', () => {
+  const onClose = vi.fn();
+  // Excel ignores pageSetup@scale while fitToPage is on; the engine only emits
+  // pageFit when fitToPage is set, so the fit must win over a stale scale.
+  const both = {
+    ...sheet,
+    columnCount: 20,
+    window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 20 },
+    pageFit: { width: 1, height: 0 },
+    pageScale: 150
+  } as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview sheet={both} cells={cells} cellFormat={cellFormat} onClose={onClose} />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const table = within(dialog).getByRole('table');
+  // A 150% scale would zoom to 1.5; the fit shrinks a wide sheet below 1.
+  expect(Number(table.style.zoom)).toBeLessThan(1);
+});
+
+it('scales the header with the fit-to-page zoom', () => {
+  const onClose = vi.fn();
+  // fitToPage scales the whole print output; with scaleWithDoc on (default),
+  // the header shrinks with the table rather than staying at its full size.
+  const both = {
+    ...sheet,
+    columnCount: 20,
+    window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 20 },
+    pageFit: { width: 1, height: 0 },
+    printHeaderFooter: { header: '报表' }
+  } as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview sheet={both} cells={cells} cellFormat={cellFormat} onClose={onClose} />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const header = within(dialog).getByText('报表');
+  const table = within(dialog).getByRole('table');
+  expect(header.style.zoom).toBe(table.style.zoom);
+});
+
+it('scales a fit-to-page sheet so it fits the requested page count', () => {
+  const onClose = vi.fn();
+  const wide = {
+    ...sheet,
+    columnCount: 20,
+    window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 20 },
+    pageFit: { width: 1, height: 0 }
+  } as XlsxSheet;
+  render(
+    <OfficeSheetPrintPreview sheet={wide} cells={cells} cellFormat={cellFormat} onClose={onClose} />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const table = within(dialog).getByRole('table');
+  const zoom = Number(table.style.zoom);
+  expect(zoom).toBeGreaterThan(0.1);
+  expect(zoom).toBeLessThan(1);
 });

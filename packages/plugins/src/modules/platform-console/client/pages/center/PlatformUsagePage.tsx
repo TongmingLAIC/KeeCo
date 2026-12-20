@@ -9,7 +9,12 @@ import {
   type UsageBreakdown,
   type UsageSummary
 } from '@keeco/shared/api';
-import { formatTokens, originalCurrencyAmount } from '@keeco/shared/format';
+import {
+  formatFullDateTime,
+  formatMillisecondsAsSeconds,
+  formatTokens,
+  originalCurrencyAmount
+} from '@keeco/shared/format';
 import { usePlatformUsage } from '@keeco/shared/hooks';
 import { Button, ContentState, Disclosure, Modal, Select, Skeleton } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -29,6 +34,7 @@ import { rebaseAdminHref, withRouteQuery } from '@keeco/shared/menu/consoleRoute
 import { PLATFORM_USAGE_INSIGHT_SECTIONS as sections } from '@keeco/plugins/console-ui/client/pages/shared/UsageInsightHelpers';
 import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
 import { EnterpriseUsageTrend } from '@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend';
+import { formatDuration } from '../ops/services/service-metric';
 import { PlatformUsageDetail, UsageMetricTabs, usageRangeCaption } from './PlatformUsageDetail';
 import { PlatformUsageExport, UsageDialogTitle } from './PlatformUsageExport';
 import './PlatformUsagePage.css';
@@ -195,7 +201,14 @@ export default function PlatformUsagePage() {
       y: point.requestCount,
       detail:
         `成功 ${number(point.successCount)} · 失败 ${number(point.failureCount)}` +
-        (other > 0 ? ` · 其他结果 ${number(other)}` : '')
+        (other > 0 ? ` · 其他结果 ${number(other)}` : '') +
+        (point.activeUserCount != null ? ` · 活跃 ${number(point.activeUserCount)} 人` : '') +
+        (point.latencyP50Ms != null
+          ? ` · P50 ${formatMillisecondsAsSeconds(point.latencyP50Ms)}`
+          : '') +
+        (point.latencyP95Ms != null
+          ? ` · P95 ${formatMillisecondsAsSeconds(point.latencyP95Ms)}`
+          : '')
     };
   });
   const rows = [...(data?.[group] ?? [])].sort((a, b) =>
@@ -358,6 +371,13 @@ export default function PlatformUsagePage() {
         : codes.map((code) => displayCost(row, code)).join(' · ') || '—'
   };
   if (metric === 'cost') columns.push(fee);
+  // Only the by-tenant distribution carries a distinct caller count.
+  if (group === 'byTenant')
+    columns.push({
+      title: '活跃用户',
+      render: (_: unknown, row: UsageBreakdown & { activeUserCount?: number }) =>
+        row.activeUserCount == null ? '—' : `${row.activeUserCount.toLocaleString()} 人`
+    });
   columns.push({ title: '请求数', dataIndex: 'requestCount', render: number });
   if (metric !== 'cost')
     columns.push(
@@ -477,6 +497,12 @@ export default function PlatformUsagePage() {
                   {[
                     `待投递 ${data.meta?.pendingDeliveryEvents ?? 0} 次`,
                     `投递失败 ${data.meta?.failedDeliveryEvents ?? 0} 次`,
+                    ...((data.meta?.sourceLagSeconds ?? 0) > 0
+                      ? [`数据滞后 ${formatDuration(data.meta?.sourceLagSeconds)}`]
+                      : []),
+                    ...(data.meta?.lastSuccessfulEventAt
+                      ? [`最后成功归集 ${formatFullDateTime(data.meta.lastSuccessfulEventAt)}`]
+                      : []),
                     `缺少用量证据 ${t.missingUsageRequestCount ?? 0} 次`,
                     `未计价 ${t.unpricedRequestCount ?? 0} 次`,
                     `缺少汇率 ${t.unconvertedRequestCount ?? 0} 次`

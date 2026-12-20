@@ -90,10 +90,19 @@ describe('TenantUsageAnalysis delivery completeness', () => {
     expect(screen.getByText(/投递失败 3 次/)).toBeTruthy();
   });
 
+  it('shows how far the oldest undelivered event lags behind', () => {
+    const data = sampleData();
+    data.meta = { ...data.meta!, hasMissingEvents: true, sourceLagSeconds: 5400 };
+    usage.current.data = data;
+    renderPage();
+    expect(screen.getByText(/数据滞后 1 小时 30 分钟/)).toBeTruthy();
+  });
+
   it('stays silent when usage is complete', () => {
     usage.current.data = sampleData();
     renderPage();
     expect(screen.queryByText(/投递失败/)).toBeNull();
     expect(screen.queryByText(/尚未归集/)).toBeNull();
+    expect(screen.queryByText(/数据滞后/)).toBeNull();
   });
 });

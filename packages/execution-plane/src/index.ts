@@ -102,6 +102,7 @@ export * from './session-evidence.js';
 export * from './session-exit-facts.js';
 export * from './session-maintenance-evidence.js';
 export * from './session-messages.js';
+export * from './session-preview.js';
 export * from './session-resource-authority.js';
 export * from './session-resource-context.js';
 export * from './session-result-history.js';

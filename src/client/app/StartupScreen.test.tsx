@@ -97,26 +97,12 @@ it('allows a development reload to replay the next poster and Escape to dismiss 
   expect(screen.getByRole('main')).toBeTruthy();
 });
 
-it('uses the desktop offer over the mounted workspace and records it only once', async () => {
-  const startupPromotionShown = vi.fn(async () => {});
-  const getStartupPromotion = vi.fn(async () => 'klein');
-  vi.stubGlobal('keecoHost', {
-    version: 1,
-    getStatus: vi.fn(),
-    onStatus: vi.fn(),
-    getStartupPromotion,
-    startupPromotionShown
-  });
+it('leaves desktop promotion to the host while the workspace loads', async () => {
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
   launch();
   await advance(0);
-  const workspace = screen.getByRole('main', { hidden: true });
-  expect(screen.getByRole('img').getAttribute('alt')).toContain('拓镜');
-  expect(startupPromotionShown).toHaveBeenCalledTimes(1);
-  fireEvent.keyDown(window, { key: 'Escape' });
-  expect(screen.getByRole('main')).toBe(workspace);
-  expect(screen.queryByRole('status')).toBeNull();
-  expect(getStartupPromotion).toHaveBeenCalledTimes(1);
-  expect(localStorage.getItem('keeco.startup.promotion')).toBeNull();
+  expect(screen.getByRole('main').closest('[inert]')).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it.each(['/session/123', '/?cid=123', '/#section'])('opens %s directly', (path) => {

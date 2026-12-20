@@ -96,6 +96,42 @@ export class SqlGatewayApiKeyStore implements GatewayApiKeyStore {
     return rows[0] ? gatewayKeyRecord(rows[0]) : undefined;
   }
 
+  async issueTransfer(key: GatewayApiKeyRecord, hash: string, expiresAt: string): Promise<boolean> {
+    const { changes } = await this.engine.query(
+      `UPDATE gateway_api_keys SET transfer_hash = ?, transfer_expires_at = ?
+       WHERE tenant_id = ? AND id = ? AND owner_account_id = ? AND token_hash = ?
+         AND service_account_id IS NULL AND status = 'active' AND NOT deleted`,
+      [hash, expiresAt, key.tenantId, key.id, key.ownerAccountId ?? null, key.tokenHash]
+    );
+    return changes === 1;
+  }
+
+  async cancelTransfer(
+    tenantId: string,
+    id: string,
+    accountId: string,
+    hash: string
+  ): Promise<boolean> {
+    const { changes } = await this.engine.query(
+      `UPDATE gateway_api_keys SET transfer_hash = NULL, transfer_expires_at = NULL
+       WHERE tenant_id = ? AND id = ? AND owner_account_id = ? AND transfer_hash = ?
+         AND service_account_id IS NULL AND NOT deleted`,
+      [tenantId, id, accountId, hash]
+    );
+    return changes === 1;
+  }
+
+  async takeTransfer(hash: string, now: string): Promise<GatewayApiKeyRecord | undefined> {
+    const { rows } = await this.engine.query(
+      `UPDATE gateway_api_keys SET transfer_hash = NULL, transfer_expires_at = NULL
+       WHERE transfer_hash = ? AND transfer_expires_at > ?
+         AND service_account_id IS NULL AND NOT deleted
+       RETURNING ${GATEWAY_KEY_COLUMNS}`,
+      [hash, now]
+    );
+    return rows[0] ? gatewayKeyRecord(rows[0]) : undefined;
+  }
+
   async update(tenantId: string, id: string, patch: GatewayApiKeyPatch): Promise<void> {
     const sets = ['updated_at = ?'];
     const params: EngineValue[] = [patch.updatedAt];
@@ -113,6 +149,8 @@ export class SqlGatewayApiKeyStore implements GatewayApiKeyStore {
     set('rotation_due_at', patch.rotationDueAt);
     set('replacement_key_id', patch.replacementKeyId);
     set('hash_scheme', patch.hashScheme);
+    if (patch.tokenHash !== undefined || patch.status === 'revoked')
+      sets.push('transfer_hash = NULL', 'transfer_expires_at = NULL');
     await this.engine.query(
       `UPDATE gateway_api_keys SET ${sets.join(', ')} WHERE tenant_id = ? AND id = ? AND NOT deleted`,
       [...params, tenantId, id]
@@ -129,7 +167,8 @@ export class SqlGatewayApiKeyStore implements GatewayApiKeyStore {
     updatedAt: string
   ): Promise<boolean> {
     const { changes } = await this.engine.query(
-      `UPDATE gateway_api_keys SET token_hash = ?, hash_scheme = ?, updated_at = ?
+      `UPDATE gateway_api_keys SET token_hash = ?, hash_scheme = ?, updated_at = ?,
+          transfer_hash = NULL, transfer_expires_at = NULL
         WHERE tenant_id = ? AND id = ? AND token_hash = ?
           AND status = 'active' AND NOT deleted
           AND (expires_at IS NULL OR expires_at > ?)`,

@@ -1,5 +1,4 @@
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
-import { readHostBridge, type HostBridge } from '@keeco/shared/host/hostBridge';
 import { z } from 'zod';
 
 const storageKey = 'keeco.startup.promotion';
@@ -41,12 +40,10 @@ function poster(products: Products, id: string | null, claim: () => boolean) {
 }
 
 export function startupPromotion(native: boolean) {
-  const host = readHostBridge();
-  if (!native && !host) return;
-  return loadStartupPromotion(host);
+  if (native) return loadStartupPromotion();
 }
 
-async function loadStartupPromotion(host: HostBridge | null) {
+async function loadStartupPromotion() {
   if (!navigator.onLine || window.matchMedia('(forced-colors: active)').matches) return;
   try {
     const theme = localStorage.getItem('tlaic.app.themeMode');
@@ -55,16 +52,6 @@ async function loadStartupPromotion(host: HostBridge | null) {
       (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
     )
       return;
-    if (host) {
-      if (!host.getStartupPromotion || !host.startupPromotionShown) return;
-      const offer = await host.getStartupPromotion();
-      if (!offer) return;
-      return poster(await loadProducts(), offer, () => {
-        void host.startupPromotionShown?.().catch(() => {});
-        return true;
-      });
-    }
-
     const previous = localStorage.getItem(storageKey);
     const [time, last] = (previous ?? '0').split(':');
     if (!import.meta.env.DEV && previous && Date.now() - Number(time) < day) return;

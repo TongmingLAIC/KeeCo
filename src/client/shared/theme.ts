@@ -821,6 +821,7 @@ function buildCssVars(
   const accentAlpha = resolvedMode === 'dark' ? 0.2 : 0.13;
 
   const keeco = {
+    '--keeco-color-decision': productPrimaryBase[resolvedMode],
     '--keeco-color-primary': scales.primary.base,
     '--keeco-color-on-primary': themeForeground(scales.primary.base),
     '--keeco-color-primary-hover': scales.primary.hover,

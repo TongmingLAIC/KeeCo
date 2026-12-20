@@ -6,6 +6,7 @@ import { CaldavConnectionDialog } from './caldav-connection';
 import { TencentConnectionMethods } from './methods';
 export const tencentMeetingAccountPresentation: AccountPresentation = {
   title: '腾讯会议',
+  connectedDescription: '仅读取已授权的会议日程，无法修改或取消会议。',
   icon: <img src={tencentMeetingLogoUrl} alt="" />,
   domain: 'meeting.tencent.com',
   connectorIds: ['tencent-meeting-cli', 'tencent-meeting-calendar'],

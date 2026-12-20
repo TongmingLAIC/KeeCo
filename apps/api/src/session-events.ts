@@ -752,6 +752,7 @@ export function registerSessionEventRoutes(
           access,
           cursor !== undefined ? { cursor } : {}
         );
+        if (page.events.some((event) => event.source.kind === 'run')) await flushRunPreviews();
         if (closed) return;
         // Membership may change while the durable page is being read, even on empty pages.
         const confirmed = await accessFor(scope, userId, sessionId);
@@ -821,28 +822,43 @@ export function registerSessionEventRoutes(
 
     // Each batch is disclosed synchronously under one current membership, application and
     // credential check. Individual frame visibility, indices and wire envelopes are preserved.
-    let previewRunning = false;
+    const previewBatchSize = 32;
+    let previewRunning: Promise<void> | undefined;
     let lastPreviewFlush = -Infinity;
     const schedulePreviews = () => {
       if (previewRunning || closed || !pendingPreviews.size) return;
       // Drain full batches without a fixed throughput ceiling on fast streams.
-      if (pendingPreviews.size >= 32) {
-        clearTimeout(previewTimer);
-        previewTimer = undefined;
-        void drainPreviews();
+      if (pendingPreviews.size >= previewBatchSize) {
+        void startPreviewBatch();
         return;
       }
       if (previewTimer) return;
       previewTimer = setTimeout(
-        () => {
-          previewTimer = undefined;
-          void drainPreviews();
-        },
-        Math.max(0, 240 - (performance.now() - lastPreviewFlush))
+        () => void startPreviewBatch(),
+        Math.max(0, 60 - (performance.now() - lastPreviewFlush))
       );
     };
+    const startPreviewBatch = () => {
+      if (previewRunning) return previewRunning;
+      clearTimeout(previewTimer);
+      previewTimer = undefined;
+      previewRunning = Promise.resolve()
+        .then(drainPreviews)
+        .finally(() => {
+          previewRunning = undefined;
+          schedulePreviews();
+        });
+      return previewRunning;
+    };
+    const flushRunPreviews = async () => {
+      // Committed items replace their previews. Wait only for the backlog at this page,
+      // so a continuously growing stream cannot starve durable events.
+      const queued = pendingPreviews.size;
+      if (previewRunning) await previewRunning;
+      for (let n = 0; n < queued && (previewRunning || pendingPreviews.size); n += previewBatchSize)
+        await startPreviewBatch();
+    };
     const drainPreviews = async () => {
-      previewRunning = true;
       lastPreviewFlush = performance.now();
       const generation = previewGeneration;
       const position = access;
@@ -852,7 +868,7 @@ export function registerSessionEventRoutes(
           pendingPreviews.delete(key);
           previewBytes -= entry.bytes;
           frames.push(entry.frame);
-          if (frames.length === 32) break;
+          if (frames.length === previewBatchSize) break;
         }
         const runVisibility = new Map<string, boolean>();
         const visible: SessionPreviewFrame[] = [];
@@ -883,9 +899,6 @@ export function registerSessionEventRoutes(
           });
       } catch {
         close();
-      } finally {
-        previewRunning = false;
-        schedulePreviews();
       }
     };
     unsubscribe = hub.subscribe(sessionId, (frame) => {

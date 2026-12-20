@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowUpRight, ChevronRight, Download, Link2 } from 'lucide-react';
+import { BriefGlyph as Glyph } from './BriefGlyph';
 import type { PluginDeliveryDocument, SubscriptionPlan } from '@keeco/contracts';
 import { Button, StatusNotice } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -11,7 +11,6 @@ import { useKnowledgePlans } from './KnowledgeSubscriptionPlans';
 import { VideoComposer } from './KnowledgeWorkspace';
 import './KnowledgeDelivery.css';
 
-const icon = new URL('../icon.svg', import.meta.url).href;
 const cover = new URL('./personal-brief.webp', import.meta.url).href;
 const plugin =
   marketPluginsPath + '?plugin=' + encodeURIComponent('@keeco/plugins/knowledge-subscription');
@@ -90,8 +89,8 @@ export function KnowledgeDelivery({
     <>
       <div className="knowledge-delivery">
         <header className="brief-byline">
-          <img width="30" height="30" src={icon} alt="" />
-          <strong>{copy('KeeCo 内容订阅')}</strong>
+          <Glyph name="book-small" />
+          <strong>{copy('KeeCo快内容生成')}</strong>
           {valid && (
             <time dateTime={delivery.time}>
               {valid.toLocaleTimeString(interfaceLocale(), {
@@ -117,7 +116,7 @@ export function KnowledgeDelivery({
               }
             >
               {copy('查看方案')}
-              <ChevronRight size={16} aria-hidden />
+              <Glyph name="chevron" />
             </Link>
           )}
         </header>
@@ -147,14 +146,14 @@ export function KnowledgeDelivery({
           <footer>
             {downloads && (
               <span>
-                <Download size={16} aria-hidden />
+                <Glyph name="download" />
                 {downloads}
               </span>
             )}
             <Button
               type="link"
               inline
-              icon={<Link2 size={16} />}
+              icon={<Glyph name="source" />}
               aria-expanded={showSources}
               onClick={() => setSources(!showSources)}
             >
@@ -186,15 +185,20 @@ export function KnowledgeDelivery({
         <div className="brief-after">
           {controls}
           <Link to={plans}>
-            {copy('返回内容订阅')}
-            <ArrowUpRight size={16} aria-hidden />
+            {copy('返回快内容生成')}
+            <Glyph name="return" />
           </Link>
         </div>
       </div>
       {video && (
         <VideoComposer
           fixedBrief
-          latest={undefined}
+          brief={document}
+          latest={{
+            id: delivery.artifactId,
+            sessionId: delivery.sessionId,
+            scheduledAt: delivery.time ?? ''
+          }}
           plan={{
             name: plan?.name ?? copy('图文简报'),
             orientation: plan?.orientation ?? 'follow',

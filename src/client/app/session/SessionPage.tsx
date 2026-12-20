@@ -1,5 +1,6 @@
 import { SessionPptToolbarScope } from '@keeco/plugins/documents/client/officeViewState';
 import SessionCallStatuses, { latestStatusCalls } from './SessionCallStatuses';
+import SessionResourceRequests from './SessionResourceRequests';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { record } from './callPresentation';
 import { createdAutomationTaskId } from '../genui/approvalPresentation';
@@ -2575,6 +2576,25 @@ function SessionPageContent({
                           />
                         )}
                       >
+                        {currentSession &&
+                        !remoteSession &&
+                        !embeddedConversation &&
+                        !connectionRevoked &&
+                        authStatus === 'authenticated' &&
+                        user?.accountId &&
+                        state.session?.viewer &&
+                        state.session.lifecycle === 'open' &&
+                        (state.role === 'owner' || state.role === 'editor') ? (
+                          <SessionResourceRequests
+                            items={mainItems}
+                            sessionId={sessionId}
+                            tenantId={state.session.viewer.tenantId}
+                            accountId={user.accountId}
+                            viewerId={state.session.viewer.userId}
+                            name={user.name}
+                            backgroundRunIds={contributionUI.backgroundRunIds}
+                          />
+                        ) : null}
                         {!remoteSession &&
                         user &&
                         sessionId &&

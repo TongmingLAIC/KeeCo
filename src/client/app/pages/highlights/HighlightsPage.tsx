@@ -1,5 +1,6 @@
 import { Star } from 'lucide-react';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -110,17 +111,40 @@ export default function HighlightsPage() {
                   <>
                     <span>{sourceLabel(active)}</span>
                     <span>{formatMaterialTime(active.updatedAt)}</span>
+                    {active.currentStatus && <span>{active.currentStatus}</span>}
                   </>
                 }
               />
               <div className="materials-detail-body">
                 {active.source.available ? (
                   <>
+                    {active.excerptDrifted && (
+                      <StatusNotice as="p" tone="warning" role="status">
+                        {interfaceCopy('原文已变化，以上引用是收藏时的原文。')}
+                      </StatusNotice>
+                    )}
                     {active.excerpt && <p>{active.excerpt}</p>}
                     {active.note && active.note !== active.excerpt && (
                       <p className="materials-detail-note">{active.note}</p>
                     )}
                     {!active.excerpt && !active.note && active.reason && <p>{active.reason}</p>}
+                    {active.evidence && active.evidence.length > 1 && (
+                      <Disclosure>
+                        <Disclosure.Summary>
+                          {interfaceCopy('查看观点形成依据（')}
+                          {active.evidence.length}
+                          {interfaceCopy(' 条）')}
+                        </Disclosure.Summary>
+                        {active.evidence.map((e) => (
+                          <p key={e.itemId}>
+                            {e.role === 'user_message'
+                              ? interfaceCopy('用户')
+                              : interfaceCopy('助手')}
+                            ：{e.text}
+                          </p>
+                        ))}
+                      </Disclosure>
+                    )}
                   </>
                 ) : (
                   <StatusNotice as="p" tone="warning" role="status">

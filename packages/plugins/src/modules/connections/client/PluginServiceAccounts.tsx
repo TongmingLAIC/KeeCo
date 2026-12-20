@@ -1,6 +1,8 @@
 import type { AccountPresentation } from './AccountPresentation';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
+  PluginConnectionOverview,
+  PluginConnectionCard,
   PluginConnectionMessage,
   PluginConnectionSection,
   PluginAccountRow,
@@ -17,7 +19,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useContext, useRef, useState } from 'react';
 import { managedConnectionSchema, type ManagedConnection } from '@keeco/contracts';
 import { BookMarked, Link2, Plus, RefreshCw, UserRound } from 'lucide-react';
 import { ServiceAccountRow, serviceAccountName } from './ServiceAccountRow';
@@ -170,18 +172,21 @@ export function PluginServiceAccounts({
       ? [
           ...indexed
             .filter((row) => row.status !== 'revoked')
-            .map((row) => ({
-              id: row.connectionId,
-              webAuthorization: row.authMethod === 'oauth-pkce' || row.authMethod === 'device-code',
-              label: row.displayLabel || interfaceCopy('账号') + ' · ' + row.connectionId.slice(-8),
-              status:
-                row.status === 'revoke_pending'
-                  ? '正在断开'
-                  : row.status === 'reauth_required' ||
-                      (row.expiresAt && Date.parse(row.expiresAt) <= Date.now())
-                    ? '需要重新授权'
-                    : '已连接'
-            })),
+            .map((row) => {
+              const active =
+                row.status === 'active' &&
+                (!row.expiresAt || Date.parse(row.expiresAt) > Date.now());
+              return {
+                id: row.connectionId,
+                webAuthorization:
+                  row.authMethod === 'oauth-pkce' || row.authMethod === 'device-code',
+                label:
+                  row.displayLabel || interfaceCopy('账号') + ' · ' + row.connectionId.slice(-8),
+                active,
+                status:
+                  row.status === 'revoke_pending' ? '正在断开' : active ? '已连接' : '需要重新授权'
+              };
+            }),
           ...connections
             .filter(
               (row) =>
@@ -193,6 +198,7 @@ export function PluginServiceAccounts({
               webAuthorization:
                 row.authorizationMethod === 'oauth' || row.connectorId === ui.primaryConnectorId,
               label: accountName(row.accountLabel, row.connectorId),
+              active: row.status === 'active',
               status: statusLabels[row.status]
             }))
         ]
@@ -358,6 +364,67 @@ export function PluginServiceAccounts({
       </ul>
     );
   }
+  const [managing, setManaging] = useState(false);
+  const first = summaryRows[0];
+  const connected = summaryRows.some((row) => row.active);
+  const manageInPermissions =
+    summaryRows.length > 1 || indexed.some((row) => row.connectionId === first?.id);
+  const overview =
+    !!useContext(PluginConnectionOverview) &&
+    compact &&
+    !!ui.domain &&
+    !readOnly &&
+    accounts.isSuccess &&
+    catalog.isSuccess &&
+    !!service;
+  const connectLabel = interfaceCopy(
+    hasConnectionMethods && !primaryAvailable
+      ? '配置日历同步'
+      : first
+        ? '连接另一个账号'
+        : ui.domain
+          ? '连接账号'
+          : '去认证'
+  );
+  const startConnection = () => {
+    setManaging(false);
+    setTarget(undefined);
+    if (hasConnectionMethods && !primaryAvailable) setCalendarOpen(true);
+    else setOpen(true);
+  };
+  const permissions = compact && accounts.isSuccess && (!!service || summaryRows.length > 0) && (
+    <PluginAccessPanel
+      triggerMode={!overview ? 'summary' : manageInPermissions ? 'external' : 'link'}
+      open={managing}
+      onOpenChange={setManaging}
+      title={interfaceCopy(ui.accessTitle ?? '操作授权')}
+      action={interfaceCopy(summaryRows.length && !readOnly ? '管理权限' : '查看权限')}
+    >
+      {summaryRows.length ? (
+        accountRows()
+      ) : service ? (
+        <PluginOperationList
+          operations={services.flatMap((entry) =>
+            entry.operations.map((op) => ({ ...op, id: entry.connectorId + '/' + op.id }))
+          )}
+        />
+      ) : (
+        <p>{interfaceCopy('当前后端没有启用此服务。')}</p>
+      )}
+      {overview && first && (!hasConnectionMethods || !hasPrimaryAccount) && (
+        <FormActions>
+          <Button onClick={startConnection}>{connectLabel}</Button>
+        </FormActions>
+      )}
+      {primaryAvailable && secondaryAvailable && !readOnly && (
+        <FormActions>
+          <Button type="primary" onClick={() => setCalendarOpen(true)}>
+            {interfaceCopy('配置日历同步')}
+          </Button>
+        </FormActions>
+      )}
+    </PluginAccessPanel>
+  );
   return (
     <section
       className={
@@ -463,6 +530,7 @@ export function PluginServiceAccounts({
             )}
           >
             {accounts.isSuccess &&
+              !overview &&
               summaryRows.map((row) => (
                 <PluginAccountRow
                   key={row.id}
@@ -506,6 +574,31 @@ export function PluginServiceAccounts({
               </PluginConnectionMessage>
             ) : readOnly && !summaryRows.length ? (
               <PluginConnectionMessage>{interfaceCopy('尚未连接账号')}</PluginConnectionMessage>
+            ) : overview ? (
+              <PluginConnectionCard
+                connected={connected}
+                account={
+                  summaryRows.length > 1
+                    ? interfaceCopy('{{count}} 个账号', { count: summaryRows.length })
+                    : first?.label
+                }
+                status={!connected && first ? interfaceCopy(first.status) : undefined}
+                description={
+                  connected && ui.connectedDescription
+                    ? interfaceCopy(ui.connectedDescription)
+                    : undefined
+                }
+                action={{
+                  label: first ? interfaceCopy('管理连接') : connectLabel,
+                  onClick: !first
+                    ? startConnection
+                    : manageInPermissions
+                      ? () => setManaging(true)
+                      : () => setDetailsId(first.id)
+                }}
+              >
+                {permissions}
+              </PluginConnectionCard>
             ) : (
               !readOnly &&
               (!hasConnectionMethods || !hasPrimaryAccount) && (
@@ -530,49 +623,13 @@ export function PluginServiceAccounts({
                       </span>
                     )
                   }
-                  label={interfaceCopy(
-                    hasConnectionMethods && !primaryAvailable
-                      ? '配置日历同步'
-                      : summaryRows.length
-                        ? '连接另一个账号'
-                        : ui.domain
-                          ? '连接账号'
-                          : '去认证'
-                  )}
-                  onConnect={() => {
-                    setTarget(undefined);
-                    if (hasConnectionMethods && !primaryAvailable) setCalendarOpen(true);
-                    else setOpen(true);
-                  }}
+                  label={connectLabel}
+                  onConnect={startConnection}
                 />
               )
             )}
           </PluginConnectionSection>
-          {accounts.isSuccess && (!!service || summaryRows.length > 0) && (
-            <PluginAccessPanel
-              title={interfaceCopy(ui.accessTitle ?? '操作授权')}
-              action={interfaceCopy(summaryRows.length && !readOnly ? '管理权限' : '查看权限')}
-            >
-              {summaryRows.length ? (
-                accountRows()
-              ) : service ? (
-                <PluginOperationList
-                  operations={services.flatMap((entry) =>
-                    entry.operations.map((op) => ({ ...op, id: entry.connectorId + '/' + op.id }))
-                  )}
-                />
-              ) : (
-                <p>{interfaceCopy('当前后端没有启用此服务。')}</p>
-              )}
-              {primaryAvailable && secondaryAvailable && !readOnly && (
-                <FormActions>
-                  <Button type="primary" onClick={() => setCalendarOpen(true)}>
-                    {interfaceCopy('配置日历同步')}
-                  </Button>
-                </FormActions>
-              )}
-            </PluginAccessPanel>
-          )}
+          {!overview && permissions}
           {reviewing && ui.domain ? (
             <ServiceAccountReview
               key={reviewing.connectionId}

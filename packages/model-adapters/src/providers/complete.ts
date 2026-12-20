@@ -1,7 +1,7 @@
 import type { ModelStreamDelta } from '@keeco/agent-protocol';
 import { classifyAbort, ProviderHttpError, ProviderOutputLimitError } from './errors.js';
 import { postProvider } from './http.js';
-import { iterateSse, parseJsonData } from './sse.js';
+import { iterateJsonSse, type JsonSseFrame } from './sse.js';
 import type {
   AdapterGenerateRequest,
   ProviderTurn,
@@ -27,7 +27,7 @@ export async function completeProviderTurn(input: {
   request: AdapterGenerateRequest;
   parseJson: (body: Record<string, unknown>, wireBody: Record<string, unknown>) => ProviderTurn;
   consumeSse?: (
-    frames: AsyncIterable<{ event: string; data: string }>,
+    frames: AsyncIterable<JsonSseFrame>,
     onDelta?: (delta: ModelStreamDelta) => void,
     wireBody?: Record<string, unknown>,
     onMediaProgress?: () => void
@@ -116,17 +116,15 @@ export async function completeProviderTurn(input: {
   }
   let seenUsage: ProviderUsage | undefined;
   try {
-    const frames = annotateUsage(
-      iterateSse(
-        posted.response,
-        input.options.maxResponseBytes,
-        input.options.timeoutMs,
-        posted.signal
-      ),
-      (usage) => {
-        seenUsage = mergeUsage(seenUsage, usage);
-      },
-      input.protocol
+    const frames = iterateJsonSse(
+      posted.response,
+      input.options.maxResponseBytes,
+      input.options.timeoutMs,
+      posted.signal,
+      (payload) => {
+        const usage = extractLooseUsage(payload, input.protocol);
+        if (usage) seenUsage = mergeUsage(seenUsage, usage);
+      }
     );
     const turn = await input.consumeSse(
       frames,
@@ -181,22 +179,6 @@ export async function completeProviderTurn(input: {
     throw failure;
   } finally {
     posted.done();
-  }
-}
-
-async function* annotateUsage(
-  frames: AsyncIterable<{ event: string; data: string }>,
-  observe: (usage: ProviderUsage) => void,
-  protocol: string
-): AsyncGenerator<{ event: string; data: string }> {
-  for await (const frame of frames) {
-    // Usage/keepalive/malformed frames are not generation progress. Text and
-    // tool deltas refresh the deadline above; media adapters explicitly report
-    // accepted media chunks through onMediaProgress.
-    const parsed = parseJsonData(frame.data);
-    const usage = parsed ? extractLooseUsage(parsed, protocol) : undefined;
-    if (usage) observe(usage);
-    yield frame;
   }
 }
 

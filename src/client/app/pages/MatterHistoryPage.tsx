@@ -8,7 +8,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Button, ContentState, Tag } from '@keeco/components/basic';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useAuth } from '@keeco/shared/auth';
-import type { MatterMemberView } from '@keeco/shared/api';
+import type { MatterMemberView, MatterPriority } from '@keeco/shared/api';
 import { MatterFactDetails, MatterFactStatus } from './matterFactPresentation';
 import {
   useMatter,
@@ -82,7 +82,15 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
   const names = new Map(
     record.data.aggregates?.members.map((member) => [member.id, member.displayName])
   );
+  const workspace = record.data.workspace;
+  const stageLabel = workspace?.stages.find((stage) => stage.key === workspace.stageKey)?.label;
   const eventPage = events.data?.data ?? [];
+  // A superseded fact points at nothing itself; the fact that replaced it carries
+  // its id in `supersedes`, so index those to name the replacement.
+  const supersededBy = new Map<string, string>();
+  for (const fact of facts.data?.data ?? []) {
+    if (fact.supersedes) supersededBy.set(fact.supersedes, fact.summary || fact.key);
+  }
   // An event's actor is a business principal; resolve a human's name from the
   // member directory and otherwise fall back to its kind.
   const actorLabel = (actor: { type: string; id: string }) =>
@@ -108,6 +116,55 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
       </StatusNotice>
       {record.data.description && (
         <p className="matter-history-description">{record.data.description}</p>
+      )}
+      {workspace && (
+        <dl className="matter-history-workspace">
+          <div>
+            <dt>优先级</dt>
+            <dd>{matterPriorityLabels[workspace.priority]}</dd>
+          </div>
+          {workspace.stageKey && (
+            <div>
+              <dt>阶段</dt>
+              <dd>{stageLabel || workspace.stageKey}</dd>
+            </div>
+          )}
+          {workspace.dueAt && (
+            <div>
+              <dt>截止</dt>
+              <dd>
+                <time dateTime={workspace.dueAt}>{formatHistoryDate(workspace.dueAt)}</time>
+              </dd>
+            </div>
+          )}
+          {workspace.tags.length > 0 && (
+            <div>
+              <dt>标签</dt>
+              <dd>{workspace.tags.join('、')}</dd>
+            </div>
+          )}
+          {workspace.external && (
+            <div>
+              <dt>来源</dt>
+              <dd>外部事项</dd>
+            </div>
+          )}
+        </dl>
+      )}
+      {record.data.aggregates?.latestProgress && (
+        <p className="matter-history-latest">
+          {interfaceCopy('最近进展：{{v0}}', {
+            v0:
+              record.data.aggregates.latestProgress.summary ||
+              record.data.aggregates.latestProgress.type
+          })}
+          {' · '}
+          {record.data.aggregates.latestProgress.actorName}
+          {' · '}
+          <time dateTime={record.data.aggregates.latestProgress.at}>
+            {formatHistoryDate(record.data.aggregates.latestProgress.at)}
+          </time>
+        </p>
       )}
       <HistorySection
         title="记录正文"
@@ -139,10 +196,16 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
                 <span className="matter-history-fact-summary">{fact.summary || fact.key}</span>
                 {fact.validity ? <MatterFactStatus validity={fact.validity} /> : null}
               </div>
+              {fact.validity === 'superseded' && supersededBy.has(fact.factId) && (
+                <p className="matter-history-muted">
+                  {interfaceCopy('已由「{{v0}}」替代', { v0: supersededBy.get(fact.factId) ?? '' })}
+                </p>
+              )}
               <MatterFactDetails
                 sourceRef={fact.sourceRef}
                 recordedAt={fact.recordedAt}
                 occurredAt={fact.occurredAt}
+                recordedBy={names.get(fact.recordedById)}
                 recordKey={fact.key}
               />
             </li>
@@ -259,6 +322,12 @@ function HistorySection({
     </section>
   );
 }
+const matterPriorityLabels: Record<MatterPriority, string> = {
+  low: '低',
+  normal: '普通',
+  high: '高',
+  urgent: '紧急'
+};
 const memberRoles: Record<MatterMemberView['role'], string> = {
   owner: '负责人',
   contributor: '参与者',

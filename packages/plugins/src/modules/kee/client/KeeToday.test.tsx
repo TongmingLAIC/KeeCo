@@ -491,6 +491,140 @@ it('edits stored workflows as ordinary memories without a plugin', async () => {
   });
 });
 
+it('flags a due item in 该看的事 that is waiting for the owner to answer a reminder', async () => {
+  const base: OwnerItem = {
+    id: 'reminded',
+    kind: 'commitment',
+    title: '周五前给财务回数字',
+    outcome: null,
+    state: 'open',
+    nextActor: 'owner',
+    counterpartContactId: null,
+    reviewAt: null,
+    dueAt: '2026-01-01T00:00:00Z',
+    trust: 'owner',
+    createdBy: 'conversation',
+    ignored: 0,
+    remindedAt: '2026-12-10T01:00:00Z',
+    remindReason: null,
+    revision: 2,
+    createdAt: '2026-12-09T01:00:00Z',
+    updatedAt: '2026-12-10T01:00:00Z',
+    closedAt: null
+  };
+  function Today() {
+    return (
+      <KeeToday
+        resident={resident()}
+        running={{ value: 0 }}
+        waiting={{ value: 0 }}
+        waitingSessions={[]}
+        activity={{ runs: [], items: [], ratings: [], goals: [], nextCursor: null }}
+        activityFailed={false}
+        refreshActivity={vi.fn()}
+        items={[base]}
+        changeItem={useOwnerItemChange([])}
+      />
+    );
+  }
+  show(<Today />);
+  // The full item list marks a live item that is waiting for the owner to
+  // answer a reminder; the 该看的事 dashboard shows the same due item and must
+  // carry the same flag instead of hiding that the owner owes an answer.
+  const due = screen.getByRole('region', { name: '该看的事' });
+  expect(within(due).getByText('待回应提醒')).toBeTruthy();
+});
+
+it('shows who must act next on a live item', async () => {
+  api.get.mockResolvedValue({
+    items: [
+      {
+        id: 'waiting',
+        kind: 'waiting',
+        title: '等法务确认合同条款',
+        outcome: null,
+        state: 'open',
+        nextActor: 'other',
+        counterpartContactId: null,
+        reviewAt: null,
+        dueAt: null,
+        trust: 'owner',
+        createdBy: 'conversation',
+        ignored: 0,
+        remindedAt: null,
+        remindReason: null,
+        revision: 1,
+        createdAt: '2026-12-09T01:00:00Z',
+        updatedAt: '2026-12-09T01:00:00Z',
+        closedAt: null
+      }
+    ]
+  });
+  show(<KeeItems scope={[]} />);
+  expect(await screen.findByText('等待对方')).toBeTruthy();
+});
+
+it('flags a live item that is waiting for the owner to answer a reminder', async () => {
+  api.get.mockResolvedValue({
+    items: [
+      {
+        id: 'reminded',
+        kind: 'commitment',
+        title: '周五前给财务回数字',
+        outcome: null,
+        state: 'open',
+        nextActor: 'owner',
+        counterpartContactId: null,
+        reviewAt: null,
+        dueAt: null,
+        trust: 'owner',
+        createdBy: 'conversation',
+        ignored: 0,
+        remindedAt: '2026-12-10T01:00:00Z',
+        remindReason: null,
+        revision: 2,
+        createdAt: '2026-12-09T01:00:00Z',
+        updatedAt: '2026-12-10T01:00:00Z',
+        closedAt: null
+      }
+    ]
+  });
+  show(<KeeItems scope={[]} />);
+  expect(await screen.findByText('待回应提醒')).toBeTruthy();
+});
+
+it('shows when a live item was captured when it has no other time', async () => {
+  api.get.mockResolvedValue({
+    items: [
+      {
+        id: 'live',
+        kind: 'commitment',
+        title: '周五前给财务回数字',
+        outcome: null,
+        state: 'open',
+        nextActor: 'owner',
+        counterpartContactId: null,
+        reviewAt: null,
+        dueAt: null,
+        trust: 'owner',
+        createdBy: 'conversation',
+        ignored: 0,
+        remindedAt: null,
+        remindReason: null,
+        revision: 2,
+        createdAt: '2026-12-09T01:00:00Z',
+        updatedAt: '2026-12-12T08:00:00Z',
+        closedAt: null
+      }
+    ]
+  });
+  show(<KeeItems scope={[]} />);
+  // A live item with no due or follow-up date otherwise shows no time at all;
+  // surface when it was captured so the row is not undated.
+  expect(await screen.findByText(/记下于/)).toBeTruthy();
+  expect(document.querySelector('time[datetime="2026-12-09T01:00:00Z"]')).not.toBeNull();
+});
+
 it('shows when a closed item ended rather than its last edit time', async () => {
   api.get.mockResolvedValue({
     items: [

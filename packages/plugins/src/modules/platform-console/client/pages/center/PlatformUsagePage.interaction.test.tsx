@@ -20,7 +20,9 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => ({
 }));
 
 vi.mock('@keeco/plugins/console-ui/client/pages/shared/analysis/EnterpriseUsageTrend', () => ({
-  EnterpriseUsageTrend: () => <div aria-label="trend chart" />
+  EnterpriseUsageTrend: ({ data }: { data: Array<{ detail?: string }> }) => (
+    <div aria-label="trend chart">{data.map((point) => point.detail).join(' | ')}</div>
+  )
 }));
 
 vi.mock('html-to-image', () => ({
@@ -189,12 +191,63 @@ describe('PlatformUsagePage view switching', () => {
     expect(notice.closest('[role="status"]')?.textContent).toContain('部分用量尚未完整汇总');
   });
 
+  it('shows how far the oldest undelivered event lags behind', async () => {
+    const data = sampleData();
+    data.meta = { ...data.meta!, healthStatus: 'degraded', sourceLagSeconds: 5400 };
+    usage.current.data = data;
+    renderPage('/center/usage?metric=tokens');
+    const notice = await screen.findByText(/数据滞后 1 小时 30 分钟/);
+    expect(notice.closest('[role="status"]')?.textContent).toContain('部分用量尚未完整汇总');
+  });
+
+  it('shows when usage was last successfully collected', async () => {
+    const data = sampleData();
+    data.meta = {
+      ...data.meta!,
+      healthStatus: 'degraded',
+      failedDeliveryEvents: 2,
+      lastSuccessfulEventAt: '2026-12-18T02:30:00Z'
+    };
+    usage.current.data = data;
+    renderPage('/center/usage?metric=tokens');
+    const notice = await screen.findByText(/最后成功归集/);
+    expect(notice.textContent).toContain('2026-12-18');
+  });
+
   it('links each enterprise in the distribution to its record', async () => {
     usage.current.data = sampleData();
     renderPage('/center/usage?metric=tokens&group=byTenant');
     expect((await screen.findByRole('link', { name: '示例企业' })).getAttribute('href')).toBe(
       '/center/workspaces?detail=tenant-1'
     );
+  });
+
+  it('shows request latency percentiles in the requests trend tooltip', async () => {
+    const data = sampleData();
+    data.trend = [{ bucket: '2026-10-26', ...breakdown, latencyP50Ms: 250, latencyP95Ms: 1200 }];
+    usage.current.data = data;
+    renderPage('/center/usage?metric=requests');
+    const chart = await screen.findByLabelText('trend chart');
+    expect(chart.textContent).toContain('P50 0.25 s');
+    expect(chart.textContent).toContain('P95 1.2 s');
+  });
+
+  it('shows how many users were active in each requests trend bucket', async () => {
+    const data = sampleData();
+    data.trend = [{ bucket: '2026-10-26', ...breakdown, activeUserCount: 9 }];
+    usage.current.data = data;
+    renderPage('/center/usage?metric=requests');
+    const chart = await screen.findByLabelText('trend chart');
+    expect(chart.textContent).toContain('活跃 9 人');
+  });
+
+  it('shows each enterprise’s active user count in the distribution', async () => {
+    const data = sampleData();
+    data.byTenant = [{ id: 'tenant-1', label: '示例企业', activeUserCount: 12, ...breakdown }];
+    usage.current.data = data;
+    renderPage('/center/usage?metric=tokens&group=byTenant');
+    expect((await screen.findAllByText('活跃用户')).length).toBeGreaterThan(0);
+    expect(screen.getByText('12 人')).toBeTruthy();
   });
 
   it('keeps selected metrics when changing formats and drops an abandoned export', async () => {

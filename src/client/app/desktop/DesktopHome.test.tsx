@@ -373,7 +373,7 @@ it('uses the shared mention action from a matching app card without changing the
   expect(mocks.preparePrompt).not.toHaveBeenCalled();
 });
 
-it('keeps the brand and device switcher beside navigation and search above the existing composer', () => {
+it('keeps the brand, device switcher and add menu above the existing composer', () => {
   mocks.compact = true;
   mocks.sessionLayout = { toggleHistory: vi.fn(), historyOpen: false };
   const { container } = setup();
@@ -381,12 +381,34 @@ it('keeps the brand and device switcher beside navigation and search above the e
   expect(within(header).getByRole('heading', { name: 'KeeCo' })).toBeTruthy();
   expect(within(header).getByRole('button', { name: '展开导航' })).toBeTruthy();
   expect(within(header).getByRole('button', { name: '本机' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '搜索全部内容' })).toBeTruthy();
+  expect(within(header).queryByRole('button', { name: '扫一扫' })).toBeNull();
+  expect(within(header).getByRole('button', { name: '添加' })).toBeTruthy();
   expect(mocks.overview).not.toHaveBeenCalled();
   expect(screen.getByRole('heading', { name: '一念为经，众智为纬' })).toBeTruthy();
   expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: '理清一个想法' })).toBeNull();
 });
+
+it('opens the native scanner from the add menu and returns to the draft', async () => {
+  const scan = vi.fn().mockResolvedValue({ status: 'cancelled' });
+  vi.stubGlobal('__keecoCodeScanner', { scan, cancel: vi.fn() });
+  try {
+    mocks.compact = true;
+    mocks.value = '未发送';
+    const { container } = setup();
+    const header = within(container.querySelector('.home-mobile-header') as HTMLElement);
+    const button = header.getByRole('button', { name: '添加' });
+    fireEvent.click(button);
+    expect(scan).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('menuitem', { name: '扫一扫' }));
+    expect(scan).toHaveBeenCalledOnce();
+    await waitFor(() => expect(document.activeElement).toBe(button));
+    expect(mocks.startFresh).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 function mobileHomeLayout() {
   mocks.compact = true;
   mocks.sessionLayout = {
@@ -423,6 +445,30 @@ function mobileHomeLayout() {
   };
   return mocks.sessionLayout;
 }
+it('groups phone actions without duplicating edit and search or bypassing the draft guard', async () => {
+  mobileHomeLayout();
+  const requestNewSession = vi.fn();
+  mocks.sessionLayout!.requestNewSession = requestNewSession;
+  setup();
+  expect(
+    screen.queryByRole('button', { name: /^(新会话|新建会话|搜索全部内容|搜索)$/ })
+  ).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '添加' }));
+  const items = await screen.findAllByRole('menuitem');
+  expect(items.map((item) => item.textContent)).toEqual(['扫一扫', '新建项目', '新建会话', '搜索']);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByRole('menuitem', { name: '新建会话' }));
+  expect(requestNewSession.mock.calls).toEqual([[]]);
+});
+
+it('opens the existing project creation dialog from the phone add menu', async () => {
+  mobileHomeLayout();
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: '添加' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '新建项目' }));
+  expect(await screen.findByPlaceholderText('项目名称')).toBeTruthy();
+});
+
 it('keeps mobile shortcuts and composition available while reading the first local sessions', () => {
   const history = mobileHomeLayout().recentHistory!;
   history.sessions = [];
@@ -582,17 +628,17 @@ it('hides the history entry when no shared session layout context exists', () =>
   const { container } = setup();
   const header = container.querySelector('.home-mobile-header') as HTMLElement;
   expect(within(header).queryByRole('button', { name: '展开导航' })).toBeNull();
-  // Search and fresh conversation stay reachable without the layout context.
   expect(within(header).getByRole('button', { name: '本机' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '搜索全部内容' })).toBeTruthy();
+  expect(within(header).getByRole('button', { name: '添加' })).toBeTruthy();
 });
-it('opens global search without a separate mobile session search or hiding the composer', () => {
+it('opens global search without a separate mobile session search or hiding the composer', async () => {
   mocks.compact = true;
   const open = vi.fn();
   window.addEventListener('keeco:open-search', open);
   try {
     const { container } = setup();
-    fireEvent.click(screen.getByRole('button', { name: '搜索全部内容' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '搜索' }));
     expect(open).toHaveBeenCalledOnce();
     expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(false);
     expect(container.querySelector('.mobile-inline-search')).toBeNull();

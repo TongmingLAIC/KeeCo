@@ -1,4 +1,5 @@
 import { isDeviceSetupProtocol, isSetupLanguageProtocol } from './language-protocol.js';
+import { gatewayKeyTransferSchema } from './gateway-key-transfer.js';
 import { mobileBuildSchema } from './download-publisher.js';
 import { sessionItemsQuerySchema } from './session-events.js';
 import { mobileModelDefaultSaveSchema, mobileModelSettingsSaveSchema } from './model-preference.js';
@@ -273,7 +274,7 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * v1.23 adds native file directory and entry reads.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 32;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 33;
 
 export const mobileUpdateRequestSchema = z.strictObject({
   action: z.enum(['status', 'check', 'download', 'install'])
@@ -487,6 +488,7 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'model.settings.get',
   'model.settings.save',
   'model.provider.save',
+  'model.provider.importGateway',
   'model.model.save',
   'model.catalog',
   'model.check',
@@ -716,8 +718,12 @@ export function isMobileNativeImeVisibilityEvent(
   );
 }
 
-/** Every host-initiated push kind this protocol version defines. */
-export type MobileNativePushEvent = MobileNativeBackIntentEvent | MobileNativeImeVisibilityEvent;
+/** Hints carry no data. Consumers re-read through the authorized operation. */
+export type MobileNativeChangeHint = {
+  readonly kind: 'session.changed' | 'session.preview' | 'todo.opened';
+};
+export type MobileNativePushEvent =
+  MobileNativeBackIntentEvent | MobileNativeImeVisibilityEvent | MobileNativeChangeHint;
 
 /**
  * The full event vocabulary a carrier's `onEvent` listener may receive:
@@ -909,6 +915,13 @@ const SESSION_SEQ_MAX = Number.MAX_SAFE_INTEGER;
 export const mobileSessionItemsSchema = sessionItemsQuerySchema.extend({
   sessionId: z.string().min(8).max(64)
 });
+
+export const mobileGatewayKeyImportSchema = gatewayKeyTransferSchema
+  .pick({ origin: true, ticket: true })
+  .extend({
+    providerKey: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/),
+    name: z.string().trim().min(1).max(256)
+  });
 
 export const mobileModelStatusSchema = z.strictObject({
   id: z
@@ -1548,6 +1561,14 @@ export function validateMobileNativeOperationPayload(
       );
     }
     return { ok: true, value: payload };
+  }
+  if (operation === 'model.provider.importGateway') {
+    const parsed = mobileGatewayKeyImportSchema.safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid gateway key import')
+        );
   }
   if (operation === 'model.provider.save') {
     if (payload === null) {
@@ -2249,6 +2270,7 @@ export function validateMobileNativeHostDescription(
 
 /** The one object a native shell injects; every method is asynchronous. */
 export interface MobileNativeBridgeCarrier {
+  readonly changeHints?: boolean;
   /** Sends one request envelope and resolves the response envelope. */
   request(envelope: MobileNativeRequestEnvelope): Promise<unknown>;
   /** Optional; absent means cancellation is local-only (still typed). */

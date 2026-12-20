@@ -42,6 +42,12 @@
           "type": "string",
           "enum": ["photo", "video"]
         },
+        "countOnly": {
+          "type": "boolean"
+        },
+        "includeAlbums": {
+          "type": "boolean"
+        },
         "limit": {
           "type": "integer",
           "minimum": 1,

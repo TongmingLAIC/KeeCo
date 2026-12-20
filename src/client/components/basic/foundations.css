@@ -140,6 +140,9 @@
   --keeco-catalog-heading: #07132f;
   --keeco-catalog-body: #253650;
   --keeco-catalog-secondary: #566989;
+  --keeco-catalog-mint: #def8f0;
+  --keeco-catalog-success: #00836b;
+  --keeco-catalog-split: #edf1f8;
   --keeco-catalog-canvas: #f6f9fe;
   --keeco-catalog-border: #dfe8f6;
   --keeco-catalog-danger: #c53648;
@@ -155,6 +158,9 @@
   --keeco-catalog-heading: #f5f6f9;
   --keeco-catalog-body: #e3e7f0;
   --keeco-catalog-secondary: #b3bac8;
+  --keeco-catalog-mint: var(--keeco-color-success-soft);
+  --keeco-catalog-success: var(--keeco-color-success-on-soft);
+  --keeco-catalog-split: var(--keeco-catalog-border);
   --keeco-catalog-canvas: #21252d;
   --keeco-catalog-border: #343945;
   --keeco-shadow-catalog: 0 0 0 1px #343945;

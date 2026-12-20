@@ -6,6 +6,7 @@ import type { ProjectView } from '@keeco/contracts';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { ApiError } from '@keeco/shared/api/errors';
 import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
+import { RouteReturnProvider } from '@keeco/shared/hooks/useRouteReturn';
 import {
   MobileShellActionBar,
   MobileShellProvider,
@@ -189,6 +190,15 @@ it('lists every project including archived projects and uses its authoritative s
   );
 });
 
+it('shows when each project was last updated on the desktop list', async () => {
+  mount();
+  await screen.findByRole('link', { name: '项目 0 的会话' });
+  const card = screen.getByRole('link', { name: '项目 0 的会话' }).closest('li')!;
+  const time = card.querySelector('time');
+  expect(time?.getAttribute('datetime')).toBe('2026-11-10');
+  expect(time?.textContent).toBe('2026-11-10 08:00:00');
+});
+
 it('keeps search and status when visiting conversations and returning to the project list', async () => {
   mount();
   await screen.findByRole('link', { name: '项目 0 的会话' });
@@ -283,20 +293,36 @@ function mountMobile(entry = '/projects') {
   });
   return render(
     <MemoryRouter initialEntries={[entry]}>
-      <MobileShellProvider>
-        <MobileShellTopBar title="KeeCo" />
-        <ProjectsSurface />
-        <MobileShellActionBar />
-      </MobileShellProvider>
+      <RouteReturnProvider>
+        <MobileShellProvider>
+          <MobileShellTopBar title="KeeCo" />
+          <Link to={'/projects?project=' + mobileProject.id}>最近项目</Link>
+          <ProjectsSurface />
+          <MobileShellActionBar />
+        </MobileShellProvider>
+      </RouteReturnProvider>
       <Location />
     </MemoryRouter>
   );
 }
 
-it('keeps project actions in the mobile shell and returns to the filtered list', async () => {
+it('returns from a project opened on the phone home page to the grouped sessions', async () => {
+  mountMobile('/?homeView=grouped');
+  fireEvent.click(screen.getByRole('link', { name: '最近项目' }));
+  await screen.findByRole('heading', { name: '项目空间' });
+  expect(screen.getByRole('link', { name: '全部项目' }).getAttribute('href')).toBe('/projects');
+  api.materials.mockResolvedValue({ materials: [] });
+  fireEvent.click(screen.getByRole('button', { name: '项目文件' }));
+  fireEvent.click(await screen.findByRole('button', { name: '项目空间' }));
+  await screen.findByRole('heading', { name: '项目空间' });
+  fireEvent.click(screen.getByRole('button', { name: '返回首页' }));
+  expect(screen.getByRole('status', { name: '地址' }).textContent).toBe('/?homeView=grouped');
+});
+
+it('returns to the filtered project list and offers a direct way home on the phone', async () => {
   mountMobile();
   const header = within(screen.getByRole('banner'));
-  expect(header.getByRole('button', { name: '新建项目' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '新建项目' })).toBeTruthy();
   const rows = within(await screen.findByRole('list', { name: '全部项目' }));
   expect(rows.queryByText('项目 11')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '查看归档' }));
@@ -311,6 +337,8 @@ it('keeps project actions in the mobile shell and returns to the filtered list',
   expect(screen.getByRole('button', { name: '新会话' })).toBeTruthy();
   fireEvent.click(header.getByRole('button', { name: '全部项目' }));
   expect(screen.getByRole<HTMLInputElement>('textbox', { name: '搜索项目' }).value).toBe('项目 0');
+  fireEvent.click(header.getByRole('button', { name: '返回首页' }));
+  expect(screen.getByRole('status', { name: '地址' }).textContent).toBe('/');
 });
 
 it('scopes mobile progress and todo links to the project, with the project as the conversation origin', async () => {

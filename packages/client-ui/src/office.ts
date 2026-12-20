@@ -881,6 +881,13 @@ export interface OfficeDocument {
     imageMediaType?: 'image/png' | 'image/jpeg';
     certificate?: { f1: string; f2: string; f3: string };
     allocatedIds?: Record<string, string>;
+    /** Slicer/timeline shapes a deleteSheet cascaded off surviving worksheets
+     *  (#1482); shown as a one-time notice after the sheet is gone. */
+    sheetDeletionCascade?: Array<{
+      sheet: string;
+      kind: 'slicer' | 'timeline';
+      name: string;
+    }>;
   };
   attachmentId?: string;
   name?: string;

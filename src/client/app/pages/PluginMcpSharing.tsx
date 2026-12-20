@@ -483,7 +483,7 @@ export function PluginMcpSharing({
           <div className="mcp-grant-actions">
             {adding && (
               <Button
-                type="text"
+                className="keeco-decision-cancel"
                 onClick={() => {
                   setSelected([]);
                   setRights([]);

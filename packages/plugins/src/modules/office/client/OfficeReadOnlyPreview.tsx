@@ -37,6 +37,7 @@ import { OfficeSheetCellText } from './OfficeSheetCellText';
 import {
   officeSheetTabs,
   sheetCellTextAlign,
+  sheetColumnName,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
   sheetFormulaTitle,
@@ -217,7 +218,13 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
   const targets = mobile
     ? []
     : (slides?.map((slide, index) => ({ value: slide.slideId, label: String(index + 1) })) ??
-      sheets.map((sheet) => ({ value: sheet.name, label: sheet.name })));
+      sheets.map((sheet) => ({
+        value: sheet.name,
+        label: sheet.name,
+        // sheetPr/tabColor paints the worksheet tab; the picker shows the same
+        // dot the snapshot and editor tabs do instead of dropping the color.
+        tabColor: sheet.tabColor
+      })));
   const activeTarget = targets.some((item) => item.value === target) ? target : targets[0]?.value;
   const loadBlob = useCallback(
     async (signal?: AbortSignal, slideId = activeTarget) => {
@@ -348,6 +355,26 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
               aria-label={interfaceCopy('选择页面或工作表')}
               value={activeTarget}
               options={targets}
+              optionRender={({ data }) =>
+                (data as { tabColor?: string }).tabColor ? (
+                  <span>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        display: 'inline-block',
+                        width: 8,
+                        height: 8,
+                        marginInlineEnd: 4,
+                        borderRadius: '50%',
+                        backgroundColor: (data as { tabColor?: string }).tabColor
+                      }}
+                    />
+                    {data.label}
+                  </span>
+                ) : (
+                  data.label
+                )
+              }
               onChange={setTarget}
             />
           )}
@@ -786,6 +813,11 @@ function SheetWindowReader({ document, sheet }: { document: OfficeDocument; shee
         </StatusNotice>
       ) : null}
       <SheetReader sheet={shown} />
+      {shown?.truncated ? (
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('此处只显示已载入的区域，可用下方翻页查看其他位置。')}
+        </StatusNotice>
+      ) : null}
       <div className="office-readonly-actions office-sheet-navigation">
         <Button
           type="text"
@@ -852,6 +884,31 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
     return merges.find(
       (area) => index >= area.left && index <= area.right && row >= area.top && row <= area.bottom
     );
+  };
+  // A merge spans every column inside it except a hidden one: a hidden column
+  // never renders, so the anchor's colSpan must skip it or the row misaligns.
+  // Columns inside the merge that carry no cell still belong to the span.
+  const mergeColumnSpan = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let count = 0;
+    for (let column = area.left; column <= area.right; column++)
+      if (!hiddenColumns.has(sheetColumnName(column))) count++;
+    return Math.max(1, count);
+  };
+  // A merge likewise spans every row inside it except a hidden one; rows inside
+  // the merge that carry no cell still belong to the span.
+  const mergeRowSpan = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let count = 0;
+    for (let row = area.top; row <= area.bottom; row++) if (!hiddenRows.has(row)) count++;
+    return Math.max(1, count);
+  };
+  // A merge's value lives at its stored top-left; when that cell is hidden the
+  // visible part would vanish, so anchor it on the first shown column/row.
+  const mergeAnchor = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let column = area.left;
+    while (column <= area.right && hiddenColumns.has(sheetColumnName(column))) column++;
+    let row = area.top;
+    while (row <= area.bottom && hiddenRows.has(row)) row++;
+    return { column, row };
   };
   const cellStyle = (format: XlsxCellFormat | undefined): CSSProperties => {
     if (!format) return {};
@@ -955,12 +1012,18 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
             >
               {hideHeaders ? null : <th scope="row">{row}</th>}
               {columns.map((column) => {
-                const cell = values.get(`${column}${row}`);
                 const merge = mergeAt(column, row);
+                const anchor = merge ? mergeAnchor(merge) : undefined;
                 // A covered (non-anchor) cell of a merged area is dropped; the
                 // anchor spans the whole area.
-                if (merge && (merge.left !== columnNumber(column) || merge.top !== row))
+                if (merge && (columnNumber(column) !== anchor!.column || row !== anchor!.row))
                   return null;
+                // The merge keeps the stored top-left's value and format even
+                // when that cell is the one hidden.
+                const source = merge
+                  ? `${sheetColumnName(merge.left)}${merge.top}`
+                  : `${column}${row}`;
+                const cell = values.get(source);
                 // Match the grid and print preview: a deferred formula shows its
                 // placeholder, showFormulas prints the formula, and showZeros=false
                 // blanks a numeric zero.
@@ -979,7 +1042,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                 // emphasis as inherited display; the cell's own format overrides
                 // it, matching the grid.
                 const format: XlsxCellFormat = {
-                  ...sheetTableCellFormat(sheet.tables, `${column}${row}`),
+                  ...sheetTableCellFormat(sheet.tables, source),
                   ...cell?.format
                 };
                 const rotation = format.textRotation;
@@ -999,8 +1062,8 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                 return (
                   <td
                     key={column}
-                    rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
-                    colSpan={merge ? merge.right - merge.left + 1 : undefined}
+                    rowSpan={merge ? mergeRowSpan(merge) : undefined}
+                    colSpan={merge ? mergeColumnSpan(merge) : undefined}
                     title={sheetFormulaTitle(cell)}
                     style={cellStyle(format)}
                   >
@@ -1037,7 +1100,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                 <img
                   alt={
                     chart.dataSourceDeleted?.length || chart.titleSourceDeleted
-                      ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}）`
+                      ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}：${[...(chart.titleSourceDeleted ? [interfaceCopy('标题')] : []), ...(chart.dataSourceDeleted ?? [])].join('、')}）`
                       : chart.title || chart.name
                   }
                   src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}

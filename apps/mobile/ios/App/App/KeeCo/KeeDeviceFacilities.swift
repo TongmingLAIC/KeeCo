@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import UIKit
 import Photos
 import PhotosUI
@@ -11,7 +12,7 @@ import EventKitUI
 
 /// Only bound into JavaScriptCore. No paths or photo-library identifiers reach the renderer.
 final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMessageComposeViewControllerDelegate, UIAdaptivePresentationControllerDelegate, CNContactPickerDelegate, EKEventEditViewDelegate, UIDocumentPickerDelegate {
-  private final class Job {
+  fileprivate final class Job {
     let action: String
     var input: [String: Any]
     var bytes = Data()
@@ -21,6 +22,13 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
     var approved = false
     var eventStore: EKEventStore?
     var data: KeeDeviceOperation?
+    var operation: KeeDeviceExtension?
+    var authentication: LAContext?
+    var reviewedTarget: String?
+    var takesFile: Bool {
+      ["photo.save", "file.export", "file.share", "print.pdf", "wallet.add"].contains(action)
+        || (action == "mail.compose" && input["attachmentId"] != nil)
+    }
     var exportDirectory: URL?
     weak var controller: UIViewController?
     init(_ action: String, _ input: [String: Any]) { self.action = action; self.input = input }
@@ -31,14 +39,41 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
   private var closed = false
   private var active: Job?
   private let limit = 16 * 1024 * 1024
+  // UIKit capability probes run on the main thread before the trusted engine starts.
+  private static var handoffActions: [String] = []
+  @MainActor static func prepareCapabilities() {
+    handoffActions = KeeDeviceHandoff.availableActions()
+  }
   private static var actions: [String] {
     ["media.pick", "photo.save", "file.pick", "file.export", "file.share", "contact.pick", "calendar.create", "calendar.list", "sms.compose", "share.text", "clipboard.write", "phone.dial", "browser.open"]
       + KeeDeviceData.actions + KeeDeviceSystem.actions + KeeDeviceLibrary.actions + KeeDeviceHome.actions + ["share.receive"]
+      + handoffActions + KeeDeviceTools.actions + KeeDeviceSensors.actions
   }
-  /// Writes whose whole effect the person already saw on KeeCo's approval card. Only the trusted
-  /// realm can mark a job approved, and only for these; everything else always asks here.
-  private static let approvable: Set<String> = ["reminder.create", "alarm.set", "alarm.cancel", "notification.schedule", "event.create", "contact.create", "timer.start", "settings.set"]
-  private func locked<T>(_ body: () throws -> T) rethrows -> T { lock.lock(); defer { lock.unlock() }; return try body() }
+  private static let approvedActions: Set<String> = [
+    "maps.search", "maps.route", "maps.open", "readingList.add", "bluetooth.pick", "document.scan", "text.translate",
+    "reminder.create", "reminder.location", "alarm.set", "notification.schedule", "event.create", "contact.create", "timer.start", "settings.set"]
+  private static let pagedReads: Set<String> = [
+    "calendar.read", "calendars.read", "contacts.read", "photos.read", "albums.read",
+    "reminders.read", "music.read", "home.read", "folder.list"
+  ]
+  /// Only the trusted host can attest to a card approval or the next cursor of the same run and query.
+  static func hasApproval(for action: String, payload: [String: Any], envelope: [String: Any]) -> Bool {
+    func flag(_ key: String) -> Bool {
+      guard let value = envelope[key] as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID() else { return false }
+      return value.boolValue
+    }
+    let approved = flag("approved")
+    if flag("continuation") {
+      guard !approved, pagedReads.contains(action), payload["countOnly"] as? Bool != true, let cursor = payload["cursor"] as? String,
+        cursor.count <= 9, let offset = Int(cursor), offset > 0, String(offset) == cursor else { return false }
+      return true
+    }
+    guard approved, payload["cursor"] == nil else { return false }
+    if approvedActions.contains(action) { return true }
+    // A card cannot show which folder or album a native reference names.
+    return pagedReads.contains(action) && action != "folder.list" && !(action == "photos.read" && payload["album"] != nil)
+  }
+  fileprivate func locked<T>(_ body: () throws -> T) rethrows -> T { lock.lock(); defer { lock.unlock() }; return try body() }
   private enum Failure: Error { case invalid }
   private func require(_ value: Bool) throws { if !value { throw Failure.invalid } }
   func call(_ operation: String, _ raw: String) -> String {
@@ -60,7 +95,7 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
           return ["format": type == "public.png" ? "png" : "jpeg", "width": image.width, "height": image.height]
         }
         if operation == "describe" {
-          var described: [String: Any] = ["actions": KeeDeviceFacilities.actions]
+          var described: [String: Any] = ["actions": KeeDeviceFacilities.actions, "photoBreakdown": true]
           if KeeShareInbox.pending { described["shared"] = true }
           return described
         }
@@ -74,9 +109,9 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
           guard let action = input["action"] as? String, let payload = input["input"] as? [String: Any] else { throw Failure.invalid }
           try require(KeeDeviceFacilities.actions.contains(action))
           sequence += 1; let id = sequence; let job = Job(action, payload); jobs[id] = job
-          job.approved = input["approved"] as? Bool == true && KeeDeviceFacilities.approvable.contains(action)
+          job.approved = Self.hasApproval(for: action, payload: payload, envelope: input)
           DispatchQueue.main.asyncAfter(deadline: .now() + 300) { self.locked { if self.jobs[id] === job { self.jobs.removeValue(forKey: id); self.release(job) } } }
-          if action != "photo.save" && action != "file.export" && action != "file.share" { DispatchQueue.main.async { self.present(job) } }
+          if !job.takesFile { DispatchQueue.main.async { self.present(job) } }
           return sequence
         }
         guard let id = input["id"] as? Int else { throw Failure.invalid }
@@ -86,16 +121,16 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
         case "poll": return job.result
         case "read":
           guard let offset = input["offset"] as? Int else { throw Failure.invalid }
-          try require(["media.pick", "file.pick", "photo.fetch", "folder.fetch", "share.receive"].contains(job.action) && job.result["status"] as? String == "completed" && offset >= 0 && offset < job.bytes.count)
+          try require(["media.pick", "file.pick", "photo.fetch", "folder.fetch", "share.receive", "document.scan"].contains(job.action) && job.result["status"] as? String == "completed" && offset >= 0 && offset < job.bytes.count)
           return job.bytes.subdata(in: offset..<min(offset + 65536, job.bytes.count)).base64EncodedString()
         case "append":
           guard let offset = input["offset"] as? Int, let text = input["data"] as? String, let data = Data(base64Encoded: text) else { throw Failure.invalid }
-          try require(["photo.save", "file.export", "file.share"].contains(job.action) && !job.presented && offset == job.bytes.count && data.count <= 65536 && offset + data.count <= limit)
+          try require(job.takesFile && !job.presented && offset == job.bytes.count && data.count <= 65536 && offset + data.count <= limit)
           job.bytes.append(data); return NSNull()
         case "present":
           guard let type = input["mediaType"] as? String else { throw Failure.invalid }
-          try require(["photo.save", "file.export", "file.share"].contains(job.action) && !job.presented && !job.bytes.isEmpty && type.count <= 128)
-          try require(["file.export", "file.share"].contains(job.action) || ["image/png", "image/jpeg", "image/gif", "image/webp", "image/heic", "image/heif"].contains(type))
+          try require(job.takesFile && !job.presented && !job.bytes.isEmpty && type.count <= 128)
+          try require(job.action != "photo.save" || ["image/png", "image/jpeg", "image/gif", "image/webp", "image/heic", "image/heif"].contains(type))
           job.input["mediaType"] = type; job.input["name"] = input["name"] as? String ?? "file"; job.presented = true
           DispatchQueue.main.async { self.present(job) }; return NSNull()
         default: throw Failure.invalid
@@ -109,11 +144,14 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
     job.alive = false; job.bytes.removeAll()
     if let directory = job.exportDirectory { try? FileManager.default.removeItem(at: directory); job.exportDirectory = nil }
     DispatchQueue.main.async {
+      job.authentication?.invalidate()
+      job.operation?.cancel()
+      job.operation = nil
       job.controller?.dismiss(animated: true)
       if self.active === job { self.active = nil }
     }
   }
-  private func finish(_ job: Job, _ status: String, _ code: String? = nil) {
+  fileprivate func finish(_ job: Job, _ status: String, _ code: String? = nil) {
     locked {
       guard job.alive else { return }
       job.result = ["status": status]
@@ -121,14 +159,14 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
     }
     DispatchQueue.main.async { if self.active === job { self.active = nil } }
   }
-  private func presenter() -> UIViewController? {
+  fileprivate func presenter() -> UIViewController? {
     guard UIApplication.shared.applicationState == .active else { return nil }
     let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
     guard let root = scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController,
       root.viewIfLoaded?.window != nil, root.presentedViewController == nil else { return nil }
     return root
   }
-  private func show(_ controller: UIViewController, _ job: Job, _ host: UIViewController) {
+  fileprivate func show(_ controller: UIViewController, _ job: Job, _ host: UIViewController) {
     job.controller = controller
     if let popover = controller.popoverPresentationController {
       popover.sourceView = host.view; popover.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
@@ -142,6 +180,13 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
     guard locked({ job.alive }) else { return }
     guard active == nil, let host = presenter() else { finish(job, "failed", "foreground_required"); return }
     active = job
+    let extensions: [KeeDeviceExtension.Type] = [KeeDeviceHandoff.self, KeeDeviceTools.self, KeeDeviceSensors.self]
+    if let handler = extensions.first(where: { $0.actions.contains(job.action) }) {
+      let request = KeeDeviceRequest(self, job, host)
+      job.operation = handler.init(request)
+      job.operation?.start()
+      return
+    }
     do {
       switch job.action {
       case "media.pick":
@@ -156,7 +201,7 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
         picker.allowsMultipleSelection = false; picker.delegate = self
         show(picker, job, host)
       case "file.export", "file.share":
-        let name = String((job.input["name"] as? String ?? "file").prefix(180)).replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
+        let name = KeeDeviceData.attachmentName(job.input["name"] as? String, id: job.input["attachmentId"] as? String, mediaType: job.input["mediaType"] as? String)
         try require(!name.isEmpty && name != "." && name != "..")
         let directory = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: FileManager.default.temporaryDirectory, create: true)
         locked { job.exportDirectory = directory }
@@ -177,7 +222,6 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
         let picker = CNContactPickerViewController()
         picker.delegate = self; picker.displayedPropertyKeys = [CNContactPhoneNumbersKey]
         picker.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count > 0")
-        picker.predicateForSelectionOfContact = NSPredicate(value: false)
         picker.predicateForSelectionOfProperty = NSPredicate(format: "key == %@", CNContactPhoneNumbersKey)
         show(picker, job, host)
       case "calendar.create", "calendar.list":
@@ -197,8 +241,10 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
           if #available(iOS 17.0, *) { presentEditor() }
           else { store.requestAccess(to: .event) { allowed, _ in DispatchQueue.main.async { if allowed { presentEditor() } else { self.finish(job, "failed", "permission_denied") } } } }
         } else {
-          let format = DateFormatter(); format.dateStyle = .medium; format.timeStyle = .short
-          confirm(job, host, "查询手机日历", format.string(from: start) + " — " + format.string(from: end)) {
+          let format = KeeDeviceData.reviewDate()
+          let period = format.string(from: start) + " — " + format.string(from: end)
+          confirm(job, host, "查看日程", .init(period, symbol: "calendar", action: "允许一次",
+            fields: [("可见信息", "日程标题、时间和地点")])) {
             let received: (Bool, Error?) -> Void = { allowed, _ in
               guard allowed else { self.finish(job, "failed", "permission_denied"); return }
               DispatchQueue.global(qos: .userInitiated).async {
@@ -231,15 +277,20 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
         show(sheet, job, host)
       case "clipboard.write":
         let text = try text(job)
-        confirm(job, host, "复制文本", text) { UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]], options: [.localOnly: true]); self.finish(job, "completed") }
+        confirm(job, host, "复制到剪贴板", .init(text, symbol: "doc.on.doc", action: "复制")) { UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]], options: [.localOnly: true]); self.finish(job, "completed") }
       case "phone.dial":
         guard let number = job.input["number"] as? String, phone(number), let url = URL(string: "tel:" + number.filter { "+0123456789".contains($0) }) else { throw Failure.invalid }
-        confirm(job, host, "打开拨号", number) { self.open(url, job) }
+        confirm(job, host, "拨打电话", .init(number, symbol: "phone", action: "打开拨号")) { self.open(url, job) }
       case "browser.open":
         guard let text = job.input["url"] as? String, text.count <= 2048, let url = URL(string: text), url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { throw Failure.invalid }
-        confirm(job, host, "打开网页", text) { self.open(url, job) }
+        confirm(job, host, "打开网页", .init(text, symbol: "safari", action: "打开网页")) { self.open(url, job) }
       case "photo.save":
-        confirm(job, host, "保存到相册", "将这张图片保存到手机相册。") {
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 720, kCGImageSourceCreateThumbnailWithTransform: true]
+        guard let source = CGImageSourceCreateWithData(locked { job.bytes } as CFData, nil),
+          let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+          finish(job, "failed", "invalid_image"); return
+        }
+        confirm(job, host, "保存到相册", .init("1 张图片", symbol: "photo", action: "保存"), preview: UIImage(cgImage: thumbnail)) {
           PHPhotoLibrary.requestAuthorization(for: .addOnly) { authorization in
             guard self.locked({ job.alive }) else { return }
             guard authorization == .authorized || authorization == .limited else { self.finish(job, "failed", "permission_denied"); return }
@@ -270,7 +321,16 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
         let home = KeeDeviceHome.actions.contains(action) ? try KeeDeviceHome(action, job.input) : nil
         let data: KeeDeviceOperation = try photos ?? library ?? home ?? KeeDeviceSystem(action, job.input)
         job.data = data
-        let read = {
+        let perform = {
+          if let clock = data as? KeeDeviceSystem, ["alarm.set", "timer.start"].contains(job.action) {
+            guard self.locked({ job.alive }), UIApplication.shared.applicationState == .active else {
+              self.finish(job, "failed", "foreground_required"); return
+            }
+            do { self.open(try clock.clockShortcutURL(), job) }
+            catch KeeDeviceData.Failure.refused(let code) { self.finish(job, "failed", code) }
+            catch { self.finish(job, "failed", "invalid_request") }
+            return
+          }
           DispatchQueue.global(qos: .userInitiated).async {
             guard self.locked({ job.alive }) else { return }
             do {
@@ -278,11 +338,8 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
               if job.action == "photo.fetch" || job.action == "folder.fetch" {
                 let file: (Data, String, String)
                 if let library { file = try library.file(self.limit) }
-                else if photos?.asset?.mediaType == .video, let photos { file = try photos.video(self.limit) }
-                else {
-                  guard let bytes = try photos?.photo() else { throw Failure.invalid }
-                  file = (bytes, "image/jpeg", "photo.jpg")
-                }
+                else if let photos { file = try photos.media(self.limit) }
+                else { throw Failure.invalid }
                 try self.require(!file.0.isEmpty && file.0.count <= self.limit)
                 self.locked { if job.alive { job.bytes = file.0 } }
                 result["sizeBytes"] = file.0.count; result["mediaType"] = file.1; result["name"] = file.2
@@ -298,7 +355,13 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
           show(picker, job, host)
           return
         }
-        data.prepare { refusal in self.ask(job, data, refusal, read) }
+        data.prepare { refusal in
+          self.ask(job, data, refusal) {
+            if ["contact.delete", "event.delete"].contains(action) {
+              self.authenticate(job, data.title, perform)
+            } else { perform() }
+          }
+        }
       }
     } catch KeeDeviceData.Failure.refused(let code) { finish(job, "failed", code) }
     catch { finish(job, "failed", "invalid_request") }
@@ -311,39 +374,45 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
     if job.action == "access.request", let library = data as? KeeDeviceLibrary {
       // Started by the person on the domain's page. The system prompt is their decision; nothing is read here.
       let state = library.state
-      if state == "not-determined" || library.access == .undetermined { library.requestAccess { _ in read() } }
-      else if state == "denied" || state == "limited", let url = URL(string: UIApplication.openSettingsURLString) { open(url, job) }
+      if state == "not-determined" { library.requestAccess { _ in read() } }
+      else if ["granted", "denied", "limited"].contains(state), let url = URL(string: UIApplication.openSettingsURLString) { open(url, job) }
       else { read() }
       return
     }
     guard data.available else { finish(job, "failed", "data_unavailable"); return }
     if !data.confirms { read(); return }
     if data.access == .refused { refuse(job, host, data); return }
+    func confirmTarget(_ owner: UIViewController, _ proceed: @escaping () -> Void) {
+      let review = data.review
+      if data.identifies { job.reviewedTarget = review.message }
+      confirm(job, owner, data.title, review) { proceed() }
+    }
     // The system asks once. It is reached only from the person's confirmation of this operation.
     let authorize = { (then: @escaping () -> Void) in
       if data.access == .granted { then(); return }
       data.requestAccess { allowed in DispatchQueue.main.async { if allowed { then() } else { self.finish(job, "failed", "permission_denied") } } }
     }
     if job.approved { authorize(read) }
-    else if job.action == "photo.fetch", data.access == .granted {
-      guard let asset = (data as? KeeDeviceData)?.asset else { finish(job, "failed", "data_unavailable"); return }
-      show(KeePhotoConfirm(asset) { accepted in
-        guard accepted else { self.finish(job, "cancelled"); return }
+    else if job.action == "photo.fetch" {
+      guard let photos = data as? KeeDeviceData, let asset = photos.asset else { finish(job, "failed", "data_unavailable"); return }
+      show(KeePhotoConfirm(asset) { preview in
+        guard let preview else { self.finish(job, "cancelled"); return }
         guard self.locked({ job.alive }), UIApplication.shared.applicationState == .active else { self.finish(job, "failed", "foreground_required"); return }
+        photos.reviewedMedia = (asset, preview)
         read()
       }, job, host)
     } else if data.identifies, data.access != .granted {
-      confirm(job, host, data.title, data.scope) {
+      confirm(job, host, data.title, data.review) {
         authorize {
           // The item can be named only now, so the person is asked again with it in front of them.
           guard data.available else { self.finish(job, "failed", "data_unavailable"); return }
           guard self.locked({ job.alive }), let host = self.presenter() else { self.finish(job, "failed", "foreground_required"); return }
-          self.confirm(job, host, data.title, data.scope, read)
+          confirmTarget(host, read)
         }
       }
-    } else { confirm(job, host, data.title, data.scope) { authorize(read) } }
+    } else { confirmTarget(host) { authorize(read) } }
   }
-  private func completeData(_ job: Job, _ result: [String: Any]) {
+  fileprivate func completeData(_ job: Job, _ result: [String: Any]) {
     locked { if job.alive { job.result = result } }
     DispatchQueue.main.async { if self.active === job { self.active = nil } }
   }
@@ -382,7 +451,7 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
         }
         try self.require(!bytes.isEmpty)
         self.locked { if job.alive { job.bytes = bytes } }
-        self.completeData(job, ["status": "completed", "name": String(url.lastPathComponent.prefix(180)), "sizeBytes": bytes.count, "mediaType": values.contentType?.preferredMIMEType ?? "application/octet-stream"])
+        self.completeData(job, ["status": "completed", "name": KeeDeviceData.clip(url.lastPathComponent, 180), "sizeBytes": bytes.count, "mediaType": values.contentType?.preferredMIMEType ?? "application/octet-stream"])
       } catch { self.finish(job, "failed", "file_unavailable_or_too_large") }
     }
   }
@@ -395,21 +464,45 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
   }
   /// The system no longer asks once access was refused; only Settings can restore it.
   private func refuse(_ job: Job, _ host: UIViewController, _ data: KeeDeviceOperation) {
-    let alert = UIAlertController(title: data.title, message: "系统设置里没有允许 KeeCo 使用\(data.subject)。", preferredStyle: .alert)
-    alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in self.finish(job, "failed", "permission_denied") })
-    alert.addAction(UIAlertAction(title: "去设置", style: .default) { _ in
+    let alert = KeeDeviceConfirm(data.title, .init("请在“设置”中允许 KeeCo 访问\(data.subject)。", symbol: "gear", action: "打开设置")) { allowed in
+      guard self.locked({ job.alive }) else { return }
       self.finish(job, "failed", "permission_denied")
-      if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-    })
+      if allowed, UIApplication.shared.applicationState == .active, let url = URL(string: UIApplication.openSettingsURLString) {
+        UIApplication.shared.open(url)
+      }
+    }
     show(alert, job, host)
   }
-  private func confirm(_ job: Job, _ host: UIViewController, _ title: String, _ message: String, _ perform: @escaping () -> Void) {
-    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-    alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in self.finish(job, "cancelled") })
-    alert.addAction(UIAlertAction(title: "继续", style: .default) { _ in
-      guard self.locked({ job.alive }), UIApplication.shared.applicationState == .active else { self.finish(job, "failed", "foreground_required"); return }
+  private func authenticate(_ job: Job, _ title: String, _ perform: @escaping () -> Void) {
+    let context = LAContext()
+    job.authentication = context
+    let policy = LAPolicy.deviceOwnerAuthentication
+    guard context.canEvaluatePolicy(policy, error: nil) else {
+      finish(job, "failed", "authentication_unavailable"); return
+    }
+    context.evaluatePolicy(policy, localizedReason: "确认" + title) { accepted, error in
+      DispatchQueue.main.async {
+        guard self.locked({ job.alive }), job.authentication === context else { return }
+        job.authentication = nil
+        guard accepted else {
+          if (error as? LAError)?.code == .userCancel { self.finish(job, "cancelled") }
+          else { self.finish(job, "failed", "authentication_failed") }
+          return
+        }
+        guard UIApplication.shared.applicationState == .active else { self.finish(job, "failed", "foreground_required"); return }
+        guard let target = job.reviewedTarget, let data = job.data, data.access == .granted,
+          data.available, data.scope == target else { self.finish(job, "failed", "target_changed"); return }
+        perform()
+      }
+    }
+  }
+  fileprivate func confirm(_ job: Job, _ host: UIViewController, _ title: String, _ review: KeeDeviceReview, preview: UIImage? = nil, _ perform: @escaping () -> Void) {
+    let clock = (job.data as? KeeDeviceSystem)?.clockReview
+    let alert = KeeDeviceConfirm(title, review, preview: preview, clock: clock) { allowed in
+      guard allowed else { self.finish(job, "cancelled"); return }
+      guard self.locked({ job.alive }), self.presenter() === host else { self.finish(job, "failed", "foreground_required"); return }
       perform()
-    })
+    }
     show(alert, job, host)
   }
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
@@ -442,5 +535,72 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
   }
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
     if let job = active, job.controller === presentationController.presentedViewController { finish(job, "cancelled") }
+  }
+}
+
+protocol KeeDeviceExtension: AnyObject {
+  static var actions: [String] { get }
+  init(_ request: KeeDeviceRequest)
+  func start()
+  func cancel()
+}
+
+final class KeeDeviceRequest {
+  private weak var service: KeeDeviceFacilities?
+  private weak var job: KeeDeviceFacilities.Job?
+  private(set) weak var host: UIViewController?
+  let action: String
+  let input: [String: Any]
+  let bytes: Data
+  let approved: Bool
+
+  fileprivate init(_ service: KeeDeviceFacilities, _ job: KeeDeviceFacilities.Job, _ host: UIViewController) {
+    self.service = service
+    self.job = job
+    self.host = host
+    action = job.action
+    input = job.input
+    bytes = service.locked { job.bytes }
+    approved = job.approved
+  }
+
+  var alive: Bool {
+    guard let job, let service else { return false }
+    return service.locked { job.alive && job.result["status"] as? String == "pending" }
+  }
+
+  func present(_ controller: UIViewController) {
+    guard let service, let job, alive else { return }
+    guard let host, service.presenter() === host else { finish("failed", "foreground_required"); return }
+    service.show(controller, job, host)
+  }
+
+  func confirm(_ title: String, _ review: KeeDeviceReview, _ proceed: @escaping () -> Void) {
+    guard let service, let job, let host, alive else { return }
+    if approved { proceed(); return }
+    service.confirm(job, host, title, review) { [weak self] in
+      if self?.alive == true { proceed() }
+    }
+  }
+
+  func finish(_ status: String, _ code: String? = nil) {
+    guard let job, alive else { return }
+    service?.finish(job, status, code)
+  }
+
+  func complete(_ data: [String: Any]) {
+    guard let job, alive else { return }
+    service?.completeData(job, ["status": "completed", "data": data])
+  }
+
+  func file(_ data: Data, _ mime: String, _ name: String) {
+    guard let service, let job, alive else { return }
+    guard action == "document.scan", input["format"] as? String == "pdf", mime == "application/pdf",
+      !data.isEmpty, data.count <= 16 * 1024 * 1024 else { finish("failed", "invalid_pdf"); return }
+    service.locked {
+      guard job.alive else { return }
+      job.bytes = data
+      service.completeData(job, ["status": "completed", "mediaType": mime, "name": name, "sizeBytes": data.count])
+    }
   }
 }

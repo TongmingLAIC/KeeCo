@@ -239,6 +239,123 @@ it('collapses a merged area into one spanning snapshot cell', async () => {
   expect((firstBodyRow.querySelector('td') as HTMLTableCellElement).colSpan).toBe(2);
 });
 
+it('spans a snapshot merge only over the rows that actually show', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 3, columnCount: 2, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 3,
+            columnCount: 2,
+            mergedCells: ['A1:A3'],
+            hiddenRows: [2],
+            cells: [{ cell: 'A1', value: '合并' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const title = (await screen.findByText('合并')).closest('td') as HTMLTableCellElement;
+  // Row 2 is hidden, so the merge spans the two shown rows.
+  expect(title.rowSpan).toBe(2);
+});
+
+it('spans a snapshot merge only over the columns that actually show', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 2, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 2,
+            columnCount: 3,
+            mergedCells: ['A1:C1'],
+            hiddenColumns: ['B'],
+            cells: [{ cell: 'A1', value: '合并' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const title = (await screen.findByText('合并')).closest('td') as HTMLTableCellElement;
+  // Column B is hidden, so the merge spans A and C only.
+  expect(title.colSpan).toBe(2);
+});
+
+it('shows a snapshot merge whose stored anchor sits on a hidden row', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 2, columnCount: 2, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 2,
+            columnCount: 2,
+            // The merge's stored top-left (A1) is on a hidden row, so the value
+            // must anchor on the first shown row instead of vanishing.
+            mergedCells: ['A1:B2'],
+            hiddenRows: [1],
+            cells: [{ cell: 'A1', value: '合并' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const title = (await screen.findByText('合并')).closest('td') as HTMLTableCellElement;
+  // Only row 2 shows, so the merge spans that one row and both columns.
+  expect(title.rowSpan).toBe(1);
+  expect(title.colSpan).toBe(2);
+});
+
 it('sizes snapshot columns and rows by their stored widths and heights', async () => {
   const view: OfficeDocument = {
     documentId: 'sheet-doc',
@@ -371,6 +488,57 @@ it('shows a snapshot sheet chart below the value grid', async () => {
   expect(image.getAttribute('alt')).toBe('销量');
   expect(image.getAttribute('src')?.startsWith('data:image/svg+xml')).toBe(true);
   expect(gallery.textContent).toContain('销量');
+});
+
+it('names the deleted chart sources in the snapshot chart label', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '图表表', rowCount: 3, columnCount: 3, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '图表表',
+            rowCount: 3,
+            columnCount: 3,
+            cells: [{ cell: 'A1', value: '数据' }],
+            charts: [
+              {
+                chartId: 'rId1',
+                name: 'Chart 1',
+                title: '销量',
+                row: 1,
+                column: 1,
+                offsetX: 0,
+                offsetY: 0,
+                svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+                titleSourceDeleted: true,
+                dataSourceDeleted: ['系列 1']
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('数据');
+  const image = document.querySelector('.office-snapshot-charts img') as HTMLImageElement;
+  // The snapshot label names the deleted sources, matching the grid.
+  expect(image.getAttribute('alt')).toBe('销量（数据源已删除：标题、系列 1）');
 });
 
 it('notes a snapshot cell whose text was only partially loaded', async () => {

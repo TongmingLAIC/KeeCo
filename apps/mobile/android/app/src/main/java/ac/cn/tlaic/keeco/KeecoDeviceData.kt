@@ -154,7 +154,11 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
     }
 
     private val paged = action.endsWith(".read") && action !in setOf("status.read", "location.read", "wifi.read")
-    private val limit = if (paged) input.getInt("limit").also { require(it in 1..100) } else 1
+    private val countOnly = input.opt("countOnly")?.let {
+        require(action == "photos.read" && it is Boolean && (!it || !input.has("cursor")))
+        it
+    } ?: false
+    private val limit = if (paged && (!countOnly || input.has("limit"))) input.getInt("limit").also { require(it in 1..100) } else 1
     private val offset = if (paged && input.has("cursor")) input.getString("cursor").let { require(it.length <= 9); it.toInt() }.also { require(it > 0) } else 0
     private val start = time("startMs")
     private val end = time("endMs")
@@ -171,6 +175,7 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
     private val organization = text("organization", 200)
     private val query = text("query", 200)
     private val kind = text("kind", 5)
+    private val mediaLabel get() = when (kind) { "photo" -> "照片"; "video" -> "视频"; else -> "照片和视频" }
     private val album = text("album", 512)
     private val ref = if (action in setOf("event.delete", "contact.delete", "alarm.cancel")) input.getString("ref").also { require(it.length in 1..512) } else null
     private val seconds = if (action == "timer.start") input.getInt("seconds").also { require(it in 1..86400) } else 0
@@ -225,7 +230,7 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
             "contacts.read" -> "读取手机通讯录"
             "contact.create" -> "新建联系人"
             "contact.delete" -> "删除联系人"
-            "photos.read" -> "读取手机相册"
+            "photos.read" -> if (countOnly) "统计${mediaLabel}数量" else "读取手机相册"
             "albums.read" -> "读取相簿列表"
             "photo.fetch" -> if (media!!.video) "取用相册视频" else "取用相册照片"
             "location.read" -> "读取当前位置"
@@ -258,7 +263,12 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
                 "contacts.read" -> (if (name != null) "姓名包含“$name”的联系人" else if (phoneNumber != null) "号码为 $phoneNumber 的联系人" else "全部联系人") + "\n" + range
                 "contact.create" -> (listOfNotNull(name, organization) + phones + emails).joinToString("\n")
                 "contact.delete" -> if (!granted) "通讯录里的一个联系人" else contactName() ?: "这个联系人已经不存在"
-                "photos.read" -> (if (start == null && end == null) (if (album != null) "一个相簿里的" else "全部") + (when (kind) { "photo" -> "照片"; "video" -> "视频"; else -> "照片和视频" }) else period) + "的拍摄时间、尺寸和拍摄地点\n" + range
+                "photos.read" -> {
+                    val selection = (if (start == null && end == null) "" else "$period\n") +
+                        (if (album != null) "指定相簿中的" else "允许访问的") + mediaLabel
+                    if (countOnly) "$selection\n只返回数量，不提供单项详情或内容。"
+                    else "${selection}的总数、拍摄时间、尺寸和拍摄地点\n$range"
+                }
                 "albums.read" -> "相册里的相簿和各自的数量\n" + range
                 "photo.fetch" -> if (media!!.video) "把这段视频交给当前任务。" else "把这张照片交给当前任务。"
                 "location.read" -> if (approximate) "手机现在所在的大致位置和地名" else "手机现在所在的位置和地名"
@@ -298,7 +308,7 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
         }
     private fun has(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
     override val permissions: Array<String>
-        get() = if (needed.isNotEmpty() && action in setOf("photos.read", "albums.read", "photo.fetch") && Build.VERSION.SDK_INT >= 29) needed + Manifest.permission.ACCESS_MEDIA_LOCATION else needed
+        get() = if (!countOnly && needed.isNotEmpty() && action in setOf("photos.read", "albums.read", "photo.fetch") && Build.VERSION.SDK_INT >= 29) needed + Manifest.permission.ACCESS_MEDIA_LOCATION else needed
     override val granted: Boolean
         get() = when (action) {
             "systemNotifications.read" -> context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
@@ -426,9 +436,13 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
             }
             "photos.read" -> {
                 val taken = "COALESCE(datetaken, date_added * 1000)"
-                val columns = listOf("_id", "media_type", "datetaken", "date_added", "width", "height", "bucket_display_name") + (if (Build.VERSION.SDK_INT >= 29) listOf("duration") else emptyList()) + if (Build.VERSION.SDK_INT >= 30) listOf("is_favorite") else emptyList()
                 val where = listOfNotNull(when (kind) { "photo" -> "media_type = 1"; "video" -> "media_type = 3"; else -> "media_type IN (1,3)" },
                     start?.let { "$taken >= $it" }, end?.let { "$taken < $it" }, album?.let { "bucket_id = " + it.substring(6).toLong() }).joinToString(" AND ")
+                if (countOnly) {
+                    val count = resolver.query(files, arrayOf("_id"), where, null, null)?.use { it.count } ?: error("provider")
+                    return JSONObject().put("records", JSONArray()).put("totalCount", count)
+                }
+                val columns = listOf("_id", "media_type", "datetaken", "date_added", "width", "height", "bucket_display_name") + (if (Build.VERSION.SDK_INT >= 29) listOf("duration") else emptyList()) + if (Build.VERSION.SDK_INT >= 30) listOf("is_favorite") else emptyList()
                 val located = Build.VERSION.SDK_INT >= 29 && context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
                 page(resolver.query(files, columns.toTypedArray(), where, null, "$taken DESC, _id DESC")) {
                     val video = it.getInt(1) == 3
@@ -534,7 +548,10 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
         if (keep == null) {
             require(offset <= it.count)
             if (it.moveToPosition(offset)) do { records.put(record(it)) } while (records.length() < limit && it.moveToNext())
-            return JSONObject().put("records", records).apply { if (offset + limit < it.count) put("cursor", (offset + limit).toString()) }
+            return JSONObject().put("records", records).apply {
+                if (action == "photos.read") put("totalCount", it.count)
+                if (offset + limit < it.count) put("cursor", (offset + limit).toString())
+            }
         }
         var kept = 0
         while (it.moveToNext()) {

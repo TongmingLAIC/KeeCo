@@ -55,6 +55,16 @@ const subjectTypes: Record<QuotaRisk['subjectType'], string> = {
   user: '成员',
   account: '成员'
 };
+const overagePolicyLabels: Record<QuotaRisk['overagePolicy'], string> = {
+  notify: '仅通知，不拦截',
+  limit: '限制超额调用',
+  block: '拦截超额调用',
+  approve: '需审批后继续'
+};
+const recommendedActionLabels: Record<string, string> = {
+  review_quota: '复核额度',
+  monitor: '继续观察'
+};
 
 function formValues(quota: TenantQuota): BudgetForm {
   return {
@@ -451,6 +461,23 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
                 items={[
                   { label: '预警对象', value: subjectTypes[risk.subjectType] },
                   { label: '统计项目', value: cost ? '费用' : 'Token' },
+                  ...(risk.triggeredLevel > 0
+                    ? [{ label: '触发阈值', value: risk.triggeredLevel + '%' }]
+                    : []),
+                  ...(risk.recommendedAction
+                    ? [
+                        {
+                          label: '推荐处理',
+                          value:
+                            recommendedActionLabels[risk.recommendedAction] ??
+                            risk.recommendedAction
+                        }
+                      ]
+                    : []),
+                  {
+                    label: '超额处理',
+                    value: overagePolicyLabels[risk.overagePolicy] ?? risk.overagePolicy
+                  },
                   ...(cost ? [{ label: '计价币种', value: '人民币' }] : [])
                 ]}
               />

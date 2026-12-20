@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import ac.cn.tlaic.keeco.KeecoDeviceFacilities
+import ac.cn.tlaic.keeco.KeecoBridgePlugin
 
 /** Native alarms are a projection of trusted todo rows, never an independently editable task store. */
 class TodoReminders(private val context:Context) {
@@ -23,7 +24,7 @@ class TodoReminders(private val context:Context) {
         require(raw.length<=200000)
         val input=JSONObject(raw)
         when(operation){
-            "take"->{ val row=JSONObject(preferences(context).getString("opened","{}")?:"{}");preferences(context).edit().remove("opened").commit();JSONObject().put("route",if(row.optString("ownerId")==input.optString("ownerId"))row.optString("route") else JSONObject.NULL) }
+            "take" -> takeOpen(context, input.getString("ownerId"))
             "status"->JSONObject().put("status",state(context)).put("precision","approximate")
             "pending" -> {
                 val prefix = input.getString("ownerId") + "."
@@ -58,12 +59,20 @@ class TodoReminders(private val context:Context) {
         }.toString()
     }catch(_:Exception){"{\"error\":true}"}
     companion object {
-        @JvmStatic fun captureOpen(context:Context,intent:Intent?) {
+        @Synchronized private fun takeOpen(context: Context, ownerId: String): JSONObject {
+            val prefs = preferences(context)
+            val pending = prefs.getString("opened", null) ?: return JSONObject().put("route", JSONObject.NULL)
+            val row = JSONObject(pending)
+            prefs.edit().remove("opened").commit()
+            return JSONObject().put("route", if (row.optString("ownerId") == ownerId) row.optString("route") else JSONObject.NULL)
+        }
+        @JvmStatic @Synchronized fun captureOpen(context:Context,intent:Intent?) {
             val route=intent?.getStringExtra("keecoTodoRoute")?:return
             val owner=intent.getStringExtra("keecoTodoOwner")?:return
             intent.removeExtra("keecoTodoRoute");intent.removeExtra("keecoTodoOwner")
             if(!Regex("^/\\?homeView=todos&todoId=[0-9a-f-]{36}$").matches(route)||!Regex("^[0-9a-f-]{36}$").matches(owner))return
             preferences(context).edit().putString("opened",JSONObject().put("route",route).put("ownerId",owner).toString()).commit()
+            KeecoBridgePlugin.pushTodoOpened()
         }
         private const val CHANNEL="keeco-todos"
         private fun preferences(context:Context)=context.getSharedPreferences("keeco-todo-reminders",Context.MODE_PRIVATE)

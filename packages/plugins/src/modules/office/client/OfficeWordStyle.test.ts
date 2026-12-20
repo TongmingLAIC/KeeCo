@@ -112,6 +112,15 @@ it('renders underline styles at the shared lowered baseline', () => {
   expect(cleared.textDecorationStyle).toBeUndefined();
 });
 
+it('scales a run by its character scale percent', () => {
+  // Word characterScale widens/narrows the glyphs; the run font grows by the ratio.
+  expect(wordTextStyle({ characterScale: 200, fontSizePt: 10 }).fontSize).toBe('20pt');
+  expect(wordTextStyle({ characterScale: 50, fontSizePt: 10 }).fontSize).toBe('5pt');
+  // 100% is the implicit default and leaves the size untouched.
+  expect(wordTextStyle({ characterScale: 100, fontSizePt: 10 }).fontSize).toBe('10pt');
+  expect(wordTextStyle({ fontSizePt: 10 }).fontSize).toBe('10pt');
+});
+
 it('maps a multiple line spacing to a ratio and a fixed spacing to points', () => {
   expect(wordParagraphStyle({ lineSpacingPercent: 150 }).lineHeight).toBe(1.5);
   expect(wordParagraphStyle({ lineSpacingPt: 18, lineSpacingRule: 'exact' }).lineHeight).toBe(

@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     recordedAt: string;
     occurredAt?: string;
     validity: string;
+    supersedes?: string;
   }>,
   memory: { text: '保留的历史正文' } as {
     text: string;
@@ -163,6 +164,20 @@ it('restores filters from the URL and resets the cursor when the scope changes',
   );
 });
 
+it('shows how much open work each matter carries in the list', () => {
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 3,
+    openTodoCount: 2,
+    pendingDecisionCount: 1,
+    memberCount: 2,
+    members: []
+  };
+  page('/matters');
+  expect(screen.getByText('讨论 3')).toBeTruthy();
+  expect(screen.getByText('待办 2')).toBeTruthy();
+  expect(screen.getByText('待决定 1')).toBeTruthy();
+});
+
 it('submits search to the server instead of filtering a limited page locally', async () => {
   page('/matters?cursor=older-page');
   const input = screen.getByRole('searchbox', { name: '搜索事项' });
@@ -247,6 +262,35 @@ it('shows who added a member other than themselves', () => {
   expect(screen.getAllByText('由王工添加')).toHaveLength(1);
 });
 
+it('names the fact that replaced a superseded one', () => {
+  mocks.facts = [
+    {
+      factId: 'fact-old',
+      key: 'delivery_date',
+      summary: '交付日期为 9 月 10 日',
+      sourceRef: 'message-1',
+      recordedAt: '2026-09-01T10:00:00Z',
+      occurredAt: '2026-09-01T08:00:00Z',
+      recordedById: 'owner',
+      validity: 'superseded'
+    },
+    {
+      factId: 'fact-new',
+      key: 'delivery_date',
+      summary: '交付日期为 9 月 15 日',
+      sourceRef: 'message-12',
+      recordedAt: '2026-09-06T10:00:00Z',
+      occurredAt: '2026-09-05T08:00:00Z',
+      recordedById: 'owner',
+      validity: 'effective',
+      supersedes: 'fact-old'
+    }
+  ];
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText('已被替代')).toBeTruthy();
+  expect(screen.getByText('已由「交付日期为 9 月 15 日」替代')).toBeTruthy();
+});
+
 it('shows a fact’s validity and where and when it was recorded', () => {
   mocks.facts = [
     {
@@ -289,6 +333,25 @@ it('shows when and by whom the archived record body was last updated', () => {
   expect(screen.getByText(/由王工更新/)).toBeTruthy();
 });
 
+it('shows the matter’s latest progress with actor and time', () => {
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 0,
+    openTodoCount: 0,
+    pendingDecisionCount: 0,
+    memberCount: 1,
+    members: [],
+    latestProgress: {
+      type: 'fact_added',
+      actorName: '王工',
+      summary: '确认交付日期',
+      at: '2026-09-07T10:00:00Z'
+    }
+  };
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText(/最近进展：确认交付日期/)).toBeTruthy();
+  expect(screen.getByText(/王工/)).toBeTruthy();
+});
+
 it('shows who triggered each archived history event', () => {
   mocks.events = [
     {
@@ -320,6 +383,27 @@ it('shows who triggered each archived history event', () => {
   expect(screen.getByText('新增交付日期')).toBeTruthy();
   expect(screen.getByText('王工')).toBeTruthy();
   expect(screen.getByText('智能体')).toBeTruthy();
+});
+
+it('shows the archived matter’s priority, stage and due date', () => {
+  mocks.data.data[0]!.workspace = {
+    priority: 'high',
+    external: false,
+    tags: ['质量', '追溯'],
+    dueAt: '2026-09-15T10:00:00Z',
+    stages: [
+      { key: 'intake', label: '受理', state: 'completed' },
+      { key: 'review', label: '复核', state: 'active' }
+    ],
+    stageKey: 'review'
+  };
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText('优先级')).toBeTruthy();
+  expect(screen.getByText('高')).toBeTruthy();
+  expect(screen.getByText('阶段')).toBeTruthy();
+  expect(screen.getByText('复核')).toBeTruthy();
+  expect(screen.getByText('截止')).toBeTruthy();
+  expect(screen.getByText('质量、追溯')).toBeTruthy();
 });
 
 it('opens a direct historical link without starting or editing a workflow', () => {

@@ -1986,6 +1986,26 @@ export function ProviderModelRows({
             <div>
               <strong>{title}</strong>
               {title !== model.id && <span>{model.id}</span>}
+              {model.vision && (
+                <Tag bordered={false} color="blue">
+                  视觉
+                </Tag>
+              )}
+              {model.reasoning && (
+                <Tag bordered={false} color="purple">
+                  推理
+                </Tag>
+              )}
+              {model.contextLength != null && (
+                <Text type="secondary" className="provider-model-context">
+                  上下文 {model.contextLength.toLocaleString(interfaceLocale())}
+                </Text>
+              )}
+              {model.maxOutputTokens != null && (
+                <Text type="secondary" className="provider-model-context">
+                  输出上限 {model.maxOutputTokens.toLocaleString(interfaceLocale())}
+                </Text>
+              )}
             </div>
             <Tag
               bordered={false}

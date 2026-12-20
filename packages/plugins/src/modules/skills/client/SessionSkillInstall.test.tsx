@@ -66,3 +66,12 @@ it('shows what changed in the selected version', async () => {
   mount();
   expect(await screen.findByText(/本版说明：支持按周自动生成/)).toBeTruthy();
 });
+
+it('shows who authored the skill and how many times it was installed', async () => {
+  vi.mocked(skillHubApi.detail).mockResolvedValue({
+    data: { ...detail, author: '周报小组', installs: 128 }
+  });
+  mount();
+  expect(await screen.findByText(/作者 周报小组/)).toBeTruthy();
+  expect(screen.getByText(/128 次安装/)).toBeTruthy();
+});

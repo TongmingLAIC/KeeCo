@@ -1,3 +1,4 @@
+import { DEFAULT_INLINE_RESULT_BYTES } from '@keeco/agent-context/working-set';
 import type { SessionItemsQuery } from '@keeco/contracts/session-events';
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import type { ContextPolicyService } from '@keeco/harness';
@@ -9,7 +10,7 @@ import {
   type MemoryCommands,
   type MemoryWritePolicySource
 } from '@keeco/plugins/memory/portable';
-import type { MemoryCallReader } from '@keeco/execution-plane/memory-portable';
+import { MemoryCallError, type MemoryCallReader } from '@keeco/execution-plane/memory-portable';
 import { permissionControl } from '@keeco/plugins/permission-control';
 import { z } from 'zod';
 import {
@@ -68,7 +69,7 @@ import { sessionCommandDefinitions } from '@keeco/plugins/session-commands';
 import { sessionSubmissionRequestSchema } from '@keeco/contracts/session-inputs';
 import { RouteError, type HostRoute } from '@keeco/contracts/host-route';
 import { refused, trustedRouteEntry } from './trusted-route-entry.js';
-import { AgentRunService } from '@keeco/agent-runtime/portable';
+import { AgentRunService, historyContentDigest } from '@keeco/agent-runtime/portable';
 import {
   createSessionMeetingEvidenceReader,
   createSessionMeetingTaskTools,
@@ -96,7 +97,13 @@ import {
 import { buildTrustedControlEntries } from './trusted-control-entries.js';
 import { openMobileHarness } from './harness-runtime.js';
 import { createSessionSteerDelivery } from '@keeco/execution-plane/harness-portable';
-import { capabilityDiscoveryTool, sessionProgressTools } from '@keeco/plugins/sessions';
+import {
+  capabilityDiscoveryTool,
+  sessionProgressTools,
+  boundedEvidenceParameters,
+  evidencePage,
+  toolEvidenceOwner
+} from '@keeco/plugins/sessions';
 import { PersonalLocalModelAccessPolicy } from '@keeco/model-gateway/portable';
 import { localRunLedger } from './local-run-ledger.js';
 import { sqliteEngine } from '@keeco/storage/driver';
@@ -335,7 +342,12 @@ export async function openTrustedChatServices(
     deviceKey: string
   ) => Promise<import('@keeco/asr/portable').AsrStreamClient>,
   runtimeOptions: {
+    sessionChanged?: (preview: boolean) => void;
     deviceTools?: readonly BuiltinToolContribution[];
+    readMedia?: import('@keeco/model-gateway/portable').ModelMediaReader;
+    assertDeviceReadback?: ReturnType<
+      typeof import('./trusted-device-entries.js').openTrustedDevice
+    >['assertReadback'];
     sessionContext?: () => Promise<SessionManagementContext>;
     withSessions?: <T>(task: () => Promise<T>) => Promise<T>;
     components?: import('@keeco/agent-runtime/portable').ExecutionBindingAuthorityDeps['components'];
@@ -367,8 +379,15 @@ export async function openTrustedChatServices(
     meetingTask: createSessionMeetingTaskTools(permissions, requireMeeting)
   };
   const meetingTools = meetingToolContributions(() => meetingOwners);
-  const tools = [
-    capabilityDiscoveryTool({ describeCapability: (id) => toolTarget.describeCapability(id) }),
+  const tools: BuiltinToolContribution[] = [
+    capabilityDiscoveryTool(
+      {
+        maxSearchTools: 3,
+        describeCapability: (id) => toolTarget.describeCapability(id),
+        filterDiscoverable: (run, ids) => permissions.discoverable(run, ids)
+      },
+      (runId) => stores.runs.listNativeDiscoveredTools(runId)
+    ),
     ...sessionProgressTools({
       store: stores.runs,
       goalCompletionPreflight: createGoalCompletionPreflight({ admission, goals: stores.sessions })
@@ -382,6 +401,85 @@ export async function openTrustedChatServices(
         })
       : [])
   ];
+  const readTools = new Set(
+    tools
+      .filter(
+        (tool) =>
+          tool.sideEffect === 'none' &&
+          toolEvidenceOwner(tool.id) === 'run' &&
+          !SESSION_INTERNAL_TOOLS.has(tool.id)
+      )
+      .map((tool) => tool.id)
+  );
+  if (readTools.size)
+    tools.push({
+      id: 'agent.result',
+      sideEffect: 'none',
+      description:
+        'Read a page of an original read result from this task. Use the callId and expectedDigest from a preview only if details are needed. Follow nextOffset only as needed.',
+      schema: z.strictObject({
+        callId: z.string().min(1),
+        part: z.enum(['result']).default('result'),
+        expectedDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        offset: z.number().int().nonnegative().default(0),
+        maxCharacters: z.number().int().positive().optional()
+      }),
+      async run(input, run, signal) {
+        signal?.throwIfAborted();
+        const evidence = await stores.runs.readToolEvidence(run.id, String(input.callId));
+        if (
+          !evidence?.arguments ||
+          !readTools.has(evidence.tool) ||
+          !run.binding?.tools.some((pin) => pin.capability === evidence.tool) ||
+          historyContentDigest(evidence.result.content) !== input.expectedDigest
+        )
+          throw new Error('tool_evidence_changed_or_unavailable');
+        const args: unknown = JSON.parse(evidence.arguments.content);
+        if (!args || typeof args !== 'object' || Array.isArray(args))
+          throw new Error('tool_arguments_unavailable');
+        const originalCallId = evidence.callId.replace(/^tool:/u, '');
+        if (evidence.tool.startsWith('device.')) {
+          if (!runtimeOptions.assertDeviceReadback)
+            throw new Error('device_tool_authorization_unavailable');
+          await runtimeOptions.assertDeviceReadback(run, evidence.tool, async () => {
+            let cursor = 0;
+            for (;;) {
+              const page = await stores.runs.listEvents(run.id, cursor, 100);
+              signal?.throwIfAborted();
+              const access = page.events.find(
+                (event) =>
+                  event.type === 'device.access' &&
+                  event.payload.callId === originalCallId &&
+                  'device.' + String(event.payload.action) === evidence.tool
+              );
+              if (access) return access.payload.scope;
+              if (page.cursor <= cursor || page.cursor >= page.head) return;
+              cursor = page.cursor;
+            }
+          });
+        }
+        await permissions.assertCall(
+          run,
+          evidence.tool,
+          args as Record<string, unknown>,
+          originalCallId
+        );
+        signal?.throwIfAborted();
+        return evidencePage(
+          evidence.result.content,
+          boundedEvidenceParameters(input, true),
+          undefined,
+          {
+            callId: evidence.callId,
+            tool: evidence.tool,
+            part: 'result',
+            contentDigest: input.expectedDigest,
+            encoding: evidence.result.encoding,
+            rangeUnit: 'utf16-code-units'
+          }
+        );
+      }
+    });
   const toolTarget: PortableSessionTools = new PortableSessionTools(
     stores.runs,
     tools,
@@ -412,12 +510,44 @@ export async function openTrustedChatServices(
   const PREVIEW_TAIL_MAX = 512;
   /** Ordered preview frames per poll — oldest-first, never a newest-only slice. */
   const PREVIEW_BATCH_MAX = 24;
+  let hintTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingPreview: boolean | undefined;
+  let nextHintAt = 0;
+  const flushHint = () => {
+    hintTimer = undefined;
+    const preview = pendingPreview;
+    pendingPreview = undefined;
+    if (preview === undefined || closing || suspended) return;
+    nextHintAt = now() + 180;
+    try {
+      runtimeOptions.sessionChanged?.(preview);
+    } catch {
+      // A missed hint is recovered by the cursor poll, never by retrying a write.
+    }
+  };
+  const hintChange = (preview: boolean) => {
+    if (!runtimeOptions.sessionChanged || closing || suspended || !laneBegun) return;
+    // One durable change also wakes the roster, even in a burst of preview frames.
+    pendingPreview = preview && pendingPreview !== false;
+    if (hintTimer !== undefined) return;
+    const delay = nextHintAt - now();
+    if (delay <= 0 || typeof setTimeout !== 'function') flushHint();
+    else hintTimer = setTimeout(flushHint, Math.min(delay, 180));
+  };
+  const stopHints = () => {
+    driver.onSessionCommit = undefined;
+    if (hintTimer !== undefined) clearTimeout(hintTimer);
+    hintTimer = undefined;
+    pendingPreview = undefined;
+    nextHintAt = 0;
+  };
   const recordPreview = (frame: ReturnType<typeof sessionModelDeltaToPreviewFrame>): void => {
     previewSeq += 1;
     previewTail.push({ seq: previewSeq, frame });
     if (previewTail.length > PREVIEW_TAIL_MAX) {
       previewTail.splice(0, previewTail.length - PREVIEW_TAIL_MAX);
     }
+    hintChange(true);
   };
   // The durable lane: the SAME reader the desktop serves, over the same
   // session_events rows this composition's projections append to.
@@ -510,6 +640,7 @@ export async function openTrustedChatServices(
           // SAME registrar instance on both seams, so admission, binding and
           // dispatch agree on one enterprise authority.
           const target = createPersonalLocalModelTarget({
+            ...(runtimeOptions.readMedia ? { readMedia: runtimeOptions.readMedia } : {}),
             store: stores.catalog,
             ...(connectedModels !== null
               ? {
@@ -566,6 +697,7 @@ export async function openTrustedChatServices(
             ledger,
             engine: sqliteEngine(driver),
             tools,
+            readTools,
             target: toolTarget,
             instructions: resolver,
             permissions,
@@ -574,6 +706,7 @@ export async function openTrustedChatServices(
             memory: runtimeOptions.memory,
             onUnhandledRejection: runtimeOptions.onUnhandledRejection,
             client: createPersonalLocalModelClient({
+              ...(runtimeOptions.readMedia ? { readMedia: runtimeOptions.readMedia } : {}),
               store: stores.catalog,
               credentials: stores.credentials,
               principal,
@@ -661,6 +794,10 @@ export async function openTrustedChatServices(
       messages,
       // The Session port can pin only tools contributed to the mobile runtime.
       nativeTools: tools.map((tool) => tool.id),
+      readHistory: {
+        tools: new Set(tools.filter((tool) => tool.sideEffect === 'none').map((tool) => tool.id)),
+        maxBytes: DEFAULT_INLINE_RESULT_BYTES
+      },
       serviceToolScope: meetingServiceToolScope,
       documentReferenceTools: tools
         .filter((tool) => tool.sessionDocumentReferences)
@@ -783,6 +920,14 @@ export async function openTrustedChatServices(
   // desktop reads (T11). Goals ride the same sessions store; skill display
   // metadata stays honestly unpinned (no skills owner on this host).
   const loop = createPersonalLocalSessionLoop({
+    idle: {
+      maxIntervalMs: 60_000,
+      hasRunWork: () => stores.runs.hasUnfinishedExecution(),
+      async nextWakeInMs() {
+        const wake = await stores.sessions.nextGoalWake();
+        return wake === null ? null : wake.getTime() - now();
+      }
+    },
     async recoverCapabilities() {
       if (closing || suspended || !(await stores.sessions.listDueGoals(new Date(now()), 1)).length)
         return;
@@ -846,6 +991,7 @@ export async function openTrustedChatServices(
   const fence = (): Promise<void> => {
     if (fencedAgent) return fencedAgent;
     closing = true;
+    stopHints();
     realPort = null;
     fencedAgent = (async (): Promise<void> => {
       const closingTitles = titles?.close();
@@ -863,21 +1009,13 @@ export async function openTrustedChatServices(
     await fenced;
     await Promise.allSettled(localDeliveries);
   };
-  // LANE ADMISSION (see resolveOwnerLive): the interval and the first kick
-  // arm ONLY once a live owner exists — never at open, or a restart's first
-  // schedule pass would run before the local owner session is re-established and
-  // revoke the very runs it exists to recover. Once begun, interval passes
-  // keep recovery converging (the desktop starts and kicks its loop the same
-  // way); every pass is single-flight, so ticks can never stack. The interval
-  // needs the realm timer facility — on a host without it (an ABI 1.0 shell
-  // that injects no timers) convergence stays kick-driven only: submissions
-  // still settle durably through the same single pass, honestly without
-  // background ticks.
+  // Starting recovery before owner restoration can revoke the runs it must recover.
   let laneBegun = false;
   const begin = (): void => {
     if (laneBegun || suspended || closing) return;
     laneBegun = true;
-    if (typeof (globalThis as { setInterval?: unknown }).setInterval === 'function') {
+    if (runtimeOptions.sessionChanged) driver.onSessionCommit = () => hintChange(false);
+    if (typeof (globalThis as { setTimeout?: unknown }).setTimeout === 'function') {
       pump.start();
     }
     pump.kick();
@@ -885,6 +1023,7 @@ export async function openTrustedChatServices(
   beginLane = begin;
   const suspend = async (): Promise<void> => {
     suspended = true;
+    stopHints();
     // The port captures a specific service generation. A resumed lane must
     // bind to its new service, never retain the disposed generation.
     realPort = null;
@@ -1185,6 +1324,10 @@ export async function openTrustedChatServices(
     };
   };
 
+  const runtime = async () => {
+    await resolveAgent();
+    return closing || suspended ? null : harness;
+  };
   return {
     authorizeResultTransfer,
     async activateSystemOne(guard) {
@@ -1199,26 +1342,30 @@ export async function openTrustedChatServices(
     },
     registerDeviceCapabilities: (definitions) => permissionCatalog.register(definitions),
     permissions,
-    get memoryCalls() {
-      return harness?.memoryCalls;
+    memoryCalls: {
+      async read(...args) {
+        const calls = (await runtime())?.memoryCalls;
+        if (!calls) throw new MemoryCallError('memory_call_unavailable');
+        return calls.read(...args);
+      }
     },
     memorySelection: {
       async select(...args) {
-        await resolveAgent();
-        if (closing || !harness?.memorySelection) throw new Error('context_policy_unavailable');
-        return harness.memorySelection.select(...args);
+        const selection = (await runtime())?.memorySelection;
+        if (!selection) throw new Error('context_policy_unavailable');
+        return selection.select(...args);
       }
     },
     controlEntries: new Map([
-      ...buildTrustedCapabilityEntries(permissions, resolveOwnerLive),
+      ...buildTrustedCapabilityEntries(
+        async () => ((await runtime()) ? permissions : null),
+        resolveOwnerLive
+      ),
       ...buildTrustedControlEntries({
         resolveOwner,
         stores: () => stores,
         permissions,
-        runtime: async () => {
-          await resolveAgent();
-          return harness;
-        },
+        runtime,
         refresh: (tenantId, sessionId) => pump.refreshActivity({ tenantId }, sessionId),
         kick: () => pump.kick()
       })
@@ -1436,6 +1583,8 @@ export function buildTrustedChatEntries(
       // policy and never softens a refusal into success.
       return { ok: false, code: result.code, status: result.status, message: result.message };
     }
+    // Explicit queue admission does not submit a run, so no dispatch wake follows it.
+    if (result.disposition === 'queued') chat.pump.kick();
     return {
       ok: true,
       sessionId: result.sessionId,

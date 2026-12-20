@@ -32,6 +32,9 @@
       transform 200ms ease-out,
       visibility 0s 200ms;
   }
+  .workspace-mobile-sidebar[aria-hidden='true'] :is(.sess-spinner, .loading-logo-mark) {
+    animation-play-state: paused;
+  }
   .sess-root > .sess-main {
     z-index: 1;
     width: 100%;
@@ -347,6 +350,7 @@
     margin: 0;
     padding: 0;
     background: none;
+    backdrop-filter: none;
     border: 0;
     box-shadow: none;
     overflow: visible;

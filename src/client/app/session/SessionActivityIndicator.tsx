@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -11,6 +12,7 @@ import {
 import { CircleHelp, Clock3, Loader2 } from 'lucide-react';
 import { productStatusPresentation } from '@keeco/components/basic/ProductStatus';
 import { listSessions } from './sessionApi';
+import { watchMobileSessionChanges } from './mobileSessionChanges';
 
 export type SessionActivityState = 'running' | 'waiting' | 'queued';
 export interface ActiveSessionActivity {
@@ -68,12 +70,14 @@ export function SessionActivityProvider({
   children: ReactNode;
 }) {
   const [roster, setRoster] = useState<ReadonlyMap<string, SessionActivity>>(new Map());
+  const hasActiveRun = useEffectEvent(() => Boolean(active?.activity));
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let activeController: AbortController | undefined;
     let refreshAfterFlight = false;
+    let idle = true;
     const isHidden = () => document.visibilityState === 'hidden';
     const refresh = async () => {
       clearTimeout(timer);
@@ -101,8 +105,10 @@ export function SessionActivityProvider({
           }
           cursor = page.nextCursor;
         } while (cursor && !cancelled && !passController.signal.aborted && !isHidden());
+        idle = !next.size && !hasActiveRun();
         setRoster((previous) => (sameActivityMap(previous, next) ? previous : next));
       } catch {
+        idle = false;
         // Do not keep claiming a background run is active after losing its source.
         if (!cancelled && !passController.signal.aborted && !isHidden() && !refreshAfterFlight)
           setRoster((previous) => (previous.size === 0 ? previous : new Map()));
@@ -113,7 +119,7 @@ export function SessionActivityProvider({
             refreshAfterFlight = false;
             void refresh();
           } else {
-            timer = setTimeout(() => void refresh(), 5000);
+            timer = setTimeout(() => void refresh(), stopHints && idle ? 60_000 : 5000);
           }
         }
       }
@@ -130,10 +136,16 @@ export function SessionActivityProvider({
         void refresh();
       }
     };
+    const stopHints = watchMobileSessionChanges(
+      onVisibilityChange,
+      5000,
+      () => idle || !!activeController
+    );
     document.addEventListener('visibilitychange', onVisibilityChange);
     void refresh();
     return () => {
       cancelled = true;
+      stopHints?.();
       clearTimeout(timer);
       activeController?.abort();
       activeController = undefined;

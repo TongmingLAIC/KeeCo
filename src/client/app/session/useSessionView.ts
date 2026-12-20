@@ -57,6 +57,36 @@ const TIMELINE_PAGE_SIZE = 40;
 const HISTORY_SCAN_PAGE_SIZE = 200;
 const EMPTY_INHERITED_MESSAGES: SessionForkOriginView['messages'] = [];
 
+// Limit retained data, not tokens. Evicting chunk zero makes every later delta unusable.
+function openingBuffer() {
+  const entries: SessionStreamEnvelope[] = [];
+  let previewSize = 0;
+  let pages = 0;
+  return {
+    entries,
+    append(envelope: SessionStreamEnvelope) {
+      if (envelope.kind === 'preview') {
+        const size = Math.max(256, JSON.stringify(envelope).length);
+        if (previewSize + size > 1024 * 1024) return false;
+        previewSize += size;
+      } else {
+        if (envelope.kind === 'preview_reset' || envelope.kind === 'resync_required') {
+          previewSize = 0;
+          for (let i = entries.length - 1; i >= 0; i--)
+            if (entries[i]?.kind === 'preview') entries.splice(i, 1);
+        }
+        if (++pages > 512)
+          entries.splice(
+            entries.findIndex((entry) => entry.kind !== 'preview'),
+            1
+          );
+      }
+      entries.push(envelope);
+      return pages <= 512;
+    }
+  };
+}
+
 // Keep the sender's text on screen across the home-to-session navigation.
 // The destination replaces it with the authorized snapshot and stream.
 let firstMessageHandoff: { actor: string; sessionId: string; text: string } | undefined;
@@ -276,7 +306,7 @@ export function useSessionView(
   const loadedPolicy = useRef<number | undefined>(undefined);
   const initialSnapshotReady = useRef(false);
   const openingCursors = useRef<{ head?: string; page?: string }>({});
-  const initialEnvelopes = useRef<SessionStreamEnvelope[]>([]);
+  const initialEnvelopes = useRef(openingBuffer());
   const [inheritedMessages, setInheritedMessages] = useState<SessionForkOriginView['messages']>([]);
   const [showForkOrigin, setShowForkOrigin] = useState(false);
   const nativeHasOlder = useRef(false);
@@ -286,9 +316,7 @@ export function useSessionView(
   const [olderHistoryFailed, setOlderHistoryFailed] = useState(false);
   const olderLoad = useRef<AbortController | null>(null);
   const itemsLoad = useRef<AbortController | null>(null);
-  /** Bumped by every tail page that names an item; a delta read started
-   * before the bump may predate the fold and has to read again. */
-  const itemEvents = useRef(0);
+  const itemHead = useRef(-1);
   const sessionFactEvents = useRef(0);
   const accessEpoch = useRef(0);
   const accessRevoked = useRef(false);
@@ -314,7 +342,8 @@ export function useSessionView(
     loadedPolicy.current = undefined;
     initialSnapshotReady.current = false;
     openingCursors.current = {};
-    initialEnvelopes.current = [];
+    initialEnvelopes.current = openingBuffer();
+    itemHead.current = -1;
     nativeHasOlder.current = false;
     originBefore.current = 0;
     setInheritedMessages([]);
@@ -333,8 +362,9 @@ export function useSessionView(
       envelope.page.events.some((event) => isSessionFactEvent(event.type))
     )
       sessionFactEvents.current += 1;
-    if (envelope.kind === 'events' && envelope.page.events.some((event) => event.itemId))
-      itemEvents.current += 1;
+    if (envelope.kind === 'events')
+      for (const event of envelope.page.events)
+        if (event.itemId) itemHead.current = Math.max(itemHead.current, Number(event.seq));
     // An early subscription may page through history already represented by
     // the item snapshot. Its projection watermark, not the newer event head,
     // proves which events are covered; projection-lag events must still apply.
@@ -428,6 +458,7 @@ export function useSessionView(
       const replace =
         watermark.current === undefined || loadedPolicy.current !== detail.session.policyRevision;
       if (replace) {
+        itemHead.current = -1;
         itemsLoad.current?.abort();
         itemsLoad.current = null;
         olderLoad.current?.abort();
@@ -439,7 +470,7 @@ export function useSessionView(
       const items: SessionItemView[] = [];
       let conversationEvents: import('@keeco/contracts').SessionConversationEvent[] | undefined;
       let after = watermark.current;
-      let nextWatermark = after;
+      let nextWatermark = replace ? undefined : after;
       let snapshotCursor: string | undefined;
       const prefetched = firstPage ? await firstPage : undefined;
       if (!current()) return;
@@ -487,25 +518,19 @@ export function useSessionView(
         after = page.through;
       }
       if (!current()) return;
-      const previous = stateRef.current;
-      const merged = replace
-        ? items
-        : Object.values({
-            ...previous.items,
-            ...Object.fromEntries(items.map((item) => [item.itemId, item]))
-          });
+      if (!replace) nextWatermark = Math.max(watermark.current ?? -1, nextWatermark ?? -1);
       watermark.current = nextWatermark;
       loadedPolicy.current = detail.session.policyRevision;
       loadRetryAttempt.current = 0;
       // Live envelopes may arrive during a read. Keep their cursor and
       // request another delta instead of replacing their newer evidence.
-      if (replace && !initialEnvelopes.current.some((entry) => entry.kind === 'events'))
+      if (replace && !initialEnvelopes.current.entries.some((entry) => entry.kind === 'events'))
         cursorRef.current = snapshotCursor;
       accessRevoked.current = false;
       dispatch({
         type: 'detailLoaded',
         detail,
-        items: merged,
+        items,
         through: nextWatermark,
         conversationEvents,
         accessRestored: true
@@ -524,8 +549,8 @@ export function useSessionView(
       )
         reloadRequested.current = true;
       initialSnapshotReady.current = true;
-      const buffered = initialEnvelopes.current;
-      initialEnvelopes.current = [];
+      const buffered = initialEnvelopes.current.entries;
+      initialEnvelopes.current = openingBuffer();
       for (const envelope of buffered) applyTailEnvelope(envelope);
       if (openingSnapshot && !embeddedRef.current) completeOpening?.(sessionId);
     } catch (error) {
@@ -581,7 +606,8 @@ export function useSessionView(
     loadedPolicy.current = undefined;
     initialSnapshotReady.current = false;
     openingCursors.current = {};
-    initialEnvelopes.current = [];
+    initialEnvelopes.current = openingBuffer();
+    itemHead.current = -1;
     // Subscribe alongside the initial read. Authorized frames stay buffered until
     // the snapshot is ready, including the first (non-replayable) text fragment.
     setStreamScope(sessionId ? `${accessEpoch.current}:${identity}:${sessionId}` : undefined);
@@ -609,54 +635,62 @@ export function useSessionView(
 
   // Item changes during a run are frequent. They only need the item delta
   // past the loaded watermark, not the session detail and input pages.
-  const loadItems = useCallback(async () => {
-    if (!sessionId || watermark.current === undefined) return;
-    if (loadingRef.current || itemsLoad.current) return;
-    const controller = new AbortController();
-    itemsLoad.current = controller;
-    const ticket = itemEvents.current;
-    const policy = loadedPolicy.current;
-    const current = () =>
-      !controller.signal.aborted &&
-      activeSession.current === sessionId &&
-      activeIdentity.current === identity;
-    let again = false;
-    try {
-      let after = watermark.current;
-      const items: import('./types').SessionItemView[] = [];
-      let conversationEvents: import('@keeco/contracts').SessionConversationEvent[] | undefined;
-      for (;;) {
-        const page = await getSessionItems(sessionId, {
-          conversation: true,
-          limit: 200,
-          after,
-          signal: controller.signal
-        });
-        if (!current()) return;
-        if (page.policyRevision !== undefined && page.policyRevision !== policy) {
-          void loadDetail();
-          return;
+  const loadItems = useCallback(
+    async (previousTicket?: number) => {
+      if (!sessionId || watermark.current === undefined) return;
+      if (loadingRef.current || itemsLoad.current) return;
+      const controller = new AbortController();
+      itemsLoad.current = controller;
+      const ticket = itemHead.current;
+      const policy = loadedPolicy.current;
+      const current = () =>
+        !controller.signal.aborted &&
+        activeSession.current === sessionId &&
+        activeIdentity.current === identity;
+      let again = false;
+      try {
+        let after = watermark.current;
+        const items: import('./types').SessionItemView[] = [];
+        let conversationEvents: import('@keeco/contracts').SessionConversationEvent[] | undefined;
+        for (;;) {
+          const page = await getSessionItems(sessionId, {
+            conversation: true,
+            limit: 200,
+            after,
+            signal: controller.signal
+          });
+          if (!current()) return;
+          if (page.policyRevision !== undefined && page.policyRevision !== policy) {
+            void loadDetail();
+            return;
+          }
+          items.push(...page.items);
+          if (page.conversationEvents) (conversationEvents ??= []).push(...page.conversationEvents);
+          const advanced = page.through > after;
+          after = Math.max(after, page.through);
+          if (!page.hasMore || !advanced) break;
         }
-        items.push(...page.items);
-        if (page.conversationEvents) (conversationEvents ??= []).push(...page.conversationEvents);
-        const advanced = page.through > after;
-        after = Math.max(after, page.through);
-        if (!page.hasMore || !advanced) break;
+        if (!current() || watermark.current === undefined) return;
+        watermark.current = Math.max(watermark.current, after);
+        dispatch({ type: 'itemsLoaded', items, conversationEvents });
+        // Publish available steps first. A notification may beat projection,
+        // but a non-projecting event must not cause an endless read loop.
+        if (ticket > watermark.current && ticket === itemHead.current && ticket !== previousTicket)
+          await delay(200, controller.signal);
+        again =
+          current() && itemHead.current > watermark.current && itemHead.current !== previousTicket;
+      } catch (error) {
+        if (current()) {
+          if (error instanceof ApiError && [401, 403, 404].includes(error.status)) revokeAccess();
+          else void loadDetail();
+        }
+      } finally {
+        if (itemsLoad.current === controller) itemsLoad.current = null;
       }
-      if (!current() || watermark.current === undefined) return;
-      watermark.current = Math.max(watermark.current, after);
-      dispatch({ type: 'itemsLoaded', items, conversationEvents });
-      again = itemEvents.current !== ticket;
-    } catch (error) {
-      if (current()) {
-        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) revokeAccess();
-        else void loadDetail();
-      }
-    } finally {
-      if (itemsLoad.current === controller) itemsLoad.current = null;
-    }
-    if (again) void loadItems();
-  }, [sessionId, identity, loadDetail, revokeAccess]);
+      if (again) void loadItems(ticket);
+    },
+    [sessionId, identity, loadDetail, revokeAccess]
+  );
 
   // React can batch a page and the next event, leaving itemsBehind true
   // across commits. Rearm on a completed fold, never on each tail event.
@@ -926,13 +960,7 @@ export function useSessionView(
                   cursorRef.current = envelope.page.cursor;
                 }
                 if (!initialSnapshotReady.current) {
-                  // Bound provisional memory. Durable history can be re-read;
-                  // a dropped preview remains visibly incomplete, never guessed.
-                  if (initialEnvelopes.current.length >= 512) {
-                    initialEnvelopes.current.shift();
-                    reloadRequested.current = true;
-                  }
-                  initialEnvelopes.current.push(envelope);
+                  if (!initialEnvelopes.current.append(envelope)) reloadRequested.current = true;
                 } else applyTailEnvelope(envelope);
               },
               onServerError: (code) => {

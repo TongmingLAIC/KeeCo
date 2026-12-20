@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { PluginServiceAccounts } from './PluginServiceAccounts';
+import { PluginConnectionOverview } from '@keeco/components/advanced/market/PluginAccountRow';
 const request = vi.hoisted(() => vi.fn());
 const owner = '019a15af-3605-7401-91ec-ffc8191cc668';
 vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: { accountId: owner } }) }));
@@ -56,24 +57,81 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
-function setup(readOnly = false, compact = false) {
+function setup(readOnly = false, compact = false, header?: HTMLElement | null) {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter>
-          <PluginServiceAccounts
-            provider="gitee"
-            presentation={giteeAccountPresentation}
-            readOnly={readOnly}
-            compact={compact}
-          />
+          <PluginConnectionOverview.Provider
+            value={
+              header === undefined
+                ? null
+                : { header, scope: 'Gitee 账号', permission: '写入需逐项确认。' }
+            }
+          >
+            <PluginServiceAccounts
+              provider="gitee"
+              presentation={giteeAccountPresentation}
+              readOnly={readOnly}
+              compact={compact}
+            />
+          </PluginConnectionOverview.Provider>
         </MemoryRouter>
       </ConfigProvider>
     </QueryClientProvider>
   );
 }
+
+it('keeps the connection action in the account card when there is no header slot', async () => {
+  rows = [];
+  setup(false, true, null);
+  fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+  expect(request.mock.calls.every(([, body]) => !body?.action)).toBe(true);
+});
+
+it('uses one management action when multiple accounts share the permissions dialog', async () => {
+  const header = document.createElement('header');
+  rows = [
+    connection,
+    {
+      ...connection,
+      connectionId: '019a15af-3605-7400-91ec-ffc8191cc672',
+      status: 'active',
+      accountLabel: 'Gitee · second'
+    }
+  ];
+  setup(false, true, header);
+  await screen.findByText('2 个账号');
+  expect(screen.queryByRole('button', { name: /管理连接|管理权限/ })).toBeNull();
+  fireEvent.click(within(header).getByRole('button', { name: '管理连接' }));
+  const panel = within(await screen.findByRole('dialog'));
+  expect(panel.getByText('second')).toBeTruthy();
+  expect(panel.getByText('owner')).toBeTruthy();
+  expect(panel.getByRole('button', { name: '连接另一个账号' })).toBeTruthy();
+});
+
+it('keeps an expired account out of the connected state and preserves its review and permission actions', async () => {
+  const header = document.createElement('header');
+  setup(false, true, header);
+  await screen.findByText('Gitee 账号');
+  expect(screen.getByText('owner')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '管理连接' })).toBeNull();
+  expect(within(header).getByText('授权已过期')).toBeTruthy();
+  expect(screen.queryByText('已连接')).toBeNull();
+  fireEvent.click(within(header).getByRole('button', { name: '管理连接' }));
+  const review = within(await screen.findByRole('dialog'));
+  expect(review.getByText('owner')).toBeTruthy();
+  expect(review.getByRole('button', { name: '重新授权' })).toBeTruthy();
+  fireEvent.click(review.getByRole('button', { name: '完成' }));
+  fireEvent.click(screen.getByRole('button', { name: /代码仓库访问权限.*管理权限/ }));
+  expect(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: '连接另一个账号' })
+  ).toBeTruthy();
+  expect(request.mock.calls.every(([, body]) => !body?.action)).toBe(true);
+});
 it('keeps expired accounts recoverable through the fixed provider without claiming legacy OAuth', async () => {
   setup();
   await screen.findByText('owner');

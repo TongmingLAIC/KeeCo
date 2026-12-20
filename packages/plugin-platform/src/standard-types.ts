@@ -260,14 +260,30 @@ export interface StandardState {
   controls: StandardControl[];
   audits: StandardAudit[];
 }
+export type StandardResourceView = Pick<
+  StandardState,
+  'installations' | 'revisions' | 'controls' | 'audits'
+>;
+export type StandardResourceSelection = 'history' | 'installations' | { installationId: string };
+export type StandardMutation = 'lifecycle' | { importId: string };
 export interface StandardPluginStore {
   /** Trusted host identity lookup. Resource tenancy never defines personal ownership. */
   ownerOf(tenantId: string): Promise<PluginOwner>;
   readonly standardDurability: 'memory' | 'durable';
   /** Synchronous mutation under one tenant-scoped durable transaction. No resource IO in this callback. */
-  transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T>;
+  transactStandard<T>(
+    tenantId: string,
+    mutate: (state: StandardState) => T,
+    hint?: StandardMutation
+  ): Promise<T>;
   /** Read-only snapshot under the same partition invariants. Never writes the owner document. */
   readStandard?<T>(tenantId: string, read: (state: StandardState) => T): Promise<T>;
+  /** Same partition fence as readStandard, with no package documents and only the requested installations. */
+  readStandardResources?<T>(
+    tenantId: string,
+    selection: StandardResourceSelection,
+    read: (state: StandardResourceView) => T
+  ): Promise<T>;
   /** Bounded scan of durable activation/release transitions left by any process. */
   pendingStandardTransitions(
     limit: number,
@@ -276,7 +292,8 @@ export interface StandardPluginStore {
   /** Stable forward-only scan for process-owned resource restoration at host startup. */
   activeStandardInstallations(
     limit: number,
-    after?: { tenantId: string; installationId: string }
+    after?: { tenantId: string; installationId: string },
+    packageKeys?: readonly string[]
   ): Promise<{ tenantId: string; installationId: string }[]>;
   /** Serialize owner IO for one installation across API processes. */
   withStandardTransitionLock<T>(

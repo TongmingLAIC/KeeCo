@@ -27,11 +27,13 @@ export function MatterFactDetails({
   sourceRef,
   recordedAt,
   occurredAt,
+  recordedBy,
   recordKey
 }: {
   sourceRef: string;
   recordedAt: string;
   occurredAt?: string;
+  recordedBy?: string;
   recordKey?: string;
 }) {
   return (
@@ -59,6 +61,12 @@ export function MatterFactDetails({
             </time>
           </dd>
         </div>
+        {recordedBy ? (
+          <div>
+            <dt>记录人</dt>
+            <dd>{recordedBy}</dd>
+          </div>
+        ) : null}
         {occurredAt ? (
           <div>
             <dt>发生时间</dt>

@@ -3,6 +3,8 @@ import type { ComponentType, ReactNode } from 'react';
 import type { PluginCatalogSection } from '@keeco/contracts';
 
 type Display = {
+  detailParams?: Record<string, string>;
+  searchAliases?: string[];
   examples?: (string | { title: string; prompt: string })[];
   preview?: {
     title: string;

@@ -1,4 +1,10 @@
-import { capabilityRelevanceFloor, createCapabilityScorer, sameOwnerBoost } from '@keeco/contracts';
+import {
+  capabilityRelevanceFloor,
+  capabilityTerm,
+  createCapabilityScorer,
+  sameOwnerBoost,
+  translatedCapabilityNames
+} from '@keeco/contracts';
 import type { ModelToolSpec } from '@keeco/agent-runtime';
 
 export const defaultToolSearchLimit = 5;
@@ -99,51 +105,91 @@ export function rankToolQuery(
   const corpus =
     context.corpus && context.corpus !== tools ? context.corpus.map(indexTool) : indexed;
   const { words, score: scoreEntry } = createCapabilityScorer(input.query ?? '', corpus);
+  const query = input.query?.trim().toLowerCase();
+  const namespace = (id: string) => id.toLowerCase().split('.').slice(0, -1).map(capabilityTerm);
+  const namespaces = new Set((context.corpus ?? tools).flatMap(({ id }) => namespace(id)));
+  const subjects = new Set([...words].map(capabilityTerm).filter((word) => namespaces.has(word)));
+  const latin = [...words].filter((word) => /^[a-z0-9]+$/u.test(word)).length;
   const owner = context.owner ?? ((tool: ModelToolSpec) => tool.id.split('.')[0]!);
-  const matches = tools
+  const scored = tools
     .map((tool, index) => {
-      const { score, purposeMatch } = scoreEntry(indexed[index]!);
+      const { score, purposeMatch, wordMatches, nameMatches, objectMatch } = scoreEntry(
+        indexed[index]!
+      );
+      const subject = new Set(namespace(tool.id).filter((word) => subjects.has(word))).size;
       return {
         id: tool.id,
         owner: owner(tool),
         score: score * (context.related?.(tool) ? RELATED_BOOST : 1),
+        action: nameMatches > subject,
+        subject,
+        wordMatches,
+        objectMatch,
         index,
         purposeMatch: sources.includes(tool.id) || purposeMatch
       };
     })
     .filter((tool) => tool.score > 0 || sources.includes(tool.id));
-  const best = matches.reduce<(typeof matches)[number] | undefined>(
-    (top, tool) => (!top || tool.score > top.score ? tool : top),
+  // A matching namespace identifies the object of an operation. A bare
+  // action on another object or a schema example cannot identify it.
+  const closest = scored.reduce((count, tool) => Math.max(count, tool.subject), 0);
+  const corroborated = scored.some((tool) => tool.wordMatches >= 2);
+  // For a localized request an action alone cannot displace an object
+  // named in the catalog. Keep action-only discovery when no object matches.
+  const localized = !latin && scored.some((tool) => tool.objectMatch);
+  const matches = scored.filter((tool) => {
+    if (sources.includes(tool.id) || tool.id.toLowerCase() === query) return true;
+    if (localized) return tool.objectMatch;
+    if (subjects.size && words.size > 1) return tool.subject === closest;
+    if (latin < 2 || (latin === 2 && corroborated)) return true;
+    return tool.wordMatches >= 2;
+  });
+  // With the object fixed, prefer a named action. Localized purpose text
+  // can disambiguate siblings when no identifier declares that action.
+  const namedAction = matches.some((tool) => tool.subject && tool.action);
+  for (const tool of matches) {
+    if (!tool.subject) continue;
+    if (!namedAction)
+      tool.action = [...translatedCapabilityNames(indexed[tool.index]!.description)].some((term) =>
+        words.has(term)
+      );
+    if (tool.action) tool.score *= 2;
+  }
+  type Match = (typeof matches)[number];
+  const compare = (a: Match, b: Match) =>
+    b.score - a.score || Number(b.action) - Number(a.action) || a.index - b.index;
+  const best = matches.reduce<Match | undefined>(
+    (top, tool) => (!top || compare(tool, top) < 0 ? tool : top),
     undefined
   );
   for (const tool of matches) if (tool.owner === best!.owner) tool.score *= sameOwnerBoost;
   // Parameter examples often mention unrelated tools. Use schema-only matches
   // as a fallback, or when the caller explicitly asks for a broader selection.
   const usePurpose = input.limit === undefined && matches.some((tool) => tool.purposeMatch);
-  const ranked = matches
-    .filter((tool) => !usePurpose || tool.purposeMatch)
-    .sort((a, b) => b.score - a.score || a.index - b.index);
+  const ranked = matches.filter((tool) => !usePurpose || tool.purposeMatch).sort(compare);
   // Providers commonly add format or product keywords and a default limit
   // around an operation name. A unique, whole operation token still identifies
   // its schema. Ambiguous names and purpose-only queries retain ranked results.
-  const query = input.query?.trim().toLowerCase();
   const exact = ranked.filter(({ id }) => id.toLowerCase() === query);
-  const namespaces = new Set(tools.flatMap(({ id }) => id.toLowerCase().split('.').slice(0, -1)));
-  const named = exact.length
-    ? exact
-    : ranked.filter(({ id }) => {
-        const suffix = id.toLowerCase().split('.').at(-1)!;
-        return (
-          suffix === query || (suffix.length >= 5 && !namespaces.has(suffix) && words.has(suffix))
-        );
-      });
+  const explicitlyNamed = ({ id }: { id: string }) => {
+    const suffix = id.toLowerCase().split('.').at(-1)!;
+    return (
+      suffix === query ||
+      (suffix.length >= 5 && !namespaces.has(capabilityTerm(suffix)) && words.has(suffix))
+    );
+  };
+  const named = exact.length ? exact : ranked.filter(explicitlyNamed);
   // "web search" describes a source. A local *.search suffix cannot identify it,
   // even when it is the only literal operation name in the catalog.
   const preferred =
     !exact.length && named.every(({ id }) => id.endsWith('.search'))
       ? sources.flatMap((id) => ranked.filter((tool) => tool.id === id))
       : [];
-  if (!preferred.length && named.length === 1)
+  if (
+    !preferred.length &&
+    named.length === 1 &&
+    (exact.length || (context.corpus ?? tools).filter(explicitlyNamed).length === 1)
+  )
     return { names: [named[0]!.id], matchCount: matches.length };
   // An unstated limit asks for what fits the purpose, not for five definitions:
   // every loaded schema is resent with each later model request.

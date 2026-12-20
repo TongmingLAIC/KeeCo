@@ -27,7 +27,7 @@ import {
   useInfiniteQuery,
   type InfiniteData
 } from '@tanstack/react-query';
-import type { PeerConnectionsStatus } from '@keeco/contracts';
+import { peerErrorMessage, type PeerConnectionsStatus } from '@keeco/contracts';
 import {
   Alert,
   Button,
@@ -354,14 +354,19 @@ export function LocalPeerConnections({
                 pair.connection.state === 'connecting'
                   ? '正在连接…'
                   : pair.connection.state === 'blocked'
-                    ? '连接已停止，请检查身份或访问权限'
+                    ? pair.connection.error
+                      ? '连接已停止，请检查身份或访问权限（{{v0}}）'
+                      : '连接已停止，请检查身份或访问权限'
                     : pair.connection.state === 'unavailable'
-                      ? '暂时无法连接，可重试检查连接'
+                      ? pair.connection.error
+                        ? '暂时无法连接，可重试检查连接（{{v0}}）'
+                        : '暂时无法连接，可重试检查连接'
                       : pair.connection.path === 'webrtc-direct'
                         ? '最近通过直连访问'
                         : pair.connection.path === 'wss-relay'
                           ? '最近通过连接服务访问'
-                          : '最近通过附近网络访问'
+                          : '最近通过附近网络访问',
+                pair.connection.error ? { v0: peerErrorMessage(pair.connection.error) } : undefined
               )}
               {' · '}
               {new Date(pair.connection.observedAt).toLocaleTimeString()}
@@ -659,6 +664,11 @@ export function LocalPeerConnections({
     data.remoteAvailable === false ||
     (listening && !data.clientOnly);
   const deviceLabel = data.device?.label || data.defaultDeviceLabel || interfaceCopy('本机设备');
+  const cancel = (
+    <Button className="keeco-decision-cancel" disabled={busy} onClick={close}>
+      {interfaceCopy('取消')}
+    </Button>
+  );
   const dialogDevice =
     dialog === 'certificate'
       ? deviceLabel
@@ -899,22 +909,26 @@ export function LocalPeerConnections({
           {dialog === 'certificate' && data.device && (
             <>
               <p>{interfaceCopy('重新签发后，现有连接和授权将失效。请重新连接设备。')}</p>
-              <Button
-                type="primary"
-                loading={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await command('renew-certificate', {
-                      fingerprint: data.device!.fingerprint,
-                      confirmRePair: true
-                    });
-                    setDialog(null);
-                    setNotice(interfaceCopy('证书已重新签发，请重新连接设备。'));
-                  })
-                }
-              >
-                {interfaceCopy('确认重新签发')}
-              </Button>
+              <div className="keeco-decision-actions">
+                {cancel}
+                <Button
+                  type="primary"
+                  danger
+                  loading={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await command('renew-certificate', {
+                        fingerprint: data.device!.fingerprint,
+                        confirmRePair: true
+                      });
+                      setDialog(null);
+                      setNotice(interfaceCopy('证书已重新签发，请重新连接设备。'));
+                    })
+                  }
+                >
+                  {interfaceCopy('确认重新签发')}
+                </Button>
+              </div>
             </>
           )}
           {dialog === 'grant' && (
@@ -1154,78 +1168,81 @@ export function LocalPeerConnections({
                   ]}
                 />
               </label>
-              <Button
-                type="primary"
-                loading={busy}
-                disabled={
-                  ['resource.sync', 'resource.handoff', 'session.access'].includes(grantAction) &&
-                  (!syncResources.length || syncCatalog.isError)
-                }
-                onClick={() =>
-                  void run(async () => {
-                    if (grantAction === 'resource.handoff' && syncKind === 'model-config') return;
-                    await command('grant', {
-                      pairingId,
-                      resourceId: data.device!.deviceId,
-                      action: grantAction,
-                      purpose:
-                        grantAction === 'session.access'
-                          ? '会话访问'
-                          : grantAction === 'resource.handoff'
-                            ? '转移内容'
-                            : grantAction === 'resource.sync'
-                              ? '内容同步'
-                              : grantAction === 'task.execute'
-                                ? '任务执行'
-                                : grantAction === 'agent-groups.read'
-                                  ? '读取本机智能体群目录'
-                                  : '设备状态',
-                      ...(grantAction === 'session.access'
-                        ? { session: { sessionIds: syncResources, actions: sessionActions } }
-                        : {}),
-                      ...(grantAction === 'resource.handoff'
-                        ? { handoff: { resourceKind: syncKind, resourceIds: syncResources } }
-                        : {}),
-                      ...(grantAction === 'resource.sync'
-                        ? {
-                            sync: {
-                              resourceKind: syncKind,
-                              resourceIds: syncResources,
-                              includeContent: [
-                                'document',
-                                'artifact',
-                                'memory',
-                                'session'
-                              ].includes(syncKind),
-                              allowImport:
-                                syncImport &&
-                                ['document', 'artifact', 'memory', 'session'].includes(syncKind),
-                              retentionSeconds: ttl
+              <div className="keeco-decision-actions">
+                {cancel}
+                <Button
+                  type="primary"
+                  loading={busy}
+                  disabled={
+                    ['resource.sync', 'resource.handoff', 'session.access'].includes(grantAction) &&
+                    (!syncResources.length || syncCatalog.isError)
+                  }
+                  onClick={() =>
+                    void run(async () => {
+                      if (grantAction === 'resource.handoff' && syncKind === 'model-config') return;
+                      await command('grant', {
+                        pairingId,
+                        resourceId: data.device!.deviceId,
+                        action: grantAction,
+                        purpose:
+                          grantAction === 'session.access'
+                            ? '会话访问'
+                            : grantAction === 'resource.handoff'
+                              ? '转移内容'
+                              : grantAction === 'resource.sync'
+                                ? '内容同步'
+                                : grantAction === 'task.execute'
+                                  ? '任务执行'
+                                  : grantAction === 'agent-groups.read'
+                                    ? '读取本机智能体群目录'
+                                    : '设备状态',
+                        ...(grantAction === 'session.access'
+                          ? { session: { sessionIds: syncResources, actions: sessionActions } }
+                          : {}),
+                        ...(grantAction === 'resource.handoff'
+                          ? { handoff: { resourceKind: syncKind, resourceIds: syncResources } }
+                          : {}),
+                        ...(grantAction === 'resource.sync'
+                          ? {
+                              sync: {
+                                resourceKind: syncKind,
+                                resourceIds: syncResources,
+                                includeContent: [
+                                  'document',
+                                  'artifact',
+                                  'memory',
+                                  'session'
+                                ].includes(syncKind),
+                                allowImport:
+                                  syncImport &&
+                                  ['document', 'artifact', 'memory', 'session'].includes(syncKind),
+                                retentionSeconds: ttl
+                              }
                             }
-                          }
-                        : {}),
-                      ...(grantAction === 'task.execute'
-                        ? {
-                            execution: {
-                              maxCalls: taskCalls,
-                              runDeadlineMs: taskSeconds * 1000,
-                              budgetCents: taskBudget,
-                              ...(taskTools.length ? { capabilities: taskTools } : {}),
-                              ...(taskRespond ? { respond: true } : {}),
-                              ...(taskApproval === 'always_ask'
-                                ? { approvalMode: taskApproval }
-                                : {})
+                          : {}),
+                        ...(grantAction === 'task.execute'
+                          ? {
+                              execution: {
+                                maxCalls: taskCalls,
+                                runDeadlineMs: taskSeconds * 1000,
+                                budgetCents: taskBudget,
+                                ...(taskTools.length ? { capabilities: taskTools } : {}),
+                                ...(taskRespond ? { respond: true } : {}),
+                                ...(taskApproval === 'always_ask'
+                                  ? { approvalMode: taskApproval }
+                                  : {})
+                              }
                             }
-                          }
-                        : {}),
-                      ttlSeconds: ttl
-                    });
-                    setDialog(null);
-                  })
-                }
-              >
-                {interfaceCopy('确认授权')}
-              </Button>
+                          : {}),
+                        ttlSeconds: ttl
+                      });
+                      setDialog(null);
+                    })
+                  }
+                >
+                  {interfaceCopy('确认授权')}
+                </Button>
+              </div>
             </>
           )}
           {dialog === 'revoke' && (
@@ -1237,20 +1254,23 @@ export function LocalPeerConnections({
                     : '停止此设备访问本机已授权资源。'
                 )}
               </p>
-              <Button
-                type="primary"
-                danger
-                loading={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await command('revoke', { pairingId });
-                    setDetailId(null);
-                    setDialog(null);
-                  })
-                }
-              >
-                {interfaceCopy('确认撤销')}
-              </Button>
+              <div className="keeco-decision-actions">
+                {cancel}
+                <Button
+                  type="primary"
+                  danger
+                  loading={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await command('revoke', { pairingId });
+                      setDetailId(null);
+                      setDialog(null);
+                    })
+                  }
+                >
+                  {interfaceCopy('确认撤销')}
+                </Button>
+              </div>
             </>
           )}
         </div>

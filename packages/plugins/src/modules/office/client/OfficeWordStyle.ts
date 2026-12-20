@@ -245,12 +245,17 @@ export const WORD_HIGHLIGHT_COLORS: Record<string, string> = {
 export function wordTextStyle(format: TextFormat): CSSProperties {
   const script = format.verticalAlign === 'superscript' || format.verticalAlign === 'subscript';
   const underline = underlineStyle(format.underline);
+  // characterScale (w:w) widens/narrows the run; 100% is the implicit default.
+  const scale =
+    format.characterScale && format.characterScale !== 100 ? format.characterScale / 100 : 1;
   return {
     fontSize: format.fontSizePt
-      ? `${format.fontSizePt * (script ? 0.75 : 1)}pt`
+      ? `${format.fontSizePt * (script ? 0.75 : 1) * scale}pt`
       : script
-        ? '0.75em'
-        : undefined,
+        ? `${0.75 * scale}em`
+        : scale !== 1
+          ? `${scale}em`
+          : undefined,
     fontWeight: format.bold === undefined ? undefined : format.bold ? 700 : 400,
     fontStyle: format.italic === undefined ? undefined : format.italic ? 'italic' : 'normal',
     // Native styles use the same lowered baseline; compound styles use a custom pattern.

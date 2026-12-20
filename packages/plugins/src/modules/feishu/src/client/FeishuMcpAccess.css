@@ -21,7 +21,7 @@
   block-size: var(--keeco-touch-target);
   border-radius: var(--keeco-radius-lg);
   background: var(--keeco-color-bg-container);
-  color: var(--keeco-color-primary);
+  color: var(--keeco-color-primary-on-soft);
 }
 .feishu-mcp-access-summary {
   display: grid;

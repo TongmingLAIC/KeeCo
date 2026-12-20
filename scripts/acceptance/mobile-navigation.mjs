@@ -108,7 +108,11 @@ try {
   await composer.blur();
   await page.screenshot({ path: join(evidence, 'home.png') });
   report.checks.push('featured project uses its project management route');
-  await page.getByRole('button', { name: '搜索全部内容', exact: true }).click();
+  await page
+    .locator('.home-mobile-header')
+    .getByRole('button', { name: '添加', exact: true })
+    .click();
+  await page.getByRole('menuitem', { name: '搜索', exact: true }).click();
   await page.getByRole('dialog').waitFor();
   await page.getByRole('combobox', { name: '搜索工作空间内容' }).fill('梳理');
   await page.getByRole('option', { name: /梳理移动端首页布局/ }).waitFor();

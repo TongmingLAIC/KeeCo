@@ -429,6 +429,13 @@ export function TodoProject({
           项目读取失败。<Button onClick={() => void projects.refetch()}>重试</Button>
         </StatusNotice>
       )}
+      {projects.data && !projects.data.available && (
+        <StatusNotice as="span" tone="warning" role="status">
+          {projects.data.unavailableReason === 'identity_unavailable'
+            ? interfaceCopy('暂时无法验证项目权限，请检查登录状态。')
+            : interfaceCopy('项目暂不可用，请稍后重试。')}
+        </StatusNotice>
+      )}
     </label>
   );
 }
