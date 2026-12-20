@@ -896,6 +896,15 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
     for (let row = area.top; row <= area.bottom; row++) if (!hiddenRows.has(row)) count++;
     return Math.max(1, count);
   };
+  // A merge's value lives at its stored top-left; when that cell is hidden the
+  // visible part would vanish, so anchor it on the first shown column/row.
+  const mergeAnchor = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let column = area.left;
+    while (column <= area.right && hiddenColumns.has(sheetColumnName(column))) column++;
+    let row = area.top;
+    while (row <= area.bottom && hiddenRows.has(row)) row++;
+    return { column, row };
+  };
   const cellStyle = (format: XlsxCellFormat | undefined): CSSProperties => {
     if (!format) return {};
     const fillPattern = sheetFillPatternImage(format.fillPattern);
@@ -998,12 +1007,18 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
             >
               {hideHeaders ? null : <th scope="row">{row}</th>}
               {columns.map((column) => {
-                const cell = values.get(`${column}${row}`);
                 const merge = mergeAt(column, row);
+                const anchor = merge ? mergeAnchor(merge) : undefined;
                 // A covered (non-anchor) cell of a merged area is dropped; the
                 // anchor spans the whole area.
-                if (merge && (merge.left !== columnNumber(column) || merge.top !== row))
+                if (merge && (columnNumber(column) !== anchor!.column || row !== anchor!.row))
                   return null;
+                // The merge keeps the stored top-left's value and format even
+                // when that cell is the one hidden.
+                const source = merge
+                  ? `${sheetColumnName(merge.left)}${merge.top}`
+                  : `${column}${row}`;
+                const cell = values.get(source);
                 // Match the grid and print preview: a deferred formula shows its
                 // placeholder, showFormulas prints the formula, and showZeros=false
                 // blanks a numeric zero.
@@ -1022,7 +1037,7 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                 // emphasis as inherited display; the cell's own format overrides
                 // it, matching the grid.
                 const format: XlsxCellFormat = {
-                  ...sheetTableCellFormat(sheet.tables, `${column}${row}`),
+                  ...sheetTableCellFormat(sheet.tables, source),
                   ...cell?.format
                 };
                 const rotation = format.textRotation;
