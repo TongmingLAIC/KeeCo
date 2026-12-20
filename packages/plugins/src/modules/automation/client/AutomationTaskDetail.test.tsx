@@ -71,3 +71,19 @@ it('says a task has not run yet when it carries no last run', () => {
   expect(term).toBeTruthy();
   expect(term!.nextElementSibling?.textContent).toBe('尚未执行');
 });
+
+it('shows when a change-triggered task last checked its source', () => {
+  const checkedAt = '2026-12-20T01:30:00.000Z';
+  const { container } = show({
+    frequency: { kind: 'change', source: 'feishu', timezone: 'Asia/Shanghai' },
+    observation: { status: 'waiting', checkedAt }
+  });
+  // A change task's "下次执行" only says it is waiting on the source; the engine
+  // records when it last checked, and the detail must surface that freshness.
+  const term = [...container.querySelectorAll('dt')].find(
+    (node) => node.textContent === '下次执行'
+  );
+  expect(term).toBeTruthy();
+  const time = term!.nextElementSibling?.querySelector('time');
+  expect(time?.getAttribute('datetime')).toBe(checkedAt);
+});
