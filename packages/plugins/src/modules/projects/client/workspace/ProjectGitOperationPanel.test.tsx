@@ -103,6 +103,15 @@ it('does not enable continuation for unresolved conflicts and explains unavailab
     true
   );
 });
+it('names the branch the in-progress operation applies to', async () => {
+  vi.mocked(getProjectGitOperation).mockResolvedValue(review({ branch: 'feature/login' }));
+  render(
+    <ProjectGitOperationPanel projectId="p" revision={1} disabled={false} onChanged={vi.fn()} />
+  );
+  // The review carries the branch Git is operating on; the panel otherwise
+  // only names the operation, so the branch context is lost.
+  await screen.findByText((text) => text.includes('feature/login'));
+});
 it('reports partial or unknown execution without claiming completion', async () => {
   vi.mocked(getProjectGitOperation).mockResolvedValue(
     review({ kind: 'rebase', step: 2, total: 3 })
