@@ -564,7 +564,7 @@ export function OfficeSheetPrintPreview({
                   <img
                     alt={
                       chart.dataSourceDeleted?.length || chart.titleSourceDeleted
-                        ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}）`
+                        ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}：${[...(chart.titleSourceDeleted ? [interfaceCopy('标题')] : []), ...(chart.dataSourceDeleted ?? [])].join('、')}）`
                         : chart.title || chart.name
                     }
                     src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}
