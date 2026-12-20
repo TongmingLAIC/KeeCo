@@ -1,7 +1,4 @@
-import { MobileFileReader } from './MobileFileReader';
-import { useMobileForm } from '../../shared/hooks/useMobileForm';
-import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
-import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { useRetainedPortal } from '../../shared/hooks/useRetainedPortal';
 import { Button } from '@keeco/components/basic/Controls';
 import { parseBrowserUrl } from '@keeco/shared/browserAddress';
@@ -18,17 +15,17 @@ import {
   tabCloseTargets,
   type TabCloseAction
 } from './workspaceTabActions';
-import { EditorActionBar } from '@keeco/components/advanced/EditorActionBar';
 import {
+  EditorActionBar,
   EditorTab,
   EditorTabAction,
   EditorTabHeader,
   EditorTabList,
   EditorTabMenu
-} from '@keeco/components/advanced/EditorTabStrip';
+} from '@keeco/components/advanced';
 import { Drawer, NameAvatar, SplitHandle } from '@keeco/components/basic';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   AppWindow,
   ChevronDown,
@@ -48,11 +45,18 @@ import {
   Target,
   Users,
   ListTree,
-  PanelRightClose
+  PanelRightClose,
+  TerminalSquare,
+  Store,
+  FolderKanban,
+  LibraryBig
 } from 'lucide-react';
 import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
 import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
+// The primary strip's layered-tab styling lives beside the container strip
+// styles; import it here so every WorkspaceTabs host loads both layers.
+import './ContainerViews.css';
 import { WorkspaceNewTabButton } from './WorkspaceNewTabButton';
 import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileType';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
@@ -60,7 +64,6 @@ import { workspaceTabLabel } from './workspaceTabLabel';
 import { WorkspaceTabVisibility } from './WorkspaceTabVisibility';
 import { workspaceResourceContribution } from './WorkspaceResourceContributions';
 import { workspaceResourcePolicy } from './workspaceResourceRegistry';
-import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 
 const toolIcons = {
   changes: FileDiff,
@@ -78,6 +81,7 @@ export function WorkspaceTabs({
   active,
   full,
   resize,
+  subTabs,
   onSelect,
   onPin,
   onRename,
@@ -94,7 +98,6 @@ export function WorkspaceTabs({
   renderTab,
   documentPane,
   documentTabKey,
-  directoryTab,
   hideLabel
 }: {
   scopeToken?: object;
@@ -102,6 +105,8 @@ export function WorkspaceTabs({
   active: string | null;
   full: boolean;
   resize?: OfficePreviewResize;
+  /** Nested container tabs; only their dirty preview pinning rides on the strip. */
+  subTabs?: SessionTab[];
   onSelect: (key: string) => void | boolean | Promise<void | boolean>;
   onPin?: (key: string) => void;
   onRename?: (key: string, title: string) => Promise<void>;
@@ -118,21 +123,28 @@ export function WorkspaceTabs({
   renderTab: (tab: SessionTab, actionsContainer: HTMLElement | null) => ReactNode;
   documentPane: ReactNode | ((actionsContainer: HTMLElement | null) => ReactNode);
   documentTabKey?: string;
-  directoryTab?: { title: string; tabId: string; panelId: string; toolbar: ReactNode };
   hideLabel?: string;
 }) {
   useInterfaceLanguage();
   const id = useId();
-  const compact = useMobileForm();
+  const compact = useCompactViewport();
   const retained = useRetainedPortal();
   const selected = tabs.find((tab) => tab.key === active);
   const canAddTab = !tabs.some((tab) => tab.kind === 'start');
+  // The start guide is a function state, not a strip tab: the "+" button at the
+  // strip's end opens it, so it never renders as (or competes with) a real tab.
+  const stripTabs = tabs.filter((tab) => tab.kind !== 'start');
+  const stripIndex = new Map(tabs.map((tab) => [tab.key, 0]));
+  {
+    let index = 0;
+    for (const tab of stripTabs) stripIndex.set(tab.key, index++);
+  }
   const tabList = useRef<HTMLDivElement>(null);
   const dirtyTabs = useDirtyFileTabs();
   useEffect(() => {
-    for (const tab of tabs)
+    for (const tab of [...tabs, ...(subTabs ?? [])])
       if (tab.kind === 'project-file' && tab.preview && dirtyTabs.has(tab.key)) onPin?.(tab.key);
-  }, [tabs, dirtyTabs, onPin]);
+  }, [tabs, subTabs, dirtyTabs, onPin]);
   const sorting = useTabReorder(tabList, onReorder, scopeToken, Boolean(active) && !compact);
   const closing = useRef<{ scopeToken?: object } | null>(null);
   const closedFocus = useRef<string | null>(null);
@@ -202,91 +214,20 @@ export function WorkspaceTabs({
     (tab) => tab.kind === 'document' && tab.key === documentTabKey
   );
   const documentActive = documentIndex >= 0 && active === documentTabKey;
-  const readOnly = useFileReadOnlyPresentation();
-  const mobileReader = compact && readOnly;
   const panelRole = compact ? 'region' : 'tabpanel';
   useEffect(() => {
     drag.current = null;
     setResizing(false);
   }, [active, full]);
-  async function navigateTabs(event: KeyboardEvent<HTMLElement>, key: string) {
-    if (
-      event.altKey &&
-      event.shiftKey &&
-      ['ArrowLeft', 'ArrowRight'].includes(event.key) &&
-      onReorder
-    ) {
-      const index = tabs.findIndex((tab) => tab.key === key);
-      if (index < 0) return;
-      event.preventDefault();
-      const target = tabs[index + (event.key === 'ArrowLeft' ? -1 : 1)];
-      if (target) onReorder(key, target.key, event.key === 'ArrowRight');
-      return;
-    }
-    if (event.key === 'Delete' && key !== directoryTab?.tabId) {
-      event.preventDefault();
-      void close(key);
-      return;
-    }
-    const keys = tabs.map((tab) => tab.key);
-    if (directoryTab) keys.unshift(directoryTab.tabId);
-    const index = keys.indexOf(key);
-    const next =
-      event.key === 'ArrowRight'
-        ? (index + 1) % keys.length
-        : event.key === 'ArrowLeft'
-          ? (index + keys.length - 1) % keys.length
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? keys.length - 1
-              : undefined;
-    if (next === undefined) return;
-    event.preventDefault();
-    const origin = event.currentTarget;
-    const targetKey = keys[next]!;
-    const request = ++keyboardSelection.current;
-    setKeyboardTarget(targetKey);
-    const toDirectory = targetKey === directoryTab?.tabId;
-    if (toDirectory) onHide();
-    else if ((await onSelect(targetKey)) === false) return;
-    // Do not move focus after a delayed selection if the user has moved elsewhere.
-    if (
-      keyboardSelection.current !== request ||
-      (document.activeElement !== origin &&
-        !(!origin.isConnected && document.activeElement === document.body))
-    )
-      return;
-    const target = toDirectory
-      ? document.getElementById(targetKey)
-      : [...(tabList.current?.querySelectorAll<HTMLElement>('[data-tab-key]') ?? [])]
-          .find((element) => element.dataset.tabKey === targetKey)
-          ?.querySelector<HTMLElement>('[role="tab"]');
-    target?.focus();
-  }
   function renderHeader() {
     return (
-      <EditorTabHeader>
+      <EditorTabHeader className="workspace-main-tabs">
         <EditorTabList
           ref={tabList}
-          aria-label={interfaceCopy(directoryTab ? '文件' : '协作内容')}
+          aria-label={interfaceCopy('工具面板主标签')}
           data-dragging={Boolean(sorting.draggingKey)}
         >
-          {directoryTab && (
-            <EditorTab
-              title={directoryTab.title}
-              icon={<FileTypeIcon name={directoryTab.title} folder />}
-              selected={!active}
-              tabProps={{
-                id: directoryTab.tabId,
-                'aria-controls': directoryTab.panelId,
-                tabIndex: active ? -1 : 0,
-                onClick: onHide,
-                onKeyDown: (event) => void navigateTabs(event, directoryTab.tabId)
-              }}
-            />
-          )}
-          {tabs.map((tab, index) => {
+          {stripTabs.map((tab, index) => {
             const label = workspaceTabLabel(tab, tabs);
             const site =
               tab.kind === 'interaction-resource' &&
@@ -315,9 +256,21 @@ export function WorkspaceTabs({
                             ? Package
                             : tab.kind === 'project-files'
                               ? FolderTree
-                              : tab.kind === 'start'
-                                ? Plus
-                                : FileText;
+                              : tab.kind === 'market'
+                                ? Store
+                                : tab.kind === 'project-details'
+                                  ? FolderKanban
+                                  : tab.kind === 'materials'
+                                    ? LibraryBig
+                                    : tab.kind === 'start'
+                                    ? Plus
+                                    : tab.kind === 'editor-container'
+                                      ? FolderTree
+                                      : tab.kind === 'browser-container'
+                                        ? Globe
+                                        : tab.kind === 'terminal-container'
+                                          ? TerminalSquare
+                                          : FileText;
             return (
               <EditorTabMenu
                 key={tab.key}
@@ -407,16 +360,67 @@ export function WorkspaceTabs({
                       void onSelect(tab.key);
                     },
                     onDoubleClick: () => onPin?.(tab.key),
-                    onKeyDown: (event) => void navigateTabs(event, tab.key)
+                    onKeyDown: async (event) => {
+                      if (
+                        event.altKey &&
+                        event.shiftKey &&
+                        ['ArrowLeft', 'ArrowRight'].includes(event.key) &&
+                        onReorder
+                      ) {
+                        event.preventDefault();
+                        const target = tabs[index + (event.key === 'ArrowLeft' ? -1 : 1)];
+                        if (target) onReorder(tab.key, target.key, event.key === 'ArrowRight');
+                        return;
+                      }
+                      const next =
+                        event.key === 'ArrowRight'
+                          ? (index + 1) % stripTabs.length
+                          : event.key === 'ArrowLeft'
+                            ? (index + stripTabs.length - 1) % stripTabs.length
+                            : event.key === 'Home'
+                              ? 0
+                              : event.key === 'End'
+                                ? stripTabs.length - 1
+                                : undefined;
+                      if (next !== undefined) {
+                        event.preventDefault();
+                        const origin = event.currentTarget;
+                        const targetKey = stripTabs[next]!.key;
+                        const request = ++keyboardSelection.current;
+                        setKeyboardTarget(targetKey);
+                        if ((await onSelect(targetKey)) === false) return;
+                        if (
+                          keyboardSelection.current !== request ||
+                          (document.activeElement !== origin &&
+                            !(!origin.isConnected && document.activeElement === document.body))
+                        )
+                          return;
+                        // Position can change while opening a document. Focus its identity,
+                        // and only while the user still owns this keyboard interaction.
+                        [
+                          ...(tabList.current?.querySelectorAll<HTMLElement>('[data-tab-key]') ??
+                            [])
+                        ]
+                          .find((element) => element.dataset.tabKey === targetKey)
+                          ?.querySelector<HTMLElement>('[role="tab"]')
+                          ?.focus();
+                      }
+                      if (event.key === 'Delete') {
+                        event.preventDefault();
+                        void close(tab.key);
+                      }
+                    }
                   }}
                 />
               </EditorTabMenu>
             );
           })}
         </EditorTabList>
-        {(onNew || tabs.length > 0 || (directoryTab ? onReopen : onOpen)) && (
+        {(onNew || onOpen || tabs.length > 0) && (
           <WorkspaceNewTabButton
-            onNew={canAddTab ? onNew : undefined}
+            // The "+" button is a permanent strip-tail function button, never a
+            // tab; clicking while the guide is open refocuses the guide.
+            onNew={onNew}
             onNewResource={onNewResource}
             showMenu
             onOpen={onOpen}
@@ -424,7 +428,10 @@ export function WorkspaceTabs({
             dirtyTabs={dirtyTabs}
             allTabs={tabs}
             onClose={active ? (action) => void close(active, action) : undefined}
-            tabs={tabs.map((tab) => ({ ...tab, title: workspaceTabLabel(tab, tabs).label }))}
+            tabs={stripTabs.map((tab) => ({
+              ...tab,
+              title: workspaceTabLabel(tab, tabs).label
+            }))}
             active={active}
             onSelect={onSelect}
           />
@@ -440,16 +447,14 @@ export function WorkspaceTabs({
             {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </EditorTabAction>
         )}
-        {(!directoryTab || active) && (
-          <EditorTabAction
-            htmlType="button"
-            aria-label={hideLabel ?? interfaceCopy('收起标签页')}
-            title={hideLabel ?? interfaceCopy('收起标签页')}
-            onClick={onHide}
-          >
-            <PanelRightClose size={17} />
-          </EditorTabAction>
-        )}
+        <EditorTabAction
+          htmlType="button"
+          aria-label={hideLabel ?? interfaceCopy('收起标签页')}
+          title={hideLabel ?? interfaceCopy('收起标签页')}
+          onClick={onHide}
+        >
+          <PanelRightClose size={17} />
+        </EditorTabAction>
       </EditorTabHeader>
     );
   }
@@ -551,23 +556,22 @@ export function WorkspaceTabs({
           }}
         />
       ) : null}
-      {!compact && !directoryTab && renderHeader()}
+      {!compact && renderHeader()}
       <div className="sess-tab-workspace">
         <div className="sess-tab-workspace-content">
-          {!mobileReader && (
-            <EditorActionBar
-              ref={setDocumentActions}
-              role="toolbar"
-              aria-label={interfaceCopy('文档操作')}
-              hidden={!documentActive}
-            />
-          )}
+          <EditorActionBar
+            ref={setDocumentActions}
+            role="toolbar"
+            aria-label={interfaceCopy('文档操作')}
+            hidden={!documentActive}
+          />
           {tabs
             .filter(
               (tab) =>
-                tab.kind === 'git' ||
-                (!mobileReader &&
-                  (tab.kind === 'file' || tab.kind === 'artifact' || tab.kind === 'project-file'))
+                tab.kind === 'file' ||
+                tab.kind === 'artifact' ||
+                tab.kind === 'project-file' ||
+                tab.kind === 'git'
             )
             .map((tab) => {
               if (!actionRefs.current.has(tab.key))
@@ -592,8 +596,14 @@ export function WorkspaceTabs({
                 className="sess-tab-panel"
                 role={panelRole}
                 tabIndex={-1}
-                id={`${id}-panel-${index}`}
-                aria-labelledby={compact ? id + '-title' : `${id}-tab-${index}`}
+                id={`${id}-panel-${stripIndex.get(tab.key) ?? `x${index}`}`}
+                aria-labelledby={
+                  stripIndex.has(tab.key)
+                    ? compact
+                      ? id + '-title'
+                      : `${id}-tab-${stripIndex.get(tab.key)}`
+                    : undefined
+                }
                 hidden={active !== tab.key}
                 key={tab.key}
               >
@@ -630,11 +640,16 @@ export function WorkspaceTabs({
                 )}
                 <PageErrorBoundary
                   pageLabel={workspaceTabLabel(tab, tabs).label}
-                  loadingSize={tab.kind === 'file' ? 40 : undefined}
-                  loadingLabel={tab.kind === 'file' ? interfaceCopy('正在读取文件…') : undefined}
                   resetKey={tab.key}
                   collectLoadFailures={
                     compact || tab.kind !== 'interaction-resource' || tab.resourceKind !== 'browser'
+                  }
+                  // Container panes own their inner sub-panel loading surfaces; the nested
+                  // strip must stay reachable (not aria-hidden) while content settles.
+                  loadingBoundary={
+                    tab.kind !== 'editor-container' &&
+                    tab.kind !== 'browser-container' &&
+                    tab.kind !== 'terminal-container'
                   }
                 >
                   <FileEditingTab tabKey={tab.key}>
@@ -653,9 +668,13 @@ export function WorkspaceTabs({
             className="sess-tab-panel sess-tab-document"
             hidden={!documentActive}
             role={documentIndex >= 0 ? panelRole : undefined}
-            id={`${id}-panel-${documentIndex}`}
+            id={`${id}-panel-${stripIndex.get(documentTabKey ?? '') ?? `x${documentIndex}`}`}
             aria-labelledby={
-              documentIndex < 0 ? undefined : compact ? id + '-title' : `${id}-tab-${documentIndex}`
+              documentIndex < 0 || !stripIndex.has(documentTabKey ?? '')
+                ? undefined
+                : compact
+                  ? id + '-title'
+                  : `${id}-tab-${stripIndex.get(documentTabKey ?? '')}`
             }
           >
             <OfficeViewActive.Provider value={documentActive}>
@@ -668,59 +687,38 @@ export function WorkspaceTabs({
       </div>
     </aside>
   );
-  const fileReader =
-    selected && ['file', 'project-file', 'artifact', 'document'].includes(selected.kind);
-  const title =
-    compact && selected
-      ? selected.kind === 'start'
-        ? interfaceCopy('工具')
-        : workspaceTabLabel(selected, tabs).label
-      : undefined;
-  const heading = <span id={id + '-title'}>{title}</span>;
-  const backLabel = hideLabel ?? interfaceCopy('返回会话');
-  const slot = <div className="workspace-tabs-slot" ref={retained.mount} />;
   const shell = compact ? (
     <Drawer
-      placement={fileReader ? 'right' : 'bottom'}
-      overlaySize={fileReader ? 'screen' : 'compact'}
+      placement="bottom"
       bodyLayout="canvas"
       open={Boolean(active)}
       onClose={onHide}
       forceRender
       rootClassName="workspace-reader-sheet"
-      title={fileReader ? undefined : heading}
-      aria-label={fileReader ? title : undefined}
+      title={
+        <span id={id + '-title'}>
+          {selected?.kind === 'start'
+            ? interfaceCopy('工具')
+            : selected && workspaceTabLabel(selected, tabs).label}
+        </span>
+      }
       closable={false}
       extra={
-        fileReader ? undefined : (
-          <Button htmlType="button" className="workspace-reader-return" onClick={onHide}>
-            <ChevronDown size={18} aria-hidden />
-            {backLabel}
-          </Button>
-        )
+        <Button htmlType="button" className="workspace-reader-return" onClick={onHide}>
+          <ChevronDown size={18} aria-hidden />
+          {hideLabel ?? interfaceCopy('返回会话')}
+        </Button>
       }
     >
-      {fileReader ? (
-        <MobileFileReader title={heading} backLabel={backLabel} onBack={onHide}>
-          {slot}
-        </MobileFileReader>
-      ) : (
-        slot
-      )}
+      <div className="workspace-tabs-slot" ref={retained.mount} />
     </Drawer>
   ) : (
-    slot
+    <div className="workspace-tabs-slot" ref={retained.mount} />
   );
   return (
     <>
-      {directoryTab && !compact && (
-        <WindowToolbar className="files-workbench-chrome">
-          {renderHeader()}
-          {!active && directoryTab.toolbar}
-        </WindowToolbar>
-      )}
       {shell}
-      {retained.render(<ContentLoadingIsolation>{content}</ContentLoadingIsolation>)}
+      {retained.render(content)}
     </>
   );
 }

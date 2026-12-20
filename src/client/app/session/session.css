@@ -16,7 +16,7 @@
 .sess-frame > .load-failure-notice {
   position: absolute;
   z-index: 3;
-  inset-block-start: calc(var(--keeco-space-12) + var(--keeco-space-2) + var(--keeco-safe-top));
+  inset-block-start: calc(var(--keeco-space-12) + var(--keeco-space-2) + env(safe-area-inset-top));
   inset-inline-end: var(--keeco-space-3);
   align-items: center;
   inline-size: min(var(--keeco-width-side), calc(100% - 2 * var(--keeco-space-3)));
@@ -39,9 +39,6 @@
   --sess-surface: var(--keeco-color-bg-container, #fff);
   --sess-subtle: var(--keeco-color-bg-fill, #f7f8fa);
   --sess-accent: var(--keeco-color-primary, #5e4bc8);
-  --sess-card-bg: var(--sess-surface);
-  --sess-card-border: color-mix(in srgb, var(--sess-border) 70%, var(--sess-card-bg));
-  --keeco-shadow-session: 0 2px 10px color-mix(in srgb, var(--sess-text) 4%, transparent);
   --sess-column: calc(
     var(--keeco-conversation-width, 880px) + 2 * var(--keeco-conversation-gutter, 24px)
   );
@@ -67,16 +64,19 @@
 .sess-history {
   position: relative;
   z-index: 2;
-  flex: none;
+  /* Same proportion as preferredHistoryWidth: 17vw, between the 240px floor and 360px cap.
+     The sidebar is its own inline-size container so the narrow-rail rules below
+     can respond to the column the reader actually has. */
+  container: sess-history / inline-size;
+  --sess-history-width: clamp(240px, 17vw, 360px);
+  width: var(--sess-history-width);
+  flex: 0 0 var(--sess-history-width);
   min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--sess-subtle);
   border-right: 1px solid var(--sess-border);
   padding: 10px 8px 0;
-}
-.sess-root--embedded > .sess-history {
-  width: clamp(280px, 22vw, 440px);
 }
 .sess-history[data-resizing],
 .sess-root:has(.sess-history[data-resizing]) {
@@ -114,16 +114,9 @@
   flex: 1;
   min-height: 0;
 }
-/* Supporting conversation labels follow the project label scale. */
-.sess-history-content
-  :is(
-    .sess-history-group h2,
-    .sess-history-line > small,
-    .sess-history-entry > small,
-    .sess-project-subheading,
-    .sess-project-empty,
-    .sess-muted
-  ) {
+/* Supporting conversation labels follow the project label scale. The group
+   headings and entry meta keep their own caption scale (layer 2/3 below). */
+.sess-history-content :is(.sess-project-subheading, .sess-project-empty, .sess-muted) {
   font-size: var(--keeco-font-body);
 }
 @media (min-width: 768px) and (pointer: fine) {
@@ -160,7 +153,7 @@
   height: 30px;
   margin: 0;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: var(--keeco-radius-sm);
   color: var(--sess-muted);
   background: color-mix(in srgb, var(--sess-surface) 70%, transparent);
 }
@@ -174,31 +167,26 @@
   overflow-y: auto;
   min-height: 0;
   padding: 4px 0 18px;
-  scrollbar-width: none;
 }
-.sess-history-scroll::-webkit-scrollbar {
-  display: none;
+/* Layer 2: time-bucket headings are quiet captions; the groups carry the
+   vertical rhythm (first group starts closer to its section heading). The
+   margin lives on the desktop column only — the mobile sheet and the mobile
+   home list own their own group spacing (their h2 margins / hidden h2). */
+.sess-history-column .sess-history-group {
+  margin-top: var(--keeco-space-4);
 }
-.sess-sidebar-loading {
-  display: grid;
-  place-items: center;
-  min-height: 44px;
-  pointer-events: none;
-}
-.sess-project-refresh {
-  display: inline-flex;
-  margin-inline: var(--keeco-space-2) auto;
-}
-.sess-history-scroll:not(:has(.sess-project-tree-item, .sess-history-entry))
-  > .sess-sidebar-loading[data-overlay] {
-  position: absolute;
-  inset: 0;
+.sess-history-column #session-history-list > .sess-history-group:first-child {
+  margin-top: var(--keeco-space-2);
 }
 .sess-history-group h2 {
   font-size: var(--keeco-font-caption);
-  color: var(--sess-muted);
-  font-weight: var(--keeco-weight-regular);
-  margin: 13px 8px 5px;
+  color: var(--keeco-color-text-tertiary);
+  font-weight: var(--keeco-weight-medium);
+  margin: 0 8px var(--keeco-space-1);
+}
+.sess-history-group h2 > svg {
+  margin-inline-end: var(--keeco-space-2);
+  vertical-align: -2px;
 }
 .sess-history-group ul {
   list-style: none;
@@ -219,20 +207,86 @@
 }
 /* Session marks stay with the row until it is hovered, focused, or its menu is open. */
 @media (hover: hover) and (pointer: fine) {
-  .sess-history .sess-history-entry > :is(.native-agent-badge, svg) {
-    visibility: hidden;
+  :is(.sess-history, .workspace-sidebar) .sess-history-entry > :is(.native-agent-badge, svg) {
+    display: none;
   }
-  .sess-history
+  :is(.sess-history, .workspace-sidebar)
     .sess-history-row:is(:hover, :focus-within, :has([aria-expanded='true']))
     > .sess-history-entry
     > :is(.native-agent-badge, svg),
-  .sess-history .sess-history-entry:is(:hover, :focus-within) > :is(.native-agent-badge, svg) {
-    visibility: visible;
+  :is(.sess-history, .workspace-sidebar)
+    .sess-history-entry:is(:hover, :focus-within)
+    > :is(.native-agent-badge, svg) {
+    display: inline-flex;
   }
 }
 .sess-history-entry > small {
   font-size: var(--keeco-font-caption);
-  color: var(--sess-muted);
+  color: var(--keeco-color-text-tertiary);
+}
+/* Layer 3: entries read regular; selection speaks with the accent weight and
+   color. Scoped here so the shared sidebar component keeps its defaults. */
+:is(.sess-history, .workspace-sidebar) .sess-history-line > span {
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
+  color: var(--keeco-color-text-body);
+}
+:is(.sess-history, .workspace-sidebar) .sess-history-line > small {
+  color: var(--keeco-color-text-tertiary);
+}
+:is(.sess-history, .workspace-sidebar) .sess-history-entry[aria-current='page'] {
+  font-weight: var(--keeco-weight-strong);
+  color: var(--keeco-color-primary-on-soft);
+}
+:is(.sess-history, .workspace-sidebar)
+  .sess-history-entry[aria-current='page']
+  .sess-history-line
+  > span {
+  font-weight: var(--keeco-weight-strong);
+  color: var(--keeco-color-primary-on-soft);
+}
+/* Time-bucket rows indent once; project-tree rows keep the 22px tree indent.
+   Scoped to the desktop column: mobile surfaces keep their own rhythm. */
+:is(.sess-history-column, .workspace-sidebar) #session-history-list .sess-history-entry {
+  padding-inline-start: var(--keeco-space-4);
+}
+/* Unified sidebar rows share the 40px list tier; compact timestamps sit on a
+   second 16px line so the row height stays stable across recent and project entries. */
+.workspace-sidebar .sess-history-entry.keeco-sidebar-link--entry {
+  min-height: 40px;
+  padding-block: 2px;
+}
+.workspace-sidebar .sess-history-line {
+  gap: 0;
+}
+.workspace-sidebar .sess-history-line > span {
+  line-height: 20px;
+}
+.workspace-sidebar .sess-history-line > small {
+  line-height: 16px;
+}
+.keeco-sidebar-row:is(
+    :hover,
+    :focus-within,
+    :has(.keeco-sidebar-reveal[aria-expanded='true'])
+  )
+  > .keeco-sidebar-link
+  .sess-history-line {
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+}
+/* Narrow rails: drop the entry meta first; the layer-1 block and bar stay. */
+@container sess-history (max-width: 219px) {
+  :is(.sess-history, .workspace-sidebar) .sess-history-entry > small,
+  :is(.sess-history, .workspace-sidebar) .sess-history-line > small {
+    display: none;
+  }
+}
+/* 200px extreme: source badges go too. */
+@container sess-history (max-width: 200px) {
+  :is(.sess-history, .workspace-sidebar) .sess-project-tree-name .native-agent-badge {
+    display: none;
+  }
 }
 .sess-main {
   flex: 1;
@@ -307,10 +361,10 @@
 .sess-conversation,
 .workspace-home-content[data-session-home] {
   /* Measure the transcript and composer against the same conversation pane. */
+  --keeco-conversation-width: var(--keeco-width-reading);
   --sess-column: calc(var(--keeco-conversation-width) + 2 * var(--keeco-conversation-gutter, 24px));
 }
 .sess-conversation {
-  --keeco-conversation-width: clamp(680px, 64cqw, 920px);
   container-type: inline-size;
   display: flex;
   flex-direction: column;
@@ -318,16 +372,8 @@
   min-width: 0;
   min-height: 0;
 }
-.sess-conversation[data-desktop-session],
-.workspace-home-content[data-session-home] {
-  --keeco-conversation-width: 100%;
-  --keeco-conversation-gutter: calc(var(--keeco-main-gutter) + var(--keeco-composer-inset));
-}
 .sess-conversation:has(.sess-navigation) {
   --sess-timeline-inset: 24px;
-}
-.sess-conversation[data-desktop-session]:has(.sess-navigation) {
-  --sess-timeline-inset: 0px;
 }
 .sess-scroll {
   flex: 1;
@@ -337,12 +383,6 @@
   overscroll-behavior: contain;
   position: relative;
   scrollbar-gutter: stable;
-}
-.sess-timeline-intro {
-  flex: none;
-}
-.sess-timeline-intro ~ .sess-history-edge:not(:has([role='status'])) {
-  justify-content: flex-end;
 }
 .sess-column {
   /* Every transcript entry shares the reading size, including nested process views. */
@@ -380,16 +420,9 @@
   align-items: center;
   flex-wrap: wrap;
   column-gap: var(--keeco-space-2);
-  min-height: 44px;
+  min-height: var(--keeco-space-8, 32px);
   padding-inline: var(--keeco-conversation-gutter, 24px);
   font-size: var(--keeco-font-caption);
-}
-.sess-history-edge > .status-notice {
-  align-items: center;
-  color: var(--sess-muted);
-}
-.sess-history-edge > .status-notice > .state-icon {
-  margin-top: 0;
 }
 .sess-history-edge + .sess-column {
   padding-block-start: 0;
@@ -405,6 +438,19 @@
   margin: 0 0 8px;
 }
 .sess-empty p {
+  margin: 0;
+}
+.sess-load-state {
+  flex: 1;
+  padding: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--sess-muted);
+}
+.sess-load-state p {
   margin: 0;
 }
 .sess-connection-banner {
@@ -432,7 +478,7 @@
           var(--sess-timeline-inset, 0px)
       )
     )
-    max(16px, var(--keeco-safe-bottom));
+    max(16px, env(safe-area-inset-bottom, 0px));
   background: var(--sess-surface);
 }
 .sess-composer {
@@ -441,12 +487,6 @@
     calc(var(--keeco-conversation-width, 880px) + 2 * var(--keeco-composer-inset, 16px))
   );
   margin: 0 auto;
-}
-.workspace-home-content[data-session-home] > .workspace-home-composer,
-.sess-conversation[data-desktop-session] > .sess-composer-wrap {
-  --keeco-color-border: color-mix(in srgb, var(--keeco-color-tag) 18%, var(--sess-surface));
-  --keeco-shadow-composer: 0 var(--keeco-space-1) var(--keeco-space-4)
-    color-mix(in srgb, var(--keeco-color-tag) 6%, transparent);
 }
 .sess-composer-wrap[data-embedded] {
   padding: 0;
@@ -700,7 +740,8 @@
   flex-shrink: 0;
   color: var(--keeco-color-warning, #b77a35);
 }
-.sess-failure-description {
+.sess-failure-description,
+.sess-failure-hint {
   margin: 7px 0 0 24px;
   font-size: var(--keeco-font-body);
   line-height: 1.75;
@@ -708,21 +749,8 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.sess-failure-details {
-  margin-inline-start: var(--keeco-space-4);
-  color: var(--sess-muted);
-  font-size: var(--keeco-font-process);
-}
-.sess-failure .sess-failure-details > summary {
-  width: fit-content;
-}
-.sess-failure-diagnostic {
-  margin: 0 0 0 var(--keeco-space-2);
-  overflow-wrap: anywhere;
-  white-space: pre-line;
-}
-.sess-failure-details .sess-failure-copy.keeco-button {
-  margin: var(--keeco-space-1) 0 0;
+.sess-failure-hint {
+  margin-top: 2px;
 }
 .sess-failure-copy.keeco-button {
   margin: 12px 0 0 17px;
@@ -746,6 +774,15 @@
 }
 .sess-reasoning[open] > .sess-message-markdown {
   margin: 4px 0 2px;
+}
+.sess-answer-source dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+}
+.sess-answer-source dd {
+  margin: 0;
+  color: var(--sess-text);
 }
 .sess-message[data-role='user'] {
   align-items: flex-end;
@@ -775,20 +812,7 @@
 .sess-user-stack .sess-message-bubble {
   line-height: calc(22px + var(--dsh-content-font-delta, 0px));
 }
-.sess-user-byline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--keeco-space-2);
-  margin-block-end: var(--keeco-space-1);
-  font-size: 0.875em;
-  line-height: 1.4;
-  white-space: normal;
-}
-.sess-user-byline a {
-  color: inherit;
-  text-decoration: underline;
-}
-.sess-message[data-role='user'] .sess-user-stack .sess-message-bubble {
+.sess-message[data-role='user']:not([data-peer='true']) .sess-user-stack .sess-message-bubble {
   padding: var(--keeco-space-2) var(--keeco-space-3);
   border-radius: var(--keeco-radius-lg) var(--keeco-radius-lg) var(--keeco-radius-sm)
     var(--keeco-radius-lg);
@@ -799,11 +823,9 @@
 .sess-message[data-peer='true'] .sess-user-stack {
   align-items: flex-start;
 }
-.sess-message[data-role='user'][data-peer='true'] .sess-user-stack .sess-message-bubble {
+.sess-message[data-peer='true'] .sess-message-bubble {
   color: var(--sess-text);
-  background: color-mix(in srgb, var(--sess-text) 7%, var(--sess-surface));
-  border-radius: var(--keeco-radius-lg) var(--keeco-radius-lg) var(--keeco-radius-lg)
-    var(--keeco-radius-sm);
+  background: var(--sess-subtle);
 }
 /* DSH AssistantMarkdown's 14/24 body axis and 16px spacing between blocks. */
 .sess-message[data-role='agent'] {
@@ -1001,94 +1023,6 @@
 .sess-notice-item > .sess-task-handoff-text,
 .sess-notice-item > .sess-task-handoff-reason {
   display: block;
-}
-.sess-task-card {
-  box-sizing: border-box;
-  width: min(100%, 520px);
-  margin: var(--keeco-space-2, 8px) 0 var(--keeco-space-2, 8px) auto;
-  border: 1px solid var(--sess-border);
-  border-radius: var(--keeco-radius-lg);
-  background: var(--sess-surface);
-  color: var(--sess-text);
-  font-size: var(--keeco-font-process, 13px);
-  line-height: 1.6;
-  overflow: hidden;
-}
-.sess-task-card-head {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-3, 12px);
-  padding: var(--keeco-space-3, 12px) var(--keeco-space-4, 16px);
-}
-.sess-task-card-icon {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--keeco-radius-md);
-  background: var(--sess-subtle);
-  color: var(--sess-accent);
-}
-.sess-task-card[data-rejected] .sess-task-card-icon {
-  color: var(--sess-muted);
-}
-.sess-task-card-title {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-.sess-task-card-title > strong {
-  font-size: var(--keeco-font-body);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.sess-task-card-eyebrow,
-.sess-task-card-facts dt {
-  color: var(--sess-muted);
-}
-.sess-task-card-level {
-  flex: none;
-  padding: 0 var(--keeco-space-2, 8px);
-  border-radius: var(--keeco-radius-pill);
-  background: var(--sess-subtle);
-  color: var(--sess-accent);
-}
-.sess-task-card-facts {
-  display: grid;
-  gap: var(--keeco-space-1, 4px);
-  margin: 0;
-  padding: 0 var(--keeco-space-4, 16px) var(--keeco-space-3, 12px);
-}
-.sess-task-card-facts > div {
-  display: grid;
-  grid-template-columns: 5em minmax(0, 1fr);
-  gap: var(--keeco-space-2, 8px);
-}
-.sess-task-card-facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.sess-task-card-note {
-  border-top: 1px solid var(--sess-border);
-}
-.sess-task-card-note > .keeco-disclosure-summary {
-  padding-inline-start: var(--keeco-space-4, 16px);
-  border-radius: 0;
-}
-.sess-task-card-material {
-  max-height: 320px;
-  margin: 0;
-  padding: 0 var(--keeco-space-4, 16px) var(--keeco-space-3, 12px);
-  overflow: auto;
-  color: var(--sess-muted);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.sess-task-card-material > :is(p, ul) {
-  margin-block: 0 var(--keeco-space-2);
 }
 .sess-task-handoff-copy,
 .sess-task-handoff-copy > span {
@@ -1512,7 +1446,7 @@
   font-size: var(--keeco-font-caption);
   font-weight: var(--keeco-weight-medium);
 }
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+@media (max-width: 767px) {
   .sess-queue-row > .sess-queue-actions {
     margin-left: auto;
   }
@@ -2292,7 +2226,7 @@
   height: 30px;
   flex-shrink: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--keeco-radius-sm);
   background: transparent;
   color: #737981;
   cursor: pointer;
@@ -2359,15 +2293,20 @@
   gap: 2px;
 }
 .sess-artifact-row {
-  width: 100%;
-  justify-content: center;
-}
-.sess-artifact-row-content {
   display: flex;
   align-items: center;
   gap: 11px;
+  width: 100%;
   padding: 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
   color: var(--sess-text);
+  text-align: left;
+  cursor: pointer;
+}
+.sess-artifact-row:hover {
+  background: var(--sess-subtle);
 }
 .sess-artifact-row-text {
   display: flex;
@@ -2395,6 +2334,29 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
+}
+.sess-artifact-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--sess-border);
+}
+.sess-artifact-title {
+  flex: 1;
+  min-width: 0;
+}
+.sess-side .sess-artifact-title h3 {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
+  line-height: 1.45;
 }
 .sess-artifact-actions {
   display: flex;
@@ -2637,6 +2599,11 @@
     width: min(560px, 100%);
   }
 }
+/* Compact session chrome follows the SAME shared geometry as
+   useCompactViewport: narrow viewports, or short touch viewports (a phone in
+   landscape — with or without the soft keyboard consuming most of that
+   height) where the desktop paddings and the static history column would
+   leave no room for the conversation and composer. */
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .sess-history {
     position: absolute;
@@ -2660,12 +2627,8 @@
   .sess-scroll {
     scrollbar-gutter: auto;
   }
-  .sess-conversation > .sess-composer-context {
-    display: block;
-    margin-block-start: auto;
-  }
   .sess-composer-wrap {
-    padding: 10px 20px max(16px, var(--keeco-safe-bottom));
+    padding: 10px 20px max(16px, env(safe-area-inset-bottom, 0px));
   }
   .sess-dock {
     padding: 12px 12px 14px;
@@ -2722,7 +2685,7 @@
   box-shadow: none;
   background: transparent;
   border-right: 0;
-  padding: 0 2px max(10px, var(--keeco-safe-bottom)) 0;
+  padding: 0 2px max(10px, env(safe-area-inset-bottom, 0px)) 0;
 }
 /* 抽屉内的间距与对齐细化：工具行间距、分组标题与滚动留白。触达高度
    （44px）由 MobileWorkspace 的窄屏规则统一提供，这里不重复覆盖。 */
@@ -2921,16 +2884,6 @@
   background: var(--keeco-color-bg-container, #fff);
   box-shadow: 0 6px 24px #22252b12;
 }
-.sess-changes-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--keeco-space-3);
-  min-width: 0;
-  padding: var(--keeco-space-3) var(--keeco-space-4) var(--keeco-space-4);
-}
-.sess-changes-panel[hidden] {
-  display: none;
-}
 .sess-changes-card > header,
 .sess-changes-card > header h2 {
   display: flex;
@@ -2951,17 +2904,19 @@
   padding-top: 12px;
   border-top: 1px solid var(--sess-border);
 }
-.sess-changes-panel > :is(.sess-changes-working-file, .sess-changes-files) {
-  --file-system-inline-padding: var(--keeco-space-2);
-  margin-block-start: 0;
-  padding-block-start: 0;
-  border-block-start: 0;
-}
 .sess-changes-working-file > p,
-:is(.sess-changes-card, .sess-changes-panel) > .sess-muted {
+.sess-changes-files > p,
+.sess-changes-card > .sess-muted {
   margin: 0 0 8px;
   font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
+}
+.sess-changes-card .sess-file-card {
+  width: 100%;
+  margin: 0;
+}
+.sess-changes-card .sess-file-thumb {
+  display: none;
 }
 
 /* One conversational question, rendered by the standard A2UI catalog. */
@@ -2984,7 +2939,7 @@
   [inert] {
   opacity: 0.62;
 }
-@media (max-width: 767px) {
+@media (max-width: 600px) {
   .sess-surface:is([data-renderer='companion.prompt'], [data-renderer='genui:user.prompt@1.0.0']) {
     padding: 14px 12px;
   }
@@ -3211,75 +3166,4 @@
 }
 .sess-member-conversation .sess-markdown-table tbody tr:last-child td {
   border-bottom: 0;
-}
-
-.sess-unplaced-files {
-  margin-block: var(--keeco-space-4);
-}
-.sess-unplaced-files h3 {
-  margin: 0 0 var(--keeco-space-2);
-  font-size: var(--keeco-font-body);
-  color: var(--keeco-color-text-secondary);
-}
-.sess-unplaced-files .sess-turn-files {
-  margin-block-start: var(--keeco-space-2);
-}
-
-.sess-remote-files .sess-remote-files-body .content-loading-boundary,
-.sess-remote-files .sess-remote-files-body .content-loading-body,
-.sess-remote-file-list,
-.sess-remote-document {
-  height: 100%;
-  min-height: 0;
-}
-.sess-remote-file-list,
-.sess-remote-document {
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.sess-remote-document {
-  display: flex;
-  flex-direction: column;
-}
-.sess-remote-document > .file-visual-preview {
-  flex: 1 0 auto;
-}
-.sess-remote-document .file-image-preview > .file-visual-toolbar {
-  display: none;
-}
-.sess-remote-document .file-visual-canvas {
-  max-height: none;
-  background: var(--keeco-color-bg-container);
-}
-.sess-remote-files .sess-remote-files-header > :has(> .sess-remote-files-title) {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
-  align-items: center;
-}
-.sess-remote-files .sess-remote-files-close {
-  width: 44px;
-  height: 44px;
-  margin: 0;
-  border: 0;
-  background: transparent;
-}
-.sess-remote-files .sess-remote-files-title {
-  overflow: hidden;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sess-remote-files .sess-artifact-row {
-  min-height: 48px;
-}
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .sess-remote-files .sess-remote-files-section {
-    padding: var(--keeco-safe-top) var(--keeco-safe-right) var(--keeco-safe-bottom)
-      var(--keeco-safe-left);
-    border-radius: 0;
-    background: var(--keeco-color-bg-container);
-  }
-  .sess-remote-files .sess-remote-files-header {
-    padding: 2px 8px;
-  }
 }

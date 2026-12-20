@@ -5,7 +5,7 @@ import {
   type KeyboardEvent
 } from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
-import { Button, IconButton, type ButtonProps, type IconButtonProps } from '../basic';
+import { Button, type ButtonProps } from '../basic';
 import './SidebarNavigation.css';
 
 export function sidebarMenuItems(menu: HTMLElement) {
@@ -42,30 +42,14 @@ export const SidebarNavigation = forwardRef<
   );
 });
 
-export function SidebarDirectory({
-  className,
-  density,
-  ...props
-}: HTMLAttributes<HTMLDivElement> & { density?: 'touch' | 'compact' | undefined }) {
-  return (
-    <div
-      {...props}
-      className={['keeco-sidebar-directory', className].filter(Boolean).join(' ')}
-      data-density={density}
-    />
-  );
-}
-
 /** Compact navigation keeps neutral labels distinct from primary form actions. */
 export const SidebarLink = forwardRef<
   HTMLAnchorElement,
   LinkProps & {
-    kind?: 'entry' | 'mobile' | 'shortcut' | 'create' | 'menu' | 'icon' | 'rail';
-    appearance?: 'management';
+    kind?: 'entry' | 'shortcut' | 'create' | 'menu' | 'icon' | 'rail';
     nested?: boolean;
-    recent?: boolean;
   }
->(function SidebarLink({ kind = 'entry', appearance, nested, recent, className, ...props }, ref) {
+>(function SidebarLink({ kind = 'entry', nested, className, ...props }, ref) {
   return (
     <Link
       {...props}
@@ -73,9 +57,7 @@ export const SidebarLink = forwardRef<
       className={[
         'keeco-sidebar-link',
         `keeco-sidebar-link--${kind}`,
-        appearance && `keeco-sidebar-link--${appearance}`,
         nested && 'keeco-sidebar-link--nested',
-        recent && 'keeco-sidebar-link--recent',
         className
       ]
         .filter(Boolean)
@@ -113,68 +95,26 @@ export const SidebarRailButton = forwardRef<HTMLButtonElement | HTMLAnchorElemen
   }
 );
 
-export function SidebarSectionButton({
-  className,
-  inline = false,
-  ...props
-}: ButtonProps & { inline?: boolean }) {
+export function SidebarSectionButton({ className, ...props }: ButtonProps) {
   return (
     <Button
       {...props}
-      inline={inline}
       type="text"
       className={['keeco-sidebar-section', className].filter(Boolean).join(' ')}
     />
   );
 }
 
-export function SidebarQuickAction({
-  label,
-  iconOnly,
-  className,
-  ...props
-}: Pick<IconButtonProps, 'className' | 'icon' | 'label' | 'onClick' | 'disabled' | 'htmlType'> & {
-  iconOnly?: boolean;
-}) {
-  const classes = ['keeco-sidebar-quick-action', className].filter(Boolean).join(' ');
-  return iconOnly ? (
-    <IconButton
-      {...props}
-      className={classes}
-      label={label}
-      shape="circle"
-      color="primary"
-      variant="filled"
-    />
-  ) : (
-    <Button {...props} className={classes} shape="round" color="primary" variant="filled">
-      {label}
-    </Button>
-  );
-}
-
 export function SidebarItemButton({
   className,
   kind,
-  nested,
-  appearance,
   ...props
-}: ButtonProps & {
-  kind: 'disclosure' | 'pagination';
-  nested?: boolean;
-  appearance?: 'management';
-}) {
+}: ButtonProps & { kind: 'disclosure' | 'pagination' }) {
   return (
     <Button
-      type="text"
       {...props}
-      className={[
-        'keeco-sidebar-item-button',
-        `keeco-sidebar-item-button--${kind}`,
-        appearance && `keeco-button-sidebar-${appearance}`,
-        nested && 'keeco-sidebar-item-button--nested',
-        className
-      ]
+      type="text"
+      className={['keeco-sidebar-item-button', `keeco-sidebar-item-button--${kind}`, className]
         .filter(Boolean)
         .join(' ')}
     />

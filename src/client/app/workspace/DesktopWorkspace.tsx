@@ -28,6 +28,7 @@ import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { desktopHomeRoute } from '../session/preloadSessionRoute';
 import { applicationForLocation, type DesktopApplication } from './applications';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
+import { WorkspaceMainTabsProvider } from './WorkspaceMainTabs';
 import { WorkspaceSidebarProvider, useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { MaterialsMobileHead, MaterialsNavigation, MaterialHistory } from './MaterialsNavigation';
@@ -169,19 +170,20 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
 
   return (
     <LocalFoldersProvider host={readHostBridge()?.localFiles}>
-      <SessionLayout
-        historyAvailable={homeActive}
-        historyVisited={surfaces.some(({ id }) => id === 'home' || id === 'session')}
-        routeBackRefusal={routeBackRefusal}
-        navigation={
-          <WorkspaceNavigation
-            surfaces={surfaces}
-            surfaceId={current.id}
-            homeActive={homeActive}
-            activateApplication={activateApplication}
-          />
-        }
-      >
+      <WorkspaceMainTabsProvider>
+        <SessionLayout
+          historyAvailable={homeActive}
+          historyVisited={surfaces.some(({ id }) => id === 'home' || id === 'session')}
+          routeBackRefusal={routeBackRefusal}
+          navigation={
+            <WorkspaceNavigation
+              surfaces={surfaces}
+              surfaceId={current.id}
+              homeActive={homeActive}
+              activateApplication={activateApplication}
+            />
+          }
+        >
         <HomeSessionOpeningContext.Provider value={homeSessionOpening}>
           {surfaces.map((surface) => (
             <SurfacePanel
@@ -209,7 +211,8 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
             />
           ))}
         </HomeSessionOpeningContext.Provider>
-      </SessionLayout>
+        </SessionLayout>
+      </WorkspaceMainTabsProvider>
     </LocalFoldersProvider>
   );
 }

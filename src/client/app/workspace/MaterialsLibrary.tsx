@@ -1,5 +1,4 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { canRetainQueryData } from '@keeco/components/basic/QueryState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   memoryKindLabel,
@@ -10,19 +9,12 @@ import type { MemoryScopeView } from '@keeco/contracts';
 import { KnowledgeBaseDetail } from '@keeco/plugins/knowledge/client/KnowledgeBaseDetail';
 import { FileTextPreview } from '../../components/advanced/resourceDocument/FileVisualPreview';
 import { useHostFeature } from '../../shared/host/useHostFeature';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { BookOpen, Brain, Star } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
 import { apiQuery } from '@keeco/shared/api';
-import { ApiError } from '@keeco/shared/api/errors';
-import {
-  isOutageError,
-  onServiceRecovered,
-  useServiceUnavailable
-} from '@keeco/shared/api/serviceAvailability';
-import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -32,10 +24,10 @@ import { type KnowledgeScope } from '@keeco/shared/api/types/knowledge';
 import { listPersonalHighlights } from '../../shared/api/highlights';
 import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
 import { highlightSourcePath } from '../session/HighlightsList';
-import { FileEntryArtwork, nativeFileMenu, type FileEntry, type FileList } from './FileEntries';
-import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
-import type { FileSystemItem } from './FileSystemExplorer';
+import { FileEntryArtwork, type FileList } from './FileEntries';
+import { FileSystemExplorer, type FileSystemItem } from './FileSystemExplorer';
 import { useFileOpen, useFileBrowserNavigation } from '../../shared/pluginUI/fileNavigation';
+import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
 import {
   resultListing,
   useSessionDeliveries,
@@ -43,7 +35,6 @@ import {
   type Result
 } from './SessionDeliveries';
 import { FILE_CATALOG_CHANGED } from './fileCatalogOperations';
-import { useFileCatalogSync } from './useFileCatalogSync';
 import {
   catalogFileKey,
   groupMaterialFiles,
@@ -52,7 +43,7 @@ import {
 } from './materialFiles';
 import { MaterialDetailHeader } from './MaterialsCatalog';
 
-type Row = FileSystemItem & MaterialFileListing & { open: () => void; file?: FileEntry };
+type Row = FileSystemItem & MaterialFileListing & { open: () => void };
 const views = [
   { key: 'recent', label: '最近更新' },
   { key: 'favorites', label: '收藏' },
@@ -96,13 +87,12 @@ function SourceReader({
   });
   const memoryKind = target.kind === 'memory' ? target.scope.kind : undefined;
   const MemoryIcon = scopedMemorySections.find((item) => item.value === memoryKind)?.icon;
-  const interrupted = useServiceUnavailable() && isOutageError(query.error);
   return (
     <>
       {(!query.data || query.isError) && (
         <Button onClick={onBack}>{interfaceCopy('返回列表')}</Button>
       )}
-      {query.isPending || interrupted ? (
+      {query.isPending ? (
         <ContentState busy title={interfaceCopy('正在读取资料…')} />
       ) : query.isError ? (
         <StatusNotice as="p" tone="error" role="alert">
@@ -170,15 +160,14 @@ export function MaterialsLibrary() {
   const recent = view === 'recent',
     mine = view === 'mine';
   const [selected, setSelected] = useState<ReadingTarget>();
-  const [nativeError, setNativeError] = useState('');
   const openFile = useFileOpen();
   const browser = useFileBrowserNavigation();
   const [revision, setRevision] = useState(0);
-  const refresh = useCallback(() => setRevision((value) => value + 1), []);
   useEffect(() => {
+    const refresh = () => setRevision((n) => n + 1);
     window.addEventListener(FILE_CATALOG_CHANGED, refresh);
     return () => window.removeEventListener(FILE_CATALOG_CHANGED, refresh);
-  }, [refresh]);
+  }, []);
   const files = useInfiniteQuery({
     queryKey: ['material-file-library', ...owner, term, revision],
     enabled: recent || mine,
@@ -192,8 +181,6 @@ export function MaterialsLibrary() {
       last.hasMore ? pages.reduce((n, p) => n + p.data.length, 0) : undefined,
     retry: false
   });
-  useFileCatalogSync(recent || mine ? files.data?.pages[0]?.syncVersion : undefined, refresh);
-  const nativeOpen = Boolean(readHostBridge()) && files.data?.pages.some((page) => page.nativeOpen);
   function baseQuery(scope: KnowledgeScope, enabled: boolean) {
     return {
       queryKey: ['material-bases', ...owner, scope],
@@ -221,17 +208,16 @@ export function MaterialsLibrary() {
   });
   const results = useSessionDeliveries(recent);
   const rows: Row[] = [];
-  if ((recent || mine) && canRetainQueryData(files.error))
+  if ((recent || mine) && !files.error)
     for (const entry of files.data?.pages.flatMap((p) => p.data) ?? [])
       rows.push({
         id: catalogFileKey(entry),
-        file: entry,
         access: 'current',
         versionRef: entry.version ? 'v' + entry.version : undefined,
         name: entry.name,
         folder: entry.kind === 'folder',
         icon: <FileEntryArtwork entry={entry} />,
-        source: interfaceCopy('产物'),
+        source: interfaceCopy('会话产物'),
         date: entry.updatedAt,
         open: () => {
           if (entry.kind === 'folder')
@@ -243,7 +229,7 @@ export function MaterialsLibrary() {
     ['self', personal],
     ['tenant', shared]
   ] as const)
-    if (q.isEnabled && canRetainQueryData(q.error))
+    if (q.isEnabled && !q.error)
       for (const base of q.data ?? [])
         rows.push({
           id: scope + ':' + base.id,
@@ -253,7 +239,7 @@ export function MaterialsLibrary() {
           date: base.updatedAt,
           open: () => setSelected({ kind: 'knowledge', scope, id: base.id })
         });
-  if (memories.isEnabled && canRetainQueryData(memories.error))
+  if (memories.isEnabled && !memories.error)
     for (const scope of memories.data ?? [])
       if (!mine || scope.kind === 'personal')
         rows.push({
@@ -264,7 +250,7 @@ export function MaterialsLibrary() {
           open: () => setSelected({ kind: 'memory', scope })
         });
   const stars =
-    favorites.isEnabled && canRetainQueryData(favorites.error)
+    favorites.isEnabled && !favorites.error
       ? (favorites.data?.pages.flatMap((p) => p.highlights) ?? [])
       : [];
   for (const star of stars)
@@ -285,7 +271,7 @@ export function MaterialsLibrary() {
         void favorites.refetch();
       }
     });
-  if (recent && canRetainQueryData(results.error))
+  if (recent && !results.error)
     for (const result of results.data?.pages.flatMap((p) => p.results) ?? [])
       rows.push({
         ...resultListing(result),
@@ -305,175 +291,140 @@ export function MaterialsLibrary() {
       modified: r.date ? new Date(r.date).toLocaleDateString(interfaceLocale()) : undefined
     }));
   const sources = [
-    ['产物', files],
+    ['会话产物', files],
     ['个人知识库', personal],
     ['共享资料', shared],
     ['收藏夹', favorites],
     ['记忆', memories],
     ['会话交付记录', results]
   ] as const;
-  const active = sources.filter(([, q]) => q.isEnabled);
-  const partial =
-    results.isEnabled && !results.isError && results.data?.pages.some((p) => p.partial);
-  const failed = active.flatMap(([name, q]) => {
-    if (!q.isError && !(q === results && partial)) return [];
-    const append = 'isFetchNextPageError' in q && q.isFetchNextPageError && q.hasNextPage;
-    return [
-      {
-        name: interfaceCopy(name),
-        error: q.error,
-        fetching: q.isFetching,
-        append,
-        retry: () =>
-          append ? q.fetchNextPage({ cancelRefetch: false }) : q.refetch({ cancelRefetch: false })
-      }
-    ];
-  });
-  const interrupted =
-    useServiceUnavailable() && (partial || failed.some(({ error }) => isOutageError(error)));
-  const refetchResults = results.refetch;
-  useEffect(() => {
-    // A partial delivery page counts as a successful read in the query cache.
-    if (partial && interrupted)
-      return onServiceRecovered(() => void refetchResults({ cancelRefetch: false }));
-  }, [interrupted, partial, refetchResults]);
-  const loading = active.some(([, q]) => q.isPending) || (interrupted && !entries.length);
-  const appendFailed = failed.length > 0 && failed.every((source) => source.append);
-  let error: string | undefined;
-  if (failed.length && !interrupted && (entries.length || !loading)) {
-    const names = failed
-      .map((source) => source.name)
-      .join(interfaceLocale() === 'zh-CN' ? '、' : ', ');
-    const denied = failed.every(({ error }) => error instanceof ApiError && error.status === 403);
-    error =
-      partial && failed.length === 1
-        ? interfaceCopy('部分会话的成果暂不可读')
-        : [
-            names,
-            appendFailed ? interfaceCopy('下一页') : undefined,
-            interfaceCopy(denied ? '暂无查看权限' : '暂不可用')
-          ]
-            .filter(Boolean)
-            .join(' · ');
-  }
+  const errors = sources.filter(([, q]) => q.isEnabled && q.isError);
   const star =
     selected?.kind === 'favorite' ? stars.find((row) => row.id === selected.id) : undefined;
   const closePreview = () => setSelected(undefined);
-  const more = [files, favorites, results].filter(
-    (q) => q.isEnabled && q.hasNextPage && !q.isError
-  );
+  const loading = sources.some(([, q]) => q.isEnabled && q.isLoading);
   return (
     <div className="materials-library materials-library-all">
-      <DocumentBrowser
-        preview={{
-          onReturn: closePreview,
-          content:
-            selected?.kind === 'memory' || selected?.kind === 'knowledge' ? (
-              <SourceReader target={selected} onBack={closePreview} />
-            ) : selected?.kind === 'result' ? (
-              <ResultPreview key={selected.result.id} row={selected.result} onBack={closePreview} />
-            ) : selected?.kind === 'favorite' && !star ? (
-              <>
-                <Button onClick={closePreview}>{interfaceCopy('返回列表')}</Button>
-                <StatusNotice
-                  as="p"
-                  tone={favorites.isFetching ? 'loading' : 'warning'}
-                  role="status"
-                >
-                  {interfaceCopy(favorites.isFetching ? '正在读取收藏…' : '收藏不存在或无法访问')}
-                </StatusNotice>
-              </>
-            ) : star ? (
-              <>
-                <MaterialDetailHeader
-                  title={star.title}
-                  backLabel={interfaceCopy('返回列表')}
-                  onBack={closePreview}
-                />
-                {star.source.available ? (
-                  <>
-                    <p>{star.excerpt || star.note || star.reason}</p>
-                    {highlightSourcePath(star) && (
-                      <Button
-                        variant="outlined"
-                        onClick={() => navigate(highlightSourcePath(star)!)}
-                      >
-                        {interfaceCopy('打开来源')}
-                      </Button>
-                    )}
-                  </>
-                ) : (
-                  <StatusNotice as="p" tone="warning" role="status">
-                    {interfaceCopy('来源不可用')}
-                  </StatusNotice>
-                )}
-              </>
-            ) : null
-        }}
-        toolbar={
-          <div className="tm-option-pills" role="group" aria-label={interfaceCopy('全部资料筛选')}>
-            {views.map(({ key, label }) => (
-              <Button
-                key={key}
-                aria-pressed={view === key}
-                onClick={() => {
-                  browser?.showDirectory();
-                  closePreview();
-                  setOption('view', key);
-                }}
+      <MaterialPreviewLayout
+        replaceList
+        onReturn={closePreview}
+        preview={
+          selected?.kind === 'memory' || selected?.kind === 'knowledge' ? (
+            <SourceReader target={selected} onBack={closePreview} />
+          ) : selected?.kind === 'result' ? (
+            <ResultPreview key={selected.result.id} row={selected.result} onBack={closePreview} />
+          ) : selected?.kind === 'favorite' && (favorites.isFetching || !star) ? (
+            <>
+              <Button onClick={closePreview}>{interfaceCopy('返回列表')}</Button>
+              <StatusNotice
+                as="p"
+                tone={favorites.isFetching ? 'loading' : 'warning'}
+                role="status"
               >
-                {interfaceCopy(label)}
-              </Button>
-            ))}
-          </div>
-        }
-        label={interfaceCopy('全部资料')}
-        items={entries}
-        itemMenu={nativeOpen ? (row) => nativeFileMenu(row?.file, setNativeError) : undefined}
-        columns={['source', 'modified']}
-        onOpen={(row) => {
-          closePreview();
-          browser?.showDirectory();
-          row.open();
-        }}
-        loading={loading && !error}
-        error={error}
-        appendError={appendFailed}
-        errorAction={
-          <Button
-            loading={failed.some((source) => source.fetching)}
-            onClick={() => void Promise.all(failed.map((source) => source.retry()))}
-          >
-            {interfaceCopy('重试')}
-          </Button>
-        }
-        onRefresh={() => Promise.all(active.map(([, q]) => q.refetch()))}
-        emptyText={interfaceCopy(
-          view === 'shared' && !knowledgeAvailable
-            ? '当前设备尚未接入团队知识库'
-            : term
-              ? '没有匹配的资料'
-              : '暂无资料'
-        )}
-        footer={
-          <>
-            {nativeError && (
-              <StatusNotice as="span" tone="error" role="alert">
-                {nativeError}
+                {interfaceCopy(favorites.isFetching ? '正在读取收藏…' : '收藏不存在或无法访问')}
               </StatusNotice>
-            )}
-            {more.length > 0 && (
-              <Button
-                loading={more.some((q) => q.isFetchingNextPage)}
-                disabled={more.some((q) => q.isFetching)}
-                onClick={() => void Promise.all(more.map((q) => q.fetchNextPage()))}
-              >
-                {interfaceCopy('加载更多')}
-              </Button>
-            )}
-          </>
+            </>
+          ) : star ? (
+            <>
+              <MaterialDetailHeader
+                title={star.title}
+                backLabel={interfaceCopy('返回列表')}
+                onBack={closePreview}
+              />
+              {star.source.available ? (
+                <>
+                  <p>{star.excerpt || star.note || star.reason}</p>
+                  {highlightSourcePath(star) && (
+                    <Button variant="outlined" onClick={() => navigate(highlightSourcePath(star)!)}>
+                      {interfaceCopy('打开来源')}
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <StatusNotice as="p" tone="warning" role="status">
+                  {interfaceCopy('来源不可用')}
+                </StatusNotice>
+              )}
+            </>
+          ) : null
         }
-      />
+      >
+        <FileSystemExplorer
+          browse
+          leading={
+            <div
+              className="tm-option-pills"
+              role="group"
+              aria-label={interfaceCopy('全部资料筛选')}
+            >
+              {views.map(({ key, label }) => (
+                <Button
+                  key={key}
+                  aria-pressed={view === key}
+                  onClick={() => {
+                    browser?.showDirectory();
+                    closePreview();
+                    setOption('view', key);
+                  }}
+                >
+                  {interfaceCopy(label)}
+                </Button>
+              ))}
+            </div>
+          }
+          label={interfaceCopy('全部资料')}
+          items={entries}
+          columns={['source', 'modified']}
+          onOpen={(row) => {
+            closePreview();
+            browser?.showDirectory();
+            row.open();
+          }}
+          loading={loading}
+          onRefresh={() =>
+            Promise.all(sources.filter(([, q]) => q.isEnabled).map(([, q]) => q.refetch()))
+          }
+          emptyText={interfaceCopy(
+            view === 'shared' && !knowledgeAvailable
+              ? '当前设备尚未接入团队知识库'
+              : term
+                ? '没有匹配的资料'
+                : '暂无资料'
+          )}
+          footer={
+            <>
+              {results.isEnabled && results.data?.pages.some((p) => p.partial) && (
+                <span>
+                  {interfaceCopy('部分会话的成果暂不可读')}{' '}
+                  <Button onClick={() => void results.refetch()}>{interfaceCopy('重试')}</Button>
+                </span>
+              )}
+              {errors.length > 0 && (
+                <StatusNotice as="span" tone="info" role="status">
+                  {errors.map(([name]) => interfaceCopy(name)).join('、')}
+                  {interfaceCopy('暂不可读')}{' '}
+                  <Button onClick={() => void Promise.all(errors.map(([, q]) => q.refetch()))}>
+                    {interfaceCopy('重试')}
+                  </Button>
+                </StatusNotice>
+              )}
+              {[files, favorites, results].some((q) => q.isEnabled && q.hasNextPage) && (
+                <Button
+                  onClick={() =>
+                    void Promise.all(
+                      [files, favorites, results]
+                        .filter((q) => q.isEnabled && q.hasNextPage)
+                        .map((q) => q.fetchNextPage())
+                    )
+                  }
+                >
+                  {interfaceCopy('加载更多')}
+                </Button>
+              )}
+            </>
+          }
+        />
+      </MaterialPreviewLayout>
     </div>
   );
 }

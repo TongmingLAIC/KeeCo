@@ -1,4 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectNavigation } from './ProjectNavigation';
@@ -12,8 +14,8 @@ import {
   loadSessionAttachmentRefs
 } from './sessionDraft';
 const viewport = vi.hoisted(() => ({ compact: false }));
-vi.mock('../../shared/hooks/useMobileForm', () => ({
-  useMobileForm: () => viewport.compact
+vi.mock('../../shared/hooks/useCompactViewport', () => ({
+  useCompactViewport: () => viewport.compact
 }));
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -89,6 +91,10 @@ function nav() {
   );
 }
 it('unifies host-confirmed folder groups and lists every member session by activity', async () => {
+  localStorage.setItem(
+    'keeco.project.navigation.personal:owner',
+    JSON.stringify({ expanded: ['a'] })
+  );
   api.list.mockResolvedValue({
     available: true,
     projects: projects.map((project) => ({ ...project, navigationGroupId: 'a' }))
@@ -110,7 +116,9 @@ it('unifies host-confirmed folder groups and lists every member session by activ
     [...document.querySelectorAll('.sess-project-tree-name')].map((node) => node.textContent)
   ).toEqual(['项目a']);
   expect(
-    [...document.querySelectorAll('.sess-history-entry')].map((node) => node.textContent)
+    [...document.querySelectorAll('.sess-history-entry')].map(
+      (node) => node.querySelector('.sess-history-line > span')?.textContent
+    )
   ).toEqual(['会话b', '会话a']);
   expect(api.pages).toHaveBeenCalledWith({ projectIds: ['a', 'b'] });
   expect(api.assign).not.toHaveBeenCalled();
@@ -177,6 +185,11 @@ it('finds a grouped member by its name and restores member pins and active expan
   );
   const child = await screen.findByRole('link', { name: '会话b' });
   expect(child.getAttribute('aria-current')).toBe('page');
+  const activeRow = child
+    .closest('.sess-project-tree-item')
+    ?.querySelector('.sess-project-tree-row');
+  expect(activeRow?.hasAttribute('data-active-session')).toBe(true);
+  expect(activeRow?.hasAttribute('data-selected')).toBe(false);
   const pinned = within(screen.getByRole('region', { name: '置顶项目' }));
   const projectButton = pinned.getByRole('button', { name: '项目a' });
   expect(pinned.getByRole('link', { name: '会话b' })).toBe(child);
@@ -184,11 +197,17 @@ it('finds a grouped member by its name and restores member pins and active expan
   expect(screen.getAllByRole('button', { name: '项目a' })).toHaveLength(1);
 
   fireEvent.click(projectButton);
-  expect(pinned.queryByRole('link', { name: '会话b' })).toBeNull();
+  // Folding leaves children mounted only for the collapse ease; wait out the
+  // unmount before re-expanding.
+  await waitFor(() => expect(pinned.queryByRole('link', { name: '会话b' })).toBeNull());
   fireEvent.click(projectButton);
   expect(await pinned.findByRole('link', { name: '会话b' })).toBeTruthy();
 });
 it('reports a grouped member load failure instead of silently showing an incomplete group', async () => {
+  localStorage.setItem(
+    'keeco.project.navigation.personal:owner',
+    JSON.stringify({ expanded: ['a'] })
+  );
   api.list.mockResolvedValue({
     available: true,
     projects: projects.map((project) => ({ ...project, navigationGroupId: 'a' }))
@@ -202,6 +221,10 @@ it('reports a grouped member load failure instead of silently showing an incompl
   expect(screen.queryByText('暂无会话')).toBeNull();
 });
 it('closes a project whose sessions are denied instead of offering a pointless retry', async () => {
+  localStorage.setItem(
+    'keeco.project.navigation.personal:owner',
+    JSON.stringify({ expanded: ['a', 'b'] })
+  );
   api.sessions.mockImplementation(async () => {
     throw new ApiError(403, 'forbidden');
   });
@@ -216,6 +239,10 @@ it('closes a project whose sessions are denied instead of offering a pointless r
   expect(screen.queryByText('暂无会话')).toBeNull();
 });
 it('withdraws read failures for collapsed projects and retries only the expanded project', async () => {
+  localStorage.setItem(
+    'keeco.project.navigation.personal:owner',
+    JSON.stringify({ expanded: ['a', 'b'] })
+  );
   api.sessions.mockRejectedValue(new Error('暂时无法连接'));
   nav();
   await screen.findByText('有 2 项内容加载失败');
@@ -247,7 +274,7 @@ it('drops a session into a project with a fresh revision without touching its dr
 it('retains project section collapse across rerenders', async () => {
   const view = nav();
   await screen.findByRole('button', { name: '项目a' });
-  const toggle = screen.getByRole('button', { name: '项目与会话' });
+  const toggle = screen.getByRole('button', { name: '全部项目' });
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByRole('button', { name: '项目a' })).toBeNull();
@@ -359,6 +386,10 @@ it('opens mobile projects in place and keeps the authoritative new-session desti
 });
 
 it('keeps an incomplete page available for explicit retry and appends without losing earlier rows', async () => {
+  localStorage.setItem(
+    'keeco.project.navigation.personal:owner',
+    JSON.stringify({ expanded: ['a'] })
+  );
   api.list.mockResolvedValue({ available: true, projects: [projects[0]] });
   const cursor = { id: 'cursor', updatedAt: '2026-10-29T01:00:00Z' };
   api.pages.mockResolvedValueOnce({
@@ -402,4 +433,70 @@ it('keeps an incomplete page available for explicit retry and appends without lo
     { projectIds: ['a'], before: cursor }
   ]);
   expect(screen.queryByRole('button', { name: '显示更多会话' })).toBeNull();
+});
+it('folds a project row through the spanning toggle: same hit area as the hover fill, inert during the ease', async () => {
+  localStorage.setItem(
+    'keeco.project.navigation.personal:owner',
+    JSON.stringify({ expanded: ['a'] })
+  );
+  api.sessions.mockImplementation(async (id: string) => ({
+    sessions: [
+      {
+        id: `session-${id}`,
+        title: `会话${id}`,
+        lifecycle: 'open',
+        revision: 1,
+        updatedAt: '2026-10-21'
+      }
+    ]
+  }));
+  nav();
+  const toggle = await screen.findByRole('button', { name: '项目a' });
+  await screen.findByRole('link', { name: '会话a' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(toggle.querySelector('.sess-project-tree-chevron')).toBeTruthy();
+  const item = toggle.closest('.sess-project-tree-item')!;
+  const wrapper = () => item.querySelector<HTMLElement>('.sess-project-children')!;
+  const clip = (): HTMLElement | null =>
+    wrapper()?.querySelector<HTMLElement>('.sess-project-children-clip') ?? null;
+  expect(wrapper()?.hasAttribute('data-open')).toBe(true);
+  expect(clip()?.hasAttribute('inert')).toBe(false);
+
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(wrapper()?.hasAttribute('data-open')).toBe(false);
+    // Children stay mounted for the collapse ease but leave the interactive tree.
+    expect(clip()?.hasAttribute('inert')).toBe(true);
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(item.querySelector('.sess-project-children')).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(wrapper()?.hasAttribute('data-open')).toBe(true);
+    expect(clip()?.hasAttribute('inert')).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('declares the fold affordances in styles: toggle-scoped hover, grid ease, chevron rotation', () => {
+  const css = readFileSync(resolve(process.cwd(), 'app/session/projects.css'), 'utf8');
+  // Hover fill follows the toggle hit area, never the bare row or selected block.
+  expect(css).toContain(':has(.sess-project-tree-name:is(:hover, :focus-visible))');
+  expect(css).not.toContain('.sess-project-tree-row:hover {');
+  // Parent rows with an active child get a weak bar without competing with selected rows.
+  expect(css).toContain('.sess-project-tree-row[data-active-session]');
+  // Resting and hover states stay neutral; selection owns the primary soft block.
+  expect(css).toContain('color-mix(in srgb, var(--keeco-color-text-body) 8%, transparent)');
+  // Two-way fold: grid track eases 0fr↔1fr and the chevron rotates 90° when open.
+  expect(css).toContain('grid-template-rows: 0fr');
+  expect(css).toContain('.sess-project-children[data-open]');
+  expect(css).toContain(".sess-project-tree-name[aria-expanded='true'] .sess-project-tree-chevron");
+  expect(css).toContain('rotate: 90deg');
+  expect(css).toContain('transition: grid-template-rows 180ms ease-out');
+  expect(css).toContain('@media (prefers-reduced-motion: no-preference)');
 });

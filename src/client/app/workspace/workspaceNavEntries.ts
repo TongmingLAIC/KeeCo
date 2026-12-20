@@ -3,7 +3,8 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { NavigationIconName } from '@keeco/shared/icons/NavigationIcon';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
 import { applicationCatalog } from '@keeco/shared/applications/catalog';
-import { materialArea } from './materialSections';
+import { materialsPanelRequest } from './materialsPanel';
+import { marketPanelRequest } from './marketPanel';
 
 /**
  * Shared workspace navigation config (phone bottom navigation design,
@@ -47,54 +48,39 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     icon: 'agents',
     matches: (path) => path === applicationCatalog.kee.href
   },
+  // 'projects' retired: projects enter through the session sidebar and the
+  // session surface's dock tool panel (2026-12 三栏布局二期).
   {
-    key: 'projects',
+    key: 'resources',
     get label() {
-      return interfaceCopy('项目');
+      return interfaceCopy('资料');
     },
     get title() {
-      return interfaceCopy('项目');
+      return interfaceCopy('资料');
     },
-    href: '/projects',
-    icon: 'projects',
-    matches: (path: string) => path === '/projects'
-  },
-  {
-    key: 'files',
-    get label() {
-      return applicationCatalog.files.name;
-    },
-    get title() {
-      return applicationCatalog.files.name;
-    },
-    href: applicationCatalog.files.href,
-    icon: 'files',
-    matches: (path, search) => materialArea(path, search) === 'files'
-  },
-  {
-    key: 'knowledge',
-    get label() {
-      return applicationCatalog.knowledge.name;
-    },
-    get title() {
-      return applicationCatalog.knowledge.name;
-    },
-    href: applicationCatalog.knowledge.href,
+    href: '/files',
     icon: 'resources',
-    matches: (path, search) => materialArea(path, search) === 'knowledge'
+    // The materials surface retired into the session window's ?materials=
+    // main tab; the retired route families stay for legacy addresses.
+    matches: (path: string, search: string) =>
+      /^\/(files|highlights|memory|knowledge)(\/|$)/.test(path) ||
+      (path === '/session' && materialsPanelRequest(search) !== null)
   },
   {
     key: 'capabilities',
     get label() {
-      return interfaceCopy('能力');
+      return interfaceCopy('能力市场');
     },
     get title() {
-      return interfaceCopy('能力');
+      return interfaceCopy('能力市场');
     },
     href: marketPluginsPath,
     icon: 'capabilities',
-    matches: (path: string) =>
-      /^\/(market|plugins|skills|maas)(\/|$)/.test(path) || path === '/profile/model-access'
+    // Same retirement for the market: its main tab lives on /session?market=.
+    matches: (path: string, search: string) =>
+      /^\/(market|plugins|skills|maas)(\/|$)/.test(path) ||
+      path === '/profile/model-access' ||
+      (path === '/session' && marketPanelRequest(search) !== null)
   },
   {
     key: 'automation',

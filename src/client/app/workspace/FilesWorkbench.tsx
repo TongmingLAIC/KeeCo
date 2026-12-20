@@ -1,17 +1,14 @@
-import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
 import { FileCatalogClipboardProvider } from './FileCatalogClipboard';
-import { FileCatalogDragProvider } from './FileCatalogDrag';
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { personalFileHref, recentFile, useMaterialHistory } from './MaterialsNavigation';
+import { personalFileHref, useMaterialHistory } from './MaterialsNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAuth } from '@keeco/shared/auth';
-import { EditorTabMenu } from '@keeco/components/advanced/EditorTabStrip';
+import { EditorTabMenu } from '@keeco/components/advanced';
 import { approvedTabCloses } from './workspaceTabActions';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -23,11 +20,10 @@ import {
   FileOpenProvider,
   fileEntryKey
 } from '../../shared/pluginUI/fileNavigation';
-import { useMobileForm } from '../../shared/hooks/useMobileForm';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { apiQuery } from '@keeco/shared/api';
-import { FileSystemToolbarContext } from '@keeco/components/advanced/fileExplorer/FileSystemToolbarContext';
-import type { FileSection } from './materialSections';
-import { fileAccessFailure, type FileEntry } from './FileEntries';
+import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
+import type { FileEntry } from './FileEntries';
 import { WorkspaceTabs } from './WorkspaceTabs';
 import { FilePreviewFailure, FilePreviewTab } from './FilePreviewTab';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
@@ -43,10 +39,10 @@ import '@keeco/plugins/projects/client/workspace/WorkspaceFiles.css';
 /** The Files application and conversation share the same tab host and file surfaces. */
 export function FilesWorkbench({
   children,
-  directoryTab
+  navigation
 }: {
   children: ReactNode;
-  directoryTab?: { id: FileSection; title: string } | undefined;
+  navigation?: ReactNode;
 }) {
   useInterfaceLanguage();
   const { user } = useAuth();
@@ -56,36 +52,10 @@ export function FilesWorkbench({
     undefined,
     false
   );
-  const { open, closeMany, hide } = tabs;
+  const { open, closeMany } = tabs;
   const guards = useWorkspaceGuards();
   const desktop = useDesktopWindow();
-  const compact = useMobileForm();
-  const tablet = useTabletForm();
-  const split = tablet && directoryTab?.id === 'self' && Boolean(tabs.active);
-  const tabId = useId();
-  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
-  const browseTab =
-    directoryTab && !compact
-      ? {
-          ...directoryTab,
-          tabId,
-          panelId: `${tabId}-panel`,
-          toolbar: (
-            <div
-              className="files-directory-toolbar"
-              data-pending={toolbar === null || undefined}
-              ref={setToolbar}
-            />
-          )
-        }
-      : undefined;
-  const directory = directoryTab?.id;
-  const previousDirectory = useRef(directory);
-  useLayoutEffect(() => {
-    if (directory === previousDirectory.current) return;
-    previousDirectory.current = directory;
-    hide();
-  }, [directory, hide]);
+  const compact = useCompactViewport();
   const history = useMaterialHistory();
   const remember = history?.remember;
   const forget = history?.forget;
@@ -103,8 +73,7 @@ export function FilesWorkbench({
     }
     const { trigger, area, top } = origin.current;
     if (area?.isConnected) area.scrollTop = top;
-    if (trigger?.isConnected && !document.activeElement?.closest('[role="tablist"]'))
-      trigger.focus({ preventScroll: true });
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     origin.current = null;
   }, [tabs.active, compact]);
   const openFile = useCallback(
@@ -142,22 +111,11 @@ export function FilesWorkbench({
   const [access, setAccess] = useState<{
     visit: object;
     error?: string;
-    failure?: ReturnType<typeof fileAccessFailure>;
+    denied?: boolean;
   }>();
   const accessKey = activeEntry ? fileEntryKey(activeEntry) : '';
   const visit = useMemo(() => ({}), [accessKey, attempt]);
   const [verified, setVerified] = useState<ReadonlySet<string>>(new Set());
-  const invalidate = useCallback(
-    (entry: FileEntry) => {
-      forget?.(entry);
-      setVerified((previous) => {
-        const next = new Set(previous);
-        next.delete(fileEntryKey(entry));
-        return next;
-      });
-    },
-    [forget]
-  );
   useEffect(() => {
     setAccess(undefined);
     if (!activeEntry || activeEntry.kind === 'folder') return;
@@ -171,27 +129,37 @@ export function FilesWorkbench({
         if (fileEntryKey(entry) !== accessKey)
           throw new Error(interfaceCopy('来源返回的文件不匹配'));
         updateFileEntry(entry);
-        remember?.(recentFile(personalFileHref(entry), entry));
+        remember?.({ href: personalFileHref(entry), name: entry.name });
         setVerified((previous) => new Set(previous).add(accessKey));
         setAccess({ visit });
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted || !isCurrent()) return;
-        const failure = fileAccessFailure(reason);
-        if (failure) invalidate(activeEntry);
+        const denied =
+          reason &&
+          typeof reason === 'object' &&
+          'status' in reason &&
+          [401, 403].includes(Number(reason.status));
+        if (denied) {
+          forget?.(personalFileHref(activeEntry));
+          setVerified((previous) => {
+            const next = new Set(previous);
+            next.delete(accessKey);
+            return next;
+          });
+        }
         setAccess({
           visit,
-          failure,
-          error:
-            failure === 'denied'
-              ? interfaceCopy('没有此文件的读取权限')
-              : reason instanceof Error
-                ? reason.message
-                : interfaceCopy('文件暂时无法读取')
+          denied: Boolean(denied),
+          error: denied
+            ? interfaceCopy('没有此文件的读取权限')
+            : reason instanceof Error
+              ? reason.message
+              : interfaceCopy('文件暂时无法读取')
         });
       });
     return () => controller.abort();
-  }, [visit, accessKey, updateFileEntry, isCurrent, remember, invalidate]);
+  }, [visit, accessKey, updateFileEntry, isCurrent, remember, forget]);
   function renderFile(tab: SessionTab, actionsContainer: HTMLElement | null) {
     if (tab.kind !== 'file') return null;
     const active = tab.key === tabs.active;
@@ -200,8 +168,8 @@ export function FilesWorkbench({
     return (
       <>
         {failed && (
-          <FilePreviewFailure denied={access?.failure === 'denied'} message={access?.error ?? ''}>
-            {!access?.failure && (
+          <FilePreviewFailure denied={access?.denied} message={access?.error ?? ''}>
+            {!access?.denied && (
               <ControlButton onClick={() => setAttempt((n) => n + 1)}>
                 {interfaceCopy('重试文件预览')}
               </ControlButton>
@@ -210,12 +178,7 @@ export function FilesWorkbench({
           </FilePreviewFailure>
         )}
         {active && !checked && (
-          <ContentState
-            layout="fill"
-            loadingSize={40}
-            busy
-            title={interfaceCopy('正在读取文件…')}
-          />
+          <ContentState layout="fill" busy title={interfaceCopy('正在读取文件…')} />
         )}
         {verified.has(tab.key) && (
           <div className="material-file-reader" hidden={active && (!checked || failed)}>
@@ -255,90 +218,94 @@ export function FilesWorkbench({
                       });
                       if (tabs.isCurrent()) tabs.updateFileEntry(entry);
                     } catch (reason) {
-                      if (tabs.isCurrent() && fileAccessFailure(reason)) {
-                        invalidate(tab.entry);
+                      // Only an authoritative disappearance closes a tab; network errors retain it.
+                      if (
+                        tabs.isCurrent() &&
+                        reason &&
+                        typeof reason === 'object' &&
+                        'status' in reason &&
+                        reason.status === 404
+                      )
                         tabs.closeMany([tab.key]);
-                      }
                     }
                   })
                 );
               }
             }}
           >
-            <FileCatalogDragProvider>
-              <DocumentNavigationGuard active={tabs.tabs.length > 0} canLeave={guards.canLeave} />
-              <div
-                className="files-workbench"
-                data-directory-tab={Boolean(browseTab)}
-                data-split={split || undefined}
-                onKeyDown={(event) => {
-                  if (
-                    !compact &&
-                    (event.ctrlKey || event.metaKey) &&
-                    event.shiftKey &&
-                    event.key.toLowerCase() === 't' &&
-                    tabs.lastClosed
-                  ) {
-                    event.preventDefault();
-                    reopen();
-                  }
-                }}
-              >
-                <div
-                  className="files-workbench-content"
-                  key={`content:${user?.tenantId}:${user?.id}`}
+            <DocumentNavigationGuard active={tabs.tabs.length > 0} canLeave={guards.canLeave} />
+            <div
+              className={`files-workbench${navigation ? ' files-workbench-with-navigation' : ''}`}
+              onKeyDown={(event) => {
+                if (
+                  !compact &&
+                  (event.ctrlKey || event.metaKey) &&
+                  event.shiftKey &&
+                  event.key.toLowerCase() === 't' &&
+                  tabs.lastClosed
+                ) {
+                  event.preventDefault();
+                  reopen();
+                }
+              }}
+            >
+              {navigation && (
+                <FileNavigationRail
+                  key={`navigation:${user?.tenantId}:${user?.id}`}
+                  defaultCollapsed
+                  side="right"
                 >
-                  <WorkspaceTabs
-                    {...tabs}
-                    directoryTab={browseTab}
-                    onSelect={tabs.select}
-                    onReorder={tabs.reorder}
-                    onReopen={tabs.lastClosed ? reopen : undefined}
-                    onClose={closeFile}
-                    onCloseMany={closeFiles}
-                    onOpen={tabs.hide}
-                    onHide={tabs.hide}
-                    hideLabel={interfaceCopy('返回文件列表')}
-                    documentPane={null}
-                    renderTab={renderFile}
-                  />
-                  <EditorTabMenu
-                    disabled={compact || !tabs.lastClosed}
-                    trigger={['contextMenu']}
-                    menu={{
-                      items: tabs.lastClosed
-                        ? [
-                            {
-                              key: 'reopen',
-                              label: interfaceCopy('重新打开已关闭的标签页'),
-                              onClick: reopen
-                            }
-                          ]
-                        : []
-                    }}
+                  {navigation}
+                </FileNavigationRail>
+              )}
+              <div
+                className="files-workbench-content"
+                key={`content:${user?.tenantId}:${user?.id}`}
+              >
+                <EditorTabMenu
+                  disabled={compact || !tabs.lastClosed}
+                  trigger={['contextMenu']}
+                  menu={{
+                    items: tabs.lastClosed
+                      ? [
+                          {
+                            key: 'reopen',
+                            label: interfaceCopy('重新打开已关闭的标签页'),
+                            onClick: reopen
+                          }
+                        ]
+                      : []
+                  }}
+                >
+                  <div
+                    ref={browser}
+                    className="files-workbench-browser"
+                    hidden={!compact && Boolean(tabs.active)}
                   >
-                    <div
-                      ref={browser}
-                      className="files-workbench-browser"
-                      id={browseTab?.panelId}
-                      role={browseTab ? 'tabpanel' : undefined}
-                      aria-labelledby={browseTab?.tabId}
-                      hidden={!compact && !split && Boolean(tabs.active)}
+                    <DesktopWindowContext.Provider
+                      value={
+                        desktop && tabs.active ? { ...desktop, titlebarElement: null } : desktop
+                      }
                     >
-                      <DesktopWindowContext.Provider
-                        value={
-                          desktop && tabs.active ? { ...desktop, titlebarElement: null } : desktop
-                        }
-                      >
-                        <FileSystemToolbarContext.Provider value={browseTab ? toolbar : undefined}>
-                          {children}
-                        </FileSystemToolbarContext.Provider>
-                      </DesktopWindowContext.Provider>
-                    </div>
-                  </EditorTabMenu>
-                </div>
+                      {children}
+                    </DesktopWindowContext.Provider>
+                  </div>
+                </EditorTabMenu>
+                <WorkspaceTabs
+                  {...tabs}
+                  onSelect={tabs.select}
+                  onReorder={tabs.reorder}
+                  onReopen={tabs.lastClosed ? reopen : undefined}
+                  onClose={closeFile}
+                  onCloseMany={closeFiles}
+                  onOpen={tabs.hide}
+                  onHide={tabs.hide}
+                  hideLabel={interfaceCopy('返回文件列表')}
+                  documentPane={null}
+                  renderTab={renderFile}
+                />
               </div>
-            </FileCatalogDragProvider>
+            </div>
           </FileBrowserNavigation.Provider>
         </FileOpenProvider>
       </FileCatalogClipboardProvider>
