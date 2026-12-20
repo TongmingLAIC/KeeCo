@@ -52,7 +52,8 @@ const task = {
   notifyOnCompletion: false,
   createdAt: '2026-09-05T08:00:00Z',
   updatedAt: '2026-09-06T08:00:00Z',
-  lastRunAt: '2026-09-06T09:00:00Z'
+  lastRunAt: '2026-09-06T09:00:00Z',
+  nextDueAt: '2026-09-08T01:00:00Z'
 } satisfies AutomationTask;
 
 it('keeps the task’s last run and creation time on the phone, matching the desktop detail', () => {
@@ -71,8 +72,9 @@ it('keeps the task’s last run and creation time on the phone, matching the des
       </MemoryRouter>
     </QueryClientProvider>
   );
-  // The desktop detail shows 上次执行 and 创建于; the phone settings view must
-  // keep those facts instead of dropping them.
+  // The desktop detail shows 下次执行, 上次执行 and 创建于; the phone settings
+  // view must keep those facts instead of dropping them.
+  expect(container.querySelector(`time[datetime="${task.nextDueAt}"]`)).not.toBeNull();
   expect(container.querySelector(`time[datetime="${task.lastRunAt}"]`)).not.toBeNull();
   expect(container.querySelector(`time[datetime="${task.createdAt}"]`)).not.toBeNull();
 });
