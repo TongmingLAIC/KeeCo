@@ -1338,6 +1338,40 @@ it('spans a read-only merge only over the rows that actually show', async () => 
   expect(title.rowSpan).toBe(2);
 });
 
+it('shows a read-only merge whose stored anchor sits on a hidden column', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '合并',
+            rowCount: 1,
+            columnCount: 2,
+            // The merge's stored top-left (A1) is on a hidden column, so the
+            // value must anchor on the first shown column instead of vanishing.
+            mergedCells: ['A1:B1'],
+            hiddenColumns: ['A'],
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              { cell: 'A1', value: '合并标题', calculation: '' },
+              { cell: 'B1', value: '', calculation: '' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="合并.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '合并' });
+  const title = screen.getByText('合并标题').closest('td') as HTMLTableCellElement;
+  // Only column B shows, so the merge spans that one column.
+  expect(title.colSpan).toBe(1);
+});
+
 it('rotates a read-only sheet cell by its text rotation', async () => {
   vi.mocked(invokeOffice).mockResolvedValue({
     ...base,
