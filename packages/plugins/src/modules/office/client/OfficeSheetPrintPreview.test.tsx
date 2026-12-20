@@ -1017,6 +1017,28 @@ it('strips the Excel header font and style codes from the printed text', () => {
   expect(within(dialog).getByText('内部')).toBeTruthy();
 });
 
+it('strips the double-underline and subscript header codes', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={
+        {
+          ...sheet,
+          // &E is double underline and &Y is subscript; neither carries text.
+          printHeaderFooter: { header: '&E双下划线&Y下标&C报表' }
+        } as XlsxSheet
+      }
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText('双下划线下标报表')).toBeTruthy();
+  expect(dialog.textContent).not.toContain('&E');
+  expect(dialog.textContent).not.toContain('&Y');
+});
+
 it('drops the header image placeholder code from the printed text', () => {
   const onClose = vi.fn();
   render(

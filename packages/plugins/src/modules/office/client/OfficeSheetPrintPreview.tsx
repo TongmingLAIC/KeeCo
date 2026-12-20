@@ -71,8 +71,8 @@ function printedHeaderFooter(text: string | undefined, sheetName: string): strin
       .replace(/&A/g, sheetName)
       .replace(/&[PNF]/g, '')
       // Bold, italic, underline (single/double), strike, superscript and
-      // subscript toggle styles only.
-      .replace(/&[BIUSDX]/g, '')
+      // subscript toggle styles only; &D stays for the date strip below.
+      .replace(/&[BIUSEXY]/g, '')
       // `&KRRGGBB` is the text colour.
       .replace(/&K[0-9A-Fa-f]{6}/g, '')
       // `&G` inserts an embedded image, which a text preview cannot draw.
