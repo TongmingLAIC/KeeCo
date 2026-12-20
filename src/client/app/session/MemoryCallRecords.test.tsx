@@ -62,6 +62,16 @@ it('keeps a read failure distinct and retries the same event', async () => {
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await screen.findByText('本次原文');
 });
+it('shows when the memory call was recorded', async () => {
+  const recordedAt = '2026-12-03T09:30:00Z';
+  query.mockResolvedValue({ ...result, recordedAt });
+  const { container } = render(<MemoryCallRecords sessionId="session" itemId="one" />);
+  expand();
+  await screen.findByText('本次原文');
+  // The record carries the intent time; the panel otherwise drops it.
+  expect(container.querySelector(`time[datetime="${recordedAt}"]`)).not.toBeNull();
+});
+
 it('never displays prepared memory as already sent', async () => {
   query.mockResolvedValue({ ...result, state: 'prepared' });
   render(<MemoryCallRecords sessionId="session" itemId="one" />);
