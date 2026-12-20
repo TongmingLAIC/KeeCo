@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { i18n } from '../../shared/i18n';
-import { CreateProjectDialog, ProjectPicker } from './ProjectControls';
+import { CreateProjectDialog, ProjectPicker, workspaceReason } from './ProjectControls';
 
 const layout = vi.hoisted(() => ({ openProjectFiles: vi.fn() }));
 vi.mock('./SessionLayoutContext', () => ({ useSharedSessionLayout: () => layout }));
@@ -55,6 +55,19 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+it('shows the free space of the chosen volume in gigabytes rather than a capped megabyte count', () => {
+  // A real volume's free space is in the hundreds of gigabytes; the label must
+  // not present it as a raw megabyte total.
+  const reason = workspaceReason({
+    root: 'D:\\KeeCoWorkspaces',
+    source: 'd-drive',
+    freeBytes: 320 * GIB,
+    thresholdBytes: 8 * GIB
+  });
+  expect(reason).toContain('320.0 GB');
+  expect(reason).not.toContain('MB');
 });
 
 it('keeps project creation in the selector menu without projects', async () => {
