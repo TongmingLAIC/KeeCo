@@ -203,6 +203,16 @@ export function AutomationTaskDetail({
                 <dt>{interfaceCopy('下次执行')}</dt>
                 <dd>{nextOccurrenceText(task)}</dd>
               </div>
+              <div>
+                <dt>{interfaceCopy('上次执行')}</dt>
+                <dd>
+                  {task.lastRunAt ? (
+                    <time dateTime={task.lastRunAt}>{occurrenceTime(task.lastRunAt)}</time>
+                  ) : (
+                    interfaceCopy('尚未执行')
+                  )}
+                </dd>
+              </div>
               {!changeTriggered && (
                 <div>
                   <dt>{interfaceCopy('时区')}</dt>
