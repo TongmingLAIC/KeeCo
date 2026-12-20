@@ -524,7 +524,9 @@ function ProjectFiles({
                   v0: item.pinnedVersion,
                   v1:
                     item.source === 'revised'
-                      ? interfaceCopy(' · 已有新版本')
+                      ? item.currentVersion === null
+                        ? interfaceCopy(' · 已有新版本')
+                        : interfaceCopy(' · 已有新版本 v{{v2}}', { v2: item.currentVersion })
                       : item.source === 'missing'
                         ? interfaceCopy(' · 来源已删除')
                         : ''
