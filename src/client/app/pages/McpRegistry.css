@@ -11,9 +11,6 @@
 .mcp-registry-filters.keeco-list-toolbar > .keeco-list-filters {
   flex-basis: 0;
 }
-.mcp-registry-filters > .keeco-page-actions {
-  flex: none;
-}
 @container plugin-directory (max-width: 32rem) {
   .mcp-registry-filters.keeco-list-toolbar {
     gap: var(--keeco-space-2);

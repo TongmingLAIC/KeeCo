@@ -293,10 +293,13 @@ export function PluginLibraryPage({
   const inventoryCategory = category === 'skills' || category === 'mcp' ? category : null;
   const view = params.get('view') ?? params.get('section');
   const skillDirectory = category === 'skills' && !management;
-  const skillRegistry = skillDirectory && (!view || view === 'registry');
+  // The market greets the category; the registry (installed and created skills)
+  // stays the management surface one switch away.
+  const skillRegistry = skillDirectory && view === 'registry';
   const frameworkBookmark = !!frameworkOwner && view === 'frameworks';
   const skillDiscovery =
-    skillDirectory && (view === 'discover' || (frameworkBookmark && !params.has('origin')));
+    skillDirectory &&
+    (!view || view === 'discover' || (frameworkBookmark && !params.has('origin')));
   const mcpDirectory = category === 'mcp' && !management;
   const mcpView =
     mcpDirectory && !requestedPackage ? (view && view !== 'connected' ? view : 'registry') : null;
@@ -1112,7 +1115,15 @@ export function PluginLibraryPage({
     else go(href(pkg.packageKey, true), { state: focus });
   };
   if (skillDirectory && requestedGroup === 'linked')
-    return <Navigate replace state={state} to={capabilityHref(params, { group: null }, base)} />;
+    return (
+      <Navigate
+        replace
+        state={state}
+        // The retired registry bookmark lands on the registry view, which is no
+        // longer the category's default.
+        to={capabilityHref(params, { group: null, view: 'registry' }, base)}
+      />
+    );
   // Section bookmarks predate the source filter: the shipped sections became KeeCo built-in, Klein's became the user's.
   const legacySources: Record<string, CapabilityOrigin> = {
     linkee: 'builtin',
@@ -1471,7 +1482,9 @@ export function PluginLibraryPage({
       source: value || null,
       group: null,
       section: null,
-      ...(installedView ? {} : { view: null }),
+      // The installed view and the skills registry are surfaces, not discovery
+      // switches: picking a source on them keeps the surface.
+      ...(installedView || skillRegistry ? {} : { view: null }),
       ...(value ? {} : { status: null })
     });
   // "Installed" spans the enabled and disabled states, so it opens the installed view of the same row.
@@ -1512,18 +1525,7 @@ export function PluginLibraryPage({
       panelQuery: null
     });
   const mcpToolbar = !mcpPageTitle ? (
-    <ListToolbar
-      divided
-      className="plugin-catalog-tag-bar mcp-registry-filters"
-      actions={
-        <MarketplaceTagFilter
-          ariaLabel={copy('状态')}
-          value={mcpConnected ? 'connected' : ''}
-          options={[{ value: 'connected', label: copy('已连接') }]}
-          onChange={() => filterMcpRegistry(mcpSource, !mcpConnected)}
-        />
-      }
-    >
+    <ListToolbar divided className="plugin-catalog-tag-bar mcp-registry-filters">
       <MarketplaceTagFilter
         ariaLabel={copy('来源')}
         value={mcpSource}
@@ -1535,6 +1537,12 @@ export function PluginLibraryPage({
             : [])
         ]}
         onChange={(value) => filterMcpRegistry(value, mcpConnected)}
+      />
+      <MarketplaceTagFilter
+        ariaLabel={copy('状态')}
+        value={mcpConnected ? 'connected' : ''}
+        options={[{ value: 'connected', label: copy('已连接') }]}
+        onChange={() => filterMcpRegistry(mcpSource, !mcpConnected)}
       />
     </ListToolbar>
   ) : mcpView === 'calls' ? (
@@ -1550,6 +1558,19 @@ export function PluginLibraryPage({
         onChange={(value) => change({ group: value || null })}
       />
     </ListToolbar>
+  ) : null;
+  // The skills category greets on its market; the registry switch carries the
+  // installed-and-created management surface.
+  const skillViewPills = skillDirectory ? (
+    <MarketplaceTagFilter
+      ariaLabel={copy('视图')}
+      value={skillRegistry ? 'registry' : ''}
+      options={[
+        { value: '', label: copy(labels.discover) },
+        { value: 'registry', label: copy('已登记技能') }
+      ]}
+      onChange={(value) => go(viewHref(value === 'registry' ? 'registry' : null))}
+    />
   ) : null;
   const CatalogHeader = management ? PageHeader : CapabilityCatalogHeader;
   const catalogFeedback = (
@@ -1744,7 +1765,9 @@ export function PluginLibraryPage({
                 : (mcpPageTitle ??
                   copy(
                     skillDirectory
-                      ? '技能注册中心'
+                      ? skillRegistry
+                        ? '技能注册中心'
+                        : labels.title
                       : category === 'mcp'
                         ? 'MCP 注册中心'
                         : labels.title
@@ -1818,24 +1841,21 @@ export function PluginLibraryPage({
           {mcpDirectory ? (
             mcpToolbar
           ) : !management ? (
-            <ListToolbar
-              divided
-              className="plugin-catalog-tag-bar"
-              // Source sits on the left and status on the right: they answer different questions.
-              actions={
-                <CatalogFilterDropdown
-                  label={copy('状态')}
-                  value={community ? '' : installedView ? 'installed' : status}
-                  options={[{ value: '', label: copy('全部') }, ...statusPills]}
-                  onChange={openStatus}
-                />
-              }
-            >
+            // One left-aligned cluster: the view switch (skills), then the
+            // source and status filters that scope the current view.
+            <ListToolbar divided className="plugin-catalog-tag-bar">
+              {skillViewPills}
               <CatalogFilterDropdown
                 label={copy('来源')}
                 value={community ? '' : sourceFilter}
                 options={sourceOptions}
                 onChange={openSource}
+              />
+              <CatalogFilterDropdown
+                label={copy('状态')}
+                value={community ? '' : installedView ? 'installed' : status}
+                options={[{ value: '', label: copy('全部') }, ...statusPills]}
+                onChange={openStatus}
               />
             </ListToolbar>
           ) : (

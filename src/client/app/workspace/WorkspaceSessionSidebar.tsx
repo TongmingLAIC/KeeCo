@@ -327,22 +327,12 @@ export function WorkspaceSidebarHistory({
         ) : null}
         {!loading && !error && !visible.length ? (
           unified ? (
+            /* The create entry is the sidebar's own 新会话 button above; the
+               empty state only explains the empty list. */
             <div className="sess-history-empty-state">
               <p>
                 <strong>{interfaceCopy('暂无会话')}</strong>
               </p>
-              <SidebarLink
-                kind="create"
-                to="/"
-                state={{ newConversation: true }}
-                className="sess-history-empty-action"
-                onClick={() => {
-                  if (mobile) onClose?.();
-                }}
-              >
-                <Plus size={16} />
-                {interfaceCopy('开始新会话')}
-              </SidebarLink>
             </div>
           ) : (
             <StatusNotice as="p" tone="neutral" className="sess-muted">

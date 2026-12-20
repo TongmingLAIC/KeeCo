@@ -94,8 +94,8 @@ export function CapabilitiesWorkspace({
               }))}
             />
           </nav>
-          <div ref={setSlot} />
-          <div ref={setHeading} />
+          <div ref={setSlot} className="capabilities-sidebar-slot" />
+          <div ref={setHeading} className="capabilities-heading-slot" />
           <div className="capabilities-content">
             <ContentLoadingIsolation>
               <HeadingSlot.Provider value={heading}>

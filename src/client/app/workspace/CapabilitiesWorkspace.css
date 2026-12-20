@@ -35,7 +35,19 @@
   align-self: stretch;
   min-height: 0;
 }
+/* Dock mode has no sidebar column: the installed shortcuts keep out of the
+   panel flow, so the catalog is the first screen and the one scroll belongs
+   to .capabilities-content (the installed view stays reachable from the
+   page's own toolbar). */
+.capabilities-workspace[data-embedded] .capabilities-sidebar-slot {
+  display: none;
+}
+.capabilities-workspace[data-embedded] .capabilities-heading-slot {
+  flex: none;
+}
 .capabilities-workspace[data-embedded] .capabilities-content {
+  flex: 1;
+  min-height: 0;
   padding: var(--keeco-space-3) var(--keeco-space-3) var(--keeco-space-8);
 }
 .capabilities-workspace[data-sidebar-collapsed] {

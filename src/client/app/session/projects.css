@@ -501,10 +501,6 @@
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-medium);
 }
-.sess-history-empty-state .sess-history-empty-action {
-  justify-self: start;
-  padding-inline: var(--keeco-space-3);
-}
 .sess-project-context {
   padding: 0;
   flex-wrap: wrap;

@@ -457,7 +457,11 @@ describe('unified application shell', () => {
     expect(screen.queryByRole('button', { name: '项目' })).toBeNull();
     expect(screen.queryByRole('button', { name: '最近会话' })).toBeNull();
     expect(screen.getByText('暂无会话')).toBeTruthy();
-    expect(screen.getByRole('link', { name: '开始新会话' })).toBeTruthy();
+    // The rail's own 新会话 entry is the one create button; the empty state adds no second one.
+    expect(screen.queryByRole('link', { name: '开始新会话' })).toBeNull();
+    expect(
+      screen.getAllByRole('link', { name: '新会话' }).map((link) => link.getAttribute('href'))
+    ).toEqual(['/']);
     expect(screen.queryByText('将相关会话与资料整理到项目中。')).toBeNull();
   });
 
