@@ -53,8 +53,15 @@ it('surfaces a blocked connection state instead of the last successful path', ()
   renderDetails(pairWith('blocked'));
   // The connection is blocked, so the detail must not keep claiming it was
   // recently reached over the local network.
-  expect(screen.getByText('连接已停止，请检查身份或访问权限')).toBeTruthy();
+  expect(screen.getByText(/连接已停止，请检查身份或访问权限/)).toBeTruthy();
   expect(screen.queryByText('最近通过附近网络访问')).toBeNull();
+});
+
+it('names the specific reason a blocked connection carries', () => {
+  renderDetails(pairWith('blocked'));
+  // connection.error holds a peer error code (here peer_not_authorized); the
+  // generic state sentence alone hides which identity/authorization step failed.
+  expect(screen.getByText(/设备未配对或已撤销/)).toBeTruthy();
 });
 
 it('surfaces an unreachable connection state', () => {
