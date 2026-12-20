@@ -1,6 +1,7 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Profiler } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import type { Whiteboard } from '../model';
 
 vi.mock('@keeco/shared/api/client', () => ({ apiGet: vi.fn(), apiCommand: vi.fn() }));
@@ -79,4 +80,41 @@ it('renders the newer board when a poll returns a higher version', async () => {
   await act(async () => await vi.advanceTimersByTimeAsync(1800));
   expect(editor.commits()).toBeGreaterThan(afterLoad);
   expect(screen.getByTitle('Board renamed')).toBeDefined();
+});
+
+// An operation records when it happened; the history panel is the only place a
+// reader can place an edit in time, so the stored timestamp has to be shown.
+it('shows when each change was made in the history panel', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn()
+  }));
+  const history = board(2, 'Board');
+  history.operations = [
+    {
+      id: 'op-1',
+      key: 'edit',
+      digest: 'digest',
+      version: 2,
+      at: '2026-12-03T09:30:00.000Z',
+      source: 'human',
+      before: [],
+      after: [{ id: 'object-1', version: 1, kind: 'rect', x: 0, y: 0, width: 10, height: 10 }]
+    }
+  ];
+  answerWith(history);
+  render(
+    <WhiteboardEditor
+      boardId="board-1"
+      tabKey="tab"
+      onOpen={() => {}}
+      onAsk={() => {}}
+      registerGuard={() => {}}
+    />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '白板菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '历史' }));
+  expect(await screen.findByText(formatDateTime('2026-12-03T09:30:00.000Z'))).toBeDefined();
 });
