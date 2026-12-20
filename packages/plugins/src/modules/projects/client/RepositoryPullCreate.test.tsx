@@ -118,6 +118,40 @@ it('keeps the exact command after a lost response and locks the submitted draft 
   await screen.findByText('请检查远端列表。');
   expect(vi.mocked(apiCommand).mock.calls.at(-1)![1]).toEqual(first);
 });
+it('shows when each recent submission was created', async () => {
+  vi.mocked(apiGet).mockImplementation(async (path) =>
+    path.includes('branches')
+      ? { branches: [{ name: 'main', commit: base }], page: 1, hasMore: false }
+      : {
+          submissions: [
+            {
+              id: 'sub-1',
+              provider: 'github',
+              connectionId: 'connection',
+              owner: 'owner',
+              repo: 'app',
+              title: '修复保存行为',
+              head: 'feature/fix',
+              base: 'main',
+              status: 'succeeded',
+              pull: { number: 42 },
+              revisionChanged: false,
+              message: null,
+              createdAt: '2026-11-02T03:04:00.000Z'
+            }
+          ]
+        }
+  );
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <RepositoryPullCreate repository={repository} connection={connection} onOpen={() => {}} />
+    </QueryClientProvider>
+  );
+  await screen.findByText('修复保存行为');
+  expect(document.querySelector('time[datetime="2026-11-02T03:04:00.000Z"]')).not.toBeNull();
+});
 it('returns stale branch submissions to editing without losing the explanation', async () => {
   show();
   await fill();
