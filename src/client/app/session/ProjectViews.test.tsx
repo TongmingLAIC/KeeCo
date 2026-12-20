@@ -307,6 +307,10 @@ it('adds and removes pinned materials and surfaces revised sources honestly', as
   fireEvent.click(screen.getByRole('button', { name: /确\s*认/ }));
   await waitFor(() => expect(mocks.removeMaterial).toHaveBeenCalledWith(project.id, 'material-1'));
   await screen.findByText(/markdown · 固定 v3 · 已有新版本/);
+  // "revised" alone does not say what the newer version is; the host returns
+  // currentVersion, so the label must name it instead of leaving the reader to
+  // hunt for the head revision elsewhere.
+  expect(screen.getByText(/已有新版本 v4/)).toBeTruthy();
   // Adding opens the real file workspace picker and pins the chosen document.
   mocks.materials.mockResolvedValue({ materials: [] });
   fireEvent.click(screen.getByRole('button', { name: '引用文档' }));
