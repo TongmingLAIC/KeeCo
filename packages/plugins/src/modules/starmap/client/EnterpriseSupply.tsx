@@ -121,9 +121,19 @@ export function EnterpriseSupply({
                   <span className="connection-topology-resource-count">{entries.size}</span>
                 </Disclosure.Summary>
                 <ul className="connection-topology-resource-list" role="list">
-                  {[...entries.values()].map((resource) => (
-                    <li key={resource.id}>{accountResourceDisplay(resource, language).name}</li>
-                  ))}
+                  {[...entries.values()].map((resource) => {
+                    const display = accountResourceDisplay(resource, language);
+                    return (
+                      <li key={resource.id}>
+                        {display.name}
+                        {display.providerName && (
+                          <small className="connection-topology-resource-provider">
+                            {display.providerName}
+                          </small>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </Disclosure>
             </li>
