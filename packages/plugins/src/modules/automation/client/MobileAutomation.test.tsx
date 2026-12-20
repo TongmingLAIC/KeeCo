@@ -78,3 +78,29 @@ it('keeps the task’s last run and creation time on the phone, matching the des
   expect(container.querySelector(`time[datetime="${task.lastRunAt}"]`)).not.toBeNull();
   expect(container.querySelector(`time[datetime="${task.createdAt}"]`)).not.toBeNull();
 });
+
+it('shows when a change-triggered task last checked its source on the phone', () => {
+  const checkedAt = '2026-12-20T01:30:00.000Z';
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <MobileTaskSettings
+          task={{
+            ...task,
+            frequency: { kind: 'change', source: 'feishu', timezone: 'Asia/Shanghai' },
+            observation: { status: 'waiting', checkedAt }
+          }}
+          manage={false}
+          openManage={() => {}}
+          historyPath="/automations/history"
+          onEdit={() => {}}
+          actions={null}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  // The desktop detail dates a change task's wait with observation.checkedAt;
+  // the phone settings must keep that freshness too.
+  expect(container.querySelector(`time[datetime="${checkedAt}"]`)).not.toBeNull();
+});
