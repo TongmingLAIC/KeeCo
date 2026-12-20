@@ -587,6 +587,16 @@ export function ProjectDetails({
                   !native &&
                   project.lifecycle === 'active' && <FolderAccessBadge access="write" />}
                 <NativeAgentBadge source={project.externalAgent} />
+                {view !== 'files' && (
+                  <span className="project-detail-count">
+                    {interfaceCopy('{{count}} 个会话', { count: project.sessionCount })}
+                  </span>
+                )}
+                {view !== 'files' && (
+                  <time className="project-detail-updated" dateTime={project.updatedAt}>
+                    {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
+                  </time>
+                )}
               </div>
             )}
             <ViewTabs
