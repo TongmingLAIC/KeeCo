@@ -8,7 +8,7 @@ import { RepositoryFetchControls } from './RepositoryFetchControls';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api';
-import { Modal, Select, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
+import { CopyableText, Modal, Select, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import { ArrowLeft, BookMarked, ChevronRight, GitBranch, LockKeyhole, Plus } from 'lucide-react';
 import {
@@ -538,6 +538,12 @@ function RepositoryDetail({
         {providerTitle}
         {interfaceCopy(' 打开仓库')}
       </a>
+      {repository.cloneUrl && (
+        <p>
+          {interfaceCopy('克隆地址：')}
+          <CopyableText code ellipsis value={repository.cloneUrl} />
+        </p>
+      )}
       {project && (
         <ProjectRepositoryControls
           projectId={project.id}
