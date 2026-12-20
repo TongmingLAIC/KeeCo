@@ -770,42 +770,51 @@ export class SqlA2APeerCredentialVault implements A2APeerCredentialVault {
     // the writer observed. Losing either race is a conflict, never a silent
     // overwrite of a concurrent rotation.
     const now = input.now.toISOString();
-    const values: EngineValue[] = [
-      input.tenantId,
-      input.workspaceId,
-      input.peerId,
-      input.credentialRef,
-      input.origin,
-      input.sealedHeaders,
-      input.sealedByKeyId,
-      input.createdBy,
-      now,
-      now
-    ];
-    const insert = `INSERT INTO a2a_peer_credentials (
-         tenant_id, workspace_id, peer_id, credential_ref, origin,
-         sealed_headers, sealed_by_key_id, revision, revoked_at,
-         created_by, created_at, updated_at
-       ) VALUES (?,?,?,?,?,?,?,1,NULL,?,?,?)`;
     const { rows } =
       input.expectedPriorRevision === null
         ? await this.engine.query(
-            `${insert} ON CONFLICT (tenant_id, workspace_id, peer_id) DO NOTHING RETURNING *`,
-            values
+            `INSERT INTO a2a_peer_credentials (
+               tenant_id, workspace_id, peer_id, credential_ref, origin,
+               sealed_headers, sealed_by_key_id, revision, revoked_at,
+               created_by, created_at, updated_at
+             ) VALUES (?,?,?,?,?,?,?,1,NULL,?,?,?)
+             ON CONFLICT (tenant_id, workspace_id, peer_id) DO NOTHING
+             RETURNING *`,
+            [
+              input.tenantId,
+              input.workspaceId,
+              input.peerId,
+              input.credentialRef,
+              input.origin,
+              input.sealedHeaders,
+              input.sealedByKeyId,
+              input.createdBy,
+              now,
+              now
+            ]
           )
         : await this.engine.query(
-            `${insert}
-             ON CONFLICT (tenant_id, workspace_id, peer_id) DO UPDATE SET
-               credential_ref = EXCLUDED.credential_ref,
-               origin = EXCLUDED.origin,
-               sealed_headers = EXCLUDED.sealed_headers,
-               sealed_by_key_id = EXCLUDED.sealed_by_key_id,
-               revision = a2a_peer_credentials.revision + 1,
+            `UPDATE a2a_peer_credentials SET
+               credential_ref = ?,
+               origin = ?,
+               sealed_headers = ?,
+               sealed_by_key_id = ?,
+               revision = revision + 1,
                revoked_at = NULL,
-               updated_at = EXCLUDED.updated_at
-             WHERE a2a_peer_credentials.revision = ?
+               updated_at = ?
+             WHERE ${CREDENTIAL_KEY} AND revision = ?
              RETURNING *`,
-            [...values, input.expectedPriorRevision]
+            [
+              input.credentialRef,
+              input.origin,
+              input.sealedHeaders,
+              input.sealedByKeyId,
+              now,
+              input.tenantId,
+              input.workspaceId,
+              input.peerId,
+              input.expectedPriorRevision
+            ]
           );
     const [row] = rows;
     if (!row) throw new A2APeerCredentialConflictError(input.peerId, input.expectedPriorRevision);
