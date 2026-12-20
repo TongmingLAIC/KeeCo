@@ -110,6 +110,7 @@ export default function HighlightsPage() {
                   <>
                     <span>{sourceLabel(active)}</span>
                     <span>{formatMaterialTime(active.updatedAt)}</span>
+                    {active.currentStatus && <span>{active.currentStatus}</span>}
                   </>
                 }
               />

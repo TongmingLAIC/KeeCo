@@ -6,7 +6,7 @@ import type { HighlightView } from '@keeco/contracts';
 import * as highlights from '@keeco/shared/api/highlights';
 import HighlightsPage from './HighlightsPage';
 
-function favorite(drifted: boolean | null): HighlightView {
+function favorite(drifted: boolean | null, overrides: Partial<HighlightView> = {}): HighlightView {
   return {
     id: 'h1',
     scope: { kind: 'personal', id: 'me' },
@@ -37,7 +37,8 @@ function favorite(drifted: boolean | null): HighlightView {
     canFeature: true,
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
-    dismissedAt: null
+    dismissedAt: null,
+    ...overrides
   };
 }
 
@@ -64,4 +65,13 @@ it('warns that a favorite excerpt no longer matches its source', async () => {
   // list already renders this warning.
   fireEvent.click(await screen.findByRole('button', { name: '设计结论' }));
   expect(await screen.findByText(/原文已变化，以上引用是收藏时的原文。/)).toBeTruthy();
+});
+
+it('shows the live status a favorite carries, not only its frozen occurrence', async () => {
+  renderPage(favorite(null, { type: 'authorization', currentStatus: '已到期' }));
+  // A tool approval is valid when marked but can expire afterwards; the server
+  // re-derives currentStatus. The session list renders it, so the favorites
+  // page must too instead of showing a stale "still valid" fact.
+  fireEvent.click(await screen.findByRole('button', { name: '设计结论' }));
+  expect(await screen.findByText(/已到期/)).toBeTruthy();
 });
