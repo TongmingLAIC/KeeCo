@@ -112,7 +112,9 @@
     background: none;
     color: var(--keeco-color-text-body);
   }
-  .office-sheet-print-nav {
+  .office-sheet-print-nav,
+  /* A partial-load notice is a preview aid, not printed content. */
+  .office-sheet-print-truncated {
     display: none;
   }
   .office-sheet-print-table {
