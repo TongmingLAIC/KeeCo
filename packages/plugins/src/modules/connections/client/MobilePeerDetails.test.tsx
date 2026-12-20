@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 import { App } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { i18n } from '@keeco/shared/i18n';
-import type { PeerConnectionView } from '@keeco/contracts';
+import type { PeerConnectionView, PeerSessionDirectoryGroup } from '@keeco/contracts';
 import { MobilePeerDetails } from './MobilePeerDetails';
 
 function pairWith(
@@ -72,4 +72,52 @@ it('surfaces an unreachable connection state', () => {
 it('keeps the last successful path when the connection is healthy', () => {
   renderDetails(pairWith('connected'));
   expect(screen.getByText('最近通过附近网络访问')).toBeTruthy();
+});
+
+it('keeps each shared grant’s expiry on the phone, matching the desktop grant list', () => {
+  const pair = pairWith('connected');
+  pair.grants = [
+    {
+      id: 'grant',
+      pairingId: 'pair',
+      resourceId: 'resource',
+      action: 'session.access',
+      purpose: '共享会话',
+      expiresAt: '2026-12-25T10:00:00.000Z',
+      revision: 1,
+      revoked: false,
+      session: { sessionIds: ['session'], actions: ['input.submit'] }
+    } as PeerConnectionView['grants'][number]
+  ];
+  const group: PeerSessionDirectoryGroup = {
+    deviceId: 'device',
+    pairingId: 'pair',
+    label: '办公室电脑',
+    state: 'available',
+    sessions: [
+      {
+        id: 'session',
+        title: '周报',
+        grantId: 'grant',
+        actions: ['input.submit']
+      }
+    ]
+  };
+  render(
+    <App>
+      <MemoryRouter>
+        <MobilePeerDetails
+          pair={pair}
+          group={group}
+          disabled={false}
+          onCheck={() => {}}
+          onDisconnect={() => {}}
+          onClose={() => {}}
+        />
+      </MemoryRouter>
+    </App>
+  );
+  // The desktop grant list shows when a shared grant expires; the phone must
+  // keep that fact instead of showing only its action list.
+  expect(screen.getByText(/有效至/)).toBeTruthy();
 });
