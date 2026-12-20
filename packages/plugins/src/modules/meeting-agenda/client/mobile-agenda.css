@@ -88,6 +88,11 @@
     font-size: var(--keeco-font-caption);
     color: var(--keeco-mobile-secondary);
   }
+  .mobile-agenda-source {
+    display: block;
+    font-size: var(--keeco-font-caption);
+    color: var(--keeco-mobile-secondary);
+  }
 }
 .mobile-agenda-actions {
   display: flex;
