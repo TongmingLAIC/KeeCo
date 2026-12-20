@@ -27,7 +27,7 @@ import {
   useInfiniteQuery,
   type InfiniteData
 } from '@tanstack/react-query';
-import type { PeerConnectionsStatus } from '@keeco/contracts';
+import { peerErrorMessage, type PeerConnectionsStatus } from '@keeco/contracts';
 import {
   Alert,
   Button,
@@ -354,14 +354,19 @@ export function LocalPeerConnections({
                 pair.connection.state === 'connecting'
                   ? '正在连接…'
                   : pair.connection.state === 'blocked'
-                    ? '连接已停止，请检查身份或访问权限'
+                    ? pair.connection.error
+                      ? '连接已停止，请检查身份或访问权限（{{v0}}）'
+                      : '连接已停止，请检查身份或访问权限'
                     : pair.connection.state === 'unavailable'
-                      ? '暂时无法连接，可重试检查连接'
+                      ? pair.connection.error
+                        ? '暂时无法连接，可重试检查连接（{{v0}}）'
+                        : '暂时无法连接，可重试检查连接'
                       : pair.connection.path === 'webrtc-direct'
                         ? '最近通过直连访问'
                         : pair.connection.path === 'wss-relay'
                           ? '最近通过连接服务访问'
-                          : '最近通过附近网络访问'
+                          : '最近通过附近网络访问',
+                pair.connection.error ? { v0: peerErrorMessage(pair.connection.error) } : undefined
               )}
               {' · '}
               {new Date(pair.connection.observedAt).toLocaleTimeString()}
