@@ -7,6 +7,7 @@ import { Button } from '@keeco/components/basic';
 import { memoryCallRecordSchema, type MemoryCallRecord } from '@keeco/contracts';
 import { apiQuery } from '@keeco/shared/api/client';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
 
 /** Mounted only by a recorded memory event. Content is reauthorized each time it opens. */
@@ -87,6 +88,12 @@ export default function MemoryCallRecords({
                 {interfaceCopy('部分记忆当前不可查看。')}
               </StatusNotice>
             ) : null}
+            {record.recordedAt && (
+              <p className="sess-memory-recorded">
+                {interfaceCopy('记录于 ')}
+                <time dateTime={record.recordedAt}>{formatDateTime(record.recordedAt)}</time>
+              </p>
+            )}
             {record.state === 'entered' && !record.restricted && !record.materials.length ? (
               <p>{interfaceCopy('本次没有载入记忆')}</p>
             ) : null}
