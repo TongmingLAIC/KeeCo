@@ -423,6 +423,21 @@ it('prints the formula itself when the sheet shows formulas', () => {
   expect([...container.querySelectorAll('td')].map((td) => td.textContent)).toContain('=1+2');
 });
 
+it('shows a formula cell its formula on hover', () => {
+  const { container } = render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '3', formula: '1+2' }]])}
+      cellFormat={cellFormat}
+      onClose={() => {}}
+    />
+  );
+  // A formula cell prints its result but reveals the formula on hover, matching
+  // the snapshot and read-only sheet.
+  const td = [...container.querySelectorAll('td')].find((cell) => cell.textContent === '3')!;
+  expect(td.getAttribute('title')).toBe('=1+2');
+});
+
 it('blanks a numeric zero when the sheet hides zeros', () => {
   const hidden = { ...sheet, showZeros: false } as XlsxSheet;
   const { container } = render(
