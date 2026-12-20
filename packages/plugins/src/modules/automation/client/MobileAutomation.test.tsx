@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { AutomationRunRecord } from './automationTaskModel';
+import type { AutomationRunRecord, AutomationTask } from './automationTaskModel';
 import { executionTime } from './AutomationDirectory';
-import { MobileRuns } from './MobileAutomation';
+import { MobileRuns, MobileTaskSettings } from './MobileAutomation';
 
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { kind: 'local-owner', ownerId: 'owner' } })
@@ -37,4 +38,41 @@ it('keeps a run’s actual execution time on the phone, matching the desktop run
   // The desktop run table renders executionTime (startedAt – finishedAt); the
   // phone list must keep that fact instead of showing only the scheduled time.
   expect(link?.textContent).toContain(executionTime(run));
+});
+
+const task = {
+  id: 'task-1',
+  name: '每周简报',
+  prompt: '整理本周进展',
+  modelId: 'auto',
+  permission: '帮我批准',
+  frequency: { kind: 'weekly', time: '09:00', weekdays: [1], timezone: 'Asia/Shanghai' },
+  enabled: true,
+  source: 'manual',
+  notifyOnCompletion: false,
+  createdAt: '2026-09-05T08:00:00Z',
+  updatedAt: '2026-09-06T08:00:00Z',
+  lastRunAt: '2026-09-06T09:00:00Z'
+} satisfies AutomationTask;
+
+it('keeps the task’s last run and creation time on the phone, matching the desktop detail', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <MobileTaskSettings
+          task={task}
+          manage={false}
+          openManage={() => {}}
+          historyPath="/automations/history"
+          onEdit={() => {}}
+          actions={null}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  // The desktop detail shows 上次执行 and 创建于; the phone settings view must
+  // keep those facts instead of dropping them.
+  expect(container.querySelector(`time[datetime="${task.lastRunAt}"]`)).not.toBeNull();
+  expect(container.querySelector(`time[datetime="${task.createdAt}"]`)).not.toBeNull();
 });
