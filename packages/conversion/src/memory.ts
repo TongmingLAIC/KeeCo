@@ -164,29 +164,37 @@ export class InMemoryConversionStore implements ConversionStore {
     leaseUntil: Date,
     limit: number
   ): Promise<ConversionJob[]> {
-    const claimed: ConversionJob[] = [];
-    for (const job of this.jobs.values()) {
-      if (claimed.length >= limit) break;
-      if (isTerminalJobStatus(job.status)) continue;
-      if (
-        job.leaseOwner !== '' &&
-        job.leaseUntil !== null &&
-        job.leaseUntil.getTime() > now.getTime()
-      ) {
-        continue;
-      }
+    const candidates = [...this.jobs.values()]
+      .filter(
+        (job) =>
+          !isTerminalJobStatus(job.status) &&
+          (job.leaseOwner === '' ||
+            job.leaseUntil === null ||
+            job.leaseUntil.getTime() <= now.getTime())
+      )
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .slice(0, limit);
+    for (const job of candidates) {
       job.leaseOwner = leaseOwner;
       job.leaseUntil = leaseUntil;
-      claimed.push(this.withEvents(job));
     }
-    return claimed;
+    return candidates.map((job) => this.withEvents(job));
   }
 
-  async releaseLease(tenantId: string, id: string, leaseOwner: string): Promise<void> {
-    const job = this.jobs.get(jobKey(tenantId, id));
-    if (!job || job.leaseOwner !== leaseOwner) return;
-    job.leaseOwner = '';
-    job.leaseUntil = null;
+  async releaseLease(
+    tenantId: string,
+    id: string,
+    leaseOwner: string,
+    tx?: ConversionTx
+  ): Promise<void> {
+    const apply = () => {
+      const job = this.jobs.get(jobKey(tenantId, id));
+      if (!job || job.leaseOwner !== leaseOwner) return;
+      job.leaseOwner = '';
+      job.leaseUntil = null;
+    };
+    if (tx === undefined) apply();
+    else requireMemoryTx(tx).stage(apply);
   }
 
   private withEvents(job: ConversionJob): ConversionJob {

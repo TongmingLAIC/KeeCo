@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
+import { SqliteDatabase } from '@keeco/storage';
+import { sqliteEngine } from '@keeco/storage/driver';
 import {
   CONSTRUCTION_CANCELLED,
   CONSTRUCTION_WAITING_APPROVAL,
@@ -12,6 +17,7 @@ import {
   InMemoryConversionAuditLog,
   InMemoryConversionStore,
   MemoryConversionTransactor,
+  SqlConversionStore,
   authoringMCPAllowlist,
   authoringMCPIdentity,
   authoringPluginKey,
@@ -1247,5 +1253,238 @@ describe('in-memory store tenant isolation', () => {
     expect(jobB.id).toBe('-job');
     expect((await store.getJob('tenant-1', '2-job')).ownerUserId).toBe('user-a');
     expect((await store.getJob('tenant-12', '-job')).ownerUserId).toBe('user-b');
+  });
+});
+
+describe('ConversionStore SQL and in-memory parity', () => {
+  const cleanup: (() => Promise<unknown>)[] = [];
+
+  afterEach(async () => {
+    for (const fn of cleanup.splice(0).reverse()) await fn();
+  });
+
+  function sampleJob(overrides: Partial<ConversionJob> = {}): ConversionJob {
+    const createdAt = overrides.createdAt ?? new Date('2026-09-18T10:00:00.000Z');
+    return {
+      id: 'job-1',
+      tenantId: 'tenant-1',
+      ownerUserId: 'user-1',
+      targetKind: 'skill',
+      prompt: '生成技能',
+      status: 'running',
+      sandboxId: '',
+      serviceName: '',
+      taskId: '',
+      runId: '',
+      agentId: 'agent-1',
+      collaborationId: '',
+      grantId: '',
+      route: '',
+      reasonCode: '',
+      policyRevisionId: '',
+      policyDigest: '',
+      agentSlotBindingRef: '',
+      authoringPluginKey: '',
+      externalExecution: { taskId: '', queueId: '', runId: '', traceId: '' },
+      resultText: '',
+      productId: '',
+      productName: '',
+      productRevision: '',
+      writeReceipt: {
+        tenantId: overrides.tenantId ?? 'tenant-1',
+        operationId: '',
+        idempotencyKey: '',
+        definitionDigest: '',
+        occurredAt: null
+      },
+      lastError: '',
+      idempotencyKey: '',
+      createdAt,
+      updatedAt: createdAt,
+      experience: null,
+      leaseOwner: '',
+      leaseUntil: null,
+      events: [],
+      ...overrides
+    };
+  }
+
+  async function openSqliteConversionStore(): Promise<SqlConversionStore> {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-conversion-sql-'));
+    cleanup.push(() => rm(root, { recursive: true, force: true }));
+    const db = await SqliteDatabase.open(join(root, 'db.sqlite'));
+    cleanup.push(() => db.close());
+    await db.query(`
+      CREATE TABLE capability_conversion_jobs (
+        tenant_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        owner_user_id TEXT NOT NULL,
+        target_kind TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        status TEXT NOT NULL,
+        sandbox_id TEXT NOT NULL DEFAULT '',
+        service_name TEXT NOT NULL DEFAULT '',
+        task_id TEXT NOT NULL DEFAULT '',
+        run_id TEXT NOT NULL DEFAULT '',
+        agent_id TEXT NOT NULL DEFAULT '',
+        collaboration_id TEXT NOT NULL DEFAULT '',
+        grant_id TEXT NOT NULL DEFAULT '',
+        route TEXT NOT NULL DEFAULT '',
+        reason_code TEXT NOT NULL DEFAULT '',
+        policy_revision_id TEXT NOT NULL DEFAULT '',
+        policy_digest TEXT NOT NULL DEFAULT '',
+        agent_slot_binding_ref TEXT NOT NULL DEFAULT '',
+        authoring_plugin_key TEXT NOT NULL DEFAULT '',
+        external_task_id TEXT NOT NULL DEFAULT '',
+        external_queue_id TEXT NOT NULL DEFAULT '',
+        external_run_id TEXT NOT NULL DEFAULT '',
+        external_trace_id TEXT NOT NULL DEFAULT '',
+        result_text TEXT NOT NULL DEFAULT '',
+        product_id TEXT NOT NULL DEFAULT '',
+        product_name TEXT NOT NULL DEFAULT '',
+        product_revision TEXT NOT NULL DEFAULT '',
+        write_receipt_operation_id TEXT NOT NULL DEFAULT '',
+        write_receipt_idempotency_key TEXT NOT NULL DEFAULT '',
+        write_receipt_digest TEXT NOT NULL DEFAULT '',
+        write_receipt_occurred_at TEXT,
+        last_error TEXT NOT NULL DEFAULT '',
+        idempotency_key TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        experience_snapshot TEXT,
+        lease_owner TEXT NOT NULL DEFAULT '',
+        lease_until TEXT,
+        PRIMARY KEY (tenant_id, id)
+      )
+    `);
+    await db.query(`
+      CREATE TABLE capability_conversion_events (
+        tenant_id TEXT NOT NULL,
+        job_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        event_kind TEXT NOT NULL,
+        run_id TEXT NOT NULL DEFAULT '',
+        task_id TEXT NOT NULL DEFAULT '',
+        agent_id TEXT NOT NULL DEFAULT '',
+        text TEXT NOT NULL DEFAULT '',
+        tool_name TEXT NOT NULL DEFAULT '',
+        file_path TEXT NOT NULL DEFAULT '',
+        terminal INTEGER NOT NULL DEFAULT 0,
+        occurred_at TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, job_id, seq)
+      )
+    `);
+    return new SqlConversionStore(sqliteEngine(db));
+  }
+
+  it('SqlConversionStore.claimActiveJobs loads persisted events scoped per tenant and ordered by createdAt ASC', async () => {
+    const store = await openSqliteConversionStore();
+    const tLate = new Date('2026-09-18T10:05:00.000Z');
+    const tEarly = new Date('2026-09-18T10:01:00.000Z');
+    // Two tenants sharing the same job id, inserted out of createdAt order.
+    await store.insertJob(sampleJob({ tenantId: 'tenant-b', id: 'shared-id', createdAt: tLate }));
+    await store.insertJob(sampleJob({ tenantId: 'tenant-a', id: 'shared-id', createdAt: tEarly }));
+    await store.replaceEvents('tenant-a', 'shared-id', [
+      {
+        seq: 2,
+        kind: 'tool_call',
+        runId: 'run-a',
+        taskId: 'task-a',
+        agentId: 'agent-1',
+        text: 'second-a',
+        toolName: 'write_file',
+        filePath: '/a',
+        terminal: false,
+        occurredAt: tEarly
+      },
+      {
+        seq: 1,
+        kind: 'progress',
+        runId: 'run-a',
+        taskId: 'task-a',
+        agentId: 'agent-1',
+        text: 'first-a',
+        toolName: '',
+        filePath: '',
+        terminal: false,
+        occurredAt: tEarly
+      }
+    ]);
+    await store.replaceEvents('tenant-b', 'shared-id', [
+      {
+        seq: 1,
+        kind: 'progress',
+        runId: 'run-b',
+        taskId: 'task-b',
+        agentId: 'agent-1',
+        text: 'only-b',
+        toolName: '',
+        filePath: '',
+        terminal: false,
+        occurredAt: tLate
+      }
+    ]);
+
+    const now = new Date('2026-09-18T10:10:00.000Z');
+    const leaseUntil = new Date('2026-09-18T10:15:00.000Z');
+    const claimed = await store.claimActiveJobs('worker-1', now, leaseUntil, 10);
+
+    expect(claimed.map((job) => job.tenantId)).toEqual(['tenant-a', 'tenant-b']);
+    expect(claimed[0]!.events.map((event) => [event.seq, event.text])).toEqual([
+      [1, 'first-a'],
+      [2, 'second-a']
+    ]);
+    expect(claimed[1]!.events.map((event) => [event.seq, event.text])).toEqual([[1, 'only-b']]);
+  });
+
+  it('InMemoryConversionStore.releaseLease respects transaction commit and rollback', async () => {
+    const store = new InMemoryConversionStore();
+    const transactor = new MemoryConversionTransactor();
+    const t0 = new Date('2026-09-18T10:00:00.000Z');
+    const leaseUntil = new Date('2026-09-18T10:05:00.000Z');
+    await store.insertJob(sampleJob({ id: 'job-tx', createdAt: t0 }));
+    const [claimed] = await store.claimActiveJobs('worker-1', t0, leaseUntil, 1);
+    expect(claimed?.leaseOwner).toBe('worker-1');
+
+    // A rolled-back transaction must NOT release the lease.
+    await expect(
+      transactor.within(async (tx) => {
+        await store.releaseLease('tenant-1', 'job-tx', 'worker-1', tx);
+        // Staged release must not be visible before commit.
+        const mid = await store.getJob('tenant-1', 'job-tx');
+        expect(mid.leaseOwner).toBe('worker-1');
+        throw new Error('abort-tx');
+      })
+    ).rejects.toThrow('abort-tx');
+
+    const afterRollback = await store.getJob('tenant-1', 'job-tx');
+    expect(afterRollback.leaseOwner).toBe('worker-1');
+    expect(afterRollback.leaseUntil?.toISOString()).toBe(leaseUntil.toISOString());
+
+    // A committed transaction releases the lease.
+    await transactor.within(async (tx) => {
+      await store.releaseLease('tenant-1', 'job-tx', 'worker-1', tx);
+    });
+    const afterCommit = await store.getJob('tenant-1', 'job-tx');
+    expect(afterCommit.leaseOwner).toBe('');
+    expect(afterCommit.leaseUntil).toBeNull();
+  });
+
+  it('InMemoryConversionStore.claimActiveJobs claims oldest active jobs first (createdAt ASC)', async () => {
+    const store = new InMemoryConversionStore();
+    await store.insertJob(
+      sampleJob({ id: 'job-newest', createdAt: new Date('2026-09-18T10:03:00.000Z') })
+    );
+    await store.insertJob(
+      sampleJob({ id: 'job-oldest', createdAt: new Date('2026-09-18T10:01:00.000Z') })
+    );
+    await store.insertJob(
+      sampleJob({ id: 'job-middle', createdAt: new Date('2026-09-18T10:02:00.000Z') })
+    );
+
+    const now = new Date('2026-09-18T10:10:00.000Z');
+    const leaseUntil = new Date('2026-09-18T10:15:00.000Z');
+    const claimed = await store.claimActiveJobs('worker-1', now, leaseUntil, 2);
+    expect(claimed.map((job) => job.id)).toEqual(['job-oldest', 'job-middle']);
   });
 });

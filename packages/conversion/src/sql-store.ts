@@ -425,7 +425,28 @@ export class SqlConversionStore implements ConversionStore {
         limit,
         now.toISOString()
       ]);
-      return rows.map((row) => scanJob(row, []));
+      const jobs = rows.map((row) => scanJob(row, []));
+      if (jobs.length === 0) return jobs;
+      const byTenant = new Map<string, ConversionJob[]>();
+      for (const job of jobs) {
+        const list = byTenant.get(job.tenantId);
+        if (list) list.push(job);
+        else byTenant.set(job.tenantId, [job]);
+      }
+      for (const [tenantId, tenantJobs] of byTenant) {
+        const events = await tx.query(
+          `SELECT job_id, ${EVENT_COLUMNS} FROM capability_conversion_events
+           WHERE tenant_id = ? AND job_id IN (${tenantJobs.map(() => '?').join(', ')})
+           ORDER BY job_id, seq ASC`,
+          [tenantId, ...tenantJobs.map((job) => job.id)]
+        );
+        const byJob = new Map<string, ConversionEvent[]>();
+        for (const job of tenantJobs) byJob.set(job.id, []);
+        for (const row of events.rows) byJob.get(text(row['job_id']))?.push(scanEvent(row));
+        for (const job of tenantJobs) job.events = byJob.get(job.id) ?? [];
+      }
+      jobs.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      return jobs;
     });
   }
 
