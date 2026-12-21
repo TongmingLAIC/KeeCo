@@ -345,6 +345,13 @@ export function ProjectDetails({
           <p className="sess-project-description">
             {project.description || interfaceCopy('尚未填写项目说明')}
           </p>
+          {/* The header dates only the last update; the project read also
+              returns createdAt, which the settings view must keep. */}
+          <p className="sess-muted">
+            {interfaceCopy('创建于 {{time}}', { time: formatDateTime(project.createdAt) })}
+            {' · '}
+            {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
+          </p>
           {!native && (
             <ProjectFolderSettings
               project={project}
