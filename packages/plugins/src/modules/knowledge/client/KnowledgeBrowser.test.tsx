@@ -86,6 +86,30 @@ it('marks a disabled base in the compact detail, matching the desktop detail', (
   expect(screen.getByText(/已停用/)).toBeTruthy();
 });
 
+it('shows the visibility in the compact detail, matching the desktop detail', () => {
+  queries.list.mockReturnValue({
+    data: [{ ...base, visibility: 'tenant' }],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  });
+  const Frame = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
+  render(
+    <MemoryRouter>
+      <CompactKnowledgePanel
+        Frame={Frame as never}
+        LayoutSwitch={() => null}
+        QueryMessage={({ children }: { children: React.ReactNode }) => <div>{children}</div>}
+        onLocationChange={() => {}}
+      />
+    </MemoryRouter>
+  );
+  // The desktop detail shows 可见范围 (企业共享/个人私有); the compact detail must
+  // not drop who can see the base.
+  fireEvent.click(screen.getByRole('button', { name: /产品手册/ }));
+  expect(screen.getByText(/企业共享/)).toBeTruthy();
+});
+
 it('dates when the base was created in the compact detail, matching the desktop detail', () => {
   queries.list.mockReturnValue({
     data: [base],
