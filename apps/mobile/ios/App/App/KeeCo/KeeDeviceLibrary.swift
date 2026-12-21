@@ -318,12 +318,6 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     case "steps.read":
       guard let startMs, let endMs, startMs >= 0, endMs <= 4102444800000, endMs > startMs, endMs - startMs <= 7 * 86400000 else { throw Failure.invalid }
     case "music.read": if let query { guard !query.isEmpty, query.utf16.count <= 200 else { throw Failure.invalid } }
-    case "music.control":
-      guard let command, ["play", "pause", "next", "previous", "queue"].contains(command),
-        Set(input.keys).isSubset(of: ["command", "ref"]), command != "queue" || ref != nil else { throw Failure.invalid }
-      if input["ref"] != nil {
-        guard command == "play" || command == "queue", let ref, let id = UInt64(ref), id > 0, String(id) == ref else { throw Failure.invalid }
-      }
     case "folder.list", "folder.fetch", "folder.revoke":
       guard let ref, !ref.isEmpty, ref.utf16.count <= 512, (path?.utf16.count ?? 1) <= 1024, action != "folder.fetch" || path != nil else { throw Failure.invalid }
     case "settings.read": guard (1...13).contains(keys.count), keys.allSatisfy(KeeDeviceLibrary.catalogue.contains) else { throw Failure.invalid }
@@ -518,46 +512,6 @@ final class KeeDeviceLibrary: NSObject, KeeDeviceOperation, CLLocationManagerDel
     if let distance = data.distance?.doubleValue, distance >= 0 { result["distanceMeters"] = min(100_000_000, distance.rounded()) }
     if let floors = data.floorsAscended?.intValue, floors >= 0 { result["floorsAscended"] = min(100_000, floors) }
     return result
-  }
-
-  private lazy var reviewedSong: (id: MPMediaEntityPersistentID, name: String)? = {
-    guard let item = musicItem(), item.persistentID != 0 else { return nil }
-    let id = String(item.persistentID)
-    let title = KeeDeviceData.reviewName(item.title, id: id)
-    var details = [title, KeeDeviceData.reviewName(item.artist, id: id), KeeDeviceData.reviewName(item.albumTitle, id: id)].compactMap { $0 }
-    guard !details.isEmpty else { return nil }
-    if title == nil {
-      let seconds = item.playbackDuration
-      guard seconds.isFinite, seconds >= 1, seconds <= 864000 else { return nil }
-      details.append(String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60))
-    }
-    return (item.persistentID, details.joined(separator: " · "))
-  }()
-  private func musicItem() -> MPMediaItem? {
-    guard let ref else { return MPMusicPlayerController.systemMusicPlayer.nowPlayingItem }
-    guard let id = UInt64(ref) else { return nil }
-    let query = MPMediaQuery.songs()
-    query.addFilterPredicate(MPMediaPropertyPredicate(value: NSNumber(value: id), forProperty: MPMediaItemPropertyPersistentID))
-    return query.items?.first { $0.persistentID == id }
-  }
-
-  private func controlMusic() throws -> [String: Any] {
-    guard UIApplication.shared.applicationState == .active else { throw Failure.refused("foreground_required") }
-    guard access == .granted, let reviewedSong, let song = musicItem(), song.persistentID == reviewedSong.id else { throw Failure.invalid }
-    let player = MPMusicPlayerController.systemMusicPlayer
-    switch command {
-    case "queue": player.append(MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: [song])))
-    case "next": player.skipToNextItem()
-    case "previous": player.skipToPreviousItem()
-    case "pause": player.pause()
-    case "play":
-      if ref != nil { player.setQueue(with: MPMediaItemCollection(items: [song])) }
-      player.play()
-    default: throw Failure.invalid
-    }
-    // Queue and skip commands have no completion callback. Playback may also still be changing.
-    let confirmed = (command == "play" && player.playbackState == .playing) || (command == "pause" && player.playbackState == .paused)
-    return ["status": confirmed && player.nowPlayingItem?.persistentID == song.persistentID ? "completed" : "opened"]
   }
 
   private func songs() throws -> [[String: Any]] {

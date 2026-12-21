@@ -6,8 +6,7 @@
  * terms of the mode that asked, and only actionable pending calls qualify.
  */
 
-import { describe, expect, it, vi } from 'vitest';
-import { formatFullDateTime } from '@keeco/shared/format';
+import { describe, expect, it } from 'vitest';
 import {
   createdAutomationTaskId,
   describeApproval,

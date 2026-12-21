@@ -75,8 +75,6 @@ import './session.css';
 import type { SessionSummary } from './types';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { SessionProjectMenu } from './SessionProjectMenu';
-import { mobilePinnedFirst, MobileSessionRow } from './MobileSessionList';
-import { useSessionPins } from './sessionOrganization';
 import { PinnedSessions } from './PinnedSessions';
 import { SidebarLoading, SidebarLoadingScope } from './SidebarLoading';
 import {
@@ -99,19 +97,6 @@ function isEditableShortcutTarget(target: EventTarget | null): boolean {
     if (normalized === '' || normalized === 'true' || normalized === 'plaintext-only') return true;
   }
   return false;
-}
-
-function MobileRecentSessions({
-  sessions,
-  renderRow
-}: {
-  sessions: SessionSummary[];
-  renderRow: (entry: SessionSummary) => ReactNode;
-}) {
-  const pins = useSessionPins();
-  return (
-    <ul className="mobile-menu-recent">{mobilePinnedFirst(sessions, pins.ids).map(renderRow)}</ul>
-  );
 }
 
 const HISTORY_WIDTH_KEY = 'keeco.session.history-width';

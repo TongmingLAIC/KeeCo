@@ -9,7 +9,7 @@ import {
   IconButton,
   ListItemButton
 } from '@keeco/components/basic';
-import { ChevronLeft, House } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
 import { MobileActionBar } from '@keeco/components/mobile/MobileActionBar';
@@ -163,8 +163,6 @@ export function MobileProjectListTools({
   disabled: boolean;
 }) {
   const pinned = usePinnedProjects();
-  const layout = useSharedSessionLayout();
-  const navigate = useNavigate();
   const featured = projects.find((project) => pinned.includes(project.id)) ?? projects[0];
   return (
     <>

@@ -19,7 +19,6 @@ import {
   externalAgentProviderSchema,
   sessionPluginSelectionKey,
   type CatalogAssetKind,
-  type AppStoreInstallation,
   type ExternalAgentAvailability,
   type SessionCatalogItem,
   type SessionCatalogQuery,
