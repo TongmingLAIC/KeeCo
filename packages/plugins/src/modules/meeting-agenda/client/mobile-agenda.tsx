@@ -226,7 +226,11 @@ export function MobileAgendaList({
           const label = event.allDay
             ? copy('全天')
             : event.startsAt
-              ? clock(event.startsAt, zone)
+              ? // The desktop agenda row shows the start and end time; the phone
+                // row must keep the end time too.
+                event.endsAt
+                ? `${clock(event.startsAt, zone)}–${clock(event.endsAt, zone)}`
+                : clock(event.startsAt, zone)
               : copy('待定');
           return (
             <ListItemButton

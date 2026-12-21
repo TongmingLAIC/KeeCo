@@ -57,6 +57,34 @@ it('marks an ended event in the mobile agenda row, matching the desktop list', a
   expect(await screen.findByText('已结束')).toBeTruthy();
 });
 
+it('shows the event end time in the mobile agenda row, matching the desktop list', async () => {
+  render(
+    <App>
+      <MobileAgendaList
+        day="2026-12-20"
+        today="2026-12-20"
+        zone="Asia/Shanghai"
+        groups={[['2026-12-20', [{ event }]]]}
+        onEvent={() => {}}
+        onSources={() => {}}
+        onDate={() => {}}
+        canRead={false}
+        filter="all"
+        sources={[]}
+        failed={false}
+        onFilter={() => {}}
+        span={1}
+        loading={false}
+      />
+    </App>
+  );
+  // The desktop agenda row shows the start and end time (page.tsx:674-675); the
+  // mobile row must keep the end time instead of showing only the start.
+  // 02:00Z–03:00Z is 10:00–11:00 in Asia/Shanghai.
+  expect(await screen.findByText(/10:00/)).toBeTruthy();
+  expect(screen.getByText(/11:00/)).toBeTruthy();
+});
+
 it('shows the event location in the mobile agenda row, matching the desktop list', async () => {
   render(
     <App>
