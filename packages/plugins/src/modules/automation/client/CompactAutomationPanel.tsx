@@ -10,6 +10,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { automationSectionHref, automationSections, type AutomationSection } from './sections';
 import { formatFrequency, fromAutomationTaskWire } from './automationTaskModel';
+import { timezoneLabel } from './automationTimezones';
 import { executionTime, nextOccurrenceText, occurrenceTime } from './AutomationDirectory';
 import { useAutomationUIHost } from './host';
 export function CompactAutomationPanel({
@@ -128,6 +129,14 @@ export function CompactAutomationPanel({
               {formatFrequency(fromAutomationTaskWire(selected).frequency)} ·{' '}
               {selected.enabled ? interfaceCopy('已开启') : interfaceCopy('已暂停')}
             </small>
+            {/* The desktop detail names the schedule timezone for a timed task;
+                the compact detail must not drop which zone it fires in. */}
+            {selected.schedule.kind !== 'change' && (
+              <small>
+                {interfaceCopy('时区')} ·{' '}
+                {timezoneLabel(fromAutomationTaskWire(selected).frequency.timezone)}
+              </small>
+            )}
             {/* The desktop detail names 执行智能体/插件方案; the compact detail
                 must not drop which target runs the task. Names are not resolved
                 here, so fall back to the same labelled placeholder. */}
