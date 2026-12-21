@@ -183,33 +183,19 @@ export function WorkspaceMobileNav({
       className={tablet ? 'tablet-navigation' : 'mobile-menu-content'}
       data-android={(!tablet && androidPresentation()) || undefined}
     >
-      {list.selecting ? (
-        list.header
-      ) : (
-        <header className="mobile-menu-heading">
-          <Link to={home} onClick={guardLink} aria-label={interfaceCopy('返回首页')}>
-            <MobileWordmark />
-          </Link>
-          {tablet ? (
-            tabletSidebar && (
-              <IconButton
-                htmlType="button"
-                label={interfaceCopy(tabletSidebar.open ? '收起侧栏' : '展开侧栏')}
-                aria-controls={tabletSidebar.id}
-                aria-expanded={tabletSidebar.open}
-                onClick={tabletSidebar.toggle}
-                icon={<PanelLeft size={18} />}
-              />
-            )
-          ) : (
+      <header className="mobile-menu-heading">
+        <Link to={home} onClick={guardLink} aria-label={interfaceCopy('返回首页')}>
+          <MobileWordmark />
+        </Link>
+        {tablet ? (
+          tabletSidebar && (
             <IconButton
               htmlType="button"
-              label={interfaceCopy('收起导航')}
-              shape="circle"
-              surface="soft"
-              icon={<span className="mobile-menu-close" aria-hidden />}
-              aria-controls={history?.historyPanelId}
-              onClick={history?.toggleHistory}
+              label={interfaceCopy(tabletSidebar.open ? '收起侧栏' : '展开侧栏')}
+              aria-controls={tabletSidebar.id}
+              aria-expanded={tabletSidebar.open}
+              onClick={tabletSidebar.toggle}
+              icon={<PanelLeft size={18} />}
             />
           )
         ) : (
@@ -226,7 +212,7 @@ export function WorkspaceMobileNav({
       </header>
       <div className="mobile-menu-scroll">
         {!device && (
-          <div className="mobile-menu-create" inert={list.selecting}>
+          <div className="mobile-menu-create">
             <Link
               to="/"
               state={{ newConversation: true }}
@@ -241,11 +227,7 @@ export function WorkspaceMobileNav({
             </Link>
           </div>
         )}
-        <nav
-          className="mobile-menu-links"
-          aria-label={interfaceCopy('应用')}
-          inert={list.selecting}
-        >
+        <nav className="mobile-menu-links" aria-label={interfaceCopy('应用')}>
           {entries.map(({ key, label, href, icon, matches }) => {
             const active = projects
               ? key === 'projects'
@@ -299,7 +281,6 @@ export function WorkspaceMobileNav({
           <MobileMenuHistory
             key={location.key}
             remote={!!device}
-            projects={directory}
             onSearch={() => {
               if (device) {
                 if (beforeNavigate()) navigate(peerHomePath(device, 'search'));
@@ -366,7 +347,6 @@ export function WorkspaceMobileNav({
       </footer>
     </div>
   );
-  return <MobileSessionListContext value={list}>{content}</MobileSessionListContext>;
 }
 
 function MobileMenuHistory({ remote, onSearch }: { remote: boolean; onSearch: () => void }) {

@@ -21,6 +21,12 @@
       },
       "additionalProperties": false
     },
+    "music.status": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
     "music.control": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

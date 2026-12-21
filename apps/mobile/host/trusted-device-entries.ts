@@ -1839,7 +1839,11 @@ export function openTrustedDevice(
     )?.component;
     if (!component) throw new Error('device_plugin_binding_required');
     const sensitivity = mobileDeviceSensitivity[action];
-    if (sensitivity === 'L2' && stores) {
+    const key = current.ownerId + ':recipients';
+    const generation = scopeChanges.get(key);
+    const recipientsUnchanged = () => sensitivity !== 'L2' || scopeChanges.get(key) === generation;
+    if (sensitivity === 'L2') {
+      if (!stores) return null;
       const { models } = mobileDeviceScopes.recipients.parse(
         await stores.scopes.read(current.ownerId, 'recipients')
       );
@@ -1853,7 +1857,7 @@ export function openTrustedDevice(
       )
         return null;
     }
-    return { current, component, sensitivity };
+    return recipientsUnchanged() ? { current, component, sensitivity, recipientsUnchanged } : null;
   };
   const tools: BuiltinToolContribution[] = (
     Object.keys(mobileDeviceActions) as MobileDeviceAction[]

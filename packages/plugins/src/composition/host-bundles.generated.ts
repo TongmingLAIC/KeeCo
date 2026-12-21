@@ -46361,7 +46361,7 @@ export const hostBundles: Record<
                 {
                   kind: 'application',
                   id: 'maps.search',
-                  entry: 'keeco-system-location',
+                  entry: 'keeco-system-ios-location',
                   version: '1.0.0',
                   title: '搜索地图地点',
                   description:
@@ -46381,7 +46381,7 @@ export const hostBundles: Record<
                 {
                   kind: 'application',
                   id: 'maps.route',
-                  entry: 'keeco-system-location',
+                  entry: 'keeco-system-ios-location',
                   version: '1.0.0',
                   title: '估算路线',
                   description:
@@ -46405,10 +46405,10 @@ export const hostBundles: Record<
                 {
                   kind: 'application',
                   id: 'maps.open',
-                  entry: 'keeco-system-location',
+                  entry: 'keeco-system-ios-location',
                   version: '1.0.0',
                   title: '打开地图路线',
-                  description: '在 iOS 上将目的地和出行方式交给 Apple 地图，由你确认是否开始导航。',
+                  description: '将目的地交给 Apple 地图，由你确认路线和是否开始导航。',
                   input: {
                     $schema: 'https://json-schema.org/draft/2020-12/schema',
                     type: 'object',
