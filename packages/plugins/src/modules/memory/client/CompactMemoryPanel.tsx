@@ -98,6 +98,11 @@ export function CompactMemoryPanel({
               // preview must not present it as active by omitting the state.
               <small>{interfaceCopy('已停用')}</small>
             )}
+            {records.data?.private && (
+              // The memory page marks a private document with "私密"; the
+              // preview must not present it as an ordinary shared memory.
+              <small>{interfaceCopy('私密')}</small>
+            )}
             {records.data?.updatedAt && (
               // The memory page dates the document with "更新于"; the preview
               // must not drop when the memory last changed.
