@@ -126,6 +126,7 @@ export function CompactKnowledgePanel({
             <p>{selected.description || interfaceCopy('这个知识库还没有描述。')}</p>
             <small>
               {selected.itemCount} {interfaceCopy(' 篇文档')}
+              {!selected.enabled ? interfaceCopy(' · 已停用') : ''}
             </small>
             {selected.updatedAt && (
               // The desktop detail dates the base with 更新时间; the compact
