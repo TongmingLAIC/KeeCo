@@ -56,6 +56,7 @@ beforeAll(async () => {
     define: {
       'process.env.NODE_ENV': '"production"',
       'import.meta.env': '{}',
+      'import.meta.url': '"http://localhost/"',
       'import.meta.hot': 'undefined',
       'import.meta.glob': '__fixtureGlob'
     }

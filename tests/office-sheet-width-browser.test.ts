@@ -26,7 +26,11 @@ beforeAll(async () => {
         'packages/plugins/src/modules/office/client/api/office.ts'
       )
     },
-    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      'import.meta.env': '{}',
+      'import.meta.url': '"http://localhost/"'
+    }
   });
   const editorCss = await readFile(
     'packages/plugins/src/modules/office/client/OfficeEditor.css',
