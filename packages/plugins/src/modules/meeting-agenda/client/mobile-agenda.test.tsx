@@ -111,6 +111,36 @@ it('shows the event location in the mobile agenda row, matching the desktop list
   expect(await screen.findByText('总部大楼')).toBeTruthy();
 });
 
+it('shows the participant count in the mobile agenda row, matching the home card', async () => {
+  const withPeople: AgendaEvent = {
+    ...event,
+    participants: ['王工', '李敏', 'Alice']
+  };
+  render(
+    <App>
+      <MobileAgendaList
+        day="2026-12-20"
+        today="2026-12-20"
+        zone="Asia/Shanghai"
+        groups={[['2026-12-20', [{ event: withPeople }]]]}
+        onEvent={() => {}}
+        onSources={() => {}}
+        onDate={() => {}}
+        canRead={false}
+        filter="all"
+        sources={[]}
+        failed={false}
+        onFilter={() => {}}
+        span={1}
+        loading={false}
+      />
+    </App>
+  );
+  // The home card and the schedule detail both surface the participants
+  // (card.tsx, schedule-detail.tsx); the mobile row must not drop them.
+  expect(await screen.findByText(/3 位参与人/)).toBeTruthy();
+});
+
 it('shows each event’s calendar source in the mobile agenda row, matching the desktop list', async () => {
   const source: AgendaSource = {
     id: 's1',
