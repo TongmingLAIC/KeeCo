@@ -10,6 +10,9 @@ import { MobileRuns, MobileTaskSettings } from './MobileAutomation';
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { kind: 'local-owner', ownerId: 'owner' } })
 }));
+vi.mock('@keeco/plugins/kee/client/taskRequirement', () => ({
+  presentKeeTaskRequirement: (requirement: string) => 'PRESENTED:' + requirement
+}));
 afterEach(cleanup);
 
 const run = {
@@ -77,6 +80,29 @@ it('keeps the task’s last run and creation time on the phone, matching the des
   expect(container.querySelector(`time[datetime="${task.nextDueAt}"]`)).not.toBeNull();
   expect(container.querySelector(`time[datetime="${task.lastRunAt}"]`)).not.toBeNull();
   expect(container.querySelector(`time[datetime="${task.createdAt}"]`)).not.toBeNull();
+});
+
+it('presents the task requirement on the phone manage sheet, matching the desktop detail', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <MobileTaskSettings
+          task={task}
+          manage
+          openManage={() => {}}
+          historyPath="/automations/history"
+          onEdit={() => {}}
+          actions={null}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  // The desktop detail shows presentKeeTaskRequirement(task.prompt) so the Kee
+  // attention template boilerplate is stripped; the phone manage sheet must not
+  // dump the raw prompt. The sheet is a portal, so read from the document body.
+  const text = document.querySelector('.mobile-automation-options')?.textContent ?? '';
+  expect(text).toContain('PRESENTED:' + task.prompt);
 });
 
 it('shows when a change-triggered task last checked its source on the phone', () => {

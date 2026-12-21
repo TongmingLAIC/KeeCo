@@ -7,6 +7,7 @@ import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
 import { MobileTopBar, type MobileBack } from '@keeco/components/mobile/MobileTopBar';
 import { listProjects } from '@keeco/plugins/projects/client/projectApi';
+import { presentKeeTaskRequirement } from '@keeco/plugins/kee/client/taskRequirement';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
@@ -278,7 +279,13 @@ export function MobileTaskSettings({
       >
         <div className="mobile-automation-options">
           <strong>{task.name}</strong>
-          {selected ? <p>{selected.value}</p> : <p>{task.prompt}</p>}
+          {selected ? (
+            <p>{selected.value}</p>
+          ) : (
+            // The desktop detail presents the requirement so the Kee attention
+            // template boilerplate is stripped; the phone must show the same text.
+            <p>{presentKeeTaskRequirement(task.prompt)}</p>
+          )}
           {section === 'schedule' && task.frequency.kind !== 'change' && (
             <p>{timezoneLabel(task.frequency.timezone)}</p>
           )}
