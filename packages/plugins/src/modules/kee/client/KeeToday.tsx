@@ -128,6 +128,9 @@ function DueItems({
               {item.remindReason && (
                 <p className="kee-item-reason">{formatAttentionSourceText(item.remindReason)}</p>
               )}
+              {/* What actually happened is durable: a run proposes it and the
+                  owner can edit it. Show it rather than dropping it. */}
+              {item.outcome && <p className="kee-item-outcome">{item.outcome}</p>}
               {!candidate && item.dueAt && item.dueAt !== at && (
                 <time className="kee-item-reason" dateTime={item.dueAt}>
                   {copy('截止 {{time}}', { time: time.format(new Date(item.dueAt)) })}
