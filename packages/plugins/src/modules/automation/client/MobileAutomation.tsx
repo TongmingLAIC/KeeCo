@@ -252,6 +252,25 @@ export function MobileTaskSettings({
             </small>
           </span>
         </div>
+        <div className="mobile-automation-field">
+          <span>
+            <img src={plan} alt="" />
+          </span>
+          <span>
+            {/* The desktop detail names 来源; the phone settings must not drop
+                how the task came to exist. */}
+            <strong>{copy('来源')}</strong>
+            <small>
+              {copy(
+                {
+                  manual: '手动创建',
+                  conversation: '对话内创建',
+                  agent_authored: '智能体创建'
+                }[task.source]
+              )}
+            </small>
+          </span>
+        </div>
         <Link to={historyPath}>
           <span>
             <img src={history} alt="" />
