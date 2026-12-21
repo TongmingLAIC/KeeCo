@@ -226,6 +226,16 @@ export function CompactAutomationPanel({
                 interfaceCopy('尚未执行')
               )}
             </small>
+            {/* The desktop detail and mobile settings both link the conversation
+                that created the task; the compact detail must not drop it. */}
+            {selected.creationSession && (
+              <small>
+                {interfaceCopy('来源会话')} ·{' '}
+                <Link to={'/session/' + encodeURIComponent(selected.creationSession.id)}>
+                  {selected.creationSession.title.trim() || interfaceCopy('未命名会话')}
+                </Link>
+              </small>
+            )}
             {/* The desktop detail and mobile list both surface 创建于; the compact
                 detail must not drop when the task was created. */}
             {selected.createdAt && (
