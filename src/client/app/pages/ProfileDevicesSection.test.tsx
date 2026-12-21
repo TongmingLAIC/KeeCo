@@ -119,6 +119,17 @@ describe('login device management', () => {
       })
     );
   });
+  it('dates the first login and first IP the device read carries', async () => {
+    mount();
+    const primary = await screen.findByRole('article', { name: '主设备 macOS · Safari' });
+    // The device read carries firstLoginAt and firstIp alongside the last ones;
+    // the details must not drop when the session first appeared.
+    expect(within(primary).getByText('首次登录')).toBeTruthy();
+    expect(within(primary).getByText('首次访问 IP')).toBeTruthy();
+    expect(primary.querySelector('time[datetime="2026-10-12T08:00:00Z"]')).not.toBeNull();
+    expect(within(primary).getByText('192.0.2.1')).toBeTruthy();
+  });
+
   it('shows truthful online status, protects primary and separates blocked devices', async () => {
     mount();
     const primary = await screen.findByRole('article', { name: '主设备 macOS · Safari' });
