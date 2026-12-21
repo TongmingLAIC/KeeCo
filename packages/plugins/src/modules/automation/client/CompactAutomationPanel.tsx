@@ -144,6 +144,17 @@ export function CompactAutomationPanel({
             {/* The desktop detail shows 访问权限 and the mobile banner shows 执行权限;
                 the compact detail must not drop how the task may act. */}
             <small>{interfaceCopy(fromAutomationTaskWire(selected).permission)}</small>
+            {/* The desktop detail names 来源; the compact detail must not drop
+                how the task came to exist. */}
+            <small>
+              {interfaceCopy(
+                {
+                  manual: '手动创建',
+                  conversation: '对话内创建',
+                  agent_authored: '智能体创建'
+                }[selected.source]
+              )}
+            </small>
             {/* The desktop detail shows 完成后通知 and the mobile manage sheet
                 repeats it; the compact detail must not drop whether the owner is
                 notified. */}
