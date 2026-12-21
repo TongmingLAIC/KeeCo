@@ -72,6 +72,22 @@ it('says a task has not run yet when it carries no last run', () => {
   expect(term!.nextElementSibling?.textContent).toBe('尚未执行');
 });
 
+it('links the source session of a conversation-created task, as the directory list does', () => {
+  const { container } = show({
+    source: 'conversation',
+    creationSession: { id: 'session-1', title: '创建它的会话' }
+  });
+  // The directory list surfaces the conversation that created the task; the
+  // detail must not drop it once the task is opened.
+  const term = [...container.querySelectorAll('dt')].find(
+    (node) => node.textContent === '来源会话'
+  );
+  expect(term).toBeTruthy();
+  const link = term!.nextElementSibling?.querySelector('a');
+  expect(link?.getAttribute('href')).toBe('/session/session-1');
+  expect(link?.textContent).toBe('创建它的会话');
+});
+
 it('shows when a change-triggered task last checked its source', () => {
   const checkedAt = '2026-12-20T01:30:00.000Z';
   const { container } = show({
