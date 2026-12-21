@@ -27,9 +27,8 @@ function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
 export { versionedBase } from './endpoint-base.js';
 
 /**
- * `touch` re-arms the timeout: a streamed answer is limited by how long the
- * provider stays silent. A separate absolute deadline bounds even a stream
- * that continuously produces content.
+ * `touch` moves the content deadline without scheduling a native timer for each
+ * chunk. A separate absolute deadline bounds continuously producing streams.
  */
 export function combineSignals(
   timeoutMs: number,
@@ -40,6 +39,8 @@ export function combineSignals(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let absoluteTimer: ReturnType<typeof setTimeout> | undefined;
   let cleared = false;
+  const absoluteDeadlineAt = Date.now() + maxDurationMs;
+  let deadlineAt = Date.now() + timeoutMs;
   const clear = () => {
     cleared = true;
     if (timer !== undefined) clearTimeout(timer);
@@ -47,13 +48,18 @@ export function combineSignals(
     timer = undefined;
     absoluteTimer = undefined;
   };
-  const arm = () => {
-    if (timer !== undefined) clearTimeout(timer);
+  const arm = (delay: number) => {
     timer = setTimeout(() => {
+      const remaining = deadlineAt - Date.now();
+      if (remaining > 0) {
+        arm(remaining);
+        return;
+      }
       const reason = new Error(`timed out after ${timeoutMs}ms`);
       reason.name = 'TimeoutError';
       controller.abort(reason);
-    }, timeoutMs);
+      clear();
+    }, delay);
     timer.unref?.();
   };
   absoluteTimer = setTimeout(() => {
@@ -61,15 +67,16 @@ export function combineSignals(
     reason.name = 'TimeoutError';
     controller.abort(reason);
     clear();
-  }, maxDurationMs);
+  }, absoluteDeadlineAt - Date.now());
   absoluteTimer.unref?.();
-  arm();
+  arm(timeoutMs);
   const timeout = controller.signal;
   return {
     timeout,
     signal: caller ? AbortSignal.any([timeout, caller]) : timeout,
     touch: () => {
-      if (!cleared && !timeout.aborted) arm();
+      if (!cleared && !timeout.aborted)
+        deadlineAt = Math.min(Date.now() + timeoutMs, absoluteDeadlineAt);
     },
     clear
   };
