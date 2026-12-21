@@ -1,0 +1,60 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-recording
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 录音与录屏
+  description: 通过麦克风录音，或用 ReplayKit 录制 KeeCo 画面。每次最多 60 秒，单个附件最大 16 MiB。
+  purpose: content
+  section: builtin
+  i18n:
+    en:
+      title: iOS Audio and screen recording
+      description: Record audio or capture the KeeCo screen with ReplayKit. Each recording is limited to 60 seconds and 16 MiB.
+  tags:
+    zh-CN:
+      - iOS
+      - 录音
+      - 录屏
+    en:
+      - iOS
+      - Audio recording
+      - Screen recording
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-recording
+        name: '@keeco/plugins/ios-recording'
+  platforms: [ios]
+  operations:
+    audio.record:
+      kind: application
+      entry: keeco-system-ios-recording
+      version: 1.0.0
+      title: 录制声音
+      description: 经你确认后使用麦克风录音 1 至 60 秒，录音作为附件加入会话。
+      operation: audio.record
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/audio.record
+      permissions:
+        device:
+          resourceType: device
+          action: audio.record
+    screen.record:
+      kind: application
+      entry: keeco-system-ios-recording
+      version: 1.0.0
+      title: 录制屏幕
+      description: 仅录制 KeeCo 内的画面 1 至 60 秒，录屏时不采集麦克风声音。
+      operation: screen.record
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/screen.record
+      permissions:
+        device:
+          resourceType: device
+          action: screen.record

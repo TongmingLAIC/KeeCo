@@ -21,6 +21,18 @@ import {
 import type { RunRecord } from '@keeco/agent-runtime';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
+import {
+  desktopFileDeclaration,
+  isDesktopFileTool,
+  localWorkspaceSession
+} from '../system-shared/desktop-files.js';
+export {
+  desktopFileTools,
+  desktopFileToolIds,
+  isDesktopFileTool,
+  localWorkspaceSession,
+  type DesktopFileToolId
+} from '../system-shared/desktop-files.js';
 
 export interface ProjectFileCall {
   actor: { tenantId: string; userId: string };
@@ -114,25 +126,7 @@ export const localFileDefinition = {
 
 export type FileDefinitionQuery = z.infer<typeof localFileDefinition.schema>;
 
-export function localDefinitionSession(run: RunRecord) {
-  const principal = run.input.principal;
-  const session = run.input.sessionContext;
-  return Boolean(
-    run.executionKind === 'harness' &&
-    run.binding &&
-    session &&
-    principal?.subject.kind === 'user' &&
-    principal.source === 'trusted-local' &&
-    principal.localOwnerAuthentication &&
-    !principal.peerAccess &&
-    !principal.delegatedBy &&
-    !run.parentRunId &&
-    !session.parentRunId &&
-    !run.binding.agent &&
-    !run.binding.agentDebug &&
-    !run.binding.catalogConsultation
-  );
-}
+export { localWorkspaceSession as localDefinitionSession };
 
 export function localFileDefinitionTool(
   definition: NonNullable<ProjectFileToolsPort['definition']>
@@ -146,7 +140,7 @@ export function localFileDefinitionTool(
     description:
       'Find a JS/TS symbol definition at a local workspace path, 1-based line and UTF-16 column. Pass expectedVersion from workspace.files.read. Follow resolved locations with a focused read. Aliases, declarations and ambiguous candidates need further inspection.',
     async run(input, run, signal, dispatch) {
-      if (!dispatch?.native || !localDefinitionSession(run))
+      if (!dispatch?.native || !localWorkspaceSession(run))
         throw new Error('local_definition_session_required');
       const ctx = sessionToolContext(run, dispatch);
       return definition({
@@ -457,8 +451,10 @@ const projectFileDeclarations = new Map(
     })
   ])
 );
-export const workspaceFileDeclaration = (id: string) =>
-  id === localFileDefinition.id ? localFileDefinition : projectFileDeclarations.get(id);
+export const workspaceFileDeclaration = (id: string) => {
+  if (isDesktopFileTool(id)) return desktopFileDeclaration;
+  return id === localFileDefinition.id ? localFileDefinition : projectFileDeclarations.get(id);
+};
 
 // A recorded project operation retains its original Projects policy and schema.
 export const projectFileDeclaration = (id: string) =>

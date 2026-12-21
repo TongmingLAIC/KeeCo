@@ -6,6 +6,8 @@ export interface RuntimePluginProjection {
   version: string;
   /** Published service with an `available` boolean; object identity defines its UI generation. */
   uiService?: string;
+  /** A view with no shared UI service is owned by the current Cordis activation. */
+  uiLifecycle?: 'activation';
   management?: Omit<RuntimePluginManagementEntry, 'key' | 'version'>;
 }
 
@@ -20,6 +22,8 @@ export function readRuntimeProjection(value: RuntimePluginProjection): RuntimePl
   if (
     !/^[a-z][a-z0-9.-]{0,127}$/.test(value.key) ||
     !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(value.version) ||
+    (value.uiLifecycle !== undefined &&
+      (value.uiLifecycle !== 'activation' || value.uiService !== undefined)) ||
     (value.uiService !== undefined && !/^[a-zA-Z][a-zA-Z0-9]{0,127}$/.test(value.uiService))
   )
     throw new Error('Invalid runtime plugin projection');
@@ -34,6 +38,7 @@ export function readRuntimeProjection(value: RuntimePluginProjection): RuntimePl
   return {
     key: value.key,
     version: value.version,
+    ...(value.uiLifecycle ? { uiLifecycle: value.uiLifecycle } : {}),
     ...(value.uiService ? { uiService: value.uiService } : {}),
     ...(value.management
       ? {

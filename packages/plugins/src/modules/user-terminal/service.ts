@@ -4,10 +4,11 @@ import { access, realpath, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { basename, delimiter, join, isAbsolute } from 'node:path';
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { userInfo } from 'node:os';
 import { newEntityId } from '@keeco/ids';
 import type {
+  PluginComponentBinding,
   TerminalTarget,
   TerminalOperation,
   UserTerminalInfo,
@@ -28,8 +29,20 @@ export interface TerminalAuthority extends TerminalTarget {
   directory: string;
   validate(): Promise<void>;
 }
+type TerminalAction =
+  'environment' | 'list' | 'create' | Exclude<TerminalOperation['action'], 'detach' | 'close'>;
+export interface TerminalPluginUse {
+  owner: TerminalActor & { deviceId: string };
+  binding: PluginComponentBinding;
+  signal: AbortSignal;
+  assert(): Promise<void>;
+}
 export interface UserTerminalOptions {
   db: SqliteDatabase;
+  plugin: {
+    acquire(operation: `terminal.${TerminalAction}`): Promise<TerminalPluginUse>;
+    onStop(callback: () => Promise<void>): () => void;
+  };
   authorize(actor: TerminalActor, target: TerminalTarget): Promise<TerminalAuthority>;
   available(): Promise<boolean>;
   /** Trusted test/host override; never accepted from HTTP. */
@@ -46,9 +59,24 @@ export class UserTerminalError extends Error {
 }
 const refused = () =>
   new UserTerminalError('terminal_control_lost', '当前窗口没有输入控制权，请重新接管。');
+const unavailable = () =>
+  new UserTerminalError(
+    'terminal_plugin_unavailable',
+    '本机终端插件不可用，请检查插件启用状态。',
+    503
+  );
+const sameActor = (a: TerminalActor, b: TerminalActor) =>
+  a.ownerId === b.ownerId && a.tenantId === b.tenantId && a.userId === b.userId;
+const sameInstallation = (a: TerminalPluginUse, b: TerminalPluginUse) =>
+  !a.signal.aborted &&
+  !b.signal.aborted &&
+  sameActor(a.owner, b.owner) &&
+  a.owner.deviceId === b.owner.deviceId &&
+  isDeepStrictEqual(a.binding, b.binding);
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 interface Live {
   actor: TerminalActor;
+  grant: TerminalPluginUse;
   info: UserTerminalInfo;
   authority: TerminalAuthority;
   pty: IPty;
@@ -66,6 +94,7 @@ interface Live {
   finalScreen?: string;
   operationQueue: Promise<unknown>;
   processTrackingInitialized: boolean;
+  startupSnapshot?: Promise<void>;
 }
 /** User-only local shells. No model tool registration and no agent grant widening. */
 export class UserTerminalService {
@@ -73,6 +102,7 @@ export class UserTerminalService {
   private requests = new Map<string, { fingerprint: string; pending: Promise<UserTerminalInfo> }>();
   private active = true;
   private timer: ReturnType<typeof setInterval> | undefined;
+  private unsubscribe?: () => void;
   private checking = false;
   private inFlightSweepSnapshot: Promise<void> | null = null;
   constructor(private readonly options: UserTerminalOptions) {}
@@ -88,6 +118,7 @@ export class UserTerminalService {
     await migrateLocalOwnerTables(this.options.db, 'terminal_events', [
       { table: 'user_terminal_events', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
     ]);
+    this.unsubscribe = this.options.plugin.onStop(() => this.releaseAll());
     this.timer = setInterval(() => {
       void this.checkAuthority();
     }, 2000);
@@ -107,7 +138,11 @@ export class UserTerminalService {
           projectId: live.info.projectId,
           shell: live.info.shell,
           directory: live.info.directory,
-          pluginVersion: '0.1.0'
+          pluginVersion: '0.1.0',
+          packageKey: live.grant.binding.packageKey,
+          packageDigest: live.grant.binding.packageDigest,
+          installationId: live.grant.binding.installationId,
+          controlVersion: live.grant.binding.controlVersion
         })
       ]
     );
@@ -155,6 +190,7 @@ export class UserTerminalService {
           try {
             await this.assertAvailable();
             await live.authority.validate();
+            await this.assertGrant(live.grant);
           } catch {
             await this.stop(live).catch(() => undefined);
           }
@@ -168,11 +204,37 @@ export class UserTerminalService {
     if (!this.active || !(await this.options.available()))
       throw new UserTerminalError('terminal_unavailable', '当前宿主未提供本机终端。', 503);
   }
+  private async acquire(actor: TerminalActor, action: TerminalAction) {
+    await this.assertAvailable();
+    const grant = await this.options.plugin.acquire(`terminal.${action}`).catch(() => {
+      throw unavailable();
+    });
+    if (!this.active || grant.signal.aborted || !sameActor(actor, grant.owner)) throw unavailable();
+    return grant;
+  }
+  private async assertGrant(grant: TerminalPluginUse) {
+    await grant.assert().catch(() => {
+      throw unavailable();
+    });
+    if (!this.active || grant.signal.aborted) throw unavailable();
+  }
+  private async authorizeLive(live: Live, action: TerminalAction) {
+    try {
+      await live.authority.validate();
+      const grant = await this.acquire(live.actor, action);
+      // Re-enabling or replacing the package cannot transfer a running PTY or its scrollback.
+      if (!sameInstallation(live.grant, grant)) throw unavailable();
+      return grant;
+    } catch (error) {
+      await this.stop(live).catch(() => undefined);
+      throw error;
+    }
+  }
   async environment(
     actor: TerminalActor,
     target: TerminalTarget
   ): Promise<UserTerminalEnvironment> {
-    await this.assertAvailable();
+    const grant = await this.acquire(actor, 'environment');
     try {
       await import('node-pty');
     } catch {
@@ -184,6 +246,8 @@ export class UserTerminalService {
     }
     const authority = await this.options.authorize(actor, target);
     const shells = await discoverShells();
+    await authority.validate();
+    await this.assertGrant(grant);
     return {
       available: shells.length > 0,
       directory: authority.directory,
@@ -192,13 +256,14 @@ export class UserTerminalService {
     };
   }
   async list(actor: TerminalActor, target: TerminalTarget) {
-    await this.assertAvailable();
+    const grant = await this.acquire(actor, 'list');
     await this.options.authorize(actor, target);
+    await this.assertGrant(grant);
     return {
       terminals: [...this.live.values()]
         .filter(
           (l) =>
-            l.actor.ownerId === actor.ownerId &&
+            sameInstallation(l.grant, grant) &&
             l.info.state !== 'closed' &&
             l.info.sessionId === target.sessionId &&
             l.info.projectId === target.projectId
@@ -213,10 +278,11 @@ export class UserTerminalService {
     if (prior) {
       if (prior.fingerprint !== fingerprint)
         throw new UserTerminalError('terminal_request_conflict', '此创建请求已用于另一终端。');
-      return prior.pending.then((info) => {
+      return prior.pending.then(async (info) => {
         const current = this.live.get(info.id);
-        if (!current || current.info.state === 'closed')
+        if (!current || !sameActor(current.actor, actor) || current.info.state === 'closed')
           throw new UserTerminalError('terminal_closed', '该创建请求的终端已结束，请新建终端。');
+        await this.authorizeLive(current, 'create');
         return { ...current.info };
       });
     }
@@ -235,28 +301,22 @@ export class UserTerminalService {
     actor: TerminalActor,
     input: TerminalTarget & { shell: string }
   ): Promise<UserTerminalInfo> {
-    await this.assertAvailable();
+    const grant = await this.acquire(actor, 'create');
     const authority = await this.options.authorize(actor, input);
     const shells = await discoverShells();
     if (!shells.some((s) => s.path === input.shell))
       throw new UserTerminalError('terminal_shell_unavailable', '所选 shell 不可用，请重新选择。');
+    const { spawn } = await import('node-pty');
     await authority.validate();
+    await this.assertGrant(grant);
     // Recheck after awaits, then allocate synchronously so concurrent requests share this quota.
-    if (
-      !this.active ||
-      [...this.live.values()].filter((l) => l.info.state !== 'closed').length >= 8
-    )
+    if (!this.active || grant.signal.aborted) throw unavailable();
+    if ([...this.live.values()].filter((l) => l.info.state !== 'closed').length >= 8)
       throw new UserTerminalError(
         'terminal_limit',
         '最多保留 8 个终端，请先关闭不再使用的终端。',
         429
       );
-    const { spawn } = await import('node-pty');
-    if (
-      !this.active ||
-      [...this.live.values()].filter((l) => l.info.state !== 'closed').length >= 8
-    )
-      throw new UserTerminalError('terminal_limit', '终端数量已达上限。', 429);
     const shellName = basename(input.shell);
     // Explicit OS process inputs only; application secrets never reach the PTY.
     const inherited = {
@@ -316,6 +376,7 @@ export class UserTerminalService {
     };
     const live: Live = {
       actor,
+      grant,
       info,
       authority,
       pty,
@@ -336,9 +397,10 @@ export class UserTerminalService {
     // The authoritative emulator answers terminal protocol queries immediately, even
     // while no browser is attached. Observers must never replay these replies as input.
     screen.onData((data) => {
-      if (live.info.state === 'running') pty.write(data);
+      if (!grant.signal.aborted && live.info.state === 'running') pty.write(data);
     });
     pty.onData((data) => {
+      if (grant.signal.aborted) return;
       live.pendingBytes += Buffer.byteLength(data);
       if (live.pendingBytes > 131072) pty.pause();
       live.flush = live.flush.then(
@@ -363,11 +425,13 @@ export class UserTerminalService {
       live.lease = null;
     });
     try {
-      await observeProcesses(live, true);
+      live.startupSnapshot = observeProcesses(live, true);
+      await live.startupSnapshot;
+      delete live.startupSnapshot;
       live.processTrackingInitialized = true;
       await this.audit(live, 'created');
       await authority.validate();
-      if (!this.active) throw refused();
+      await this.assertGrant(grant);
     } catch (error) {
       await this.stop(live).catch(() => undefined);
       throw error;
@@ -380,7 +444,7 @@ export class UserTerminalService {
     operation: TerminalOperation
   ): Promise<UserTerminalFrame | { lease: string | null } | { info: UserTerminalInfo }> {
     const live = this.live.get(id);
-    if (!live || live.actor.ownerId !== actor.ownerId)
+    if (!live || !sameActor(live.actor, actor))
       throw new UserTerminalError(
         'terminal_not_found',
         '终端已不可用，宿主重启后请明确新建。',
@@ -395,18 +459,16 @@ export class UserTerminalService {
     operation: TerminalOperation
   ): Promise<UserTerminalFrame | { lease: string | null } | { info: UserTerminalInfo }> {
     // Cleanup remains possible after resource authorization is withdrawn, but never for another account.
-    if (operation.action !== 'close' && operation.action !== 'detach') {
-      await this.assertAvailable();
-      try {
-        await live.authority.validate();
-      } catch (error) {
-        await this.stop(live).catch(() => undefined);
-        throw error;
-      }
+    if (operation.action === 'close' || operation.action === 'detach') {
+      if (operation.action === 'close') await this.stop(live);
+      else if (live.lease === operation.lease) live.lease = null;
+      return { info: { ...live.info } };
     }
+    if (operation.action === 'read') await live.flush;
+    const grant = await this.authorizeLive(live, operation.action);
+    if (!this.active || grant.signal.aborted || live.grant.signal.aborted) throw unavailable();
     switch (operation.action) {
       case 'read': {
-        await live.flush;
         const writable =
           !!operation.lease &&
           live.lease === operation.lease &&
@@ -443,14 +505,12 @@ export class UserTerminalService {
         if (live.lease && live.leaseUntil > Date.now() && !operation.takeControl)
           return { lease: null };
         await this.audit(live, operation.takeControl ? 'control-taken' : 'control-attached');
+        await this.assertGrant(grant);
         if (!this.active || live.info.state !== 'running') return { lease: null };
         live.lease = randomBytes(32).toString('hex');
         live.leaseUntil = Date.now() + 15000;
         return { lease: live.lease };
       }
-      case 'detach':
-        if (live.lease === operation.lease) live.lease = null;
-        break;
       case 'write': {
         this.assertControl(live, operation.lease);
         if (Buffer.byteLength(operation.data) > 16384)
@@ -462,6 +522,7 @@ export class UserTerminalService {
         this.assertControl(live, operation.lease);
         live.pty.resize(operation.cols, operation.rows);
         await live.flush;
+        await this.assertGrant(grant);
         live.screen.resize(operation.cols, operation.rows);
         live.info.cols = operation.cols;
         live.info.rows = operation.rows;
@@ -473,10 +534,8 @@ export class UserTerminalService {
       }
       case 'rename':
         await this.audit(live, 'renamed');
+        await this.assertGrant(grant);
         live.info.title = operation.title;
-        break;
-      case 'close':
-        await this.stop(live);
         break;
     }
     return { info: { ...live.info } };
@@ -499,6 +558,8 @@ export class UserTerminalService {
     const pendingSweep = this.inFlightSweepSnapshot;
     live.stopping = (async () => {
       try {
+        // Stop may arrive before the first process table has recorded the shell's birth time.
+        await live.startupSnapshot?.catch(() => undefined);
         // An audit storage failure must never prevent revocation/process cleanup.
         const auditError = await this.audit(live, 'close-requested').then(
           () => null,
@@ -529,12 +590,21 @@ export class UserTerminalService {
     })();
     return live.stopping;
   }
-  async dispose() {
-    this.active = false;
-    clearInterval(this.timer);
-    const results = await Promise.allSettled([...this.live.values()].map((l) => this.stop(l)));
+  private async releaseAll() {
+    const results = await Promise.allSettled(
+      [...this.live.values()].map(async (live) => {
+        await this.stop(live);
+        this.live.delete(live.info.id);
+      })
+    );
     if (results.some((r) => r.status === 'rejected'))
       throw new UserTerminalError('terminal_cleanup_failed', '有终端进程尚未确认结束。');
+  }
+  async dispose() {
+    this.active = false;
+    this.unsubscribe?.();
+    clearInterval(this.timer);
+    await this.releaseAll();
   }
 }
 async function discoverShells() {
@@ -672,7 +742,6 @@ async function terminateTree(live: Live, settlePendingSweep?: () => Promise<void
   // A missing/reused process table entry is not an exit receipt from our PTY.
   // ConPTY exit events commonly lag the kill on Windows; poll instead of the
   // fixed 500ms budget that failed most closes.
-  for (let waited = 0; live.info.exitCode === null && waited < 4000; waited += 50)
-    await delay(50);
+  for (let waited = 0; live.info.exitCode === null && waited < 4000; waited += 50) await delay(50);
   if (live.info.exitCode === null) throw new Error('pty_exit_unconfirmed');
 }

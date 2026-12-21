@@ -29,6 +29,32 @@ it('reads a standard business verdict only from the settled event metadata', () 
   ).toBeUndefined();
 });
 describe('server-owned activity facts', () => {
+  it('uses only the approved origin as the download activity target', () => {
+    const activity = (url: string) =>
+      deriveSessionActivity({
+        tool: 'device.downloads.start',
+        status: 'succeeded',
+        detail: JSON.stringify({
+          parameters: JSON.stringify({ url, name: 'records.pdf' }),
+          output: { status: 'completed' }
+        })
+      });
+    const result = activity('https://Example.org/private-id/report.pdf');
+    expect(result.target).toBe('https://example.org');
+    expect(JSON.stringify(result)).not.toContain('private-id');
+    for (const url of [
+      'https://example.org/path?token=secret',
+      'https://user:secret@example.org/x',
+      'https://127.0.0.1/x'
+    ])
+      expect(activity(url).target).toBeUndefined();
+    expect(
+      deriveSessionActivity({
+        tool: 'web.fetch',
+        receipt: { parameters: { url: 'https://example.org/public/report.pdf' } }
+      }).target
+    ).toBe('https://example.org/public/report.pdf');
+  });
   it('extracts action, target and query without relying on display strings', () => {
     const activity = deriveSessionActivity({
       tool: 'web.search',

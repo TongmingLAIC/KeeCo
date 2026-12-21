@@ -100,6 +100,14 @@ export default defineConfig(() => {
       tailwindcss(),
       pdfAssetsPlugin(),
       {
+        name: 'keeco-watch-contracts',
+        configureServer(server) {
+          // Outside the client root Vite watches only known files, so a later tsc
+          // emit would never invalidate a cached missing import.
+          server.watcher.add(path.resolve(server.config.root, '../../packages/contracts/dist'));
+        }
+      },
+      {
         name: 'keeco-interface-copy',
         enforce: 'pre',
         load(id) {

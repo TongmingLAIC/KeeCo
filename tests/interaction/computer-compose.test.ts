@@ -538,9 +538,9 @@ describe('ComputerToolTarget — sealed dispatch', () => {
   });
 });
 
-it.skipIf(process.platform === 'win32')(
-  'owns native tools, grounds actions in a session, and fences handback and revocation',
-  async () => {
+it.skipIf(process.platform === 'win32').each(['macos', 'windows'] as const)(
+  '%s gates native desktop control, handback and revocation by plugin activation and session',
+  async (platform) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-computer-protocol-'));
     const binaryPath = join(root, 'fixture.cjs');
     const source = `#!${process.execPath}
@@ -586,6 +586,43 @@ lines.on('line', line => {
     const runs = new Map([[run.id, run]]);
     const ownerId = 'acct-owner',
       attachmentId = newEntityId();
+    const stopListeners = new Set<() => void | Promise<void>>();
+    let activation = new AbortController();
+    const pluginBinding = {
+      installationId: newEntityId(),
+      packageId: newEntityId(),
+      packageKey: platform + '-computer',
+      packageDigest: 'sha256:' + 'a'.repeat(64),
+      componentId: 'computer',
+      resourceId: newEntityId(),
+      controlVersion: 1
+    };
+    const operations = new Set<string>();
+    const gate: Parameters<typeof mountLocalComputer>[0]['gate'] = {
+      platform,
+      enabled: () => !activation.signal.aborted,
+      async acquire(operation) {
+        const { signal } = activation;
+        signal.throwIfAborted();
+        operations.add(operation);
+        return {
+          binding: { ...pluginBinding },
+          owner: { ownerId, userId: 'owner', tenantId: run.tenantId, deviceId: 'device' },
+          signal,
+          async assert() {
+            signal.throwIfAborted();
+          }
+        };
+      },
+      onStop(notify) {
+        stopListeners.add(notify);
+        return () => stopListeners.delete(notify);
+      }
+    };
+    const stop = async () => {
+      activation.abort(Error('activation_revoked'));
+      await Promise.all([...stopListeners].map((notify) => notify()));
+    };
     let revision = 0,
       granted = false;
     const permissions = {
@@ -619,6 +656,7 @@ lines.on('line', line => {
           sha256: createHash('sha256').update(source).digest('hex')
         },
         ownerId,
+        gate,
         composition,
         store,
         directory,
@@ -638,6 +676,7 @@ lines.on('line', line => {
       const tools = new NativeAgentTools({
         store: new InMemoryRunStore(),
         coreToolIds: [],
+        canUseDesktopTool: (id) => !id.startsWith('computer.') || gate.enabled(),
         contributions: host!.tools
       });
       expect(
@@ -654,7 +693,77 @@ lines.on('line', line => {
       };
       await expect(call('open')).rejects.toThrow(/启用/);
       await expect(host!.setting.set('other', true, 0)).rejects.toThrow(/owner/);
+      expect((await host!.describeSnapshot()).value.providerId).toBe('keeco-' + platform);
       await host!.setting.set(ownerId, true, 0);
+      const launch = createHumanInteractionLauncher({
+        store,
+        directory,
+        workspaceId: run.workspaceId,
+        assertSession: async () => {},
+        browser: null,
+        computer: { provider: host!.provider, nodeId: host!.nodeId, maxLive: 1, desktop: true },
+        keecoGrant: host!.grant
+      });
+      const sessionId = run.input.sessionContext!.sessionId;
+      const connect = () =>
+        host!.withOpen(() =>
+          launch(
+            { kind: 'local-owner', ownerId, tenantId: run.tenantId, userId: 'owner' },
+            { kind: 'computer', desktop: true, sessionId }
+          )
+        );
+      const verifyStop = async (id: string) => {
+        const revoked = vi.fn(async () => {});
+        const remove = host!.onRevoked(revoked);
+        if (platform === 'macos') {
+          const list = host!.provider.applications.bind(host!.provider);
+          vi.spyOn(host!.provider, 'applications').mockImplementationOnce(async () => {
+            const apps = await list();
+            await stop();
+            return apps;
+          });
+          await expect(call('open')).rejects.toThrow('activation_revoked');
+        } else await stop();
+        expect(revoked).toHaveBeenCalledWith(id);
+        remove();
+        expect(host!.provider.sessionCount()).toBe(0);
+        expect((await store.getResource(id))?.status).toBe('closed');
+        expect(host!.activeResources.resourceIdFor(sessionId)).toBeUndefined();
+        expect(await store.listActiveLeases()).toHaveLength(0);
+        expect(await host!.grant(ownerId)).toBe('revoked');
+        expect(await host!.guard({ subjectId: ownerId, resourceId: id })).toHaveProperty('refused');
+        expect(tools.canExecute('computer.open')).toBe(false);
+        expect(tools.describeCapability('computer.open')).toBeNull();
+        expect((await tools.filterDiscoverable(run, computerCapabilityIds)).size).toBe(0);
+        await expect(host!.describeSnapshot()).rejects.toThrow(/插件/);
+        await expect(host!.setting.set(ownerId, true, revision)).rejects.toThrow(/插件/);
+        await expect(connect()).rejects.toThrow(/插件/);
+        await expect(call('open')).rejects.toThrow(/plugin_unavailable/);
+        expect(granted).toBe(true);
+        activation = new AbortController();
+        pluginBinding.controlVersion++;
+        expect(tools.canExecute('computer.open')).toBe(true);
+        await host!.releaseRun(run.id);
+        await expect(call('open')).rejects.toThrow('activation_revoked');
+        expect(await host!.guard({ subjectId: ownerId, resourceId: id })).toHaveProperty('refused');
+        run = { ...run, id: newEntityId() };
+        runs.set(run.id, run);
+      };
+      if (platform === 'windows') {
+        await expect(call('open')).rejects.toThrow(/Windows/);
+        expect(await host!.provider.applications()).toEqual([]);
+        const { resourceId } = await connect();
+        await expect(call('observe')).rejects.toThrow(/控制权/);
+        await verifyStop(resourceId);
+        expect((await connect()).resourceId).not.toBe(resourceId);
+        await stop();
+        await host!.setting.set(ownerId, false, revision);
+        expect(granted).toBe(false);
+        await host!.close();
+        await tools.close();
+        expect(stopListeners.size).toBe(0);
+        return;
+      }
       expect(await call('open')).toMatchObject({
         opened: false,
         apps: [{ appRef: 'test.fixture' }]
@@ -734,20 +843,7 @@ lines.on('line', line => {
       expect(host!.provider.sessionCount()).toBe(0);
       await expect(call('observe')).rejects.toThrow(/启用/);
       await host!.setting.set(ownerId, true, 2);
-      const launch = createHumanInteractionLauncher({
-        store,
-        directory,
-        workspaceId: run.workspaceId,
-        assertSession: async () => {},
-        browser: null,
-        computer: { provider: host!.provider, nodeId: host!.nodeId, maxLive: 1, desktop: true },
-        keecoGrant: host!.grant
-      });
-      const sessionId = run.input.sessionContext!.sessionId;
-      const connected = await launch(
-        { kind: 'local-owner', ownerId, tenantId: run.tenantId, userId: 'owner' },
-        { kind: 'computer', desktop: true, sessionId }
-      );
+      const connected = await connect();
       expect(connected.desktop).toBe(true);
       const id = connected.resourceId;
       host!.activeResources.set(sessionId, id);
@@ -874,7 +970,12 @@ lines.on('line', line => {
       expect(await call('observe')).toMatchObject({ desktopMode: 'background' });
       await call('close');
       expect(host!.provider.sessionCount()).toBe(0);
+      expect(operations).toEqual(new Set(computerCapabilityIds));
+      const standalone = await call('open', { appRef: 'test.fixture' });
+      await verifyStop(String(standalone.resourceId));
+      expect(await call('open')).toMatchObject({ opened: false });
       await host!.close();
+      expect(stopListeners.size).toBe(0);
       expect(tools.toolSpecs().some((t) => t.id.startsWith('computer.'))).toBe(false);
       await tools.close();
     } finally {

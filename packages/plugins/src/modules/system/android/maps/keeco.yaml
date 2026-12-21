@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-maps
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 地图搜索
+  description: 将你确认的地名或地址交给地图应用搜索。搜索结果在地图应用中显示。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Map search
+      description: Open a place name or address in a map app. Search results appear in that app.
+  tags:
+    zh-CN:
+      - Android
+      - 地图
+      - 地点搜索
+    en:
+      - Android
+      - Maps
+      - Place search
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-maps
+        name: '@keeco/plugins/android-maps'
+  platforms: [android]
+  operations:
+    maps.lookup:
+      kind: application
+      entry: keeco-system-android-maps
+      version: 1.0.0
+      title: 在地图中搜索
+      description: 将地名或地址交给可用的地图应用，供你查看搜索结果。
+      operation: maps.lookup
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/maps.lookup
+      permissions:
+        device:
+          resourceType: device
+          action: maps.lookup

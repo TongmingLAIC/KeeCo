@@ -308,6 +308,26 @@ class KeecoBridgePlugin : Plugin() {
             pushEvent(org.json.JSONObject().put("kind", "todo.opened"))
         }
 
+        internal fun pushShareAvailable() {
+            pushEvent(org.json.JSONObject().put("kind", "share.available"))
+        }
+
+        internal fun pushAssistantAvailable() {
+            pushEvent(org.json.JSONObject().put("kind", "assistant.available"))
+        }
+
+        internal fun pushSystemEntry(view: WebView?, detail: String, remaining: Long): Boolean {
+            // The relay runs on the main thread. Only deliver to the already verified, loaded document.
+            val proxy = synchronized(frameStateLock) {
+                if (view == null || channelWebView !== view || mainFrameLoadState != MainFrameLoadState.LOADED)
+                    return false
+                mainFrameReplyProxy ?: return false
+            }
+            val event = org.json.JSONObject().put("kind", "launcher.entry").put("detail", detail)
+                .put("until", System.currentTimeMillis() + remaining)
+            return runCatching { proxy.postMessage(org.json.JSONObject().put("__keecoEvent", event).toString()) }.isSuccess
+        }
+
         private fun pushEvent(event: org.json.JSONObject) {
             val proxy: JavaScriptReplyProxy?
             val generation: Long
@@ -330,6 +350,26 @@ class KeecoBridgePlugin : Plugin() {
               var pending = {};
               var listeners = [];
               var cleanupSequence = 0;
+              var pendingEntry;
+              function systemEntry(entry) {
+                if (['draftPhoto', 'draftPhotos', 'draftFile'].indexOf(entry.detail) < 0) return;
+                pendingEntry = entry;
+                var tries = 0;
+                function deliver() {
+                  if (pendingEntry !== entry || Date.now() >= entry.until || ++tries > 100) return;
+                  if (!document.hidden && !window.dispatchEvent(new CustomEvent('keeco:system-entry', {
+                    cancelable: true, detail: entry.detail
+                  }))) {
+                    pendingEntry = null;
+                    return;
+                  }
+                  setTimeout(deliver, 200);
+                }
+                deliver();
+              }
+              document.addEventListener('visibilitychange', function () {
+                if (document.hidden) pendingEntry = null;
+              });
               window.__keecoNativeBridge = {
                 changeHints: true,
                 request: function (envelope) {
@@ -368,6 +408,18 @@ class KeecoBridgePlugin : Plugin() {
                 var parsed;
                 try { parsed = JSON.parse(raw); } catch (e) { return; }
                 if (parsed && parsed.__keecoEvent) {
+                  if (parsed.__keecoEvent.kind === 'launcher.entry') {
+                    systemEntry(parsed.__keecoEvent);
+                    return;
+                  }
+                  if (parsed.__keecoEvent.kind === 'share.available') {
+                    window.dispatchEvent(new Event('keeco:share-available'));
+                    return;
+                  }
+                  if (parsed.__keecoEvent.kind === 'assistant.available') {
+                    window.dispatchEvent(new Event('keeco:assistant-available'));
+                    return;
+                  }
                   listeners.slice().forEach(function (listener) {
                     try { listener(parsed.__keecoEvent); } catch (error) {}
                   });

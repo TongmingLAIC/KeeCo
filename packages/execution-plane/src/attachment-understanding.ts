@@ -1,17 +1,19 @@
 import { sha256BytesHex } from '@keeco/contracts/sha256';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
-import type { DocumentAttachment } from '@keeco/document';
+import type { DocumentAttachmentBytes } from '@keeco/document';
 import type { ModelContentPart } from '@keeco/agent-runtime';
 import type { AttachmentUnderstanding } from '@keeco/plugins/documents';
 import { attachmentTextWindow, ATTACHMENT_TURN_BYTES } from './attachment-text-window.js';
 
 /** Original media is never gated on a text parser; Office data retains its source structure. */
 export async function prepareAttachmentInput(input: {
-  attachment: DocumentAttachment;
+  attachment: DocumentAttachmentBytes;
   protocol: string;
   /** Session inputs can carry a bounded view. Other consumers require the complete source. */
   reader?: string | null;
   maxBytes?: number;
+  /** A host with direct PDF transport can bound the original independently of the text window. */
+  nativePdfMaxBytes?: number | undefined;
   understand?: () => Promise<AttachmentUnderstanding>;
   extractText?: () => Promise<import('@keeco/plugins/documents').AttachmentTextExtraction>;
 }): Promise<{
@@ -59,7 +61,9 @@ export async function prepareAttachmentInput(input: {
   const oversized = windowed && file.content.length > (input.maxBytes ?? ATTACHMENT_TURN_BYTES);
   if (
     mime === 'application/pdf' &&
-    !oversized &&
+    (input.nativePdfMaxBytes === undefined
+      ? !oversized
+      : file.content.length <= input.nativePdfMaxBytes) &&
     ['openai.chat', 'openai.responses', 'anthropic.messages', 'gemini.generate_content'].includes(
       input.protocol
     )

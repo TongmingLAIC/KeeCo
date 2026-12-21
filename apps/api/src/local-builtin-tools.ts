@@ -1,4 +1,4 @@
-import { localPathSearchTool } from '@keeco/plugins/workspace-files/local-path-search';
+import { desktopWorkspaceTools } from './desktop-workspace-tools.js';
 import { assertLocalOverwrite } from './local-file-overwrite.js';
 import {
   localFileDefinitionTool,
@@ -184,6 +184,7 @@ export async function mountLocalBuiltinTools(input: {
     actor: { tenantId: string; userId: string },
     sessionId: string
   ): Promise<LocalWorkspaceTarget | null>;
+  desktopFilePlugins?: import('./desktop-file-plugins.js').DesktopFilePlugins;
   nativeComputer?: LocalComputerHost;
   nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
@@ -916,7 +917,10 @@ export async function mountLocalBuiltinTools(input: {
         return 'workspace' as const;
       } catch (error) {
         if (!(error instanceof Error && error.message === 'project_session_required')) throw error;
-        return (await localFolders?.canSearchPaths(actor, sessionId)) ? ('desktop' as const) : null;
+        return input.desktopFilePlugins?.pathSearch?.enabled() &&
+          (await localFolders?.canSearchPaths(actor, sessionId))
+          ? ('desktop' as const)
+          : null;
       }
     },
 
@@ -932,8 +936,8 @@ export async function mountLocalBuiltinTools(input: {
     interactionStore,
     directory,
     tools: [
-      ...(localFolders ? [localPathSearchTool(localFolders, input.canSearchLocalPaths)] : []),
       ...guardedWorkspaceTools,
+      ...desktopWorkspaceTools(input),
       ...projectContextTools(() => ({ projects })),
       ...codeProcessTools,
       ...shellContributions,

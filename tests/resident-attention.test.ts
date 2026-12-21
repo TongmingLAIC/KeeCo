@@ -236,6 +236,60 @@ it('reviews a changed owner source without tools and delivers into the home Sess
         items: [{ sessionId: resident.homeSessionId, text: '有一项待办快到期了' }]
       });
 
+    const source = 'todos.feishu-changes@1';
+    const linkedWatch = resident.attention.find(
+      (item: { schedule: { source?: string } }) => item.schedule.source === source
+    );
+    const appLink = 'https://applink.feishu.cn/client/todo/detail?guid=A_1-2&mode=app';
+    const { todo } = await call('POST', '/api/v1/personal-todos', {
+      commandKey: 'attention-linked-todo',
+      title: 'private-linked-title',
+      details: {
+        ...emptyTodoDetails('UTC'),
+        links: [{ kind: 'url', target: appLink, label: 'private-linked-label' }]
+      }
+    });
+    const prepared = await call('POST', '/api/v1/automation-tasks/update', {
+      id: linkedWatch.id,
+      expectedDefinitionDigest: linkedWatch.definitionDigest,
+      patchFields: ['schedule'],
+      schedule: { kind: 'change', source, resource: 'owner', timezone: 'UTC' }
+    });
+    const enabled = await call('POST', '/api/v1/automation-tasks/enablement', {
+      id: linkedWatch.id,
+      expectedDefinitionDigest: prepared.definitionDigest,
+      enabled: true
+    });
+    await call('POST', '/api/v1/personal-todos/' + todo.id, {
+      title: todo.title,
+      completed: true,
+      expectedRevision: todo.revision
+    });
+    await call('POST', '/api/v1/automation-tasks/update', {
+      id: linkedWatch.id,
+      expectedDefinitionDigest: enabled.definitionDigest,
+      patchFields: ['reviewMode'],
+      reviewMode: 'remind'
+    });
+    await expect
+      .poll(
+        async () => {
+          await scheduler.runOnce();
+          return (await scheduler.listRuns(actor, linkedWatch.id))[0];
+        },
+        { timeout: 60_000, interval: 100 }
+      )
+      .toMatchObject({
+        status: 'succeeded',
+        sessionId: resident.homeSessionId
+      });
+    const linkedTurn = seen.find((body) => JSON.stringify(body.messages).includes(source))!;
+    expect(linkedTurn.tools ?? []).toEqual([]);
+    const linkedPrompt = JSON.stringify(linkedTurn.messages);
+    expect(linkedPrompt).toContain('/?homeView=todos&todoId=' + todo.id);
+    expect(linkedPrompt).toContain('status: completed');
+    expect(linkedPrompt).not.toMatch(/private-linked-|applink\.feishu\.cn/);
+
     // A tracked item reaches the owner the same way once its deadline is near.
     const follow = resident.attention.find(
       (item: { schedule: { source?: string } }) => item.schedule.source === 'items.due@1'

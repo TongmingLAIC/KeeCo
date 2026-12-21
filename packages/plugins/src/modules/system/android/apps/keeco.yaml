@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-apps
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 打开应用
+  description: 按包名打开手机上具有启动入口的应用。你可以在打开前核对目标应用。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Open an app
+      description: Launch an installed app by package name after checking the target app on your phone.
+  tags:
+    zh-CN:
+      - Android
+      - 启动应用
+      - 包名
+    en:
+      - Android
+      - Launch app
+      - Package name
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-apps
+        name: '@keeco/plugins/android-apps'
+  platforms: [android]
+  operations:
+    app.open:
+      kind: application
+      entry: keeco-system-android-apps
+      version: 1.0.0
+      title: 打开指定应用
+      description: 按包名请求打开目标应用的启动界面，由你在手机上确认。
+      operation: app.open
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/app.open
+      permissions:
+        device:
+          resourceType: device
+          action: app.open

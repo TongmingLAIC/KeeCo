@@ -1,0 +1,47 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-camera
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 相机
+  description: 在手机上拍照或录制最长 60 秒的视频，结果作为附件加入当前会话。
+  purpose: content
+  section: builtin
+  i18n:
+    en:
+      title: iOS Camera
+      description: Take a photo or record up to 60 seconds of video and attach it to this conversation.
+  tags:
+    zh-CN:
+      - iOS
+      - 相机
+      - 拍照
+      - 录像
+    en:
+      - iOS
+      - Camera
+      - Photo
+      - Video
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-camera
+        name: '@keeco/plugins/ios-camera'
+  platforms: [ios]
+  operations:
+    camera.capture:
+      kind: application
+      entry: keeco-system-ios-camera
+      version: 1.0.0
+      title: 拍照或录像
+      description: 打开相机，由你拍摄一张照片或一段视频。单个附件最大 16 MiB。
+      operation: camera.capture
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/camera.capture
+      permissions:
+        device:
+          resourceType: device
+          action: camera.capture

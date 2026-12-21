@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import type { ProjectView } from '@keeco/contracts';
 import {
   Button,
@@ -9,7 +9,7 @@ import {
   IconButton,
   ListItemButton
 } from '@keeco/components/basic';
-import { ChevronLeft, House } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
 import { MobileActionBar } from '@keeco/components/mobile/MobileActionBar';
@@ -40,7 +40,7 @@ import moreIcon from '@keeco/shared/assets/mobile/search/more.svg';
 import { mobileSessionTime } from '../desktop/mobileSessionTime';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { ProjectMark } from './ProjectAppearance';
-import { useSharedSessionLayout } from './SessionLayoutContext';
+import { MobileReturnHome } from '../workspace/MobileReturnHome';
 import { projectNavigationKey, readProjectNavigation } from './projectNavigationPreferences';
 import './MobileProjects.css';
 
@@ -163,24 +163,10 @@ export function MobileProjectListTools({
   disabled: boolean;
 }) {
   const pinned = usePinnedProjects();
-  const layout = useSharedSessionLayout();
-  const navigate = useNavigate();
   const featured = projects.find((project) => pinned.includes(project.id)) ?? projects[0];
   return (
     <>
-      <MobileProjectHeader
-        title={interfaceCopy('项目')}
-        actions={
-          <IconButton
-            label={interfaceCopy('返回首页')}
-            icon={<House size={21} strokeWidth={1.8} aria-hidden />}
-            onClick={() => {
-              if (layout?.beforeNavigate?.() !== false)
-                navigate(layout?.recentHistory?.home?.href ?? '/', { replace: true });
-            }}
-          />
-        }
-      />
+      <MobileProjectHeader title={interfaceCopy('项目')} actions={<MobileReturnHome />} />
       {featured && !archived && !search.trim() && (
         <ProjectBanner
           project={featured}

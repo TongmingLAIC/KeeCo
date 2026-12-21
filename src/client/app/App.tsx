@@ -1,4 +1,5 @@
 import { useTodoNotificationNavigation } from '@keeco/plugins/todos/client/useTodoNotificationNavigation';
+import { useFeishuTodoSync } from '@keeco/plugins/feishu/client';
 import { readDesktopConnectionLink } from '@keeco/contracts';
 import { useAuth } from '@keeco/shared/auth';
 import {
@@ -48,6 +49,8 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { RouteRecoveryOutlet } from '@keeco/components/basic/RouteErrorBoundary';
 import { readHostBridge } from '../shared/host/hostBridge';
+import { MobileDraftEntryContext, useMobileDraftEntry } from './useMobileDraftEntry';
+import { HomeSelectionContext, SelectionPublisherContext, useHomeSelection } from './homeSelection';
 import { useLocalResourceSync } from './desktop/useLocalResourceSync';
 import { useMobileForm } from '../shared/hooks/useMobileForm';
 import { useMobileViewport } from '../shared/hooks/useMobileViewport';
@@ -137,10 +140,13 @@ function useSystemPrefersDark() {
 export default function AppRoot() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { selection, publish } = useHomeSelection();
   useLocalResourceSync(isLocalOwner(user) ? user.ownerId : undefined);
   const [desktopConnectionOrigin, setDesktopConnectionOrigin] = useState<string>();
   useStartupNavigation(useLocation().key, !!desktopConnectionOrigin);
   useTodoNotificationNavigation();
+  useFeishuTodoSync();
+  const draftEntry = useMobileDraftEntry(isLocalOwner(user) ? user : undefined);
   useEffect(
     () =>
       readHostBridge()?.onNavigate?.((path) => {
@@ -312,7 +318,9 @@ export default function AppRoot() {
               <AuthChallengeProvider appearance={resolvedThemeMode}>
                 <LoadFailureScope placement="overlay">
                   <Suspense fallback={null}>
-                    <SlotOutlet name="application.runtime" owner={{ scopeKey: 'application' }} />
+                    <SelectionPublisherContext value={publish}>
+                      <SlotOutlet name="application.runtime" owner={{ scopeKey: 'application' }} />
+                    </SelectionPublisherContext>
                   </Suspense>
                 </LoadFailureScope>
                 <Suspense fallback={<StartupScreen />}>
@@ -326,7 +334,11 @@ export default function AppRoot() {
                         pathname === '/authorizations'
                       }
                     >
-                      <RouteRecoveryOutlet />
+                      <HomeSelectionContext value={selection}>
+                        <MobileDraftEntryContext value={draftEntry}>
+                          <RouteRecoveryOutlet />
+                        </MobileDraftEntryContext>
+                      </HomeSelectionContext>
                     </RouteReturnProvider>
                   </SessionCommandCatalog>
                 </Suspense>

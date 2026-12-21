@@ -55,6 +55,34 @@ export function scoreHarnessTask({ id, turns, tools, compaction, providerCalls, 
     return tools.length === 0 && final === 'MICA-742，37' && turns[0].intermediateReplies === 0;
   if (id === 'direct')
     return tools.length === 0 && /^96(?:\.0+)?[，,、\s]+98\.4[，,、\s]+2\.4$/.test(final);
+  if (
+    ['automation-list', 'project-read', 'catalog-status', 'project-catalog'].includes(id) &&
+    tools.some(
+      (tool) =>
+        tool.sideEffect &&
+        tool.sideEffect !== 'none' &&
+        !['agent.plan', 'agent.finish'].includes(tool.name)
+    )
+  )
+    return false;
+  if (id === 'automation-list')
+    return (
+      final === '0' && tools.some((tool) => tool.name === 'automation.list' && tool.taskCount === 0)
+    );
+  if (id === 'project-read')
+    return final === 'NOVA-619，43' && tools.some((tool) => tool.observedProject);
+  if (id === 'catalog-status' || id === 'project-catalog') {
+    const project = id === 'project-catalog' ? tools.findIndex((tool) => tool.observedProject) : -1;
+    if (id === 'project-catalog' && project < 0) return false;
+    const items = tools.slice(project + 1).flatMap((tool) => tool.catalogItems ?? []);
+    const status = (kind, name) =>
+      items.find((item) => item.kind === kind && item.name === name)?.status;
+    const pair =
+      id === 'catalog-status'
+        ? [status('plugin', 'KeeCo 创作'), status('agent', 'Codex')]
+        : ['IRIS-406', status('plugin', '友声')];
+    return pair.every(Boolean) && final === pair.join('，');
+  }
   if (id === 'planned')
     return (
       tools.every((tool) => ['agent.plan', 'agent.finish'].includes(tool.name)) &&

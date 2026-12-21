@@ -1,0 +1,79 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: windows-share
+  version: 1.0.0
+  icon: icon.svg
+  title: Windows 文件分享
+  description: 由你确认后，将授权目录中的原文件或 KeeCo 文件交给 Windows 共享面板。由你选择收件人并发送，KeeCo 无法确认送达。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Windows file sharing
+      description: Confirm before handing a file from an authorized local folder or KeeCo to the Windows share menu. You choose the recipient and send the file. Delivery is unverified.
+  tags:
+    zh-CN:
+      - Windows
+      - 分享
+      - Windows 共享面板
+    en:
+      - Windows
+      - Share
+      - Windows Share
+spec:
+  patches:
+    insert:
+      - id: keeco-system-windows-share
+        name: '@keeco/plugins/windows-share'
+  platforms:
+    - windows
+  operations:
+    file.share:
+      kind: application
+      entry: keeco-system-windows-share
+      version: 1.0.0
+      title: 交给 Windows 共享面板
+      description: 仅在文件支持系统共享时可用，由你选择接收方。交接后请在系统中核对，取消不会重新发起。
+      operation: file.share
+      availability: host
+      effect: external-unknown
+      permissions:
+        files:
+          resourceType: files
+          action: files.read
+    os.share.file:
+      kind: application
+      entry: keeco-system-windows-share
+      version: 1.0.0
+      title: 分享本机原文件
+      description: 仅交接你确认的单个文件，由 Windows 共享面板处理。不会自动发送。
+      operation: os.share.file
+      availability: host
+      effect: external-unknown
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sessions.files.read
+        projects:
+          resourceType: projects
+          action: projects.files.read
+  publicActions:
+    os.share.file:
+      order: 1
+      requirements: 需要当前会话读取所选文件夹的权限。项目目录还需项目文件读取权限。需要文件资源管理器能识别唯一的共享命令。
+      metadata:
+        i18n:
+          en:
+            title: Share a local original
+            description: Confirm the original file to hand it off to the Windows share panel. Sending is unconfirmed.
+            requirements: Allow this session to read the selected folder. Project folders also require project file read access. File Explorer must offer an unambiguous Share command.
+    file.share:
+      order: 2
+      requirements: 需要读取所选 KeeCo 文件的权限。需要文件资源管理器能识别唯一的共享命令。
+      metadata:
+        i18n:
+          en:
+            title: Share a KeeCo file
+            description: Hand off a single document to the Windows share panel. KeeCo cannot verify delivery.
+            requirements: Allow reading the selected KeeCo file. File Explorer must offer an unambiguous Share command.

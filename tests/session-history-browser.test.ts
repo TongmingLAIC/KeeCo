@@ -181,6 +181,40 @@ async function openHistory(page: Page, alignPages = true, rows = transcript()) {
   };
 }
 
+it('keeps mobile reply actions close to the answer without overlapping tap targets', async () => {
+  const { rows, append } = historyRows();
+  const run = { runId: 'run:1', inputSeq: 1, status: 'succeeded' };
+  append('input:1', 'user_message', { inputSeq: 1, text: '整理记录' });
+  append('reply:1', 'agent_message', { ...run, phase: 'final_answer', text: '已整理记录。' });
+  append('settled:1', 'agent_message', {
+    ...run,
+    lastEventType: 'run.settled',
+    resultItemId: 'reply:1'
+  });
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    locale: 'zh-CN'
+  });
+  try {
+    await openHistory(page, true, projectSessionFixture(rows));
+    const actions = page.getByRole('group', { name: '回复操作' });
+    await actions.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const answer = (await page.locator('.sess-turn .sess-message-bubble').boundingBox())!;
+    const copy = (await actions.getByRole('button', { name: '复制回复' }).boundingBox())!;
+    const like = (await actions.getByRole('button', { name: '点赞' }).boundingBox())!;
+    const gap = copy.y - (answer.y + answer.height);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(4);
+    expect(Math.min(copy.width, copy.height, like.width, like.height)).toBeGreaterThanOrEqual(40);
+    expect(like.x).toBeGreaterThanOrEqual(copy.x + copy.width);
+    expect(like.x - copy.x).toBeLessThanOrEqual(40);
+  } finally {
+    await page.close();
+  }
+});
+
 it.each([920, 390])('opens a persisted catalog lookup after reload at %i pixels', async (width) => {
   const { rows, append } = historyRows();
   const run = { runId: 'run:1', inputSeq: 1, status: 'succeeded' };

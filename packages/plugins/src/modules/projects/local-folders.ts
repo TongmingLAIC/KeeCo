@@ -24,7 +24,8 @@ import {
 } from '@keeco/contracts';
 import type { z } from 'zod';
 import { gitNullDevice, localGitMetadata } from './local-git-metadata.js';
-import { searchLocalPathNames, type LocalPathQuery } from '../workspace-files/local-path-search.js';
+import { searchLocalPathNames } from '../system-shared/local-path-names.js';
+import type { LocalPathQuery } from '../system-shared/local-path-search.js';
 
 const execute = promisify(execFile);
 const within = (root: string, path: string) => {

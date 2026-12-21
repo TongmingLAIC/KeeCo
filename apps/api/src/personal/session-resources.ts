@@ -99,16 +99,22 @@ export async function composeSessionResources(d: HostServicesScope) {
     sessions
   } = d;
   const later = d as unknown as Later;
-  if (options.hostKey?.userTerminalsAvailable) {
+  if (options.hostKey?.userTerminalsAvailable && d.desktopSystem.terminal) {
     const terminalFiber = d.runtime.context.plugin(
       createUserTerminalPlugin({
         db: d.database,
+        plugin: d.desktopSystem.terminal,
         ...(options.userTerminalHome ? { homeDirectory: options.userTerminalHome } : {}),
         available: () => options.hostKey!.userTerminalsAvailable!(),
         authorize: async (actor, target) => {
           const check = async () => {
             const current = await resolveActor();
-            if (!current || current.ownerId !== actor.ownerId)
+            if (
+              !current ||
+              current.ownerId !== actor.ownerId ||
+              current.userId !== actor.userId ||
+              current.tenantId !== actor.tenantId
+            )
               throw new Error('terminal_account_denied');
             if (target.sessionId) {
               const session = await sessions.store.getSession(actor, target.sessionId);

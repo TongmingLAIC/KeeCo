@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="9dp" android:background="@drawable/keeco_widget_surface">
+    <LinearLayout android:id="@+id/open_keeco" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical" android:paddingStart="5dp"
+        android:paddingEnd="5dp" android:contentDescription="@string/widget_home">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="36dp"
+            android:gravity="center_vertical">
+            <ImageView android:layout_width="30dp" android:layout_height="30dp"
+                android:src="@mipmap/ic_launcher" android:importantForAccessibility="no" />
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/widget_name" android:textStyle="bold" android:textSize="17sp"
+                android:textColor="#172346" android:maxLines="1" android:layout_marginStart="5dp" />
+            <TextClock android:id="@+id/widget_time" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:format24Hour="HH:mm" android:format12Hour="h:mm a" android:textSize="16sp"
+                android:textColor="#35518B" android:maxLines="1" />
+            <TextClock android:id="@+id/widget_date" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:format24Hour="MM/dd EEE" android:format12Hour="MM/dd EEE" android:textSize="15sp"
+                android:textColor="#35518B" android:visibility="gone" android:maxLines="1" />
+        </LinearLayout>
+        <TextClock android:id="@+id/widget_clock" android:layout_width="match_parent" android:layout_height="69dp"
+            android:format24Hour="HH:mm" android:format12Hour="h:mm a" android:gravity="center_vertical"
+            android:textColor="#172346" android:textSize="36sp" android:fontFamily="sans-serif-medium"
+            android:maxLines="1" android:visibility="gone" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layout_marginTop="5dp" android:baselineAligned="false">
+        <LinearLayout android:id="@+id/draft_photo" android:layout_width="0dp"
+            android:layout_height="match_parent" android:layout_weight="1"
+            android:gravity="center" android:orientation="vertical" android:background="@drawable/keeco_widget_button">
+            <ImageView android:id="@+id/photo_icon" android:layout_width="24dp" android:layout_height="24dp"
+                android:src="@drawable/keeco_entry_photo" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/photo_label" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="3dp" android:includeFontPadding="false"
+                android:textColor="#19397A" android:textSize="13sp" android:maxLines="1"
+                android:text="@string/entry_photo" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/draft_photos" android:layout_width="0dp"
+            android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:gravity="center" android:orientation="vertical" android:background="@drawable/keeco_widget_button">
+            <ImageView android:id="@+id/photos_icon" android:layout_width="24dp" android:layout_height="24dp"
+                android:src="@drawable/keeco_entry_photos" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/photos_label" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="3dp" android:includeFontPadding="false"
+                android:textColor="#19397A" android:textSize="13sp" android:maxLines="1"
+                android:text="@string/entry_photos" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/draft_file" android:layout_width="0dp"
+            android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:gravity="center" android:orientation="vertical" android:background="@drawable/keeco_widget_button">
+            <ImageView android:id="@+id/file_icon" android:layout_width="24dp" android:layout_height="24dp"
+                android:src="@drawable/keeco_entry_file" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/file_label" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="3dp" android:includeFontPadding="false"
+                android:textColor="#19397A" android:textSize="13sp" android:maxLines="1"
+                android:text="@string/entry_file" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

@@ -3,8 +3,9 @@ import type { SessionStore } from '@keeco/plugins/sessions';
 import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 import {
   readNativeFinalization,
+  readRunSession,
   type CallRecord,
-  type RunRecord,
+  type RunStore,
   type SessionModelDelta
 } from '@keeco/agent-runtime';
 import type { SessionPreviewFrame } from '@keeco/contracts';
@@ -689,11 +690,11 @@ export async function projectSessionModelMessage(
  */
 export function createSessionModelReceiptProjector(
   store: SessionStore,
-  runs: { getRun(id: string): Promise<RunRecord | null> },
+  runs: Pick<RunStore, 'getRun' | 'getRunSession'>,
   ledger: MessageLedger
 ): (runId: string, callId: string) => Promise<boolean> {
   return async (runId, callId) => {
-    const run = await runs.getRun(runId);
+    const run = await readRunSession(runs, runId);
     const context = run?.input.sessionContext;
     if (!run || !context || run.runRole === 'child') return false;
     const call = (await messageReceipts(ledger, runId, [callId])).find(

@@ -32,13 +32,29 @@ type ChannelDecodeResults = {
   readonly message: import('./types.js').InboundMessage;
   readonly ignored: string;
   readonly binding: ChannelBindingRequest;
+  readonly interaction: ChannelInteraction;
 };
+
+/** A verified provider action is never interpreted as an agent prompt. */
+export interface ChannelInteraction {
+  readonly accountId: string;
+  readonly providerTenantId: string;
+  readonly providerUserId: string;
+  readonly providerConversation: string;
+  readonly providerEventId: string;
+  readonly messageId: string;
+  readonly action: string;
+  readonly value: string;
+  readonly occurredAt: number;
+}
 
 /** Host-owned fields carried alongside every decoder outcome. */
 type ChannelDecodeContext = {
   /** Host-owned guard retained across identity resolution and admission awaits. */
   readonly assertActive?: () => Promise<void>;
   readonly credentialTenantId?: string;
+  readonly authorizationKey?: string;
+  readonly credentialRevisionKey?: string;
 };
 
 /** A decoder produces exactly one callback outcome at the adapter boundary. */

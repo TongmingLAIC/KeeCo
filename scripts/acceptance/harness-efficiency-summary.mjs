@@ -1,8 +1,27 @@
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
+import * as contracts from '@keeco/contracts';
 import { decimalToPicos, formatPicos, reportedCosts } from '@keeco/usage/money';
 import { isMonitorRead, summarizeMeasurements } from '@keeco/monitor';
 import { reconcileAttempts } from './harness-efficiency-usage.mjs';
+
+// The same meter must run against hosts that expose only the joint catalog.
+const domains = new Map(
+  contracts.catalogSearchTools?.map((name, i) => [name, contracts.catalogAssetKind.options[i]])
+);
+export const isDiscoveryTool = (name) =>
+  name === 'tools.load' || name === 'catalog.search' || domains.has(name);
+
+export function catalogScope(args, value) {
+  const kinds = args?.kind ? [args.kind] : (args?.kinds ?? value?.searchedKinds);
+  if (
+    !Array.isArray(kinds) ||
+    !kinds.length ||
+    !kinds.every((kind) => contracts.catalogAssetKind.options.includes(kind))
+  )
+    return;
+  return kinds.length === 1 ? kinds[0] : 'multiple';
+}
 
 // Compare admitted intents in one run. No arguments or fingerprints leave this closure.
 export function classifyRunTools() {
@@ -73,9 +92,24 @@ function checkUsage(result, calls, usage, protocol, attemptsById) {
   };
 }
 
+// Each turn counts observed storage dispatches, including transaction boundaries.
+// A batch is one dispatch. Partial turn profiles cannot give a task total.
+function storageDispatches(turns) {
+  if (!Array.isArray(turns) || !turns.length) return null;
+  let total = 0;
+  for (const turn of turns) {
+    const count = measured(turn?.profile?.storage?.count);
+    if (count === null) return null;
+    total += count;
+  }
+  return measured(total);
+}
+
 function sampleMetrics(result, protocol, attemptsById) {
   const calls = Array.isArray(result.providerCalls) ? result.providerCalls : null;
   const tools = Array.isArray(result.tools) ? result.tools : null;
+  const searches = tools?.filter((tool) => isDiscoveryTool(tool.name));
+  const rounds = searches?.map((tool) => measured(tool.searchRound));
   const reports = calls?.map((call) => measured(call.usage?.total)).filter(Number.isFinite);
   const complete = calls?.length > 0 && reports.length === calls.length;
   const count = (field) =>
@@ -98,6 +132,16 @@ function sampleMetrics(result, protocol, attemptsById) {
     sample: measured(result.sample),
     status: result.failure ? 'error' : statuses.has(last) ? last : 'unknown',
     passed: typeof result.passed === 'boolean' ? result.passed : null,
+    searches:
+      searches?.map(({ name, catalogScope: scope }) => ({
+        name,
+        scope:
+          name === 'catalog.search'
+            ? scope === 'multiple' || contracts.catalogAssetKind.options.includes(scope)
+              ? scope
+              : 'unspecified'
+            : domains.get(name)
+      })) ?? null,
     reconciliation: checkUsage(result, calls, usage, protocol, attemptsById),
     reportedCostByCurrency: reportedCost(
       priced?.map((row) => [row.currency, row.costDecimal]) ?? []
@@ -109,6 +153,7 @@ function sampleMetrics(result, protocol, attemptsById) {
         readCalls && times?.length && times.every(Number.isFinite) ? Math.min(...times) : null,
       modelCalls: calls?.length ?? null,
       modelWallMs: measured(result.efficiency?.modelWallMs),
+      storageDispatches: storageDispatches(result.turns),
       usageReports: reports?.length ?? null,
       usageEvents: usage?.length ?? null,
       pricedUsageEvents: priced?.length ?? null,
@@ -118,7 +163,11 @@ function sampleMetrics(result, protocol, attemptsById) {
       toolAttempts: tools?.length ?? null,
       toolCalls: count('dispatched'),
       failedToolAttempts: tools?.filter((tool) => tool.failure).length ?? null,
-      discoveryAttempts: measured(result.efficiency?.discoveryCalls),
+      discoveryAttempts: searches?.length ?? measured(result.efficiency?.discoveryCalls),
+      searchRounds:
+        rounds && (rounds.length <= 1 || rounds.every(Number.isFinite))
+          ? new Set(rounds).size
+          : null,
       readCalls,
       repeatedReads: count('repeatedRead')
     }
@@ -134,15 +183,19 @@ function billingSummary(samples, graded, passed) {
   const attempts = sum('attempts');
   const unknownUsage = sum('unknownUsage');
   const unpriced = sum('unpriced');
+  let totalCost = null;
   let costPerSuccess = null;
-  if (ok && !unpriced && passed && graded === samples.length) {
-    // Failed tasks contribute to the numerator. Round once at ledger precision.
+  if (ok && !unpriced) {
     const costs = reportedCost(checks.flatMap((check) => Object.entries(check.costs)));
     if (costs && Object.keys(costs).length === 1) {
       const [[currency, total]] = Object.entries(costs);
-      const divisor = BigInt(passed);
-      const costDecimal = formatPicos((decimalToPicos(total) + divisor / 2n) / divisor);
-      costPerSuccess = { currency, costDecimal };
+      totalCost = { currency, costDecimal: total };
+      if (passed && graded === samples.length) {
+        // Failed tasks contribute to the numerator. Round once at ledger precision.
+        const divisor = BigInt(passed);
+        const costDecimal = formatPicos((decimalToPicos(total) + divisor / 2n) / divisor);
+        costPerSuccess = { currency, costDecimal };
+      }
     }
   }
   return {
@@ -156,11 +209,12 @@ function billingSummary(samples, graded, passed) {
       unpriced
     },
     unknownUsageRate: checked === samples.length && attempts ? unknownUsage / attempts : null,
+    totalCost,
     costPerSuccess
   };
 }
 
-function aggregate(samples) {
+export function aggregate(samples) {
   const statuses = Object.groupBy(samples, (row) => row.status);
   const graded = samples.filter((row) => row.passed !== null).length;
   const passed = samples.filter((row) => row.passed).length;
@@ -187,6 +241,61 @@ function aggregate(samples) {
   };
 }
 
+function catalogMetrics(results, samples) {
+  // A wave shared by several domains has one latency and one index. Never charge it to each domain.
+  const groups = new Map();
+  for (const [i, result] of results.entries()) {
+    for (const stage of result.efficiency?.catalogStages ?? []) {
+      const { kinds, context } = stage;
+      if (
+        !Array.isArray(kinds) ||
+        !kinds.length ||
+        !kinds.every((kind) => contracts.catalogAssetKind.options.includes(kind))
+      )
+        continue;
+      const key = context ? 'context' : kinds.length === 1 ? kinds[0] : 'multiple';
+      if (!groups.has(key)) groups.set(key, { tasks: new Set(), read: [], rank: [] });
+      const group = groups.get(key);
+      if (stage.stage !== 'read' && stage.stage !== 'rank') continue;
+      group.tasks.add(samples[i]);
+      group[stage.stage].push(stage);
+    }
+  }
+  const rate = (hits, misses) => (hits + misses ? hits / (hits + misses) : null);
+  const p95 = (rows) => {
+    const times = rows.map((row) => row.ms).sort((a, b) => a - b);
+    return times[Math.ceil(times.length * 0.95) - 1] ?? null;
+  };
+  return Object.fromEntries(
+    [...groups].map(([key, { tasks, read, rank }]) => {
+      const sum = (field) => rank.reduce((n, row) => n + row[field], 0);
+      const cohort = [...tasks];
+      const graded = cohort.filter((row) => row.passed !== null);
+      const rounds = cohort.map((row) => row.metrics.searchRounds);
+      return [
+        key,
+        {
+          tasks: tasks.size,
+          graded: graded.length,
+          taskPassRate: graded.length
+            ? graded.filter((row) => row.passed).length / graded.length
+            : null,
+          meanTaskSearchRounds: rounds.every(Number.isFinite)
+            ? rounds.reduce((n, t) => n + t, 0) / tasks.size
+            : null,
+          reads: read.length,
+          readP95Ms: p95(read),
+          rankP95Ms: p95(rank),
+          snapshots: sum('hits') + sum('misses'),
+          snapshotHitRate: rate(sum('hits'), sum('misses')),
+          postings: sum('postingHits') + sum('postingMisses'),
+          postingHitRate: rate(sum('postingHits'), sum('postingMisses'))
+        }
+      ];
+    })
+  );
+}
+
 export function summarizeHarnessReport(report) {
   if (
     !Array.isArray(report?.results) ||
@@ -203,9 +312,11 @@ export function summarizeHarnessReport(report) {
   );
   const scenarios = Object.groupBy(samples, (sample) => sample.id);
   const overall = aggregate(samples);
+  overall.catalog = catalogMetrics(report.results, samples);
   if (report.unassigned?.attempts || report.unassigned?.receipts) {
     overall.reconciliation.ok = false;
     overall.reconciliation.unassigned = report.unassigned;
+    overall.totalCost = null;
     overall.costPerSuccess = null;
     overall.unknownUsageRate = null;
   }

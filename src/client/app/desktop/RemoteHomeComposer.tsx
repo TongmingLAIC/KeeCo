@@ -218,13 +218,19 @@ function RemoteDraft({
     }
   }
   const media = useMobileMediaPicker(
-    (id) => addFiles(() => files.importAttachment(id)),
-    !allowFiles || Boolean(draft.busy),
+    async (id) => {
+      if (!sameOwner() || !attachmentPermission.current || read(key).busy)
+        throw new Error(interfaceCopy('此会话尚未授权发送附件。'));
+      await addFiles(() => files.importAttachment(id));
+    },
+    !allowFiles || Boolean(draft.busy) || !files.restoreSettled,
     scope,
     (text) => {
+      if (!sameOwner()) return;
       const current = read(key);
       save(key, { ...current, text: current.text.trim() ? current.text + '\n' + text : text });
-    }
+    },
+    { owner: identity, remote: true }
   );
   const [preview, setPreview] = useState<AgentAttachmentView>();
   const previewSource = useMemo(() => {
@@ -362,6 +368,7 @@ function RemoteDraft({
         {media.error && (
           <MobileAttachmentError
             message={media.error}
+            resumeImport={media.unfinished}
             onRetry={media.retry}
             onRemove={media.dismiss}
           />
@@ -387,11 +394,15 @@ function RemoteDraft({
             attachments={files.attachments}
             onAttachmentRemove={draft.busy ? undefined : files.removeAttachment}
             onAttachmentPreview={allowFiles ? setPreview : undefined}
+            nativeCapture={allowFiles ? media.nativeCapture : undefined}
+            incomingShare={allowFiles ? media.incomingShare : undefined}
             onSelectPhotos={allowFiles ? media.selectPhotos : undefined}
             onSelectFiles={allowFiles ? media.selectFile : undefined}
             attachmentPickerBusy={media.busy}
             onFilesSelected={
-              allowFiles ? (selected) => addFiles(() => files.handleFiles(selected)) : undefined
+              allowFiles && !media.unfinished
+                ? (selected) => addFiles(() => files.handleFiles(selected))
+                : undefined
             }
             value={draft.text}
             inputDisabled={Boolean(draft.busy)}

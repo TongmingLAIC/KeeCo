@@ -89,6 +89,7 @@ export type PluginPackage = {
   resource?: import('@keeco/shared/api/pluginResources').PluginResourceDetail;
   sharesMcpTools?: boolean;
   builtin?: string;
+  reinstallAfter?: string;
   /** The host's origin decision for this entry. */
   origin?: import('@keeco/contracts').CapabilityOrigin;
   hostKey?: string;

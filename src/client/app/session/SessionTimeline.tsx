@@ -156,7 +156,7 @@ import SurfaceRenderer from '../genui/SurfaceRenderer';
 import { HostQuestionReply } from './dsh/HostQuestionReply';
 import { QuestionResultSequence } from './QuestionResultSequence';
 import { ApprovalResult } from '../genui/ApprovalResult';
-import { clockResult, ClockResultsContext, DeviceClockResult } from '../genui/DeviceClockResult';
+import { callSummary, CallSummaries } from '../plugins/recordedCalls';
 import { approvalResultStatus } from '../genui/approvalPresentation';
 import SkillUpgradeItem from './SkillUpgradeItem';
 import ReplyFeedback from './ReplyFeedback';
@@ -413,11 +413,11 @@ function FailureMessage({
     (failedCall.publicFailure ?? toolFailureText(failedCall.error, failedCall.failureCode));
   const reason = toolReason ?? knownFailureText(payload);
   const description =
-    failedCall && !failedCall.localSearchDenied && reason
+    failedCall && !failedCall.localFileAction && reason
       ? interfaceCopy('{{v0}} · {{v1}}', { v0: failedCall.label, v1: reason })
       : (reason ?? interfaceCopy('这次回复未完成'));
   const title =
-    toolRecovery && !failedCall?.localSearchDenied ? interfaceCopy('操作重试已停止') : undefined;
+    toolRecovery && !failedCall?.localFileAction ? interfaceCopy('操作重试已停止') : undefined;
   const code = recovery
     ? payload.failure?.code
     : (failedCall?.failureCode ?? providerFailure(payload)?.code ?? payload.failure?.code);
@@ -446,15 +446,15 @@ function FailureMessage({
         </div>
         {title && <p className="sess-failure-description">{description}</p>}
       </div>
-      {failedCall?.localSearchDenied &&
+      {failedCall?.localFileAction &&
       !remote &&
       isLocalOwner(viewer) &&
       readHostBridge()?.localFiles ? (
         <p className="sess-failure-description">
-          <Link to={localFilesHref}>{interfaceCopy('浏览本机文件')}</Link>
+          <Link to={localFilesHref}>{interfaceCopy(failedCall.localFileAction)}</Link>
         </p>
       ) : null}
-      {recovery || failedCall?.localSearchDenied ? (
+      {recovery || failedCall?.localFileAction ? (
         <Disclosure className="sess-failure-details">
           <Disclosure.Summary>{interfaceCopy('问题详情')}</Disclosure.Summary>
           <p className="sess-failure-diagnostic">{diagnostic}</p>
@@ -1253,13 +1253,13 @@ function AgentTurn({
   const onMobileActions = useContext(MobileSessionActionsContext);
   const incomplete = turn.incomplete;
   const entries = incomplete?.steps ?? turn.process?.entries ?? turn.inline;
-  const clocks = useMemo(() => {
+  const summaries = useMemo(() => {
     const roots = entries.flatMap((entry) =>
       entry.kind === 'item' && entry.item.kind === 'call' ? [entry.item] : []
     );
     return new Map(
       callFamily(roots, items).flatMap((item) => {
-        const result = clockResult(item, language);
+        const result = callSummary(item, language);
         return result ? [[item.itemId, result] as const] : [];
       })
     );
@@ -1386,7 +1386,7 @@ function AgentTurn({
                 .filter(
                   (item) =>
                     item.kind === 'call' &&
-                    !clocks.has(item.itemId) &&
+                    !summaries.has(item.itemId) &&
                     approvalResultStatus(item.payload)
                 )
                 .map((item) => <ApprovalResult key={item.itemId} item={item} items={items} />);
@@ -1415,8 +1415,8 @@ function AgentTurn({
           groupActivity={groupActivity}
         />
       )}
-      {Array.from(clocks, ([id, result]) => (
-        <DeviceClockResult key={id} result={result} />
+      {Array.from(summaries, ([id, result]) => (
+        <Fragment key={id}>{result.content}</Fragment>
       ))}
       {turn.surfaces.map((entry) => renderEntry(entry))}
       {fileCount > 0 ? (
@@ -1453,7 +1453,7 @@ function AgentTurn({
       {!incomplete && actions}
     </article>
   );
-  return <ClockResultsContext.Provider value={clocks}>{content}</ClockResultsContext.Provider>;
+  return <CallSummaries.Provider value={summaries}>{content}</CallSummaries.Provider>;
 }
 
 const EMPTY_BACKGROUND_RUN_IDS: readonly string[] = [];

@@ -962,21 +962,24 @@ export class AgentRunBridge {
         const visibility =
           input.sessionContext &&
           input.executionBinding?.tools.some((tool) => tool.capability === 'tools.load')
-            ? new NativeToolVisibility([
-                ...(input.sessionContext.executionOptions?.initialTools ?? []),
-                ...agentCtx.tools
-                  .definitions(agent)
-                  .filter(
-                    (tool) =>
-                      tool.initiallyVisible === true &&
-                      !input.executionBinding?.tools.some(
-                        (pin) =>
-                          isOnDemandSessionTool(pin, input.executionBinding?.pluginComposition) &&
-                          pin.capability === tool.executionPin?.capability
-                      )
-                  )
-                  .map((tool) => tool.name)
-              ])
+            ? new NativeToolVisibility(
+                [
+                  ...(input.sessionContext.executionOptions?.initialTools ?? []),
+                  ...agentCtx.tools
+                    .definitions(agent)
+                    .filter(
+                      (tool) =>
+                        tool.initiallyVisible === true &&
+                        !input.executionBinding?.tools.some(
+                          (pin) =>
+                            isOnDemandSessionTool(pin, input.executionBinding?.pluginComposition) &&
+                            pin.capability === tool.executionPin?.capability
+                        )
+                    )
+                    .map((tool) => tool.name)
+                ],
+                (name) => agentCtx.tools.get(name, agent)
+              )
             : undefined;
         if (visibility) {
           if (resume)
@@ -984,11 +987,19 @@ export class AgentRunBridge {
               await this.ledger.loadCorrelations(ownership.runId),
               ownership.runtimeSessionId
             );
-          agentCtx.on('tools/commit', async (exec, result) => {
-            if (!result.isError) {
-              const pin = agentCtx.tools.dispatchFacts(exec)?.executionPin;
-              visibility.observe(pin?.capability, pin?.operation, result.value);
-            }
+          agentCtx.on('tools/commit', async (exec, result, { dispatched }) => {
+            if (result.isError || !dispatched || exec.parent) return;
+            const facts = agentCtx.tools.dispatchFacts(exec);
+            if (!facts?.executionPin) return;
+            visibility.observeDiscovery(
+              facts.name,
+              {
+                executionPin: facts.executionPin,
+                sideEffect: facts.sideEffect,
+                arguments: exec.arguments as Record<string, unknown>
+              },
+              result.value
+            );
           });
         }
         // Shared by history composition and final prompt assembly: ContextPack
@@ -1122,7 +1133,9 @@ export class AgentRunBridge {
             ...fileTools,
             ...pluginNames,
             ...initialTools,
-            ...(binding.onDemandPluginContext ? (visibility?.loadedTools() ?? []) : []),
+            ...((binding.onDemandPluginContext
+              ? visibility?.loadedTools()
+              : visibility?.automaticTools()) ?? []),
             ...continued
           ];
           if (!binding.onDemandPluginContext && catalog.some((c) => !c.file))

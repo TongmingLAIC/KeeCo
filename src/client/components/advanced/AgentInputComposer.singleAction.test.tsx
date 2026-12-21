@@ -2,7 +2,7 @@ import { registerPermissionViews } from '@keeco/plugins/permission-control/clien
 import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControlSlots';
 import { App as AntdApp } from 'antd';
 import { Plug } from 'lucide-react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { i18n } from '@keeco/shared/i18n';
 import { AgentInputComposer, type AgentInputComposerProps } from './AgentInputComposer';
@@ -340,6 +340,22 @@ it('truncates a long attachment name while keeping the full name accessible', ()
   expect(nameButton.textContent).toBe('Comprehensive_P…');
   expect(nameButton.getAttribute('title')).toBe(name);
   expect(nameButton.closest('.agent-home-attachment')?.getAttribute('title')).toBeNull();
+});
+
+it('retries a model read from the bar without opening settings', () => {
+  const onModelsReload = vi.fn();
+  const onModelsConfigure = vi.fn();
+  render(
+    composer({
+      value: '查询专注状态',
+      modelsError: '默认模型读取失败，请重试。',
+      onModelsReload,
+      onModelsConfigure
+    })
+  );
+  fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: '重试' }));
+  expect(onModelsReload).toHaveBeenCalledOnce();
+  expect(onModelsConfigure).not.toHaveBeenCalled();
 });
 
 it('offers model replacement from the bar when the selected model is unavailable', () => {

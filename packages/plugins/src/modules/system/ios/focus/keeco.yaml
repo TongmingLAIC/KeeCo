@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-focus
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 专注状态
+  description: 在你允许共享专注状态后，查看系统是否正在静音通知。具体专注模式和规则保持私密。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Focus status
+      description: With your permission, check whether Focus is silencing notifications. The mode name and rules stay private.
+  tags:
+    zh-CN:
+      - iOS
+      - 专注模式
+      - 通知静音
+    en:
+      - iOS
+      - Focus
+      - Silenced notifications
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-focus
+        name: '@keeco/plugins/ios-focus'
+  platforms: [ios]
+  operations:
+    focus.read:
+      kind: application
+      entry: keeco-system-ios-focus
+      version: 1.0.0
+      title: 查看专注状态
+      description: 查看系统共享的通知静音状态，不更改专注模式。
+      operation: focus.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/focus.read
+      permissions:
+        device:
+          resourceType: device
+          action: focus.read

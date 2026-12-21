@@ -142,7 +142,7 @@ import {
   type ReactNode
 } from 'react';
 import { Modal } from '@keeco/components/basic';
-import { ChevronLeft, LogIn, PanelRightOpen, Wrench } from 'lucide-react';
+import { ChevronLeft, Ellipsis, LogIn, PanelRightOpen, Wrench } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
@@ -151,6 +151,7 @@ import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../age
 import {
   getProject,
   getProjectWorkspace,
+  projectHref,
   projectManagementHref
 } from '@keeco/plugins/projects/client/projectApi';
 import { ProjectFilesHome } from '@keeco/plugins/projects/client/workspace/ProjectFilesNavigation';
@@ -333,7 +334,15 @@ function SessionPageContent({
   const layout = outletLayout ?? sharedLayout;
   const navigate = useNavigate();
   const location = useLocation();
-  const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
+  const switchedProject =
+    location.state?.mobileSwitchSession === true &&
+    !remoteSession &&
+    currentSession &&
+    session.state.connection !== 'revoked' &&
+    session.state.session?.projectId;
+  const returnTo = switchedProject
+    ? projectManagementHref(switchedProject)
+    : sessionReturnPath(location.state?.sessionReturnTo);
   const returnToTask = returnTo?.startsWith('/automations') === true;
   const automationAuthoring = returnToTask && location.state?.purpose === 'automation';
   const office = useOfficePreview();
@@ -1384,12 +1393,24 @@ function SessionPageContent({
             ? 'running'
             : null));
   const reportActiveSession = layout?.reportActiveSession;
+  const activeSummary =
+    mobile &&
+    currentSession &&
+    !remoteSession &&
+    state.connection !== 'revoked' &&
+    state.status !== 'error' &&
+    !state.session?.externalHistoryOnly &&
+    state.session?.lifecycle !== 'tombstoned'
+      ? (state.session ?? undefined)
+      : undefined;
   useEffect(() => {
     reportActiveSession?.(
-      observedSessionId ? { id: observedSessionId, projectId: observedProjectId, activity } : null
+      observedSessionId
+        ? { id: observedSessionId, projectId: observedProjectId, activity, summary: activeSummary }
+        : null
     );
     return () => reportActiveSession?.(null);
-  }, [observedSessionId, observedProjectId, activity, reportActiveSession]);
+  }, [observedSessionId, observedProjectId, activity, activeSummary, reportActiveSession]);
   const authoring = {
     identity: user && !remoteSession ? JSON.stringify([user.tenantId, authSubjectId(user)]) : null,
     sessionId: currentSession ? sessionId : undefined,
@@ -2042,6 +2063,7 @@ function SessionPageContent({
   const workspaceLabel = interfaceCopy(resumeWorkspace ? '恢复工作区' : '打开工作区');
   const mobileSessionHeading = mobile && !embeddedConversation && !automationAuthoring;
   const mobileDetail = mobileSessionHeading && Boolean(sessionId);
+  const mobileStart = mobileSessionHeading && !sessionId && !returnToTask;
   const remoteDetail = mobileDetail && remoteSession && remoteAccess && !connectionRevoked;
   const readOnlyDetail = remoteDetail && peerSessionReadOnly(remoteAccess.actions);
   const showTaskBack = Boolean(returnToTask && sessionId);
@@ -2076,6 +2098,11 @@ function SessionPageContent({
     if (layout?.beforeNavigate?.() !== false) returnHome();
   };
   const startNewSession = () => {
+    if (actionProject?.lifecycle === 'active') {
+      if (layout?.beforeNavigate?.() !== false)
+        navigate(projectHref(actionProject.id) + '&compose=1');
+      return;
+    }
     const start = sharedLayout?.requestNewSession ?? layout?.requestNewSession;
     if (start) start();
     else if (layout?.beforeNavigate?.() !== false)
@@ -2089,17 +2116,21 @@ function SessionPageContent({
       aria-label={headerTitle ?? interfaceCopy('会话操作')}
       onKeyDown={onWorkspaceKeyDown}
     >
-      {mobileDetail || showTaskBack || automationAuthoring ? (
+      {mobileDetail || mobileStart || showTaskBack || automationAuthoring ? (
         <ControlButton
           type="text"
           htmlType="button"
           inline={mobileSessionHeading}
-          shape={mobileDetail ? 'circle' : 'default'}
-          className={mobileDetail ? 'sess-icon-button sess-mobile-detail-back' : 'sess-icon-button'}
+          shape={mobileDetail || mobileStart ? 'circle' : 'default'}
+          className={
+            mobileDetail || mobileStart
+              ? 'sess-icon-button sess-mobile-detail-back'
+              : 'sess-icon-button'
+          }
           aria-label={interfaceCopy(
             mobileDetail && remoteSession
               ? '返回设备会话'
-              : mobileDetail && returnToProject
+              : (mobileDetail && returnToProject) || (mobileStart && projectId)
                 ? '返回项目'
                 : !mobileDetail && returnToTask
                   ? '返回任务'
@@ -2107,6 +2138,10 @@ function SessionPageContent({
           )}
           onClick={() => {
             if (layout?.beforeNavigate?.() === false) return;
+            if (mobileStart) {
+              navigate(projectId ? projectManagementHref(projectId) : '/', { replace: true });
+              return;
+            }
             if (mobileDetail) {
               returnHome();
               return;
@@ -2128,13 +2163,17 @@ function SessionPageContent({
             );
           }}
         >
-          {mobileDetail ? <img alt="" src={sessionBack} /> : <ChevronLeft size={24} aria-hidden />}
+          {mobileDetail || mobileStart ? (
+            <img alt="" src={sessionBack} />
+          ) : (
+            <ChevronLeft size={24} aria-hidden />
+          )}
         </ControlButton>
       ) : null}
       {automationAuthoring && (
         <strong className="sess-project-title">{interfaceCopy('对话创建')}</strong>
       )}
-      {layout && mobile && !mobileDetail && !automationAuthoring && !showTaskBack ? (
+      {layout && mobile && !automationAuthoring && (mobileDetail || !showTaskBack) ? (
         <ControlButton
           type="text"
           htmlType="button"
@@ -2173,7 +2212,7 @@ function SessionPageContent({
                 ]
                   .filter(Boolean)
                   .join(' · ')
-              : undefined
+              : actionProject?.name
           }
         />
       )}
@@ -2186,6 +2225,16 @@ function SessionPageContent({
             label={interfaceCopy('新建会话')}
             icon={<img alt="" src={newSessionIcon} />}
             onClick={startNewSession}
+          />
+          <IconButton
+            htmlType="button"
+            shape="circle"
+            className="sess-icon-button"
+            label={interfaceCopy('会话操作')}
+            aria-haspopup="dialog"
+            aria-expanded={actionsOpen}
+            icon={<Ellipsis size={22} strokeWidth={1.8} aria-hidden />}
+            onClick={(event) => openActions(event.currentTarget)}
           />
           <MobileSessionActions
             open={actionsOpen}

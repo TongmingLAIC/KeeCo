@@ -19,7 +19,13 @@ import {
   nativeToolEvidence,
   runDeadlineAt
 } from '@keeco/agent-runtime';
-import { sessionSurfaceSchema, intentSuggestionSchema } from '@keeco/contracts';
+import {
+  catalogAssetKind,
+  catalogDetailKinds,
+  catalogDiscoveryTools,
+  sessionSurfaceSchema,
+  intentSuggestionSchema
+} from '@keeco/contracts';
 import { INTENT_GUIDANCE, type IntentRouterService } from '@keeco/intent-router';
 import { type GenuiService, sessionA2uiToolGuidance } from '@keeco/genui';
 import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/session';
@@ -877,6 +883,12 @@ export function agentRuntimeTools(options: {
   };
   return [
     productCatalogTool(options.catalog, options.moduleForCapability),
+    ...catalogAssetKind.options.map((kind) =>
+      productCatalogTool(options.catalog, options.moduleForCapability, kind)
+    ),
+    ...catalogDetailKinds.map((read) =>
+      productCatalogTool(options.catalog, options.moduleForCapability, { read })
+    ),
     capabilityDiscoveryTool(
       options.catalog,
       (runId) => store.listNativeDiscoveredTools?.(runId),
@@ -930,7 +942,7 @@ export function agentRuntimeTools(options: {
             'agent.plan',
             'agent.finish',
             'tools.load',
-            'catalog.search',
+            ...catalogDiscoveryTools,
             'agent.result',
             'session.evidence.read'
           ]);

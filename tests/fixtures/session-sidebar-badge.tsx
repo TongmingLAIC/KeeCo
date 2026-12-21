@@ -1,15 +1,18 @@
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import {
+  SidebarDirectory,
   SidebarLink,
   SidebarNavigation,
   SidebarRow
 } from '../../src/client/components/advanced/SidebarNavigation';
+import { PickerTrigger } from '../../src/client/components/basic/PickerPopover';
 import { NativeAgentBadge } from '../../src/client/app/permissions/NativeAgentBadge';
 import { SessionHistoryLabel } from '../../src/client/app/session/SessionHistoryLabel';
 import '../../src/client/components/basic/foundations.css';
 import '../../src/client/app/session/session.css';
 import '../../src/client/app/session/projects.css';
+import '../../src/client/app/workspace/MobileNavigation.css';
 import '../../src/client/app/workspace/UnifiedWorkspace.css';
 
 function HistoryRow({ nested = false }: { nested?: boolean }) {
@@ -28,13 +31,23 @@ createRoot(document.getElementById('root')!).render(
     <div className="unified-workspace sess-root">
       <SidebarNavigation compact className="sess-history sess-history-column">
         <div className="sess-history-content">
-          <div className="sess-project-tree-item">
-            <div className="sess-project-children">
-              <HistoryRow nested />
-            </div>
+          <div className="sess-history-tools">
+            <SidebarLink kind="create" to="/" className="sess-new-session">
+              新会话
+            </SidebarLink>
           </div>
-          <div className="sess-history-list">
-            <HistoryRow />
+          <SidebarDirectory density="compact" className="sess-history-scroll">
+            <div className="sess-project-tree-item">
+              <div className="sess-project-children">
+                <HistoryRow nested />
+              </div>
+            </div>
+            <div className="sess-history-list">
+              <HistoryRow />
+            </div>
+          </SidebarDirectory>
+          <div className="session-device-picker">
+            <PickerTrigger className="session-device-trigger">本机</PickerTrigger>
           </div>
         </div>
       </SidebarNavigation>

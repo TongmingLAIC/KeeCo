@@ -777,11 +777,7 @@ it('moves focus out before hiding the compact navigation and restores its trigge
 it.each([true, false])(
   'shows authorized drawer entries and display-only labels when home is active: %s',
   async (home) => {
-    function RecentRows() {
-      return (
-        <nav aria-label="最近使用">{useSharedSessionLayout()?.mobileSidebarHistory?.recent}</nav>
-      );
-    }
+    installBackCarrier();
     function OpenHistory() {
       const layout = useSharedSessionLayout()!;
       return <button onClick={layout.toggleHistory}>打开侧栏</button>;
@@ -795,17 +791,22 @@ it.each([true, false])(
     }));
     render(
       <MemoryRouter initialEntries={[home ? '/' : '/files']}>
-        <SessionLayout historyAvailable={home} navigation={<RecentRows />}>
+        <SessionLayout
+          historyAvailable={home}
+          navigation={
+            <WorkspaceMobileNav entries={[]} surfaces={[]} activateApplication={vi.fn()} />
+          }
+        >
           <OpenHistory />
         </SessionLayout>
       </MemoryRouter>
     );
     fireEvent.click(screen.getByRole('button', { name: '打开侧栏' }));
-    const recent = within(await screen.findByRole('navigation', { name: '最近使用' }));
+    const recent = within(await screen.findByRole('navigation', { name: '会话历史' }));
     const last = await recent.findByRole('link', { name: /发布检查 4/ });
     expect(last.getAttribute('href')).toBe('/session/row-4');
     expect(recent.getAllByRole('link')).toHaveLength(5);
-    expect(recent.getAllByRole('button', { name: '新的会话 的更多操作' })).toHaveLength(5);
+    expect(recent.queryByText('新的会话')).toBeNull();
     historyData.error = new ApiError(403, 'revoked');
     act(() => window.dispatchEvent(new Event('focus')));
     await waitFor(() => expect(recent.queryByRole('link', { name: /发布检查 4/ })).toBeNull());
@@ -863,7 +864,7 @@ it('pins a drawer row in place and keeps navigation inert during a long-press se
   pointer('pointerdown', 100);
   act(() => vi.advanceTimersByTime(550));
   expect(screen.getByText('已选 1 项')).toBeTruthy();
-  expect(screen.getByRole('button', { name: '搜索' }).closest('[inert]')).toBeTruthy();
+  expect(screen.getByPlaceholderText('搜索项目或会话').closest('[inert]')).toBeTruthy();
   expect(screen.queryByRole('link', { name: '设置' })).toBeNull();
   expect(drawer.getAllByRole('checkbox', { checked: true })).toHaveLength(1);
   fireEvent.keyDown(window, { key: 'Escape' });

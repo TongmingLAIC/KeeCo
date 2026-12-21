@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ModelToolSpec, RunRecord } from '@keeco/agent-runtime';
 import {
+  catalogSearchTool,
+  catalogSearchTools,
+  createSessionCatalogRanker,
   rankSessionCatalog,
+  sessionCatalogContracts,
+  sessionCatalogProducts,
   type SessionCatalogItem,
   type SessionCatalogQuery
 } from '@keeco/contracts';
@@ -93,6 +98,28 @@ describe('operation search', () => {
     ).toEqual(['example.clock.read']);
   });
 
+  it('recognizes a subject in the declared purpose without following tool references or examples', () => {
+    const tools = [
+      { id: 'archive.read', description: 'Read the archive.' },
+      { id: 'storage.list', description: 'List files in an archive.' },
+      { id: 'storage.repack', description: 'See archive.list for details.' },
+      { id: 'storage.inspect', description: 'List folders. Check the archive.' },
+      { id: 'storage.copy', inputSchema: { example: 'list archive files' } }
+    ];
+    const { loadedTools } = searchToolCatalog(tools, { query: 'list archive files', limit: 10 });
+    expect(loadedTools).toContain('storage.list');
+    expect(loadedTools).not.toContain('storage.repack');
+    expect(loadedTools).not.toContain('storage.inspect');
+    expect(loadedTools).not.toContain('storage.copy');
+    expect(
+      searchToolCatalog([...tools, { id: 'archive.list' }], { query: 'list archive', limit: 10 })
+        .loadedTools
+    ).not.toContain('storage.list');
+    expect(searchToolCatalog(tools, { query: 'archive.read' }).loadedTools).toEqual([
+      'archive.read'
+    ]);
+  });
+
   it('distinguishes localized objects from shared actions even on a subsequent search', () => {
     const catalog = [
       { id: 'places.search', description: '搜索地点。' },
@@ -110,6 +137,39 @@ describe('operation search', () => {
       ).toEqual([target]);
     }
     expect(searchToolCatalog(catalog, { query: '搜索' }).loadedTools).toContain('places.search');
+  });
+
+  it('keeps resource searches discoverable without competing with ordinary operations', () => {
+    const base = [{ id: 'model.embed', description: 'Embed text using a selected model.' }];
+    const tools = [
+      ...base,
+      ...catalogSearchTools.map((id) => ({ id, description: 'Find a model.' }))
+    ];
+    for (const query of [
+      'embed with a model',
+      'search the document index for a description of the model',
+      '搜索项目文档里引用的模型'
+    ])
+      expect(searchToolCatalog(tools, { query })).toEqual(searchToolCatalog(base, { query }));
+    expect(searchToolCatalog(tools, { query: '搜索模型' }).loadedTools[0]).toBe('model.search');
+    expect(searchToolCatalog(tools, { query: 'find plugins' }).loadedTools[0]).toBe(
+      'plugins.search'
+    );
+    for (const query of [
+      '列出工作流、智能体、技能和 MCP 服务',
+      'search workflows, agents, skills and MCP services'
+    ])
+      expect(searchToolCatalog(tools, { query }).loadedTools.slice(0, 4)).toEqual([
+        'workflow.search',
+        'agent.search',
+        'skill.search',
+        'mcp.search'
+      ]);
+    expect(
+      searchToolCatalog(tools, { query: 'search', limit: 6 }, { moduleScoped: true }).loadedTools
+    ).toEqual(catalogSearchTools);
+    for (const name of catalogSearchTools)
+      expect(searchToolCatalog(tools, { query: name }).loadedTools).toEqual([name]);
   });
 
   it('reaches an English operation name from an everyday Chinese action word', () => {
@@ -442,6 +502,64 @@ describe('catalog.search', () => {
     expect(live).not.toHaveBeenCalled();
   });
 
+  it.each(['agent', 'skill', 'mcp', 'workflow', 'model', 'plugin'] as const)(
+    'loads the %s search on demand and keeps its query and results within that kind',
+    async (kind) => {
+      const name = catalogSearchTool(kind);
+      const row = {
+        id: 'example',
+        name: 'Example',
+        description: '',
+        url: '/',
+        status: 'ready'
+      } as const;
+      const searchAssets = vi.fn(async (_run: RunRecord, _query: SessionCatalogQuery) => ({
+        items: [
+          { ...row, kind },
+          { ...row, kind: kind === 'skill' ? ('agent' as const) : ('skill' as const) }
+        ],
+        hasMore: false,
+        unavailableSources: []
+      }));
+      const liveSessionAssets = vi.fn(async () => []);
+      const filterDiscoverable = vi.fn(
+        async (_run: RunRecord, ids: readonly string[]) => new Set(ids)
+      );
+      const tools = agentRuntimeTools({
+        store: { listCalls: async () => [] },
+        catalog: {
+          describeCapability: () => null,
+          searchAssets,
+          liveSessionAssets,
+          filterDiscoverable
+        }
+      });
+      const bound = {
+        ...run,
+        binding: { tools: [{ capability: name }, { capability: 'browser.open' }] }
+      } as unknown as RunRecord;
+      const load = tools.find((tool) => tool.id === 'tools.load')!;
+      await expect(load.run({ names: [name] }, bound)).resolves.toMatchObject({
+        loadedTools: [name]
+      });
+      filterDiscoverable.mockClear();
+      const tool = tools.find((tool) => tool.id === name)!;
+      expect(tool.schema.safeParse({ kind: 'agent' }).success).toBe(false);
+      expect(tool.schema.safeParse({ kinds: ['model'] }).success).toBe(false);
+      const result = await tool.run({ query: 'browser' }, bound);
+      expect(searchAssets).toHaveBeenCalledExactlyOnceWith(bound, {
+        kind,
+        query: 'browser',
+        source: 'host',
+        limit: 8
+      });
+      expect(liveSessionAssets).toHaveBeenCalledTimes(['agent', 'skill'].includes(kind) ? 1 : 0);
+      expect(filterDiscoverable).not.toHaveBeenCalled();
+      expect(result.items).toEqual([{ ...row, kind }]);
+      expect(result).not.toHaveProperty('operations');
+    }
+  );
+
   const rankedCatalog = (
     rows: SessionCatalogItem[],
     tools: ModelToolSpec[],
@@ -457,9 +575,15 @@ describe('catalog.search', () => {
       catalog: {
         describeCapability: () => null,
         async searchAssets(_run, query) {
-          const ranked = rankSessionCatalog(rows, query.query);
+          const projected = await query[sessionCatalogContracts]?.(rows);
+          const ranked = rankSessionCatalog(
+            rows.map((row) => ({ ...row, contracts: projected?.get(row) ?? [] })),
+            query.query
+          );
           return {
-            items: ranked.rows.slice(0, query.limit),
+            items: ranked.rows
+              .slice(0, query.limit)
+              .map(({ contracts: _contracts, ...item }) => item),
             hasMore: ranked.rows.length > query.limit,
             unavailableSources: [],
             ...(ranked.match === 'partial' && ranked.rows.length ? { match: 'partial' } : {})
@@ -470,7 +594,12 @@ describe('catalog.search', () => {
     }).find((tool) => tool.id === 'catalog.search')!;
     const bound = {
       ...run,
-      binding: { tools: tools.map(({ id }) => ({ capability: id })) }
+      binding: {
+        tools: tools.map(({ id, operation }) => ({
+          capability: id,
+          operations: operation ? [operation] : []
+        }))
+      }
     } as unknown as RunRecord;
     return (input: Partial<SessionCatalogQuery>) =>
       tool.run(tool.schema.parse(input), bound, undefined, {
@@ -485,6 +614,516 @@ describe('catalog.search', () => {
       items: [{ id: 'ready-plugin', use: { tool: 'tools.load', names: ['example.export'] } }],
       nextAction: expect.stringContaining('tools.load')
     });
+  });
+
+  it('does not infer a product or suggest an operation from a parameter or a shared verb alone', async () => {
+    const tools = [
+      {
+        id: 'records.export',
+        description: '导出记录。Export audit records.',
+        inputSchema: { properties: { ticker: { type: 'string' } } }
+      }
+    ];
+    const search = rankedCatalog([{ ...product, nativeOperations: ['records.export'] }], tools);
+    for (const query of ['ticker', '导出星图', 'export 星图']) {
+      expect(searchToolCatalog(tools, { query }).loadedTools).toEqual(['records.export']);
+    }
+    for (const query of ['ticker', '导出星图', 'export 星图', 'export constellations']) {
+      for (const scope of [{}, { kind: 'plugin' as const }]) {
+        const result = await search({ query, ...scope });
+        expect(result.items).toEqual([]);
+        expect(result).not.toHaveProperty('operations');
+        expect(result).not.toHaveProperty('match');
+      }
+    }
+    for (const query of ['records.export', 'export', '导出记录', 'audit', 'export audit']) {
+      expect(await search({ query, kind: 'plugin' })).toMatchObject({
+        match: 'operations',
+        items: [{ id: product.id, use: { names: ['records.export'] } }]
+      });
+    }
+    expect(
+      await rankedCatalog([], [{ id: 'workspace.search' }])({ query: '查询工作区' })
+    ).toMatchObject({
+      operations: { names: ['workspace.search'] }
+    });
+  });
+
+  it('pages product owners in permitted operation order and counts each owner once', async () => {
+    const search = rankedCatalog(
+      [
+        { ...product, id: 'alpha', nativeOperations: ['alpha.export'] },
+        { ...product, id: 'hidden', nativeOperations: ['hidden.export'] },
+        { ...product, id: 'zulu', nativeOperations: ['zulu.export', 'other.export'] }
+      ],
+      ['hidden.export', 'zulu.export', 'other.export', 'alpha.export'].map((id) => ({ id })),
+      {
+        filterDiscoverable: async (_run, ids) => new Set(ids.filter((id) => id !== 'hidden.export'))
+      }
+    );
+    const query = { query: 'export', kind: 'plugin' } as const;
+    expect(await search({ ...query, limit: 1 })).toMatchObject({
+      match: 'operations',
+      items: [{ id: 'zulu', use: { names: ['zulu.export', 'other.export'] } }],
+      hasMore: true
+    });
+    expect(await search(query)).toMatchObject({
+      items: [{ id: 'zulu' }, { id: 'alpha' }],
+      hasMore: false
+    });
+  });
+
+  it('reuses the host product snapshot beyond the first page without publishing it', async () => {
+    const others = Array.from({ length: 50 }, (_, i) => ({
+      ...product,
+      id: 'unrelated-' + i,
+      nativeOperations: []
+    }));
+    const searchAssets = vi.fn(async () => ({
+      items: [],
+      hasMore: false,
+      unavailableSources: [],
+      [sessionCatalogProducts]: [...others, product]
+    }));
+    const tool = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: { describeCapability: () => null, searchAssets }
+    }).find((tool) => tool.id === 'plugins.search')!;
+    const result = await tool.run({ query: 'export' }, run);
+    expect(searchAssets).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      items: [{ id: product.id, use: { tool: 'tools.load', names: ['example.export'] } }]
+    });
+    expect(Object.getOwnPropertySymbols(result)).toEqual([]);
+    expect(JSON.stringify(result)).not.toContain('providerKey');
+  });
+
+  it('keeps operation-only fallback scoped to authorized owners in selected kinds', async () => {
+    const services = [
+      product,
+      { ...product, kind: 'mcp' as const, id: 'other', nativeOperations: ['browser.export'] }
+    ];
+    const liveSessionAssets = vi.fn(async () => []);
+    const filterDiscoverable = vi.fn(
+      async (_run: RunRecord, ids: readonly string[]) => new Set(ids)
+    );
+    const search = rankedCatalog(services, [{ id: 'example.export' }, { id: 'browser.export' }], {
+      liveSessionAssets,
+      filterDiscoverable
+    });
+    const result = await search({ kinds: ['plugin', 'workflow'], query: 'export' });
+    expect(result).toMatchObject({
+      match: 'operations',
+      items: [{ id: 'ready-plugin', use: { tool: 'tools.load', names: ['example.export'] } }]
+    });
+    expect(result).not.toHaveProperty('operations');
+    expect(filterDiscoverable.mock.calls.flatMap(([, ids]) => ids)).not.toContain('browser.export');
+    expect(liveSessionAssets).not.toHaveBeenCalled();
+  });
+
+  it('separates Bundle and MCP operations even when both share an installation', async () => {
+    const installationId = product.id;
+    const items = [product, { ...product, kind: 'mcp' as const, nativeOperations: [] }];
+    const tools = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: {
+        describeCapability: () => null,
+        searchAssets: async (_run, query) => ({
+          items: query.query ? [] : items,
+          [sessionCatalogProducts]: items,
+          hasMore: false,
+          unavailableSources: []
+        })
+      }
+    });
+    const bound = {
+      ...run,
+      binding: {
+        tools: [
+          {
+            capability: 'plugin.native',
+            operations: ['export'],
+            sessionPlugin: { installationId },
+            plugin: { installationId }
+          },
+          {
+            capability: 'plugin.remote',
+            operations: ['export'],
+            sessionPlugin: { installationId },
+            plugin: { installationId, provider: { protocol: 'mcp' } }
+          },
+          {
+            capability: 'plugin.sibling',
+            operations: ['export'],
+            sessionPlugin: { installationId },
+            plugin: { installationId: 'sibling', provider: { protocol: 'mcp' } }
+          }
+        ]
+      }
+    } as unknown as RunRecord;
+    const invoke = (name: string, query?: string) =>
+      tools
+        .find((tool) => tool.id === name)!
+        .run({ query }, bound, undefined, {
+          callId: 'catalog-search',
+          toolCatalog: ['native', 'remote', 'sibling'].map((key) => ({
+            id: key + '.export',
+            capabilityId: 'plugin.' + key,
+            operation: 'export'
+          }))
+        });
+    const bundle = { kind: 'plugin', use: { tool: 'tools.load', names: ['native.export'] } };
+    const mcp = { kind: 'mcp', use: { tool: 'tools.load', names: ['remote.export'] } };
+    expect(await invoke('catalog.search')).toMatchObject({ items: [bundle, mcp] });
+    expect(await invoke('plugins.search', 'export')).toMatchObject({ items: [bundle] });
+    expect(await invoke('mcp.search', 'export')).toMatchObject({ items: [mcp] });
+  });
+
+  it('projects only authorized operation names and input keys, scoped to this lookup and provider', async () => {
+    const mcp = { ...product, kind: 'mcp' as const };
+    const permission = new Set(['remote.convert']);
+    const filterDiscoverable = vi.fn(
+      async (_run: RunRecord, ids: readonly string[]) =>
+        new Set(ids.filter((id) => permission.has(id)))
+    );
+    const projected: unknown[] = [];
+    const search = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: {
+        describeCapability: () => null,
+        filterDiscoverable,
+        async searchAssets(_run, query) {
+          const values = await query[sessionCatalogContracts]!([product, mcp]);
+          projected.push([...values.entries()]);
+          return {
+            items: [],
+            [sessionCatalogProducts]: [product, mcp],
+            hasMore: false,
+            unavailableSources: []
+          };
+        }
+      }
+    }).find(({ id }) => id === 'catalog.search')!;
+    const bound = {
+      ...run,
+      binding: {
+        tools: [
+          {
+            capability: 'plugin.client',
+            operations: ['convert', 'convert_private'],
+            plugin: { installationId: product.id, provider: { protocol: 'mcp' } }
+          },
+          { capability: 'other.ping' }
+        ]
+      }
+    } as unknown as RunRecord;
+    const toolCatalog: ModelToolSpec[] = [
+      { id: 'other.ping' },
+      {
+        id: 'remote.convert',
+        capabilityId: 'plugin.client',
+        operation: 'convert',
+        description: 'Convert CSV to JSON',
+        inputSchema: {
+          properties: {
+            csvFile: { default: 'private example', properties: { nested: {} } },
+            targetFormat: { enum: ['application/json', 'xml'] },
+            imageId: { type: 'string' },
+            audioTrack: { type: 'number' },
+            output_format: { enum: ['pdf', 'auto'] }
+          }
+        }
+      },
+      ...['convert_private', 'convert_unbound'].map((operation) => ({
+        id: 'remote.' + operation,
+        operation,
+        capabilityId: 'plugin.client',
+        get inputSchema(): Record<string, unknown> {
+          throw new Error('unavailable schema');
+        },
+        get description(): string {
+          throw new Error('unavailable description');
+        }
+      }))
+    ];
+    const lookup = () =>
+      search.run({ query: 'convert CSV to JSON' }, bound, undefined, {
+        callId: 'inspect',
+        toolCatalog
+      });
+    const result = await lookup();
+    expect(projected).toEqual([
+      [
+        [
+          mcp,
+          [
+            {
+              volatile: true,
+              operation: 'convert',
+              inputs: ['csvFile'],
+              outputs: ['json', 'xml'],
+              parameters: ['imageId', 'audioTrack']
+            }
+          ]
+        ]
+      ]
+    ]);
+    expect(result).toMatchObject({
+      items: [{ kind: 'mcp', use: { names: ['remote.convert'] } }]
+    });
+    expect(JSON.stringify(result)).not.toMatch(/private|csvFile|convert_unbound/);
+    expect(filterDiscoverable.mock.calls.map(([, ids]) => ids)).toEqual([
+      ['remote.convert', 'remote.convert_private']
+    ]);
+    permission.clear();
+    expect(await lookup()).toMatchObject({ items: [] });
+    expect(projected.at(-1)).toEqual([]);
+    expect(filterDiscoverable).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a shared entry point local to the matching product when projecting contracts', async () => {
+    const invoice = { ...product, name: 'Invoice', nativeOperations: ['vendor.apply'] };
+    const inventory = { ...invoice, id: 'inventory', name: 'Inventory' };
+    const search = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: {
+        describeCapability: () => null,
+        async searchAssets(_run, query) {
+          const values = await query[sessionCatalogContracts]!([invoice, inventory]);
+          expect([...values.keys()]).toEqual([invoice]);
+          return { items: [invoice], hasMore: false, unavailableSources: [] };
+        }
+      }
+    }).find(({ id }) => id === 'plugins.search')!;
+    const bound = {
+      ...run,
+      binding: { tools: [{ capability: 'vendor.apply' }] }
+    } as unknown as RunRecord;
+    await search.run({ query: 'delete invoice' }, bound);
+  });
+
+  it('resolves MCP aliases by their own words and respects per-operation output choices', async () => {
+    const mcp = { ...product, kind: 'mcp' as const };
+    const allowed = vi.fn(async (_run: RunRecord, ids: readonly string[]) => new Set(ids));
+    const search = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: {
+        describeCapability: () => null,
+        filterDiscoverable: allowed,
+        searchAssets: async () => ({
+          items: [],
+          hasMore: false,
+          unavailableSources: [],
+          [sessionCatalogProducts]: [mcp]
+        })
+      }
+    }).find(({ id }) => id === 'mcp.search')!;
+    const bound = {
+      ...run,
+      binding: {
+        tools: [
+          {
+            capability: 'plugin.remote',
+            operations: ['exportInvoice', 'exportReceipt'],
+            plugin: { installationId: product.id, provider: { protocol: 'mcp' } },
+            display: { operation: { en: 'Sales dispatcher' } }
+          }
+        ]
+      }
+    } as unknown as RunRecord;
+    const lookup = (query: string) =>
+      search.run({ query }, bound, undefined, {
+        callId: 'lookup',
+        toolCatalog: [
+          {
+            id: 'opaque.a',
+            capabilityId: 'plugin.remote',
+            operation: 'exportInvoice',
+            inputSchema: { properties: { outputFormat: { const: 'pdf' } } }
+          },
+          {
+            id: 'opaque.b',
+            capabilityId: 'plugin.remote',
+            operation: 'exportReceipt',
+            inputSchema: { properties: { outputFormat: { const: 'csv' } } }
+          }
+        ]
+      });
+    expect(await lookup('invoice')).toMatchObject({
+      items: [{ kind: 'mcp', use: { names: ['opaque.a'] } }]
+    });
+    expect(allowed.mock.calls[0]?.[1]).toEqual(['opaque.a']);
+    expect(await lookup('export invoice to CSV')).toMatchObject({ items: [] });
+    expect(await lookup('export receipt to CSV')).toMatchObject({
+      items: [{ kind: 'mcp', use: { names: ['opaque.b'] } }]
+    });
+  });
+
+  it('can find an opaque operation by its bound display name before inspecting its authorized help', async () => {
+    const id = 'vendor.invoke';
+    let allowed = false;
+    const search = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: {
+        describeCapability: () => null,
+        filterDiscoverable: async (_run, ids) => {
+          expect(ids).toEqual([id]);
+          allowed = true;
+          return new Set(ids);
+        },
+        searchAssets: async () => ({
+          items: [],
+          hasMore: false,
+          unavailableSources: [],
+          [sessionCatalogProducts]: []
+        })
+      }
+    }).find(({ id }) => id === 'catalog.search')!;
+    const bound = {
+      ...run,
+      binding: { tools: [{ capability: id, display: { operation: { en: 'Audit trail' } } }] }
+    } as unknown as RunRecord;
+    const result = await search.run({ query: 'audit' }, bound, undefined, {
+      callId: 'lookup',
+      toolCatalog: [
+        {
+          id,
+          get description() {
+            expect(allowed).toBe(true);
+            return 'Audit trail';
+          }
+        }
+      ]
+    });
+    expect(result).toMatchObject({ operations: { names: [id] } });
+  });
+
+  it('keeps conflicting actions out of both product suggestions and operation fallback', async () => {
+    const tools = [
+      { id: 'invoice.delete', description: 'Export or remove invoice records.' },
+      { id: 'invoice.export', description: 'Export invoice records.' }
+    ];
+    const row = { ...product, nativeOperations: tools.map(({ id }) => id) };
+    for (const scope of [{}, { kind: 'plugin' as const }]) {
+      for (const description of ['', 'export invoice records']) {
+        const query = { ...scope, query: 'export invoice records' };
+        const result = await rankedCatalog([{ ...row, description }], tools)(query);
+        expect(result).toMatchObject({ items: [{ use: { names: ['invoice.export'] } }] });
+        expect(JSON.stringify(result)).not.toContain('invoice.delete');
+        const conflict = await rankedCatalog([{ ...row, description }], tools.slice(0, 1))(query);
+        expect(conflict).not.toHaveProperty('operations');
+        expect(conflict).not.toHaveProperty('items.0.use');
+        expect(conflict).not.toHaveProperty('items.0.read');
+      }
+    }
+  });
+
+  it('checks input format on each operation and preserves an explicitly named callable', async () => {
+    const tools = [
+      { id: 'file.convert', inputSchema: { properties: { jsonFile: {} } } },
+      { id: 'file.read', inputSchema: { properties: { csvFile: {} } } }
+    ].map((tool) => ({ ...tool, description: 'Convert CSV to JSON files.' }));
+    const search = rankedCatalog([{ ...product, nativeOperations: tools.map((t) => t.id) }], tools);
+    for (const scope of [{}, { kind: 'plugin' as const }]) {
+      const conflict = await search({ query: 'convert CSV to JSON', ...scope });
+      expect(conflict).toMatchObject({ items: [] });
+      expect(conflict).not.toHaveProperty('operations');
+    }
+    const exact = rankedCatalog([], [{ id: 'opaque.delete', operation: 'read' }]);
+    expect(await exact({ query: 'opaque.delete' })).toMatchObject({
+      operations: { names: ['opaque.delete'] }
+    });
+  });
+
+  it('does not bring back a conflicting owner through an untyped sibling', async () => {
+    const tools = [
+      { id: 'invoice.convert', inputSchema: { properties: { jsonFile: {} } } },
+      { id: 'invoice.format', inputSchema: { properties: { csvFile: {} } } }
+    ].map((t) => ({ ...t, description: 'Convert invoice CSV to JSON.' }));
+    const search = rankedCatalog(
+      [{ ...product, name: 'Invoice', nativeOperations: tools.map((t) => t.id) }],
+      tools
+    );
+    for (const scope of [{}, { kind: 'plugin' as const }]) {
+      const result = await search({ query: 'convert invoice CSV to JSON', ...scope });
+      expect(result).toMatchObject({ items: [] });
+      expect(result).not.toHaveProperty('operations');
+    }
+  });
+
+  it.each([
+    ['none', 'delete invoice', true],
+    ['idempotent', 'read-only invoice', false]
+  ] as const)(
+    'does not preload an incompatible %s operation or a follow-up for it',
+    async (sideEffect, queryText, readOnly) => {
+      const id = 'invoice.apply';
+      const row = { ...product, nativeOperations: [id] };
+      const describeCapability = vi.fn(() => ({
+        id,
+        version: '1',
+        sideEffect,
+        run: async () => ({})
+      }));
+      const search = agentRuntimeTools({
+        store: { listCalls: async () => [] },
+        catalog: {
+          describeCapability,
+          filterDiscoverable: async (_run, ids) => new Set(ids),
+          async searchAssets(_run, query) {
+            const values = await query[sessionCatalogContracts]!([row]);
+            expect(values.get(row)).toEqual([{ operation: id, readOnly, volatile: true }]);
+            return { items: [row], hasMore: false, unavailableSources: [] };
+          }
+        }
+      }).find(({ id }) => id === 'plugins.search')!;
+      const bound = {
+        ...run,
+        binding: {
+          tools: [{ capability: id, capabilityVersion: '1' }, { capability: 'plugins.read' }]
+        }
+      } as unknown as RunRecord;
+      const result = await search.run({ query: queryText }, bound);
+      expect(result).toMatchObject({ items: [{ id: product.id }] });
+      expect(result).not.toHaveProperty('items.0.use');
+      expect(result).not.toHaveProperty('items.0.read');
+      expect(describeCapability).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('honors early completion before consulting other live resources or operations', async () => {
+    const liveSessionAssets = vi.fn(async () => []);
+    const filterDiscoverable = vi.fn(async () => new Set<string>());
+    const row = {
+      kind: 'model',
+      id: 'v1',
+      name: 'Browser',
+      description: '',
+      status: 'ready',
+      url: '/'
+    } as const;
+    const tool = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: {
+        describeCapability: () => null,
+        searchAssets: async () => ({
+          searchedKinds: ['model'],
+          items: [row],
+          hasMore: false,
+          unavailableSources: []
+        }),
+        liveSessionAssets,
+        filterDiscoverable
+      }
+    }).find(({ id }) => id === 'catalog.search')!;
+    expect(await tool.run({ query: 'browser', prefer: ['model'] }, run)).toEqual({
+      searchedKinds: ['model'],
+      items: [row],
+      hasMore: false,
+      unavailableSources: []
+    });
+    expect(liveSessionAssets).not.toHaveBeenCalled();
+    expect(filterDiscoverable).not.toHaveBeenCalled();
   });
 
   it('offers a built-in operation by name when no product owns it', async () => {
@@ -761,6 +1400,102 @@ describe('catalog.search', () => {
       tools.slice(0, 5).map((tool) => tool.id),
       ['browser.action6']
     ]);
+    filterDiscoverable.mockClear();
+    tools.slice(0, 5).forEach((tool) => allowed.add(tool.id));
+    await search({ query: 'browser automation' });
+    expect(filterDiscoverable).toHaveBeenCalledTimes(1);
+  });
+
+  it('ranks live skills with host keywords before paging and keeps host authority on duplicate IDs', async () => {
+    const rank = createSessionCatalogRanker();
+    const agents = vi.fn(() => null);
+    const host = createSessionCatalog(
+      {
+        allowed: async () => true,
+        plugins: async () => [],
+        agents,
+        community: async () => null,
+        models: async () => [],
+        skills: async () => ({
+          data: [
+            {
+              name: 'A helper',
+              skillId: 'helper',
+              state: 'installed',
+              invocationName: 'invoice',
+              source: { kind: 'imported', remoteAssetId: 'helper' },
+              versions: [{ label: 'v1', selections: [{ skillId: 'helper', revisionId: 'v1' }] }]
+            }
+          ],
+          unavailable: [],
+          unavailableItems: [
+            {
+              kind: 'skill',
+              id: 'blocked',
+              name: 'Blocked',
+              description: '',
+              status: 'unauthorized',
+              url: '/'
+            }
+          ]
+        })
+      },
+      rank
+    );
+    const file = { path: '.agents/skills/invoice/SKILL.md', expectedVersion: 4 };
+    const workspace = {
+      kind: 'skill' as const,
+      id: 'workspace/p/d/invoice',
+      name: 'invoice',
+      description: 'paperwork',
+      file
+    };
+    const liveSessionAssets = vi.fn(async (_run: RunRecord, kind?: 'agent' | 'skill') =>
+      kind === 'agent'
+        ? []
+        : [{ kind: 'skill' as const, id: 'blocked', name: 'invoice', description: '' }, workspace]
+    );
+    const tool = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: {
+        describeCapability: () => null,
+        liveSessionAssets,
+        searchAssets: (_run, query) => host({ tenantId: 't', userId: 'u' }, query),
+        filterDiscoverable: async (_run, ids) => new Set(ids)
+      }
+    }).find((t) => t.id === 'catalog.search')!;
+    const bound = {
+      ...run,
+      input: { ...run.input, sessionContext: { sessionId: 'session' } },
+      binding: { tools: [{ capability: 'workspace.files.read' }] }
+    } as unknown as RunRecord;
+    const result = await tool.run({ query: 'invoice', limit: 1, prefer: ['skill'] }, bound);
+    expect(result).toMatchObject({
+      searchedKinds: ['skill'],
+      items: [{ id: workspace.id, use: { tool: 'workspace.files.read', arguments: file } }],
+      hasMore: true
+    });
+    expect(liveSessionAssets).toHaveBeenCalledExactlyOnceWith(bound, 'skill');
+    expect(agents).not.toHaveBeenCalled();
+    expect(rank.stats().entries).toBe(0);
+    expect(await tool.run({ kind: 'skill' }, bound)).toMatchObject({
+      items: [
+        { id: 'helper', revision: 'v1' },
+        { id: workspace.id },
+        { id: 'blocked', name: 'Blocked', status: 'unauthorized', setup: 'authorize' }
+      ]
+    });
+    liveSessionAssets.mockClear();
+    expect(await tool.run({ query: 'paperwork', prefer: ['agent'] }, bound)).toMatchObject({
+      items: [{ id: workspace.id }],
+      hasMore: false
+    });
+    expect(liveSessionAssets.mock.calls.map(([, kind]) => kind)).toEqual(['agent', 'skill']);
+    liveSessionAssets.mockResolvedValueOnce([]);
+    expect(await tool.run({ kind: 'skill', query: 'invoice' }, bound)).toMatchObject({
+      items: [{ id: 'helper', revision: 'v1' }],
+      hasMore: false
+    });
   });
 
   it('recomputes match and pagination when a live full match replaces host partial matches', async () => {

@@ -1,0 +1,32 @@
+{
+  "$defs": {
+    "launcher.status": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "shortcut.pin": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "destination": { "type": "string", "enum": ["photo", "photos", "file"] }
+      },
+      "additionalProperties": false
+    },
+    "widget.pin": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "tile.add": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "destination": { "type": "string", "enum": ["photo", "photos", "file"] }
+      },
+      "additionalProperties": false
+    }
+  }
+}

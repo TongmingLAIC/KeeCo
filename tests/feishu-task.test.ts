@@ -37,7 +37,11 @@ describe('Feishu Task reads through the user connection', () => {
       return { task: task(taskGuid, 'Review', { completed_at: '0' }) };
     });
     await expect(f.invoke('read-task', { taskGuid })).resolves.toMatchObject({
-      task: { guid: taskGuid, summary: 'Review' }
+      task: {
+        guid: taskGuid,
+        summary: 'Review',
+        appLink: 'https://applink.feishu.cn/client/todo/detail?guid=task123&mode=app'
+      }
     });
     expect(f.send).toHaveBeenCalledTimes(1);
   });

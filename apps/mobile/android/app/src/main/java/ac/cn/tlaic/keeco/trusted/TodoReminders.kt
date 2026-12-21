@@ -80,6 +80,7 @@ class TodoReminders(private val context:Context) {
         fun state(context:Context):String {
             if(Build.VERSION.SDK_INT>=33 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return if(preferences(context).getBoolean("permissionRequested",false)) "denied" else "prompt"
             if(!NotificationManagerCompat.from(context).areNotificationsEnabled())return "denied"
+            if(Build.VERSION.SDK_INT<26)return "granted"
             val channel=context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)
             return if(channel?.importance==NotificationManager.IMPORTANCE_NONE)"denied" else "granted"
         }
@@ -100,7 +101,7 @@ class TodoReminders(private val context:Context) {
             val rows=saved(context);val row=rows.optJSONObject(key)?:return
             if(row.getLong("at")>System.currentTimeMillis()+1000||state(context)!="granted")return
             val manager=context.getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(NotificationChannel(CHANNEL,"待办提醒",NotificationManager.IMPORTANCE_DEFAULT))
+            if(Build.VERSION.SDK_INT>=26)manager.createNotificationChannel(NotificationChannel(CHANNEL,"待办提醒",NotificationManager.IMPORTANCE_DEFAULT))
             val launch=context.packageManager.getLaunchIntentForPackage(context.packageName)?:return
             launch.putExtra("keecoTodoRoute",row.getString("route"))
             launch.putExtra("keecoTodoOwner",key.substringBefore("."))

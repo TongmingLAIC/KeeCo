@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { openComposition, type HostBundle } from '@keeco/plugins/composition';
+import { inheritedMobileStops } from '@keeco/plugins/composition/portable';
 import { toBundlePackageSupply } from '@keeco/imports';
+import { assembleManifestPackage, manifestPackageSupply } from '@keeco/imports/local-preview';
 import {
   permissionControlPlugin,
   permissionControlProjection
@@ -426,6 +428,274 @@ async function previousInstallation(
   return { id, packageId, controlVersion: active ? 2 : 1 };
 }
 
+it('retains the retired iOS wallet installation without restoring or admitting its component', async () => {
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const store = new InMemoryPluginPlatformStore();
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const service = await bundleStart(store, artifacts, true);
+  const packageKey = '@keeco/plugins/ios-wallet';
+  const { supply } = await readHostBundle('ios-reading-list');
+  const old = await previousInstallation(
+    store,
+    actor,
+    artifacts,
+    { ...supply, packageKey, files: [] },
+    'host:' + packageKey,
+    'enabled'
+  );
+  const history = () => store.readStandard(actor.tenantId, (state) => state);
+  const before = await history();
+  expect(await service.restoreProcessResources(['bundle-host'])).toEqual({
+    restored: 0,
+    failed: 0
+  });
+  expect(await service.listRevisions(actor, packageKey)).toEqual([]);
+  expect(await service.installationContext(actor, 'bundle-host')).toEqual([]);
+  expect(await service.listInstallations(actor)).toEqual([]);
+  await expect(service.componentBinding(actor, old.id, 'host')).rejects.toMatchObject({
+    code: 'invalid_package'
+  });
+  await expect(service.enable(actor, old.id, old.controlVersion)).rejects.toMatchObject({
+    code: 'invalid_package'
+  });
+  expect(await history()).toEqual(before);
+});
+
+async function reducedDeviceActions() {
+  const bundle = await readHostBundle('android-device-actions');
+  const files = bundle.supply.files
+    .filter((file) => !file.path.endsWith('.generated.patch.json'))
+    .map((file) => {
+      if (file.path !== 'package.json' && file.path !== 'keeco.yaml') return file;
+      const source = new TextDecoder()
+        .decode(file.content)
+        .replaceAll('android-device-actions', 'device-actions')
+        .replace('platforms: [android]', 'platforms: [ios, android]');
+      return { path: file.path, content: new TextEncoder().encode(source) };
+    });
+  const assembly = assembleManifestPackage(files, { generateBundlePatch: true });
+  return { ...bundle, supply: manifestPackageSupply(files, assembly) };
+}
+
+it.each([
+  ['android-print', 'device-actions', 'revoked', true],
+  ['ios-print', 'device-actions', 'disabled', false],
+  ['ios-print', 'device-actions', 'enabled', false],
+  ['ios-print', 'device-actions', 'enabled', true],
+  ['ios-files', 'folders', 'disabled', false],
+  ['ios-files', 'device-actions', 'disabled', true],
+  ['android-files', 'folders', 'enabled', false],
+  ['android-files', 'folders', 'revoked', false],
+  ['android-files', 'device-actions', 'revoked', false],
+  ['ios-share', 'device-actions', 'disabled', true],
+  ['android-share', 'device-actions', 'enabled', true]
+] as const)(
+  'provisions %s separately from the %s installation that was %s (updated first: %s)',
+  async (domain, previous, intent, updateFirst) => {
+    const actor = {
+      tenantId: newEntityId(),
+      subjectId: newEntityId(),
+      subjectKind: 'user' as const
+    };
+    const store = new InMemoryPluginPlatformStore();
+    const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+    const service = await bundleStart(store, artifacts, true);
+    const bundle = await readHostBundle(domain);
+    const packageKey = '@keeco/plugins/' + previous;
+    const previousSupply =
+      domain === 'ios-print' ? (await readHostBundle('android-print')).supply : bundle.supply;
+    const old = await previousInstallation(
+      store,
+      actor,
+      artifacts,
+      { ...previousSupply, packageKey, files: [] },
+      'host:' + packageKey,
+      intent
+    );
+    if (updateFirst) {
+      await store.transactStandard(actor.tenantId, (state) => {
+        state.controls.find((c) => c.installationId === old.id)!.manifestBindings = [
+          {
+            packageId: old.packageId,
+            digest: previousSupply.digest,
+            version: previousSupply.originalVersion,
+            providers: {},
+            uses: []
+          }
+        ];
+      });
+      await initializeHostBundle(service, actor, await reducedDeviceActions());
+    }
+    const snapshot = await service.installationContext(actor, 'bundle-host');
+    const stopped = await inheritedMobileStops(
+      service,
+      actor,
+      [bundle.supply.packageKey],
+      snapshot
+    );
+    const needsReview = domain === 'ios-print';
+    const allowed = intent === 'enabled' && !needsReview;
+    expect(stopped.has(bundle.supply.packageKey)).toBe(!allowed);
+    expect(await service.installationContext(actor, 'bundle-host')).toEqual(snapshot);
+    const installed = await initializeHostBundle(service, actor, bundle);
+    expect(installed.id).not.toBe(old.id);
+    expect(installed.packageId).not.toBe(old.packageId);
+    expect(installed.desiredState).toBe(allowed ? 'enabled' : 'disabled');
+    if (previous === 'folders') {
+      expect(await service.listInstallations(actor, 'bundle-host', packageKey)).toEqual([]);
+      const share = await readHostBundle(domain === 'ios-files' ? 'ios-share' : 'android-share');
+      expect((await initializeHostBundle(service, actor, share)).desiredState).toBe('enabled');
+    }
+    if (needsReview) {
+      expect(
+        await service.listInstallations(actor, 'bundle-host', bundle.supply.packageKey)
+      ).toMatchObject([{ installation: { id: installed.id }, codeApproved: false }]);
+      await service.setCodeApproval(actor, installed.packageId, bundle.supply.digest, true);
+    }
+    if (!allowed) await service.enable(actor, installed.id, installed.controlVersion);
+    expect((await initializeHostBundle(service, actor, bundle)).observedState).toBe('active');
+  }
+);
+
+it.each([
+  ['@keeco/bundle-calendar', 'calendar'],
+  ['@keeco/sms', 'sms'],
+  ['@keeco/contacts', 'contacts'],
+  ['@keeco/bundle-photos', 'photos'],
+  ['@keeco/device-actions', 'device-actions']
+] as const)(
+  'preserves a withdrawn host approval at the older %s coordinate for its owner only',
+  async (packageKey, name) => {
+    const actor = {
+      tenantId: newEntityId(),
+      subjectId: newEntityId(),
+      subjectKind: 'user' as const
+    };
+    const store = new InMemoryPluginPlatformStore();
+    const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+    const service = await bundleStart(store, artifacts, true);
+    const bundle = await readHostBundle(`android-${name}`);
+    const old = await previousInstallation(
+      store,
+      actor,
+      artifacts,
+      { ...bundle.supply, packageKey, files: [] },
+      'host:' + packageKey,
+      'revoked'
+    );
+    const keys = [
+      'android-calendar',
+      'ios-calendar',
+      'android-sms',
+      'ios-sms',
+      'ios-photos',
+      'android-photos',
+      'ios-contacts',
+      'android-contacts',
+      'ios-device-actions',
+      'android-device-actions',
+      'android-files'
+    ].map((key) => '@keeco/plugins/' + key);
+    const expected = new Set(['@keeco/plugins/ios-' + name, '@keeco/plugins/android-' + name]);
+    const before = await service.installationContext(actor, 'bundle-host');
+    expect(await inheritedMobileStops(service, actor, keys, before)).toEqual(expected);
+    expect(
+      await inheritedMobileStops(service, { ...actor, subjectId: newEntityId() }, keys)
+    ).toEqual(new Set());
+    expect(await service.installationContext(actor, 'bundle-host')).toEqual(before);
+    const installed = await initializeHostBundle(service, actor, bundle);
+    expect(installed.id).not.toBe(old.id);
+    expect(installed.observedState).toBe('installed_disabled');
+    expect(
+      (await service.listInstallations(actor, 'bundle-host', bundle.supply.packageKey))[0]
+        ?.codeApproved
+    ).toBe(false);
+  }
+);
+
+it('keeps file, sharing and printing plugins independent of the reduced system actions plugin', async () => {
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const service = await bundleStart(
+    new InMemoryPluginPlatformStore(),
+    new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    true
+  );
+  await initializeHostBundle(service, actor, await reducedDeviceActions(), {
+    enabled: false
+  });
+  for (const domain of [
+    'ios-files',
+    'ios-share',
+    'ios-print',
+    'android-files',
+    'android-share',
+    'android-print'
+  ] as const) {
+    const installed = await initializeHostBundle(service, actor, await readHostBundle(domain));
+    expect(installed.desiredState).toBe('enabled');
+  }
+});
+
+it.each(
+  (
+    [
+      'ios-device-actions',
+      'android-device-actions',
+      'ios-scheduled-notifications',
+      'android-alarms',
+      'ios-alarms',
+      'android-clock',
+      'ios-shortcuts',
+      'calendar',
+      'ios-calendar',
+      'android-calendar',
+      'ios-sms',
+      'android-sms',
+      'ios-contacts',
+      'android-contacts',
+      'ios-clipboard',
+      'android-signals'
+    ] as const
+  ).flatMap((domain) =>
+    (['disabled', 'revoked'] as const).map((intent) => [domain, intent] as const)
+  )
+)(
+  'preserves the %s installation when %s across mobile package revisions',
+  async (domain, intent) => {
+    const actor = {
+      tenantId: newEntityId(),
+      subjectId: newEntityId(),
+      subjectKind: 'user' as const
+    };
+    const service = await bundleStart(
+      new InMemoryPluginPlatformStore(),
+      new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+      true
+    );
+    const current = await readHostBundle(domain);
+    const prior = {
+      ...current,
+      supply: toBundlePackageSupply([
+        ...current.supply.files,
+        { path: 'release-note.txt', content: new TextEncoder().encode('previous release') }
+      ])
+    };
+    const first = await initializeHostBundle(service, actor, prior);
+    expect(first.observedState).toBe('active');
+    if (intent === 'disabled') await service.disable(actor, first.id, first.controlVersion);
+    else await service.setCodeApproval(actor, first.packageId, prior.supply.digest, false);
+    const updated = await initializeHostBundle(service, actor, current);
+    expect(updated).toMatchObject({
+      id: first.id,
+      desiredState: 'disabled',
+      observedState: 'installed_disabled'
+    });
+    expect(updated.packageId).not.toBe(first.packageId);
+    expect(await initializeHostBundle(service, actor, current)).toEqual(updated);
+    await expect(service.componentBinding(actor, updated.id, 'host')).rejects.toThrow();
+  }
+);
+
 it.each(['enabled', 'disabled', 'revoked'] as const)(
   'keeps the %s connection choice when Starweave takes over both services',
   async (intent) => {
@@ -725,15 +995,25 @@ it.each(['preinstalled', 'imported'] as const)(
       platform: 'web',
       service: () => service
     });
-    const service: StandardPluginService = new StandardPluginService(
-      new InMemoryPluginPlatformStore(),
-      {
-        artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
-        authority: { authorize: async () => true },
-        owners: { 'bundle-host': host }
-      }
-    );
+    const root = await mkdtemp(join(tmpdir(), 'keeco-feishu-bundle-'));
+    const db = await SqliteDatabase.open(join(root, 'owner.sqlite'));
+    let service: StandardPluginService;
     try {
+      const store = await openSqliteStandardPluginStore(db, async () => ({
+        kind: 'local-owner',
+        id: actor.subjectId
+      }));
+      const artifacts = new ArtifactService(
+        new InMemoryArtifactMetaStore(),
+        new InMemoryBlobStore()
+      );
+      await SqliteRunStore.open(db);
+      const skills = await createLocalSkillServices(db, artifacts);
+      service = new StandardPluginService(store, {
+        artifacts,
+        authority: { authorize: async () => true },
+        owners: { 'bundle-host': host, 'agent-skill': skills.owner }
+      });
       await composition.mountAll([{ name: bundle.supply.packageKey, plugin: entry.default }]);
       if (source === 'imported') {
         const files = await Promise.all(
@@ -766,6 +1046,8 @@ it.each(['preinstalled', 'imported'] as const)(
     } finally {
       await composition.dispose();
       await context.fiber.dispose();
+      await db.close();
+      await rm(root, { recursive: true, force: true });
     }
   }
 );

@@ -1,0 +1,58 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-bluetooth
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 蓝牙设备
+  description: 经你允许，查看已配对设备的名称和类型。Android 12 及以上还可在前台选择一台附近的低功耗蓝牙设备。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Bluetooth devices
+      description: With permission, check the names and types of paired devices. On Android 12 or later, also choose one nearby Bluetooth LE device in the foreground.
+  tags:
+    zh-CN:
+      - Android
+      - 蓝牙设备
+    en:
+      - Android
+      - Bluetooth devices
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-bluetooth
+        name: '@keeco/plugins/android-bluetooth'
+  platforms: [android]
+  operations:
+    bluetooth.read:
+      kind: application
+      entry: keeco-system-android-bluetooth
+      version: 1.0.0
+      title: 读取已配对的蓝牙设备
+      description: 仅在 Android 上列出已配对的蓝牙设备的名称和类型。
+      operation: bluetooth.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/bluetooth.read
+      permissions:
+        device:
+          resourceType: device
+          action: bluetooth.read
+    bluetooth.pick:
+      kind: application
+      entry: keeco-system-android-bluetooth
+      version: 1.0.0
+      title: 选择蓝牙设备
+      description: 在 Android 12 及以上版本的前台选择一台低功耗蓝牙设备。只返回所选名称和信号强度，不配对或连接。
+      operation: bluetooth.pick
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/bluetooth.pick
+      permissions:
+        device:
+          resourceType: device
+          action: bluetooth.pick

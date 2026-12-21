@@ -74,6 +74,7 @@ export function GenericConnectionDialog({
   autoOpenAuthorization = false,
   authorizationWindow,
   renderBrowserStep,
+  renderBrowserAlternative,
   renderBrowserFailure
 }: {
   open: boolean;
@@ -106,6 +107,7 @@ export function GenericConnectionDialog({
   /** Open the provider page once, retaining a manual link for blocked popups. */
   autoOpenAuthorization?: boolean;
   authorizationWindow?: ReturnType<typeof reserveAuthorizationWindow> | null;
+  renderBrowserAlternative?: (url: string) => ReactNode;
   renderBrowserStep?: (url: string | null, userCode?: string, check?: () => void) => ReactNode;
   renderBrowserFailure?:
     ((message: string, retry: () => void, busy: boolean) => ReactNode) | undefined;
@@ -648,6 +650,7 @@ export function GenericConnectionDialog({
                 : '在打开的页面中输入以下验证码完成授权。'
             )}
           </p>
+          {renderBrowserAlternative?.(step.verificationUri)}
           <Typography.Text copyable={{ text: step.userCode }}>
             <span className="generic-connection-code">{step.userCode}</span>
           </Typography.Text>
@@ -667,6 +670,7 @@ export function GenericConnectionDialog({
       ) : step.kind === 'open-url' ? (
         <div className="generic-connection-dialog">
           <p>{interfaceCopy('在打开的页面中完成授权后返回这里。')}</p>
+          {renderBrowserAlternative?.(step.url)}
           <div className="keeco-decision-actions">
             <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}

@@ -9,6 +9,12 @@ import {
 } from '@keeco/execution-plane';
 import { SessionAgentProviders } from '@keeco/plugins/agents';
 import { SessionSkillProviders } from '@keeco/plugins/skills';
+import {
+  allowedEnterpriseResources,
+  enterpriseResourceKey,
+  readResourceIdentity
+} from '@keeco/identity';
+import { createWorkflowInstallationHost } from '../workflow-installation-host.js';
 import { grantedAgentReleaseIds, ungrantedAgentCardReleaseIds } from '../agent-release-grants.js';
 import { CordisNativeManagement } from '../cordis-native-management.js';
 import {
@@ -24,6 +30,7 @@ import {
   type SessionCatalogActor,
   type SessionCatalogStore
 } from '../session-catalog.js';
+import type { CatalogInstallations } from '../session-catalog/installations.js';
 import { installedSessionSkillProvider } from '../session-skill-providers.js';
 import { readSessionStandardProducts } from '../session-product-catalog.js';
 import { modelPublicationResolver, skillPublicationResolver } from '@keeco/execution-plane';
@@ -170,8 +177,18 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
       await standardTransitionWork;
     });
   }
-  const readCordisCatalog = async (actor: SessionCatalogActor) => {
+  const readCordisCatalog = async (
+    actor: SessionCatalogActor,
+    kind?: 'plugin' | 'mcp',
+    read?: CatalogInstallations
+  ) => {
     if (!pool) throw new Error('cordis_plugin_catalog_unavailable');
+    if (kind === 'mcp')
+      return sessionPluginAccess(
+        pool,
+        actor,
+        (await d.standardMcpSession?.catalog(actor, false, read)) ?? []
+      );
     const unavailable =
       channelCredentialsReader && !options.channelAdapters
         ? await unavailableBundledChannels(channelCredentialsReader, actor.tenantId).catch(
@@ -213,7 +230,8 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
             workspaceIds: [config.runtime.workspaceId],
             includeAllScopes: false
           },
-          200
+          read ? 0 : 200,
+          read
         )
       : [];
     const capabilities = documents
@@ -226,8 +244,10 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
       });
     return sessionPluginAccess(pool, actor, [
       ...withSessionExecutions(documents, views, capabilities),
-      ...(d.standardMcpSession ? await d.standardMcpSession.catalog(actor) : []),
-      ...(d.bundleSession ? await d.bundleSession.catalog(actor) : [])
+      ...(!kind && d.standardMcpSession
+        ? await d.standardMcpSession.catalog(actor, false, read)
+        : []),
+      ...(d.bundleSession ? await d.bundleSession.catalog(actor, false, read) : [])
     ]);
   };
   Object.defineProperty(d, 'readCordisCatalog', {
@@ -281,6 +301,15 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
     sessionAgents,
     { store: sessionCatalogStore, pins: () => later.workflowAgentPins }
   );
+  const installations =
+    pool && agentPlatformStore
+      ? createWorkflowInstallationHost({
+          platform: agentPlatformStore,
+          readIdentity: (source) => readResourceIdentity(pool, source),
+          authorize: (actor, permission) =>
+            hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
+        }).service
+      : null;
   const sessionCatalog = createSessionCatalog({
     allowed: (actor) =>
       hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'workspace.access'),
@@ -293,6 +322,55 @@ export async function composeSessionCatalog(d: ChannelsAndDocumentsScope) {
         nativeBundles: d.nativeBundles
       }),
     skills: (actor) => sessionSkills.list(actor, { includeUnavailableItems: true }),
+    models: async (actor) => {
+      if (!d.modelCatalog) throw new Error('model_catalog_unavailable');
+      return d.modelCatalog.listModelsForUser(
+        {
+          tenantId: actor.tenantId,
+          userId: actor.userId,
+          accountAuthentication: actor.authentication,
+          admin: false
+        },
+        'execution',
+        'all'
+      );
+    },
+    workflows: async (actor) => {
+      if (!pool || !workflowAuthoring || !workflowLifecycle || !installations) return null;
+      const user = { id: actor.userId, tenantId: actor.tenantId };
+      const identity = await readResourceIdentity(pool, {
+        user,
+        ...(actor.authentication ? { account: actor.authentication } : {})
+      });
+      const member = identity?.members.find(
+        (row) => row.id === user.id && row.tenant_id === user.tenantId
+      );
+      if (!identity?.accountId || !member) return null;
+      const accountId = identity.accountId;
+      return {
+        service: workflowAuthoring,
+        lifecycle: workflowLifecycle,
+        installations,
+        owner: { accountId, tenantId: actor.tenantId, subjectId: actor.userId },
+        canManage: await hasTenantPermission(user, 'agent.manage'),
+        ...(member.kind === 'personal'
+          ? {}
+          : {
+              granted: async (ids: string[]) => {
+                const refs = ids.map((id) => ({ kind: 'Workflow' as const, id }));
+                const allowed = await allowedEnterpriseResources(
+                  pool,
+                  accountId,
+                  actor.tenantId,
+                  refs
+                );
+                return new Set(
+                  refs.filter((ref) => allowed.has(enterpriseResourceKey(ref))).map((ref) => ref.id)
+                );
+              }
+            })
+      };
+    },
     agents: sessionAgents,
     store: sessionCatalogStore,
     community: async (actor) => {

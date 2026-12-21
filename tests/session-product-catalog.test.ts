@@ -1,4 +1,5 @@
 import { createPluginTarget } from '@keeco/agent-runtime';
+import { sessionCatalogRead } from '@keeco/contracts';
 import { readHostBundle } from '@keeco/plugins/composition';
 import { expect, it, vi } from 'vitest';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
@@ -84,8 +85,22 @@ it('distinguishes an uninstalled MCP from a disabled installation without activa
     ]);
     expect(docs[0]?.sessionExecution).toBeUndefined();
     expect((await search(user, query)).items).toMatchObject([{ id: row.id, status: 'disabled' }]);
+    const read = () =>
+      search(user, {
+        source: 'host',
+        kind: 'mcp',
+        limit: 1,
+        [sessionCatalogRead]: { id: row.id }
+      });
+    const detail = await read();
+    expect(detail.items).toMatchObject([
+      { id: row.id, status: 'disabled', detail: { version: 'autumn' } }
+    ]);
+    expect(JSON.stringify(detail)).not.toContain(BUNDLE_SECRET);
+    expect(JSON.stringify(detail)).not.toMatch(/winter|https:\/\/example.org|headers/);
     h.platformPermission.allowed = false;
     await expect(products()).rejects.toMatchObject({ code: 'unauthorized' });
+    expect((await read()).items).toEqual([]);
     expect(await search(user, query)).toMatchObject({
       items: [],
       unavailableSources: ['standard-products']

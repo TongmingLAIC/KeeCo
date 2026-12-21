@@ -4,11 +4,17 @@ import { loadConfig } from '@keeco/config';
 import { createPool, pgTransaction } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { PersonalTodos, type TodoAdmission } from '@keeco/plugins/todos';
-import type { ApplicationInvocation } from '@keeco/contracts';
+import { emptyTodoDetails, type ApplicationInvocation } from '@keeco/contracts';
+import {
+  automationSignals,
+  pgAutomationOwner,
+  pgAutomationSignalReader
+} from '@keeco/execution-plane';
 import {
   boundedTestDatabase,
   dropTestSchema,
-  migrateTestSchema
+  migrateTestSchema,
+  testDatabaseConfigPath
 } from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -17,7 +23,7 @@ afterEach(async () => {
 });
 
 async function world(maxConnections: number) {
-  const config = await loadConfig('.local/test-database.yaml');
+  const config = await loadConfig(testDatabaseConfigPath);
   if (!config.database) throw new Error('Independent test PostgreSQL is required');
   const schema = `todos_transaction_${randomBytes(8).toString('hex')}`;
   const pool = createPool(
@@ -45,12 +51,16 @@ async function world(maxConnections: number) {
     userAgent: null
   });
   const owner = registered.login.principal.authentication.accountId;
+  const actor = {
+    tenantId: registered.tenantId,
+    userId: await accounts.ensureOwnerContext(registered.login.principal.authentication)
+  };
   const invocation: ApplicationInvocation = {
     kind: 'human',
     principal: {
       kind: 'account',
       accountId: owner,
-      scope: { tenantId: registered.tenantId, userId: owner },
+      scope: actor,
       proof: { kind: 'session', sessionId: registered.login.principal.session.id }
     }
   };
@@ -70,12 +80,64 @@ async function world(maxConnections: number) {
   return {
     pool,
     owner,
+    accounts,
+    actor,
     access: service.forInvocation(invocation),
     rejectFinal: () => {
       rejectFinal = true;
     }
   };
 }
+
+it('projects one private local reference per owner to-do with a canonical Feishu task link', async () => {
+  const w = await world(1);
+  const signals = automationSignals(
+    pgAutomationSignalReader(w.pool),
+    'pg',
+    ({ tenantId, userId }) => pgAutomationOwner(w.pool, tenantId, userId)
+  );
+  const source = 'todos.feishu-changes@1';
+  const snapshot = (actor = w.actor) => signals.snapshot(actor, source, 'owner');
+  const task = (guid: string) =>
+    `https://applink.feishu.cn/client/todo/detail?guid=${guid}&mode=app`;
+  const create = (commandKey: string, targets: string[]) =>
+    w.access.create(w.owner, {
+      title: 'private title',
+      commandKey,
+      details: {
+        ...emptyTodoDetails(),
+        description: task('not-a-link'),
+        links: targets.map((target) => ({ kind: 'url', target, label: 'private label' }))
+      }
+    });
+  await create('unrelated', [
+    'https://example.org',
+    task('1').replace('.cn/', '.cn.example/'),
+    task('1') + '#fragment',
+    task('a&guid=b'),
+    task(''),
+    task('中文'),
+    task('a'.repeat(101))
+  ]);
+  const linked = await create('linked', [task('A-1_b'), task('a'.repeat(100))]);
+  expect(await snapshot()).toEqual([
+    { link: '/?homeView=todos&todoId=' + linked.id, revision: 1, status: 'pending' }
+  ]);
+  const another = await w.accounts.register({
+    email: 'another-owner@example.test',
+    password: 'Todo-Other-Isolated-2026',
+    ip: null,
+    userAgent: null
+  });
+  expect(
+    await snapshot({
+      tenantId: another.tenantId,
+      userId: await w.accounts.ensureOwnerContext(another.login.principal.authentication)
+    })
+  ).toEqual([]);
+  await w.access.remove(w.owner, linked.id, linked.revision);
+  expect(await snapshot()).toEqual([]);
+}, 30000);
 
 it('uses the original transaction for create, list and update with a single available PostgreSQL connection', async () => {
   const w = await world(1);

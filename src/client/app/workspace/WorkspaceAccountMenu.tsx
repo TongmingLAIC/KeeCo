@@ -26,9 +26,11 @@ import { isLocalOwner } from '@keeco/shared/auth/subject';
 
 export function WorkspaceAccountMenu({
   rail = false,
+  settingsTrigger = false,
   beforeNavigate
 }: {
   rail?: boolean;
+  settingsTrigger?: boolean;
   beforeNavigate?: () => boolean;
 }) {
   const Trigger = rail ? SidebarRailButton : Button;
@@ -88,8 +90,12 @@ export function WorkspaceAccountMenu({
         }
       }}
     >
-      <NavigationIcon name="menu" active={open} />
-      {compact && <span>{menuLabel}</span>}
+      {settingsTrigger ? (
+        <Settings size={20} strokeWidth={1.8} aria-hidden />
+      ) : (
+        <NavigationIcon name="menu" active={open} />
+      )}
+      {compact && !settingsTrigger && <span>{menuLabel}</span>}
       {unread && <span className="workspace-account-unread-dot" aria-hidden="true" />}
     </Trigger>
   );

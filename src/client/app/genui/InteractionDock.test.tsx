@@ -11,6 +11,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import InteractionDock from './InteractionDock';
+import androidDownloads from '@keeco/plugins/system-android-downloads/icon.svg';
+import androidPrint from '@keeco/plugins/system-android-print/icon.svg';
+import iosPrint from '@keeco/plugins/system-ios-print/icon.svg';
 import { deviceApproval } from './deviceApproval';
 import { SKIPPED_QUESTION_ANSWER } from './questionAnswer';
 import type { ApprovalRequest } from './approvalPresentation';
@@ -229,12 +232,79 @@ describe('InteractionDock', () => {
     expect(cancel.nextElementSibling).toBe(confirm);
     expect(cancel.classList.contains('keeco-decision-cancel')).toBe(true);
     expect(confirm.classList.contains('ant-btn-color-primary')).toBe(true);
+    expect(screen.getByText('KeeCo 申请使用系统通讯录')).toBeTruthy();
+    expect(screen.getByText('待授权')).toBeTruthy();
+    expect(screen.getByText('姓名、单位、电话和邮箱').closest('div')?.className).toBe(
+      'device-read-content'
+    );
+    expect(screen.getByText('每页最多')).toBeTruthy();
+    expect(screen.getByText('1 条')).toBeTruthy();
     expect(screen.getByText('小林')).toBeTruthy();
     expect(screen.getByText(/仅限本次任务，可在以上范围内继续读取/)).toBeTruthy();
     fireEvent.click(confirm);
     await waitFor(() => expect(onDecideApproval).toHaveBeenCalledWith(approval, 'approved'));
     expect(api.get).not.toHaveBeenCalled();
   });
+
+  it('shows the full destination name before phone review without exposing the URL path', async () => {
+    const name = 'report-' + 'a'.repeat(169) + '.pdf';
+    const url = 'https://example.org/secret-path/report.pdf';
+    const approval = {
+      ...request,
+      category: 'device',
+      ...deviceApproval('device.downloads.start', { name, url })
+    };
+    const onDecideApproval = vi.fn();
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[approval]}
+        onAnswer={vi.fn()}
+        onDecideApproval={onDecideApproval}
+      />
+    );
+    const card = await screen.findByRole('article', { name: '需要确认：从公开链接下载文件' });
+    expect(within(card).getByText(name)).toBeTruthy();
+    expect(within(card).getByText('https://example.org')).toBeTruthy();
+    expect(card.textContent).not.toContain('secret-path');
+    expect(card.querySelector('.sess-dock-icon img')?.getAttribute('src')).toBe(androidDownloads);
+    expect(within(card).getByRole('button', { name: '在手机上核对' })).toBeTruthy();
+    expect(onDecideApproval).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Android', androidPrint],
+    ['iPhone', iosPrint]
+  ])(
+    'uses the %s print icon and reveals only the attachment ID suffix',
+    async (userAgent, icon) => {
+      const attachmentId = '019f0000-0000-7000-8000-0000abcde012';
+      vi.stubGlobal('navigator', { userAgent });
+      try {
+        const approval = {
+          ...request,
+          category: 'device',
+          ...deviceApproval('device.print.pdf', { attachmentId })
+        };
+        render(
+          <InteractionDock
+            questions={[]}
+            approvals={[approval]}
+            onAnswer={vi.fn()}
+            onDecideApproval={vi.fn()}
+          />
+        );
+        const card = await screen.findByRole('article', { name: '需要确认：打印 PDF' });
+        expect(card.querySelector('.sess-dock-icon img')?.getAttribute('src')).toBe(icon);
+        fireEvent.click(within(card).getByText('查看技术详情'));
+        expect(within(card).getByText('附件编号末尾')).toBeTruthy();
+        expect(within(card).getByText(attachmentId.slice(-12))).toBeTruthy();
+        expect(card.textContent).not.toContain(attachmentId);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
 
   it('shows the complete album scope inline, with optional review context below it', async () => {
     const detail = deviceApproval('device.photos.read', { countOnly: true, includeAlbums: true })!;
@@ -266,9 +336,9 @@ describe('InteractionDock', () => {
     await waitFor(() => expect(decide).toHaveBeenCalledWith(approval, 'approved'));
   });
 
-  it('shows the iPhone clock request once with its exact shortcut and a single decision', async () => {
+  it('opens the Android clock with a single decision and no intermediate setup', async () => {
     vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
-    vi.stubGlobal('navigator', { userAgent: 'iPhone' });
+    vi.stubGlobal('navigator', { userAgent: 'Android' });
     vi.stubGlobal('matchMedia', () => ({
       matches: true,
       addEventListener: vi.fn(),
@@ -280,7 +350,7 @@ describe('InteractionDock', () => {
         ...request,
         category: 'device',
         changes: [],
-        ...deviceApproval('device.alarm.set', { at: '2027-01-03T09:25:00+08:00', label: '起床' })
+        ...deviceApproval('device.clock.alarm', { hour: 9, minute: 25, label: '起床' })
       };
       render(
         <InteractionDock
@@ -294,10 +364,10 @@ describe('InteractionDock', () => {
       expect(screen.getByText(clock.time)).toBeTruthy();
       expect(screen.getByText(clock.caption)).toBeTruthy();
       expect(screen.getByText('起床')).toBeTruthy();
-      expect(screen.getByText('KeeCo 时钟闹钟')).toBeTruthy();
+      expect(screen.queryByText(/快捷指令/)).toBeNull();
       expect(screen.queryByText('本地时间')).toBeNull();
       expect(screen.queryByText('核对本次操作')).toBeNull();
-      const confirm = screen.getByRole('button', { name: '打开快捷指令' });
+      const confirm = screen.getByRole('button', { name: '打开系统时钟' });
       expect(screen.getByRole('button', { name: '取消' }).nextElementSibling).toBe(confirm);
       expect(decide).not.toHaveBeenCalled();
       fireEvent.click(confirm);

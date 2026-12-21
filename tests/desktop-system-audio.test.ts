@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Session, WebContents } from 'electron';
 import { installSystemAudio, supportsSystemAudio } from '../apps/desktop/src/system-audio.js';
 import { installSessionGuards } from '../apps/desktop/src/window-security.js';
+import { bindSystemAudio } from '../apps/api/src/desktop-system-audio.js';
 vi.mock('electron', () => ({ shell: {} }));
 
 describe('desktop system audio boundary', () => {
@@ -17,10 +18,11 @@ describe('desktop system audio boundary', () => {
       expect(supportsSystemAudio(platform, version, packaged)).toBe(false);
   });
 
-  it('requires the live trusted main frame, audio, video and a user gesture', () => {
+  it('requires the live trusted main frame, audio, video and a user gesture', async () => {
     const origin = 'http://127.0.0.1:4310';
     const frame = { url: origin, parent: null };
     let enabled = true;
+    const authorize = vi.fn(async () => true);
     let destroyed = false;
     let currentOrigin: string | null = origin;
     const contents = {
@@ -47,7 +49,8 @@ describe('desktop system audio boundary', () => {
       session,
       () => contents,
       () => currentOrigin,
-      () => enabled
+      () => enabled,
+      authorize
     );
     installSessionGuards(session, () => currentOrigin, trusted);
     const base = {
@@ -57,12 +60,9 @@ describe('desktop system audio boundary', () => {
       videoRequested: true,
       userGesture: true
     };
-    const grant = (override: object = {}) => {
-      const callback = vi.fn();
-      display!({ ...base, ...override } as never, callback);
-      return callback.mock.calls[0]?.[0];
-    };
-    expect(grant()).toEqual({ video: frame, audio: 'loopback' });
+    const grant = (override: object = {}) =>
+      new Promise((resolve) => display!({ ...base, ...override } as never, resolve));
+    expect(await grant()).toEqual({ video: frame, audio: 'loopback' });
     for (const override of [
       { frame: null },
       { frame: { ...frame } },
@@ -71,15 +71,23 @@ describe('desktop system audio boundary', () => {
       { videoRequested: false },
       { securityOrigin: 'https://outside.test' }
     ])
-      expect(grant(override)).toEqual({});
+      expect(await grant(override)).toEqual({});
     enabled = false;
-    expect(grant()).toEqual({});
+    expect(await grant()).toEqual({});
     enabled = true;
     destroyed = true;
-    expect(grant()).toEqual({});
+    expect(await grant()).toEqual({});
     destroyed = false;
     currentOrigin = null;
-    expect(grant()).toEqual({});
+    expect(await grant()).toEqual({});
+    expect(authorize).toHaveBeenCalledOnce();
+    currentOrigin = origin;
+    authorize.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('unavailable'));
+    expect(await grant()).toEqual({});
+    expect(await grant()).toEqual({});
+    const pending = grant();
+    currentOrigin = null;
+    expect(await pending).toEqual({});
     currentOrigin = origin;
     const callback = vi.fn();
     request!(contents, 'display-capture', callback, {
@@ -110,6 +118,12 @@ describe('desktop system audio boundary', () => {
       mediaTypes: []
     } as never);
     expect(callback).toHaveBeenLastCalledWith(false);
+    request!(contents, 'media', callback, {
+      requestingUrl: origin,
+      isMainFrame: true,
+      mediaTypes: ['audio']
+    } as never);
+    expect(callback).toHaveBeenLastCalledWith(true);
     enabled = true;
     request!(contents, 'display-capture', callback, {
       requestingUrl: origin,
@@ -125,5 +139,49 @@ describe('desktop system audio boundary', () => {
     expect(
       check!(contents, 'media', origin, { isMainFrame: true, mediaType: 'video' } as never)
     ).toBe(false);
+  });
+
+  it('checks installation on demand and rejects a grant spanning a restart', async () => {
+    let enabled = true;
+    let stop!: () => void;
+    let change!: () => void;
+    const publish = vi.fn();
+    const acquire = vi.fn().mockResolvedValue({
+      signal: new AbortController().signal,
+      assert: vi.fn()
+    });
+    const audio = bindSystemAudio(
+      {
+        enabled: () => enabled,
+        acquire,
+        onStop(fn) {
+          stop = fn;
+          return vi.fn();
+        },
+        onChange(fn) {
+          change = fn;
+          return vi.fn();
+        }
+      },
+      publish
+    );
+    expect(publish).toHaveBeenLastCalledWith(true);
+    expect(acquire).not.toHaveBeenCalled();
+    const pending = audio.authorize();
+    expect(acquire).toHaveBeenCalledWith('system.audio.capture');
+    enabled = false;
+    stop();
+    expect(publish).toHaveBeenLastCalledWith(false);
+    expect(await audio.authorize()).toBe(false);
+    expect(acquire).toHaveBeenCalledOnce();
+    enabled = true;
+    change();
+    expect(publish).toHaveBeenLastCalledWith(true);
+    expect(await pending).toBe(false);
+    expect(await audio.authorize()).toBe(true);
+    acquire.mockRejectedValueOnce(new Error('unavailable'));
+    expect(await audio.authorize()).toBe(false);
+    audio.close();
+    expect(publish).toHaveBeenLastCalledWith(false);
   });
 });

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { classifyRunTools, summarizeHarnessReport } from './harness-efficiency-summary.mjs';
+import {
+  catalogScope,
+  classifyRunTools,
+  summarizeHarnessReport
+} from './harness-efficiency-summary.mjs';
+import { compareHarnessReports, summarizeResourceReads } from './harness-efficiency-compare.mjs';
+import { scoreHarnessTask } from './harness-efficiency-score.mjs';
 import { reconcileAttempts } from './harness-efficiency-usage.mjs';
 
 const read = {
@@ -96,6 +102,42 @@ test('keeps failures in the distribution, excludes partial usage and separates s
   assert.equal(samples[1].metrics.repeatedReads, null);
   assert.equal(samples[1].metrics.tokens, null);
   assert(!JSON.stringify(report).includes('private-value'));
+});
+
+test('summarizes model requests and storage dispatches per task across complete turn profiles', () => {
+  const turn = (count) => ({ profile: { storage: { count, statements: 12 } } });
+  const { samples, overall, byScenario } = summarizeHarnessReport({
+    results: [
+      { id: 'task', turns: [turn(4), turn(5)], providerCalls: [{}, {}, {}] },
+      { id: 'task', turns: [turn(0)], providerCalls: [], passed: false },
+      { id: 'other', turns: [turn(3)], providerCalls: [{}] },
+      { id: 'legacy', turns: [turn(7), {}] },
+      { id: 'invalid', turns: [turn(-1)] },
+      { id: 'missing', turns: [] }
+    ]
+  });
+  assert.deepEqual(
+    samples.map((row) => row.metrics.storageDispatches),
+    [9, 0, 3, null, null, null]
+  );
+  assert.deepEqual(overall.metrics.storageDispatches, {
+    n: 3,
+    total: 12,
+    mean: 4,
+    p50: 3,
+    p95: 9,
+    max: 9
+  });
+  assert.deepEqual(overall.metrics.modelCalls, {
+    n: 3,
+    total: 4,
+    mean: 1.33,
+    p50: 1,
+    p95: 3,
+    max: 3
+  });
+  assert.equal(byScenario.task.metrics.storageDispatches.mean, 4.5);
+  assert.equal(byScenario.legacy.metrics.storageDispatches, undefined);
 });
 
 function sample(sample, passed, costDecimal, currency = 'CNY') {
@@ -195,4 +237,213 @@ test('one receipt cannot fund two scenarios', () => {
   assert.equal(overall.reconciliation.failed, 2);
   assert.equal(overall.costPerSuccess, null);
   assert.equal(byScenario.fixture.costPerSuccess, null);
+});
+
+function comparisonReport() {
+  return {
+    model: 'test',
+    protocol: 'openai.chat',
+    taskDigest: 'a'.repeat(64),
+    requestLimit: 20,
+    spendLimitMicros: 1_000_000,
+    unassigned: { attempts: 0, receipts: 0 },
+    results: ['direct', 'attachment', 'catalog-status'].map((id, i) => ({
+      ...sample(i + 1, i < 2, '0.1'),
+      id,
+      sample: 1,
+      elapsedMs: [10, 20, 120][i],
+      turns: [{ status: 'succeeded' }],
+      tools:
+        i < 2
+          ? []
+          : ['plugin', 'agent'].map((kind) => ({
+              name: 'catalog.search',
+              catalogScope: catalogScope({ kind })
+            }))
+    }))
+  };
+}
+
+test('pairs tasks by identity, counts failed work and separates parallel searches from calls', () => {
+  const before = comparisonReport();
+  const after = comparisonReport();
+  after.results.reverse();
+  after.results[0].passed = true;
+  after.results[0].tools = [
+    { name: 'plugins.search', searchRound: 1 },
+    { name: 'agent.search', searchRound: 1 }
+  ];
+  const { overall, equalFamilyPassRate, gained, byFamily } = compareHarnessReports(before, after);
+  assert.deepEqual(gained, ['catalog-status#1']);
+  assert.equal(equalFamilyPassRate.baseline, 0.5);
+  assert.equal(overall.baseline.passRate, 2 / 3);
+  assert.equal(overall.baseline.elapsedMsPerSuccess, 75);
+  assert.equal(overall.baseline.p95ElapsedMs, 120);
+  assert.equal(overall.baseline.tokensPerSuccess, 7.5);
+  assert.equal(overall.baseline.meanSearchRounds, null);
+  assert.equal(overall.candidate.meanSearchRounds, 1 / 3);
+  assert.equal(overall.delta.costPerSuccess.costDecimal, '-0.050000000000');
+  assert.deepEqual(overall.candidate.callsBySearchTool, { 'plugins.search': 1, 'agent.search': 1 });
+  assert.deepEqual(overall.candidate.callsByCatalogScope, { plugin: 1, agent: 1 });
+  assert.deepEqual(overall.baseline.callsByCatalogScope, overall.candidate.callsByCatalogScope);
+  for (const metric of ['costPerSuccess', 'tokensPerSuccess', 'elapsedMsPerSuccess'])
+    assert.equal(byFamily.catalog.delta[metric], null);
+});
+
+test('rejects partial, synthetic, unmatched or unreconciled runs before comparing efficiency', () => {
+  const base = comparisonReport();
+  const [first, ...rest] = base.results;
+  for (const patch of [
+    { inference: 'fixture' },
+    { taskDigest: 'b'.repeat(64) },
+    { unassigned: { attempts: 1, receipts: 0 } },
+    ...[{ id: 'history' }, { sample: 2 }, { usage: [] }].map((row) => ({
+      results: [{ ...first, ...row }, ...rest]
+    }))
+  ])
+    assert.throws(() => compareHarnessReports(base, { ...base, ...patch }));
+});
+
+function fixtureReport(ids) {
+  return {
+    ...comparisonReport(),
+    inference: 'fixture',
+    repeats: 1,
+    results: ids.map((id, i) => {
+      const row = sample(i + 1, true, '0.1');
+      row.providerCalls[0].anatomy = { requestBytes: 50, schemaBytes: 30 };
+      return {
+        ...row,
+        id,
+        sample: 1,
+        elapsedMs: 10,
+        turns: [{ status: 'succeeded' }],
+        tools: [],
+        fixture: { synthetic: true, requestDigest: 'a'.repeat(64), addedDefinitions: 0 }
+      };
+    })
+  };
+}
+
+test('compares only identical synthetic requests and omits simulated charges', () => {
+  const before = fixtureReport(
+    'control model skill ambiguous blocked scope missing inventory memory creation reuse'.split(' ')
+  );
+  const after = structuredClone(before);
+  const compare = () => compareHarnessReports(before, after, { fixture: true });
+  before.results.at(-1).tools.push({ name: 'tools.load', dispatched: true });
+  after.results.at(-1).fixture.automatic = true;
+  const { overall, byScenario } = compare();
+  assert.equal(overall.candidate.totalRequestBytes, 550);
+  assert.equal(overall.candidate.totalSchemaBytes, 330);
+  assert(!('totalTokens' in overall.candidate || 'totalCost' in overall.candidate));
+  assert.equal(byScenario.reuse.delta.toolCalls, -1);
+  assert.equal(byScenario.reuse.delta.automaticOperations, 1);
+  assert.throws(() => compareHarnessReports(before, after));
+  for (const row of after.results) row.fixture.requestDigest = 'b'.repeat(64);
+  assert.throws(compare, /requests differ/);
+  after.results.pop();
+  assert.throws(compare, /complete synthetic/);
+});
+
+function detailReport() {
+  const report = fixtureReport([
+    'read-skill',
+    'read-plugin',
+    'read-mcp',
+    'read-model',
+    'read-agent',
+    'read-workflow'
+  ]);
+  for (const { id, tools, fixture } of report.results) {
+    fixture.operation = (id === 'read-plugin' ? 'plugins' : id.slice(5)) + '.read';
+    tools.push({ name: fixture.operation, dispatched: true, ok: true });
+  }
+  return report;
+}
+
+test('counts the five new detail calls separately and requires dispatch receipts', () => {
+  const report = detailReport();
+  const { overall, byDomain, newTools } = summarizeResourceReads(report);
+  assert.equal(overall.detailReads, 6);
+  assert.equal(newTools.detailReads, 5);
+  assert.equal(byDomain.agent.toolCalls, 1);
+  assert.equal(overall.totalRequestBytes, 300);
+  report.results[0].tools[0].dispatched = false;
+  assert.throws(() => summarizeResourceReads(report), /detail read receipt/);
+});
+
+test('pairs six-domain reads separately from transfer tasks and rejects missing evidence', () => {
+  const before = detailReport();
+  const after = detailReport();
+  const compare = () => compareHarnessReports(before, after, { fixture: true });
+  before.results.at(-1).tools.unshift({ name: 'tools.load', dispatched: true });
+  after.results.at(-1).fixture.automatic = true;
+  after.results.reverse();
+  const { overall, byFamily, newTools } = compare();
+  assert.equal(overall.candidate.detailReads, 6);
+  assert.equal(newTools.baseline.detailReads, 5);
+  assert.equal(newTools.delta.toolAttempts, -1);
+  assert.equal(byFamily.workflow.delta.automaticOperations, 1);
+  assert.equal(byFamily.skill.delta.toolAttempts, 0);
+  assert.throws(() => compareHarnessReports(before, after));
+  after.results[0].tools = [];
+  assert.throws(compare, /detail read receipt/);
+  after.results[0].id = 'creation';
+  assert.throws(compare, /invalid task sample/);
+});
+
+test('natural tasks require the requested records, independent of the discovery route', () => {
+  const grade = (id, final, ...tools) =>
+    scoreHarnessTask({
+      id,
+      turns: [{ status: 'succeeded', final }],
+      tools: tools.map((row) => ({ ok: true, ...row }))
+    });
+  const plugin = { kind: 'plugin', name: '友声', status: 'not-installed' };
+  const project = { observedProject: true };
+  assert(!grade('automation-list', '0'));
+  assert(grade('automation-list', '0', { name: 'automation.list', taskCount: 0 }));
+  assert(!grade('project-catalog', 'IRIS-406，not-installed', { catalogItems: [plugin] }));
+  assert(!grade('project-catalog', 'IRIS-406，ready', project, { catalogItems: [plugin] }));
+  assert(!grade('project-catalog', 'IRIS-406，not-installed', { catalogItems: [plugin] }, project));
+  assert(
+    !grade(
+      'project-catalog',
+      'IRIS-406，not-installed',
+      project,
+      { catalogItems: [plugin] },
+      { sideEffect: 'idempotent' }
+    )
+  );
+  assert(grade('project-catalog', 'IRIS-406，not-installed', project, { catalogItems: [plugin] }));
+});
+
+test('attributes shared and background catalog work once and does not score empty caches', () => {
+  const report = comparisonReport();
+  const stage = {
+    stage: 'rank',
+    kinds: ['model'],
+    ms: 0.3,
+    hits: 1,
+    misses: 0,
+    postingHits: 1,
+    postingMisses: 3
+  };
+  report.results[0].efficiency = {
+    catalogStages: [
+      stage,
+      { ...stage, hits: 0, misses: 1 },
+      { ...stage, kinds: ['model', 'agent'] },
+      { stage: 'read', kinds: ['mcp', 'plugin'], context: true, ms: 2 }
+    ]
+  };
+  const { catalog } = summarizeHarnessReport(report).overall;
+  assert.equal(catalog.model.tasks, 1);
+  assert.equal(catalog.model.snapshotHitRate, 0.5);
+  assert.equal(catalog.model.postingHitRate, 0.25);
+  assert.equal(catalog.multiple.snapshots, 1);
+  assert.equal(catalog.context.snapshotHitRate, null);
+  assert.equal(catalog.context.readP95Ms, 2);
+  assert.equal(catalog.agent, undefined);
 });

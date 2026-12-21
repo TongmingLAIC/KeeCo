@@ -1,0 +1,150 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-files
+  version: 1.1.0
+  icon: icon.svg
+  title: Android 文件与文件夹
+  description: 通过 Android 系统文件选择器导入所选文件，或将附件另存到你选的位置。文件夹只读授权仅限本机当前账号。旧授权若未绑定账号，请重新选择文件夹。每次列出内容或取用文件都需要在设备上确认。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android files and folders
+      description: Use the Android document picker to import up to 8 files (16 MiB total) or save an attachment at a location you choose. Folder access is read-only for this account and device. Select the folder again if an older grant had no account. Confirm each listing and file import on your device.
+  tags:
+    zh-CN:
+      - Android
+      - 文件
+      - 文件夹
+    en:
+      - Android
+      - Files
+      - Folders
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-files
+        name: '@keeco/plugins/android-files'
+  platforms: [android]
+  operations:
+    file.pick:
+      kind: application
+      entry: keeco-system-android-files
+      version: 1.0.0
+      title: 选取文件
+      description: 在系统选择器中一次导入最多 8 个文件，合计不超过 16 MiB。仅复制所选文件，不授权访问所在文件夹。
+      operation: file.pick
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/file.pick
+      permissions:
+        device:
+          resourceType: device
+          action: file.pick
+    file.export:
+      kind: application
+      entry: keeco-system-android-files
+      version: 1.0.0
+      title: 导出文件
+      description: 由你选择保存位置，另存一份已授权的附件。导出不需要文件夹读取权限。
+      operation: file.export
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/file.export
+      permissions:
+        device:
+          resourceType: device
+          action: file.export
+    files.export:
+      kind: application
+      entry: keeco-system-android-files
+      version: 1.0.0
+      title: 批量导出文件
+      description: 在系统中选择一个文件夹，另存 2 至 8 份已授权附件的副本，合计不超过 16 MiB。仅本次读写所选文件夹，检查重名并读回核对新副本。不保留目录授权。若未全部确认，请先检查文件夹，不要自动重试。
+      operation: files.export
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/files.export
+      permissions:
+        device:
+          resourceType: device
+          action: files.export
+    folder.grant:
+      kind: application
+      entry: keeco-system-android-files
+      version: 1.0.0
+      title: 选择可访问的文件夹
+      description: 在系统选择器中为本机当前账号授予文件夹和子文件夹的只读访问权，直到撤回。
+      operation: folder.grant
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/folder.grant
+      permissions:
+        device:
+          resourceType: device
+          action: folder.grant
+    folders.read:
+      kind: application
+      entry: keeco-system-android-files
+      version: 1.0.0
+      title: 查看已授权的文件夹
+      description: 仅列出当前账号在本机获准访问的文件夹名称和引用，不读取文件内容。
+      operation: folders.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/folders.read
+      permissions:
+        device:
+          resourceType: device
+          action: folders.read
+    folder.list:
+      kind: application
+      entry: keeco-system-android-files
+      version: 1.0.0
+      title: 列出文件夹内容
+      description: 你确认后，列出授权目录下一级的名称、类型和可用的大小与修改时间。
+      operation: folder.list
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/folder.list
+      permissions:
+        device:
+          resourceType: device
+          action: folder.list
+    folder.fetch:
+      kind: application
+      entry: keeco-system-android-files
+      version: 1.0.0
+      title: 取用文件夹里的文件
+      description: 你确认后，将所选目录中的一个文件复制为当前会话的附件，单个文件最大 16 MiB。
+      operation: folder.fetch
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/folder.fetch
+      permissions:
+        device:
+          resourceType: device
+          action: folder.fetch
+    folder.revoke:
+      kind: application
+      entry: keeco-system-android-files
+      version: 1.0.0
+      title: 撤回文件夹授权
+      description: 撤回当前账号在本机的这项授权。原文件和已导入的附件都会保留。
+      operation: folder.revoke
+      availability: host
+      effect: idempotent
+      input:
+        $ref: schemas/operations.json#/$defs/folder.revoke
+      permissions:
+        device:
+          resourceType: device
+          action: folder.revoke

@@ -120,6 +120,10 @@
   align-items: center;
   min-height: 75px;
   gap: var(--keeco-space-3);
+  &.keeco-list-item-button > span:first-child img {
+    width: var(--keeco-space-8);
+    height: auto;
+  }
   > span:first-child {
     display: grid;
     place-items: center;
@@ -151,5 +155,26 @@
   small {
     font-size: inherit;
     color: var(--keeco-mobile-secondary);
+  }
+}
+.mobile-web-plugin {
+  display: grid;
+  gap: var(--keeco-space-2);
+  p {
+    margin: 0;
+    color: var(--keeco-mobile-secondary);
+  }
+  .keeco-list-item-button {
+    justify-content: space-between;
+    min-height: var(--keeco-touch-target);
+    svg {
+      flex: none;
+    }
+  }
+  a {
+    display: flex;
+    align-items: center;
+    min-height: var(--keeco-touch-target);
+    color: var(--keeco-mobile-accent);
   }
 }

@@ -12,3 +12,27 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.feishu-phone-authorization {
+  display: grid;
+  justify-items: center;
+  gap: var(--keeco-space-2);
+  text-align: center;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  margin-block: var(--keeco-space-3);
+}
+.feishu-phone-authorization strong {
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-text-heading);
+}
+.connection-review:has(.feishu-phone-authorization) > .keeco-button {
+  display: flex;
+  width: fit-content;
+  margin-inline: auto;
+}
+.feishu-consent-account {
+  display: block;
+  margin-block-start: var(--keeco-space-3);
+  text-align: center;
+  color: var(--keeco-color-text-heading);
+}

@@ -1,6 +1,8 @@
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { createServer, loadConfigFromFile } from 'vite';
+import { createServer, loadConfigFromFile, normalizePath } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
 import {
   allowHttpDevelopmentSessionCookies,
@@ -42,18 +44,57 @@ describe('personal-local development entry', () => {
     }
   }
 
-  it('reloads the dev resolver when workspace exports change', async ({ onTestFinished }) => {
+  async function loadDevConfig() {
     const root = import.meta.dirname;
     vi.stubEnv('KEECO_DEV_API_CONFIG', resolve(root, '../../config/example.yaml'));
-    onTestFinished(() => vi.unstubAllEnvs());
-    const config = await loadConfigFromFile(
-      { command: 'serve', mode: 'development' },
-      resolve(root, 'vite.config.ts')
-    );
+    try {
+      return await loadConfigFromFile(
+        { command: 'serve', mode: 'development' },
+        resolve(root, 'vite.config.ts')
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+
+  it('reloads the dev resolver when workspace exports change', async () => {
+    const config = await loadDevConfig();
     const watched = config?.dependencies.map((file) => resolve(file));
     for (const name of ['plugins', 'contracts']) {
-      expect(watched).toContain(resolve(root, '../../packages', name, 'package.json'));
+      expect(watched).toContain(
+        resolve(import.meta.dirname, '../../packages', name, 'package.json')
+      );
     }
+  });
+
+  it('recovers when tsc emits a new contracts module after its importer', async ({
+    onTestFinished
+  }) => {
+    const repo = await realpath(await mkdtemp(resolve(tmpdir(), 'keeco-vite-contracts-')));
+    onTestFinished(() => rm(repo, { recursive: true, force: true }));
+    const root = resolve(repo, 'src/client');
+    const dist = resolve(repo, 'packages/contracts/dist');
+    await mkdir(root, { recursive: true });
+    await mkdir(dist, { recursive: true });
+    const entry = resolve(dist, 'index.js');
+    await writeFile(entry, "export * from './new.js';");
+    const config = await loadDevConfig();
+    const server = await createServer({
+      root,
+      configFile: false,
+      plugins: config?.config.plugins?.filter(
+        (plugin) => plugin && 'name' in plugin && plugin.name === 'keeco-watch-contracts'
+      ),
+      optimizeDeps: { noDiscovery: true },
+      server: { middlewareMode: true, hmr: false, fs: { allow: [repo] } }
+    });
+    onTestFinished(() => server.close());
+    const transform = () =>
+      server.environments.client.transformRequest('/@fs/' + normalizePath(entry));
+    await expect(transform()).rejects.toThrow('Failed to resolve import "./new.js"');
+    await vi.waitFor(() => expect(server.watcher.getWatched()[dist]).toContain('index.js'));
+    await writeFile(resolve(dist, 'new.js'), 'export const value = 1;');
+    await vi.waitFor(async () => expect((await transform())?.code).toContain('/dist/new.js'));
   });
 
   it('opens the host browser origin from the Vite port while preserving navigation', async () => {

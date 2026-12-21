@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-steps
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 计步器
+  description: 读取系统计步传感器自本次开机以来的累计步数。重启后重新计数。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Step counter
+      description: Read the step count reported by the device sensor since the last reboot. The count resets on restart.
+  tags:
+    zh-CN:
+      - Android
+      - 计步器
+      - 步数
+    en:
+      - Android
+      - Step counter
+      - Steps
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-steps
+        name: '@keeco/plugins/android-steps'
+  platforms: [android]
+  operations:
+    steps.counter:
+      kind: application
+      entry: keeco-system-android-steps
+      version: 1.0.0
+      title: 读取开机累计步数
+      description: 经你允许后，读取计步传感器自本次开机起累计的步数。
+      operation: steps.counter
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/steps.counter
+      permissions:
+        device:
+          resourceType: device
+          action: steps.counter

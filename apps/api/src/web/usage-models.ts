@@ -175,14 +175,9 @@ export async function composeUsageAndModels(d: SessionCatalogScope) {
     pool && postgresEngine(pool, { detached: true })
   );
 
-  // Identity resolution for admission (P01 batch 42 + enterprise batch 44):
-  // channel-only providers resolve through the durable binding; enterprise
-  // providers (feishu/wecom/dingtalk) resolve through the enabled-provider
-  // corp → tenant mapping over enterprise_auth_settings (0059) plus the
-  // binding in that tenant — the legacy ResolveActor contract verbatim.
   const channelIdentityResolver: ChannelIdentityResolver = pool
     ? {
-        resolveActor: async (provider, providerTenantId, providerUserId) => {
+        resolveActor: async (provider, providerTenantId, providerUserId, providerAccountId) => {
           try {
             return await resolveChannelActor(
               {
@@ -210,7 +205,8 @@ export async function composeUsageAndModels(d: SessionCatalogScope) {
               },
               provider,
               providerTenantId,
-              providerUserId
+              providerUserId,
+              providerAccountId
             );
           } catch (error) {
             if (error instanceof ChannelBindingError && error.code === 'channel_identity_unbound')

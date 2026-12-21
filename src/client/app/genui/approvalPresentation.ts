@@ -336,10 +336,10 @@ export function describeApprovalResult(item: SessionItemView, items: readonly Se
   const request = describeApprovalDetails(item, items, false);
   if (!request) return null;
   const decidedAt = record(record(item.payload)?.approval)?.decidedAt;
-  const outcome =
-    status === 'approved' && request.category === 'device'
-      ? deviceOutcome(record(item.payload)?.tool, presentCall(item.payload).output)
-      : undefined;
+  const call = status === 'approved' && request.category === 'device' && presentCall(item.payload);
+  const outcome = call
+    ? deviceOutcome(record(item.payload)?.tool, call.output, record(call.input)?.ref)
+    : undefined;
   return {
     ...(typeof decidedAt === 'string' && Number.isFinite(Date.parse(decidedAt))
       ? { decidedAt }

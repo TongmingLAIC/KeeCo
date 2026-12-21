@@ -1,3 +1,4 @@
+import { mountDesktopSystemPlugins } from '../desktop-system-plugins.js';
 import { ownerItemSessionOwnedTools } from '../owner-item-tools.js';
 import { openSqliteEgressAuditStore } from '@keeco/connections';
 import { Inject } from '@keeco/cordis';
@@ -819,8 +820,18 @@ export async function composeRuntime(d: BootScope) {
       projection: starmapProjection
     }
   ]);
+  const desktopSystem = await mountDesktopSystemPlugins({
+    platform: d.hostPlatform,
+    composition: runtime.composition,
+    channel: options.hostProfile === 'mobile' ? undefined : options.hostKey,
+    nativeComputer: !!nativeComputer,
+    authority: d.localHostPlugin,
+    installationId: (key) => d.hostInstallationIds.get(key),
+    owner: () => owners.current()
+  });
   return {
     runtime,
+    desktopSystem,
     nativeComputer,
     commandPlugins,
     permissionPolicy,

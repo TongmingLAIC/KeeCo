@@ -1,0 +1,208 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: macos-terminal
+  version: 1.0.0
+  icon: icon.svg
+  title: macOS 本机终端
+  description: 在有权访问的会话或项目中打开交互终端，查看输出并输入命令。停用后结束关联的终端进程。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: macOS local terminal
+      description: Open interactive terminals in authorized sessions or projects, view output and enter commands. Disabling this plugin ends its terminal processes.
+  tags:
+    zh-CN:
+      - macOS
+      - 命令行
+      - 终端
+    en:
+      - macOS
+      - Shell
+      - Terminal
+spec:
+  patches:
+    insert:
+      - id: keeco-system-macos-terminal
+        name: '@keeco/plugins/macos-terminal'
+  platforms:
+    - macos
+  operations:
+    terminal.environment:
+      kind: application
+      entry: keeco-system-macos-terminal
+      version: 1.0.0
+      title: 查看终端环境
+      description: 查看可用的命令行程序。
+      operation: terminal.environment
+      availability: host
+      effect: none
+      permissions:
+        terminal:
+          resourceType: terminal
+          action: terminal.read
+    terminal.list:
+      kind: application
+      entry: keeco-system-macos-terminal
+      version: 1.0.0
+      title: 列出终端
+      description: 列出当前工作区中的终端。
+      operation: terminal.list
+      availability: host
+      effect: none
+      permissions:
+        terminal:
+          resourceType: terminal
+          action: terminal.read
+    terminal.create:
+      kind: application
+      entry: keeco-system-macos-terminal
+      version: 1.0.0
+      title: 新建终端
+      description: 在核准的工作目录启动交互终端。
+      operation: terminal.create
+      availability: host
+      effect: external-unknown
+      permissions:
+        terminal:
+          resourceType: terminal
+          action: terminal.control
+    terminal.read:
+      kind: application
+      entry: keeco-system-macos-terminal
+      version: 1.0.0
+      title: 读取终端
+      description: 查看本人终端的输出和状态。
+      operation: terminal.read
+      availability: host
+      effect: none
+      permissions:
+        terminal:
+          resourceType: terminal
+          action: terminal.read
+    terminal.attach:
+      kind: application
+      entry: keeco-system-macos-terminal
+      version: 1.0.0
+      title: 连接终端
+      description: 连接已授权的终端会话。
+      operation: terminal.attach
+      availability: host
+      effect: external-unknown
+      permissions:
+        terminal:
+          resourceType: terminal
+          action: terminal.control
+    terminal.write:
+      kind: application
+      entry: keeco-system-macos-terminal
+      version: 1.0.0
+      title: 输入命令
+      description: 将输入发送到当前终端，可执行本机命令。
+      operation: terminal.write
+      availability: host
+      effect: external-unknown
+      permissions:
+        terminal:
+          resourceType: terminal
+          action: terminal.control
+    terminal.resize:
+      kind: application
+      entry: keeco-system-macos-terminal
+      version: 1.0.0
+      title: 调整终端大小
+      description: 修改终端行列数。
+      operation: terminal.resize
+      availability: host
+      effect: external-unknown
+      permissions:
+        terminal:
+          resourceType: terminal
+          action: terminal.control
+    terminal.rename:
+      kind: application
+      entry: keeco-system-macos-terminal
+      version: 1.0.0
+      title: 重命名终端
+      description: 更新终端的显示名称。
+      operation: terminal.rename
+      availability: host
+      effect: external-unknown
+      permissions:
+        terminal:
+          resourceType: terminal
+          action: terminal.control
+  publicActions:
+    terminal.environment:
+      order: 1
+      requirements: 需使用本机所有者身份，并通过会话或项目访问检查。
+      metadata:
+        i18n:
+          en:
+            title: View terminal environment
+            description: List available shells.
+            requirements: Requires the device owner and access to the session or project.
+    terminal.list:
+      order: 2
+      requirements: 需使用本机所有者身份，并通过会话或项目访问检查。
+      metadata:
+        i18n:
+          en:
+            title: List terminals
+            description: List terminals in this workspace.
+            requirements: Requires the device owner and access to the session or project.
+    terminal.create:
+      order: 3
+      requirements: 需使用本机所有者身份，并通过会话或项目访问检查。
+      metadata:
+        i18n:
+          en:
+            title: Create terminal
+            description: Start an interactive terminal in the approved working directory.
+            requirements: Requires the device owner and access to the session or project.
+    terminal.read:
+      order: 4
+      requirements: 需使用本机所有者身份，并通过会话或项目访问检查。
+      metadata:
+        i18n:
+          en:
+            title: Read terminal
+            description: View the output and state of your terminal.
+            requirements: Requires the device owner and access to the session or project.
+    terminal.attach:
+      order: 5
+      requirements: 需使用本机所有者身份，并通过会话或项目访问检查。
+      metadata:
+        i18n:
+          en:
+            title: Attach terminal
+            description: Connect to an authorized terminal session.
+            requirements: Requires the device owner and access to the session or project.
+    terminal.write:
+      order: 6
+      requirements: 需使用本机所有者身份，并通过会话或项目访问检查。
+      metadata:
+        i18n:
+          en:
+            title: Write to terminal
+            description: Send input to the terminal. Commands run on this computer.
+            requirements: Requires the device owner and access to the session or project.
+    terminal.resize:
+      order: 7
+      requirements: 需使用本机所有者身份，并通过会话或项目访问检查。
+      metadata:
+        i18n:
+          en:
+            title: Resize terminal
+            description: Change terminal rows and columns.
+            requirements: Requires the device owner and access to the session or project.
+    terminal.rename:
+      order: 8
+      requirements: 需使用本机所有者身份，并通过会话或项目访问检查。
+      metadata:
+        i18n:
+          en:
+            title: Rename terminal
+            description: Change the terminal display name.
+            requirements: Requires the device owner and access to the session or project.

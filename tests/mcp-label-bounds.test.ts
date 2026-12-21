@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundedMcpLabel } from '../packages/protocol-mcp/src/mcp-label.ts';
+import { boundedMcpLabel } from '../packages/protocol-mcp/src/mcp-label.js';
 
 describe('boundedMcpLabel', () => {
   it('keeps a short label', () => {

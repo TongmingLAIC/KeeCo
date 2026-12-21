@@ -1,6 +1,7 @@
 import { z, ZodError } from 'zod';
 import { systemCalendarEvent } from '@keeco/contracts';
-import { ConnectorInvokeError, type ConnectorDefinition } from '@keeco/connections';
+import type { ConnectorDefinition } from '@keeco/connections';
+import { ConnectorInvokeError } from '@keeco/connections/portable';
 
 const calendarPageLimit = () =>
   new ConnectorInvokeError(

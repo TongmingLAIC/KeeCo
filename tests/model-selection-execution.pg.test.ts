@@ -163,6 +163,27 @@ describePg('authorized model selection through production assemblies', () => {
         Array.isArray(foreignCookies) ? foreignCookies[0] : foreignCookies
       )?.split(';')[0];
       if (!foreignCookie) throw new Error('foreign session missing');
+      const catalog = (session: string) =>
+        api!.app.inject({
+          method: 'POST',
+          url: '/api/v1/session-catalog/search',
+          headers: { cookie: session },
+          payload: { kind: 'model', query: 'Choice' }
+        });
+      const ownModels = await catalog(cookie);
+      expect(ownModels.statusCode, ownModels.body).toBe(200);
+      expect(
+        ownModels
+          .json()
+          .items.map((row: { id: string }) => row.id)
+          .sort()
+      ).toEqual([...catalogIds].sort());
+      expect(ownModels.body).not.toMatch(
+        /fixture-key|protocolCapabilities|providerId|127\.0\.0\.1/
+      );
+      const foreignModels = await catalog(foreignCookie);
+      expect(foreignModels.statusCode, foreignModels.body).toBe(200);
+      expect(foreignModels.json()).toMatchObject({ items: [], unavailableSources: [] });
       const forbidden = await api.app.inject({
         method: 'POST',
         url: '/api/v1/runs',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitThinkTaggedContent } from '../src/client/shared/api/thinkTags.ts';
+import { splitThinkTaggedContent } from '../src/client/shared/api/thinkTags.js';
 
 describe('splitThinkTaggedContent', () => {
   it('keeps an ordinary reasoning block out of the reply', () => {

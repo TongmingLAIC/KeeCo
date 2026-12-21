@@ -1,0 +1,17 @@
+{
+  "$defs": {
+    "app.open": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "packageName": {
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"
+        }
+      },
+      "required": ["packageName"],
+      "additionalProperties": false
+    }
+  }
+}

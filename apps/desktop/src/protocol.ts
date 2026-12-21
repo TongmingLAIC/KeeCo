@@ -252,6 +252,8 @@ export const CONTROL_OPS = [
   'vault.remove',
   'file.resolve',
   'file.openManaged',
+  'file.deliverManaged',
+  'file.commitManaged',
   'project.choose',
   'meeting.open',
   'agenda.reminders',
@@ -273,6 +275,7 @@ export interface ControlErrorBody {
 
 export interface ControlHostInfo {
   nativeComputer?: { binaryPath: string; sha256: string; controllerPid: number };
+  systemAudioCapture?: boolean;
   /** Enables user-only PTYs in this host's managed backend, never renderer IPC execution. */
   userTerminals?: boolean;
   appVersion: string;

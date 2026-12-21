@@ -1,0 +1,88 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-location
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 位置
+  description: 获准后读取手机当前位置和地名，可选择仅提供大致位置。可在 Apple 地图搜索地点、估算路线或查看目的地。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Location
+      description: Read an exact or approximate location with permission. Search places, estimate routes or open destinations in Apple Maps.
+  tags:
+    zh-CN:
+      - iOS
+      - 位置
+    en:
+      - iOS
+      - Location
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-location
+        name: '@keeco/plugins/ios-location'
+  platforms: [ios]
+  operations:
+    location.read:
+      kind: application
+      entry: keeco-system-ios-location
+      version: 1.0.0
+      title: 读取当前位置
+      description: 读取手机当前的位置和地名，每次读取都由你在手机上确认。
+      operation: location.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/location.read
+      permissions:
+        device:
+          resourceType: device
+          action: location.read
+    maps.search:
+      kind: application
+      entry: keeco-system-ios-location
+      version: 1.0.0
+      title: 搜索地图地点
+      description: 在 iOS 上将地名或地址交给 Apple 地图搜索，返回最多 5 个地点的名称、地址和坐标，供你核对。
+      operation: maps.search
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/maps.search
+      permissions:
+        device:
+          resourceType: device
+          action: maps.search
+    maps.route:
+      kind: application
+      entry: keeco-system-ios-location
+      version: 1.0.0
+      title: 估算路线
+      description: 在 iOS 上使用 Apple 地图估算从当前位置驾车或步行到指定坐标的距离和耗时。
+      operation: maps.route
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/maps.route
+      permissions:
+        device:
+          resourceType: device
+          action: maps.route
+    maps.open:
+      kind: application
+      entry: keeco-system-ios-location
+      version: 1.0.0
+      title: 打开地图路线
+      description: 将目的地交给 Apple 地图，由你确认路线和是否开始导航。
+      operation: maps.open
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/maps.open
+      permissions:
+        device:
+          resourceType: device
+          action: maps.open

@@ -43,6 +43,7 @@ export function TerminalLauncher({
     setEnvironment(undefined);
     const check = () => {
       setChecking(true);
+      setExisting([]);
       // A stale refusal must not sit under the re-check indicator.
       setFailure('');
       void apiQuery<UserTerminalEnvironment>('/api/v1/user-terminals/environment', {
@@ -92,6 +93,7 @@ export function TerminalLauncher({
     return value;
   };
   const refreshMenu = async () => {
+    setExisting([]);
     try {
       await discover();
       const result = await apiQuery<{ terminals: UserTerminalInfo[] }>('/api/v1/user-terminals', {
@@ -132,6 +134,7 @@ export function TerminalLauncher({
         [
           'terminal_limit',
           'terminal_unavailable',
+          'terminal_plugin_unavailable',
           'terminal_shell_unavailable',
           'terminal_closed',
           'terminal_request_conflict'
@@ -143,6 +146,7 @@ export function TerminalLauncher({
           !submitted ||
           [
             'terminal_unavailable',
+            'terminal_plugin_unavailable',
             'terminal_shell_unavailable',
             'terminal_directory_unavailable',
             'terminal_session_denied',

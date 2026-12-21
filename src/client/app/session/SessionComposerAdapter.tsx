@@ -17,6 +17,8 @@ import { createRemoteSessionAttachments } from './remoteSessionAttachments';
 import { liveRemoteActions } from './remoteSessionActions';
 import { remoteComposerKey, useRemoteComposerOptions } from './useRemoteComposerOptions';
 import { useMobileMediaPicker } from './useMobileMediaPicker';
+import { MobileDraftEntryContext } from '../useMobileDraftEntry';
+import { HomeSelectionContext } from '../homeSelection';
 import { useSessionApi, useRemoteSession, useSessionSubmission } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
@@ -218,6 +220,7 @@ function goalControlTargets(
 }
 
 export interface SessionComposerSurface {
+  projectPicker?: JSX.Element | null;
   composer: JSX.Element;
   pluginMentions?: { options: SessionPluginMention[]; loading: boolean };
   ready: boolean;
@@ -460,12 +463,6 @@ export default function SessionComposerAdapter({
           }))
         : loadSessionAttachmentRefs(userId, scope)
   });
-  const mobileMedia = useMobileMediaPicker(
-    attachmentsApi.importAttachment,
-    Boolean(locked) || !signedIn || Boolean(remoteSession && !remoteAttachmentsAllowed),
-    operationScope,
-    (text) => setValue((current) => (current.trim() ? current + '\n' + text : text))
-  );
   const {
     attachments,
     restoreSettled: attachmentRestoreSettled,
@@ -853,6 +850,9 @@ export default function SessionComposerAdapter({
       modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId,
     scopeKey: authSubjectId(user)
   });
+  const defaultModelIssue =
+    readLocalModels && modelId === 'auto' ? defaultModel.errorMessage : undefined;
+  const defaultModelReadFailed = Boolean(defaultModelIssue && defaultModel.isError);
   const draftAdvice = Boolean(session.state.session?.agentDraftTarget);
   const automaticModel = useAutomaticModelChoice(
     readLocalModels && !agentId && !draftAdvice ? authSubjectId(user) : undefined,
@@ -1568,7 +1568,116 @@ export default function SessionComposerAdapter({
   const contributionNavigationReason = contributions.find(
     (entry) => entry.navigationDisabledReason
   )?.navigationDisabledReason;
+  const existingSession = session.state.session;
+  const awaitingSession =
+    !remoteSession &&
+    scope.startsWith('session:') &&
+    (session.state.status !== 'ready' ||
+      !existingSession ||
+      scope !== 'session:' + existingSession.id);
+  const incomingDisabled =
+    Boolean(locked || editingQueued || projectConflict || session.pendingFirstMessage) ||
+    !signedIn ||
+    !authSubjectId(user) ||
+    !attachmentRestoreSettled ||
+    awaitingSession ||
+    session.submitting ||
+    draftPreparing ||
+    preparingFresh ||
+    draftAdvice ||
+    Boolean(remoteSession && !remoteAttachmentsAllowed);
+  const appendIncoming = (text: string) => {
+    const visible = activeScope.current === operationScope;
+    const current = visible ? valueRef.current : loadSessionDraft(userId, scope);
+    const next = current.trim() ? current + '\n' + text : text;
+    saveSessionDraft(userId, scope, next);
+    if (visible) {
+      valueRef.current = next;
+      setValue(next);
+    }
+  };
+  const composerVisible = () =>
+    Boolean(
+      composerInput.current &&
+      !composerInput.current.closest('[hidden],[inert],[aria-hidden="true"]')
+    );
+  const mobileMedia = useMobileMediaPicker(
+    attachmentsApi.importAttachment,
+    incomingDisabled,
+    operationScope,
+    appendIncoming,
+    {
+      owner: authSubjectId(user),
+      remote: Boolean(remoteSession),
+      shareFiles:
+        !remoteSession && submitRefs.length === attachments.length ? submitRefs : undefined,
+      onShareError: setNotice,
+      active: composerVisible
+    }
+  );
+  const homeSelection = useContext(HomeSelectionContext);
+  const draftEntry = useContext(MobileDraftEntryContext);
+  const entryNotice = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (
+      (!homeSelection && !draftEntry) ||
+      !isLocalOwner(user) ||
+      !userId ||
+      incomingDisabled ||
+      mobileMedia.busy ||
+      remoteSession ||
+      existingSession ||
+      scope !== 'new' ||
+      !modelSelectionActive ||
+      location.pathname !== '/' ||
+      location.search ||
+      location.state ||
+      capabilitiesScope !== operationScope ||
+      activeScope.current !== operationScope ||
+      !composerVisible()
+    )
+      return;
+    if (draftEntry && draftEntry.ownerId === user.ownerId) {
+      if (!mobileMedia.readyForEntry) return;
+      const destination = draftEntry.take();
+      if (!destination) return;
+      const warn = (message: string) => {
+        entryNotice.current = interfaceCopy(message);
+        setNotice(entryNotice.current);
+      };
+      if (mobileMedia.unfinished || mobileMedia.incomingShare) {
+        warn('请先完成待处理的附件，再从系统入口重试。');
+        return;
+      }
+      const pick =
+        destination === 'photo'
+          ? mobileMedia.nativeCapture?.photo
+          : destination === 'photos'
+            ? mobileMedia.selectPhotos
+            : mobileMedia.selectFile;
+      if (pick) {
+        if (entryNotice.current && notice === entryNotice.current) setNotice(undefined);
+        entryNotice.current = undefined;
+        pick();
+      } else
+        warn(
+          destination === 'photo'
+            ? '当前无法拍照，请检查相机和相机插件。'
+            : destination === 'photos'
+              ? '当前无法选择照片，请检查照片插件。'
+              : '当前无法选择文件，请检查文件插件。'
+        );
+      return;
+    }
+    if (!homeSelection || user.ownerId !== homeSelection.ownerId) return;
+    homeSelection.receive((text) => {
+      if (text) appendIncoming(text);
+      composerInput.current?.focus();
+    });
+  });
   const projectSwitchBlocked =
+    mobileMedia.busy ||
+    mobileMedia.unfinished ||
     contributionCreating ||
     pickingFolder ||
     draftPreparing ||
@@ -1616,6 +1725,8 @@ export default function SessionComposerAdapter({
   currentSnapshotRef.current = currentSnapshot;
   const canCarryDraftRef = useRef<() => boolean>(() => true);
   canCarryDraftRef.current = () =>
+    !mobileMedia.busy &&
+    !mobileMedia.unfinished &&
     attachmentRestoreSettled &&
     !attachments.some((item) => item.state === 'uploading' || !item.attachment);
   navigationGuardRef.current = () => {
@@ -1684,14 +1795,8 @@ export default function SessionComposerAdapter({
       setNotice(projectMessage(cause));
     }
   }
-  const existingSession = session.state.session;
-  const awaitingSession =
-    !remoteSession &&
-    scope.startsWith('session:') &&
-    (session.state.status !== 'ready' ||
-      !existingSession ||
-      scope !== 'session:' + existingSession.id);
-  const submitBlocked = Boolean(locked) || awaitingSession;
+  const submitBlocked =
+    Boolean(locked) || awaitingSession || mobileMedia.busy || mobileMedia.unfinished;
   const currentProjectId = existingSession?.projectId ?? projectContext?.projectId ?? null;
   const projectAssignmentBlocked =
     projectSwitchBlocked ||
@@ -1709,16 +1814,20 @@ export default function SessionComposerAdapter({
     (compactViewport && session.submitting && session.outgoingMessage === value.trim());
   const inputDisabled =
     draftPreparing || preparingFresh || presentingMessage || Boolean(locked) || !signedIn;
-  const mobileProjectStart = mobileStart && Boolean(currentProjectId) && !externalProvider;
+  const mobileProjectStart = mobileStart && !externalProvider;
+  const mobileHomePicker = compactViewport && Boolean(renderSurface) && !externalProvider;
   const projectChrome =
     signedIn && projectContext && !existingSession && !presentingFirstMessage ? (
       <div
         className="sess-project-context"
-        hidden={compactViewport && !mobileProjectStart}
+        hidden={compactViewport && !mobileProjectStart && !mobileHomePicker}
         aria-label={interfaceCopy('项目上下文')}
       >
         <ProjectPicker
           projectId={currentProjectId}
+          {...(compactViewport && !currentProjectId
+            ? { triggerLabel: interfaceCopy('未归入项目') }
+            : {})}
           disabled={projectAssignmentBlocked}
           onSelect={(project) => void selectProject(project)}
         />
@@ -3141,11 +3250,13 @@ export default function SessionComposerAdapter({
           {mobileMedia.error && compactViewport ? (
             <MobileAttachmentError
               message={mobileMedia.error}
+              resumeImport={mobileMedia.unfinished}
               onRetry={mobileMedia.retry}
               onRemove={mobileMedia.dismiss}
             />
           ) : null}
-          {notice ||
+          {mobileMedia.exportNotice ||
+          notice ||
           workspaceCommandError ||
           (mobileMedia.error && !compactViewport) ||
           skillLaunchBlocked ||
@@ -3154,6 +3265,18 @@ export default function SessionComposerAdapter({
           skillVersionUpdated ||
           runtimeModeDrift ? (
             <div className="sess-composer-notices">
+              {mobileMedia.exportNotice && (
+                <StatusNotice as="p" tone={mobileMedia.exportNotice.tone} className="sess-notice">
+                  {mobileMedia.exportNotice.message}
+                  <ControlButton
+                    htmlType="button"
+                    className="sess-text-button"
+                    onClick={mobileMedia.dismissExport}
+                  >
+                    {interfaceCopy('知道了')}
+                  </ControlButton>
+                </StatusNotice>
+              )}
               {notice ? (
                 <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
                   {notice}
@@ -3167,6 +3290,22 @@ export default function SessionComposerAdapter({
               {mobileMedia.error && !compactViewport ? (
                 <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
                   {mobileMedia.error}
+                  {mobileMedia.retry && (
+                    <ControlButton
+                      htmlType="button"
+                      className="sess-text-button"
+                      onClick={mobileMedia.retry}
+                    >
+                      {interfaceCopy('重试')}
+                    </ControlButton>
+                  )}
+                  <ControlButton
+                    htmlType="button"
+                    className="sess-text-button"
+                    onClick={mobileMedia.dismiss}
+                  >
+                    {interfaceCopy('关闭错误提示')}
+                  </ControlButton>
                 </StatusNotice>
               ) : null}
               {skillLaunchBlocked ? (
@@ -3443,7 +3582,7 @@ export default function SessionComposerAdapter({
                   {mainPath.split(/[/\\]/).pop() || mainPath}
                 </ControlButton>
               ) : (
-                !mobileProjectStart && projectChrome
+                !mobileHomePicker && !mobileProjectStart && projectChrome
               )
             }
             attachedTop={
@@ -3676,10 +3815,16 @@ export default function SessionComposerAdapter({
             onSubmit={async () => {
               await handleSubmit();
             }}
+            nativeCapture={mobileMedia.nativeCapture}
+            incomingShare={mobileMedia.incomingShare}
+            onExportAttachments={mobileMedia.exportAttachments}
+            onShareAttachments={mobileMedia.shareAttachments}
             onSelectPhotos={mobileMedia.selectPhotos}
             attachmentPickerBusy={mobileMedia.busy}
             onSelectFiles={mobileMedia.selectFile}
-            onFilesSelected={preparingFresh || draftAdvice ? undefined : handleFiles}
+            onFilesSelected={
+              preparingFresh || draftAdvice || mobileMedia.unfinished ? undefined : handleFiles
+            }
             attachments={attachments}
             onAttachmentPreview={setPreviewAttachment}
             onAttachmentRemove={removeAttachment}
@@ -3703,7 +3848,11 @@ export default function SessionComposerAdapter({
                         ? interfaceCopy('继续输入以追加到当前任务')
                         : busy || waitingToStart
                           ? interfaceCopy('继续输入以排队后续修改')
-                          : interfaceCopy('输入消息或任务…')
+                          : interfaceCopy(
+                              compactViewport && renderSurface
+                                ? '给 KeeCo 发消息'
+                                : '输入消息或任务…'
+                            )
             }
             submitLabel={
               reverseDelivery && modifierPressed
@@ -3775,18 +3924,22 @@ export default function SessionComposerAdapter({
                   submitBlocked
             }
             models={models.data ?? []}
-            modelsLoading={models.isFetching}
+            modelsLoading={defaultModelReadFailed ? defaultModel.isFetching : models.isFetching}
             modelsError={
-              readLocalModels && models.error
-                ? interfaceCopy('模型目录读取失败，请重试。')
-                : undefined
+              defaultModelReadFailed
+                ? defaultModelIssue
+                : readLocalModels && models.error
+                  ? interfaceCopy('模型目录读取失败，请重试。')
+                  : undefined
             }
             modelExpired={fixedModelExpired}
-            modelUnavailableReason={
-              readLocalModels && modelId === 'auto' ? defaultModel.errorMessage : undefined
-            }
+            modelUnavailableReason={defaultModelReadFailed ? undefined : defaultModelIssue}
             onModelsConfigure={() => navigate('/settings/models?tab=services')}
             onModelsReload={() => {
+              if (defaultModelReadFailed) {
+                void defaultModel.refetch({ cancelRefetch: false });
+                return;
+              }
               void models.refetch();
               models.reloadProviders();
               void defaultModel.refetch();
@@ -3920,6 +4073,7 @@ export default function SessionComposerAdapter({
   const surface = renderSurface
     ? renderSurface({
         composer,
+        projectPicker: mobileHomePicker ? projectChrome : null,
         ...(homeMentionsEnabled
           ? {
               pluginMentions: {

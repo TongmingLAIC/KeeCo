@@ -13,24 +13,42 @@ import {
 } from '@keeco/protocol-mcp/sdk';
 import { z } from 'zod';
 import { token, range } from './domain-protocol.js';
+import { sheetInput, sheetRectangle } from './domain-writers.js';
 import { registerFeishuInboxMcpTools } from './inbox-mcp.js';
 import { registerCatalogTool } from './catalog-request.js';
 import type { CatalogTool } from './catalog.js';
 import { feishuMcpTools } from './mcp-tools.js';
+import { tablePath, recordsPath, fieldName, recordFields as fields } from './table-mcp.js';
+import { transferFile, transferLimit } from './drive-mcp.js';
+import { localCatalog } from './local-catalog.js';
 
-interface OfficeRequest {
+export interface OfficeRequest {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   path: string;
   params?: Record<string, string | number | boolean | undefined>;
   data?: unknown;
+  transfer?: 'download' | 'upload';
+  download?(response: Response, signal: AbortSignal): Promise<Record<string, unknown>>;
   read(raw: unknown): Record<string, unknown>;
 }
+
+export type OfficeLookup = (
+  path: string,
+  params?: OfficeRequest['params']
+) => Promise<Record<string, unknown>>;
+
+export type OfficePlan =
+  | OfficeRequest
+  | ((host: {
+      exec: ConnectorExec;
+      send: (request: OfficeRequest, write: boolean) => Promise<Record<string, unknown>>;
+    }) => Promise<Record<string, unknown>>);
 
 export type RegisterFeishuOfficeTool = <S extends z.ZodObject>(
   name: string,
   description: string,
   schema: S,
-  plan: (args: z.output<S>) => OfficeRequest
+  plan: (args: z.output<S>, get: OfficeLookup) => OfficePlan | Promise<OfficePlan>
 ) => void;
 
 const text = (max: number) => z.string().min(1).max(max).regex(/\S/);
@@ -62,6 +80,8 @@ const taskFields = {
 };
 const taskChanges = z.strictObject({
   ...taskFields,
+  // Task v2 treats a zero timestamp as clearing the deadline on PATCH.
+  due: taskTime.extend({ timestamp: z.string().regex(/^(0|\d{13})$/) }).optional(),
   summary: taskFields.summary.optional(),
   completed_at: z
     .string()
@@ -357,19 +377,14 @@ function inSheet({
   data: z.output<typeof searchCells>;
 }) {
   const [sheet, coordinates] = data.find_condition.range.split('!');
-  if (sheet !== path.sheet_id || !coordinates) return false;
-  const parts = [...coordinates.matchAll(/([A-Z]+)(\d+)/g)].map(([, letters, row]) => ({
-    col: [...letters!].reduce((col, char) => col * 26 + char.charCodeAt(0) - 64, 0),
-    row: Number(row)
-  }));
-  const [from, to] = parts;
-  return (
-    !!from &&
-    !!to &&
-    from.col <= to.col &&
-    from.row <= to.row &&
-    (to.col - from.col + 1) * (to.row - from.row + 1) <= 10000
-  );
+  if (
+    sheet !== path.sheet_id ||
+    !coordinates ||
+    !sheetInput.shape.range.safeParse(coordinates).success
+  )
+    return false;
+  const { rows, columns } = sheetRectangle(coordinates);
+  return rows > 0 && columns > 0 && rows * columns <= 10000;
 }
 function cellsPath(path: z.output<typeof sheetPath>) {
   return 'sheets/v3/spreadsheets/' + path.spreadsheet_token + '/sheets/' + path.sheet_id;
@@ -471,23 +486,6 @@ function registerFiles(register: RegisterFeishuOfficeTool) {
   );
 }
 
-const tablePath = z.strictObject({
-  app_token: token.describe('多维表格标识。'),
-  table_id: token.max(50)
-});
-function recordsPath(path: z.output<typeof tablePath>) {
-  return 'bitable/v1/apps/' + path.app_token + '/tables/' + path.table_id + '/records';
-}
-const fieldName = text(200).refine(
-  (key) => !['__proto__', 'constructor', 'prototype'].includes(key)
-);
-const fields = z
-  .record(
-    fieldName,
-    z.union([z.string().max(10000), z.number(), z.boolean(), z.array(text(500)).min(1).max(100)])
-  )
-  .refine((input) => Object.keys(input).length > 0 && Object.keys(input).length <= 100)
-  .describe('按列名提供要写入的文本、数字、复选框或多选值，至少一个字段。');
 const condition = z
   .strictObject({
     field_name: fieldName,
@@ -573,7 +571,7 @@ function registerRecords(register: RegisterFeishuOfficeTool, requestId: () => st
   );
 }
 
-function requestIdentifier(exec: ConnectorExec, name: string) {
+export function requestIdentifier(exec: ConnectorExec, name: string) {
   const key = exec.authority.idempotencyKey;
   if (!key)
     throw new ConnectorInvokeError('feishu_write_authority_required', '飞书写入缺少执行标识。');
@@ -597,7 +595,7 @@ const envelope = z.object({ code: z.number().int(), data: z.unknown().optional()
 // Keep resource and pagination tokens, but never echo authentication fields into a session.
 const credentialField =
   /^(?:(?:user_|tenant_|app_)?access_token|refresh_token|app_secret|client_secret|authorization)$/i;
-async function readEnvelope(response: Response, signal: AbortSignal) {
+async function readText(response: Response, signal: AbortSignal, limit: number) {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('feishu_empty_response');
   const cancel = () => {
@@ -606,7 +604,7 @@ async function readEnvelope(response: Response, signal: AbortSignal) {
   signal.addEventListener('abort', cancel, { once: true });
   try {
     const decoder = new TextDecoder('utf8', { fatal: true });
-    let remaining = 4 * 1024 * 1024;
+    let remaining = limit;
     let text = '';
     while (true) {
       signal.throwIfAborted();
@@ -617,11 +615,15 @@ async function readEnvelope(response: Response, signal: AbortSignal) {
       if (remaining < 0) throw new Error('feishu_response_too_large');
       text += decoder.decode(value, { stream: true });
     }
-    return envelope.parse(
-      JSON.parse(text + decoder.decode(), (key, value) =>
-        credentialField.test(key) ? undefined : value
-      )
-    );
+    const length = response.headers.get('content-length');
+    const encoding = response.headers.get('content-encoding');
+    if (
+      length !== null &&
+      (!encoding || encoding === 'identity') &&
+      (!/^\d+$/.test(length) || Number(length) !== limit - remaining)
+    )
+      throw new Error('feishu_response_incomplete');
+    return text + decoder.decode();
   } finally {
     signal.removeEventListener('abort', cancel);
     await reader.cancel().catch(() => undefined);
@@ -629,7 +631,7 @@ async function readEnvelope(response: Response, signal: AbortSignal) {
   }
 }
 
-async function perform(
+export async function performFeishuRequest(
   exec: ConnectorExec,
   signal: AbortSignal,
   req: OfficeRequest,
@@ -641,15 +643,17 @@ async function perform(
     throw new ConnectorInvokeError('feishu_invalid_input', '飞书资源路径无效。');
   for (const [name, value] of Object.entries(req.params ?? {}))
     if (value !== undefined) url.searchParams.set(name, String(value));
-  const body = req.data === undefined ? undefined : JSON.stringify(req.data);
-  if (body && Buffer.byteLength(body) > 1024 * 1024)
+  const body = req.data instanceof FormData ? req.data : JSON.stringify(req.data);
+  if (typeof body === 'string' && Buffer.byteLength(body) > 1024 * 1024)
     throw new ConnectorInvokeError('feishu_invalid_input', '请求内容过长，请缩小操作范围。');
   try {
     const response = await exec.fetch(url.href, {
       method: req.method,
       signal,
       redirect: 'manual',
-      headers: { accept: 'application/json', 'content-type': 'application/json; charset=utf-8' },
+      headers: req.transfer
+        ? { accept: req.transfer === 'download' ? '*/*' : 'application/json' }
+        : { accept: 'application/json', 'content-type': 'application/json; charset=utf-8' },
       ...(body === undefined ? {} : { body })
     });
     if (response.status !== 200 || response.redirected) {
@@ -659,9 +663,42 @@ async function perform(
           'feishu_mcp_permission',
           '请确认当前账号的飞书授权和资源访问权限。'
         );
+      if (
+        req.transfer === 'upload' &&
+        !response.redirected &&
+        [400, 404, 409, 413, 415, 422, 429].includes(response.status)
+      )
+        throw new ConnectorInvokeError(
+          'feishu_upload_rejected',
+          '飞书拒绝了上传（HTTP ' + response.status + '），请核对目标、文件和调用频率。',
+          false,
+          true
+        );
       throw new Error('feishu_response_failed');
     }
-    const { code, data } = await readEnvelope(response, signal);
+    if (req.transfer === 'download') {
+      if (req.download) return await req.download(response, signal);
+      const mime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+      if (
+        !response.headers.has('content-disposition') ||
+        response.headers.has('content-range') ||
+        !['text/plain', 'text/markdown', 'text/csv', 'application/octet-stream'].includes(
+          mime ?? ''
+        ) ||
+        Number(response.headers.get('content-length')) > transferLimit
+      ) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ConnectorInvokeError(
+          'feishu_file_invalid',
+          '请选择不超过 64 KiB 的普通文本文件。'
+        );
+      }
+      return req.read(await readText(response, signal, transferLimit));
+    }
+    const text = await readText(response, signal, 4 * 1024 * 1024);
+    const { code, data } = envelope.parse(
+      JSON.parse(text, (key, value) => (credentialField.test(key) ? undefined : value))
+    );
     if ([99991668, 99991672, 99991679].includes(code))
       throw new ConnectorInvokeError(
         'feishu_mcp_permission',
@@ -720,7 +757,27 @@ export async function connectFeishuOfficeMcp(
       async (args, ctx) => {
         try {
           const signal = AbortSignal.any([exec.signal, ctx.signal, lifetime.signal]);
-          const result = await perform(exec, signal, plan(args), tool.write);
+          const action = await plan(args, (path, params) =>
+            performFeishuRequest(
+              exec,
+              signal,
+              {
+                method: 'GET',
+                path,
+                ...(params ? { params } : {}),
+                read: (raw) => z.record(z.string(), z.unknown()).parse(raw)
+              },
+              false
+            )
+          );
+          const send = (request: OfficeRequest, write: boolean) => {
+            const dispatch = () => performFeishuRequest(exec, signal, request, write);
+            return request.transfer ? transferFile(request.transfer, signal, dispatch) : dispatch();
+          };
+          const result =
+            typeof action === 'function'
+              ? await action({ exec: { ...exec, signal }, send })
+              : await send(action, tool.write);
           signal.throwIfAborted();
           return {
             structuredContent: result,
@@ -734,7 +791,9 @@ export async function connectFeishuOfficeMcp(
       }
     );
   };
-  if (selected?.operation) registerCatalogTool(register, selected.operation);
+  const local = localCatalog.get(name);
+  if (local) local.register(register, requestId);
+  else if (selected?.operation) registerCatalogTool(register, selected.operation);
   else {
     registerTasks(register, requestId);
     registerCalendarAndChats(register, requestId);

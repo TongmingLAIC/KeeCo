@@ -46,7 +46,7 @@ const range = z
   .max(40)
   .regex(/^[A-Z]{1,5}[1-9]\d{0,6}:[A-Z]{1,5}[1-9]\d{0,6}$/);
 
-function rectangle(value: string) {
+export function sheetRectangle(value: string) {
   const positions = value.split(':').map((cell) => {
     const match = /^([A-Z]+)(\d+)$/.exec(cell)!;
     let column = 0;
@@ -55,18 +55,17 @@ function rectangle(value: string) {
   });
   const first = positions[0]!,
     last = positions[1]!;
-  return { rows: last.row - first.row + 1, columns: last.column - first.column + 1, last };
+  return { rows: last.row - first.row + 1, columns: last.column - first.column + 1, first, last };
 }
 const scalar = z.union([
-  // This first writer supports only documented literal strings and numbers.
-  // Formula/mention objects and formula-shaped strings require a separate scope.
+  // Formula and mention objects require separate consent.
   z
     .string()
     .max(40_000)
     .refine((value) => !/^\s*=/.test(value)),
   z.number().finite()
 ]);
-const sheetInput = z
+export const sheetInput = z
   .object({
     spreadsheetToken: identifier.describe('电子表格 token，来自读取结果。'),
     sheetId: identifier.describe('工作表 ID。'),
@@ -80,14 +79,14 @@ const sheetInput = z
   .strict()
   .superRefine((value, context) => {
     if (!range.safeParse(value.range).success) return;
-    const dimensions = rectangle(value.range);
+    const dimensions = sheetRectangle(value.range);
     if (
       dimensions.rows < 1 ||
       dimensions.columns < 1 ||
       dimensions.rows !== value.values.length ||
       value.values.some((row) => row.length !== dimensions.columns) ||
       dimensions.rows * dimensions.columns > 10_000 ||
-      JSON.stringify(value).length > 1024 * 1024
+      Buffer.byteLength(JSON.stringify(value)) > 1024 * 1024
     ) {
       context.addIssue({ code: 'custom', message: 'A bounded, exact rectangle is required.' });
     }
@@ -231,7 +230,7 @@ export function createFeishuDomainWriter(options: FeishuDomainWriteBinding): Con
             await binding.authorizeSheetRange(selection, exec.signal)
           );
           exec.signal.throwIfAborted();
-          const { last } = rectangle(selection.range);
+          const { last } = sheetRectangle(selection.range);
           if (
             !evidence.success ||
             evidence.data.spreadsheetToken !== selection.spreadsheetToken ||
@@ -294,7 +293,7 @@ export function createFeishuDomainWriter(options: FeishuDomainWriteBinding): Con
             revision: z.number().int().nonnegative()
           })
           .parse(data);
-        const dimensions = rectangle(selected.range);
+        const dimensions = sheetRectangle(selected.range);
         if (
           receipt.spreadsheetToken !== selected.spreadsheetToken ||
           receipt.updatedRange !== `${selected.sheetId}!${selected.range}` ||

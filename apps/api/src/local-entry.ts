@@ -6,6 +6,8 @@ import {
   type LocalHostStartupStage
 } from '@keeco/contracts/local-browser-access';
 import { startHost } from './host-composition.js';
+import { bindSystemAudio } from './desktop-system-audio.js';
+import type { DesktopPluginGate } from './desktop-system-plugins.js';
 import { composeManagement } from './management.js';
 import { mountModelCatalog } from './model-catalog-host.js';
 import { openListener, type ListenScope } from './personal/listen.js';
@@ -94,6 +96,7 @@ import {
 export interface PersonalLocalRuntime {
   /** In-process authority for an embedding host; never exposed over HTTP. */
   issueLocalBootstrapProof(purpose?: LocalHostProofPurpose): string;
+  readonly systemAudio?: DesktopPluginGate;
   readonly app: FastifyInstance;
   readonly runtime: PlatformRuntime;
   readonly pluginPlatform: Awaited<ReturnType<typeof openLocalPluginHost>> | undefined;
@@ -344,16 +347,20 @@ export type LocalHostKeyChannel = HostMasterKeyProvider & {
   nativeBrowserRequest?(input: import('@keeco/contracts').NativeBrowserRequest): Promise<unknown>;
   deferHeavyMaintenance?(): Promise<boolean>;
   userTerminalsAvailable?(): Promise<boolean>;
+  systemAudioAvailable?(): Promise<boolean>;
   resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
   readonly systemProxyGeneration?: number;
   close(): Promise<void>;
   chooseProjectDirectory?(): Promise<string | null>;
   openManagedDocument?: import('@keeco/contracts').OpenDesktopManagedFile;
+  managedFileActions?(): Promise<import('@keeco/contracts').DesktopFileDelivery['action'][]>;
+  deliverManagedFile?: import('@keeco/contracts').DeliverDesktopManagedFile;
   openMeetingUrl?(
     url: string,
     meetingCode?: string
   ): Promise<import('@keeco/contracts').MeetingLaunchReceipt | void>;
   systemCalendar?: import('@keeco/contracts').SystemCalendarPort;
+  agendaRemindersAvailable?(): Promise<boolean>;
   syncAgendaReminders?(
     batch: import('@keeco/contracts').AgendaReminderBatch
   ): Promise<import('@keeco/contracts').AgendaReminderReceipt>;
@@ -641,6 +648,7 @@ export async function startPersonalLocal(
     },
     result: (d: ListenScope): PersonalLocalRuntime => ({
       issueLocalBootstrapProof: (purpose) => d.bootstrapProofs.issue(purpose),
+      ...(d.desktopSystem.audio ? { systemAudio: d.desktopSystem.audio } : {}),
       app: d.app,
       runtime: d.runtime,
       get pluginPlatform() {
@@ -738,6 +746,9 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
         }),
     admissionRuns: config.personal?.admissionRuns ?? false
   });
+  const audio = bindSystemAudio(local.systemAudio, (enabled) => {
+    if (process.connected) process.send?.({ type: 'local-system-audio-state', enabled }, () => {});
+  });
   // The OS-created parent/child channel is independent of the public loopback
   // listener. A backend restart starts with an empty proof pool.
   const onParentMessage = (message: unknown) => {
@@ -745,12 +756,22 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
       !message ||
       typeof message !== 'object' ||
       !('type' in message) ||
-      message.type !== 'local-bootstrap' ||
-      !('purpose' in message) ||
-      message.purpose !== 'desktop-session' ||
       !('id' in message) ||
       typeof message.id !== 'number' ||
       !Number.isSafeInteger(message.id)
+    )
+      return;
+    if (message.type === 'local-system-audio') {
+      void audio.authorize().then((allowed) => {
+        if (process.connected)
+          process.send?.({ type: 'local-system-audio', id: message.id, allowed }, () => {});
+      });
+      return;
+    }
+    if (
+      message.type !== 'local-bootstrap' ||
+      !('purpose' in message) ||
+      message.purpose !== 'desktop-session'
     )
       return;
     let proof: string | null = null;
@@ -771,6 +792,7 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
     process.off('SIGTERM', onSigterm);
     process.off('disconnect', onParentDisconnect);
     process.off('message', onParentMessage);
+    audio.close();
     void local
       .close()
       .catch((error) => {

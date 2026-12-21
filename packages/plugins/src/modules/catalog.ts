@@ -1,6 +1,8 @@
+import { catalogDiscoveryTools } from '@keeco/contracts';
 import { modelOperationIds } from './model-routing/tool-contract.js';
 import { sessionToolNamespaces } from './sessions/tool-namespace.js';
 import { meetingTools } from './meeting/tool-contract.js';
+import { desktopFileToolIds, localPathSearchId } from './system-shared/desktop-file-copy.js';
 
 export type BuiltinMigrationStatus = 'migrated' | 'pending';
 
@@ -60,12 +62,12 @@ export const builtinModuleDeclarations = [
   {
     module: 'sessions',
     entrypoint: '@keeco/plugins/sessions',
-    operationCount: sessionToolNamespaces.sessions.length + 9,
+    operationCount: sessionToolNamespaces.sessions.length + 8 + catalogDiscoveryTools.length,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/sessions',
     capabilities: [
       'tools.load',
-      'catalog.search',
+      ...catalogDiscoveryTools,
       'catalog.consult',
       'catalog.result',
       'agent.plan',
@@ -170,11 +172,10 @@ export const builtinModuleDeclarations = [
   {
     module: 'workspace-files',
     entrypoint: '@keeco/plugins/workspace-files',
-    operationCount: 14,
+    operationCount: 13,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/workspace-files',
     capabilities: [
-      'local.paths.search',
       'workspace.files.list',
       'workspace.files.read',
       'workspace.files.glob',
@@ -189,6 +190,14 @@ export const builtinModuleDeclarations = [
       'workspace.files.copy',
       'workspace.files.remove_node'
     ]
+  },
+  {
+    module: 'desktop-files',
+    entrypoint: '@keeco/plugins/system-shared/desktop-files',
+    operationCount: 1 + desktopFileToolIds.length,
+    status: 'migrated',
+    owner: 'packages/plugins/src/modules/system-shared/desktop-files.ts',
+    capabilities: [localPathSearchId, ...desktopFileToolIds]
   },
   {
     module: 'project-files',

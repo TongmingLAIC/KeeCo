@@ -1200,6 +1200,7 @@
     "network_unavailable": "Network request failed. Check your connection and try again.",
     "authentication_required": "Please sign in first.",
     "terminal_unavailable": "Local terminals are unavailable in this environment.",
+    "terminal_plugin_unavailable": "The local terminal plugin is unavailable. Check that it is enabled.",
     "terminal_control_lost": "This window does not control terminal input. Take control again.",
     "terminal_request_conflict": "This creation request was used for another terminal.",
     "terminal_closed": "The terminal has ended. Create a new terminal.",

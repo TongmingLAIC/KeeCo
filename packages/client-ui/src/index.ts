@@ -107,6 +107,8 @@ export interface SessionCallOwner {
     | 'unknown'
     | 'waiting'
     | 'superseded';
+  /** Session call details and interactive controls are visible when expanded. */
+  expanded?: boolean;
   /** The structured result, once the call has one. */
   result?: unknown;
   /** Focus an existing browser resource associated with this session. */

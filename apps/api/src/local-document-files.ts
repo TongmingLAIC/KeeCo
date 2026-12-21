@@ -33,7 +33,7 @@ import { SqliteFileCatalog, PersonalFilesService, type FileAdmission } from '@ke
 import { createCoreFileService } from '@keeco/files';
 import type { ResourceEvaluator } from '@keeco/identity';
 import type { ApplicationInvocation } from '@keeco/files';
-import type { OpenDesktopManagedFile } from '@keeco/contracts';
+import type { DesktopFileAccess, DesktopFilePlugins } from './desktop-file-plugins.js';
 import type { DocumentHostAttachments } from './document-attachments.js';
 import { LocalManagedDocuments } from './local-managed-documents.js';
 import { watchArtifactDirectory } from './local-artifact-directory.js';
@@ -63,7 +63,7 @@ export async function mountLocalDocumentFiles(input: {
     root: string;
     templates: string;
     owner: () => Promise<LocalActor | null>;
-    open?: OpenDesktopManagedFile;
+    plugins?: DesktopFilePlugins;
   };
   attachments: DocumentAttachments & Pick<DocumentHostAttachments, 'metadata'>;
   skills?: SkillService;
@@ -270,13 +270,15 @@ export async function mountLocalDocumentFiles(input: {
     );
     app.addHook('onClose', watcher.close);
   }
-  const fileInvocation = (request: import('fastify').FastifyRequest) => {
+  const filePrincipal = (request: import('fastify').FastifyRequest) => {
     const principal = (request as { keecoPrincipal?: import('@keeco/contracts').Principal | null })
       .keecoPrincipal;
     if (principal?.kind !== 'local-owner') throw new FileError(403, '文件调用缺少本机所有者。');
-    return files.forInvocation({ kind: 'human', principal });
+    return principal;
   };
-  const openNative = nativeFiles?.open;
+  const fileInvocation = (request: import('fastify').FastifyRequest) =>
+    files.forInvocation({ kind: 'human', principal: filePrincipal(request) });
+  const plugins = nativeFiles?.plugins;
   input.product.files({
     ...(working
       ? {
@@ -303,27 +305,47 @@ export async function mountLocalDocumentFiles(input: {
           }
         }
       : {}),
-    ...(working && openNative
+    ...(working && plugins
       ? {
-          nativeOpen: async (request, actor, entry, reveal) => {
+          nativeDelivery: {
+            available: plugins.available,
+            async history(request, actor, entry) {
+              const invocation = fileInvocation(request);
+              if (entry.kind === 'folder')
+                await invocation.list(actor, {
+                  parentId: entry.id,
+                  query: '',
+                  type: 'all',
+                  offset: 0
+                });
+              else await invocation.get(actor, { kind: entry.kind, id: entry.id });
+              return plugins.history(filePrincipal(request), entry);
+            }
+          }
+        }
+      : {}),
+    ...(working && plugins
+      ? {
+          nativeOpen: async (request, actor, entry, action) => {
             const { id } = entry;
-            try {
+            const access: DesktopFileAccess = async (send) => {
               const invocation = fileInvocation(request);
               if (entry.kind === 'folder') {
-                if (!reveal) throw new FileError(400, '请在系统文件管理器中打开文件夹。');
+                if (action !== 'reveal')
+                  throw new FileError(400, '请在系统文件管理器中打开文件夹。');
                 await invocation.list(actor, { parentId: id, query: '', type: 'all', offset: 0 });
                 const parts = await working.directory(actor, id);
                 if (!parts) throw new FileError(404, '文件夹不存在或不可访问。');
-                return openNative(parts, true);
+                return send(parts);
               }
               const indexed = await invocation.get(actor, { kind: entry.kind, id });
               if (entry.kind === 'attachment') {
-                const disk = await catalog.diskEntry(actor, entry);
+                const disk = await catalog.diskEntry(actor, { kind: entry.kind, id });
                 if (!disk) throw new FileError(404, '产物没有可打开的本地文件。');
                 if (!indexed.localOnly) await input.attachments.metadata(actor, id);
                 const { handle } = await working.openContent(disk);
                 await handle.close();
-                return openNative(disk.path.split('/'), reveal);
+                return send(disk.path.split('/'));
               }
               return await input.documentsAuthority.input(
                 actor,
@@ -335,9 +357,12 @@ export async function mountLocalDocumentFiles(input: {
                   await documents.readDocument(actor, id, 0);
                   const parts = await working.file(actor, id);
                   if (!parts) throw new FileError(404, '文档没有可打开的本地文件。');
-                  return openNative(parts, reveal);
+                  return send(parts);
                 }
               );
+            };
+            try {
+              return await plugins.invoke(filePrincipal(request), entry, action, access);
             } catch (error) {
               if (error instanceof DocumentError) throw new FileError(409, error.message);
               throw error;

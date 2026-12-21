@@ -189,6 +189,7 @@ describe('native Feishu calendar', () => {
     const { tools, scope, lane, target, sent } = await sessionTools();
     expect([...new Set(tools.map((tool) => tool.connector?.connectorId))].sort()).toEqual([
       'feishu-base',
+      'feishu-bot',
       'feishu-calendar',
       'feishu-drive',
       'feishu-mcp',
@@ -265,6 +266,12 @@ describe('native Feishu calendar', () => {
     expect(discover('飞书审批和 OKR')).toContain('connector.feishu-mcp.discover');
     expect(discover('飞书创建任务')).toContain('connector.feishu-mcp.task-v2-task-create');
     expect(discover('飞书发送文本消息')).toContain('connector.feishu-mcp.im-v1-message-create');
+    expect(discover('用飞书机器人把这张附件图片发到发布群')).toContain(
+      'connector.feishu-bot.send-attachment'
+    );
+    expect(discover('帮我把这张照片发到飞书项目群')).toContain(
+      'connector.feishu-bot.send-attachment'
+    );
     expect(discover('飞书查询日历忙闲')).toContain(
       'connector.feishu-mcp.calendar-v4-freebusy-list'
     );

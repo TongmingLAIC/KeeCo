@@ -1,3 +1,6 @@
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { FeishuMobile } from './FeishuMobile';
+export { FeishuMobile };
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { FeishuPluginPermissions } from './FeishuPluginPermissions';
@@ -10,6 +13,12 @@ export const feishuCatalogDetail: CatalogDetailProvider = ({
   renderCapabilities
 }) => {
   if ((pkg.hostKey ?? pkg.builtin) !== 'feishu') return;
+  if (hostCapability('mobileRuntime'))
+    return {
+      accounts: enabledId ? <FeishuMobile key={enabledId} /> : null,
+      handlesDeclaredAccess: true,
+      description: copy('在本机连接飞书，查看我负责的任务和日程。')
+    };
   return {
     accountLayout: true,
     accounts: (
