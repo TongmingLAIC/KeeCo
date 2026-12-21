@@ -169,6 +169,17 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
     expect(document.querySelector('time[datetime="2026-10-16T04:00:00Z"]')).not.toBeNull();
   });
 
+  it('dates each live resource by creation and update in the table, as the drawer does', async () => {
+    statusApi.status.mockResolvedValue(healthyStatus);
+    openPage();
+    const table = await screen.findByRole('table', { name: '存活资源' });
+    // The resource drawer shows both 创建时间 and 更新时间; the leak-detection
+    // table must not drop the creation time, which tells how long a resource
+    // has outlived its task.
+    expect(table.querySelector('time[datetime="2026-10-16T03:00:00Z"]')).not.toBeNull();
+    expect(table.querySelector('time[datetime="2026-10-16T04:00:00Z"]')).not.toBeNull();
+  });
+
   it('opens a live resource with its owner name and ids as copy fields', async () => {
     statusApi.status.mockResolvedValue(healthyStatus);
     openPage();
