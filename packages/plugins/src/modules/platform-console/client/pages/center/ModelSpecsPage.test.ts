@@ -4,6 +4,7 @@ import { render, within } from '@testing-library/react';
 import type { CommunityModelAsset } from '@keeco/shared/hooks/useCommunityModelHub';
 import type { ModelSpecView } from '@keeco/shared/api';
 import {
+  AssetDetail,
   AssetPriceDetail,
   filterModelSpecs,
   formatOfficialTokenLimit,
@@ -31,6 +32,34 @@ const model: ModelSpecView = {
   status: 'stable',
   builtin: true
 };
+
+const asset: CommunityModelAsset = {
+  ...model,
+  modelIds: ['zai/glm-5.2'],
+  defaultModelId: 'zai/glm-5.2',
+  aliases: [],
+  strengths: [],
+  pricingNote: '',
+  officialPrices: [],
+  sources: []
+};
+
+it('shows the model asset description in the spec view, matching the tenant asset detail', () => {
+  const { container } = render(
+    createElement(AssetDetail, {
+      asset,
+      publicUrl: 'https://example.org',
+      checkedAt: '2026-12-20T00:00:00.000Z',
+      view: 'spec',
+      onView: () => {}
+    })
+  );
+  // The tenant ModelDetailPage renders the asset description as its own 描述
+  // row; the platform asset spec view must not drop it.
+  const term = [...container.querySelectorAll('dt')].find((node) => node.textContent === '描述');
+  expect(term).toBeTruthy();
+  expect(term!.nextElementSibling?.textContent).toContain('旗舰模型');
+});
 
 describe('ModelSpecsPage helpers', () => {
   it('filters platform assets across identity and descriptive fields', () => {

@@ -632,7 +632,7 @@ function ServiceInstancesLink() {
   ) : null;
 }
 
-function AssetDetail({
+export function AssetDetail({
   asset,
   publicUrl,
   checkedAt,
@@ -704,7 +704,13 @@ function AssetDetail({
                       label: '最大输出',
                       value: published(tokenFact(asset.maxOutputTokens))
                     },
-                    { key: 'reference', label: '参考资料', value: switchView('prices') }
+                    { key: 'reference', label: '参考资料', value: switchView('prices') },
+                    {
+                      key: 'description',
+                      label: '描述',
+                      wide: true,
+                      value: published(asset.description ?? '')
+                    }
                   ]}
                 />
                 <StatusNotice>实际可用能力与限额由接入的供应商配置决定。</StatusNotice>
