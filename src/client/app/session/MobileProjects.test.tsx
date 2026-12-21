@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import type { ProjectMaterialView, ProjectView } from '@keeco/contracts';
-import { MobileProjectFiles } from './MobileProjects';
+import { MobileProjectFiles, MobileProjectOverview } from './MobileProjects';
 
 const material: ProjectMaterialView = {
   id: 'm1',
@@ -52,4 +52,32 @@ it('shows when a project reference was added on the phone, matching the desktop 
   // must not silently drop when the reference was pinned.
   expect(screen.getByText(/加入于/)).toBeTruthy();
   expect(document.querySelector('time[datetime="2026-12-01T09:00:00.000Z"]')).not.toBeNull();
+});
+
+it('dates the project overview banner with the project updatedAt, matching the desktop heading', () => {
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <MobileProjectOverview
+          project={{ ...project, updatedAt: '2026-12-15T02:30:00.000Z' }}
+          settingsHref="/projects/p1/settings"
+          back={{ onBack: () => {} }}
+          listHref="/projects"
+          views={[{ key: 'sessions', label: '会话' }]}
+          onView={() => {}}
+          startConversation={() => {}}
+          search=""
+          onSearch={() => {}}
+        >
+          <div />
+        </MobileProjectOverview>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  // The desktop project heading shows "更新于 {{time}}" (ProjectViews); the
+  // mobile overview banner must keep the project's last-updated time.
+  expect(document.querySelector('time[datetime="2026-12-15T02:30:00.000Z"]')).not.toBeNull();
+  expect(screen.getByText(/更新于/)).toBeTruthy();
 });

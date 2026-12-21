@@ -67,6 +67,12 @@
   font-weight: var(--keeco-weight-regular);
   line-height: var(--keeco-leading-body);
 }
+.mobile-project-banner .mobile-project-updated {
+  font-size: var(--keeco-mobile-label);
+  line-height: var(--keeco-leading-control);
+  color: var(--keeco-mobile-secondary);
+  font-variant-numeric: tabular-nums;
+}
 .mobile-project-state {
   display: flex;
   align-items: center;
