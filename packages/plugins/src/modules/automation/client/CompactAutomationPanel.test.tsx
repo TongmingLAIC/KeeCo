@@ -134,6 +134,20 @@ it('shows when a run executed in the compact runs list, matching the desktop run
   expect(window.document.querySelector('time[datetime="2026-12-20T01:00:05.000Z"]')).not.toBeNull();
 });
 
+it('dates when the task was created in the compact detail, matching the desktop detail', () => {
+  state.tasks = [
+    task('task-1', '每周简报', {
+      createdAt: '2026-11-05T03:00:00.000Z',
+      updatedAt: '2026-11-05T03:00:00.000Z'
+    })
+  ];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
+  // The desktop detail and mobile list both surface createdAt (创建于); the
+  // compact detail must not drop when the task was created.
+  expect(window.document.querySelector('time[datetime="2026-11-05T03:00:00.000Z"]')).not.toBeNull();
+});
+
 it('marks a run awaiting the owner in the compact runs list, matching the desktop run list', () => {
   state.runs = [
     {
