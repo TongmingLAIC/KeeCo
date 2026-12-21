@@ -91,12 +91,12 @@ export function RepositoryReviewWorkspace({ reference }: { reference: Repository
             <time dateTime={pull.updatedAt}>{formatDateTime(pull.updatedAt)}</time>
           </p>
         )}
+        {/* The pull list always names the author; the detail must keep it even
+            when there is no description to disclose. */}
+        <p>{interfaceCopy('作者 · {{v0}}', { v0: pull.author || interfaceCopy('未知作者') })}</p>
         {pull.body && (
           <Disclosure>
-            <Disclosure.Summary>
-              {interfaceCopy('说明 · ')}
-              {pull.author || interfaceCopy('未知作者')}
-            </Disclosure.Summary>
+            <Disclosure.Summary>{interfaceCopy('查看说明')}</Disclosure.Summary>
             <p className="repository-review-body">{pull.body}</p>
             {pull.bodyTruncated && <p>{interfaceCopy('说明较长，完整内容请在仓库中查看。')}</p>}
           </Disclosure>
