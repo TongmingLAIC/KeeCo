@@ -139,6 +139,15 @@ export function CompactAutomationPanel({
                 interfaceCopy('尚未执行')
               )}
             </small>
+            {/* The desktop detail and mobile list both surface 创建于; the compact
+                detail must not drop when the task was created. */}
+            {selected.createdAt && (
+              <small>
+                <time dateTime={selected.createdAt}>
+                  {interfaceCopy('创建于 {{time}}', { time: occurrenceTime(selected.createdAt) })}
+                </time>
+              </small>
+            )}
             {/* The desktop detail and mobile manage sheet present the requirement
                 so the Kee attention template boilerplate is stripped; the compact
                 preview must show the same text, not the raw prompt. */}
