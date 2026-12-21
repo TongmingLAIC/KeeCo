@@ -116,6 +116,10 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
         {interfaceCopy('此事项已保留为只读历史。后续工作请在会话或项目中继续。')}
       </StatusNotice>
       <p className="matter-history-muted">
+        {interfaceCopy('创建于 {{time}}', {
+          time: formatHistoryDate(record.data.createdAt)
+        })}
+        {' · '}
         {interfaceCopy('最近更新 · {{time}}', {
           time: formatHistoryDate(record.data.updatedAt)
         })}

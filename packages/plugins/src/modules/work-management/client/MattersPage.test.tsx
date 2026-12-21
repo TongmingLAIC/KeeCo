@@ -206,6 +206,13 @@ it('submits search to the server instead of filtering a limited page locally', a
   );
 });
 
+it('dates when the archived matter was created, not only when it last changed', () => {
+  // The history page dates the last update; the read also returns createdAt,
+  // which the detail must not drop.
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText(/创建于 2026/)).toBeTruthy();
+});
+
 it('opens read-only history and returns to the original filtered list', () => {
   page('/matters?relationship=owned&keyword=质量');
   fireEvent.click(screen.getByRole('link', { name: /质量整改/ }));
