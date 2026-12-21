@@ -6,7 +6,7 @@ import { Button, Modal, QueryState, SystemCard, Typography } from '@keeco/compon
 import type { ApiError } from '@keeco/shared/api/errors';
 import { Layers, Pause, Play, ChevronRight, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   changeSourceLabel,
   formatScheduleCondition,
@@ -63,6 +63,7 @@ export function AutomationTaskDetail({
   onEnablementNotice
 }: AutomationTaskDetailProps) {
   useInterfaceLanguage();
+  const location = useLocation();
   const [confirmation, setConfirmation] = useState<Confirmation>();
   const recentRuns = runs.slice(0, 5);
   const condition = formatScheduleCondition(task.frequency);
@@ -199,6 +200,21 @@ export function AutomationTaskDetail({
                     interfaceCopy(task.agentId ? '智能体名称暂不可用' : '未选择智能体')}
                 </dd>
               </div>
+              {task.creationSession && (
+                // The directory list surfaces the conversation that created the
+                // task; the detail must not drop it once the task is opened.
+                <div>
+                  <dt>{interfaceCopy('来源会话')}</dt>
+                  <dd>
+                    <Link
+                      to={'/session/' + encodeURIComponent(task.creationSession.id)}
+                      state={{ sessionReturnTo: location.pathname + location.search }}
+                    >
+                      {task.creationSession.title.trim() || interfaceCopy('未命名会话')}
+                    </Link>
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>{interfaceCopy('下次执行')}</dt>
                 <dd>
