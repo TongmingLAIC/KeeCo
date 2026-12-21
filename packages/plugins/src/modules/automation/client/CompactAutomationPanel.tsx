@@ -10,6 +10,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { automationSectionHref, automationSections, type AutomationSection } from './sections';
 import { formatFrequency, fromAutomationTaskWire } from './automationTaskModel';
+import { nextOccurrenceText } from './AutomationDirectory';
 import { useAutomationUIHost } from './host';
 export function CompactAutomationPanel({
   onLocationChange
@@ -134,6 +135,11 @@ export function CompactAutomationPanel({
                     {formatFrequency(fromAutomationTaskWire(task).frequency)} ·{' '}
                     {task.enabled ? interfaceCopy('已开启') : interfaceCopy('已暂停')}
                   </small>
+                  {task.enabled && (
+                    // The home panel and desktop table both surface the next
+                    // occurrence; the compact row must not leave it out.
+                    <small>{nextOccurrenceText(fromAutomationTaskWire(task))}</small>
+                  )}
                 </span>
               </ControlButton>
             ))}
