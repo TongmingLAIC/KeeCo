@@ -157,6 +157,19 @@ export function CompactAutomationPanel({
               <small>
                 {interfaceCopy('下次执行 ')}
                 <span>{nextOccurrenceText(fromAutomationTaskWire(selected))}</span>
+                {selected.schedule.kind === 'change' && selected.observation?.checkedAt && (
+                  // A change task only says it is waiting on the source; the
+                  // desktop detail dates the last check so the wait is not
+                  // undated. The compact detail must keep that freshness.
+                  <>
+                    {' · '}
+                    <time dateTime={selected.observation.checkedAt}>
+                      {interfaceCopy('上次检查 {{v0}}', {
+                        v0: occurrenceTime(selected.observation.checkedAt)
+                      })}
+                    </time>
+                  </>
+                )}
               </small>
             )}
             {/* The desktop detail and mobile list both date the last run; the
