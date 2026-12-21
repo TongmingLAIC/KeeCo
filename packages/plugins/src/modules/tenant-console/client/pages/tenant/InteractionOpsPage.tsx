@@ -497,6 +497,26 @@ function OpsSnapshot({
                       候选 {lastReap.candidates} · 回收 {lastReap.reaped} · 隔离{' '}
                       {lastReap.quarantined}
                     </dd>
+                    {/* The scan block dates its own run; the reap block must keep
+                        when it ran and which resources it skipped on purpose. */}
+                    {sweep.lastReapAt && (
+                      <>
+                        <dt>回收时间</dt>
+                        <dd>
+                          <time dateTime={sweep.lastReapAt}>
+                            {formatFullDateTime(sweep.lastReapAt)}
+                          </time>
+                        </dd>
+                      </>
+                    )}
+                    {lastReap.skipped.length > 0 && (
+                      <>
+                        <dt>跳过</dt>
+                        <dd>
+                          {lastReap.skipped.map((s) => `${s.resourceId} · ${s.reason}`).join('；')}
+                        </dd>
+                      </>
+                    )}
                   </>
                 )}
               </dl>
