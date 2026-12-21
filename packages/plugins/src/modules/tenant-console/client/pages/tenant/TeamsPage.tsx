@@ -1165,6 +1165,13 @@ function TeamDirectory() {
                     : '未设置'
                 },
                 {
+                  key: 'default-tokens',
+                  label: '成员默认 Tokens',
+                  value: team.memberMonthlyTokenLimit
+                    ? tokens(team.memberMonthlyTokenLimit)
+                    : '未设置'
+                },
+                {
                   key: 'default-cost',
                   label: '成员默认费用',
                   value: team.memberMonthlyCostLimitCents
