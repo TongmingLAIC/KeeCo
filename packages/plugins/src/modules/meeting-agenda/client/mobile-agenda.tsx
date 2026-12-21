@@ -251,6 +251,13 @@ export function MobileAgendaList({
                   {event.location?.name && (
                     <small className="mobile-agenda-location">{event.location.name}</small>
                   )}
+                  {event.participants?.length ? (
+                    // The home card and the schedule detail both surface the
+                    // participants; the mobile row must not drop them.
+                    <small className="mobile-agenda-participants">
+                      {copy('{{count}} 位参与人', { count: event.participants.length })}
+                    </small>
+                  ) : null}
                   {source && (
                     <small className="mobile-agenda-source">{agendaSourceName(source)}</small>
                   )}
