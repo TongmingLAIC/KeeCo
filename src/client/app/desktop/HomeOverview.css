@@ -346,6 +346,13 @@
 .home-execution-status > .home-section-status {
   flex: 1;
 }
+.home-running-observed {
+  display: block;
+  margin-block-end: 8px;
+  font-size: 13px;
+  color: var(--sess-muted);
+  font-variant-numeric: tabular-nums;
+}
 .home-attention {
   display: flex;
   flex-direction: column;
