@@ -127,6 +127,9 @@ export function KnowledgeDelivery({
               {[
                 document.date?.slice(0, 10) ||
                   valid?.toLocaleDateString(interfaceLocale(), { month: 'long', day: 'numeric' }),
+                document.items.length
+                  ? copy('{{v0}} 条', { v0: document.items.length })
+                  : undefined,
                 document.sources.length
                   ? copy('{{v0}} 篇原文', { v0: document.sources.length })
                   : undefined
