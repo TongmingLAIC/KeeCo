@@ -26,6 +26,7 @@ import {
   validAgendaDay
 } from './schedule-format';
 import { agendaHasEnded } from './card';
+import { AgendaSourceStatus } from './source-status';
 import './mobile-agenda.css';
 
 export function useCalendarActions(enabled: boolean) {
@@ -249,6 +250,12 @@ export function MobileAgendaList({
                   {source && (
                     <small className="mobile-agenda-source">{agendaSourceName(source)}</small>
                   )}
+                  {source &&
+                    (source.connection === 'disconnected' || source.connection === 'error') && (
+                      <small className="mobile-agenda-source">
+                        <AgendaSourceStatus source={source} />
+                      </small>
+                    )}
                 </span>
                 <ChevronRight size={15} aria-hidden />
               </span>

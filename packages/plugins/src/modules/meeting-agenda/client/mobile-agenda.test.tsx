@@ -116,3 +116,38 @@ it('shows each event’s calendar source in the mobile agenda row, matching the 
   // several sources the phone must not leave every event looking identical.
   expect(await screen.findByText(/团队日历/)).toBeTruthy();
 });
+
+it('surfaces a disconnected source on the mobile agenda row, matching the desktop list', async () => {
+  const source: AgendaSource = {
+    id: 's1',
+    provider: 'feishu',
+    label: '团队日历',
+    enabled: true,
+    connection: 'disconnected',
+    createdAt: '2026-12-01T00:00:00.000Z'
+  };
+  render(
+    <App>
+      <MobileAgendaList
+        day="2026-12-20"
+        today="2026-12-20"
+        zone="Asia/Shanghai"
+        groups={[['2026-12-20', [{ event }]]]}
+        onEvent={() => {}}
+        onSources={() => {}}
+        onDate={() => {}}
+        canRead={false}
+        filter="all"
+        sources={[source]}
+        failed={false}
+        onFilter={() => {}}
+        span={1}
+        loading={false}
+      />
+    </App>
+  );
+  // The desktop row renders AgendaSourceStatus for a disconnected source
+  // (page.tsx:696), so the phone must not present its events as if they were
+  // still syncing.
+  expect(await screen.findByText(/日历来源不可用/)).toBeTruthy();
+});
