@@ -44,6 +44,21 @@ it('shows when the document was last updated, matching the document list', () =>
   expect(node).not.toBeNull();
 });
 
+it('shows why a failed document failed, matching the document list', () => {
+  render(
+    <KnowledgeChunksDrawer
+      scope="personal"
+      knowledgeBaseId="kb-1"
+      document={{ ...document, status: 'failed', error: '解析超时' }}
+      canManage={false}
+      onClose={() => {}}
+    />
+  );
+  // The document list's status cell shows `status · error`; the drawer must
+  // keep the failure reason instead of leaving only the bare status.
+  expect(screen.getByText(/解析超时/)).toBeTruthy();
+});
+
 it('shows the document size, matching the document list', () => {
   render(
     <KnowledgeChunksDrawer
