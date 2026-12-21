@@ -503,7 +503,6 @@ export function GuideContent({
   usageOpen?: boolean;
   onCloseUsage?: () => void;
 }) {
-  if (entry.key === 'knowledge-subscription') return null;
   const [selected, show] = useState<Panel>();
   const panel: Panel | undefined = usageOpen ? { kind: 'usage' } : selected;
   const go = useNavigate();
