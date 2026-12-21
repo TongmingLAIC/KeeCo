@@ -139,6 +139,17 @@ export function CompactKnowledgePanel({
                 </time>
               </small>
             )}
+            {selected.createdAt && (
+              // The desktop detail shows 创建时间; the compact detail must not
+              // drop when the base was created.
+              <small>
+                <time dateTime={selected.createdAt}>
+                  {interfaceCopy('创建于 {{time}}', {
+                    time: formatFullDateTime(selected.createdAt)
+                  })}
+                </time>
+              </small>
+            )}
           </div>
         ) : (
           <KnowledgeEntries items={query.data ?? []} layout={layout} onOpen={setSelected} />
