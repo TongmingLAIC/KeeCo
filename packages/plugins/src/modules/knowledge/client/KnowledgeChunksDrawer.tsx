@@ -111,6 +111,9 @@ export function KnowledgeChunksDrawer({
           {/* The document list renders sizeBytes as its "size" column; the drawer
               must keep the file size instead of dropping it once a document is opened. */}
           <span>{formatBytes(document.sizeBytes)}</span>
+          <time className="knowledge-document-created" dateTime={document.createdAt}>
+            {interfaceCopy('创建于 {{time}}', { time: formatFullDateTime(document.createdAt) })}
+          </time>
           <time className="knowledge-document-updated" dateTime={document.updatedAt}>
             {interfaceCopy('更新于 {{time}}', { time: formatFullDateTime(document.updatedAt) })}
           </time>
