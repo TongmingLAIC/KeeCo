@@ -1,5 +1,8 @@
 import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
-import { applyCurrentSessionColumns } from './helpers/legacy-session-schema.js';
+import {
+  applyCurrentSessionColumns,
+  dropCurrentSessionColumns
+} from './helpers/legacy-session-schema.js';
 /**
  * US02/M01 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §3, migration 0164):
  * legacy-root alias backfill. Assistant sessions and collaborations map to
@@ -268,6 +271,7 @@ describePg('migration 0164 unified session backfill', () => {
     expect(run.rows[0]?.run_role).toBeNull();
     expect(run.rows[0]?.status).toBe('succeeded');
 
+    await dropCurrentSessionColumns(pool);
     await migrateTestSchema(pool, schema);
     // The constructive index exists and legacy rows do not trip it: bind a
     // fresh root run on the same session directly.
