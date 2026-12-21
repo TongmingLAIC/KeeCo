@@ -24,6 +24,7 @@ import {
   presentWorkflowGraphLines,
   presentWorkflowReleaseStatus,
   presentWorkflowUpdatedLine,
+  presentWorkflowUsage,
   workflowMatchesDirectory,
   workflowUsersById,
   type WorkflowAttentionFilter,
@@ -84,6 +85,16 @@ function WorkflowGraphCell({ workflow }: { workflow: Workflow }) {
     <Space size={2} orientation="vertical">
       {graph.count ? <Text>{graph.count}</Text> : null}
       <Text type="secondary">{graph.detail}</Text>
+    </Space>
+  );
+}
+
+export function WorkflowUsageCell({ workflow }: { workflow: Workflow }) {
+  const usage = presentWorkflowUsage(workflow.usage);
+  return (
+    <Space size={2} orientation="vertical">
+      <Text type={usage.color === 'error' ? 'danger' : undefined}>{usage.label}</Text>
+      {usage.detail ? <Text type="secondary">{usage.detail}</Text> : null}
     </Space>
   );
 }
@@ -232,6 +243,7 @@ export default function WorkflowListPage() {
                 <div>{release(workflow)}</div>
                 <WorkflowDraftCell workflow={workflow} />
                 <WorkflowGraphCell workflow={workflow} />
+                <WorkflowUsageCell workflow={workflow} />
                 {updated(workflow)}
                 {actions(workflow)}
               </div>
@@ -266,6 +278,13 @@ export default function WorkflowListPage() {
         search: false,
         width: '17%',
         render: (_dom, workflow) => <WorkflowGraphCell workflow={workflow} />
+      },
+      {
+        title: '运行',
+        key: 'usage',
+        search: false,
+        width: '14%',
+        render: (_dom, workflow) => <WorkflowUsageCell workflow={workflow} />
       },
       {
         title: '操作',
