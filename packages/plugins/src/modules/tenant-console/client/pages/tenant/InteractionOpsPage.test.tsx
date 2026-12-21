@@ -158,6 +158,17 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
     expect(screen.getByTitle('resource.reaped')).toBeDefined();
   });
 
+  it('dates the last reap and names the resources it skipped', async () => {
+    statusApi.status.mockResolvedValue(healthyStatus);
+    openPage();
+    await screen.findByText('已授权');
+    // The scan block dates lastScanAt; the reap block must keep its own time and
+    // the resources it deliberately skipped, not just the reaped counts.
+    fireEvent.click(screen.getByText('最近一次清扫结果'));
+    expect(screen.getByText(/r-3/)).toBeDefined();
+    expect(document.querySelector('time[datetime="2026-10-16T04:00:00Z"]')).not.toBeNull();
+  });
+
   it('opens a live resource with its owner name and ids as copy fields', async () => {
     statusApi.status.mockResolvedValue(healthyStatus);
     openPage();
