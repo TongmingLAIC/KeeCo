@@ -391,6 +391,14 @@ export function MaterialsLibrary() {
                 />
                 {star.source.available ? (
                   <>
+                    {star.excerptDrifted && (
+                      // The stored excerpt can outlive the source text it was
+                      // taken from; the highlights list and page both say so, so
+                      // the library preview must not present it as current.
+                      <StatusNotice as="p" tone="warning" role="status">
+                        {interfaceCopy('原文已变化，以上引用是收藏时的原文。')}
+                      </StatusNotice>
+                    )}
                     <p>{star.excerpt || star.note || star.reason}</p>
                     {highlightSourcePath(star) && (
                       <Button
