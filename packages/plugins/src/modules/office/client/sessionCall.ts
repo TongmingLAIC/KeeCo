@@ -1508,18 +1508,21 @@ export function presentOfficeCall(
     );
   if (fields)
     input = Object.fromEntries(
-      Object.entries(fields).map(([key, value]) => [
-        labels[key] ?? key,
-        key === 'commands'
-          ? officeCommands(value, language)
-          : typeof value === 'string' && inputValues[key]
-            ? (inputValues[key][value] ?? value)
-            : nestedLabels[key] && record(value)
-              ? relabel(value, nestedLabels[key])
-              : nestedLabels[key] && Array.isArray(value)
-                ? value.map((entry) => (record(entry) ? relabel(entry, nestedLabels[key]) : entry))
-                : value
-      ])
+      Object.entries(fields).map(([key, value]) => {
+        const nested = nestedLabels[key];
+        return [
+          labels[key] ?? key,
+          key === 'commands'
+            ? officeCommands(value, language)
+            : typeof value === 'string' && inputValues[key]
+              ? (inputValues[key][value] ?? value)
+              : nested && record(value)
+                ? relabel(value, nested)
+                : nested && Array.isArray(value)
+                  ? value.map((entry) => (record(entry) ? relabel(entry, nested) : entry))
+                  : value
+        ];
+      })
     );
   const renderResult = operation === 'render' ? record(record(output)?.result) : undefined;
   const renderPreview =

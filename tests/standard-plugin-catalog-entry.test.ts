@@ -94,8 +94,8 @@ it('attributes usage and documentation to the shipped release, not an imported n
     name: { 'zh-CN': '飞书', en: 'Feishu' },
     summary: {
       'zh-CN':
-        '连接飞书后，可以在会话里读写飞书文档、浏览知识库和云盘，读取电子表格与多维表格，查看任务，并管理日历日程。个人功能使用你授权的飞书账号；部署在企业服务器时，还可以接入机器人消息和组织通讯录。创建或修改文档、修改日程、发送消息这类写操作需要单独授权。',
-      en: 'After connecting Feishu, read and write Feishu documents, browse wikis and Drive folders, read spreadsheets and Base records, look up tasks and manage calendar events in a conversation. Personal features use your own authorized Feishu account; on an enterprise server the plugin can also carry bot messages and the organization directory. Writes, such as creating or editing documents, changing events or sending messages, need a separate grant.'
+        '连接飞书，在会话里查询人员、群聊、消息、邮件和妙记，协作文档与表格，管理任务和日程。按账号授权 MCP 工具，单独启用内容写入和本人发信。企业可配置机器人和通讯录同步。',
+      en: 'Connect Feishu to find people, chats, messages, mail and Minutes, collaborate on documents and spreadsheets, and manage tasks and calendars. Authorize MCP tools per account, with separate controls for changes and sending messages. Organizations can configure bots and directory sync.'
     },
     section: 'apps',
     localizedTags: {

@@ -18,6 +18,7 @@ import { Context, type Fiber } from '@keeco/cordis';
 
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
 import { approvalDigest, PgRunStore, type ExecutionPrincipal } from '@keeco/agent-runtime';
 import { PgSessionAdmission, SessionService, pgSessionStore } from '@keeco/session';
 import {
@@ -597,6 +598,41 @@ describePg('personal and shared Document execution through production assemblies
       await model(team.id, true, team.contextId);
       await installOffice(pool, team.id);
       const sharedAgent = await approvedOfficeAgent(pool, team.id, team.contextId, 'shared-office');
+      const sharedRelease = (
+        await pool.query<{ id: string }>(
+          `SELECT id FROM agent_releases
+           WHERE tenant_id=$1 AND agent_id=$2 AND audience='store' AND channel='stable'`,
+          [team.id, sharedAgent.agentId]
+        )
+      ).rows[0];
+      const account = (
+        await pool.query<{ account_id: string }>(
+          `SELECT account_id FROM identity_account_memberships
+           WHERE tenant_id=$1 AND user_id=$2 AND status='linked'`,
+          [team.id, team.contextId]
+        )
+      ).rows[0];
+      if (!sharedRelease || !account) throw new Error('Shared agent access fixture is incomplete');
+      await pool.query(
+        `INSERT INTO agent_center_grants(id,tenant_id,grant_key,provider,enabled,config)
+         VALUES ($1,$2,$3,'native-agent',true,$4)
+         ON CONFLICT (tenant_id,grant_key) DO UPDATE SET provider=EXCLUDED.provider,
+           enabled=EXCLUDED.enabled,config=EXCLUDED.config,updated_at=now()`,
+        [
+          newEntityId(),
+          team.id,
+          sharedAgent.agentId,
+          { releaseId: sharedRelease.id, visibility: { scope: 'tenant' } }
+        ]
+      );
+      await pool.query(
+        `INSERT INTO enterprise_resource_grants(
+           id,tenant_id,kind,resource_id,resource_binding,scope,subject_id,granted_by_account_id
+         ) VALUES ($1,$2,'Agent',$3,$3,'tenant',$2,$4)
+         ON CONFLICT (tenant_id,kind,resource_id,scope,subject_id) WHERE revoked_at IS NULL
+         DO NOTHING`,
+        [newEntityId(), team.id, sharedAgent.agentId, account.account_id]
+      );
       await app.close();
       built = undefined;
       worker = await composeExecutionWorker({

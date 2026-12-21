@@ -152,7 +152,7 @@ it.skipIf(!existsSync(configPath))(
       for (const id of documentIds.slice(1)) await commit(id, 1);
       const refs = Array.from({ length: 257 }, (_, i) => ({
         documentId: 'doc',
-        version: i + 1
+        version: (i % 2) + 1
       }));
       const documentQueries = vi.spyOn(engine, 'query');
       const batchSizes = (paramsPerReference: number) =>

@@ -38,7 +38,7 @@ describe.skipIf(!existsSync(descriptor))(
       await pool.query(`CREATE SCHEMA "${schema}"`);
       await pool.query(`CREATE TABLE agent_runs (id text, tenant_id text, session_id text, output text, status text, failure jsonb, input jsonb, binding jsonb, run_role text default 'root');
       CREATE TABLE agent_revisions (id text, tenant_id text, agent_id text, revision_digest text, canonical_spec jsonb);
-      CREATE TABLE agent_call_correlations (run_id text, call_id text, kind text, dispatch_state text, receipt jsonb, intent jsonb);
+      CREATE TABLE agent_call_correlations (run_id text, call_id text, kind text, dispatch_state text, intent_recorded_at timestamptz default now(), receipt jsonb, intent jsonb);
       CREATE TABLE agent_calls (run_id text, id text, kind text, status text, result jsonb, error jsonb, idempotency_key text, created_at timestamptz default now())`);
       await pool.query(await readFile('migrations/0975_correlation_request_columns.sql', 'utf8'));
       await pool.query('INSERT INTO agent_revisions VALUES ($1,$2,$3,$4,$5)', [

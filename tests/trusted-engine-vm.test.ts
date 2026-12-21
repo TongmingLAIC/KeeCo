@@ -268,7 +268,7 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
           ownerId = first.result.ownerId;
           deviceId = first.result.deviceId;
           const projection = await host.invoke('runtime.ui.snapshot', null);
-          expect(projection.ok).toBe(true);
+          expect(projection.ok, JSON.stringify(projection)).toBe(true);
           if (projection.ok) expect(projection.result).toEqual({ bindings: [] });
         },
         { path }

@@ -11,12 +11,8 @@ const { dispatch } = vi.hoisted(() => ({ dispatch: vi.fn() }));
 vi.mock('../apps/api/src/local-data-models.js', () => ({
   localDataGateway: async () => dispatch,
   dataGenerationBody: (input: { body: unknown }) => input.body,
-  boundDataGenerationBody: (
-    _catalog: unknown,
-    _actor: unknown,
-    _bound: unknown,
-    body: unknown
-  ) => body
+  boundDataGenerationBody: (_catalog: unknown, _actor: unknown, _bound: unknown, body: unknown) =>
+    body
 }));
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
