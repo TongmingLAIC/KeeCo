@@ -10,7 +10,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { automationSectionHref, automationSections, type AutomationSection } from './sections';
 import { formatFrequency, fromAutomationTaskWire } from './automationTaskModel';
-import { nextOccurrenceText, occurrenceTime } from './AutomationDirectory';
+import { executionTime, nextOccurrenceText, occurrenceTime } from './AutomationDirectory';
 import { useAutomationUIHost } from './host';
 export function CompactAutomationPanel({
   onLocationChange
@@ -101,6 +101,15 @@ export function CompactAutomationPanel({
                   }{' '}
                   · {new Date(run.scheduledAt).toLocaleString(interfaceLocale())}
                 </StatusNotice>
+                {run.startedAt && (
+                  // The desktop run table has an 执行时间 column from
+                  // startedAt/finishedAt; the compact runs list must not drop
+                  // when the run actually executed.
+                  <small>
+                    {interfaceCopy('执行于 ')}
+                    <time dateTime={run.startedAt}>{executionTime(run)}</time>
+                  </small>
+                )}
                 {run.sessionId ? (
                   <Link to={'/session/' + encodeURIComponent(run.sessionId)}>
                     {interfaceCopy(run.pendingInteraction ? '前往处理' : '打开会话')}
