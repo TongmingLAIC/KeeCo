@@ -613,6 +613,13 @@ function HomeDashboard({
         }}
       >
         <HomeRunningAgentScope originalApps={running.data?.originalApps ?? []} />
+        {running.data && (
+          <time className="home-running-observed" dateTime={running.data.observedAt}>
+            {interfaceCopy('更新于 {{time}}', {
+              time: formatFullDateTime(running.data.observedAt)
+            })}
+          </time>
+        )}
         {error(running, '执行状态读取失败')}
         {!running.isError && <HomeRunningAgents agents={activeAgents} inline />}
       </Drawer>
