@@ -84,6 +84,55 @@ it('dates when the skill was created in the related info panel', async () => {
   expect(document.querySelector('time[datetime="2026-07-01T08:00:00Z"]')).not.toBeNull();
 });
 
+it('dates the skill in the related info panel while editing the content', async () => {
+  const skill: TenantSkillView = {
+    id: 'skill',
+    tenantId: 'tenant',
+    name: '项目周报',
+    description: '内部汇总',
+    status: 'active',
+    canManage: true,
+    latestRevisionNumber: 1,
+    latestRevisionId: 'rev-1',
+    latestRevisionRevoked: false,
+    createdAt: '2026-07-01T08:00:00Z',
+    updatedAt: '2026-07-29T08:00:00Z'
+  };
+  vi.spyOn(tenantSkillsApi, 'getSkill').mockResolvedValue(skill);
+  vi.spyOn(tenantSkillsApi, 'getSkillRevision').mockResolvedValue({
+    id: 'rev-1',
+    tenantId: skill.tenantId,
+    skillId: skill.id,
+    revisionNumber: 1,
+    status: 'ready' as const,
+    revoked: false,
+    createdAt: skill.createdAt,
+    manifest: {
+      schemaVersion: 'skill-manifest.tlaic.io/v1' as const,
+      name: skill.name,
+      entry: 'SKILL.md',
+      instructionTemplate: '内部汇总',
+      inputSchemaDigest: 'input',
+      outputSchemaDigest: 'output',
+      operations: []
+    }
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/?edit=content']}>
+        <SkillDetail skillId={skill.id} onBack={() => {}} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  // Editing swaps the panel to the content editor, but the same related info
+  // panel must still date the skill it is editing.
+  expect(await screen.findByText('创建时间')).toBeTruthy();
+  expect(document.querySelector('time[datetime="2026-07-01T08:00:00Z"]')).not.toBeNull();
+  expect(screen.getByText('更新时间')).toBeTruthy();
+  expect(document.querySelector('time[datetime="2026-07-29T08:00:00Z"]')).not.toBeNull();
+});
+
 it('查看历史正文后返回最新版本时清除旧文件选择和编辑参数', async () => {
   const timestamp = '2026-07-29T08:00:00Z';
   const skill: TenantSkillView = {
