@@ -364,13 +364,13 @@ export function WorkflowReleaseDrawer({
                     {release.revoked ? <Tag>{interfaceCopy('已撤销')}</Tag> : null}
                   </Space>
                   <Text type="secondary">
-                    {`${localizedAssetField(release, 'releaseNotes', assetI18n.language) || '无更新说明'} · ${formatFullDateTime(
+                    {`${localizedAssetField(release, 'releaseNotes', assetI18n.language) || '无更新说明'} · 发布人 ${release.createdBy} · ${formatFullDateTime(
                       release.createdAt
                     )}${
                       release.revoked
                         ? ` · 撤销：${release.revocationReasonCode || '未说明'} · ${
-                            release.revokedAt ? formatFullDateTime(release.revokedAt) : '时间未知'
-                          }`
+                            release.revokedBy ? `撤销人 ${release.revokedBy} · ` : ''
+                          }${release.revokedAt ? formatFullDateTime(release.revokedAt) : '时间未知'}`
                         : ''
                     }`}
                   </Text>

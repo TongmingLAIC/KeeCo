@@ -113,4 +113,38 @@ describe('workflow publication preparation', () => {
     expect(workflowApi.validateProductionCandidate).not.toHaveBeenCalled();
     expect(workflowApi.createProductionRelease).not.toHaveBeenCalled();
   });
+
+  it('names who published and who revoked a release in the history', async () => {
+    vi.mocked(workflowApi.listProductionReleases).mockResolvedValue([
+      {
+        id: 'release-1',
+        workflowId: 'workflow',
+        revisionId: 'revision',
+        revisionDigest: 'digest',
+        channel: 'stable',
+        releaseNotes: '首次发布',
+        rolloutConstraints: [],
+        createdBy: 'alice',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        revoked: true,
+        revocationReasonCode: 'operator_rollback',
+        revokedBy: 'bob',
+        revokedAt: '2026-12-02T00:00:00.000Z'
+      }
+    ]);
+    render(
+      <AntApp>
+        <WorkflowReleaseDrawer
+          open
+          workflowId="workflow"
+          prepareCandidate={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </AntApp>
+    );
+    // The release read carries createdBy and revokedBy; the history must name
+    // who published and who revoked instead of showing the timestamps alone.
+    expect(await screen.findByText(/发布人.*alice/)).toBeTruthy();
+    expect(screen.getByText(/撤销人.*bob/)).toBeTruthy();
+  });
 });
