@@ -7,6 +7,7 @@ import remarkGfm from 'remark-gfm';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useMemoryTransport } from './transport';
 import { memoryKindLabel, memoryScopeHref, scopedMemorySections } from './sections';
 import type { MemoryUIHost } from './host';
@@ -92,6 +93,16 @@ export function CompactMemoryPanel({
         >
           <div className="compact-memory-preview">
             {scope && <strong>{scope.label}</strong>}
+            {records.data?.updatedAt && (
+              // The memory page dates the document with "更新于"; the preview
+              // must not drop when the memory last changed.
+              <time dateTime={records.data.updatedAt}>
+                {interfaceCopy('更新于 ') +
+                  new Date(records.data.updatedAt).toLocaleDateString(interfaceLocale(), {
+                    dateStyle: 'medium'
+                  })}
+              </time>
+            )}
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
               components={{ img: ({ alt }) => alt ?? null }}
