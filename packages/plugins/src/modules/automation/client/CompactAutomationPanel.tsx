@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { CalendarClock } from 'lucide-react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
+import { presentKeeTaskRequirement } from '@keeco/plugins/kee/client/taskRequirement';
 import { useAutomationTasks, useAutomationRuns } from '@keeco/plugins/automation/client/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -113,7 +114,10 @@ export function CompactAutomationPanel({
               {formatFrequency(fromAutomationTaskWire(selected).frequency)} ·{' '}
               {selected.enabled ? interfaceCopy('已开启') : interfaceCopy('已暂停')}
             </small>
-            <p>{selected.prompt}</p>
+            {/* The desktop detail and mobile manage sheet present the requirement
+                so the Kee attention template boilerplate is stripped; the compact
+                preview must show the same text, not the raw prompt. */}
+            <p>{presentKeeTaskRequirement(selected.prompt)}</p>
           </div>
         ) : (
           <div className="compact-automation-list">
