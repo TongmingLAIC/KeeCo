@@ -81,3 +81,35 @@ it('dates the project overview banner with the project updatedAt, matching the d
   expect(document.querySelector('time[datetime="2026-12-15T02:30:00.000Z"]')).not.toBeNull();
   expect(screen.getByText(/更新于/)).toBeTruthy();
 });
+
+it('dates when the project was created, as the desktop heading does', () => {
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <MobileProjectOverview
+          project={{
+            ...project,
+            createdAt: '2026-12-01T09:00:00.000Z',
+            updatedAt: '2026-12-15T02:30:00.000Z'
+          }}
+          settingsHref="/projects/p1/settings"
+          back={{ onBack: () => {} }}
+          listHref="/projects"
+          views={[{ key: 'sessions', label: '会话' }]}
+          onView={() => {}}
+          startConversation={() => {}}
+          search=""
+          onSearch={() => {}}
+        >
+          <div />
+        </MobileProjectOverview>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  // The desktop project heading dates the project with both 创建于 and 更新于;
+  // the phone banner must not drop when the project was created.
+  expect(document.querySelector('time[datetime="2026-12-01T09:00:00.000Z"]')).not.toBeNull();
+  expect(screen.getByText(/创建于/)).toBeTruthy();
+});
