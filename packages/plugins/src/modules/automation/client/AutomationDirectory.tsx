@@ -231,6 +231,12 @@ export function RunList({
             <td className="automation-wide">{occurrenceTime(run.scheduledAt)}</td>
             <td>
               <RunStatus run={run} />
+              {(run.status === 'failed' || run.status === 'skipped') && run.reason && (
+                // The mobile runs list, the compact panel and the run detail
+                // all show run.reason for a failed/skipped run; the desktop
+                // table must not leave the row unexplained.
+                <small>{run.reason}</small>
+              )}
             </td>
             <td className="automation-wide">{executionTime(run)}</td>
             <td className="automation-chevron" aria-hidden="true">
