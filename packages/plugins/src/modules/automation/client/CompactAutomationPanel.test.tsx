@@ -104,6 +104,15 @@ it('shows when a task runs next in the compact preview, matching the home panel 
   expect(screen.getByText(nextOccurrenceText(fromAutomationTaskWire(wire)))).toBeTruthy();
 });
 
+it('dates the last run in the compact detail, matching the desktop detail', () => {
+  state.tasks = [task('task-1', '每周简报', { lastRunAt: '2026-12-18T01:00:00.000Z' })];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
+  // The desktop detail and mobile list both surface lastRunAt; the compact
+  // detail must not drop when the task last executed.
+  expect(window.document.querySelector('time[datetime="2026-12-18T01:00:00.000Z"]')).not.toBeNull();
+});
+
 it('marks a run awaiting the owner in the compact runs list, matching the desktop run list', () => {
   state.runs = [
     {
