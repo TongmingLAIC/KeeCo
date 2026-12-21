@@ -55,6 +55,35 @@ it('keeps denied skill content and edit controls hidden through a failed retry',
   expect(screen.queryByRole('button', { name: '编辑正文' })).toBeNull();
 });
 
+it('dates when the skill was created in the related info panel', async () => {
+  const skill: TenantSkillView = {
+    id: 'skill',
+    tenantId: 'tenant',
+    name: '项目周报',
+    description: '内部汇总',
+    status: 'active',
+    canManage: true,
+    latestRevisionNumber: 1,
+    latestRevisionId: 'rev-1',
+    latestRevisionRevoked: false,
+    createdAt: '2026-07-01T08:00:00Z',
+    updatedAt: '2026-07-29T08:00:00Z'
+  };
+  vi.spyOn(tenantSkillsApi, 'getSkill').mockResolvedValue(skill);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <SkillDetail skillId={skill.id} onBack={() => {}} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  // The related info panel names the creator and update time; the skill read
+  // also returns createdAt, which the panel must not drop.
+  expect(await screen.findByText('创建时间')).toBeTruthy();
+  expect(document.querySelector('time[datetime="2026-07-01T08:00:00Z"]')).not.toBeNull();
+});
+
 it('查看历史正文后返回最新版本时清除旧文件选择和编辑参数', async () => {
   const timestamp = '2026-07-29T08:00:00Z';
   const skill: TenantSkillView = {
