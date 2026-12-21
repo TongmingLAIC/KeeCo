@@ -292,3 +292,17 @@ it('marks a run awaiting the owner in the compact runs list, matching the deskto
   // plain "已完成" that hides the fact the owner still has to act.
   expect(screen.getByText(/待你处理/)).toBeTruthy();
 });
+
+it('links the source conversation in the compact detail, matching the desktop detail', () => {
+  state.tasks = [
+    task('task-1', '每周简报', {
+      creationSession: { id: 'session-7', title: '周会纪要整理' }
+    })
+  ];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
+  // The desktop detail and the mobile settings both link the conversation that
+  // created the task; the compact detail must not drop that source session.
+  const link = screen.getByRole('link', { name: /周会纪要整理/ });
+  expect(link.getAttribute('href')).toBe('/session/session-7');
+});
