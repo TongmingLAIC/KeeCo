@@ -83,6 +83,16 @@ describePg('workflow executions surface (PostgreSQL)', () => {
     const TENANT = graphPrincipal.tenantId;
     const WORKSPACE = graphPrincipal.workspaceId;
     const ACTOR = graphPrincipal.subject.id;
+    await pool.query(
+      `INSERT INTO identity_tenants(id, name, kind, status)
+       VALUES ($1, 'Execution route account', 'personal', 'active')`,
+      [TENANT]
+    );
+    await pool.query(
+      `INSERT INTO identity_users(id, tenant_id, email, display_name, status, roles, password_hash, created_at, updated_at)
+       VALUES ($1, $2, $3, 'Execution route actor', 'active', '[]', 'fixture', now(), now())`,
+      [ACTOR, TENANT, `${ACTOR}@exec-route.test.invalid`]
+    );
 
     // Catalog: one enabled openai.chat model on an active credentialed
     // provider — the minimum production admission requires. The provider URL
