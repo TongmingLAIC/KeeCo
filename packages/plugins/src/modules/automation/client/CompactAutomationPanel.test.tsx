@@ -129,6 +129,15 @@ it('names the execution target in the compact detail, matching the desktop detai
   expect(screen.getByText(/执行智能体|插件方案/)).toBeTruthy();
 });
 
+it('shows how the task was created in the compact detail, matching the desktop detail', () => {
+  state.tasks = [task('task-1', '每周简报', { source: 'agent_authored' })];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
+  // The desktop detail names 来源 (手动/对话/智能体创建); the compact detail must
+  // not drop how the task came to exist.
+  expect(screen.getByText(/智能体创建/)).toBeTruthy();
+});
+
 it('shows the completion notification state in the compact detail, matching the desktop detail', () => {
   state.tasks = [task('task-1', '每周简报', { notifyOnCompletion: true })];
   show();
