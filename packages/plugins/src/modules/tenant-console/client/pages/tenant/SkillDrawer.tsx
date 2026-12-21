@@ -346,6 +346,14 @@ function SkillContent({ skill, onBack }: { skill: TenantSkillView; onBack: () =>
                 label: '内容版本',
                 value: `第 ${skill.latestRevisionNumber} 版`
               },
+              {
+                label: '创建时间',
+                value: (
+                  <time dateTime={skill.createdAt} title={formatFullDateTime(skill.createdAt)}>
+                    {formatActivityDateTime(skill.createdAt)}
+                  </time>
+                )
+              },
               latest && { label: '更新时间', value: updated },
               !latest &&
                 current && {
