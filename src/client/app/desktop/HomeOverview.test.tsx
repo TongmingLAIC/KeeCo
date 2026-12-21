@@ -329,6 +329,31 @@ it('keeps the draft and restores focus when closing live processing records', as
   await waitFor(() => expect(document.activeElement).toBe(trigger));
   expect(draft.value).toBe('保留草稿');
 });
+it('dates the home running preview from the snapshot read time', async () => {
+  const fallback = api.get.getMockImplementation()!;
+  api.get.mockImplementation((path: string) =>
+    path.endsWith('/running-agents')
+      ? Promise.resolve({
+          observedAt: '2026-12-20T04:05:06.000Z',
+          agents: [
+            {
+              key: 'keeco',
+              name: 'KeeCo',
+              taskCount: 1,
+              scope: 'keeco',
+              sessions: [{ sessionId: 'active', title: '正在处理的会话', taskCount: 1 }]
+            }
+          ],
+          originalApps: []
+        })
+      : fallback(path)
+  );
+  setup();
+  await screen.findByRole('button', { name: '查看任务' });
+  // The endpoint stamps each snapshot with observedAt; the home preview polls the
+  // same read and must say when that count was observed.
+  expect(document.querySelector('time[datetime="2026-12-20T04:05:06.000Z"]')).not.toBeNull();
+});
 it('keeps attention independent of agenda failures and shows stale source recovery', async () => {
   const fallback = api.get.getMockImplementation()!;
   api.get.mockImplementation((path: string) =>
