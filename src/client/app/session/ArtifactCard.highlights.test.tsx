@@ -45,6 +45,14 @@ it('opens the delivered version without a favorites action or mutation', () => {
   expect(open).toHaveBeenCalledWith('server-issued-resource', 'revision-2');
   expect(mocks.create).not.toHaveBeenCalled();
 });
+it('shows the delivered file size in the compact file line too, matching the mobile line', () => {
+  resource.description = { name: '发布计划.md', mediaType: 'text/markdown', contentLength: 25 };
+  render(<ArtifactCard item={item} onOpen={vi.fn()} />);
+  // MobileFileLine and ArtifactPane show the byte size; the compact file line
+  // must keep it instead of dropping it outside the desktop card.
+  expect(screen.getByText(/25 B/)).toBeTruthy();
+});
+
 it('opens Office files without displaying a separate version menu', () => {
   resource.description = {
     name: '报告.docx',
