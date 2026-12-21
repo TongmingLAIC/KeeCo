@@ -236,6 +236,16 @@ describe('CollaborationInteractionMessage', () => {
     expect(card.querySelector('button')).toBeNull();
   });
 
+  it('keeps the operation impact on a decided approval card', () => {
+    const item = decidedApproval(true);
+    item.decision!.risk = '将覆盖 3 处未保存的段落。';
+    render(<CollaborationInteractionMessage item={item} />);
+    // The pending card names 操作影响 from request.risk; the settled history must
+    // keep the same impact instead of dropping it.
+    expect(screen.getByText(/操作影响/)).toBeTruthy();
+    expect(screen.getByText(/将覆盖 3 处未保存的段落/)).toBeTruthy();
+  });
+
   it('shows a rejected card with the original ask intact', () => {
     render(<CollaborationInteractionMessage item={decidedApproval(false)} />);
     const card = screen.getByLabelText('授权决定记录');
