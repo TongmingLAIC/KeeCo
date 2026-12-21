@@ -255,6 +255,18 @@ describe('CollaborationInteractionMessage', () => {
     expect(screen.getByText(/预览已截断/)).toBeTruthy();
   });
 
+  it('names who answered a settled input and who decided an approval', () => {
+    const { unmount } = render(<CollaborationInteractionMessage item={submittedInput()} />);
+    const inputCard = screen.getByLabelText('信息收集结果');
+    // The settled input records answeredBy; the readonly receipt must name the
+    // submitter instead of dropping the identity it was projected with.
+    expect(within(inputCard).getByText(/回答人.*user-1/)).toBeTruthy();
+    unmount();
+    render(<CollaborationInteractionMessage item={decidedApproval(true)} />);
+    const approvalCard = screen.getByLabelText('授权决定记录');
+    expect(within(approvalCard).getByText(/决定人.*user-1/)).toBeTruthy();
+  });
+
   it('shows a rejected card with the original ask intact', () => {
     render(<CollaborationInteractionMessage item={decidedApproval(false)} />);
     const card = screen.getByLabelText('授权决定记录');
