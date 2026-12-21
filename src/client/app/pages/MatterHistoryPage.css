@@ -32,6 +32,16 @@
   line-height: var(--keeco-leading-body);
   margin-block: var(--keeco-space-3);
 }
+.matter-history-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3) var(--keeco-space-5);
+  margin-block: var(--keeco-space-3);
+  padding: 0;
+  list-style: none;
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-text-secondary);
+}
 .matter-history-workspace {
   display: flex;
   flex-wrap: wrap;
