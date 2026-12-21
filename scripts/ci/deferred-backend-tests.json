@@ -26,9 +26,6 @@
   "tests/coding-skills-harness.test.ts": [
     "binds coding skills, enforces task modes and offloads recoverable output during a real project run"
   ],
-  "tests/connections-remote-routes.test.ts": [
-    "connections remote routes (\u00a77.5) POST /api/v1/connections/attempts auth-method failures maps a rejected auth method to an actionable 400 with its stable code"
-  ],
   "tests/interaction/browser-provider.test.ts": [
     "WP05 Playwright provider (real browser) tracks a HiDPI slider in both directions and releases it before handback fences late input"
   ],
