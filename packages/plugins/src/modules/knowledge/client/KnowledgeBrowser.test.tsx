@@ -1,9 +1,12 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { KnowledgeBase } from '@keeco/shared/api/types/knowledge';
-import { KnowledgeEntries } from './KnowledgeBrowser';
+import { CompactKnowledgePanel, KnowledgeEntries } from './KnowledgeBrowser';
 
+const queries = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ status: 'authenticated' }) }));
+vi.mock('./hooks', () => ({ useKnowledgeBases: queries.list }));
 
 afterEach(cleanup);
 
@@ -32,4 +35,28 @@ it('shows when a knowledge base was last updated, matching the desktop list', ()
   const node = window.document.querySelector('time[datetime="2026-12-15T02:30:00Z"]');
   expect(node).not.toBeNull();
   expect(screen.getByText('产品手册')).toBeTruthy();
+});
+
+it('keeps the last update time in the compact detail, matching the desktop detail', () => {
+  queries.list.mockReturnValue({
+    data: [base],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  });
+  const Frame = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
+  render(
+    <MemoryRouter>
+      <CompactKnowledgePanel
+        Frame={Frame as never}
+        LayoutSwitch={() => null}
+        QueryMessage={({ children }: { children: React.ReactNode }) => <div>{children}</div>}
+        onLocationChange={() => {}}
+      />
+    </MemoryRouter>
+  );
+  // The desktop detail shows 更新时间 via formatFullDateTime(base.updatedAt); the
+  // compact detail must keep that fact instead of leaving only the doc count.
+  fireEvent.click(screen.getByRole('button', { name: /产品手册/ }));
+  expect(window.document.querySelector('time[datetime="2026-12-15T02:30:00Z"]')).not.toBeNull();
 });
