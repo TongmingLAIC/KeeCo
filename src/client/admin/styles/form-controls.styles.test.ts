@@ -32,15 +32,15 @@ describe('shared form control style boundaries', () => {
       .parse(styles)
       .nodes.find((node) => node.type === 'rule' && node.selector === mobile) as Rule | undefined;
     expect(mobileRule).toBeTruthy();
-    expect(mobileRule?.nodes.some((node) => node.type === 'decl' && node.prop === 'background')).toBe(
-      true
-    );
+    expect(
+      mobileRule?.nodes.some((node) => node.type === 'decl' && node.prop === 'background')
+    ).toBe(true);
     const focusRule = mobileRule?.nodes.find(
       (node) => node.type === 'rule' && node.selector === '&:focus-within'
     ) as Rule | undefined;
-    expect(focusRule?.nodes.some((node) => node.type === 'decl' && node.prop === 'box-shadow')).toBe(
-      true
-    );
+    expect(
+      focusRule?.nodes.some((node) => node.type === 'decl' && node.prop === 'box-shadow')
+    ).toBe(true);
   });
   it('loads the common controls stylesheet once', () => {
     expect(read('../styles.css')).not.toContain("@import './styles/form-controls.css'");
