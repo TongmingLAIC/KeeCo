@@ -175,6 +175,7 @@
   box-shadow: var(--keeco-shadow-mobile);
   .mobile-knowledge-book {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--keeco-space-4);
     margin-inline: -5px;
@@ -184,6 +185,13 @@
     border-radius: var(--keeco-mobile-tile-radius);
     font-size: var(--keeco-mobile-section);
     overflow-wrap: anywhere;
+  }
+  .mobile-knowledge-book-description {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: var(--keeco-font-caption);
+    line-height: var(--keeco-leading-caption);
+    color: var(--keeco-mobile-secondary);
   }
   [role='tablist'] {
     gap: var(--keeco-space-1);
