@@ -62,6 +62,16 @@ it('keeps a read failure distinct and retries the same event', async () => {
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await screen.findByText('本次原文');
 });
+it('names the memory policy that drove the call', async () => {
+  query.mockResolvedValue(result);
+  render(<MemoryCallRecords sessionId="session-one" itemId="item-one" />);
+  expand();
+  await waitFor(() => expect(query).toHaveBeenCalled());
+  // The record carries which policy (id + version) selected the memory; the
+  // panel otherwise drops it.
+  expect(await screen.findByText(/context\.relevance/)).toBeTruthy();
+});
+
 it('shows when the memory call was recorded', async () => {
   const recordedAt = '2026-12-03T09:30:00Z';
   query.mockResolvedValue({ ...result, recordedAt });
