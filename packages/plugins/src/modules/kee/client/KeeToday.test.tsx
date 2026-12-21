@@ -592,6 +592,49 @@ it('flags a due item in 该看的事 that is waiting for the owner to answer a r
   expect(within(due).getByText('待回应提醒')).toBeTruthy();
 });
 
+it('shows the recorded outcome of a due item in 该看的事, as the items list does', () => {
+  const base: OwnerItem = {
+    id: 'answered',
+    kind: 'commitment',
+    title: '周五前给财务回数字',
+    outcome: '已把季度数字发给了财务，等对方确认。',
+    state: 'open',
+    nextActor: 'owner',
+    counterpartContactId: null,
+    reviewAt: null,
+    dueAt: '2026-01-01T00:00:00Z',
+    trust: 'owner',
+    createdBy: 'conversation',
+    ignored: 0,
+    remindedAt: null,
+    remindReason: null,
+    revision: 2,
+    createdAt: '2026-12-09T01:00:00Z',
+    updatedAt: '2026-12-10T01:00:00Z',
+    closedAt: null
+  };
+  function Today() {
+    return (
+      <KeeToday
+        resident={resident()}
+        running={{ value: 0 }}
+        waiting={{ value: 0 }}
+        waitingSessions={[]}
+        activity={{ runs: [], items: [], ratings: [], goals: [], nextCursor: null }}
+        activityFailed={false}
+        refreshActivity={vi.fn()}
+        items={[base]}
+        changeItem={useOwnerItemChange([])}
+      />
+    );
+  }
+  show(<Today />);
+  // The outcome is durable data a run or the owner wrote; the items list shows
+  // it (KeeItems), so the 该看的事 dashboard must not drop it for the same item.
+  const due = screen.getByRole('region', { name: '该看的事' });
+  expect(within(due).getByText('已把季度数字发给了财务，等对方确认。')).toBeTruthy();
+});
+
 it('dates a running goal on the today panel, as the follow-up page does', () => {
   const goal = {
     id: 'goal',
