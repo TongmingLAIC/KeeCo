@@ -206,6 +206,20 @@ export function AgendaEventCard({
             <span>{agendaTimeLabel(event)}</span>
           </div>
         )}
+        {layout === 'row' && (event.location?.name || event.participants?.length) ? (
+          // The home layout and the agenda list surface location and
+          // participants; the compact row layout must not drop them.
+          <p className="meeting-agenda-row-meta">
+            {[
+              event.location?.name,
+              event.participants?.length
+                ? interfaceCopy('{{count}} 位参与人', { count: event.participants.length })
+                : null
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        ) : null}
       </div>
       <footer className="meeting-agenda-card-footer">
         {disconnected && source && (
