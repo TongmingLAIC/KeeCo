@@ -120,6 +120,19 @@ it('dates when a change task last checked its source in the compact detail, matc
   expect(window.document.querySelector(`time[datetime="${checkedAt}"]`)).not.toBeNull();
 });
 
+it('shows the schedule timezone in the compact detail, matching the desktop detail', () => {
+  state.tasks = [
+    task('task-1', '每周简报', {
+      schedule: { kind: 'daily', time: '09:00', timezone: 'America/New_York' }
+    })
+  ];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
+  // The desktop detail names the schedule timezone (e.g. 每天 09:00 in
+  // America/New_York); the compact detail must not drop which zone it fires in.
+  expect(screen.getByText(/America\/New_York|纽约|美东/)).toBeTruthy();
+});
+
 it('names the execution target in the compact detail, matching the desktop detail', () => {
   state.tasks = [task('task-1', '每周简报', { agentId: 'agent-1' })];
   show();
