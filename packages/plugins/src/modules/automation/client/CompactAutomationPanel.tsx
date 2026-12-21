@@ -10,7 +10,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { automationSectionHref, automationSections, type AutomationSection } from './sections';
 import { formatFrequency, fromAutomationTaskWire } from './automationTaskModel';
-import { nextOccurrenceText } from './AutomationDirectory';
+import { nextOccurrenceText, occurrenceTime } from './AutomationDirectory';
 import { useAutomationUIHost } from './host';
 export function CompactAutomationPanel({
   onLocationChange
@@ -118,6 +118,17 @@ export function CompactAutomationPanel({
             <small>
               {formatFrequency(fromAutomationTaskWire(selected).frequency)} ·{' '}
               {selected.enabled ? interfaceCopy('已开启') : interfaceCopy('已暂停')}
+            </small>
+            {/* The desktop detail and mobile list both date the last run; the
+                compact detail must not drop when the task last executed. */}
+            <small>
+              {selected.lastRunAt ? (
+                <time dateTime={selected.lastRunAt}>
+                  {interfaceCopy('上次执行 {{time}}', { time: occurrenceTime(selected.lastRunAt) })}
+                </time>
+              ) : (
+                interfaceCopy('尚未执行')
+              )}
             </small>
             {/* The desktop detail and mobile manage sheet present the requirement
                 so the Kee attention template boilerplate is stripped; the compact
