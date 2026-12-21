@@ -26,6 +26,7 @@ import { ProjectReferencePreview } from '@keeco/plugins/projects/client/workspac
 import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import { useAuth } from '@keeco/shared/auth';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
@@ -95,6 +96,13 @@ function ProjectBanner({
         <strong title={project.name}>{project.name}</strong>
         {project.description && <span title={project.description}>{project.description}</span>}
         <MobileProjectProgress todos={todos} sessionCount={project.sessionCount} />
+        {project.updatedAt && (
+          // The desktop project heading dates the project with updatedAt; the
+          // phone banner must keep when the project last changed.
+          <time className="mobile-project-updated" dateTime={project.updatedAt}>
+            {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
+          </time>
+        )}
       </Link>
       {closeTodos && (
         <BottomSheet title={interfaceCopy('待办')} open={todosOpen} onClose={closeTodos}>
