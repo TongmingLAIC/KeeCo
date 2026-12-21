@@ -42,6 +42,7 @@ export function skillSearchItem(entry: InstalledSkillEntry, denied = false): Row
     name: localizedAssetField(entry, 'name'),
     description: localizedAssetField(entry, 'description'),
     keywords: [
+      entry.invocationName ?? '',
       localizedAssetField(entry, 'name', 'en'),
       localizedAssetField(entry, 'description', 'en')
     ].filter(Boolean),

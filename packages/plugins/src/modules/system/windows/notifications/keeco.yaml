@@ -1,0 +1,56 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: windows-notifications
+  version: 1.0.0
+  icon: icon.svg
+  title: Windows 系统通知
+  description: 在系统通知中心显示日程提醒。关闭插件会清除待发送的桌面提醒，KeeCo 内的消息仍可使用。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Windows system notifications
+      description: Show agenda reminders in the system notification center. Turning this off clears pending desktop reminders and leaves messages in KeeCo available.
+  tags:
+    zh-CN:
+      - Windows
+      - 通知
+      - 日程
+      - 提醒
+    en:
+      - Windows
+      - Notifications
+      - Agenda
+      - Reminders
+spec:
+  patches:
+    insert:
+      - id: keeco-system-windows-notifications
+        name: '@keeco/plugins/windows-notifications'
+  platforms:
+    - windows
+  operations:
+    system.notifications.deliver:
+      kind: application
+      entry: keeco-system-windows-notifications
+      version: 1.0.0
+      title: 发送系统提醒
+      description: 通过操作系统发送当前账户的日程提醒。
+      operation: system.notifications.deliver
+      availability: host
+      effect: external-unknown
+      permissions:
+        notifications:
+          resourceType: notifications
+          action: system.notifications.deliver
+  publicActions:
+    system.notifications.deliver:
+      order: 1
+      requirements: 需要在系统设置中允许 KeeCo 发送通知。
+      metadata:
+        i18n:
+          en:
+            title: Deliver system reminders
+            description: Deliver agenda reminders for the current account through the operating system.
+            requirements: Allow notifications from KeeCo in system settings.

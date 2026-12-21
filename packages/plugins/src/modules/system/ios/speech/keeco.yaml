@@ -1,0 +1,62 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-speech
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 语音识别与朗读
+  description: 使用设备上的语音识别模型听写，最长 60 秒。也可按指定语言朗读文字。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Speech recognition and playback
+      description: Dictate for up to 60 seconds using on-device speech recognition, or read text aloud in the selected language.
+  tags:
+    zh-CN:
+      - iOS
+      - 语音识别
+      - 听写
+      - 朗读
+    en:
+      - iOS
+      - Speech
+      - Dictation
+      - Text to speech
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-speech
+        name: '@keeco/plugins/ios-speech'
+  platforms: [ios]
+  operations:
+    speech.recognize:
+      kind: application
+      entry: keeco-system-ios-speech
+      version: 1.0.0
+      title: 识别语音
+      description: 使用本机模型将最多 60 秒的语音转成文字。所选语言需支持本机识别。
+      operation: speech.recognize
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/speech.recognize
+      permissions:
+        device:
+          resourceType: device
+          action: speech.recognize
+    speech.speak:
+      kind: application
+      entry: keeco-system-ios-speech
+      version: 1.0.0
+      title: 朗读文字
+      description: 在这台设备上朗读指定文字，可选择朗读语言。周围的人可能听到内容。
+      operation: speech.speak
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/speech.speak
+      permissions:
+        device:
+          resourceType: device
+          action: speech.speak

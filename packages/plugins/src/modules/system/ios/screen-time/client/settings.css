@@ -1,0 +1,6 @@
+.mobile-personal-settings {
+  .mobile-personal-duration {
+    max-width: min(100%, 9em);
+    min-height: var(--keeco-touch-target);
+  }
+}

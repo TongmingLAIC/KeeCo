@@ -14,6 +14,18 @@ export interface FeishuDirectorySource {
   complete(externalOrgId: string): OrgSyncSourceProof;
   check?: (() => Promise<void>) & { key: string };
 }
+
+// An omitted end-of-list flag must not turn a partial directory into
+// evidence that previously synchronized members disappeared.
+function nextPage(data: { has_more?: boolean; page_token?: string }, seen: Set<string>) {
+  if (data.has_more === false) return '';
+  const token = data.page_token;
+  if (data.has_more !== true || typeof token !== 'string' || !token.trim() || seen.has(token))
+    throw new OrgSyncError('invalid_snapshot', '飞书通讯录分页不完整，请重新同步。', 503);
+  seen.add(token);
+  return token;
+}
+
 /** The application owns protocol, pagination and external organization semantics. */
 export function createFeishuDirectoryLoader(
   capture: (tenantId: string, hostname?: string) => Promise<FeishuDirectorySource>,
@@ -130,6 +142,7 @@ export function createFeishuDirectoryLoader(
         representsOrganization: true
       });
       const departmentAliases = new Map<string, string>([['0', '0']]);
+      const departmentPages = new Set<string>();
       let page = '';
       do {
         const data = (
@@ -175,9 +188,7 @@ export function createFeishuDirectoryLoader(
             parentId: item.parent_department_id
           });
         }
-        if (data.has_more && (!data.page_token || data.page_token === page))
-          throw new OrgSyncError('invalid_snapshot', 'Provider pagination did not advance', 503);
-        page = data.has_more ? data.page_token! : '';
+        page = nextPage(data, departmentPages);
       } while (page);
       for (const department of snapshot.departments) {
         if (department.parentId !== null) {
@@ -192,6 +203,7 @@ export function createFeishuDirectoryLoader(
         }
       }
       for (const department of snapshot.departments) {
+        const memberPages = new Set<string>();
         page = '';
         do {
           const data = (
@@ -211,6 +223,8 @@ export function createFeishuDirectoryLoader(
           )
             throw new OrgSyncError('invalid_snapshot', 'Provider users missing', 503);
           for (const item of data.items ?? []) {
+            if (typeof item.open_id !== 'string' || !item.open_id.trim())
+              throw new OrgSyncError('invalid_snapshot', '飞书未返回成员标识，请重新同步。', 503);
             if (!item.name?.trim())
               throw new OrgSyncError(
                 'org_directory_fields_missing',
@@ -243,9 +257,7 @@ export function createFeishuDirectoryLoader(
               departmentIds: [department.id]
             });
           }
-          if (data.has_more && (!data.page_token || data.page_token === page))
-            throw new OrgSyncError('invalid_snapshot', 'Provider pagination did not advance', 503);
-          page = data.has_more ? data.page_token! : '';
+          page = nextPage(data, memberPages);
         } while (page);
       }
     }

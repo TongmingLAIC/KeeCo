@@ -1,10 +1,10 @@
 import { messagingIdentityPolicy as identityPolicy } from '@keeco/plugins/composition/messaging-applications';
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { loadConfig } from '@keeco/config';
-import { postgresEngine } from '@keeco/storage';
-import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+import { newEntityId } from '@keeco/ids';
+import { postgresEngine, postgresTransactionEngine } from '@keeco/storage';
+import { openMigratedTestPool, testDatabaseConfigPath } from './helpers/bounded-test-database.js';
 import {
   SqlIdentityStore,
   SqlChannelEnterpriseTenantReader,
@@ -13,28 +13,16 @@ import {
   CHANNEL_IDENTITY_UNBOUND
 } from '@keeco/identity';
 
-/**
- * P19 batch 44: the enterprise corp-tenant mapping for the channel identity
- * plane — SqlChannelEnterpriseTenantReader over enterprise_auth_settings
- * (0059, no new migration), exercised through the real resolveChannelActor
- * enterprise branch (batch 40 ported the decision logic with an in-memory
- * reader; this pins the SQL and the app-side wiring inputs). Fidelity notes
- * asserted: enabled + active tenant resolves; disabled setting, unknown
- * corp, suspended tenant, wrong-tenant binding and suspended user all reject
- * with channel_identity_unbound — never provisioning a user from an event.
- */
-
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-const databaseConfig = resolve('.local/test-database.yaml');
-const describePg = existsSync(databaseConfig) ? describe : describe.skip;
+const describePg = existsSync(testDatabaseConfigPath) ? describe : describe.skip;
 
 describePg('channel enterprise tenant mapping (PostgreSQL)', () => {
   it('resolves the enabled-provider corp to the active tenant through the binding', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
+    const fileConfig = await loadConfig(testDatabaseConfigPath);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const pool = await openMigratedTestPool(fileConfig.database, cleanup);
     const store = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
@@ -125,14 +113,43 @@ describePg('channel enterprise tenant mapping (PostgreSQL)', () => {
       },
       enterprise: reader
     };
-    await expect(
-      resolveChannelActor(access, 'feishu', 'corp_b44', 'feishu-b44-open')
-    ).resolves.toEqual({ tenantId: 'b44-tenant', userId: 'b44-user-1' });
-
-    // Same corp id but no binding for this sender: unbound, never provisioned.
-    await expect(
-      resolveChannelActor(access, 'feishu', 'corp_b44', 'feishu-b44-nobody')
-    ).rejects.toBe(CHANNEL_IDENTITY_UNBOUND);
+    const resolveFeishu = (client = 'cli_b44', openId = 'feishu-b44-open', corp = 'corp_b44') =>
+      resolveChannelActor(access, 'feishu', corp, openId, client);
+    await expect(resolveFeishu()).rejects.toBe(CHANNEL_IDENTITY_UNBOUND);
+    await pool.query(
+      `INSERT INTO identity_account_external_identities
+         (id,account_id,provider,client_id,open_id,external_org_id)
+       SELECT $1,account_id,'feishu','cli_b44','feishu-b44-open','corp_b44'
+         FROM identity_account_memberships WHERE user_id='b44-user-1'`,
+      [newEntityId()]
+    );
+    const member = { tenantId: 'b44-tenant', userId: 'b44-user-1' };
+    await expect(resolveFeishu()).resolves.toEqual(member);
+    await expect(resolveFeishu('cli_other')).rejects.toBe(CHANNEL_IDENTITY_UNBOUND);
+    await expect(resolveFeishu('cli_b44', 'unknown')).rejects.toBe(CHANNEL_IDENTITY_UNBOUND);
+    await expect(resolveFeishu('cli_b44', 'feishu-b44-open', 'corp_other')).rejects.toBe(
+      CHANNEL_IDENTITY_UNBOUND
+    );
+    for (const disable of [
+      "UPDATE identity_accounts SET status='disabled' WHERE owner_user_id='b44-user-1'",
+      "UPDATE identity_account_memberships SET status='left', left_at=now() WHERE user_id='b44-user-1'",
+      "UPDATE identity_users SET status='suspended' WHERE id='b44-user-1'",
+      "UPDATE identity_tenants SET status='suspended' WHERE id='b44-tenant'",
+      "UPDATE enterprise_auth_settings SET enabled=false WHERE tenant_id='b44-tenant'",
+      "UPDATE identity_external_identities SET external_org_id='other' WHERE identity_user_id='b44-user-1'"
+    ]) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(disable);
+        const tx = new SqlChannelEnterpriseTenantReader(postgresTransactionEngine(client));
+        expect(await tx.feishuMember('corp_b44', 'cli_b44', 'feishu-b44-open'), disable).toBeNull();
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    }
+    await expect(resolveFeishu()).resolves.toEqual(member);
 
     // Binding in a different tenant than the corp mapping: rejected.
     await store.createUser({
@@ -151,15 +168,7 @@ describePg('channel enterprise tenant mapping (PostgreSQL)', () => {
       displayNameSnapshot: 'other tenant member',
       boundAt: new Date()
     });
-    await expect(resolveChannelActor(access, 'feishu', 'corp_b44', 'feishu-b44-open')).rejects.toBe(
-      CHANNEL_IDENTITY_UNBOUND
-    );
-
-    // Suspended user in the right tenant: rejected.
-    await pool.query(`UPDATE identity_users SET status = 'suspended' WHERE id = 'b44-user-1'`);
-    await expect(resolveChannelActor(access, 'feishu', 'corp_b44', 'feishu-b44-open')).rejects.toBe(
-      CHANNEL_IDENTITY_UNBOUND
-    );
+    await expect(resolveFeishu()).rejects.toBe(CHANNEL_IDENTITY_UNBOUND);
 
     // A channel-only provider never touches the enterprise mapping.
     await expect(resolveChannelActor(access, 'telegram', '', 'feishu-b44-open')).rejects.toBe(

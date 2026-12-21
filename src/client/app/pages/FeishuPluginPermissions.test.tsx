@@ -1083,12 +1083,12 @@ it('replaces the centered authentication action with the verified account only a
   fireEvent.click(start);
   await confirmReview();
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(region.queryByText('已认证 · 网页授权')).toBeNull();
+  expect(region.queryByText('已认证 · 飞书授权')).toBeNull();
   expect(focusWindow).not.toHaveBeenCalled();
   vi.mocked(apiGet).mockResolvedValue(base);
   fireEvent.click(await region.findByRole('button', { name: '模拟飞书确认' }));
   await region.findByText('张明');
-  await region.findByText('已认证 · 网页授权');
+  await region.findByText('已认证 · 飞书授权');
   await region.findByRole('button', { name: '连接另一个账号' });
   expect(region.queryByRole('button', { name: '去认证' })).toBeNull();
   expect(focusWindow).toHaveBeenCalledOnce();
@@ -1158,7 +1158,7 @@ it('cancels an in-flight registration from the card without publishing an accoun
   fireEvent.click(await card.findByRole('button', { name: '取消' }));
   finish(Response.json({ phase: 'ready', appId: 'late-app' }));
   expect(await card.findByRole('button', { name: '去认证' })).toBeTruthy();
-  expect(card.queryByText('已认证 · 网页授权')).toBeNull();
+  expect(card.queryByText('已认证 · 飞书授权')).toBeNull();
   expect(card.queryByRole('status')).toBeNull();
 });
 
@@ -1360,4 +1360,93 @@ it('reviews document access on the current Feishu account, supports cancellation
   );
   expect(window.open).not.toHaveBeenCalled();
   expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  'keeps one pending attempt when using the phone (same device=%s)',
+  async (mobile) => {
+    const form = await import('@keeco/shared/hooks/useMobileForm');
+    vi.spyOn(form, 'useMobileForm').mockReturnValue(mobile);
+    const actual = await vi.importActual<typeof dialogs>(
+      '@keeco/plugins/connections/client/GenericConnectionDialog'
+    );
+    vi.spyOn(dialogs, 'GenericConnectionDialog').mockImplementation(actual.GenericConnectionDialog);
+    const url = 'https://accounts.feishu.cn/oauth/v1/device/verify?user_code=ABC-123';
+    const pending = {
+      attemptId: 'phone-attempt',
+      status: 'pending',
+      requestedScopes: ['offline_access'],
+      step: { kind: 'show-code', verificationUri: url, userCode: 'ABC-123', intervalSec: 60 }
+    };
+    vi.mocked(apiGet)
+      .mockResolvedValueOnce({ identities: [], selectedId: null, account: null })
+      .mockResolvedValue({ ...pending, step: null, status: 'expired' });
+    vi.mocked(apiCommand).mockResolvedValue(pending);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
+    const review = within(await screen.findByRole('dialog', { name: '连接飞书' }));
+    if (mobile) expect(review.queryByRole('button', { name: '用手机飞书扫码' })).toBeNull();
+    fireEvent.click(review.getByRole('button', { name: mobile ? '前往授权' : '用手机飞书扫码' }));
+    const dialog = await screen.findByRole('dialog', { name: '正在连接飞书' });
+    const waiting = within(dialog);
+    expect(
+      (await waiting.findByRole('link', { name: '打开飞书授权网页' })).getAttribute('href')
+    ).toBe(url);
+    expect(window.open).not.toHaveBeenCalled();
+    expect(waiting.getByRole('status').textContent).toContain('ABC-123');
+    if (mobile) {
+      const launch = waiting.getByRole('link', { name: '打开飞书 App' });
+      const link = new URL(launch.getAttribute('href')!);
+      expect(link.origin + link.pathname).toBe('https://applink.feishu.cn/client/web_url/open');
+      expect(Object.fromEntries(link.searchParams)).toEqual({ mode: 'window', url });
+      expect(launch.getAttribute('rel')).toContain('noreferrer');
+      expect(dialog.querySelector('.keeco-qr')).toBeNull();
+      vi.spyOn(document, 'visibilityState', 'get')
+        .mockReturnValueOnce('hidden')
+        .mockReturnValue('visible');
+      fireEvent(document, new Event('visibilitychange'));
+      expect(apiGet).not.toHaveBeenCalledWith('/api/v1/connections/attempts/phone-attempt');
+      fireEvent(document, new Event('visibilitychange'));
+    } else {
+      expect(waiting.getByText('用手机飞书扫码')).toBeTruthy();
+      expect(dialog.querySelector('.keeco-qr svg')).toBeTruthy();
+      fireEvent.click(waiting.getByRole('button', { name: '检查状态' }));
+    }
+    await screen.findByRole('dialog', { name: '飞书授权未完成' });
+    expect(apiGet).toHaveBeenCalledWith('/api/v1/connections/attempts/phone-attempt');
+    expect(apiCommand).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('link', { name: '打开飞书 App' })).toBeNull();
+    expect(document.querySelector('.keeco-qr')).toBeNull();
+  }
+);
+
+it('does not launch another tab between mobile app registration and user consent', async () => {
+  const form = await import('@keeco/shared/hooks/useMobileForm');
+  vi.spyOn(form, 'useMobileForm').mockReturnValue(true);
+  const url = 'https://open.feishu.cn/page/cli?user_code=registration';
+  vi.mocked(apiGet).mockResolvedValue({ identities: [], selectedId: null, account: null });
+  vi.mocked(apiResponse)
+    .mockResolvedValueOnce(
+      Response.json({ phase: 'waiting', attemptId: 'app', url, intervalMs: 60_000 })
+    )
+    .mockResolvedValueOnce(Response.json({ phase: 'ready', appId: 'registered' }));
+  await showManagement();
+  fireEvent.click(await screen.findByRole('button', { name: '去认证' }));
+  await confirmReview();
+  fireEvent.click(await screen.findByRole('button', { name: '模拟缺少应用登记' }));
+  const launch = await screen.findByRole('link', { name: '打开飞书 App' });
+  expect(new URL(launch.getAttribute('href')!).searchParams.get('url')).toBe(url);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  fireEvent(document, new Event('visibilitychange'));
+  fireEvent(document, new Event('visibilitychange'));
+  expect(apiResponse).toHaveBeenCalledTimes(2);
+  expect(apiResponse).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.objectContaining({ body: { action: 'poll', attemptId: 'app' } })
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('status').getAttribute('data-app')).toBe('registered')
+  );
+  expect(screen.getByRole('status').getAttribute('data-web')).toBe('false');
+  expect(window.open).not.toHaveBeenCalled();
 });

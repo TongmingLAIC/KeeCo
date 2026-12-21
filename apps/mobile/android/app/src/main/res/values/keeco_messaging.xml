@@ -1,0 +1,3 @@
+<resources>
+    <bool name="keeco_messaging_supported">false</bool>
+</resources>

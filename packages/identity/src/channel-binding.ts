@@ -125,6 +125,7 @@ export interface ChannelBindingTenantReader {
 
 /** Legacy EnabledEnterpriseTenantReader: enabled provider corp → tenant. */
 export interface ChannelEnterpriseTenantReader {
+  feishuMember?(corpId: string, clientId: string, openId: string): Promise<ChannelActor | null>;
   tenantByEnabledProviderCorpId(
     provider: EnterpriseChannelProvider,
     corpId: string
@@ -293,18 +294,13 @@ export interface ChannelIdentityAccessOptions {
   readonly enterprise?: ChannelEnterpriseTenantReader | null;
 }
 
-/**
- * Legacy ChannelAccessService.ResolveActor — the narrow identity boundary
- * used by messaging adapters. Channel-only providers resolve through the
- * durable binding alone (no enterprise corp identity); enterprise providers
- * resolve through the enabled-provider corp tenant plus the binding. Never
- * provisions users from an inbound message.
- */
+/** Inbound messages never provision an account or membership. */
 export async function resolveChannelActor(
   options: ChannelIdentityAccessOptions,
   provider: string,
   providerTenantId: string,
-  providerUserId: string
+  providerUserId: string,
+  providerAccountId?: string
 ): Promise<ChannelActor> {
   const openId = providerUserId.trim();
   if (!options.bindings || !options.users || openId === '') throw CHANNEL_IDENTITY_UNBOUND;
@@ -323,6 +319,12 @@ export async function resolveChannelActor(
   }
   const corpId = providerTenantId.trim();
   if (options.enterprise == null || corpId === '') throw CHANNEL_IDENTITY_UNBOUND;
+  if (provider === 'feishu') {
+    if (!providerAccountId?.trim()) throw CHANNEL_IDENTITY_UNBOUND;
+    const member = await options.enterprise.feishuMember?.(corpId, providerAccountId, openId);
+    if (!member) throw CHANNEL_IDENTITY_UNBOUND;
+    return member;
+  }
   const tenant = await options.enterprise.tenantByEnabledProviderCorpId(provider, corpId);
   if (tenant === null || tenant.status !== 'active') throw CHANNEL_IDENTITY_UNBOUND;
   const binding = await options.bindings.findByOpenId(provider, openId);

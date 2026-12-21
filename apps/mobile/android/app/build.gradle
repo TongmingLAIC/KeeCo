@@ -39,10 +39,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    def serviceIdentity = { type, String suffix, String label ->
+        type.applicationIdSuffix suffix
+        type.resValue 'string', 'app_name', label
+        type.resValue 'string', 'title_activity_main', label
+    }
     buildTypes {
         acceptance {
             initWith debug
-            applicationIdSuffix '.acceptance'
+            def feishuQa = project.findProperty('keecoFeishuQa')
+            if (feishuQa != null && !(feishuQa ==~ /[a-z0-9]{4,16}/)) {
+                throw new GradleException('Invalid Feishu acceptance instance')
+            }
+            applicationIdSuffix feishuQa ? ".acceptance.feishuqa${feishuQa}" : '.acceptance'
             matchingFallbacks = ['debug']
         }
         acceptanceShizuku {
@@ -56,6 +65,30 @@ android {
             ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+        // These bundles have disjoint application IDs and component manifests. Neither
+        // a regular update nor installing the other service can inherit an OS role.
+        acceptanceManaged {
+            initWith acceptance
+            serviceIdentity(delegate, '.acceptance.managed', 'KeeCo 受管验收')
+            matchingFallbacks = ['debug']
+            manifestPlaceholders = [keecoPolicyTestOnly: 'true']
+        }
+        managedRelease {
+            initWith release
+            serviceIdentity(delegate, '.managed', 'KeeCo 受管')
+            matchingFallbacks = ['release']
+            manifestPlaceholders = [keecoPolicyTestOnly: 'false']
+        }
+        acceptanceMagnifier {
+            initWith acceptance
+            serviceIdentity(delegate, '.acceptance.magnifier', 'KeeCo 放大验收')
+            matchingFallbacks = ['debug']
+        }
+        magnifierRelease {
+            initWith release
+            serviceIdentity(delegate, '.magnifier', 'KeeCo 放大')
+            matchingFallbacks = ['release']
         }
     }
     // An independently installed app keeps physical-device acceptance out of
@@ -73,6 +106,16 @@ android {
     // test failure can never pollute the production trusted database.
     sourceSets {
         main.assets.srcDir(layout.buildDirectory.dir('generated/trustedBytecode'))
+        acceptanceManaged.setRoot('src/managed')
+        managedRelease.setRoot('src/managed')
+        acceptanceMagnifier.setRoot('src/magnifier')
+        magnifierRelease.setRoot('src/magnifier')
+        [debug, release, acceptance, acceptanceShizuku, acceptanceMagnifier, magnifierRelease].each {
+            it.java.srcDir('src/unmanaged/java')
+        }
+        [debug, release, acceptance, acceptanceShizuku, acceptanceManaged, managedRelease].each {
+            it.java.srcDir('src/nomagnifier/java')
+        }
         androidTest {
             assets.srcDirs += ['src/androidTest/assets']
         }
@@ -99,6 +142,7 @@ dependencies {
     implementation 'dev.rikka.shizuku:provider:13.1.5'
     implementation "com.journeyapps:zxing-android-embedded:4.3.0"
     implementation "org.java-websocket:Java-WebSocket:1.6.0"
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"

@@ -1,5 +1,6 @@
 import type { ContextPolicyService } from '@keeco/harness';
 import { configureMobileMemoryRuntime } from './harness-memory.js';
+import { mobileDeviceDiscovery } from './mobile-device-discovery.js';
 import type {
   ResourceMemoryProvider,
   MemoryCommands,
@@ -46,11 +47,7 @@ import {
   SESSION_INTERNAL_TOOLS,
   type PortableSessionTools
 } from '@keeco/execution-plane/portable';
-import {
-  createCapabilityIndex,
-  localizedAssetField,
-  type SessionPreviewFrame
-} from '@keeco/contracts';
+import { localizedAssetField, type SessionPreviewFrame } from '@keeco/contracts';
 import type { StorageEngine } from '@keeco/storage/driver';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
@@ -74,6 +71,7 @@ export async function openMobileHarness(input: {
   engine: StorageEngine;
   client: ModelClient;
   instructions: ExecutionInstructionProvider;
+  deviceInstructions: string;
   tools: readonly BuiltinToolContribution[];
   readTools: ReadonlySet<string>;
   target: PortableSessionTools;
@@ -113,6 +111,7 @@ export async function openMobileHarness(input: {
   const generation = await host.prepare({
     decision: false,
     decisionGuard: input.decisionGuard,
+    systemPromptConfig: { personaPrefix: input.deviceInstructions },
     publicationId: String(publication.publication_id),
     entries: [],
     moduleResolver: {
@@ -169,6 +168,19 @@ export async function openMobileHarness(input: {
       description: tool.description,
       schema: z.toJSONSchema(tool.schema, { io: 'input' }),
       sideEffect: tool.sideEffect ?? 'none',
+      ...(tool.id.startsWith('device.')
+        ? {
+            // Only the native operation can distinguish a cancelled action from a successful
+            // query about a cancelled job. Keep that fact outside model-facing content.
+            presentationMeta: (_args: unknown, result: unknown) =>
+              result &&
+              typeof result === 'object' &&
+              'status' in result &&
+              result.status === 'cancelled'
+                ? { deviceCancelled: true }
+                : null
+          }
+        : {}),
       ...(input.target.describeCapability(tool.id)?.display
         ? { display: input.target.describeCapability(tool.id)!.display }
         : {})
@@ -239,16 +251,9 @@ export async function openMobileHarness(input: {
         run,
         candidates.map(({ name }) => name)
       );
-      const index = createCapabilityIndex(candidates.filter(({ name }) => allowed.has(name)));
-      const route = index.route(run.input.prompt, {
-        minScore: 8,
-        coverDistinctTerms: true,
-        minOwnerShare: 0.5,
-        topK: 5,
-        maxTools: 3,
-        maxBytes: 8192
-      });
-      return route.selected.map((tool) => tool.name);
+      return mobileDeviceDiscovery(run.input.prompt, run.input.sessionContext).initial(
+        candidates.filter(({ name }) => allowed.has(name))
+      );
     });
     registerDiscoveryFilter(discovery, async (runId, names) => {
       const run = await input.stores.runs.getRun(runId);
@@ -261,7 +266,10 @@ export async function openMobileHarness(input: {
         !(await input.stores.runs.revalidateSessionRun(runId)).ok
       )
         return new Set();
-      return input.permissions.discoverable(run, names);
+      return input.permissions.discoverable(
+        run,
+        names.filter(mobileDeviceDiscovery(run.input.prompt, run.input.sessionContext).accepts)
+      );
     });
   }
   for (const definition of definitions) ctx.tools.register(definition);
@@ -311,8 +319,11 @@ export async function openMobileHarness(input: {
       const offset = -date.getTimezoneOffset();
       const local = new Date(date.getTime() + offset * 60000).toISOString().slice(0, 19);
       const part = (n: number) => String(n).padStart(2, '0');
+      // QuickJS may expose a partial Intl namespace without a timezone formatter.
       const zone =
-        typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : '';
+        typeof Intl !== 'undefined' && typeof Intl.DateTimeFormat === 'function'
+          ? Intl.DateTimeFormat().resolvedOptions().timeZone
+          : '';
       return `${local}${offset < 0 ? '-' : '+'}${part(Math.floor(Math.abs(offset) / 60))}:${part(Math.abs(offset) % 60)} 星期${'日一二三四五六'[date.getDay()]} ${zone || ''}`.trim();
     },
     historyContext: nativeSessionHistoryContext(input.stores.runs, composer),

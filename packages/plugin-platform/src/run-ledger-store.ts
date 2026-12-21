@@ -156,6 +156,7 @@ interface CorrelationRow {
   readonly receipt_recorded_at: string | null;
   readonly receipt: unknown;
   readonly intent: ToolDispatchIntent | ModelDispatchInput | null;
+  readonly intentProof?: string;
 }
 
 interface RunInputRow {
@@ -291,6 +292,10 @@ export class SqlRunLedger implements RunLedgerPort {
   private readonly clock: (() => Date) | undefined;
   private readonly prepare: (() => Promise<void>) | undefined;
   private prepared: Promise<void> | undefined;
+  private readonly intentProofs = new WeakMap<
+    ModelDispatchInput['request'],
+    { digest: string; envelope: string }
+  >();
 
   constructor(
     private readonly engine: StorageEngine,
@@ -385,16 +390,32 @@ export class SqlRunLedger implements RunLedgerPort {
   private async readCorrelation(
     on: Pick<StorageTransaction, 'query'>,
     runId: string,
-    callId: string
+    callId: string,
+    verification?: { previousRequest: ModelDispatchInput['request'] | undefined }
   ): Promise<CorrelationRow | null> {
+    // The model digest omits transport IDs. Only equality of the entire stored
+    // intent, including entry and IDs, permits reuse under the current fence.
+    const proof = verification && this.engine.textSha256?.('intent');
+    const request = verification?.previousRequest;
+    const prior = proof && request ? this.intentProofs.get(request) : undefined;
+    const columns = prior
+      ? `${RECEIPT_COLUMNS}, intent IS NULL AS missing, CASE WHEN ${proof} = ? THEN NULL ELSE intent END AS intent`
+      : proof
+        ? `${CORRELATION_COLUMNS}, ${proof} AS intent_proof`
+        : CORRELATION_COLUMNS;
     const row = (
       await on.query(
-        `SELECT ${CORRELATION_COLUMNS} FROM agent_call_correlations WHERE run_id = ? AND call_id = ?`,
-        [runId, callId],
+        `SELECT ${columns} FROM agent_call_correlations WHERE run_id = ? AND call_id = ?`,
+        prior ? [prior.digest, runId, callId] : [runId, callId],
         'ledger.readCorrelation'
       )
     ).rows[0];
-    return row ? correlation(row) : null;
+    if (!row) return null;
+    const current = correlation(row);
+    if (prior && row['intent'] === null && row['missing'] === 0)
+      return { ...current, intent: { ...JSON.parse(prior.envelope), request } };
+    const digest = row['intent_proof'];
+    return typeof digest === 'string' ? { ...current, intentProof: digest } : current;
   }
 
   private leaseLive(leaseExpiresAt: string | null, now: Date): boolean {
@@ -593,7 +614,7 @@ export class SqlRunLedger implements RunLedgerPort {
           throw error;
         }
         const run = await this.readRun(tx, ownership.runId, 'verify');
-        const row = await this.readCorrelation(tx, ownership.runId, callId);
+        const row = await this.readCorrelation(tx, ownership.runId, callId, { previousRequest });
         const recorded = row?.intent as ModelDispatchInput | null | undefined;
         const bindingDigest = run?.bindingDigest;
         if (
@@ -634,6 +655,13 @@ export class SqlRunLedger implements RunLedgerPort {
         )
           return null;
         await this.assertLiveHold(tx, ownership);
+        if (row.intentProof && !input.entry?.revisions?.length) {
+          // Never retain a revision history or a mutable entry returned to a caller.
+          const { request, ...rest } = input;
+          const envelope = json(rest);
+          if (envelope.length <= 4096)
+            this.intentProofs.set(request, { digest: row.intentProof, envelope });
+        }
         return {
           generation: run.lease_generation,
           bindingDigest,

@@ -51,7 +51,9 @@ export const pluginComponentBindingSchema = z.strictObject({
   packageDigest: pluginDigestSchema,
   controlVersion: z.number().int().positive(),
   componentId: z.string().min(1).max(214),
-  resourceId: pluginEntityIdSchema
+  resourceId: pluginEntityIdSchema,
+  /** A host-managed account grant may change independently of the installation. */
+  connectionId: pluginEntityIdSchema.optional()
 });
 export type PluginComponentBinding = z.infer<typeof pluginComponentBindingSchema>;
 
@@ -101,6 +103,8 @@ export function isWithdrawnBuiltinPackage(name: string): boolean {
     name === 'keeco-h2h' ||
     /^@keeco\/(?:plugins\/|bundle-)?lingji-community$/.test(name) ||
     [
+      '@keeco/plugins/ios-wallet',
+      '@keeco/plugins/folders',
       '@keeco/plugins/http-request',
       '@keeco/plugins/device-link',
       '@keeco/plugins/enterprise-link'

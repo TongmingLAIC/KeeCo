@@ -17,12 +17,8 @@ import UIKit
  * admission only after the ACTUAL shared resume succeeds — never a business
  * or refresh claim invented on the iOS side.
  *
- * The template additionally forwards `openURLContexts` and user activities
- * to Capacitor's `SceneDelegateProxy`; this app declares no custom URL
- * scheme, no universal links and no deep-link surface, so those forwards
- * are deliberately absent (an unclaimed capability is not wired "just in
- * case"). If the shared owner later ships a deep-link contract, the exact
- * upstream forwarding is the reference.
+ * Only fixed public destinations reach navigation. URLs and intent arguments are
+ * never forwarded to Capacitor.
  */
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
@@ -55,7 +51,23 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     window?.rootViewController = KeeCoViewportController()
     #endif
     window?.makeKeyAndVisible()
-    if let response = connectionOptions.notificationResponse { KeeTodoReminders.captureOpen(response) }
+    if let response = connectionOptions.notificationResponse {
+      KeeTodoReminders.captureOpen(response)
+      KeeCarrierAccess.capture(response)
+    }
+    for activity in connectionOptions.userActivities { KeeSystemNavigation.shared.accept(activity) }
+    if let shortcut = connectionOptions.shortcutItem, !KeeCarrierAccess.capture(shortcut) {
+      _ = KeeSystemNavigation.shared.accept(shortcut, cold: true)
+    }
+  }
+
+  func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+    completionHandler: @escaping (Bool) -> Void) {
+    completionHandler(KeeCarrierAccess.capture(shortcutItem) || KeeSystemNavigation.shared.accept(shortcutItem))
+  }
+
+  func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+    KeeSystemNavigation.shared.accept(userActivity)
   }
 
   // MARK: - Real lifecycle forwarding (scene-based, phase 3D)
@@ -64,7 +76,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     resumeHostWork()
   }
 
+  func sceneDidBecomeActive(_ scene: UIScene) { KeeCarrierAccess.current?.resume() }
+  func sceneWillResignActive(_ scene: UIScene) { KeeCarrierAccess.current?.obscure() }
+
   func sceneDidEnterBackground(_ scene: UIScene) {
+    KeeCarrierAccess.current?.close()
+    KeeSystemNavigation.shared.clear()
     suspendHostWork()
   }
 

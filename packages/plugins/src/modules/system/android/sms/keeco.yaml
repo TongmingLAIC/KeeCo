@@ -1,0 +1,90 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-sms
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 短信
+  description: 打开短信应用，由你决定是否发送。经系统授权并由你逐次确认后，可查看短信和彩信。疑似验证码消息会被遮盖，只有你能在手机上复制验证码。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android SMS
+      description: Open the messaging app and decide whether to send. Reading SMS or MMS requires system permission and your confirmation each time. Suspected verification messages are masked. Only you can copy a code on this phone.
+  tags:
+    zh-CN:
+      - 短信
+      - 彩信
+      - 验证码
+    en:
+      - SMS
+      - MMS
+      - Verification codes
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-sms
+        name: '@keeco/plugins/android-sms'
+  platforms: [android]
+  operations:
+    sms.compose:
+      kind: application
+      entry: keeco-system-android-sms
+      version: 1.0.0
+      title: 填写短信
+      description: 预填收件人和正文，由你在短信应用中发送。打开短信应用不代表已发送或已送达。
+      operation: sms.compose
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/sms.compose
+      permissions:
+        device:
+          resourceType: device
+          action: sms.compose
+    sms.read:
+      kind: application
+      entry: keeco-system-android-sms
+      version: 1.0.0
+      title: 读取短信
+      description: 仅在 Android 上列出获准读取的短信，每次读取都由你在手机上确认。
+      operation: sms.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/sms.read
+      permissions:
+        device:
+          resourceType: device
+          action: sms.read
+    mms.read:
+      kind: application
+      entry: keeco-system-android-sms
+      version: 1.0.0
+      title: 读取彩信
+      description: 仅在 Android 上列出彩信的对方号码、主题、正文和附件数量，每次读取都由你在手机上确认。
+      operation: mms.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/mms.read
+      permissions:
+        device:
+          resourceType: device
+          action: mms.read
+    code.copy:
+      kind: application
+      entry: keeco-system-android-sms
+      version: 1.0.0
+      title: 复制验证码
+      description: 仅在 Android 上由你本人点按复制短信、彩信或通知里的验证码，不向智能体提供验证码。
+      operation: code.copy
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/code.copy
+      permissions:
+        device:
+          resourceType: device
+          action: code.copy

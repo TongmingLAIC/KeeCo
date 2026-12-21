@@ -7,11 +7,9 @@ import {
   type PeerSessionDirectoryGroup,
   type PeerSessionComposer
 } from '@keeco/contracts';
-import {
-  mobileDeviceCapabilities,
-  performMobileDeviceAction
-} from '@keeco/shared/api/mobileDevice';
+import { describeMobileDevice, performMobileDeviceAction } from '@keeco/shared/api/mobileDevice';
 import { ApiError } from '@keeco/shared/api/errors';
+import * as localAttachments from '@keeco/shared/api/agentAttachments';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { MobileDeviceSessions } from './MobileDeviceSessions';
 import { RemoteHomeComposer } from './RemoteHomeComposer';
@@ -30,7 +28,7 @@ vi.mock('../session/useRemoteSessionGroups', () => ({
 }));
 vi.mock('@keeco/shared/hooks/useMobileForm', () => ({ useMobileForm: () => true }));
 vi.mock('@keeco/shared/api/mobileDevice', () => ({
-  mobileDeviceCapabilities: vi.fn(async () => []),
+  describeMobileDevice: vi.fn(async () => ({ actions: [], shared: false })),
   performMobileDeviceAction: vi.fn()
 }));
 
@@ -111,8 +109,9 @@ const expectedRoute =
   '/session/' + sessionId + '?device=' + first + '&pairing=' + ownerPair + '&grant=' + ownerPair;
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   command.mockReset();
-  vi.mocked(mobileDeviceCapabilities).mockReset();
+  vi.mocked(describeMobileDevice).mockReset();
   vi.mocked(performMobileDeviceAction).mockReset();
   groups.length = 0;
   sessionStorage.clear();
@@ -250,7 +249,10 @@ it('uploads through the project session and restores the same remote file on ret
 });
 
 it('uses the system picker only while attachments are allowed, with no empty session after cancel', async () => {
-  vi.mocked(mobileDeviceCapabilities).mockResolvedValue(['file.pick', 'media.pick']);
+  vi.mocked(describeMobileDevice).mockResolvedValue({
+    actions: ['file.pick', 'media.pick'],
+    shared: false
+  });
   vi.mocked(performMobileDeviceAction).mockResolvedValue({ status: 'cancelled' });
   const { camera, change } = renderComposer();
   const open = () => fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
@@ -408,4 +410,98 @@ it('refers model setup to the destination and retries in the same created sessio
   send();
   await waitFor(() => expect(screen.getByLabelText('目标').textContent).toContain(expectedRoute));
   expect(command.mock.calls.filter(([path]) => path === create)).toHaveLength(1);
+});
+
+it('keeps the share on the phone unless a person explicitly approves receiving it on this device', async () => {
+  vi.mocked(describeMobileDevice).mockResolvedValue({ actions: ['share.receive'], shared: true });
+  vi.mocked(performMobileDeviceAction).mockResolvedValue({
+    status: 'completed',
+    data: { text: '附言' }
+  });
+  const { change } = renderComposer();
+  const open = () => fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  const receive = async () => {
+    open();
+    fireEvent.click(await screen.findByRole('option', { name: '接收系统分享' }));
+    await screen.findByText(/附件会立即上传到当前远端设备/);
+  };
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '原有草稿' } });
+  await receive();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect(performMobileDeviceAction).not.toHaveBeenCalled();
+  expect(command).not.toHaveBeenCalled();
+  await receive();
+  vi.mocked(describeMobileDevice).mockResolvedValue({ actions: ['share.receive'], shared: false });
+  fireEvent.click(screen.getByRole('button', { name: '确认接收' }));
+  await waitFor(() =>
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('原有草稿\n附言')
+  );
+  expect(performMobileDeviceAction).toHaveBeenCalledExactlyOnceWith(
+    'share.receive',
+    {},
+    expect.any(AbortSignal)
+  );
+  expect(command).not.toHaveBeenCalled();
+  change({ ...computer, attachments: false });
+  open();
+  expect(screen.queryByRole('option', { name: '接收系统分享' })).toBeNull();
+});
+
+it('uploads all confirmed share files to one remote draft without dispatching the message', async () => {
+  const local = [ownerPair, sharedPair];
+  vi.mocked(describeMobileDevice).mockResolvedValue({ actions: ['share.receive'], shared: true });
+  vi.mocked(performMobileDeviceAction).mockResolvedValue({
+    status: 'completed',
+    attachmentIds: local,
+    data: { text: '待核对' }
+  });
+  const file = (id: string, index: number) => ({
+    id,
+    name: '附件' + index + '.txt',
+    mediaType: 'text/plain',
+    sizeBytes: 3,
+    status: 'ready' as const,
+    contentDigest: 'digest',
+    extractedCharacters: 3,
+    truncated: false,
+    createdAt: '2026-12-10T00:00:00Z'
+  });
+  vi.spyOn(localAttachments, 'getAgentAttachment').mockImplementation(async (id) =>
+    file(id, local.indexOf(id))
+  );
+  const read = vi
+    .spyOn(localAttachments, 'readAgentAttachmentBlob')
+    .mockResolvedValue(new Blob(['abc']));
+  command.mockResolvedValueOnce({ sessionId });
+  for (const [index, id] of [first, second].entries()) {
+    command
+      .mockResolvedValueOnce({
+        status: 200,
+        body: { uploadId: id, chunkBytes: PEER_SESSION_ATTACHMENT_CHUNK_BYTES }
+      })
+      .mockResolvedValueOnce({ status: 200, body: { receivedBytes: 3 } })
+      .mockResolvedValueOnce({
+        status: 200,
+        body: { state: 'completed', attachment: file(id, index) }
+      });
+  }
+  renderComposer();
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  fireEvent.click(await screen.findByRole('option', { name: '接收系统分享' }));
+  expect(command).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+  vi.mocked(describeMobileDevice).mockResolvedValue({ actions: ['share.receive'], shared: false });
+  fireEvent.click(await screen.findByRole('button', { name: '确认接收' }));
+  await waitFor(() =>
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('待核对')
+  );
+  expect(read.mock.calls.map(([id]) => id)).toEqual(local);
+  expect(screen.getByRole('button', { name: '附件0.txt' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '附件1.txt' })).toBeTruthy();
+  expect(command).toHaveBeenCalledTimes(7);
+  expect(command.mock.calls[0]?.[0]).toBe(create);
+  for (const [, input] of command.mock.calls.slice(1)) {
+    expect(input).toMatchObject({ targetDeviceId: first, pairingId: ownerPair, sessionId });
+    expect(input.path).toContain('/attachments/');
+  }
 });

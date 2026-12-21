@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-browser
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 浏览器
+  description: 由你确认后，请系统浏览器打开指定的 HTTPS 链接。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Browser
+      description: Confirm before opening an HTTPS link in the system browser.
+  tags:
+    zh-CN:
+      - Android
+      - 浏览器
+      - 打开链接
+    en:
+      - Android
+      - Browser
+      - Open links
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-browser
+        name: '@keeco/plugins/android-browser'
+  platforms: [android]
+  operations:
+    browser.open:
+      kind: application
+      entry: keeco-system-android-browser
+      version: 1.0.0
+      title: 打开链接
+      description: 请求在系统浏览器里打开一个链接，由你确认。
+      operation: browser.open
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/browser.open
+      permissions:
+        device:
+          resourceType: device
+          action: browser.open

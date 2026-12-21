@@ -1,0 +1,39 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "iOS 设备状态与权限",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./ios-device-actions": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./ios-device-actions/mobile": {
+      "keeco-source": "./mobile.ts",
+      "import": "./dist/mobile.mjs"
+    },
+    "./ios-device-actions/package.json": "./package.json"
+  },
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "schemas/operations.json",
+    "dist/plugin.mjs",
+    "dist/mobile.mjs"
+  ],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["mobile"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./ios-device-actions"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/plugin-metadata": "0.1.0"
+  }
+}

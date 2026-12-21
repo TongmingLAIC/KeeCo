@@ -640,8 +640,9 @@ function HomeDestination() {
     </output>
   );
 }
-function openMobileSession(remote: boolean, sessionReturnTo?: string) {
+function openMobileSession(remote: boolean, sessionReturnTo?: string, mobileSwitchSession = false) {
   mocks.compact = true;
+  mocks.historyOpen = false;
   const id = remote ? '01900000-0000-7000-8000-000000000003' : 'session-one';
   const pairing = '01900000-0000-7000-8000-000000000002';
   const query = remote
@@ -654,7 +655,7 @@ function openMobileSession(remote: boolean, sessionReturnTo?: string) {
         {
           pathname: '/session/' + id,
           search: query,
-          state: { sessionReturnTo }
+          state: { sessionReturnTo, mobileSwitchSession }
         }
       ]}
     >
@@ -675,9 +676,10 @@ it.each([false, true])(
     const header = within(screen.getByRole('group', { name: '原名称' }));
     expect(header.getAllByRole('button')).toEqual([
       back,
-      header.getByRole('button', { name: '新建会话' })
+      header.getByRole('button', { name: '展开导航' }),
+      header.getByRole('button', { name: '新建会话' }),
+      header.getByRole('button', { name: '会话操作' })
     ]);
-    expect(screen.queryByRole('button', { name: '展开导航' })).toBeNull();
     mocks.beforeNavigate.mockReturnValueOnce(false);
     fireEvent.click(back);
     expect(screen.queryByLabelText('首页位置')).toBeNull();
@@ -715,6 +717,16 @@ it('removes revoked mobile content and directs the user to the exact pairing', (
     '/profile/devices?peer=01900000-0000-7000-8000-000000000002'
   );
 });
+it('resolves the project from the loaded session for older switcher search results', () => {
+  const projectId = '01900000-0000-7000-8000-000000000004';
+  mocks.view.state.session!.projectId = projectId;
+  openMobileSession(false, undefined, true);
+  fireEvent.click(screen.getByRole('button', { name: '返回项目' }));
+  expect(JSON.parse(screen.getByLabelText('首页位置').textContent!).path).toBe(
+    '/projects?project=' + projectId
+  );
+});
+
 it('returns to the originating project only after the draft guard accepts', () => {
   const path = '/projects?project=01900000-0000-7000-8000-000000000004';
   openMobileSession(false, path);
@@ -921,6 +933,38 @@ it('opens a new conversation with the welcome composer instead of an empty timel
   expect(screen.queryByText('既有正文')).toBeNull();
   expect(screen.getByText('可以输入')).toBeTruthy();
 });
+
+it.each([true, false])(
+  'returns from the mobile draft to its project or home after checking the draft guard (project=%s)',
+  async (project) => {
+    mocks.view.state.session = null;
+    mocks.compact = true;
+    mocks.historyOpen = false;
+    const id = '01900000-0000-7000-8000-000000000004';
+    mocks.getProject.mockResolvedValue({ project: { id, name: '测试项目', lifecycle: 'active' } });
+    render(
+      <MemoryRouter
+        initialEntries={[project ? '/session?project=' + id + '&compose=1' : '/session']}
+      >
+        <Routes>
+          <Route path="/session" element={<SessionPage />} />
+          <Route path="/projects" element={<HomeDestination />} />
+          <Route path="/" element={<HomeDestination />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await screen.findByText('可以输入');
+    const back = screen.getByRole('button', { name: project ? '返回项目' : '返回首页' });
+    expect(screen.getByRole('button', { name: '展开导航' })).toBeTruthy();
+    mocks.beforeNavigate.mockReturnValueOnce(false);
+    fireEvent.click(back);
+    expect(screen.queryByLabelText('首页位置')).toBeNull();
+    fireEvent.click(back);
+    expect(JSON.parse(screen.getByLabelText('首页位置').textContent!).path).toBe(
+      project ? '/projects?project=' + id : '/'
+    );
+  }
+);
 
 it('starts a project conversation on the same welcome composer, unlocked once the project is active', async () => {
   mocks.view.state.session = null;

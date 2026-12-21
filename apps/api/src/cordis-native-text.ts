@@ -26,6 +26,7 @@ import {
 
 import { nativeCapability, nativePluginKey, ownedNativePlugin } from './cordis-native-executor.js';
 import type { BundleSession } from './bundle-session.js';
+import type { CatalogInstallations } from './session-catalog/installations.js';
 
 const hash = (value: unknown) =>
   `sha256:${createHash('sha256').update(JSON.stringify(value)).digest('hex')}`;
@@ -188,7 +189,10 @@ export class CordisNativeCatalog
       (PluginCatalog & PackageProviderSourceResolver & PluginBinder) | null,
     private readonly bundles?: BundleSession | null
   ) {}
-  private async projections(audience: Pick<PluginAudience, 'tenantId' | 'userId'>) {
+  private async projections(
+    audience: Pick<PluginAudience, 'tenantId' | 'userId'>,
+    read?: CatalogInstallations
+  ) {
     const result: { view: AgentPluginView; source: PackageProviderSource }[] = [];
     const sources: {
       owned: NonNullable<Awaited<ReturnType<typeof ownedNativePlugin>>>;
@@ -210,10 +214,11 @@ export class CordisNativeCatalog
         subjectId: audience.userId,
         subjectKind: 'user' as const
       };
-      for (const row of await this.bundles.options.service.listInstallations(
-        actor,
-        'bundle-host'
-      )) {
+      const service = this.bundles.options.service;
+      const bundles = read
+        ? await read.read(service, actor, false, 'bundle-host')
+        : await service.listInstallations(actor, 'bundle-host');
+      for (const row of bundles) {
         const owned = await this.bundles.owned(actor, row.installation.id);
         if (owned) sources.push({ owned, legacy: false });
       }
@@ -283,7 +288,7 @@ export class CordisNativeCatalog
     }
     return result;
   }
-  async listPlugins(audience: PluginAudience, limit: number) {
+  async listPlugins(audience: PluginAudience, limit: number, read?: CatalogInstallations) {
     if (!Number.isSafeInteger(limit) || limit < 0)
       throw new AgentPlatformError(
         'plugin_catalog_query_invalid',
@@ -291,7 +296,7 @@ export class CordisNativeCatalog
       );
     const views = [
       ...(this.fallback ? await this.fallback.listPlugins(audience, 0) : []),
-      ...(await this.projections(audience)).map((p) => p.view)
+      ...(await this.projections(audience, read)).map((p) => p.view)
     ].sort(
       (a, b) =>
         a.pluginKey.localeCompare(b.pluginKey) ||

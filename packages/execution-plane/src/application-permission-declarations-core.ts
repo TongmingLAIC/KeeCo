@@ -1,4 +1,5 @@
 import { sha256Hex } from '@keeco/contracts/sha256';
+import { localPathSearchId } from '@keeco/plugins/system-shared/desktop-file-copy';
 import { ownsExecution, type EngineStatement, type StorageEngine } from '@keeco/storage/driver';
 import type { CommitGuard, LifecycleCommitFence } from './application-commit-fence.js';
 import {
@@ -643,7 +644,7 @@ export class ApplicationPermissionDeclarations {
     const live = await this.runs.getRun(run.id);
     const residentCall = Boolean(
       live?.binding?.agent &&
-      ((capability === 'local.paths.search' && (await this.canSearchLocalPaths?.(live))) ||
+      ((capability === localPathSearchId && (await this.canSearchLocalPaths?.(live))) ||
         (capability === 'office.use' &&
           args?.operation === 'inspect' &&
           (await this.inspectSelection?.(live, args))))

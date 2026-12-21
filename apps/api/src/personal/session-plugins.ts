@@ -19,6 +19,7 @@ import {
   registeredSessionDelegates,
   type SessionCatalogStore
 } from '../session-catalog.js';
+import type { CatalogInstallations } from '../session-catalog/installations.js';
 import { installedSessionSkillProvider } from '../session-skill-providers.js';
 import { readSessionStandardProducts } from '../session-product-catalog.js';
 import { sessionPluginContextIdentity } from '../session-plugin-context.js';
@@ -87,11 +88,14 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
   });
   const readLocalCordisCatalog = async (
     actor: { tenantId: string; userId: string },
-    metadataOnly = false
+    metadataOnly = false,
+    kind?: 'plugin' | 'mcp',
+    read?: CatalogInstallations
   ) => {
     const owner = await resolveActor();
     if (!owner || owner.tenantId !== actor.tenantId || owner.userId !== actor.userId)
       throw new Error('local_plugin_actor_mismatch');
+    if (kind === 'mcp') return d.localMcp?.session?.catalog(actor, metadataOnly, read) ?? [];
     const documents = bundledPluginCatalog(d.runtime.composition.snapshot()).map((document) => ({
       ...document,
       context: { ...document.context, kind: 'public' as const }
@@ -114,8 +118,10 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
             metadataOnly
           )
         : []),
-      ...(d.localMcp?.session ? await d.localMcp.session.catalog(actor, metadataOnly) : []),
-      ...(d.localBundles ? await d.localBundles.catalog(actor, metadataOnly) : [])
+      ...(!kind && d.localMcp?.session
+        ? await d.localMcp.session.catalog(actor, metadataOnly, read)
+        : []),
+      ...(d.localBundles ? await d.localBundles.catalog(actor, metadataOnly, read) : [])
     ];
   };
   Object.defineProperty(d, 'readLocalCordisCatalog', {
@@ -224,13 +230,39 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
       const current = await resolveActor();
       return current?.tenantId === actor.tenantId && current.userId === actor.userId;
     },
-    plugins: (actor) => readLocalCordisCatalog(actor, true),
+    plugins: (actor, kind, read) => readLocalCordisCatalog(actor, true, kind, read),
     standardProducts: (actor) =>
       readSessionStandardProducts(d.standardPluginService, actor, {
         workspaceId: config.runtime.workspaceId,
         hostBundles,
         localFiles: d.pluginPlatform?.localFiles
       }),
+    models: async (actor) => {
+      if (!d.localModelService) throw new Error('model_catalog_unavailable');
+      return d.localModelService.listModelsForUser(
+        { tenantId: actor.tenantId, userId: actor.userId, admin: false },
+        'execution',
+        'all'
+      );
+    },
+    connectedModels: (actor) => d.connectedModels.views(actor, 'all'),
+    workflows: async (actor) => {
+      const owner = await resolveActor();
+      if (
+        !owner?.ownerId ||
+        owner.userId !== actor.userId ||
+        owner.tenantId !== actor.tenantId ||
+        !d.localAgents
+      )
+        return null;
+      return {
+        service: d.localAgents.workflows,
+        lifecycle: d.localAgents.workflowLifecycle,
+        installations: d.localAgents.workflowInstallations,
+        owner: { ownerId: owner.ownerId, tenantId: actor.tenantId, subjectId: actor.userId },
+        canManage: false
+      };
+    },
     skills: (actor) => sessionSkills.list(actor),
     agents: () => d.localAgents ?? null,
     externalAgents: async () => (await d.externalDiscovery?.scan()) ?? [],

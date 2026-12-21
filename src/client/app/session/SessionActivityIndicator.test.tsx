@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { productStatusPresentation } from '@keeco/components/basic/ProductStatus';
 import {
   liveSessionActivity,
+  useWaitingSessions,
   SessionActivityProvider,
   SessionActivityIndicator
 } from './SessionActivityIndicator';
@@ -318,4 +319,32 @@ it('preserves the committed activity map across a suspended render', async () =>
   view.rerender(tree(null));
   expect(screen.getByRole('img', { name: '进行中' })).toBeTruthy();
   expect(productStatusPresentation).not.toHaveBeenCalled();
+});
+
+it('combines waiting sessions across live pages and drops resolved or inaccessible entries', async () => {
+  vi.useFakeTimers();
+  const waiting = (id: string) => ({ id, liveRun: { status: 'waiting' } });
+  list
+    .mockResolvedValueOnce({ sessions: [waiting('one')], nextCursor: 'next' })
+    .mockResolvedValueOnce({
+      sessions: [waiting('two'), { id: 'busy', liveRun: { status: 'running' } }]
+    })
+    .mockRejectedValueOnce(new Error('no longer available'));
+  function Preview() {
+    const rows = useWaitingSessions();
+    return <output>{rows === null ? 'unavailable' : rows?.map((row) => row.id).join(',')}</output>;
+  }
+  const tree = (resolved: boolean) => (
+    <SessionActivityProvider active={resolved ? { id: 'one', activity: null } : null} enabled>
+      <Preview />
+    </SessionActivityProvider>
+  );
+  const view = render(tree(false));
+  await act(async () => {});
+  expect(screen.getByText('one,two')).toBeTruthy();
+  view.rerender(tree(true));
+  view.rerender(tree(false));
+  expect(screen.getByText('two')).toBeTruthy();
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(screen.getByText('unavailable')).toBeTruthy();
 });

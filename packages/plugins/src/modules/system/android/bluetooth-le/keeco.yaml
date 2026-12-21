@@ -1,0 +1,60 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-bluetooth-le
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 蓝牙设备电量
+  description: 选择已配对的低功耗蓝牙设备，读取标准电池电量后断开。不写入设备或新增配对。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Bluetooth battery
+      description: Choose a paired Bluetooth LE device, read its standard battery level and disconnect. No pairing or device writes.
+  tags:
+    zh-CN:
+      - Android
+      - 低功耗蓝牙
+      - 电量
+    en:
+      - Android
+      - Bluetooth LE
+      - Battery level
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-bluetooth-le
+        name: '@keeco/plugins/android-bluetooth-le'
+  platforms: [android]
+  operations:
+    ble.status:
+      kind: application
+      entry: keeco-system-android-bluetooth-le
+      version: 1.0.0
+      title: 核对低功耗蓝牙状态
+      description: 核对蓝牙开关和附近设备授权，不发起扫描或连接。
+      operation: ble.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/ble.status
+      permissions:
+        device:
+          resourceType: device
+          action: ble.status
+    ble.battery:
+      kind: application
+      entry: keeco-system-android-bluetooth-le
+      version: 1.0.0
+      title: 读取蓝牙设备电量
+      description: Android 12 及以上。本人选择一台已配对的设备并确认连接。只在本机展示标准电池服务返回的电量。
+      operation: ble.battery
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/ble.battery
+      permissions:
+        device:
+          resourceType: device
+          action: ble.battery

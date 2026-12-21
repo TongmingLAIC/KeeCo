@@ -30,7 +30,6 @@ const stop = new AbortController();
 process.once('SIGINT', () => stop.abort(new Error('Acceptance interrupted')));
 process.once('SIGTERM', () => stop.abort(new Error('Acceptance interrupted')));
 const evidence = resolve(process.argv[2] ?? '.local/mobile-model-setup-real');
-const root = await mkdtemp(join(tmpdir(), 'keeco-mobile-model-'));
 const report = {
   passed: false,
   cleaned: false,
@@ -39,6 +38,11 @@ const report = {
   calls: [],
   errors: []
 };
+const platform = process.argv.find((arg) => arg.startsWith('--feishu='))?.split('=')[1];
+const feishu = platform
+  ? (await import('./mobile-feishu-chat.mjs')).mobileFeishuScenario(platform, report)
+  : undefined;
+const root = await mkdtemp(join(tmpdir(), 'keeco-mobile-model-'));
 const timers = new Map(),
   jobs = new Map();
 let sequence = 0,
@@ -83,7 +87,7 @@ const secrets = {
   }
 };
 const facilities = {
-  ...(process.argv.includes('--office') || process.argv.includes('--input-preview')
+  ...(feishu || process.argv.includes('--office') || process.argv.includes('--input-preview')
     ? { files: officeAcceptanceFiles(join(root, 'files')) }
     : {}),
   crypto: {
@@ -93,6 +97,7 @@ const facilities = {
     randomUrlSafeToken: () => randomBytes(32).toString('base64url')
   },
   clock: { now: () => Date.now() + clockOffsetMs },
+  ...feishu?.facilities,
   secrets,
   async: {
     setSink(value) {
@@ -121,14 +126,15 @@ const facilities = {
         controller = new AbortController();
       const job = { controller };
       jobs.set(jobId, job);
-      job.response = fetch(
-        request.url.replace('https://mobile-acceptance.invalid/v1', relay.baseUrl),
-        {
-          method: request.method,
-          headers: request.headers,
-          ...(request.body == null ? {} : { body: request.body }),
-          signal: controller.signal
-        }
+      job.response = (
+        feishu
+          ? feishu.request(request, controller.signal)
+          : fetch(request.url.replace('https://mobile-acceptance.invalid/v1', relay.baseUrl), {
+              method: request.method,
+              headers: request.headers,
+              ...(request.body == null ? {} : { body: request.body }),
+              signal: controller.signal
+            })
       )
         .then((response) => {
           job.reader = response.body?.getReader();
@@ -196,7 +202,9 @@ const open = async () => {
 await mkdir(evidence, { recursive: true });
 try {
   await open();
-  if (process.argv.includes('--input-preview')) {
+  if (feishu) {
+    await feishu.run(invoke, stop.signal);
+  } else if (process.argv.includes('--input-preview')) {
     await acceptMobileInputPreview({ invoke: invokeRaw, engine: host.engine, evidence, report });
   } else {
     const firstProjection = JSON.parse(JSON.stringify(await invoke('runtime.ui.snapshot', null)));
@@ -487,7 +495,13 @@ try {
   }
   report.passed = true;
 } catch (error) {
-  report.errors.push(error.message);
+  report.errors.push(
+    feishu
+      ? String(error.message)
+          .split('\n')[0]
+          .replaceAll(process.env.KEECO_ACCEPTANCE_MODEL_KEY, '[redacted]')
+      : error.message
+  );
   process.exitCode = 1;
 } finally {
   if (relay) report.calls = relay.calls;

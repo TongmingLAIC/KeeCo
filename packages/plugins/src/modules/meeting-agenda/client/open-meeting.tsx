@@ -7,7 +7,7 @@ import {
   acquireMeetingAudio,
   type SpeechAudioSource
 } from '@keeco/plugins/speech/client/audio-source';
-import { readHostBridge } from '@keeco/shared/host/hostBridge';
+import { useSystemAudioAvailable } from '@keeco/shared/host/useHostStatus';
 import type { AgendaRecordingRequest } from './recording-request';
 import { Button, Modal } from '@keeco/components/basic';
 import { apiCommand } from '@keeco/shared/api/client';
@@ -37,30 +37,8 @@ export function OpenMeetingButton({
     setDialogOpen(false);
     onClose?.();
   };
-  const [systemAudio, setSystemAudio] = useState<boolean>();
+  const systemAudio = useSystemAudioAvailable(dialogOpen);
   const capture = useRef<AbortController | null>(null);
-  useEffect(() => {
-    if (!dialogOpen) return;
-    let stopped = false;
-    const host = readHostBridge();
-    if (!host) setSystemAudio(false);
-    else
-      void host
-        .getStatus()
-        .then((status) => {
-          if (!stopped)
-            setSystemAudio(
-              status.capabilities.systemAudioCapture === true &&
-                typeof navigator.mediaDevices?.getDisplayMedia === 'function'
-            );
-        })
-        .catch(() => {
-          if (!stopped) setSystemAudio(false);
-        });
-    return () => {
-      stopped = true;
-    };
-  }, [dialogOpen]);
   const [busy, setBusy] = useState(false);
   const [recordingRequested, setRecordingRequested] = useState(false);
   const [error, setError] = useState('');
@@ -163,6 +141,7 @@ export function OpenMeetingButton({
       { action: 'prepare-meeting', eventId }
     );
     if (!active.current) throw new Error('会议窗口已关闭');
+    if (audio?.revoked?.aborted) throw new Error('系统声音已停用，请重新开始录制。');
     assertActive();
     // Navigation can unmount this dialog synchronously. The request now owns the audio;
     // a failed handoff still disposes it in open()'s finally block.

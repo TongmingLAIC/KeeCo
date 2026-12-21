@@ -1,0 +1,54 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: calendar
+  version: 1.1.0
+  icon: icon.svg
+  title: 系统日历
+  description: 查看 macOS 上可用的系统日历和指定时间范围内的日程。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: System calendar
+      description: View available calendars and events in a selected time range on macOS.
+  tags:
+    zh-CN:
+      - 系统日历
+    en:
+      - System calendar
+spec:
+  patches:
+    insert:
+      - id: keeco-system-calendar
+        name: '@keeco/plugins/calendar'
+  platforms: [macos]
+  operations:
+    calendar.macos.list:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 查看系统日历
+
+      description: 列出 macOS 上可用的系统日历。
+
+      operation: list
+      availability: host
+      permissions:
+        agenda:
+          resourceType: agenda
+          action: list
+    calendar.macos.read:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 读取系统日程
+
+      description: 读取 macOS 系统日历里指定范围的日程。
+
+      operation: read
+      availability: host
+      permissions:
+        agenda:
+          resourceType: agenda
+          action: read

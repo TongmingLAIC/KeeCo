@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-mail
+  version: 1.1.0
+  icon: icon.svg
+  title: iOS 邮件
+  description: 预填邮件草稿，最多可附 8 个文件，合计不超过 16 MiB。由你核对收件人、正文和附件并决定是否发送。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Mail
+      description: Prepare a draft with up to 8 attachments totaling up to 16 MiB. Review the recipients, message and attachments before deciding whether to send.
+  tags:
+    zh-CN:
+      - iOS
+      - 邮件
+      - 撰写邮件
+    en:
+      - iOS
+      - Mail
+      - Compose email
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-mail
+        name: '@keeco/plugins/ios-mail'
+  platforms: [ios]
+  operations:
+    mail.compose:
+      kind: application
+      entry: keeco-system-ios-mail
+      version: 1.0.0
+      title: 撰写邮件
+      description: 在 iOS 邮件编辑器中填入收件人、主题和正文，可附最多 8 个文件，合计不超过 16 MiB。由你核对并决定是否发送。
+      operation: mail.compose
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/mail.compose
+      permissions:
+        device:
+          resourceType: device
+          action: mail.compose

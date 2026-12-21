@@ -52,3 +52,5 @@ export {
 } from './application-permission-port.js';
 
 export { automaticCodingContextStrategy } from './coding-current-run-context.js';
+
+export { coreFilesPermissionScope } from './core-files-permission-scope.js';

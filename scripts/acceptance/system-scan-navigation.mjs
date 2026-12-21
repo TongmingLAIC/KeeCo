@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { chromium } from 'playwright';
+import { isolateMobileEntry } from './mobile-ui-entry.mjs';
 import { newEntityId } from '@keeco/ids';
 const evidence = resolve('.local/system-scan-navigation');
 await mkdir(evidence, { recursive: true });
@@ -57,15 +58,7 @@ try {
     isMobile: true,
     hasTouch: true
   });
-  // Keep this mocked page on Vite even when its development entry redirects to the personal host.
-  await context.route('http://127.0.0.1:5173/', async (route) => {
-    const response = await route.fetch();
-    const body = (await response.text()).replace(
-      /<script>if \(location\.origin !== "[^"]+"\) location\.replace\([^<]*<\/script>/,
-      ''
-    );
-    await route.fulfill({ response, body });
-  });
+  await isolateMobileEntry(context, 'http://127.0.0.1:5173');
   await context.routeWebSocket('**/*', () => {});
   await context.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -135,24 +128,14 @@ try {
   await composer.fill('保留这段未发送的草稿');
   await composer.blur();
   await page.screenshot({ path: join(evidence, 'home.png') });
-  const add = page
+  const scan = page
     .locator('.home-mobile-header')
-    .getByRole('button', { name: '添加', exact: true });
-  await add.focus();
-  await page.keyboard.press('Enter');
-  const menu = page.getByRole('menu');
-  const scan = menu.getByRole('menuitem', { name: '扫一扫' });
+    .getByRole('button', { name: '扫一扫', exact: true });
   await scan.click({ trial: true });
-  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), [
-    '扫一扫',
-    '新建项目',
-    '新建会话',
-    '搜索'
-  ]);
-  await page.screenshot({ path: join(evidence, 'scan-menu.png'), animations: 'disabled' });
-  const trigger = await add.boundingBox();
-  const popup = await menu.boundingBox();
-  assert.ok(popup.y >= trigger.y + trigger.height && popup.y < trigger.y + 2 * trigger.height);
+  const create = page.locator('.mobile-home-create');
+  assert.deepEqual(await create.getByRole('button').allTextContents(), ['新会话', '新建项目']);
+  const search = page.getByRole('button', { name: '搜索 KeeCo', exact: true });
+  await search.waitFor();
   await scan.focus();
   await page.keyboard.press('Enter');
   await page.getByText('暂不支持此二维码', { exact: true }).waitFor();
@@ -160,16 +143,15 @@ try {
     .getByRole('dialog')
     .getByRole('button', { name: /Close|关闭/ })
     .click();
-  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '添加');
-  report.checks.push('home add menu lists four actions and closing the scanner restores focus');
-  await add.click();
-  await menu.getByRole('menuitem', { name: '搜索', exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '扫一扫');
+  report.checks.push('the home exposes all four actions and closing the scanner restores focus');
+  await search.click();
   await page.getByRole('combobox', { name: '搜索工作空间内容' }).fill('梳理');
   await page.getByRole('option', { name: /梳理移动端首页布局/ }).waitFor();
   await page.screenshot({ path: join(evidence, 'search.png') });
   await page.getByRole('button', { name: '关闭搜索' }).click();
   assert.equal(await composer.inputValue(), '保留这段未发送的草稿');
-  report.checks.push('workspace search from the add menu retains the draft');
+  report.checks.push('workspace search from home retains the draft');
   await page.goto('http://127.0.0.1:5173');
   for (const size of [
     { width: 320, height: 640 },

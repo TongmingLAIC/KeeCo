@@ -190,6 +190,18 @@ const english: Readonly<Record<string, string>> = {
   我的: 'Profile',
   '退出 KeeCo': 'Quit KeeCo',
   取消: 'Cancel',
+  继续: 'Continue',
+  '导出副本，请选择新的文件名': 'Export a copy with a new name',
+  '使用默认应用打开这份文件？': 'Open this file in the default app?',
+  '在系统文件管理器中定位这份文件？': 'Show this file in the system file manager?',
+  '其他应用中的编辑可能会改变原文件。': 'Edits in the other app may change the original file.',
+  '请在系统界面选择接收方并完成发送。':
+    'Choose the recipient and send the file in the system interface.',
+  'KeeCo 将在本机显示原文件的位置。':
+    'KeeCo will show the location of the original file on this device.',
+  '将这份文件作为附件交给邮件应用起草邮件？':
+    'Open a draft in your mail app with this file attached?',
+  '将这份文件交给系统分享菜单？': 'Open the system share menu for this file?',
   在浏览器打开: 'Open in Browser',
   无法在浏览器打开: 'Could not open in the browser',
   '请确认本机服务可用后重试。': 'Check that the local service is running and try again.',

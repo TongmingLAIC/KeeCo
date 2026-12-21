@@ -158,11 +158,12 @@ export function installedFeishuCalendarAuthorization(
     );
     if (operations.some((operation) => !operation))
       throw new AppStoreError('app_store_host_unavailable');
-    const requestedScopes = [
-      ...new Set(
-        operations.flatMap((operation) => operationScopes(operation!, metadata.grantedScopes))
-      )
-    ];
+    const scopes = operations.flatMap((operation) =>
+      operationScopes(operation!, metadata.grantedScopes)
+    );
+    // Every user consent can rotate the grant, including a single calendar write.
+    if (metadata.identityKind === 'user') scopes.push('offline_access');
+    const requestedScopes = [...new Set(scopes)];
     return appStoreFeishuAuthorizationSchema.parse({
       connectionId: metadata.connectionId,
       providerAppId: metadata.providerAppId,

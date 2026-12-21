@@ -1,36 +1,22 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info } from 'lucide-react';
-import alarmsIcon from '@keeco/plugins/system-alarms/icon.svg';
-import bluetoothIcon from '@keeco/plugins/system-bluetooth/icon.svg';
-import calendarIcon from '@keeco/plugins/system-calendar/icon.svg';
-import remindersIcon from '@keeco/plugins/system-reminders/icon.svg';
-import usageIcon from '@keeco/plugins/system-app-usage/icon.svg';
-import foldersIcon from '@keeco/plugins/system-folders/icon.svg';
-import motionIcon from '@keeco/plugins/system-motion/icon.svg';
-import homeIcon from '@keeco/plugins/system-home/icon.svg';
-import photosIcon from '@keeco/plugins/system-photos/icon.svg';
+import { devicePaths, deviceOwners } from '@keeco/plugins/composition/system-ui';
+import type { Reviews, Review } from '@keeco/plugins/system-shared/reviews';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
-import weatherIcon from '@keeco/plugins/system-weather/icon.svg';
-import locationIcon from '@keeco/plugins/system-location/icon.svg';
-import smsIcon from '@keeco/plugins/system-sms/icon.svg';
-import musicIcon from '@keeco/plugins/system-music/icon.svg';
-import callsIcon from '@keeco/plugins/system-calls/icon.svg';
-import actionsIcon from '@keeco/plugins/system-device-actions/icon.svg';
-import settingsIcon from '@keeco/plugins/system-phone-settings/icon.svg';
-import contactsIcon from '@keeco/plugins/system-contacts/icon.svg';
-import notificationIcon from '@keeco/plugins/system-notification-access/icon.svg';
 import {
   mobileAccess,
-  mobileDeviceAccess,
   mobilePermissions,
+  permissionsForDeviceActions,
   type MobileDeviceAction,
   type MobilePermission
 } from '@keeco/contracts/mobile-device';
 import { Button } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { permissionStatus } from '@keeco/shared/pluginUI/devicePermission';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import type { ApprovalCardOwner } from '@keeco/shared/pluginUI/permissionControl';
 import {
   mobileDeviceCapabilities,
@@ -38,41 +24,34 @@ import {
 } from '@keeco/shared/api/mobileDevice';
 import { DeviceReviewDialog } from '@keeco/components/mobile/DeviceReviewDialog';
 
-const read = '允许本次读取';
-const actions: Partial<Record<MobileDeviceAction, [string, string, string]>> = {
-  'location.read': ['位置', locationIcon, read],
-  'weather.read': ['天气', weatherIcon, read],
-  'calendar.read': ['系统日历', calendarIcon, read],
-  'calendars.read': ['系统日历', calendarIcon, read],
-  'contacts.read': ['系统通讯录', contactsIcon, read],
-  'reminders.read': ['提醒事项', remindersIcon, read],
-  'albums.read': ['相册', photosIcon, read],
-  'photo.fetch': ['相册', photosIcon, '在手机上预览'],
-  'timer.start': ['计时器', alarmsIcon, '打开系统时钟'],
-  'calendar.create': ['系统日历', calendarIcon, '添加到日历'],
-  'event.create': ['系统日历', calendarIcon, '添加到日历'],
-  'reminder.create': ['提醒事项', remindersIcon, '确认添加'],
-  'home.set': ['家庭设备', homeIcon, '确认调节'],
-  'steps.read': ['运动与健身', motionIcon, read],
-  'music.read': ['音乐库', musicIcon, read],
-  'media.pick': ['相册', photosIcon, '选择照片或视频'],
-  'photos.read': ['相册', photosIcon, read],
-  'contact.pick': ['系统通讯录', contactsIcon, '打开通讯录'],
-  'bluetooth.read': ['蓝牙设备', bluetoothIcon, read],
-  'usage.read': ['应用使用情况', usageIcon, read],
-  'calls.read': ['通话记录', callsIcon, read],
-  'sms.compose': ['短信', smsIcon, '打开短信应用'],
-  'systemNotifications.read': ['系统通知', notificationIcon, read],
-  'settings.set': ['手机设置', settingsIcon, '确认调整'],
-  'alarm.set': ['闹钟与通知', alarmsIcon, '设置闹钟'],
-  'folder.grant': ['文件夹', foldersIcon, '选择文件夹'],
-  'file.share': ['系统操作', actionsIcon, '打开分享面板'],
-  'share.text': ['系统操作', actionsIcon, '打开分享面板']
-};
+type ReviewSpec = NonNullable<Review['permission']>;
+const icons = import.meta.glob<string>('../../system/{android,ios}/*/icon.svg', {
+  import: 'default',
+  eager: true
+});
+const reviews = import.meta.glob<Reviews>('../../system/{android,ios}/*/client/review.tsx', {
+  import: 'default',
+  eager: true
+});
+
+function presentation(operation: MobileDeviceAction) {
+  const primary = androidPresentation() ? deviceOwners.android : deviceOwners.ios;
+  // Historical conversations can include operations unique to the other platform.
+  const owner =
+    primary[operation] ?? deviceOwners.android[operation] ?? deviceOwners.ios[operation];
+  const path = owner && devicePaths[owner];
+  if (!path) return;
+  const root = '../../system/' + path;
+  return {
+    icon: icons[root + '/icon.svg'],
+    spec: reviews[root + '/client/review.tsx']?.[operation]?.permission
+  };
+}
 
 type Props = Pick<ApprovalCardOwner, 'request' | 'busy' | 'error' | 'onDecide'>;
 export function DeviceActionIcon({ device }: { device: NonNullable<Props['request']['device']> }) {
-  const icon = device.operation && actions[device.operation]?.[1];
+  const operation = device.operation;
+  const icon = operation && presentation(operation)?.icon;
   return icon ? (
     <img src={icon} width={36} height={36} alt="" />
   ) : (
@@ -82,14 +61,21 @@ export function DeviceActionIcon({ device }: { device: NonNullable<Props['reques
 
 export function DeviceReview(props: Props) {
   const action = props.request.device?.operation;
-  const spec = action && actions[action];
+  const spec = action && presentation(action)?.spec;
   const [open, setOpen] = useState(false);
   if (!spec || !action) return null;
-  const permission =
+  const setting = props.request.device?.settingsPermission;
+  const permissions =
     action === 'settings.set'
-      ? props.request.device?.settingsPermission
-      : mobileDeviceAccess[action];
-  if (!permission) return null;
+      ? setting
+        ? [setting]
+        : []
+      : permissionsForDeviceActions(
+          [action],
+          androidPresentation(),
+          props.request.device?.captureKind
+        );
+  if (!permissions.length) return null;
   return (
     <>
       <Button
@@ -104,7 +90,7 @@ export function DeviceReview(props: Props) {
         <DevicePage
           {...props}
           operation={action}
-          permission={permission}
+          permissions={permissions}
           spec={spec}
           close={() => setOpen(false)}
         />
@@ -120,15 +106,16 @@ function DevicePage({
   onDecide,
   operation,
   spec,
-  permission,
+  permissions,
   close
 }: Props & {
   operation: MobileDeviceAction;
-  permission: MobilePermission;
-  spec: [string, string, string];
+  permissions: readonly MobilePermission[];
+  spec: ReviewSpec;
   close: () => void;
 }) {
-  const [title, icon, confirm] = spec;
+  const { title, confirm = '允许本次读取', detail, whenPermissionMissing } = spec;
+  const icon = presentation(operation)?.icon;
   const device = request.device!;
   const client = useQueryClient();
   const capabilities = useQuery({
@@ -159,34 +146,39 @@ function DevicePage({
       performMobileDeviceAction('access.request', { permission: name }),
     onSettled: refresh
   });
-  const state = local
-    ? access.data?.find((row) => row.permission === permission)?.state
+  const rows = local
+    ? (access.data?.filter((row) => permissions.includes(row.permission)) ?? [])
+    : [];
+  const incomplete =
+    capabilities.isError || access.isError || !local || rows.length < permissions.length;
+  const blocked = rows.some((row) => row.state === 'unavailable');
+  const needsSettings = capabilities.data?.includes('access.request')
+    ? rows.find(
+        ({ state, permission }) =>
+          state === 'denied' ||
+          (state === 'not-determined' &&
+            (permission === 'usage' || permission === 'notification-access'))
+      )?.permission
     : undefined;
-  const blocked = state === 'unavailable';
-  const needsSettings =
-    capabilities.data?.includes('access.request') &&
-    (state === 'denied' ||
-      (state === 'not-determined' &&
-        (permission === 'usage' || permission === 'notification-access')));
-  const statuses = {
-    granted: '已允许',
-    denied: '未允许',
-    limited: '部分允许',
-    'not-determined': '尚未询问',
-    unavailable: '此设备不支持'
-  };
   const disabled =
-    busy || request.unavailable || blocked || authorize.isPending || (local && access.isFetching);
-  const calendarTitle =
-    operation === 'calendar.create' && !needsSettings ? device.fields[0]?.value : undefined;
+    busy ||
+    request.unavailable ||
+    blocked ||
+    incomplete ||
+    authorize.isPending ||
+    capabilities.isFetching ||
+    access.isFetching;
+  const heading =
+    spec.headingFromFirstField && !needsSettings ? device.fields[0]?.value : undefined;
   const summary = needsSettings
-    ? copy(permission === 'notification-access' ? '通知使用权已关闭' : '尚未允许访问')
-    : calendarTitle || request.action;
-  const details = calendarTitle ? device.fields.slice(1) : device.fields;
+    ? copy(needsSettings === 'notification-access' ? '通知使用权已关闭' : '尚未允许访问')
+    : heading || request.action;
+  const details = heading ? device.fields.slice(1) : device.fields;
   return (
     <DeviceReviewDialog
       title={copy(title)}
       onCancel={close}
+      cancelText={copy('返回')}
       footer={
         <Button
           block
@@ -195,7 +187,7 @@ function DevicePage({
           loading={busy || authorize.isPending}
           onClick={() => {
             if (needsSettings) {
-              authorize.mutate(permission);
+              authorize.mutate(needsSettings);
               return;
             }
             onDecide('approved');
@@ -206,11 +198,25 @@ function DevicePage({
       }
     >
       <div className="device-action-summary">
-        <img src={icon} width={72} height={72} alt="" />
+        {icon && <img src={icon} width={44} height={44} alt="" />}
         <strong dir="auto">{summary}</strong>
         <span>{request.target || request.executor || copy(title)}</span>
       </div>
       {request.reason && <p>{request.reason}</p>}
+      {incomplete && !capabilities.isFetching && !access.isFetching && (
+        <StatusNotice tone="warning">
+          {copy('系统权限待核实')}
+          <Button
+            type="link"
+            onClick={() => {
+              void capabilities.refetch();
+              if (local) void access.refetch();
+            }}
+          >
+            {copy('重试')}
+          </Button>
+        </StatusNotice>
+      )}
       <h3>{copy('详情')}</h3>
       <dl className="device-action-details">
         {details.map(({ label, value, masked }, index) => (
@@ -232,34 +238,26 @@ function DevicePage({
         ))}
         {device.message && (
           <div>
-            <dt>
-              {copy(
-                operation === 'sms.compose'
-                  ? '短信正文'
-                  : operation === 'alarm.set'
-                    ? '标签'
-                    : '内容'
-              )}
-            </dt>
+            <dt>{copy(spec.messageLabel ?? '内容')}</dt>
             <dd dir="auto">{device.message}</dd>
           </div>
         )}
-        {operation === 'sms.compose' && (
+        {detail && (
           <div>
-            <dt>{copy('发送方式')}</dt>
-            <dd>{copy('手动发送')}</dd>
+            <dt>{copy(detail[0])}</dt>
+            <dd>{copy(detail[1])}</dd>
           </div>
         )}
-        {state && (
-          <div>
-            <dt>{copy(mobilePermissions[permission])}</dt>
-            <dd>{copy(statuses[state])}</dd>
+        {rows.map((row) => (
+          <div key={row.permission}>
+            <dt>{copy(mobilePermissions[row.permission])}</dt>
+            <dd>{permissionStatus(row)}</dd>
           </div>
-        )}
-        {needsSettings && operation === 'systemNotifications.read' && (
+        ))}
+        {needsSettings && whenPermissionMissing && (
           <div>
-            <dt>{copy('当前请求')}</dt>
-            <dd>{copy('已暂停')}</dd>
+            <dt>{copy(whenPermissionMissing[0])}</dt>
+            <dd>{copy(whenPermissionMissing[1])}</dd>
           </div>
         )}
       </dl>

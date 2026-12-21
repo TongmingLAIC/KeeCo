@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCompactCost } from '../src/client/components/advanced/compact-cost.ts';
+import { formatCompactCost } from '../src/client/components/advanced/compact-cost.js';
 
 describe('formatCompactCost', () => {
   it('keeps small amounts in yuan', () => {

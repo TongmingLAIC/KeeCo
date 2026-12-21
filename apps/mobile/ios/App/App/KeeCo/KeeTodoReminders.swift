@@ -57,6 +57,7 @@ final class KeeTodoReminders {
               let title=row["title"] as? String, title.count<=500, let at=row["at"] as? Double, at.isFinite, at>Date().timeIntervalSince1970*1000,
               let route=row["route"] as? String, route.hasPrefix("/?homeView=todos&todoId=") else { finish(job,["error":true]); return encode(["status":"pending","job":job]) }
         let content=UNMutableNotificationContent();content.title="待办提醒";content.body=title;content.sound = .default;content.userInfo=["keecoTodoRoute":route,"ownerId":owner]
+        if #available(iOS 16, *) { content.filterCriteria = KeeReminderFocusFilter.criterion }
         let delay=max(1,at/1000-Date().timeIntervalSince1970)
         requests.append(UNNotificationRequest(identifier:prefix+key,content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:delay,repeats:false)))
       }

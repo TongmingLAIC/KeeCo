@@ -3,6 +3,15 @@ import { gatewayKeyTransferSchema } from './gateway-key-transfer.js';
 import { mobileBuildSchema } from './download-publisher.js';
 import { sessionItemsQuerySchema } from './session-events.js';
 import { mobileModelDefaultSaveSchema, mobileModelSettingsSaveSchema } from './model-preference.js';
+export {
+  mobileFeishuAccess,
+  mobileFeishuGroup,
+  mobileFeishuGroups,
+  mobileFeishuRequest,
+  mobileFeishuResponse,
+  type MobileFeishuRequest,
+  type MobileFeishuResponse
+} from './mobile-feishu.js';
 import { mobilePluginPayloads, type MobilePluginOperation } from './mobile-plugins.js';
 import { starmapGroupCommandSchema } from './starmap-agent-groups.js';
 export { mobilePluginPayloads } from './mobile-plugins.js';
@@ -274,7 +283,7 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * v1.23 adds native file directory and entry reads.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 33;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 34;
 
 export const mobileUpdateRequestSchema = z.strictObject({
   action: z.enum(['status', 'check', 'download', 'install'])

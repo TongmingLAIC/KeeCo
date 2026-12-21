@@ -12,6 +12,8 @@ import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { feishuAuthorizationUrl } from '../authorization-url';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { FeishuPhoneAuthorization } from './FeishuPhoneAuthorization';
 import './connection.css';
 
 const path = '/api/v1/connectors/feishu';
@@ -42,6 +44,7 @@ export function FeishuConnectionDialog({
   returnAfterAuthorization?: boolean;
   assertActive: () => void;
 }) {
+  const mobile = useMobileForm();
   const label = '飞书';
   const callbacks = useRef({ assertActive, onConnected, onClose, returnAfterAuthorization });
   callbacks.current = { assertActive, onConnected, onClose, returnAfterAuthorization };
@@ -178,7 +181,7 @@ export function FeishuConnectionDialog({
   }
   function startAuthorization(connectionId?: string) {
     void run(async () => {
-      authorizationWindow.current = reserveAuthorizationWindow();
+      authorizationWindow.current = mobile ? null : reserveAuthorizationWindow();
       try {
         await authorize(connectionId);
       } finally {
@@ -278,6 +281,7 @@ export function FeishuConnectionDialog({
             </form>
           ) : (
             <>
+              {url && <FeishuPhoneAuthorization url={url} />}
               {url ? (
                 <p>
                   <a href={url} target="_blank" rel="noopener noreferrer">

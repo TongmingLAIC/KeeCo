@@ -27,7 +27,7 @@ describe('communitySites origin resolution', () => {
     const [primary, backup] = communitySites(defaultCommunity);
     expect(primary.publicOrigin).toBe('https://linkee.ac.cn');
     expect(primary.publishOrigin).toBe('https://ops.linkee.ac.cn');
-    expect(backup.publicOrigin).toBe('https://linkee.tlaic.ac.cn');
+    expect(backup).toMatchObject({ id: 'backup', publicOrigin: 'https://linkee.tlaic.ac.cn' });
     expect(detailUrl(primary, 'plugins', 'cap_1')).toBe(
       'https://linkee.ac.cn/hub/plugins/detail?id=cap_1'
     );

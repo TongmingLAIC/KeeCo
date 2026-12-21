@@ -833,6 +833,8 @@ it.each([
   { expires_in: undefined },
   { expires_in: 0 },
   { expires_in: -1 },
+  { refresh_token: undefined },
+  { refresh_token: '   ' },
   { refresh_token_expires_in: undefined }
 ])('does not publish invalid OAuth token metadata %j', async (patch) => {
   const f = await fixture();
@@ -925,6 +927,11 @@ it.each([
   { status: 200, body: { ...tokenBody(), expires_in: 0 }, expectedStatus: 'active' },
   {
     status: 200,
+    body: { ...tokenBody(), refresh_token: undefined },
+    expectedStatus: 'reauth_required'
+  },
+  {
+    status: 200,
     body: { ...tokenBody(), refresh_token_expires_in: undefined },
     expectedStatus: 'active'
   }
@@ -947,6 +954,24 @@ it.each([
     });
   }
 );
+
+it('requests consent again for a historical offline grant missing its sealed refresh token', async () => {
+  const f = await fixture();
+  const { id } = await f.completeOAuth();
+  await f.credentials.modifyRecord(f.scope.tenantId, credentialKey('connection', id), (stored) => {
+    const { refreshToken: _unused, ...rest } = stored as Record<string, unknown>;
+    return rest;
+  });
+  f.state.sent.length = 0;
+  expect(
+    await f.refresh.refresh({ tenantId: f.scope.tenantId, connectionId: id, expectedRevision: 1 })
+  ).toBeNull();
+  expect(f.state.sent).toHaveLength(0);
+  expect(await f.core.connectionOf(id)).toMatchObject({
+    status: 'reauth_required',
+    credentialRevision: 1
+  });
+});
 
 it('drops the consumed refresh grant and persists narrowed permissions when offline access is removed', async () => {
   const f = await fixture();

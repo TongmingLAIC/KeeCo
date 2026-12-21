@@ -691,6 +691,22 @@ describe('openai chat adapter', () => {
     ];
     const result = await adapter.generate({ tools, transcript });
     expect(result.toolCalls?.[0]?.name).toBe('catalog.read');
+    const resolved = [
+      {
+        role: 'assistant' as const,
+        content: '',
+        toolCalls: [{ id: 'resolved', name: 'catalog.read', arguments: '{}' }]
+      },
+      { role: 'tool' as const, toolCallId: 'resolved', content: 'completed' }
+    ];
+    // A subsequent turn can have both historical calls before loading any tools.
+    for (const replay of [
+      [...transcript, ...resolved],
+      [...resolved, ...transcript]
+    ]) {
+      const response = await adapter.generate({ tools: [], transcript: replay });
+      expect(response.toolCalls?.[0]?.name).toBe('catalog.read');
+    }
     await expect(
       adapter.generate({
         tools: [...tools, { id: 'catalog_read', description: 'other' }],
@@ -703,7 +719,17 @@ describe('openai chat adapter', () => {
         transcript: [transcript[0]!, { role: 'tool', toolCallId: 'first', content: 'completed' }]
       })
     ).rejects.toThrow('collide');
-    expect(server.requests).toHaveLength(1);
+    await expect(
+      adapter.generate({
+        tools: [],
+        transcript: [
+          transcript[0]!,
+          { role: 'tool', toolCallId: 'first', content: 'completed' },
+          ...resolved
+        ]
+      })
+    ).rejects.toThrow('collide');
+    expect(server.requests).toHaveLength(3);
   });
 
   it('restores sanitized wire tool names to capability ids (JSON and SSE)', async () => {

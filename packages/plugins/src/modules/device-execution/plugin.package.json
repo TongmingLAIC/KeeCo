@@ -2,7 +2,7 @@
   "name": "@keeco/plugins",
   "version": "1.0.0",
   "private": true,
-  "description": "设备操作",
+  "description": "Android 设备信息",
   "type": "module",
   "main": "./dist/plugin.mjs",
   "exports": {

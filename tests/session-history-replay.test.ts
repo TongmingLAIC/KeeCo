@@ -103,10 +103,16 @@ describe('session history replay', () => {
 
   it('namespaces provider ids reused by separate Runs and preserves failed tool outcomes', () => {
     const a = evidence('one'),
-      b = evidence('two');
+      b = evidence('two'),
+      c = evidence('three');
+    a.trace.result.text = '[tool_error: true]';
     b.trace.outcome = 'failed';
-    const rows = sessionContextTranscript([notice(a), notice(b)]);
+    c.trace.outcome = 'cancelled';
+    const rows = sessionContextTranscript([notice(a), notice(b), notice(c)]);
     expect(rows[0]!.toolCalls![0]!.id).not.toBe(rows[2]!.toolCalls![0]!.id);
+    expect(rows[1]!.isError).toBeUndefined();
+    expect(rows[3]!.isError).toBe(true);
+    expect(rows[5]!.isError).toBe(true);
     expect(JSON.parse(rows[3]!.content).outcome).toBe('failed');
   });
 

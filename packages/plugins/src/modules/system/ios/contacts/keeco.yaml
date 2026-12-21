@@ -1,0 +1,103 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-contacts
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 通讯录
+  description: 从手机的系统通讯录中选取号码。经你授权，还可查找、新建、更新或删除联系人。修改单位、追加号码和邮箱时会保留其他信息。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Contacts
+      description: Pick a number from your phone’s contacts. With your permission an agent can also find, create, update or delete contacts. Changing the organization or adding a phone number or email address preserves the other details.
+  tags:
+    zh-CN:
+      - iOS
+      - 系统通讯录
+    en:
+      - iOS
+      - System contacts
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-contacts
+        name: '@keeco/plugins/ios-contacts'
+  platforms: [ios]
+  operations:
+    contact.pick:
+      kind: application
+      entry: keeco-system-ios-contacts
+      version: 1.0.0
+      title: 选取联系人
+      description: 打开系统通讯录，由你选取一个联系人。
+      operation: contact.pick
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/contact.pick
+      permissions:
+        device:
+          resourceType: device
+          action: contact.pick
+    contacts.read:
+      kind: application
+      entry: keeco-system-ios-contacts
+      version: 1.0.0
+      title: 查找联系人
+      description: 智能体可按你的要求查询已授权的联系人，包括姓名、单位、电话和邮箱。
+      operation: contacts.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/contacts.read
+      permissions:
+        device:
+          resourceType: device
+          action: contacts.read
+    contact.create:
+      kind: application
+      entry: keeco-system-ios-contacts
+      version: 1.0.0
+      title: 新建联系人
+      description: 在通讯录里新建一个联系人，由你在手机上确认。
+      operation: contact.create
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/contact.create
+      permissions:
+        device:
+          resourceType: device
+          action: contact.create
+    contact.update:
+      kind: application
+      entry: keeco-system-ios-contacts
+      version: 1.0.0
+      title: 更新联系人
+      description: 在手机上核对后，更新系统通讯录中一位联系人的单位，或追加电话号码、邮箱地址。至少改一项，保留其他字段和已有号码、邮箱。
+      operation: contact.update
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/contact.update
+      permissions:
+        device:
+          resourceType: device
+          action: contact.update
+    contact.delete:
+      kind: application
+      entry: keeco-system-ios-contacts
+      version: 1.0.0
+      title: 删除联系人
+      description: 删除通讯录里的一个联系人。确认框里会显示要删的是谁。
+      operation: contact.delete
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/contact.delete
+      permissions:
+        device:
+          resourceType: device
+          action: contact.delete

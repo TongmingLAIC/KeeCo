@@ -1,0 +1,73 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-music
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 音乐库
+  description: 经你允许，查询本机音乐库、查看系统音乐播放状态、控制播放或将歌曲加入队列。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Music library
+      description: With permission, search your music library, check playback, control music or queue a song.
+  tags:
+    zh-CN:
+      - iOS
+      - 音乐库
+    en:
+      - iOS
+      - Music library
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-music
+        name: '@keeco/plugins/ios-music'
+  platforms: [ios]
+  operations:
+    music.read:
+      kind: application
+      entry: keeco-system-ios-music
+      version: 1.0.0
+      title: 读取音乐库
+      description: 在你允许访问的音乐库中查询歌曲信息。
+      operation: music.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/music.read
+      permissions:
+        device:
+          resourceType: device
+          action: music.read
+    music.status:
+      kind: application
+      entry: keeco-system-ios-music
+      version: 1.0.0
+      title: 检查系统音乐播放状态
+      description: 在 iOS 上查看系统“音乐”的播放状态，不返回歌曲信息。
+      operation: music.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/music.status
+      permissions:
+        device:
+          resourceType: device
+          action: music.status
+    music.control:
+      kind: application
+      entry: keeco-system-ios-music
+      version: 1.0.0
+      title: 控制音乐播放
+      description: 在 iOS 上播放、暂停、切换曲目，或指定音乐库曲目。操作后核对状态。加入播放队列仅确认提交。
+      operation: music.control
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/music.control
+      permissions:
+        device:
+          resourceType: device
+          action: music.control

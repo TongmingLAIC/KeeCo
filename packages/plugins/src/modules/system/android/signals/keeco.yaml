@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-signals
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 新到消息
+  description: 只接收你订阅的新短信、未接来电和通知。疑似验证码内容会被遮盖。读取后从待收队列移除，任务记录可能保留已读取的内容。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android New messages and alerts
+      description: Read subscribed texts, missed calls and notifications. Suspected verification messages are masked. Retrieval removes items from the inbox. Task history may retain the content read.
+  tags:
+    zh-CN:
+      - Android
+      - 新到消息
+      - 新到通知
+    en:
+      - Android
+      - New messages and alerts
+      - Notifications
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-signals
+        name: '@keeco/plugins/android-signals'
+  platforms: [android]
+  operations:
+    signals.read:
+      kind: application
+      entry: keeco-system-android-signals
+      version: 1.0.0
+      title: 读取新到的短信、来电和通知
+      description: 读取已订阅的新短信、未接来电和通知。读取后从待收队列移除，任务记录可能保留已读取的内容。
+      operation: signals.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/signals.read
+      permissions:
+        device:
+          resourceType: device
+          action: signals.read

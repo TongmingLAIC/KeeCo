@@ -17,6 +17,7 @@ final class KeeHomes: NSObject, HMHomeManagerDelegate {
   /// Main thread. Calls back on it once the homes are loaded or access is known to be refused.
   /// `ask` lets the system prompt appear.
   func ready(ask: Bool, _ then: @escaping () -> Void) {
+    guard KeeDeviceBuild.production != nil else { then(); return }
     if manager == nil {
       guard ask || UserDefaults.standard.bool(forKey: KeeHomes.answered) else { then(); return }
       let created = HMHomeManager()
@@ -45,6 +46,7 @@ final class KeeHomes: NSObject, HMHomeManagerDelegate {
 
   /// Any thread. Reads what `ready` loaded and never makes the system ask.
   var state: String {
+    guard KeeDeviceBuild.production != nil else { return "unavailable" }
     lock.lock(); defer { lock.unlock() }
     guard let status else { return "not-determined" }
     if status.contains(.restricted) { return "unavailable" }
@@ -54,6 +56,10 @@ final class KeeHomes: NSObject, HMHomeManagerDelegate {
   /// Main thread.
   var accessories: [(home: HMHome, accessory: HMAccessory)] {
     (manager?.homes ?? []).flatMap { home in home.accessories.map { (home, $0) } }
+  }
+  var authorized: Bool {
+    guard let status = manager?.authorizationStatus else { return false }
+    return status.contains(.authorized) && !status.contains(.restricted)
   }
 }
 
@@ -78,6 +84,14 @@ final class KeeDeviceHome: NSObject, KeeDeviceOperation {
   private let ref: UUID?
   private let on: Bool?
   private let brightness: Int?
+  private struct Destination: Equatable {
+    let home: UUID
+    let room: UUID?
+    let name: String
+    let place: String
+    let characteristics: [UUID]
+  }
+  private var reviewed: Destination?
 
   init(_ action: String, _ input: [String: Any]) throws {
     guard KeeDeviceHome.actions.contains(action) else { throw Failure.invalid }
@@ -109,13 +123,13 @@ final class KeeDeviceHome: NSObject, KeeDeviceOperation {
       return .query("已授权的家庭设备", symbol: "house",
         fields: [("可见信息", "家庭、房间和设备名称，设备类型、连接状态、开关和亮度")])
     }
-    guard let target else { return .init("", symbol: "house", action: "确认调整") }
+    reviewed = try? resolve().destination
+    guard let reviewed else { return .init("", symbol: "house", action: "确认调整") }
     var changes: [String] = []
     if let on { changes.append(on ? "打开" : "关闭") }
     if let brightness { changes.append("亮度调到 \(brightness)%") }
-    let place = [target.home.name, target.accessory.room?.name].compactMap { KeeDeviceData.reviewName($0) }.joined(separator: " · ")
-    return .init(target.name, symbol: "house", action: "确认调整",
-      fields: [("位置", place), ("操作", changes.joined(separator: "，"))])
+    return .init(reviewed.name, symbol: "house", action: "确认调整",
+      fields: [("位置", reviewed.place), ("操作", changes.joined(separator: "，"))])
   }
   var access: Access {
     let state = KeeHomes.shared.state
@@ -125,22 +139,34 @@ final class KeeDeviceHome: NSObject, KeeDeviceOperation {
     DispatchQueue.main.async { KeeHomes.shared.ready(ask: true) { completion(KeeHomes.shared.state == "granted") } }
   }
   func prepare(_ then: @escaping (String?) -> Void) {
-    KeeHomes.shared.ready(ask: false) { then(self.action == "home.set" ? self.refusal : nil) }
+    KeeHomes.shared.ready(ask: false) {
+      guard self.action == "home.set" else { then(nil); return }
+      do { _ = try self.resolve(); then(nil) }
+      catch Failure.refused(let code) { then(code) }
+      catch { then("data_unavailable") }
+    }
   }
 
-  /// Main thread. A reference names an accessory only once a read handed it out, which needs access.
-  private var target: (home: HMHome, accessory: HMAccessory, name: String)? {
+  private func resolve() throws -> (destination: Destination, writes: [(HMCharacteristic, NSNumber)]) {
+    guard KeeHomes.shared.authorized else { throw Failure.refused("permission_denied") }
     guard let item = KeeHomes.shared.accessories.first(where: { $0.accessory.uniqueIdentifier == ref }),
-      let name = KeeDeviceData.reviewName(item.accessory.name) else { return nil }
-    return (item.home, item.accessory, name)
-  }
-  /// Main thread. Why this change cannot be made, known before the person is asked.
-  private var refusal: String? {
-    guard let target else { return "data_unavailable" }
-    let part = KeeDeviceHome.part(target.accessory)
-    if on != nil, part.power == nil || !["light", "switch", "outlet", "fan"].contains(part.kind) { return "home_unsupported" }
-    if brightness != nil, part.brightness == nil { return "home_unsupported" }
-    return target.accessory.isReachable ? nil : "home_unreachable"
+      let name = KeeDeviceData.reviewName(item.accessory.name) else { throw Failure.refused("data_unavailable") }
+    guard item.accessory.isReachable else { throw Failure.refused("home_unreachable") }
+    let part = Self.part(item.accessory)
+    var writes: [(HMCharacteristic, NSNumber)] = []
+    if let on {
+      guard let power = part.power, ["light", "switch", "outlet", "fan"].contains(part.kind) else { throw Failure.refused("home_unsupported") }
+      writes.append((power, power.characteristicType == HMCharacteristicTypeActive ? NSNumber(value: on ? 1 : 0) : NSNumber(value: on)))
+    }
+    if let brightness {
+      guard part.kind == "light", let level = part.brightness else { throw Failure.refused("home_unsupported") }
+      writes.append((level, NSNumber(value: brightness)))
+    }
+    guard !writes.isEmpty, writes.allSatisfy({ $0.0.properties.contains(HMCharacteristicPropertyWritable)
+      && $0.0.properties.contains(HMCharacteristicPropertyReadable) }) else { throw Failure.refused("home_unsupported") }
+    let place = [item.home.name, item.accessory.room?.name].compactMap { KeeDeviceData.reviewName($0) }.joined(separator: " · ")
+    return (Destination(home: item.home.uniqueIdentifier, room: item.accessory.room?.uniqueIdentifier,
+      name: name, place: place, characteristics: writes.map { $0.0.uniqueIdentifier }), writes)
   }
   private static func part(_ accessory: HMAccessory) -> Part {
     for (type, kind) in kinds {
@@ -152,8 +178,8 @@ final class KeeDeviceHome: NSObject, KeeDeviceOperation {
   }
 
   func perform() throws -> [String: Any] {
-    guard access == .granted else { throw Failure.invalid }
-    return action == "home.read" ? try list() : try change()
+    guard action == "home.read", access == .granted else { throw Failure.invalid }
+    return try list()
   }
 
   private func list() throws -> [String: Any] {
@@ -193,24 +219,41 @@ final class KeeDeviceHome: NSObject, KeeDeviceOperation {
     return result
   }
 
-  private func change() throws -> [String: Any] {
-    var writes: [(HMCharacteristic, Any)] = [], refusal: String?
-    DispatchQueue.main.sync {
-      refusal = self.refusal
-      guard refusal == nil, let target else { return }
-      let part = KeeDeviceHome.part(target.accessory)
-      if let on, let power = part.power { writes.append((power, power.characteristicType == HMCharacteristicTypeActive ? (on ? 1 : 0) : on)) }
-      if let brightness, let level = part.brightness { writes.append((level, brightness)) }
+  enum Phase { case write, verify }
+
+  // HomeKit accepts changes separately. Once a write starts, cancellation or a missing
+  // readback cannot establish that the accessory stayed in its original state.
+  static func apply(count: Int, submit: (Phase, Int, @escaping (Bool) -> Void) throws -> Void) throws {
+    var submitted = false
+    do {
+      for phase in [Phase.write, .verify] {
+        for index in 0..<count {
+          let accepted = Box<Bool>(), done = DispatchSemaphore(value: 0)
+          try submit(phase, index) { accepted.value = $0; done.signal() }
+          submitted = true
+          guard done.wait(timeout: .now() + 15) == .success, accepted.value == true else { throw Failure.invalid }
+        }
+      }
+    } catch {
+      if submitted { throw Failure.refused("write_unverified") }
+      throw error
     }
-    if let refusal { throw Failure.refused(refusal) }
-    for (characteristic, value) in writes {
-      let failure = Box<Error>(), done = DispatchSemaphore(value: 0)
-      DispatchQueue.main.async { characteristic.writeValue(value) { failure.value = $0; done.signal() } }
-      guard done.wait(timeout: .now() + 15) == .success else { throw Failure.refused("home_unreachable") }
-      guard let error = failure.value else { continue }
-      let unreachable: [HMError.Code] = [.accessoryNotReachable, .accessoryPoweredOff, .communicationFailure, .accessoryCommunicationFailure, .networkUnavailable, .operationTimedOut]
-      throw (error as? HMError).map { unreachable.contains($0.code) } == true ? Failure.refused("home_unreachable") : Failure.invalid
+  }
+
+  func change(commit: (Phase, () -> Void) throws -> Void) throws {
+    guard action == "home.set", let reviewed else { throw Failure.refused("target_changed") }
+    try Self.apply(count: reviewed.characteristics.count) { phase, index, finish in
+      try DispatchQueue.main.sync {
+        let current = try resolve()
+        guard current.destination == reviewed else { throw Failure.refused("target_changed") }
+        let (characteristic, value) = current.writes[index]
+        try commit(phase) {
+          switch phase {
+          case .write: characteristic.writeValue(value) { finish($0 == nil) }
+          case .verify: characteristic.readValue { error in finish(error == nil && (characteristic.value as? NSNumber) == value) }
+          }
+        }
+      }
     }
-    return [:]
   }
 }

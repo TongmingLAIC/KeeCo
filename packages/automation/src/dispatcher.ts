@@ -113,7 +113,16 @@ export class AutomationDispatcher {
       throw new AggregateError(errors, 'Automation work remains recoverable after failures');
   }
   private async process(work: AutomationWork): Promise<void> {
+    const stopped = work.run.reason === 'task_paused' || work.run.reason === 'task_deleted';
     if (work.run.status === 'running') {
+      // An admission recovered after the stop missed the original cancellation pass.
+      if (stopped && this.execution.cancel) {
+        const result = await this.execution.cancel(work.run);
+        if (result === 'canceling' || result === 'canceled') {
+          await this.store.finish(work, 'failed', work.run.reason);
+          return;
+        }
+      }
       const outcome = await this.execution.outcome(work);
       if (!outcome || outcome.status === 'running') {
         await this.store.release(work, this.options.pollMs ?? 2000);
@@ -128,6 +137,10 @@ export class AutomationDispatcher {
     if (found) {
       if (!work.prepared) throw new Error('Execution exists without a durable automation handoff');
       await this.store.started(work, found);
+      return;
+    }
+    if (stopped) {
+      await this.store.finish(work, 'skipped', work.run.reason);
       return;
     }
     try {

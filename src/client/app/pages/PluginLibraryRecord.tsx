@@ -131,7 +131,11 @@ export function PluginLibraryRecord({
   const active = activePackageInstall(pkg, installations);
   const canTry = active && !needsSessionGrant;
   const launch = active && category === 'plugins' && (
-    <ApplicationSurface slot="plugin.launch" pluginPackage={pkg.packageKey} />
+    <ApplicationSurface
+      slot="plugin.launch"
+      pluginPackage={pkg.packageKey}
+      installationId={active.installation.id}
+    />
   );
   const enabled = matching.find((row) =>
     ['active', 'partially_active'].includes(row.installation.observedState)

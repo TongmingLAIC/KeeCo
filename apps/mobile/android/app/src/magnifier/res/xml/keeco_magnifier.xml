@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:targetApi="34"
+    android:description="@string/keeco_magnifier_description"
+    android:summary="@string/keeco_magnifier_summary"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canControlMagnification="true"
+    android:canRetrieveWindowContent="false"
+    android:canPerformGestures="false"
+    android:canTakeScreenshot="false"
+    android:isAccessibilityTool="false" />

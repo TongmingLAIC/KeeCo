@@ -272,6 +272,8 @@ describe('one reply per actual model dispatch', () => {
         expect(JSON.stringify(hydrated)).not.toContain('private');
         const commit = createSessionModelReceiptProjector(store, runs, projectionLedger);
         expect(await commit(run.runId, 'lookup')).toBe(true);
+        await database.query("UPDATE agent_runs SET run_role='child' WHERE id=?", [run.runId]);
+        expect(await commit(run.runId, 'lookup')).toBe(false);
       } finally {
         await database.close();
       }

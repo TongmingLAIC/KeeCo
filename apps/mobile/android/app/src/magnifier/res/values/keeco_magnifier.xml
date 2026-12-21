@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="keeco_magnifier_available">false</bool>
+    <string name="keeco_magnifier_name">KeeCo 屏幕放大</string>
+    <string name="keeco_magnifier_summary">由你手动调整本机屏幕的放大倍率</string>
+    <string name="keeco_magnifier_description">为方便低视力用户阅读，KeeCo 使用 Android 无障碍服务查看系统放大状态和倍率。你在 KeeCo 中确认后，可放大本机屏幕或还原 KeeCo 设置的放大。放大也会影响其他应用。服务不读取屏幕内容或文字，不执行点击或手势，不联网，不向他人分享数据。你可以随时在系统无障碍设置中关闭服务。</string>
+</resources>

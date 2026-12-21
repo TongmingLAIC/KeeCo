@@ -77,6 +77,13 @@ it('requires an installed OS adapter, explicit domain permission and live OS aut
     expect(prompts).toBe(0);
     const invoke = (payload: object) =>
       post(`/api/v1/plugins/installations/${id}/system-calendar`, payload);
+    const readBinding = async () =>
+      (await get('/api/v1/ui-plugins'))
+        .json()
+        .bindings.find(
+          (binding: { pluginKey: string }) => binding.pluginKey === 'keeco.system-calendar'
+        );
+    expect((await readBinding())?.active).not.toBe(true);
     if (process.platform !== 'darwin') {
       expect((await invoke({ action: 'authorize' })).statusCode).toBe(503);
       expect(prompts).toBe(0);
@@ -86,6 +93,11 @@ it('requires an installed OS adapter, explicit domain permission and live OS aut
     const enabled = await post(`${base}/enable`, { expectedControlVersion: controlVersion });
     expect(enabled.statusCode, enabled.body).toBe(200);
     expect(enabled.json().observedState).toBe('active');
+    expect(await readBinding()).toMatchObject({
+      active: true,
+      version: '1.1.0',
+      generation: expect.any(String)
+    });
     expect((await invoke({ action: 'status' })).json()).toEqual({ permission: 'unavailable' });
     expect((await invoke({ action: 'list' })).json()).toEqual({
       error: { code: 'system_calendar_unavailable' }
@@ -122,6 +134,7 @@ it('requires an installed OS adapter, explicit domain permission and live OS aut
       expectedControlVersion: installation.controlVersion
     });
     expect(disabled.statusCode, disabled.body).toBe(200);
+    expect(await readBinding()).toMatchObject({ active: false, generation: null });
     expect((await invoke({ action: 'authorize' })).statusCode).toBe(503);
     expect(prompts).toBe(1);
     expect((await get(base)).json().installation.observedState).toBe('installed_disabled');

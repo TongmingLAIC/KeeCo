@@ -408,7 +408,7 @@ export class SqlAutomationStore implements AutomationStore {
             'INSERT INTO automation_catchup_inputs(task_id,through_at,input) VALUES(?,?,?) ON CONFLICT(task_id,through_at) DO NOTHING',
             [id, snapshot.through.toISOString(), JSON.stringify(snapshot.input)]
           );
-        if (shouldStopRuns(saved, command)) await this.skipUnclaimed(tx, id, nowIso, 'task_paused');
+        if (shouldStopRuns(saved, command)) await this.stopPending(tx, id, nowIso, 'task_paused');
         if (key)
           await tx.query(
             'INSERT INTO automation_write_receipts(tenant_id,owner_user_id,idempotency_key,request_digest,task_id) VALUES(?,?,?,?,?)',
@@ -419,16 +419,19 @@ export class SqlAutomationStore implements AutomationStore {
     return guard ? guard(commit) : commit();
   }
 
-  private async skipUnclaimed(
+  private async stopPending(
     tx: StorageTransaction,
     taskId: string,
     now: string,
-    reason: string
+    reason: 'task_paused' | 'task_deleted'
   ): Promise<void> {
-    // Claimed work may have reached the execution authority before its acknowledgment was lost.
-    // Keep it recoverable; pausing never pretends that an already admitted execution was canceled.
+    // A lost admission receipt still needs lookup. Keep the stop intent on
+    // that occurrence even if the user subsequently enables the schedule.
     await tx.query(
-      `UPDATE automation_runs SET status='skipped',reason=?,finished_at=? WHERE task_id=? AND status='pending' AND attempts=0`,
+      `UPDATE automation_runs SET reason=?,
+         status=CASE WHEN attempts=0 THEN 'skipped' ELSE status END,
+         finished_at=CASE WHEN attempts=0 THEN ? ELSE finished_at END
+       WHERE task_id=? AND status='pending'`,
       [reason, now, taskId]
     );
   }
@@ -487,7 +490,7 @@ export class SqlAutomationStore implements AutomationStore {
         [now, now, 0, taskId]
       );
       await tx.query('DELETE FROM automation_catchup_inputs WHERE task_id=?', [taskId]);
-      await this.skipUnclaimed(tx, taskId, now, 'task_deleted');
+      await this.stopPending(tx, taskId, now, 'task_deleted');
     });
   }
   async listRuns(
@@ -708,7 +711,8 @@ export class SqlAutomationStore implements AutomationStore {
     return this.engine.transact(async (tx) => {
       const lease = this.leased(work, this.now().toISOString());
       const held = await tx.query(
-        `UPDATE automation_runs SET fence=fence WHERE ${lease.sql} AND status='pending'`,
+        `UPDATE automation_runs SET fence=fence WHERE ${lease.sql} AND status='pending'
+           AND (reason IS NULL OR reason NOT IN ('task_paused','task_deleted'))`,
         lease.params
       );
       if (held.changes !== 1) return false;

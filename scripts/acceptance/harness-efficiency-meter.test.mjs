@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Readable } from 'node:stream';
 import { reconcileAttempts, usageFromWire } from './harness-efficiency-usage.mjs';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import {
@@ -20,16 +21,13 @@ const config = {
 };
 
 test('requires explicit isolated settings and never returns the upstream credential', async () => {
-  const open = (settings) =>
-    openIsolatedInference({
-      KEECO_HARNESS_INFERENCE: JSON.stringify(settings),
-      KEECO_HARNESS_INFERENCE_API_KEY: 'secret-test-key'
-    });
-  await assert.rejects(openIsolatedInference({}), /KEECO_HARNESS_INFERENCE/);
-  await assert.rejects(
-    openIsolatedInference({ KEECO_HARNESS_INFERENCE: JSON.stringify(config) }),
-    /API_KEY/
-  );
+  const read = (text) => openIsolatedInference(Readable.from([Buffer.from(text)]));
+  const open = (settings) => read(JSON.stringify({ settings, apiKey: 'secret-test-key' }));
+  await assert.rejects(openIsolatedInference(), /stdin/);
+  await assert.rejects(openIsolatedInference({ isTTY: true }), /stdin/);
+  await assert.rejects(read(JSON.stringify({ settings: config })), /apiKey/);
+  await assert.rejects(read('secret-test-key'), { message: 'Invalid isolated inference input' });
+  await assert.rejects(read('a'.repeat(65537)), /Invalid isolated inference input/);
   for (const override of [
     { baseUrl: 'https://example.invalid/?key=secret-test-key' },
     { protocol: 'unknown' },
@@ -38,7 +36,7 @@ test('requires explicit isolated settings and never returns the upstream credent
     { spendLimitMicros: 0 },
     { apiKey: 'secret-test-key' }
   ])
-    await assert.rejects(open({ ...config, ...override }), /KEECO_HARNESS_INFERENCE/);
+    await assert.rejects(open({ ...config, ...override }), /Invalid isolated inference/);
   const upstream = await open(config);
   assert.ok(!JSON.stringify(upstream).includes('secret-test-key'));
   await assert.rejects(

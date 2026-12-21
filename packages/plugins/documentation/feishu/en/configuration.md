@@ -34,6 +34,16 @@ Install and enable Feishu for the current organization, then configure messaging
 2. **Directory** — In **Enterprise Integration**, open the Feishu binding, verify the organization ID and save it. Grant the app access to the organization, departments, member names and email addresses. Preview changes in **Teams & Members** before syncing. Generate a new preview after re-enabling the plugin.
 3. **Check permissions** — Reopen the saved Feishu binding. Under **Feishu permissions**, select **Check messaging permissions** or **Check directory permissions**. Review the app ID, check time and results. These checks do not send messages or sync members.
 
+The bot responds to active members of the current organization. Enable the Feishu organization binding and configure Feishu sign-in on a KeeCo login domain with the bot’s app ID. Members should sign in with Feishu on that domain and, if prompted, verify the KeeCo account they use in the organization. Directory sync alone does not establish this link. If the webhook returns `identity_unbound`, check these settings, the membership status and any previous account link.
+
+Send text or rich text and mention the bot directly in group chats. Inline images and videos appear as unread placeholders. Standalone attachments do not start sessions.
+
 For **Not granted**, enable the permission for the corresponding app in Feishu. For **Unable to verify**, check the app credentials, organization binding and administrator permissions, then select **Recheck**. If sending works but messages do not arrive, verify the callback and event subscription.
+
+## Save selected direct messages to a personal knowledge base
+
+Apply migration `1131` on the enterprise Web host, enable `knowledge.engine=embedded` and configure the service master key, Feishu app secret and Encrypt Key. Point `im.message.receive_v1` and `card.action.trigger` to `/integrations/feishu/tenants/:tenantId/events` with your organization ID.
+
+Send `/kb on Full personal knowledge base name` to the bot in a direct chat and confirm the card there within ten minutes. Use `#入库 text` or `/kb save text` to save marked text. Group chats, attachments and link targets are excluded. The card supports this confirmation only. Send `/kb off` to stop collection and retain existing documents.
 
 [Back to overview](README.md)

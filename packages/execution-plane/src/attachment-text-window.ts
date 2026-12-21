@@ -129,7 +129,7 @@ export function attachmentTextWindow(
           }
         : partial && reader
           ? {
-              notice: `Use ${reader} with attachmentId and digest=contentDigest. For a specific range jump directly to target.offset. For a full review follow nextOffset and fill every gap. PDF scans need mode=pages. Report any gaps.`
+              notice: `Use ${reader} with attachmentId and digest=contentDigest. For a specific range jump directly to target.offset. For a full review follow nextOffset and fill every gap.${format === 'pdf' ? ' PDF scans need mode=pages.' : ''} Report any gaps.`
             }
           : {}),
       text: text.slice(offset, end)

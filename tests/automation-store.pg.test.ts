@@ -258,11 +258,18 @@ describePg('automation durable owner-scoped work', () => {
     expect(runs.find((run) => run.taskId === b.id)?.taskName).toBe(b.name);
     expect(runs.find((r) => r.id === claimed.run.id)?.status).toBe('pending');
     expect(runs.filter((r) => r.status === 'skipped')).toHaveLength(1);
+    expect(await store.savePrepared(claimed, { releaseId: 'too-late' })).toBe(false);
     await expect(store.get(actor, b.id)).rejects.toMatchObject({ status: 404 });
     now = new Date('2026-09-27T00:00:00Z');
     const resumed = await store.setEnabled(actor, a.id, true);
     expect(resumed.nextDueAt).toBe('2026-09-27T01:00:00.000Z');
     expect(await store.materializeDue()).toBe(0);
+    const recovered = (await store.claim())!;
+    expect(recovered.run).toMatchObject({
+      id: claimed.run.id,
+      reason: claimed.run.taskId === a.id ? 'task_paused' : 'task_deleted'
+    });
+    expect(await store.savePrepared(recovered, { releaseId: 'stale' })).toBe(false);
   });
 
   it('bounds catch-up per pass without losing missed occurrences and disables one-shots', async () => {

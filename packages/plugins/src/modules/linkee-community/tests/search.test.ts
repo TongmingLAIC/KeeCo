@@ -3,14 +3,18 @@ import {
   LinkeeCommunity,
   type CommunityActor,
   type CommunityDirectoryRow
-} from '../index.js';
+} from '@keeco/plugins/linkee-community';
 
 const actor: CommunityActor = { tenantId: 'tenant-1', subjectId: 'user-1' };
 const service = () => {
   // The market gate is covered by the connection tests; stub it so these
   // cases exercise only the query and row mapping.
   vi.spyOn(LinkeeCommunity.prototype, 'requireMarketAuthorization').mockResolvedValue(undefined);
-  return new LinkeeCommunity({ origin: 'http://127.0.0.1:8080' }, null, new AbortController().signal);
+  return new LinkeeCommunity(
+    { origin: 'http://127.0.0.1:8080' },
+    null,
+    new AbortController().signal
+  );
 };
 
 function stubRemote(payload: unknown) {

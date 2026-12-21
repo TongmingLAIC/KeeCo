@@ -40,6 +40,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SessionComposerAdapter from './SessionComposerAdapter';
+import { MobileDraftEntryContext } from '../useMobileDraftEntry';
+import { HomeSelectionContext } from '../homeSelection';
 import { setMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 import { homeRecentScope } from '../../shared/systemAppearance/homeRecentUsage';
 import type { SessionDraftScope } from './sessionDraft';
@@ -54,9 +56,28 @@ const viewport = vi.hoisted(() => ({ compact: false }));
 vi.mock('../../shared/hooks/useMobileForm', () => ({
   useMobileForm: () => viewport.compact
 }));
-const mobileMediaPicker = vi.hoisted(() => ({ error: '', busy: false }));
+const mobileMediaPicker = vi.hoisted(() => ({
+  error: '',
+  busy: false,
+  readyForEntry: true,
+  noCamera: false,
+  nativeCapture: { photo: vi.fn() },
+  selectPhotos: vi.fn(),
+  selectFile: vi.fn()
+}));
+const shareTarget = vi.hoisted(() => vi.fn<(text: (value: string) => void) => void>());
 vi.mock('./useMobileMediaPicker', () => ({
-  useMobileMediaPicker: () => mobileMediaPicker
+  useMobileMediaPicker: (
+    _: unknown,
+    disabled: boolean,
+    _scope: string,
+    receive: (value: string) => void
+  ) => {
+    if (!disabled) shareTarget(receive);
+    return mobileMediaPicker.noCamera
+      ? { ...mobileMediaPicker, nativeCapture: undefined }
+      : mobileMediaPicker;
+  }
 }));
 vi.mock('@keeco/plugins/external-agents/client/hooks/useExternalAgents', () => ({
   useExternalAgents: () => ({
@@ -355,6 +376,7 @@ vi.mock('@keeco/components/advanced/ComposerCommandCatalog', () => ({
 }));
 vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
   AgentInputComposer: ({
+    inputRef,
     value,
     onValueChange,
     onSubmit,
@@ -382,6 +404,9 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
     selectedParticipants = [],
     onSelectedParticipantsChange,
     models,
+    modelsError,
+    modelUnavailableReason,
+    onModelsReload,
     onModelChange,
     onModelParameterChange,
     permission,
@@ -394,7 +419,11 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
     execution,
     alert
   }: {
+    inputRef?: import('react').RefObject<HTMLTextAreaElement | null>;
     models?: readonly { modelId: string }[];
+    modelsError?: string;
+    modelUnavailableReason?: string;
+    onModelsReload?: () => void;
     onModelChange?: (id: string) => void;
     onModelParameterChange?: (id: string, value: string) => void;
     permission?: string;
@@ -454,6 +483,9 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
     onSelectedParticipantsChange?: (agents: { id: string; name: string; kind: 'agent' }[]) => void;
   }) => (
     <>
+      {modelsError && !modelUnavailableReason ? (
+        <button onClick={onModelsReload}>{modelsError}</button>
+      ) : null}
       {slotActions?.map((action) => (
         <button
           key={action.id}
@@ -534,6 +566,7 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
         </p>
       ) : null}
       <textarea
+        ref={inputRef}
         aria-label="message"
         disabled={inputDisabled}
         value={value}
@@ -634,6 +667,8 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
   )
 }));
 beforeEach(() => {
+  defaultRead.failed = false;
+  defaultRead.refetch.mockReset();
   auth.local = false;
   auth.remote = false;
   auth.owner = false;
@@ -673,6 +708,10 @@ afterEach(() => {
   modelCatalog.current = [];
   viewport.compact = false;
   mobileMediaPicker.error = '';
+  mobileMediaPicker.noCamera = false;
+  mobileMediaPicker.nativeCapture.photo.mockReset();
+  mobileMediaPicker.selectPhotos.mockReset();
+  mobileMediaPicker.selectFile.mockReset();
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -688,6 +727,24 @@ it('consumes a navigation prefill once across remounts while preserving the unse
   await waitFor(() =>
     expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('创建定时任务')
   );
+});
+
+it('persists shared text only in the originating draft and never submits it automatically', async () => {
+  const submit = okSubmit();
+  const view = renderWithProps(hookWith(submit), {});
+  const message = () => screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(message(), { target: { value: '原稿' } });
+  const receive = shareTarget.mock.calls.at(-1)![0];
+  act(() => receive('附言'));
+  expect(message().value).toBe('原稿\n附言');
+  view.rerenderWith({ scope: 'project:second' });
+  fireEvent.change(message(), { target: { value: '另一份草稿' } });
+  act(() => receive('补充'));
+  expect(message().value).toBe('另一份草稿');
+  view.unmount();
+  renderWithProps(hookWith(submit), {});
+  expect(message().value).toBe('原稿\n附言\n补充');
+  expect(submit).not.toHaveBeenCalled();
 });
 
 it('selects skill creation ahead of an unsent request and leaves it editable', async () => {
@@ -1202,19 +1259,112 @@ it('submits the catalog-selected agent and removes its binding after deselection
   expect(submit.mock.calls[1]?.[0]).not.toHaveProperty('agentId');
 });
 
-function renderComposer(session: UseSessionViewResult): QueryClient {
+function renderComposer(
+  session: UseSessionViewResult,
+  assistant?: import('react').ContextType<typeof HomeSelectionContext>,
+  draftEntry?: import('react').ContextType<typeof MobileDraftEntryContext>
+): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter>
-          <SessionComposerAdapter scope="new" session={session} />
+          <HomeSelectionContext value={assistant}>
+            <MobileDraftEntryContext value={draftEntry}>
+              <SessionComposerAdapter scope="new" session={session} />
+            </MobileDraftEntryContext>
+          </HomeSelectionContext>
         </MemoryRouter>
       </ConfigProvider>
     </QueryClientProvider>
   );
   return client;
 }
+
+it.each([
+  ['本机选取', true, false, 'user', '选定文字'],
+  ['本机唤起', true, false, 'user', undefined],
+  ['远端设备', true, true, 'user', '选定文字'],
+  ['企业账号', false, false, 'user', '选定文字'],
+  ['其他用户', true, false, 'other', '选定文字']
+] as const)(
+  'keeps the Android assistant in the owner’s unsent personal draft (%s)',
+  async (_, local, remote, ownerId, text) => {
+    auth.local = local;
+    auth.remote = remote;
+    const draft = await import('./sessionDraft');
+    draft.saveSessionDraft('user', 'new', '原草稿');
+    const submit = okSubmit();
+    const receive = vi
+      .fn()
+      .mockImplementationOnce((append: (value?: string) => void) => append(text));
+    renderComposer(hookWith(submit), { ownerId, receive });
+    const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+    const allowed = local && !remote && ownerId === 'user';
+    if (allowed) await waitFor(() => expect(document.activeElement).toBe(input));
+    else expect(receive).not.toHaveBeenCalled();
+    const expected = allowed && text ? '原草稿\n选定文字' : '原草稿';
+    expect(input.value).toBe(expected);
+    expect(draft.loadSessionDraft('user', 'new')).toBe(expected);
+    expect(submit).not.toHaveBeenCalled();
+  }
+);
+
+it.each([
+  ['photo', true, false, 'user', 'photo'],
+  ['photos', true, false, 'user', 'photos'],
+  ['file', true, false, 'user', 'file'],
+  ['photo', false, false, 'user', null],
+  ['file', true, true, 'user', null],
+  ['photo', true, false, 'other', null]
+] as const)(
+  'keeps %s launcher requests in the visible local home draft, local %s remote %s owner %s',
+  async (destination, local, remote, ownerId, expected) => {
+    auth.local = local;
+    auth.remote = remote;
+    const draft = await import('./sessionDraft');
+    draft.saveSessionDraft('user', 'new', '原草稿');
+    const submit = okSubmit();
+    const take = vi.fn().mockReturnValueOnce(destination);
+    renderComposer(hookWith(submit), undefined, { ownerId, take });
+    const pickers = {
+      photo: mobileMediaPicker.nativeCapture.photo,
+      photos: mobileMediaPicker.selectPhotos,
+      file: mobileMediaPicker.selectFile
+    };
+    if (expected) await waitFor(() => expect(pickers[expected]).toHaveBeenCalledTimes(1));
+    else expect(take).not.toHaveBeenCalled();
+    for (const [name, pick] of Object.entries(pickers))
+      if (name !== expected) expect(pick).not.toHaveBeenCalled();
+    expect(draft.loadSessionDraft('user', 'new')).toBe('原草稿');
+    expect(submit).not.toHaveBeenCalled();
+  }
+);
+
+it('removes a prior unavailable camera warning when the next launcher request opens files', async () => {
+  auth.local = true;
+  mobileMediaPicker.noCamera = true;
+  const session = hookWith(okSubmit());
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = (destination: 'photo' | 'file') => (
+    <QueryClientProvider client={client}>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <MemoryRouter>
+          <MobileDraftEntryContext
+            value={{ ownerId: 'user', take: vi.fn().mockReturnValueOnce(destination) }}
+          >
+            <SessionComposerAdapter scope="new" session={session} />
+          </MobileDraftEntryContext>
+        </MemoryRouter>
+      </ConfigProvider>
+    </QueryClientProvider>
+  );
+  const view = render(page('photo'));
+  expect(await screen.findByText(/当前无法拍照/)).toBeTruthy();
+  view.rerender(page('file'));
+  await waitFor(() => expect(mobileMediaPicker.selectFile).toHaveBeenCalledOnce());
+  expect(screen.queryByText(/当前无法拍照/)).toBeNull();
+});
 
 it('selects Codex in the composer without loading projects or sessions', () => {
   externalCatalog.agents = [
@@ -4023,8 +4173,12 @@ it('saves text and restored attachments under the original identity before enter
   expect(draft.loadSessionDraft('user', 'new')).toBe('组织空间中未发送的内容');
 });
 
+const defaultRead = vi.hoisted(() => ({ failed: false, refetch: vi.fn() }));
 vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
   useUserDefaultModel: () => ({
+    isError: defaultRead.failed,
+    errorMessage: defaultRead.failed ? '默认模型读取失败，请重试。' : undefined,
+    refetch: defaultRead.refetch,
     data: {
       defaultModelId: 'auto',
       effectiveModelId: 'default-model',
@@ -4035,6 +4189,18 @@ vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
     save: { mutate: vi.fn() }
   })
 }));
+
+it('retries a failed default model read in place without sending or replacing the draft', () => {
+  defaultRead.failed = true;
+  const submit = okSubmit();
+  renderComposer(hookWith(submit));
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '查询专注状态' } });
+  fireEvent.click(screen.getByRole('button', { name: '默认模型读取失败，请重试。' }));
+  expect(defaultRead.refetch).toHaveBeenCalledOnce();
+  expect(submit).not.toHaveBeenCalled();
+  expect(input.value).toBe('查询专注状态');
+});
 
 it('keeps the welcome content outside the bottom composer', () => {
   const { container } = renderWithProps(hookWith(okSubmit()), { showStart: true });
@@ -4170,19 +4336,6 @@ it('without a live run the send stays a plain advance: annotations wait, chips r
   expect(call).not.toHaveProperty('annotations');
   expect(onAnnotationsSent).not.toHaveBeenCalled();
 });
-
-vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
-  useUserDefaultModel: () => ({
-    data: {
-      defaultModelId: 'auto',
-      effectiveModelId: 'default-model',
-      displayName: 'Default',
-      available: true
-    },
-    label: 'Default · 默认',
-    save: { mutate: vi.fn() }
-  })
-}));
 
 it('home actions edit the shared draft and use the same submission path', async () => {
   const submit = okSubmit();

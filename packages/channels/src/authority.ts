@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { ChannelError } from './types.js';
+import { ChannelError, stableChannelId } from './types.js';
 import type {
   ChannelCredentialsReader,
   ChannelCredentialsView,
@@ -155,6 +155,12 @@ export function authorizeMessagingAdapter(
                 }
                 return {
                   ...outcome,
+                  ...(outcome.interaction
+                    ? {
+                        authorizationKey: key,
+                        credentialRevisionKey: stableChannelId('revision-', JSON.stringify(view))
+                      }
+                    : {}),
                   credentialTenantId: view.tenantId,
                   assertActive: current.getStore()!.check
                 };

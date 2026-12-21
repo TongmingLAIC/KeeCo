@@ -19,6 +19,7 @@ import {
 } from '@keeco/protocol-mcp';
 import type { MemoryConsoleStore } from './memory-library-console-store.js';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
+import type { CatalogInstallations } from './session-catalog/installations.js';
 import { isStandaloneMcpInstallation } from './custom-mcp-connector.js';
 import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 import { standardPluginDisplay } from './standard-plugin-display.js';
@@ -58,11 +59,15 @@ export class StandardMcpSession {
   }
   async catalog(
     actor: { tenantId: string; userId: string },
-    metadataOnly = false
+    metadataOnly = false,
+    installations?: CatalogInstallations
   ): Promise<CordisPluginDocument[]> {
-    const rows = await (metadataOnly
-      ? this.service.installationContext(standardActor(actor), 'mcp-server')
-      : this.service.listInstallations(standardActor(actor), 'mcp-server'));
+    const rows = installations
+      ? await installations.read(this.service, standardActor(actor), metadataOnly, 'mcp-server')
+      : await this.service[metadataOnly ? 'installationContext' : 'listInstallations'](
+          standardActor(actor),
+          'mcp-server'
+        );
     if (!rows.length) return [];
     const ready = await this.owner[metadataOnly ? 'componentContext' : 'availableComponents']({
       tenantId: actor.tenantId,
@@ -71,6 +76,19 @@ export class StandardMcpSession {
       subjectId: actor.userId,
       source: 'http-session'
     });
+    const byInstallation = new Map<string, string[]>();
+    for (const component of ready) {
+      if (
+        component.tenantId !== actor.tenantId ||
+        component.principal?.subjectId !== actor.userId ||
+        component.principal.subjectKind !== 'user' ||
+        component.principal.workspaceId !== this.workspaceId
+      )
+        continue;
+      const operations = byInstallation.get(component.installationId) ?? [];
+      for (const tool of component.tools) operations.push(`${component.componentId}#${tool.name}`);
+      byInstallation.set(component.installationId, operations);
+    }
     return rows
       .filter(
         (row) =>
@@ -79,17 +97,7 @@ export class StandardMcpSession {
           row.revision.components.some((c) => c.kind === 'mcp-server')
       )
       .map((row) => {
-        const components = ready.filter(
-          (c) =>
-            c.tenantId === actor.tenantId &&
-            c.installationId === row.installation.id &&
-            c.principal?.subjectId === actor.userId &&
-            c.principal.subjectKind === 'user' &&
-            c.principal.workspaceId === this.workspaceId
-        );
-        const operations = components.flatMap((c) =>
-          c.tools.map((t) => `${c.componentId}#${t.name}`)
-        );
+        const operations = byInstallation.get(row.installation.id) ?? [];
         const available =
           ['active', 'partially_active'].includes(row.installation.observedState) &&
           row.control.phase === 'idle' &&

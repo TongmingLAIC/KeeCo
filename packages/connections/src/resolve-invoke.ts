@@ -142,6 +142,8 @@ export interface ConnectionInvocationAuthorityContext {
 
 export interface InvokeInput extends ResolveInput {
   readonly principal: Principal;
+  /** Scoped by the trusted Run host. Never accepted from an HTTP or remote invocation. */
+  readonly attachments?: ConnectorExec['attachments'];
   /** Trusted Bundle host only; never accepted by the HTTP API or a connector. */
   readonly bundlePermission?: {
     binding: import('@keeco/contracts').PluginComponentBinding;
@@ -618,6 +620,59 @@ export class ConnectionInvocationService {
     });
   }
 
+  /** Only a trusted host can resume a persisted, user-authorized link. The host checks
+   * the exact link and versions again at egress and persists uncertainty before dispatch. */
+  async invokeApplicationSync(input: {
+    principal: Extract<Principal, { kind: 'local-owner' | 'account' }>;
+    connectionId: string;
+    connectorId: string;
+    operationId: string;
+    operationVersion: string;
+    input: unknown;
+    signal: AbortSignal;
+    validateResourceAuthority: NonNullable<InvokeInput['validateResourceAuthority']>;
+    markEffectStarted: () => void;
+    idempotencyKey: string;
+  }): Promise<InvokeSuccess> {
+    const {
+      principal,
+      connectionId,
+      connectorId,
+      operationId,
+      operationVersion,
+      validateResourceAuthority,
+      markEffectStarted,
+      idempotencyKey,
+      signal
+    } = input;
+    if (
+      !['local-owner', 'account'].includes(principal.kind) ||
+      !connectionId ||
+      !validateResourceAuthority ||
+      !markEffectStarted ||
+      !idempotencyKey ||
+      !operationVersion
+    )
+      throw new ConnectionInvokeError(
+        'authorization_refused',
+        '应用同步缺少用户授权或资源依据',
+        403
+      );
+    return this.invokeGoverned({
+      principal,
+      scope: principal.scope,
+      connectionId,
+      connectorId,
+      operationId,
+      input: input.input,
+      signal,
+      validateResourceAuthority,
+      markEffectStarted,
+      activity: 'application-sync',
+      call: { runId: null, callId: newEntityId(), operationVersion, idempotencyKey }
+    });
+  }
+
   /** Trusted installed-domain dispatch. Authorization is the original application
    * request, including the accepted native Run dispatch for agents. The root must
    * still bind the exact installed source and revalidate it at every request. */
@@ -709,7 +764,7 @@ export class ConnectionInvocationService {
   private async invokeGoverned(
     input: Omit<InvokeInput, 'call'> & {
       call: import('./registry.js').ConnectorCallAuthority;
-      activity?: 'application-read';
+      activity?: 'application-read' | 'application-sync';
       applicationRequest?: AuthorizationRequest;
     }
   ): Promise<InvokeSuccess> {
@@ -750,6 +805,16 @@ export class ConnectionInvocationService {
       }
       if (connector.applicationOnly && !input.applicationRequest)
         throw new ConnectionInvokeError('authorization_refused', '此能力须经原应用权限调用', 403);
+      if (
+        input.activity === 'application-sync' &&
+        (!connector.applicationSyncOperations?.includes(operation.id) ||
+          !connector.includeGrant ||
+          connector.needsSecret ||
+          operation.effect === 'none' ||
+          operation.credentialIdentities?.length !== 1 ||
+          operation.credentialIdentities[0] !== 'user')
+      )
+        throw new ConnectionInvokeError('authorization_refused', '此操作不支持应用同步', 403);
       if (
         input.activity === 'application-read' &&
         (operation.effect !== 'none' || connector.needsSecret)
@@ -821,7 +886,7 @@ export class ConnectionInvocationService {
           'authorization_offline',
           '远端连接尚未接入运行委托和固定链路，不能执行此运行'
         );
-      if (input.validateResourceAuthority)
+      if (input.validateResourceAuthority || input.attachments)
         throw new ConnectionInvokeError(
           'authorization_offline',
           '远端连接尚未接入应用和资源授权复验，不能执行此调用'
@@ -1119,10 +1184,74 @@ export class ConnectionInvocationService {
             currentDecisionId: (live) => live.authorizationDecisionId
           })
         : undefined;
+      const files =
+        input.call.runId !== null && operation.effect !== 'none' ? input.attachments : undefined;
+      const read = files?.read;
+      const publish = files?.publish;
+      const attachments: ConnectorExec['attachments'] = {
+        ...(read
+          ? {
+              read: async (id: string) => {
+                await validateCredentialAuthority();
+                const file = await read(id);
+                await validateCredentialAuthority();
+                return file;
+              }
+            }
+          : {}),
+        ...(publish
+          ? {
+              publish: async (file: import('./registry.js').ConnectorAttachment) => {
+                await validateCredentialAuthority();
+                assertImplementation();
+                boundary.mark();
+                return publish(file);
+              }
+            }
+          : {})
+      };
+      const download = connector.attachmentDownload;
+      const downloadAttachment =
+        publish && download
+          ? async (url: string) => {
+              const target = new URL(url);
+              if (!download.accepts(target))
+                throw new ConnectionInvokeError('authorization_refused', '附件来源未获许可');
+              // The file service gets only its scoped signature. The audit stores the origin, never the URL.
+              const anonymous = this.options.egress.bind({
+                ...egressScope,
+                provider: {
+                  ...provider,
+                  endpoints: { origins: [target.origin] },
+                  hooks: {},
+                  transport: download.transport,
+                  redirectPolicy: 'manual'
+                },
+                credential: {
+                  read: async () => {
+                    await validateCredentialAuthority();
+                    return null;
+                  }
+                },
+                refresh: false
+              });
+              return runWithAuthorizedFetch(anonymous, () =>
+                anonymous(target.href, {
+                  method: 'GET',
+                  credentials: 'omit',
+                  redirect: 'manual',
+                  referrerPolicy: 'no-referrer',
+                  signal
+                })
+              );
+            }
+          : undefined;
       output = await runWithAuthorizedFetch(catalogFetch ? [fetch, catalogFetch] : fetch, () =>
         abortable(
           connector.invoke(operation.id, input.input, {
             fetch,
+            ...(files ? { attachments } : {}),
+            ...(downloadAttachment ? { downloadAttachment } : {}),
             ...(catalogFetch ? { catalogFetch } : {}),
             signal,
             markEffectStarted: () => {

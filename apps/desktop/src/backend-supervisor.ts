@@ -66,7 +66,9 @@ const STABLE_UPTIME_MS = 60_000;
 export class BackendSupervisor {
   private readonly options: BackendSupervisorOptions;
   private child: ChildProcess | null = null;
-  private nextBootstrapRequest = 0;
+  private nextRequest = 0;
+  private audioEnabled = false;
+  private audioGeneration = 0;
   private exitPromise: Promise<BackendExitReport> | null = null;
   private logStream: RotatingLog | null = null;
   private logClosed: Promise<void> = Promise.resolve();
@@ -102,11 +104,33 @@ export class BackendSupervisor {
     const child = this.child;
     if (this.phase !== 'ready' || !child?.connected)
       return Promise.reject(new Error('local_bootstrap_unavailable'));
-    return requestChildBootstrapProof(child, ++this.nextBootstrapRequest, purpose).then((proof) => {
+    return requestChildBootstrapProof(child, ++this.nextRequest, purpose).then((proof) => {
       if (this.child !== child || this.phase !== 'ready')
         throw new Error('local_bootstrap_unavailable');
       return proof;
     });
+  }
+
+  get systemAudioAvailable(): boolean {
+    return this.phase === 'ready' && !!this.child?.connected && this.audioEnabled;
+  }
+
+  async authorizeSystemAudio(): Promise<boolean> {
+    const child = this.child;
+    if (!child || !this.systemAudioAvailable) return false;
+    const generation = this.audioGeneration;
+    const reply = await requestChildReply(child, {
+      type: 'local-system-audio',
+      id: ++this.nextRequest
+    });
+    return (
+      this.child === child &&
+      this.systemAudioAvailable &&
+      this.audioGeneration === generation &&
+      !!reply &&
+      'allowed' in reply &&
+      reply.allowed === true
+    );
   }
 
   /** Spawns the backend and resolves once `/health/ready` answers ready. */
@@ -187,6 +211,24 @@ export class BackendSupervisor {
       windowsHide: true
     });
     this.child = child;
+    this.audioEnabled = false;
+    const setAudio = (enabled: boolean) => {
+      if (this.child !== child || this.audioEnabled === enabled) return;
+      this.audioEnabled = enabled;
+      if (!enabled) this.audioGeneration++;
+      if (this.phase === 'ready') this.options.onStatus?.(this.snapshot());
+    };
+    child.on('message', (value: unknown) => {
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        !('type' in value) ||
+        value.type !== 'local-system-audio-state'
+      )
+        return;
+      setAudio('enabled' in value && value.enabled === true);
+    });
+    child.once('disconnect', () => setAudio(false));
     this.startedAt = new Date().toISOString();
     let startupFailure: LocalHostStartupFailure | null = null;
     if (phase === 'starting') {
@@ -424,18 +466,34 @@ export class BackendSupervisor {
 }
 
 /** One private process-IPC request. The caller owns this exact child process. */
-export function requestChildBootstrapProof(
+export async function requestChildBootstrapProof(
   child: ChildProcess,
   id: number,
   purpose: LocalHostProofPurpose = 'desktop-session'
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const finish = (proof?: string) => {
+  const reply = await requestChildReply(child, { type: 'local-bootstrap', id, purpose });
+  if (
+    reply &&
+    'proof' in reply &&
+    typeof reply.proof === 'string' &&
+    /^[A-Za-z0-9_-]{43}$/.test(reply.proof)
+  )
+    return reply.proof;
+  throw new Error('local_bootstrap_unavailable');
+}
+
+function requestChildReply(
+  child: ChildProcess,
+  request:
+    | { type: 'local-bootstrap'; id: number; purpose: LocalHostProofPurpose }
+    | { type: 'local-system-audio'; id: number }
+): Promise<object | undefined> {
+  return new Promise((resolve) => {
+    const finish = (reply?: object) => {
       clearTimeout(timer);
       child.off('message', onMessage);
       child.off('disconnect', onDisconnect);
-      if (proof) resolve(proof);
-      else reject(new Error('local_bootstrap_unavailable'));
+      resolve(reply);
     };
     const onDisconnect = () => finish();
     const onMessage = (value: unknown) => {
@@ -443,25 +501,23 @@ export function requestChildBootstrapProof(
         !value ||
         typeof value !== 'object' ||
         !('type' in value) ||
-        value.type !== 'local-bootstrap' ||
+        value.type !== request.type ||
         !('id' in value) ||
-        value.id !== id
+        value.id !== request.id
       )
         return;
-      finish(
-        'proof' in value &&
-          typeof value.proof === 'string' &&
-          /^[A-Za-z0-9_-]{43}$/.test(value.proof)
-          ? value.proof
-          : undefined
-      );
+      finish(value);
     };
     const timer = setTimeout(onDisconnect, 3000);
     child.on('message', onMessage);
     child.once('disconnect', onDisconnect);
-    child.send({ type: 'local-bootstrap', id, purpose }, (error) => {
-      if (error) finish();
-    });
+    try {
+      child.send(request, (error) => {
+        if (error) finish();
+      });
+    } catch {
+      finish();
+    }
   });
 }
 

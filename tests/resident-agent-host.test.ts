@@ -112,7 +112,14 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
         .map((entry: { invocationName: string }) => entry.invocationName)
         .sort()
     ).toEqual(['attention', 'daily-brief', 'follow-through', 'get-to-know', 'stand-in']);
-    expect(view.attention).toHaveLength(8);
+    expect(view.attention).toHaveLength(9);
+    expect(view.attention).toContainEqual(
+      expect.objectContaining({
+        enabled: false,
+        name: '关联飞书的待办变更',
+        schedule: expect.objectContaining({ source: 'todos.feishu-changes@1', resource: 'owner' })
+      })
+    );
     expect(view.attention.filter((item: { enabled: boolean }) => item.enabled)).toHaveLength(5);
     const reminder = view.attention.find((item: { enabled: boolean }) => item.enabled);
     expect(reminder.reviewMode).toBe('remind');

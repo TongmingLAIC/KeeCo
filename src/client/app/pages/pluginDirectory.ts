@@ -1,3 +1,4 @@
+import { systemApplications, systemCatalog } from '@keeco/plugins/composition/system-ui';
 import type {
   CapabilityOrigin,
   CordisInventoryEntry,
@@ -42,7 +43,7 @@ export const pluginSections = {
 // Apply placement to installed revisions as well as current bundled offers.
 const applicationHosts = new Set([
   'agenda',
-  'calendar',
+  ...systemApplications,
   'directory',
   'documents',
   'knowledge-subscription',
@@ -104,7 +105,7 @@ const keecoOrder = [
   'files',
   'meeting',
   'agenda',
-  'calendar',
+  ...systemApplications,
   'todos',
   'notifications',
   'directory',
@@ -120,7 +121,6 @@ const keecoOrder = [
   'browser',
   'computer',
   'photos',
-  'sms',
   'device-actions',
   'location',
   'reminders',
@@ -132,7 +132,7 @@ const keecoOrder = [
   'bluetooth',
   'motion',
   'music',
-  'folders',
+  ...systemCatalog,
   'weather',
   'home',
   'permission-control',

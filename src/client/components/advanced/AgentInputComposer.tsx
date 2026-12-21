@@ -27,8 +27,15 @@ import {
   AtSign,
   Bot,
   Camera,
+  Mic,
+  Monitor,
+  ScanLine,
+  Video,
   ClipboardList,
   Image as ImageIcon,
+  Inbox,
+  Download,
+  Share2,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -504,6 +511,13 @@ export interface AgentInputComposerProps {
   attachments?: AgentInputComposerAttachment[];
   onFilesSelected?: (files: File[]) => void | Promise<void>;
   onSelectFiles?: ((onImported?: () => void) => void) | undefined;
+  incomingShare?: { draft: string; remote: boolean; receive: () => void } | undefined;
+  onExportAttachments?: (() => void) | undefined;
+  onShareAttachments?: (() => void) | undefined;
+  /** On a native host an absent action must never fall back to a browser capture. */
+  nativeCapture?:
+    | Partial<Record<'photo' | 'video' | 'screen' | 'audio' | 'scan', (() => void) | undefined>>
+    | undefined;
   onSelectPhotos?: (() => void) | undefined;
   attachmentPickerBusy?: boolean;
   onAttachmentPreview?: (attachment: AgentAttachmentView) => void;
@@ -659,6 +673,10 @@ export function AgentInputComposer({
   onContentReferenceSelect,
   onFilesSelected,
   onSelectFiles,
+  incomingShare,
+  onExportAttachments,
+  onShareAttachments,
+  nativeCapture,
   onSelectPhotos,
   attachmentPickerBusy = false,
   onMessageReferenceRemove,
@@ -705,7 +723,8 @@ export function AgentInputComposer({
   void interfaceLanguage;
   const enabled = { ...defaultFeatures, ...features };
   const mobile = useMobileForm();
-  const mobileHome = useContext(MobileHomeComposerContext) && mobile;
+  const mobileSurface = useContext(MobileHomeComposerContext);
+  const mobileHome = Boolean(mobileSurface && mobile);
   const [mobileEditing, setMobileEditing] = useState(false);
   const [dismissedAlertKey, setDismissedAlertKey] = useState<string>();
   useEffect(() => {
@@ -1646,46 +1665,88 @@ export function AgentInputComposer({
   }
 
   const mediaDisabled = inputDisabled || attachmentPickerBusy;
+  const [shareConfirmation, setShareConfirmation] = useState<string>();
+  const receiveShare = incomingShare
+    ? () => {
+        dismissComposerTrigger();
+        if (incomingShare.remote) setShareConfirmation(incomingShare.draft);
+        else incomingShare.receive();
+      }
+    : undefined;
+  useEffect(() => {
+    if (shareConfirmation && (shareConfirmation !== incomingShare?.draft || mediaDisabled))
+      setShareConfirmation(undefined);
+  }, [incomingShare?.draft, mediaDisabled, shareConfirmation]);
   const needsMobileActions = mobileHome || (mobile && plusMenuOpen);
+  const attachmentActions: MobileComposerMenuAction[] = [];
+  if (needsMobileActions && enabled.files && onFilesSelected) {
+    const addSource = (
+      id: string,
+      label: string,
+      icon: LucideIcon,
+      start: (() => void) | undefined,
+      artwork?: MobileComposerMenuAction['artwork']
+    ) => {
+      if (!start) return;
+      attachmentActions.push({
+        id,
+        label: interfaceCopy(label),
+        icon,
+        ...(artwork ? { artwork } : {}),
+        source: ![
+          'capture-scan',
+          'receive-share',
+          'export-attachments',
+          'share-attachments'
+        ].includes(id),
+        disabled: mediaDisabled,
+        onSelect: () => {
+          dismissComposerTrigger();
+          start();
+        }
+      });
+    };
+    addSource(
+      'camera',
+      '相机',
+      Camera,
+      nativeCapture ? nativeCapture.photo : () => cameraInputRef.current?.click(),
+      'mobile'
+    );
+    addSource(
+      'photos',
+      '照片',
+      ImageIcon,
+      onSelectPhotos ?? (nativeCapture ? undefined : () => photoInputRef.current?.click()),
+      'file-image'
+    );
+    addSource(
+      'files',
+      '文件',
+      Paperclip,
+      nativeCapture && !onSelectFiles ? undefined : handleAttachmentSelect,
+      'folder'
+    );
+    addSource('capture-video', '录像', Video, nativeCapture?.video);
+    addSource('capture-audio', '录音', Mic, nativeCapture?.audio);
+    addSource('capture-screen', '录屏', Monitor, nativeCapture?.screen);
+    addSource('capture-scan', '扫描为 PDF', ScanLine, nativeCapture?.scan);
+    addSource('receive-share', '接收系统分享', Inbox, receiveShare);
+    addSource(
+      'export-attachments',
+      interfaceCopy('导出本轮附件（{{count}}）', { count: attachments.length }),
+      Download,
+      onExportAttachments
+    );
+    addSource(
+      'share-attachments',
+      interfaceCopy('分享本轮附件（{{count}}）', { count: attachments.length }),
+      Share2,
+      onShareAttachments
+    );
+  }
   const mobileAddActions: MobileComposerMenuAction[] = [
-    ...(needsMobileActions && enabled.files && onFilesSelected
-      ? [
-          {
-            id: 'camera',
-            source: true,
-            artwork: 'mobile' as const,
-            label: interfaceCopy('相机'),
-            icon: Camera,
-            disabled: mediaDisabled,
-            onSelect: () => {
-              dismissComposerTrigger();
-              cameraInputRef.current?.click();
-            }
-          },
-          {
-            id: 'photos',
-            source: true,
-            artwork: 'file-image' as const,
-            label: interfaceCopy('照片'),
-            icon: ImageIcon,
-            disabled: mediaDisabled,
-            onSelect: () => {
-              dismissComposerTrigger();
-              if (onSelectPhotos) onSelectPhotos();
-              else photoInputRef.current?.click();
-            }
-          },
-          {
-            id: 'files',
-            source: true,
-            artwork: 'folder' as const,
-            label: interfaceCopy('文件'),
-            icon: Paperclip,
-            disabled: mediaDisabled,
-            onSelect: handleAttachmentSelect
-          }
-        ]
-      : []),
+    ...attachmentActions,
     ...(needsMobileActions ? extensionActions : []).map((action) => ({
       ...action,
       disabled: inputDisabled || action.disabled,
@@ -1739,6 +1800,15 @@ export function AgentInputComposer({
   ];
   const attachmentOptions = fileOptionVisible ? (
     <>
+      {receiveShare && (
+        <ComposerPaletteOption
+          icon={Inbox}
+          name={interfaceCopy('接收系统分享')}
+          description=""
+          disabled={mediaDisabled}
+          onSelect={receiveShare}
+        />
+      )}
       {onSelectPhotos ? (
         <ComposerPaletteOption
           icon={FileImage}
@@ -3290,7 +3360,10 @@ export function AgentInputComposer({
     (hasMobileOptions || mobileHome) &&
     Boolean(
       (enabled.model && permissionStatus === 'remote') ||
-      (mobileHome && (hasMobileOptions || attachments.length)) ||
+      (mobileHome &&
+        (mobileSurface === 'home'
+          ? hasComposerContent || execution?.busy
+          : hasMobileOptions || attachments.length)) ||
       mobileEditing ||
       plusMenuOpen ||
       permissionOpen ||
@@ -3352,6 +3425,23 @@ export function AgentInputComposer({
       onDrop={handleComposerDrop}
     >
       {pluginControl?.panel}
+      {incomingShare?.remote && shareConfirmation === incomingShare.draft && !mediaDisabled && (
+        <Modal
+          title={interfaceCopy('接收系统分享？')}
+          overlaySize="compact"
+          centered
+          open
+          okText={interfaceCopy('确认接收')}
+          cancelText={interfaceCopy('取消')}
+          onCancel={() => setShareConfirmation(undefined)}
+          onOk={() => {
+            setShareConfirmation(undefined);
+            incomingShare.receive();
+          }}
+        >
+          {interfaceCopy('附件会立即上传到当前远端设备。文字会加入当前草稿，消息仍需你手动发送。')}
+        </Modal>
+      )}
       <Modal
         title={interfaceCopy('{{v0}} 状态', {
           v0: unavailableSelectedAgent?.name ?? interfaceCopy('智能体')
@@ -4218,7 +4308,7 @@ export function AgentInputComposer({
             />
             {enabled.files && onFilesSelected ? (
               <>
-                {mobile ? (
+                {mobile && !nativeCapture ? (
                   <>
                     <input
                       ref={cameraInputRef}

@@ -185,6 +185,9 @@ function projectSections(
                 role: 'tool',
                 toolCallId: id,
                 toolName: invocation.name,
+                ...(trace.outcome === 'failed' || trace.outcome === 'cancelled'
+                  ? { isError: true }
+                  : {}),
                 content
               }
             ];

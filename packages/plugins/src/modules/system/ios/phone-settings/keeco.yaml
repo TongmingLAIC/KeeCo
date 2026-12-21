@@ -1,0 +1,58 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-phone-settings
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 手机设置
+  description: 查看系统允许读取的设置。经你确认后只能调整屏幕亮度。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Phone settings
+      description: Check available system settings. Screen brightness is the only setting you can change after confirmation.
+  tags:
+    zh-CN:
+      - iOS
+      - 手机设置
+    en:
+      - iOS
+      - Phone settings
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-phone-settings
+        name: '@keeco/plugins/ios-phone-settings'
+  platforms: [ios]
+  operations:
+    settings.read:
+      kind: application
+      entry: keeco-system-ios-phone-settings
+      version: 1.0.0
+      title: 读取系统设置
+      description: 仅返回这台设备上可读取的设置值，无法获取的项会标为未知。
+      operation: settings.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/settings.read
+      permissions:
+        device:
+          resourceType: device
+          action: settings.read
+    settings.set:
+      kind: application
+      entry: keeco-system-ios-phone-settings
+      version: 1.0.0
+      title: 修改系统设置
+      description: 确认后调整一项可写设置。仅可调整亮度。
+      operation: settings.set
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/settings.set
+      permissions:
+        device:
+          resourceType: device
+          action: settings.set

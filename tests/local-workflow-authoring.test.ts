@@ -243,6 +243,26 @@ it('authors an optional workflow through authorized session calls, audit and iso
     await execute('create', { displayName: 'Optional isolated workflow' });
     const [workflow] = await service.listWorkflows(tenantId);
     expect(workflow!.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+    const catalog = await api('POST', '/api/v1/session-catalog/search', {
+      kinds: ['workflow', 'model']
+    });
+    expect(catalog.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'workflow',
+          id: workflow!.id,
+          status: 'listed',
+          workflow: expect.objectContaining({ releaseStatus: 'not_released', installed: false })
+        }),
+        expect.objectContaining({
+          kind: 'model',
+          id: model.data.id,
+          status: 'ready',
+          model: expect.objectContaining({ protocols: ['openai.chat'], contextLength: 32768 })
+        })
+      ])
+    );
+    expect(JSON.stringify(catalog)).not.toContain('isolated-only');
     await execute('patch', {
       id: workflow!.id,
       expectedVersion: 1,

@@ -241,6 +241,7 @@ const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   'result.read',
   'result.release',
   'runtime.ui.snapshot',
+  'feishu.personal',
   'plugin.packages.list',
   'plugin.packages.code-approval',
   'plugin.installations.list',

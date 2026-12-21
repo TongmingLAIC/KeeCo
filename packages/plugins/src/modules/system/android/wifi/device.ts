@@ -1,0 +1,11 @@
+import type { DevicePlugin } from '../../../system-shared/device/index.js';
+export default {
+  actions: {
+    'wifiSetup.save': {
+      verify({ data }) {
+        if (data && 'outcome' in data && 'target' in data)
+          return { wifiSave: data.outcome, wifiTarget: data.target };
+      }
+    }
+  }
+} satisfies DevicePlugin;

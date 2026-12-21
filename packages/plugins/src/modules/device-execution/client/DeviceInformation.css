@@ -1,0 +1,36 @@
+.android-device-information {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-3);
+  border-top: 1px solid var(--keeco-color-split);
+  overflow-wrap: anywhere;
+  p,
+  dl,
+  dd {
+    margin: 0;
+  }
+  label,
+  dl {
+    display: grid;
+    gap: var(--keeco-space-2);
+  }
+  dl {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    > div {
+      grid-column: 1 / -1;
+    }
+  }
+  dd {
+    color: var(--keeco-mobile-ink);
+    user-select: text;
+  }
+  .android-device-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--keeco-space-2);
+    .keeco-button {
+      flex: 1 1 auto;
+    }
+  }
+}

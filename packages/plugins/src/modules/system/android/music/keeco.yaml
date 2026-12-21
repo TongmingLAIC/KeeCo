@@ -1,0 +1,43 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-music
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 音乐库
+  description: 经你允许，查询本机音乐库中的歌曲信息。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Music library
+      description: With permission, search for songs in your music library.
+  tags:
+    zh-CN:
+      - Android
+      - 音乐库
+    en:
+      - Android
+      - Music library
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-music
+        name: '@keeco/plugins/android-music'
+  platforms: [android]
+  operations:
+    music.read:
+      kind: application
+      entry: keeco-system-android-music
+      version: 1.0.0
+      title: 读取音乐库
+      description: 在你允许访问的音乐库中查询歌曲信息。
+      operation: music.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/music.read
+      permissions:
+        device:
+          resourceType: device
+          action: music.read

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRangeBound } from '../packages/plugins/src/modules/tenant-console/client/pages/tenant/range-bound.ts';
+import { formatRangeBound } from '../packages/plugins/src/modules/tenant-console/client/pages/tenant/range-bound.js';
 
 describe('formatRangeBound', () => {
   it('keeps ordinary bounds', () => {

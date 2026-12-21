@@ -18,6 +18,8 @@ import {
   buildExecutionBinding,
   isOnDemandSessionTool,
   executionValueDigest,
+  readRunScope,
+  readRunSession,
   SessionRunAdmissionError,
   type AgentRunService,
   type ExecutionBinding,
@@ -44,7 +46,7 @@ import {
 import { requireDefaultAgentProtocolHash } from '@keeco/agent-protocol/platform-facilities';
 import type { SteerDeliveryPort } from './session-advance.js';
 import { readSessionArtifactContext } from './session-resource-context.js';
-import type { DocumentActor, DocumentAttachments } from '@keeco/document';
+import type { DocumentActor, DocumentAttachmentsPort } from '@keeco/document';
 import {
   FIRST_PARTY_ORCHESTRATION_MODES,
   modeRevision,
@@ -300,7 +302,12 @@ export function createAgentRunSessionExecutionPort(options: {
   graphRuns?: () => AgentRunService | null;
   runStore: Pick<
     RunStore,
-    'getRun' | 'revalidateSessionRun' | 'reserveChildBudget' | 'listNativeDiscoveredTools'
+    | 'getRun'
+    | 'getRunScope'
+    | 'getRunSession'
+    | 'revalidateSessionRun'
+    | 'reserveChildBudget'
+    | 'listNativeDiscoveredTools'
   >;
   workspaceId: string;
   nativeTools: readonly string[];
@@ -407,7 +414,8 @@ export function createAgentRunSessionExecutionPort(options: {
       validate: () => Promise<void>,
       action: () => Promise<T>
     ) => Promise<T>;
-    attachments?: DocumentAttachments | null;
+    attachments?: Pick<DocumentAttachmentsPort, 'read'> | null;
+    nativePdfMaxBytes?: number;
     /** Original immutable input evidence; hosts may add application policy without inventing a Run. */
     validateAttachmentInput?: (
       actor: import('@keeco/document').DocumentActor,
@@ -2236,6 +2244,7 @@ export function createAgentRunSessionExecutionPort(options: {
               prepared = await prepareAttachmentInput({
                 attachment,
                 ...attachmentOptions,
+                nativePdfMaxBytes: options.session.nativePdfMaxBytes,
                 protocol:
                   saved.model?.routing?.protocol ?? saved.model?.routeProtocol ?? 'openai.chat',
                 ...(options.session.understandAttachment
@@ -2546,14 +2555,14 @@ export function createAgentRunSessionExecutionPort(options: {
       return result.outcome !== 'rejected';
     },
     async revalidateRun(tenantId, runId) {
-      const run = await options.runStore.getRun(runId);
+      const run = await readRunScope(options.runStore, runId);
       if (!run || run.tenantId !== tenantId) return { ok: false, reason: 'run_missing' };
       return options.runStore.revalidateSessionRun
         ? options.runStore.revalidateSessionRun(runId)
         : { ok: false, reason: 'session_authorization_unavailable' };
     },
     async runStatus(tenantId, runId) {
-      const run = await options.runStore.getRun(runId);
+      const run = await readRunSession(options.runStore, runId);
       return run?.tenantId === tenantId
         ? {
             status: run.status,

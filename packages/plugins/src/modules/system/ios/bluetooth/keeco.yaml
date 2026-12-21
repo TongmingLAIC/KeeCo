@@ -1,0 +1,43 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-bluetooth
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 蓝牙设备
+  description: 在前台选择一台附近的低功耗蓝牙设备，只返回所选设备的名称和信号强度。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Bluetooth devices
+      description: Choose one nearby Bluetooth LE device in the foreground and return only its name and signal strength.
+  tags:
+    zh-CN:
+      - iOS
+      - 蓝牙设备
+    en:
+      - iOS
+      - Bluetooth devices
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-bluetooth
+        name: '@keeco/plugins/ios-bluetooth'
+  platforms: [ios]
+  operations:
+    bluetooth.pick:
+      kind: application
+      entry: keeco-system-ios-bluetooth
+      version: 1.0.0
+      title: 选择蓝牙设备
+      description: 在 iOS的前台选择一台低功耗蓝牙设备。只返回所选名称和信号强度，不配对或连接。
+      operation: bluetooth.pick
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/bluetooth.pick
+      permissions:
+        device:
+          resourceType: device
+          action: bluetooth.pick

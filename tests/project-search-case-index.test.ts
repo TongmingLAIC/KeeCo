@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { foldedIndexOf } from '../packages/plugins/src/modules/sessions/service/src/folded-index.ts';
+import { foldedIndexOf } from '../packages/plugins/src/modules/sessions/service/src/folded-index.js';
 
 describe('foldedIndexOf', () => {
   it('maps a match that case-folding shifts past the original string', () => {

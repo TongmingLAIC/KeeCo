@@ -229,6 +229,10 @@ export async function composeIdentity(d: RuntimeScope) {
   }
   const connections = d.runtime.context.connections.service;
   const connectorRuns = d.runtime.context.personalLocalRuns;
+  const connectorFiles: Pick<
+    import('@keeco/execution-plane').ConnectorToolTargetOptions,
+    'attachmentsFor'
+  > = {};
   const localExecutionOwnerActive = async (
     principal: import('@keeco/agent-runtime').ExecutionPrincipal
   ) => {
@@ -272,6 +276,7 @@ export async function composeIdentity(d: RuntimeScope) {
     });
     d.localConnectorTarget = new ConnectorToolTarget({
       store: connectorRuns.store,
+      attachmentsFor: (...args) => connectorFiles.attachmentsFor?.(...args),
       connections: () => connections,
       connectionInvocation: authority.invocationOf,
       connectionPrincipalOf: (facts) => authority.principalOf(facts.runId)
@@ -399,6 +404,7 @@ export async function composeIdentity(d: RuntimeScope) {
     product,
     connections,
     connectorRuns,
+    connectorFiles,
     localExecutionOwnerActive,
     connectionActorActive,
     readConnectionToken,

@@ -1,0 +1,60 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-usb
+  version: 1.1.0
+  icon: icon.svg
+  title: Android USB 外设
+  description: 查看已连接 USB 外设的类别、厂商编号和产品编号。你也可以亲自选择一个外设，查看它的接口信息。不会读取外设中的文件。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android USB devices
+      description: Check the class, vendor ID and product ID of connected USB devices. Select a device yourself to see its interfaces. KeeCo does not read files on the device.
+  tags:
+    zh-CN:
+      - Android
+      - USB
+      - 外设
+    en:
+      - Android
+      - USB
+      - Peripherals
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-usb
+        name: '@keeco/plugins/android-usb'
+  platforms: [android]
+  operations:
+    usb.read:
+      kind: application
+      entry: keeco-system-android-usb
+      version: 1.0.0
+      title: 查看已连接的 USB 外设
+      description: 经你确认后，列出最多 100 个已连接 USB 外设的类别、厂商编号和产品编号。
+      operation: usb.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/usb.read
+      permissions:
+        device:
+          resourceType: device
+          action: usb.read
+    usb.pick:
+      kind: application
+      entry: keeco-system-android-usb
+      version: 1.0.0
+      title: 选择 USB 外设
+      description: 仅限本人在手机上选择一个已连接的 USB 外设。查看所选外设的编号、类别和最多 32 个接口的类别、子类和协议。
+      operation: usb.pick
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/usb.pick
+      permissions:
+        device:
+          resourceType: device
+          action: usb.pick

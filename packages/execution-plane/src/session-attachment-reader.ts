@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import type { DocumentAttachments } from '@keeco/document';
+import { sha256BytesHex } from '@keeco/contracts/sha256';
+import type { DocumentAttachmentsPort } from '@keeco/document';
 import type { OfficeHost } from '@keeco/plugins/documents';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { decodeUtf8Bytes, utf8ByteLength } from '@keeco/contracts/utf8';
@@ -60,8 +60,8 @@ function readTextRange(
 }
 
 export function createSessionAttachmentReader(
-  attachments: DocumentAttachments,
-  office: Pick<OfficeHost, 'understandAttachment' | 'renderAttachmentPages'>
+  attachments: Pick<DocumentAttachmentsPort, 'read'>,
+  office: Partial<Pick<OfficeHost, 'understandAttachment' | 'renderAttachmentPages'>>
 ) {
   return async (
     run: RunRecord,
@@ -81,7 +81,7 @@ export function createSessionAttachmentReader(
     const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
     const original = await attachments.read(actor, input.attachmentId);
     signal?.throwIfAborted();
-    const digest = `sha256:${createHash('sha256').update(original.content).digest('hex')}`;
+    const digest = `sha256:${sha256BytesHex(original.content)}`;
     if (digest !== input.digest) throw new Error('attachment_version_changed');
     if (input.mode === 'structure') {
       const mime = original.mediaType.split(';')[0]!.trim().toLowerCase();
@@ -106,6 +106,7 @@ export function createSessionAttachmentReader(
         'maxCharacters' in input.target
           ? textTarget.parse(input.target ?? {})
           : undefined;
+      if (!office.understandAttachment) throw new Error('attachment_reader_unavailable');
       const result = await office.understandAttachment(
         actor,
         input.attachmentId,
@@ -120,6 +121,7 @@ export function createSessionAttachmentReader(
         );
       return { ...result };
     }
+    if (!office.renderAttachmentPages) throw new Error('attachment_reader_unavailable');
     const visual = await office.renderAttachmentPages(
       actor,
       input.attachmentId,

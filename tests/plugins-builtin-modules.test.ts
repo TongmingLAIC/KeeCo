@@ -5,7 +5,7 @@ import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import type { StorageEngine } from '@keeco/storage';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
-import type { SessionCatalogItem } from '@keeco/contracts';
+import { catalogDetailTools, catalogSearchTools, type SessionCatalogItem } from '@keeco/contracts';
 import {
   BUILTIN_OPERATION_BASELINE,
   builtinModule,
@@ -140,6 +140,7 @@ describe('builtin module catalogue', () => {
     for (const entry of builtinModules) {
       const packageNames: Record<string, string> = {
         files: '@keeco/files',
+        'desktop-files': '@keeco/plugins/system-shared/desktop-files',
         office: '@keeco/plugins/documents',
         computer: '@keeco/plugins/computer-use'
       };
@@ -257,6 +258,7 @@ describe('builtin module catalogue', () => {
       'projects',
       'office',
       'workspace-files',
+      'desktop-files',
       'project-files',
       'git',
       'shell',
@@ -272,9 +274,11 @@ describe('builtin module catalogue', () => {
     ]);
     for (const entry of migrated) {
       expect(entry.owner).toBe(
-        ['automation', 'files'].includes(entry.module)
-          ? `packages/${entry.module}`
-          : `packages/plugins/src/modules/${entry.module}`
+        entry.module === 'desktop-files'
+          ? 'packages/plugins/src/modules/system-shared/desktop-files.ts'
+          : ['automation', 'files'].includes(entry.module)
+            ? `packages/${entry.module}`
+            : `packages/plugins/src/modules/${entry.module}`
       );
       expect(entry.capabilities?.length).toBe(entry.operationCount);
       await expect(entry.load()).resolves.toBeTypeOf('object');
@@ -497,6 +501,8 @@ describe('builtin session runtime tools', () => {
     });
     expect(agents.map((entry) => entry.id)).toEqual([
       'catalog.search',
+      ...catalogSearchTools,
+      ...catalogDetailTools,
       'tools.load',
       'agent.plan',
       'agent.finish',
@@ -504,6 +510,8 @@ describe('builtin session runtime tools', () => {
     ]);
     expect(agents.map((entry) => entry.sideEffect)).toEqual([
       'none',
+      ...catalogSearchTools.map(() => 'none'),
+      ...catalogDetailTools.map(() => 'none'),
       'none',
       undefined,
       undefined,
@@ -801,7 +809,7 @@ describe('builtin session runtime tools', () => {
     expect(store.listNativeToolResults.mock.calls).toHaveLength(before);
   });
 
-  it('keeps all four product types visible without making their operations callable', async () => {
+  it('keeps visible resources separate from callable operations', async () => {
     const products = [
       {
         kind: 'plugin',
@@ -814,7 +822,9 @@ describe('builtin session runtime tools', () => {
       { kind: 'mcp', id: 'not-configured-mcp', status: 'setup-required' },
       { kind: 'mcp', id: 'selected-mcp', status: 'ready', providerKey: '@example/mcp' },
       { kind: 'mcp', id: 'second-mcp', status: 'ready', providerKey: '@example/mcp' },
-      { kind: 'agent', id: 'installed-agent', status: 'ready' }
+      { kind: 'agent', id: 'installed-agent', status: 'ready' },
+      { kind: 'workflow', id: 'installed-workflow', status: 'ready' },
+      { kind: 'model', id: 'available-model', status: 'ready' }
     ] as const;
     const searchAssets = vi.fn(async () => ({
       items: products.map((product) => ({
@@ -872,7 +882,9 @@ describe('builtin session runtime tools', () => {
         { id: 'not-configured-mcp' },
         { id: 'selected-mcp', use: { tool: 'tools.load', names: ['mcp.example.echo'] } },
         { id: 'second-mcp' },
-        { id: 'installed-agent', use: { tool: 'catalog.consult' } }
+        { id: 'installed-agent', use: { tool: 'catalog.consult' } },
+        { id: 'installed-workflow' },
+        { id: 'available-model' }
       ]
     });
     expect(
