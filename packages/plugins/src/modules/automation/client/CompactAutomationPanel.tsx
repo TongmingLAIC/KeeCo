@@ -86,13 +86,17 @@ export function CompactAutomationPanel({
                 </strong>
                 <StatusNotice as="p" tone="error">
                   {
-                    {
-                      pending: interfaceCopy('等待执行'),
-                      running: interfaceCopy('正在执行'),
-                      succeeded: interfaceCopy('已完成'),
-                      failed: interfaceCopy('失败'),
-                      skipped: interfaceCopy('已跳过')
-                    }[run.status]
+                    // A run waiting on the owner outranks its execution status,
+                    // matching the desktop RunStatus and the mobile run list.
+                    run.pendingInteraction
+                      ? interfaceCopy('待你处理')
+                      : {
+                          pending: interfaceCopy('等待执行'),
+                          running: interfaceCopy('正在执行'),
+                          succeeded: interfaceCopy('已完成'),
+                          failed: interfaceCopy('失败'),
+                          skipped: interfaceCopy('已跳过')
+                        }[run.status]
                   }{' '}
                   · {new Date(run.scheduledAt).toLocaleString(interfaceLocale())}
                 </StatusNotice>
