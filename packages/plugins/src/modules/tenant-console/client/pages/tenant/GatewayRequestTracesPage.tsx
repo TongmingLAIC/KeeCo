@@ -1390,6 +1390,10 @@ export function TraceSpanDetail({
                 { label: '上级步骤', value: parent ? spanLink(parent) : null },
                 { label: '开始时间', value: formatDateTime(span.startedAt) },
                 {
+                  label: '完成时间',
+                  value: span.endedAt ? formatDateTime(span.endedAt) : '未完成或未记录'
+                },
+                {
                   label: '持续时间',
                   value: formatSpanDuration(timing?.durationMs ?? span.durationMs)
                 },

@@ -641,6 +641,16 @@ describe('GatewayRequestTracesPage layout', () => {
     fireEvent.click(getRoleElement(spanDetail, 'button', '独立页打开'));
     expect(screen.getByRole('region', { name: '调用关系' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '步骤指标' })).toBeTruthy();
+    // The request-level time grid and the span facts both pair the start with
+    // the end time; the 调用关系 grid must not drop the span's end time.
+    const relation = screen.getByRole('region', { name: '调用关系' });
+    const endedTerm = [...relation.querySelectorAll('dt')].find(
+      (node) => node.textContent === '完成时间'
+    );
+    expect(endedTerm).toBeTruthy();
+    // The selected llm.chat span ends at 2026-07-17T12:00:00.900Z; the grid must
+    // render that end time (local time zone) rather than leaving only the start.
+    expect(endedTerm!.nextElementSibling?.textContent).toContain('2026/7/17');
 
     fireEvent.click(screen.getByRole('button', { name: '返回请求详情' }));
     expect(screen.getByRole('region', { name: '执行链路' })).toBeTruthy();
