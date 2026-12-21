@@ -93,6 +93,11 @@ export function CompactMemoryPanel({
         >
           <div className="compact-memory-preview">
             {scope && <strong>{scope.label}</strong>}
+            {records.data && !records.data.enabled && (
+              // The memory page says "已停用" for a disabled document; the
+              // preview must not present it as active by omitting the state.
+              <small>{interfaceCopy('已停用')}</small>
+            )}
             {records.data?.updatedAt && (
               // The memory page dates the document with "更新于"; the preview
               // must not drop when the memory last changed.

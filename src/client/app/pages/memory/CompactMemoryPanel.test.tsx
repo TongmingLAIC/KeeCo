@@ -46,6 +46,36 @@ it('shows accessible scopes and opens the concrete project selected in the previ
   await waitFor(() => expect(onLocationChange).toHaveBeenLastCalledWith(path));
 });
 
+it('marks a disabled memory as off, matching the memory page', async () => {
+  api.scopes.mockResolvedValue([{ kind: 'personal', id: 'me', label: '个人记忆' }]);
+  api.read.mockResolvedValue({
+    memory: { text: '正文' },
+    revision: 3,
+    enabled: false,
+    updatedAt: '2026-12-15T02:30:00.000Z'
+  });
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <CompactMemoryPanel
+          Frame={({ children, footer }) => (
+            <>
+              {children}
+              {footer}
+            </>
+          )}
+          QueryMessage={({ children }) => <>{children}</>}
+          onLocationChange={() => {}}
+        />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  // The memory page says "已停用" for a disabled document; the preview must not
+  // present it as active by omitting the state.
+  await screen.findByText('正文');
+  expect(screen.getByText(/已停用/)).toBeTruthy();
+});
+
 it('dates the memory preview with the document updatedAt, matching the memory page', async () => {
   const updatedAt = '2026-12-15T02:30:00.000Z';
   api.scopes.mockResolvedValue([{ kind: 'personal', id: 'me', label: '个人记忆' }]);
