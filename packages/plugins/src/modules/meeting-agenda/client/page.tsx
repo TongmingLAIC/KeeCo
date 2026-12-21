@@ -684,6 +684,16 @@ export default function AgendaPage({
                                     {event.location.name}
                                   </span>
                                 )}
+                                {event.participants?.length ? (
+                                  // The home card and the schedule detail both
+                                  // surface the participants; the list row must
+                                  // not drop them.
+                                  <span className="keeco-agenda-event-meta">
+                                    {interfaceCopy('{{count}} 位参与人', {
+                                      count: event.participants.length
+                                    })}
+                                  </span>
+                                ) : null}
                                 <span className="keeco-agenda-event-source">
                                   {group.members.length > 1 ? (
                                     <AgendaProviderLabel providers={providers} />
