@@ -754,6 +754,11 @@ export function KnowledgeBaseDetail({
           <img src={book} alt="" />
           <strong>{base.name}</strong>
           {!base.enabled && <Tag variant="filled">{interfaceCopy('已停用')}</Tag>}
+          {nonReadyStatus && (
+            <Tag variant="filled" color={baseStatusTagColors[base.status] ?? 'default'}>
+              {baseStatusLabels[base.status] ?? base.status}
+            </Tag>
+          )}
         </div>
       )}
       {browseOnly ? (
