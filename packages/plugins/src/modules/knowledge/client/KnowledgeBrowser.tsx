@@ -8,6 +8,7 @@ import type { KnowledgeBase } from '@keeco/shared/api/types/knowledge';
 import { useAuth } from '@keeco/shared/auth';
 import { formatMaterialTime } from '@keeco/shared/domain/fileMetadata';
 import { formatFullDateTime } from '@keeco/shared/domain';
+import { visibilityLabels } from './knowledgePresentation';
 import { useKnowledgeBases } from './hooks';
 
 import type { KnowledgeUIHost, KnowledgeSection } from './host';
@@ -127,6 +128,10 @@ export function CompactKnowledgePanel({
             <small>
               {selected.itemCount} {interfaceCopy(' 篇文档')}
               {!selected.enabled ? interfaceCopy(' · 已停用') : ''}
+              {/* The desktop detail names 可见范围; the compact detail must not
+                  drop who can see the base. */}
+              {' · '}
+              {visibilityLabels[selected.visibility] ?? selected.visibility}
             </small>
             {selected.updatedAt && (
               // The desktop detail dates the base with 更新时间; the compact
