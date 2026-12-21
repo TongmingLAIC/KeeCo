@@ -72,6 +72,15 @@ it('says a task has not run yet when it carries no last run', () => {
   expect(term!.nextElementSibling?.textContent).toBe('尚未执行');
 });
 
+it('shows how the task was created, as the directory list does', () => {
+  const { container } = show({ source: 'agent_authored' });
+  // The directory list surfaces the task source (手动/对话/智能体创建); the
+  // detail must not drop it once the task is opened.
+  const term = [...container.querySelectorAll('dt')].find((node) => node.textContent === '来源');
+  expect(term).toBeTruthy();
+  expect(term!.nextElementSibling?.textContent).toBe('智能体创建');
+});
+
 it('links the source session of a conversation-created task, as the directory list does', () => {
   const { container } = show({
     source: 'conversation',
