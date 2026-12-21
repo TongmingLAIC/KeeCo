@@ -342,13 +342,18 @@ export async function migrate(
     })
   );
   const allByName = new Map(allMigrations.map((migration) => [migration.name, migration]));
-  for (const [legacyName, currentName] of legacyMigrationAliases) {
+  const activeMigrationAliases = new Map(
+    [...legacyMigrationAliases].filter(
+      ([legacyName, currentName]) => allByName.has(legacyName) && allByName.has(currentName)
+    )
+  );
+  for (const [legacyName, currentName] of activeMigrationAliases) {
     const legacy = allByName.get(legacyName);
     const current = allByName.get(currentName);
     if (!legacy || !current || legacy.checksum !== current.checksum)
       throw new Error(`Migration compatibility copy differs: ${legacyName}`);
   }
-  const migrations = allMigrations.filter(({ name }) => !legacyMigrationAliases.has(name));
+  const migrations = allMigrations.filter(({ name }) => !activeMigrationAliases.has(name));
   const shipped0383 = (migration: { name: string; checksum: string }) =>
     parallel0383.get(migration.name) === migration.checksum;
   for (const [i, current] of migrations.entries()) {
@@ -370,7 +375,7 @@ export async function migrate(
   const aliasesThroughVersion = new Set(
     throughVersion === undefined
       ? []
-      : [...legacyMigrationAliases]
+      : [...activeMigrationAliases]
           .filter(([legacyName]) => legacyName.slice(0, 4) <= throughVersion)
           .map(([, currentName]) => currentName)
   );
@@ -415,7 +420,7 @@ export async function migrate(
         throw new Error(`Applied migration differs or is missing: ${row.name}`);
     }
     const existing = new Set(applied.rows.map((row) => row.name));
-    for (const [legacyName, currentName] of legacyMigrationAliases)
+    for (const [legacyName, currentName] of activeMigrationAliases)
       if (existing.has(legacyName)) existing.add(currentName);
     // Reviewed additive hotfixes may ship before an unrelated pending branch.
     // Their checksums are still mandatory; they do not advance the sequential
@@ -424,7 +429,7 @@ export async function migrate(
       name === '1134_knowledge_linkee_delivery.sql' ||
       byName.get(name)?.sql.startsWith('-- keeco-independent-migration\n') === true;
     const normalizedApplied = applied.rows
-      .map((row) => legacyMigrationAliases.get(row.name) ?? row.name)
+      .map((row) => activeMigrationAliases.get(row.name) ?? row.name)
       .sort();
     const lastApplied = normalizedApplied.filter((name) => !independent(name)).at(-1);
     const head = normalizedApplied.at(-1);
