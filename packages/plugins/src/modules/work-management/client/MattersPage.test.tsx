@@ -206,6 +206,23 @@ it('submits search to the server instead of filtering a limited page locally', a
   );
 });
 
+it('keeps the open-work counts on the read-only history detail', () => {
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 3,
+    openTodoCount: 2,
+    pendingDecisionCount: 1,
+    memberCount: 4,
+    members: []
+  };
+  // The contract marks these counts as present on both list and detail reads;
+  // the history detail must not drop what the list shows.
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText('讨论 3')).toBeTruthy();
+  expect(screen.getByText('待办 2')).toBeTruthy();
+  expect(screen.getByText('待决定 1')).toBeTruthy();
+  expect(screen.getByText('成员 4')).toBeTruthy();
+});
+
 it('dates when the archived matter was created, not only when it last changed', () => {
   // The history page dates the last update; the read also returns createdAt,
   // which the detail must not drop.

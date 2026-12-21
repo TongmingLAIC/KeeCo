@@ -127,6 +127,36 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
       {record.data.description && (
         <p className="matter-history-description">{record.data.description}</p>
       )}
+      {record.data.aggregates && (
+        // The contract carries these display-only counts on both list and detail
+        // reads; the history detail must not drop the open work the list shows.
+        <ul className="matter-history-counts" aria-label={interfaceCopy('事项工作量')}>
+          {record.data.aggregates.discussionCount > 0 && (
+            <li>
+              {interfaceCopy('讨论 {{v0}}', {
+                v0: String(record.data.aggregates.discussionCount)
+              })}
+            </li>
+          )}
+          {record.data.aggregates.openTodoCount > 0 && (
+            <li>
+              {interfaceCopy('待办 {{v0}}', { v0: String(record.data.aggregates.openTodoCount) })}
+            </li>
+          )}
+          {record.data.aggregates.pendingDecisionCount > 0 && (
+            <li>
+              {interfaceCopy('待决定 {{v0}}', {
+                v0: String(record.data.aggregates.pendingDecisionCount)
+              })}
+            </li>
+          )}
+          {record.data.aggregates.memberCount > 0 && (
+            <li>
+              {interfaceCopy('成员 {{v0}}', { v0: String(record.data.aggregates.memberCount) })}
+            </li>
+          )}
+        </ul>
+      )}
       {workspace && (
         <dl className="matter-history-workspace">
           <div>
