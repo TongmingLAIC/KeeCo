@@ -52,7 +52,24 @@ const task = (id: string, name: string, extra: Partial<AutomationTask> = {}): Au
 });
 
 const host = {
-  Frame: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Frame: ({
+    children,
+    sections,
+    onChange
+  }: {
+    children: React.ReactNode;
+    sections: { value: string; label: string }[];
+    onChange: (value: string) => void;
+  }) => (
+    <div>
+      {sections.map((section) => (
+        <button key={section.value} onClick={() => onChange(section.value)}>
+          {section.label}
+        </button>
+      ))}
+      {children}
+    </div>
+  ),
   QueryMessage: ({ children }: { children: React.ReactNode }) => <div>{children}</div>
 } as unknown as AutomationUIHost;
 
@@ -74,4 +91,24 @@ it('presents the task requirement in the compact preview, matching the desktop d
   // dump the raw prompt.
   fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
   expect(screen.getByText('PRESENTED:整理本周进展')).toBeTruthy();
+});
+
+it('marks a run awaiting the owner in the compact runs list, matching the desktop run list', () => {
+  state.runs = [
+    {
+      id: 'run',
+      tenantId: 'tenant',
+      taskId: 'task-1',
+      status: 'succeeded',
+      scheduledAt: '2026-12-20T01:00:00.000Z',
+      pendingInteraction: true,
+      createdAt: '2026-12-20T01:00:00.000Z'
+    }
+  ];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '运行记录' }));
+  // The desktop RunStatus and the mobile run list both surface "待你处理"
+  // for a run with pendingInteraction; the compact runs list must not show a
+  // plain "已完成" that hides the fact the owner still has to act.
+  expect(screen.getByText(/待你处理/)).toBeTruthy();
 });
