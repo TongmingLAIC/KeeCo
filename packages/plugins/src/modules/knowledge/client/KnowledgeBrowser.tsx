@@ -8,7 +8,7 @@ import type { KnowledgeBase } from '@keeco/shared/api/types/knowledge';
 import { useAuth } from '@keeco/shared/auth';
 import { formatMaterialTime } from '@keeco/shared/domain/fileMetadata';
 import { formatFullDateTime } from '@keeco/shared/domain';
-import { visibilityLabels } from './knowledgePresentation';
+import { baseStatusLabels, visibilityLabels } from './knowledgePresentation';
 import { useKnowledgeBases } from './hooks';
 
 import type { KnowledgeUIHost, KnowledgeSection } from './host';
@@ -133,6 +133,14 @@ export function CompactKnowledgePanel({
               {' · '}
               {visibilityLabels[selected.visibility] ?? selected.visibility}
             </small>
+            {(selected.status === 'provisioning' || selected.status === 'failed') && (
+              // The desktop header and mobile cover show a provisioning/failed
+              // status tag; the compact detail must not read a failed base as
+              // healthy.
+              <small>
+                {interfaceCopy('状态')} · {baseStatusLabels[selected.status]}
+              </small>
+            )}
             {selected.updatedAt && (
               // The desktop detail dates the base with 更新时间; the compact
               // detail must not drop when it last changed.
