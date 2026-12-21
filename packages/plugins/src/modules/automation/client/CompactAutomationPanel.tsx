@@ -128,6 +128,9 @@ export function CompactAutomationPanel({
               {formatFrequency(fromAutomationTaskWire(selected).frequency)} ·{' '}
               {selected.enabled ? interfaceCopy('已开启') : interfaceCopy('已暂停')}
             </small>
+            {/* The desktop detail shows 访问权限 and the mobile banner shows 执行权限;
+                the compact detail must not drop how the task may act. */}
+            <small>{interfaceCopy(fromAutomationTaskWire(selected).permission)}</small>
             {selected.enabled && (
               // The list row and the desktop detail both surface the next
               // occurrence; the selected detail must not drop it.

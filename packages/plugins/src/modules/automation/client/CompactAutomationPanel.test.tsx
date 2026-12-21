@@ -95,6 +95,16 @@ it('presents the task requirement in the compact preview, matching the desktop d
   expect(screen.getByText('PRESENTED:整理本周进展')).toBeTruthy();
 });
 
+it('shows the task permission in the compact detail, matching the desktop detail', () => {
+  state.tasks = [task('task-1', '每周简报', { permission: 'request_approval' })];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
+  // The desktop detail shows 访问权限 via interfaceCopy(task.permission) and the
+  // mobile banner shows 执行权限; the compact detail must not drop how the task
+  // may act on the owner's behalf.
+  expect(screen.getByText(/请求批准/)).toBeTruthy();
+});
+
 it('shows when a task runs next in the compact preview, matching the home panel and desktop table', () => {
   const wire = task('task-1', '每周简报', { nextDueAt: '2026-12-25T01:00:00.000Z' });
   state.tasks = [wire];
