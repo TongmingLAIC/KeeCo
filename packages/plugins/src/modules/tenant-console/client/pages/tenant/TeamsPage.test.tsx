@@ -110,4 +110,27 @@ describe('TeamsPage member detail', () => {
     expect(dialog.getByText('超额处理')).toBeTruthy();
     expect(dialog.getByText('拦截超额调用')).toBeTruthy();
   });
+
+  it('dates when the member joined, matching the user management list', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AntdApp>
+          <ManagementToolbarContext.Provider
+            value={{ name: '星河科技', busy: false, chooseScope: vi.fn(async () => undefined) }}
+          >
+            <MemoryRouter initialEntries={['/tenant/teams?tid=Tenant123456']}>
+              <TeamsPage />
+            </MemoryRouter>
+          </ManagementToolbarContext.Provider>
+        </AntdApp>
+      </QueryClientProvider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '管理成员 李工' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    // The user management list dates a member with 加入时间; the teams member
+    // drawer must keep when the member joined.
+    expect(dialog.getByText('加入时间')).toBeTruthy();
+    expect(dialog.getByText(/2026/)).toBeTruthy();
+  });
 });

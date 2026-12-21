@@ -26,6 +26,7 @@ import {
 import {
   buildTeamTree,
   formatCost,
+  formatFullDateTime,
   teamAncestors,
   teamSubtreeIds,
   type TeamTreeNode
@@ -1277,6 +1278,15 @@ function TeamDirectory() {
                     key: 'api-keys',
                     label: '活跃 API Key',
                     value: `${currentMember.apiKeyCount ?? 0} 个`
+                  },
+                  // The user management list dates a member with 加入时间; the
+                  // teams member drawer must keep when the member joined.
+                  {
+                    key: 'joined',
+                    label: '加入时间',
+                    value: currentMember.createdAt
+                      ? formatFullDateTime(currentMember.createdAt)
+                      : '—'
                   }
                 ]}
               />
