@@ -214,6 +214,13 @@ function InputHistoryCard({
           </>
         )}
       </div>
+      {history.answeredBy ? (
+        <footer>
+          <span>
+            {interfaceCopy('回答人')} · {history.answeredBy}
+          </span>
+        </footer>
+      ) : null}
     </section>
   );
 }
@@ -368,6 +375,11 @@ function ApprovalHistoryCard({ decision }: { decision: CollaborationApprovalHist
         </dl>
       ) : null}
       <footer>
+        {decision.decidedBy?.trim() ? (
+          <span>
+            {interfaceCopy('决定人')} · {decision.decidedBy}
+          </span>
+        ) : null}
         {decision.decidedAt ? (
           <time dateTime={decision.decidedAt}>
             {new Date(decision.decidedAt).toLocaleString(interfaceLocale(), { hour12: false })}
