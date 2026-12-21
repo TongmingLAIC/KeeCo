@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationTask } from './api';
 import { AutomationUIHostContext, type AutomationUIHost } from './host';
 import { CompactAutomationPanel } from './CompactAutomationPanel';
+import { nextOccurrenceText } from './AutomationDirectory';
+import { fromAutomationTaskWire } from './automationTaskModel';
 
 const state = vi.hoisted(() => ({
   tasks: [] as unknown[],
@@ -91,6 +93,15 @@ it('presents the task requirement in the compact preview, matching the desktop d
   // dump the raw prompt.
   fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
   expect(screen.getByText('PRESENTED:整理本周进展')).toBeTruthy();
+});
+
+it('shows when a task runs next in the compact preview, matching the home panel and desktop table', () => {
+  const wire = task('task-1', '每周简报', { nextDueAt: '2026-12-25T01:00:00.000Z' });
+  state.tasks = [wire];
+  show();
+  // The home automation panel and the desktop table both surface the next
+  // occurrence; the compact preview row must not leave it out.
+  expect(screen.getByText(nextOccurrenceText(fromAutomationTaskWire(wire)))).toBeTruthy();
 });
 
 it('marks a run awaiting the owner in the compact runs list, matching the desktop run list', () => {
