@@ -1,9 +1,20 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ConfigProvider } from '@keeco/components/basic';
 import { AutomationTaskDetail } from './AutomationTaskDetail';
 import type { AutomationTask } from './automationTaskModel';
+
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ status: 'authenticated', user: { kind: 'local-owner', ownerId: 'owner' } })
+}));
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
+  listProjects: vi.fn(async () => ({
+    available: true,
+    projects: [{ id: 'proj-1', name: '工程项目', lifecycle: 'active' }]
+  }))
+}));
 
 const task = {
   id: 'task-1',
@@ -22,24 +33,28 @@ const task = {
 
 function show(override: Partial<AutomationTask> = {}) {
   return render(
-    <ConfigProvider theme={{ token: { motion: false } }}>
-      <MemoryRouter>
-        <AutomationTaskDetail
-          task={{ ...task, ...override }}
-          runPath={(id) => `/runs/${id}`}
-          runs={[]}
-          runsLoading={false}
-          runsError={null}
-          runsRetry={vi.fn()}
-          changing={false}
-          onEdit={vi.fn()}
-          onToggleEnabled={vi.fn()}
-          onRemove={vi.fn()}
-          allRunsPath="/runs"
-          onEnablementNotice={vi.fn()}
-        />
-      </MemoryRouter>
-    </ConfigProvider>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <MemoryRouter>
+          <AutomationTaskDetail
+            task={{ ...task, ...override }}
+            runPath={(id) => `/runs/${id}`}
+            runs={[]}
+            runsLoading={false}
+            runsError={null}
+            runsRetry={vi.fn()}
+            changing={false}
+            onEdit={vi.fn()}
+            onToggleEnabled={vi.fn()}
+            onRemove={vi.fn()}
+            allRunsPath="/runs"
+            onEnablementNotice={vi.fn()}
+          />
+        </MemoryRouter>
+      </ConfigProvider>
+    </QueryClientProvider>
   );
 }
 afterEach(cleanup);
@@ -70,6 +85,18 @@ it('says a task has not run yet when it carries no last run', () => {
   );
   expect(term).toBeTruthy();
   expect(term!.nextElementSibling?.textContent).toBe('尚未执行');
+});
+
+it('names the owning project in the detail, matching the mobile banner', async () => {
+  const { container } = show({ projectId: 'proj-1' });
+  // The mobile banner names the owning project; the desktop detail must not
+  // drop which project the task belongs to.
+  const term = [...container.querySelectorAll('dt')].find(
+    (node) => node.textContent === '所属项目'
+  );
+  expect(term).toBeTruthy();
+  await screen.findByText('工程项目');
+  expect(term!.nextElementSibling?.textContent).toBe('工程项目');
 });
 
 it('shows how the task was created, as the directory list does', () => {
