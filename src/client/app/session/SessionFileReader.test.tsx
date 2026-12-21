@@ -134,6 +134,9 @@ it('opens a versioned document listed by the paired device with no artifact in t
   api.readSessionResourceBlob.mockResolvedValue(new Blob([new Uint8Array([80, 75, 3])]));
   show();
   const row = await screen.findByRole('button', { name: /电脑里的报告.docx/ });
+  // The row already fetched the description; it must show the same size the
+  // artifact pane lists instead of the name alone.
+  expect(within(row).getByText(/3 B/)).toBeTruthy();
   expect(api.listSessionDeliveries).toHaveBeenCalledWith(target.sessionId, expect.any(AbortSignal));
   expect(api.describeSessionResource).toHaveBeenCalledTimes(1);
   expect(api.describeSessionResource).toHaveBeenCalledWith(

@@ -10,7 +10,12 @@ import { deliveryProjectFile } from './sessionTimelineFiles';
 import type { ArtifactReference } from './ArtifactPane';
 import { ArtifactIcon, ReadOnlyArtifactPreview, useResourceDescription } from './ArtifactPreview';
 import type { SessionResourceLink } from '@keeco/contracts';
-import { artifactKind, isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
+import {
+  artifactKind,
+  artifactTypeLabel,
+  formatByteSize,
+  isOlderArtifactVersion
+} from '../../shared/domain/artifactPayload';
 
 function FileRow({
   sessionId,
@@ -52,6 +57,20 @@ function FileRow({
             <span className="sess-artifact-row-name">
               {projectName || description?.name || interfaceCopy(failed ? '文件不可读取' : '文件')}
             </span>
+            {description && (
+              // The artifact pane lists the same description's type and size;
+              // the reader row must not drop what it already fetched.
+              <small className="sess-artifact-row-meta">
+                {[
+                  artifactTypeLabel(
+                    artifactKind(projectName ?? description.name, description.mediaType)
+                  ),
+                  formatByteSize(description.contentLength)
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
+            )}
           </span>
           <ChevronRight size={16} className="sess-artifact-row-chevron" aria-hidden />
         </span>
