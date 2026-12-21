@@ -122,6 +122,20 @@ it('loads only the selected body, pages metadata without losing selection, and r
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+it('marks a version that was disabled, matching the current-document state', async () => {
+  api.historyIndex.mockResolvedValue({
+    items: [{ ...metadata(3), enabled: false }, metadata(2)],
+    nextBeforeRevision: null
+  });
+  page();
+  fireEvent.click(screen.getByRole('button', { name: '版本历史' }));
+  await screen.findByText('版本 3 的原文');
+  // The current document shows 用于会话/已停用; the version history must keep
+  // whether an old version was disabled instead of dropping it.
+  const select = screen.getByRole('combobox', { name: '版本' });
+  expect(select.textContent).toContain('已停用');
+});
+
 it('cancels an old selection and ignores a late body instead of restoring it under another revision', async () => {
   api.historyIndex.mockResolvedValue({
     items: [metadata(3), metadata(2), metadata(1)],
