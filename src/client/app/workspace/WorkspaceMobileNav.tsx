@@ -90,15 +90,19 @@ export function WorkspaceMobileNav({
     onChanged: history?.refreshHistory
   });
   const localProjects = !tablet && !device && location.pathname === '/projects';
+  const inSession = /^\/session(?:\/|$)/.test(location.pathname);
+  const inHomeArea = inSession || location.pathname === '/' || location.pathname === '/desktop';
   const home = device
     ? peerHomePath(device)
     : localProjects
       ? (recent?.home?.href ?? rememberedHome.current)
       : returnTo?.startsWith('/?') || returnTo === '/'
         ? returnTo
-        : recent?.activeSession
+        : !inHomeArea && recent?.activeSession
           ? `/session/${encodeURIComponent(recent.activeSession.id)}`
-          : (rememberedSession.current ?? '/');
+          : !inHomeArea && rememberedSession.current
+            ? rememberedSession.current
+            : '/';
   if (local) {
     return (
       <MobileSessionListContext value={list}>
@@ -113,31 +117,33 @@ export function WorkspaceMobileNav({
                   <House size={20} strokeWidth={1.8} aria-hidden />
                   {interfaceCopy('主页')}
                 </Link>
-                <nav className="mobile-switcher-apps" aria-label={interfaceCopy('应用')}>
-                  {entries
-                    .filter((entry) => entry.key !== 'home')
-                    .map((entry) => {
-                      const retained = [...surfaces]
-                        .reverse()
-                        .find((item) =>
-                          entry.matches(item.location.pathname, item.location.search)
+                {!hostCapability('deviceActions') && (
+                  <nav className="mobile-switcher-apps" aria-label={interfaceCopy('应用')}>
+                    {entries
+                      .filter((entry) => entry.key !== 'home')
+                      .map((entry) => {
+                        const retained = [...surfaces]
+                          .reverse()
+                          .find((item) =>
+                            entry.matches(item.location.pathname, item.location.search)
+                          );
+                        return (
+                          <Link
+                            key={entry.key}
+                            to={retained?.location ?? entry.href}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              if (!beforeNavigate()) return;
+                              if (retained) activateApplication(retained.id, entry.href);
+                              else navigate(entry.href);
+                            }}
+                          >
+                            {entry.label}
+                          </Link>
                         );
-                      return (
-                        <Link
-                          key={entry.key}
-                          to={retained?.location ?? entry.href}
-                          onClick={(event) => {
-                            event.preventDefault();
-                            if (!beforeNavigate()) return;
-                            if (retained) activateApplication(retained.id, entry.href);
-                            else navigate(entry.href);
-                          }}
-                        >
-                          {entry.label}
-                        </Link>
-                      );
-                    })}
-                </nav>
+                      })}
+                  </nav>
+                )}
                 <MobileHomeDevices
                   variant="footer"
                   selected=""

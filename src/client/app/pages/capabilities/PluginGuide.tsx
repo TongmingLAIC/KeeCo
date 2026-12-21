@@ -549,7 +549,7 @@ export function GuideContent({
   };
   const openMember = (item: MemberGroup['items'][number], group: MemberGroup) => {
     if (item.child) go(guideHref(item.child.section, item.child.key));
-    else if (item.href) go(item.href);
+    else if (item.href && group.label !== copy('技能')) go(item.href);
     else openItem(item, group.items.length === 1 ? group : undefined);
   };
   const title =
@@ -615,7 +615,14 @@ export function GuideContent({
       />
       {!compact && (
         <>
-          {live?.access ?? (
+          {live?.access ? (
+            <section className="plugin-feature-overview">
+              <header>
+                <h2>{copy('连接与授权')}</h2>
+              </header>
+              {live.access}
+            </section>
+          ) : (
             <section className="plugin-feature-overview">
               <header>
                 <h2>{copy('连接与授权')}</h2>
@@ -735,6 +742,9 @@ export function GuideContent({
             {member && <strong>{copy('用途')}</strong>}
             <p>{panel.item.description}</p>
             {panel.item.operations && <p>{panel.item.operations}</p>}
+            {member?.label === copy('技能') && panel.item.href && (
+              <Link to={panel.item.href}>{copy('查看技能详情')}</Link>
+            )}
           </div>
         )}
       </GuideModal>
