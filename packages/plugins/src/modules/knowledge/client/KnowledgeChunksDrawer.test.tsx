@@ -43,3 +43,18 @@ it('shows when the document was last updated, matching the document list', () =>
   const node = window.document.querySelector('time[datetime="2026-12-03T09:30:00Z"]');
   expect(node).not.toBeNull();
 });
+
+it('shows the document size, matching the document list', () => {
+  render(
+    <KnowledgeChunksDrawer
+      scope="personal"
+      knowledgeBaseId="kb-1"
+      document={document}
+      canManage={false}
+      onClose={() => {}}
+    />
+  );
+  // The document list renders sizeBytes as its "size" column; the drawer must
+  // keep the file size instead of dropping it once a document is opened.
+  expect(screen.getByText('1.0 KB')).toBeTruthy();
+});
