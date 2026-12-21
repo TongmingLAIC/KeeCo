@@ -340,6 +340,13 @@ function ApprovalHistoryCard({ decision }: { decision: CollaborationApprovalHist
             {decision.review.target ? ` · ${decision.review.target}` : ''}
           </p>
           {decision.review.preview ? <pre>{decision.review.preview}</pre> : null}
+          {decision.review.previewTruncated ? (
+            // The pending card notes a clipped preview; the settled history must
+            // not present it as complete.
+            <p className="collaboration-interaction-review-truncated">
+              {interfaceCopy('预览已截断。')}
+            </p>
+          ) : null}
         </Disclosure>
       ) : null}
       {decision.risk ? (
