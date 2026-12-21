@@ -245,9 +245,15 @@ function ProjectCard({
               <span>{project.localFolder.path}</span>
             </div>
           )}
-          <time className="project-management-updated" dateTime={project.updatedAt}>
-            {formatDateTime(project.updatedAt)}
-          </time>
+          <div className="project-management-updated">
+            <time dateTime={project.createdAt}>
+              {interfaceCopy('创建于 {{time}}', { time: formatDateTime(project.createdAt) })}
+            </time>
+            {' · '}
+            <time dateTime={project.updatedAt}>
+              {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
+            </time>
+          </div>
         </div>
       </Link>
       <div className="project-management-card-actions">
