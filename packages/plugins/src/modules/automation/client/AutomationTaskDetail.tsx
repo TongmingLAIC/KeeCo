@@ -2,6 +2,10 @@ import { MobileTaskSettings } from './MobileAutomation';
 import { timezoneLabel } from './automationTimezones';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { presentKeeTaskRequirement } from '@keeco/plugins/kee/client/taskRequirement';
+import { listProjects } from '@keeco/plugins/projects/client/projectApi';
+import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { useQuery } from '@tanstack/react-query';
 import { Button, Modal, QueryState, SystemCard, Typography } from '@keeco/components/basic';
 import type { ApiError } from '@keeco/shared/api/errors';
 import { Layers, Pause, Play, ChevronRight, Trash2 } from 'lucide-react';
@@ -64,6 +68,18 @@ export function AutomationTaskDetail({
 }: AutomationTaskDetailProps) {
   useInterfaceLanguage();
   const location = useLocation();
+  const { user } = useAuth();
+  const projects = useQuery({
+    queryKey: ['automation-projects', authSubjectId(user), user?.tenantId],
+    enabled: !!task.projectId && !!user,
+    queryFn: listProjects,
+    retry: false,
+    staleTime: 30_000
+  });
+  const project =
+    task.projectId &&
+    projects.isSuccess &&
+    projects.data.projects.find((p) => p.id === task.projectId)?.name;
   const [confirmation, setConfirmation] = useState<Confirmation>();
   const recentRuns = runs.slice(0, 5);
   const condition = formatScheduleCondition(task.frequency);
@@ -200,6 +216,14 @@ export function AutomationTaskDetail({
                     interfaceCopy(task.agentId ? '智能体名称暂不可用' : '未选择智能体')}
                 </dd>
               </div>
+              {task.projectId && (
+                // The mobile banner names the owning project; the desktop
+                // detail must not drop which project the task belongs to.
+                <div>
+                  <dt>{interfaceCopy('所属项目')}</dt>
+                  <dd>{project || interfaceCopy('项目名称暂不可用')}</dd>
+                </div>
+              )}
               {task.creationSession && (
                 // The directory list surfaces the conversation that created the
                 // task; the detail must not drop it once the task is opened.
