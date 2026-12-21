@@ -148,6 +148,16 @@ it('dates when the task was created in the compact detail, matching the desktop 
   expect(window.document.querySelector('time[datetime="2026-11-05T03:00:00.000Z"]')).not.toBeNull();
 });
 
+it('shows when the task runs next in the compact detail, matching the desktop detail', () => {
+  const wire = task('task-1', '每周简报', { nextDueAt: '2026-12-25T01:00:00.000Z' });
+  state.tasks = [wire];
+  show();
+  // The list row and the desktop detail both surface the next occurrence; the
+  // selected detail must not drop it once a task is opened.
+  fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
+  expect(screen.getByText(nextOccurrenceText(fromAutomationTaskWire(wire)))).toBeTruthy();
+});
+
 it('marks a run awaiting the owner in the compact runs list, matching the desktop run list', () => {
   state.runs = [
     {
