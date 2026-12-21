@@ -188,6 +188,26 @@ it('dates the last run in the compact detail, matching the desktop detail', () =
   expect(window.document.querySelector('time[datetime="2026-12-18T01:00:00.000Z"]')).not.toBeNull();
 });
 
+it('shows why a run failed or was skipped in the compact runs list, matching the desktop', () => {
+  state.tasks = [task('task-1', '每周简报')];
+  state.runs = [
+    {
+      id: 'run',
+      tenantId: 'tenant',
+      taskId: 'task-1',
+      status: 'skipped',
+      reason: 'task_paused',
+      scheduledAt: '2026-12-20T01:00:00.000Z',
+      createdAt: '2026-12-20T01:00:00.000Z'
+    }
+  ];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '运行记录' }));
+  // The desktop AutomationResult shows run.reason for a failed/skipped run; the
+  // compact runs list must not leave the reason unexplained.
+  expect(screen.getByText(/任务已暂停，本次执行已跳过/)).toBeTruthy();
+});
+
 it('shows when a run executed in the compact runs list, matching the desktop run table', () => {
   state.tasks = [task('task-1', '每周简报')];
   state.runs = [
