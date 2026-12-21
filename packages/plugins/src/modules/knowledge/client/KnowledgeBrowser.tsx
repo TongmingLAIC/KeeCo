@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 import type { KnowledgeBase } from '@keeco/shared/api/types/knowledge';
 import { useAuth } from '@keeco/shared/auth';
 import { formatMaterialTime } from '@keeco/shared/domain/fileMetadata';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import { useKnowledgeBases } from './hooks';
 
 import type { KnowledgeUIHost, KnowledgeSection } from './host';
@@ -126,6 +127,17 @@ export function CompactKnowledgePanel({
             <small>
               {selected.itemCount} {interfaceCopy(' 篇文档')}
             </small>
+            {selected.updatedAt && (
+              // The desktop detail dates the base with 更新时间; the compact
+              // detail must not drop when it last changed.
+              <small>
+                <time dateTime={selected.updatedAt}>
+                  {interfaceCopy('更新于 {{time}}', {
+                    time: formatFullDateTime(selected.updatedAt)
+                  })}
+                </time>
+              </small>
+            )}
           </div>
         ) : (
           <KnowledgeEntries items={query.data ?? []} layout={layout} onOpen={setSelected} />
