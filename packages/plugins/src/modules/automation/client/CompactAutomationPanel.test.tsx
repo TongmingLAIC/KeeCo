@@ -105,6 +105,16 @@ it('shows the task permission in the compact detail, matching the desktop detail
   expect(screen.getByText(/请求批准/)).toBeTruthy();
 });
 
+it('shows the completion notification state in the compact detail, matching the desktop detail', () => {
+  state.tasks = [task('task-1', '每周简报', { notifyOnCompletion: true })];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
+  // The desktop detail shows 完成后通知 (已开启/已关闭) and the mobile manage
+  // sheet repeats it; the compact detail must not drop whether the owner is
+  // notified.
+  expect(screen.getByText(/完成后通知/)).toBeTruthy();
+});
+
 it('shows when a task runs next in the compact preview, matching the home panel and desktop table', () => {
   const wire = task('task-1', '每周简报', { nextDueAt: '2026-12-25T01:00:00.000Z' });
   state.tasks = [wire];
