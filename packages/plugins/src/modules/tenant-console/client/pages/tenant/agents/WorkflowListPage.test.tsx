@@ -3,7 +3,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Workflow } from '@keeco/shared/api/types/workflow';
-import { WorkflowDraftCell, WorkflowIdentityCell } from './WorkflowListPage';
+import { WorkflowDraftCell, WorkflowIdentityCell, WorkflowUsageCell } from './WorkflowListPage';
 
 const workflow: Workflow = {
   id: 'wf-报销问答',
@@ -37,6 +37,25 @@ describe('WorkflowIdentityCell', () => {
     );
 
     expect(screen.getByText('尚未填写目标')).toBeTruthy();
+  });
+});
+
+describe('WorkflowUsageCell', () => {
+  it('shows the execution tallies the list read carries', () => {
+    render(
+      <WorkflowUsageCell workflow={{ ...workflow, usage: { total: 12, failed: 1, active: 0 } }} />
+    );
+    // The API returns usage tallies for the list view and a presenter exists;
+    // the list must not drop the counts it was handed.
+    expect(screen.getByText('12 次')).toBeTruthy();
+    expect(screen.getByText(/1 次失败/)).toBeTruthy();
+  });
+
+  it('says a workflow has not been used instead of inventing runs', () => {
+    render(
+      <WorkflowUsageCell workflow={{ ...workflow, usage: { total: 0, failed: 0, active: 0 } }} />
+    );
+    expect(screen.getByText('尚未使用')).toBeTruthy();
   });
 });
 
