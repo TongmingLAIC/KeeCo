@@ -190,13 +190,16 @@ it('lists every project including archived projects and uses its authoritative s
   );
 });
 
-it('shows when each project was last updated on the desktop list', async () => {
+it('dates each project by both creation and last update on the desktop list', async () => {
+  // The mobile banner and the project settings header keep 创建于 and 更新于;
+  // the desktop card must not drop the creation date for the update alone.
   mount();
   await screen.findByRole('link', { name: '项目 0 的会话' });
   const card = screen.getByRole('link', { name: '项目 0 的会话' }).closest('li')!;
-  const time = card.querySelector('time');
-  expect(time?.getAttribute('datetime')).toBe('2026-11-10');
-  expect(time?.textContent).toBe('2026-11-10 08:00:00');
+  const times = [...card.querySelectorAll('time')];
+  expect(times.map((time) => time.getAttribute('datetime'))).toEqual(['2026-11-01', '2026-11-10']);
+  expect(times[0]?.textContent).toBe('创建于 2026-11-01 08:00:00');
+  expect(times[1]?.textContent).toBe('更新于 2026-11-10 08:00:00');
 });
 
 it('keeps search and status when visiting conversations and returning to the project list', async () => {
