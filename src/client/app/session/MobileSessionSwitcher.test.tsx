@@ -257,6 +257,36 @@ it('searches the whole session directory, keeps project matches on failure and r
   expect(screen.queryByText('访谈准备')).toBeNull();
 });
 
+it('shows where a search hit matched or its content excerpt instead of only the title', async () => {
+  source.search.mockResolvedValue({
+    items: [
+      {
+        id: 'by-title',
+        title: '访谈准备',
+        category: 'sessions',
+        location: '用户研究',
+        excerpt: ''
+      },
+      {
+        id: 'by-content',
+        title: '季度回顾',
+        category: 'sessions',
+        location: '年度计划',
+        excerpt: '讨论了**预算**调整'
+      }
+    ],
+    hasMore: false,
+    unavailable: []
+  });
+  show([], [session('new', '今天的记录', null)]);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '访谈' } });
+  const located = await screen.findByRole('link', { name: /访谈准备/ });
+  expect(within(located).getByText('用户研究')).toBeTruthy();
+  const excerpted = screen.getByRole('link', { name: /季度回顾/ });
+  expect(within(excerpted).getByText('讨论了预算调整')).toBeTruthy();
+  expect(within(excerpted).getByTitle('年度计划')).toBeTruthy();
+});
+
 it('defers the return path of a search result outside recent history until session details load', async () => {
   source.search.mockResolvedValue({
     items: [{ id: 'old', title: '年初访谈', category: 'sessions' }],

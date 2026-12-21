@@ -36,6 +36,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { mobileSessionTitle } from '../desktop/mobileSessionTitle';
+import { homeExcerpt } from '../desktop/homeOverviewData';
 import { mobilePinnedFirst, MobileSessionListContext, MobileSessionRow } from './MobileSessionList';
 import { ProjectMark } from './ProjectAppearance';
 import { projectNavigationGroups, type NavigationProject } from './projectNavigationGroups';
@@ -60,6 +61,8 @@ export interface MobileSwitchTarget {
 
 type SwitchSession = Pick<SessionSummary, 'id' | 'title' | 'projectId' | 'liveRun'> & {
   supplemental?: boolean;
+  location?: string | undefined;
+  excerpt?: string | undefined;
 };
 type Group = {
   key: string;
@@ -147,6 +150,10 @@ function SessionLink({
   const activity =
     useSessionActivities().get(session.id)?.activity ??
     (waiting === undefined ? liveSessionActivity(session.liveRun) : null);
+  // A search hit carries the project it lives in and, for a content match, the
+  // matching message; the drawer must show why the session matched.
+  const excerpt = homeExcerpt(session.excerpt);
+  const detail = (excerpt !== sessionTitle(session) && excerpt) || session.location;
   return (
     <MobileSessionRow id={session.id}>
       <Link
@@ -165,6 +172,7 @@ function SessionLink({
         onClick={(event) => guardLink(event, layout)}
       >
         <span>{sessionTitle(session)}</span>
+        {detail && <small title={session.location}>{detail}</small>}
         {activity && (
           <small data-activity={activity}>
             {productStatusPresentation('task', activity).label}
