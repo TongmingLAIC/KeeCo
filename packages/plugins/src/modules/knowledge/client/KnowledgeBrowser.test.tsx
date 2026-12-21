@@ -85,6 +85,30 @@ it('marks a disabled base in the compact detail, matching the desktop detail', (
   expect(screen.getByText(/已停用/)).toBeTruthy();
 });
 
+it('surfaces a failed base status in the compact detail, matching the desktop header', () => {
+  queries.list.mockReturnValue({
+    data: [{ ...base, status: 'failed' }],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  });
+  const Frame = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
+  render(
+    <MemoryRouter>
+      <CompactKnowledgePanel
+        Frame={Frame as never}
+        LayoutSwitch={() => null}
+        QueryMessage={({ children }: { children: React.ReactNode }) => <div>{children}</div>}
+        onLocationChange={() => {}}
+      />
+    </MemoryRouter>
+  );
+  // The desktop header and mobile cover show a provisioning/failed status tag;
+  // the compact detail must not read a failed base as healthy.
+  fireEvent.click(screen.getByRole('button', { name: /产品手册/ }));
+  expect(screen.getByText(/失败/)).toBeTruthy();
+});
+
 it('shows the visibility in the compact detail, matching the desktop detail', () => {
   queries.list.mockReturnValue({
     data: [{ ...base, visibility: 'tenant' }],
