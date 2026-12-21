@@ -26,6 +26,8 @@ export const PROTOCOL_ROUTE_PROTOCOLS = [
   'ark.audio.generations',
   'volcengine.tts.http',
   'volcengine.tts-3.http',
+  'dashscope.audio-tts.http',
+  'dashscope.tts.http',
   'openai.audio.transcriptions',
   'dashscope.asr.realtime',
   'openai.audio.translations',
@@ -37,14 +39,16 @@ export type ProtocolRouteProtocol = (typeof PROTOCOL_ROUTE_PROTOCOLS)[number];
 
 /**
  * The wire formats one catalog type can be added as. Speech synthesis is one
- * type with two formats: the OpenAI-compatible endpoint, or Volcengine's own
+ * type with several formats: the OpenAI-compatible endpoint, or a vendor's own
  * HTTPS protocol (called by the trusted host, so it has no gateway ingress).
  */
 export const SPEECH_SYNTHESIS_PROTOCOL = 'openai.audio.speech' as const;
 export const SPEECH_SYNTHESIS_FORMATS = [
   { value: 'openai.audio.speech', label: 'OpenAI 兼容' },
   { value: 'volcengine.tts.http', label: '火山引擎 2.0' },
-  { value: 'volcengine.tts-3.http', label: '火山引擎 3.0' }
+  { value: 'volcengine.tts-3.http', label: '火山引擎 3.0' },
+  { value: 'dashscope.audio-tts.http', label: '阿里云 Qwen-Audio-TTS' },
+  { value: 'dashscope.tts.http', label: '阿里云 Qwen-TTS' }
 ] as const satisfies readonly { value: ProtocolRouteProtocol; label: string }[];
 export type SpeechSynthesisFormat = (typeof SPEECH_SYNTHESIS_FORMATS)[number]['value'];
 
@@ -52,9 +56,15 @@ export function isSpeechSynthesisFormat(value: unknown): value is SpeechSynthesi
   return SPEECH_SYNTHESIS_FORMATS.some((format) => format.value === value);
 }
 
-/** Volcengine's own protocols: no model-list endpoint, so ids are typed by hand. */
-export const isVolcengineSpeechProtocol = (value: unknown): boolean =>
-  value === 'volcengine.tts.http' || value === 'volcengine.tts-3.http';
+/**
+ * A speech protocol the host calls directly: no model-list endpoint, so ids
+ * are typed by hand.
+ */
+export const isHostSpeechProtocol = (value: unknown): boolean =>
+  value === 'volcengine.tts.http' ||
+  value === 'volcengine.tts-3.http' ||
+  value === 'dashscope.audio-tts.http' ||
+  value === 'dashscope.tts.http';
 
 const PROTOCOL_ALIAS: Record<string, ProtocolRouteProtocol> = Object.fromEntries(
   PROTOCOL_ROUTE_PROTOCOLS.flatMap((protocol) => [

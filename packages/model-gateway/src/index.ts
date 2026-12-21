@@ -222,6 +222,7 @@ export * from './native-binding.js';
 export { createEmbeddingClient } from '@keeco/model-adapters';
 export type { ModelMediaReader, ModelOutputWriter } from './dispatch.js';
 export { readPublicProviderOutput } from './provider-transport.js';
+export { readProviderMedia } from './media-read.js';
 export type {
   NativeModelCall,
   NativeModelRequest,

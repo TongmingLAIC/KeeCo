@@ -26,6 +26,8 @@ export const modelProtocolRoles = {
   'openai.audio.speech': 'audio',
   'volcengine.tts.http': 'audio',
   'volcengine.tts-3.http': 'audio',
+  'dashscope.audio-tts.http': 'audio',
+  'dashscope.tts.http': 'audio',
   'openai.audio.transcriptions': 'audio',
   'openai.audio.translations': 'audio'
 } as const;

@@ -83,6 +83,8 @@ export interface LocalPluginEngineHost {
   readonly kleinPlugins: KleinPluginHost | undefined;
   readonly appweavePlugins: AppWeaveHost | undefined;
   readonly knowledgeHost: KnowledgeSubscriptionHost | undefined;
+  /** The host's public-network channel, for a speech protocol whose audio is downloaded from a URL it names. */
+  readonly speechFetch: typeof fetch | undefined;
   readonly pluginProjectSource:
     | ((input: PluginEngineCall, value: unknown) => Promise<{ projectId: string; root: string }>)
     | undefined;
@@ -373,7 +375,10 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
                 store: host.catalogServices.get()!.catalog,
                 credentials: new ProviderCredentialResolver(await host.secrets.box()),
                 principal: actor,
-                assertCurrent: input.assertCurrent
+                assertCurrent: input.assertCurrent,
+                // A protocol whose audio is downloaded from a URL it names uses
+                // the host's own public-network channel.
+                fetchMedia: host.speechFetch
               };
               const resolved = await resolveGatewayTts(ttsOptions, ttsModel);
               if (resolved) {

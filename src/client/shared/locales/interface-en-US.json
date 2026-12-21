@@ -1294,6 +1294,7 @@
   "{{name}}，{{count}} 个会话_one": "{{name}}, {{count}} conversation",
   "{{name}}，{{count}} 项执行任务": "{{name}}, {{count}} active tasks",
   "{{nodes}} 个实体 · {{edges}} 条关系": "{{nodes}} entities · {{edges}} relationships",
+  "{{n}} 字符": "{{n}} characters",
   "{{n}} 毫秒": "{{n}} ms",
   "{{n}} 秒": "{{n}} s",
   "{{provider}} 认证配置已保存": "{{provider}} authentication settings saved",

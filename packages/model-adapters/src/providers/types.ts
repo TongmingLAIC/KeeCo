@@ -39,6 +39,8 @@ export const NON_LANGUAGE_PROTOCOLS = [
   'ark.audio.generations',
   'volcengine.tts.http',
   'volcengine.tts-3.http',
+  'dashscope.audio-tts.http',
+  'dashscope.tts.http',
   'openai.audio.transcriptions',
   'dashscope.asr.realtime',
   'openai.audio.translations'

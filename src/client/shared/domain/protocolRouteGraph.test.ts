@@ -9,6 +9,7 @@ import {
   hasCodingAgentNativeReady,
   hasOpenProtocolRoute,
   isGenerativeProtocolRouteProtocol,
+  isHostSpeechProtocol,
   isNativeChannelReady,
   isValidProtocolRouteEdge,
   nativeProtocolRouteProtocols,
@@ -22,6 +23,7 @@ import {
   protocolRouteUpstreamEndpoint,
   protocolRouteVerifyMarkerLabel,
   shouldAutoVerifyProtocolRouteChange,
+  SPEECH_SYNTHESIS_FORMATS,
   validateProtocolRouteGraph
 } from './protocolRouteGraph';
 
@@ -258,5 +260,35 @@ describe('protocolRouteGraph helpers', () => {
       ok: false,
       reason: '请至少开通一条原生协议边或转换通路边'
     });
+  });
+});
+
+// Speech synthesis is one catalog type offered in several wire formats. The
+// vendor-native ones are called by the trusted host, which has no model-list
+// endpoint to discover from, so their ids are always typed by hand.
+describe('speech synthesis formats', () => {
+  it('offers the OpenAI-compatible endpoint and each host-called vendor protocol', () => {
+    expect(SPEECH_SYNTHESIS_FORMATS.map(({ value }) => value)).toEqual([
+      'openai.audio.speech',
+      'volcengine.tts.http',
+      'volcengine.tts-3.http',
+      'dashscope.audio-tts.http',
+      'dashscope.tts.http'
+    ]);
+    for (const { value } of SPEECH_SYNTHESIS_FORMATS)
+      expect(PROTOCOL_ROUTE_PROTOCOLS).toContain(value);
+  });
+
+  it('treats every vendor-native speech protocol as typed by hand, and no other', () => {
+    for (const value of [
+      'volcengine.tts.http',
+      'volcengine.tts-3.http',
+      'dashscope.audio-tts.http',
+      'dashscope.tts.http'
+    ])
+      expect(isHostSpeechProtocol(value)).toBe(true);
+    expect(isHostSpeechProtocol('openai.audio.speech')).toBe(false);
+    expect(isHostSpeechProtocol('openai.chat')).toBe(false);
+    expect(isHostSpeechProtocol(undefined)).toBe(false);
   });
 });
