@@ -1,4 +1,5 @@
 export { knowledgeConsentCard } from './knowledge-actions.js';
+import { knowledgeCommand, knowledgeConfirmation } from './knowledge-actions.js';
 import { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
 export { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
 import { applicationEventHeaders } from '@keeco/channels';
@@ -42,6 +43,7 @@ export interface FeishuCredentials {
 interface FeishuMention {
   key?: unknown;
   id?: { open_id?: unknown };
+  name?: unknown;
 }
 
 interface FeishuEnvelope {
@@ -63,6 +65,7 @@ interface FeishuEnvelope {
       tenant_key?: unknown;
     };
     message?: {
+      create_time?: unknown;
       message_id?: unknown;
       chat_id?: unknown;
       chat_type?: unknown;
@@ -76,6 +79,7 @@ interface FeishuEnvelope {
 interface FeishuEvent {
   readonly appId: string;
   readonly tenantKey: string;
+  readonly senderTenantKey: string;
   readonly eventId: string;
   readonly messageId: string;
   readonly senderOpenId: string;
@@ -176,6 +180,7 @@ function parseMentions(raw: unknown): FeishuEvent['mentions'] {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw))
     throw new ChannelError('channel_invalid', 'Feishu message mentions must be an array.');
+  const keys = new Set<string>();
   return raw.map((mention: unknown) => {
     if (!mention || typeof mention !== 'object' || Array.isArray(mention))
       throw new ChannelError('channel_invalid', 'Feishu message mention entry must be an object.');
@@ -184,8 +189,15 @@ function parseMentions(raw: unknown): FeishuEvent['mentions'] {
       record.id && typeof record.id === 'object' && !Array.isArray(record.id)
         ? (record.id as { open_id?: unknown })
         : undefined;
+    const key = asText(record.key);
+    if (/^@_user_\d+$/.test(key)) {
+      if (keys.has(key))
+        throw new ChannelError('channel_invalid', 'Ambiguous Feishu message mention.');
+      keys.add(key);
+    }
     return {
-      key: asText(record.key),
+      key,
+      name: asText((mention as { name?: unknown }).name),
       id: { open_id: asText(idRecord?.open_id) }
     };
   });
@@ -198,6 +210,7 @@ function eventFromEnvelope(envelope: FeishuEnvelope): FeishuEvent {
       asText(envelope.header?.['tenant_key']),
       asText(envelope.event?.['sender']?.['tenant_key'])
     ]),
+    senderTenantKey: asText(envelope.event?.['sender']?.['tenant_key']).trim(),
     eventId: asText(envelope.header?.['event_id']).trim(),
     messageId: asText(envelope.event?.message?.message_id).trim(),
     senderOpenId: asText(envelope.event?.['sender']?.['sender_id']?.['open_id']),
@@ -210,12 +223,20 @@ function eventFromEnvelope(envelope: FeishuEnvelope): FeishuEvent {
   };
 }
 
-function postText(content: Record<string, unknown>, mention: (key: string) => string): string {
+function postText(
+  content: Record<string, unknown>,
+  mention: (key: string, fallback?: string) => string
+): string {
   const invalid = () => new ChannelError('channel_invalid', 'Invalid Feishu post content.');
   // The expanded content has structured at nodes. Raw Markdown may contain literal @ keys.
-  const rows = content['content'] ?? content['content_v2'];
+  const expanded = content['content'];
+  const rows =
+    Array.isArray(expanded) && !expanded.length
+      ? (content['content_v2'] ?? expanded)
+      : (expanded ?? content['content_v2']);
   if (!Array.isArray(rows)) throw invalid();
   const lines = [asText(content['title'])];
+  let hasText = !!lines[0]?.trim();
   for (const row of rows) {
     if (!Array.isArray(row)) throw invalid();
     const parts: string[] = [];
@@ -225,19 +246,43 @@ function postText(content: Record<string, unknown>, mention: (key: string) => st
       const text = asText(node['text']);
       switch (node['tag']) {
         case 'text':
-        case 'md':
-          parts.push(text);
+          hasText ||= !!text.trim();
+          parts.push(styledText(text, node['style']));
           break;
+        case 'md': {
+          const markdown = text.replace(/!\[[^\]\r\n]*\]\([^()\r\n]*\)/g, '[图片未读取]');
+          hasText ||= !!markdown.replaceAll('[图片未读取]', '').trim();
+          parts.push(markdown);
+          break;
+        }
         case 'at':
-          parts.push(mention(asText(node['user_id'])));
+          hasText ||= !!text.trim();
+          parts.push(mention(asText(node['user_id']), asText(node['user_name'])));
           break;
         case 'a': {
           const href = asText(node['href']);
-          parts.push(href && href !== text ? (text ? `[${text}](${href})` : href) : text);
+          const link = /^https?:\/\//i.test(href) && URL.canParse(href);
+          hasText ||= !!text.trim() || link;
+          parts.push(link && href !== text ? (text ? `[${text}](${href})` : href) : text);
           break;
         }
         case 'code_block':
+          hasText ||= !!text.trim();
           if (text.trim()) parts.push(['```' + asText(node['language']), text, '```'].join('\n'));
+          break;
+        case 'hr':
+          parts.push('---');
+          break;
+        case 'emotion': {
+          const emoji = asText(node['emoji_type']);
+          if (/^[A-Za-z0-9_-]{1,64}$/.test(emoji)) parts.push(`[${emoji}]`);
+          break;
+        }
+        case 'img':
+          parts.push('[图片未读取]');
+          break;
+        case 'media':
+          parts.push('[视频未读取]');
           break;
         default:
           parts.push(' ');
@@ -245,11 +290,22 @@ function postText(content: Record<string, unknown>, mention: (key: string) => st
     }
     lines.push(parts.join(''));
   }
-  return lines.join('\n');
+  return hasText ? lines.join('\n') : '';
+}
+
+function styledText(text: string, style: unknown) {
+  if (!text.trim() || !Array.isArray(style)) return text;
+  if (style.includes('bold')) text = `**${text}**`;
+  if (style.includes('italic')) text = `*${text}*`;
+  if (style.includes('lineThrough')) text = `~~${text}~~`;
+  if (style.includes('underline')) text = `<u>${text}</u>`;
+  return text;
 }
 
 function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOutcome {
   if (event.senderType !== 'user') return { ignored: 'unsupported_sender' };
+  if (event.tenantKey && event.senderTenantKey && event.tenantKey !== event.senderTenantKey)
+    return { ignored: 'external_sender' };
   if (event.messageType !== 'text' && event.messageType !== 'post')
     return { ignored: 'unsupported_message_type' };
   const botKeys = new Set<string>();
@@ -278,15 +334,22 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
     throw new ChannelError('channel_invalid', 'Feishu message content is not valid JSON.');
   }
   let mentioned = matchedBotMention;
-  const mention = (key: string) => {
-    if (!botKeys.has(key)) return key;
-    mentioned = true;
-    return '';
+  const mention = (key: string, fallback = '') => {
+    const entry = event.mentions.find((item) => item.key === key);
+    if (event.chatType === 'group' && botKeys.has(key)) {
+      mentioned = true;
+      return '';
+    }
+    const name = (asText(entry?.name) || fallback)
+      .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ')
+      .trim()
+      .slice(0, 128);
+    return name ? `@${name}` : /^@_user_\d+$/.test(key) ? key : '@成员';
   };
   const text =
     event.messageType === 'post'
       ? postText(content, mention)
-      : asText(content['text']).replace(/@_user_\d+/g, mention);
+      : asText(content['text']).replace(/@_user_\d+/g, (key) => mention(key));
   if (event.chatType === 'group' && !mentioned) return { ignored: 'bot_not_mentioned' };
   if (text.trim() === '') return { ignored: 'empty_message' };
   const accountId = firstNonEmpty([event.appId, credentials.appId]);
@@ -364,9 +427,41 @@ export function decodeFeishuEvent(
   const headerAppId = asText(envelope.header?.['app_id']);
   if (credentials.appId !== '' && headerAppId !== credentials.appId)
     throw new ChannelError('channel_event_unauthorized', 'Feishu event app id mismatch.');
-  if (asText(envelope.header?.['event_type']) !== RECEIVE_MESSAGE_EVENT)
-    return { ignored: 'unsupported_event' };
-  return normalize(eventFromEnvelope(envelope), credentials);
+  const eventType = asText(envelope.header?.['event_type']);
+  const signed =
+    credentials.encryptKey.trim() !== '' &&
+    credentials.appId.trim() !== '' &&
+    /^\d+$/.test(headers.timestamp) &&
+    validTimestamp(headers.timestamp, now, 300);
+  if (eventType === 'card.action.trigger') {
+    const interaction = signed && knowledgeConfirmation(envelope, Number(headers.timestamp) * 1000);
+    return interaction ? { interaction } : { ignored: 'unsupported_card_action' };
+  }
+  if (eventType !== RECEIVE_MESSAGE_EVENT) return { ignored: 'unsupported_event' };
+  const event = eventFromEnvelope(envelope);
+  const outcome = normalize(event, credentials);
+  if (!outcome.message) return outcome;
+  const command = knowledgeCommand(outcome.message.text);
+  if (!command) return outcome;
+  const created = asText(envelope.event?.message?.create_time);
+  if (
+    !signed ||
+    event.chatType !== 'p2p' ||
+    event.messageType !== 'text' ||
+    event.mentions.length !== 0 ||
+    !event.tenantKey ||
+    event.senderTenantKey !== event.tenantKey ||
+    !/^om_[\w-]{1,128}$/.test(event.messageId) ||
+    !/^oc_[\w-]{1,100}$/.test(event.chatId) ||
+    !/^ou_[\w-]{1,100}$/.test(event.senderOpenId) ||
+    !/^\d{13}$/.test(created) ||
+    Math.abs(now.getTime() - Number(created)) > 300_000
+  )
+    return { ignored: 'unsupported_knowledge_command' };
+  const { text: _text, provider: _provider, ...source } = outcome.message;
+  return {
+    interaction: { ...source, ...command, messageId: event.messageId, occurredAt: Number(created) }
+  };
 }
 
 export interface FeishuChannelAdapterOptions {
