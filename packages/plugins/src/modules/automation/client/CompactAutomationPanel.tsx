@@ -128,6 +128,14 @@ export function CompactAutomationPanel({
               {formatFrequency(fromAutomationTaskWire(selected).frequency)} ·{' '}
               {selected.enabled ? interfaceCopy('已开启') : interfaceCopy('已暂停')}
             </small>
+            {selected.enabled && (
+              // The list row and the desktop detail both surface the next
+              // occurrence; the selected detail must not drop it.
+              <small>
+                {interfaceCopy('下次执行 ')}
+                <span>{nextOccurrenceText(fromAutomationTaskWire(selected))}</span>
+              </small>
+            )}
             {/* The desktop detail and mobile list both date the last run; the
                 compact detail must not drop when the task last executed. */}
             <small>
