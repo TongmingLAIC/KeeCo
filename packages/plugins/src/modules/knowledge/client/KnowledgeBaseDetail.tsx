@@ -759,6 +759,11 @@ export function KnowledgeBaseDetail({
               {baseStatusLabels[base.status] ?? base.status}
             </Tag>
           )}
+          {base.description && (
+            // The desktop header shows base.description; the mobile book cover
+            // must not drop what the knowledge base is for.
+            <p className="mobile-knowledge-book-description">{base.description}</p>
+          )}
         </div>
       )}
       {browseOnly ? (

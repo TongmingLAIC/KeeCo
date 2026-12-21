@@ -514,6 +514,15 @@ describe('KnowledgeHubPage', () => {
     expect(cover?.textContent).toContain('失败');
   });
 
+  it('keeps the base description on the mobile book cover, matching the header', () => {
+    state.mobile = true;
+    renderKnowledgeHub('/knowledge?id=kb-1');
+    // The desktop header shows base.description (KnowledgeBaseDetail.tsx); the
+    // mobile book cover must not drop what the knowledge base is for.
+    const cover = window.document.querySelector('.mobile-knowledge-book');
+    expect(cover?.textContent).toContain('对外产品的使用手册');
+  });
+
   it('falls back to the detail query for an unlisted base deep link', () => {
     sharedMock.useKnowledgeBases.mockImplementation(() => ({
       data: [],
