@@ -415,6 +415,16 @@ describe('KnowledgeHubPage', () => {
     expect(screen.getAllByLabelText('搜索知识库').length).toBeGreaterThan(0);
   });
 
+  it('marks a disabled knowledge base in the listing, matching the detail', () => {
+    sharedMock.useKnowledgeBases.mockImplementation((scope: 'self' | 'tenant') => ({
+      data: scope === 'tenant' ? [baseFixture({ enabled: false })] : []
+    }));
+    renderKnowledgeHub();
+    // The detail and the compact preview mark a disabled base with 已停用; the
+    // merged listing must not present it as an active base by omitting state.
+    expect(screen.getByText(/已停用/)).toBeTruthy();
+  });
+
   it('keeps new knowledge bases private for users without content management', async () => {
     state.permissions.clear();
     renderKnowledgeHub();
