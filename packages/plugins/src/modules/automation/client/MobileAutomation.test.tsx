@@ -67,6 +67,33 @@ it('shows why a run failed or was skipped on the phone, matching the desktop res
   );
 });
 
+it('keeps the execution time of a finishedAt-only run on the phone', () => {
+  const finished: AutomationRunRecord = {
+    id: 'run-finished',
+    automationId: 'task',
+    automationName: '每周简报',
+    status: 'succeeded',
+    scheduledAt: '2026-11-13T09:00:00Z',
+    finishedAt: '2026-11-13T09:02:35Z'
+  };
+  const { container } = render(
+    <MemoryRouter>
+      <MobileRuns
+        tasks={[]}
+        runs={[finished]}
+        runPath={(id) => `/automations/runs/${id}`}
+        detailPath={(id) => `/automations/${id}`}
+        avatar={() => undefined}
+      />
+    </MemoryRouter>
+  );
+  // The desktop detail guards on startedAt||finishedAt and executionTime renders
+  // a finishedAt-only run; the phone list must not drop that run's time.
+  expect(container.querySelector('.mobile-automation-runs a')?.textContent).toContain(
+    executionTime(finished)
+  );
+});
+
 const task = {
   id: 'task-1',
   name: '每周简报',
