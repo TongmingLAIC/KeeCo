@@ -502,6 +502,18 @@ describe('KnowledgeHubPage', () => {
     expect(screen.getByText(/失败/)).toBeTruthy();
   });
 
+  it('surfaces a failed base status in the mobile book cover too, matching the header', () => {
+    state.mobile = true;
+    sharedMock.useKnowledgeBases.mockImplementation((scope: 'self' | 'tenant') => ({
+      data: scope === 'tenant' ? [baseFixture({ status: 'failed' })] : []
+    }));
+    renderKnowledgeHub('/knowledge?id=kb-1');
+    // The desktop header shows provisioning/failed status; the mobile book cover
+    // must keep it instead of only marking a disabled base.
+    const cover = window.document.querySelector('.mobile-knowledge-book');
+    expect(cover?.textContent).toContain('失败');
+  });
+
   it('falls back to the detail query for an unlisted base deep link', () => {
     sharedMock.useKnowledgeBases.mockImplementation(() => ({
       data: [],
