@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 
 import type { KnowledgeBase } from '@keeco/shared/api/types/knowledge';
 import { useAuth } from '@keeco/shared/auth';
+import { formatMaterialTime } from '@keeco/shared/domain/fileMetadata';
 import { useKnowledgeBases } from './hooks';
 
 import type { KnowledgeUIHost, KnowledgeSection } from './host';
@@ -51,6 +52,12 @@ export function KnowledgeEntries({
               <strong>{item.name}</strong>
               <small>
                 {item.itemCount} {interfaceCopy(' 篇文档')}
+                {item.updatedAt && (
+                  <>
+                    {' · '}
+                    <time dateTime={item.updatedAt}>{formatMaterialTime(item.updatedAt)}</time>
+                  </>
+                )}
                 {!item.enabled ? interfaceCopy(' · 已停用') : ''}
               </small>
             </span>
