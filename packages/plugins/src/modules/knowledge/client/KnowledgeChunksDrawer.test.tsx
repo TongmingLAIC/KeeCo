@@ -44,6 +44,22 @@ it('shows when the document was last updated, matching the document list', () =>
   expect(node).not.toBeNull();
 });
 
+it('dates when the document was created, not only when it last changed', () => {
+  render(
+    <KnowledgeChunksDrawer
+      scope="personal"
+      knowledgeBaseId="kb-1"
+      document={document}
+      canManage={false}
+      onClose={() => {}}
+    />
+  );
+  // The drawer dates the last update; the document read also returns createdAt,
+  // which the header must not drop.
+  expect(screen.getByText(/创建于/)).toBeTruthy();
+  expect(window.document.querySelector('time[datetime="2026-11-01T00:00:00Z"]')).not.toBeNull();
+});
+
 it('shows why a failed document failed, matching the document list', () => {
   render(
     <KnowledgeChunksDrawer
