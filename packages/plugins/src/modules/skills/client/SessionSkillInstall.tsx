@@ -436,6 +436,16 @@ function SkillSearch({
                   {display(item).name}
                 </Button>{' '}
                 {display(item).description}
+                {item.lastModifiedAt && (
+                  // The detail view dates the upstream skill with 更新于; the
+                  // search list must keep that freshness too.
+                  <small>
+                    {' · '}
+                    {copy('更新于 {{time}}', {
+                      time: formatFullDateTime(item.lastModifiedAt)
+                    })}
+                  </small>
+                )}
               </li>
             ))}
           </ul>

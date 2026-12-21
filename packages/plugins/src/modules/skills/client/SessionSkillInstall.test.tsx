@@ -1,12 +1,17 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { SkillHubDetail } from '@keeco/shared/api/types/skillHub';
+import type { SkillHubDetail, SkillHubSearchItem } from '@keeco/shared/api/types/skillHub';
 import { skillHubApi } from './api/skillHub';
 import { SessionSkillInstall } from './SessionSkillInstall';
 
 vi.mock('./api/skillHub', () => ({
-  skillHubApi: { detail: vi.fn(), listSources: vi.fn() }
+  skillHubApi: {
+    detail: vi.fn(),
+    listSources: vi.fn(),
+    search: vi.fn(),
+    searchRepositories: vi.fn()
+  }
 }));
 
 const detail: SkillHubDetail = {
@@ -82,4 +87,42 @@ it('shows who authored the skill and how many times it was installed', async () 
   mount();
   expect(await screen.findByText(/作者 周报小组/)).toBeTruthy();
   expect(screen.getByText(/128 次安装/)).toBeTruthy();
+});
+
+it('shows when a community search result was last updated', async () => {
+  const item: SkillHubSearchItem = {
+    sourceKey: 'community',
+    remoteAssetId: 'asset-two',
+    name: '日报写作',
+    description: '按要点写日报',
+    lastModifiedAt: '2026-12-03T09:00:00+08:00',
+    subscribeTimes: 4,
+    tags: [],
+    installed: null
+  };
+  vi.mocked(skillHubApi.listSources).mockResolvedValue({
+    data: [{ key: 'community', origin: 'community' }]
+  });
+  vi.mocked(skillHubApi.search).mockResolvedValue({
+    data: {
+      sourceKey: 'community',
+      page: 1,
+      rows: 12,
+      total: 1,
+      items: [item],
+      fetchedAt: '2026-12-04T00:00:00+08:00',
+      stale: false
+    }
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionSkillInstall start="search" scope="session-one" onClose={vi.fn()} />
+    </QueryClientProvider>
+  );
+  const input = await screen.findByRole('textbox', { name: '搜索社区技能' });
+  fireEvent.change(input, { target: { value: '日报' } });
+  fireEvent.submit(input.closest('form')!);
+  // The detail view dates the upstream skill with 更新于; the search list must
+  // not drop that same freshness when the user picks a result.
+  expect(await screen.findByText(/更新于 2026-12-03/)).toBeTruthy();
 });
