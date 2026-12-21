@@ -217,7 +217,9 @@ export async function databaseStatus(
     const applied = await pool.query<{ name: string; checksum: string }>(
       `SELECT name, checksum FROM ${quoteSchema(schema)}.keeco_schema_migrations`
     );
-    const actual = new Map(applied.rows.map((row) => [row.name, row.checksum]));
+    const actual = new Map(
+      applied.rows.map((row) => [legacyMigrationAliases.get(row.name) ?? row.name, row.checksum])
+    );
     if (
       !expected.length ||
       actual.size !== expected.length ||
@@ -238,6 +240,14 @@ export async function databaseStatus(
 }
 
 let migrationManifest: Promise<{ name: string; checksum: string }[]> | undefined;
+const legacyMigrationAliases = new Map([
+  ['1128_approval_argument_json.sql', '1135_approval_argument_json.sql'],
+  ['1128_enterprise_resource_grants.sql', '1132_enterprise_resource_grants.sql'],
+  ['1129_enterprise_resource_grants.sql', '1132_enterprise_resource_grants.sql'],
+  ['1129_enterprise_resource_requests.sql', '1133_enterprise_resource_requests.sql'],
+  ['1130_knowledge_linkee_delivery.sql', '1134_knowledge_linkee_delivery.sql']
+]);
+
 function releaseMigrations() {
   return (migrationManifest ??= (async () => {
     const directory = fileURLToPath(new URL('../../../migrations/', import.meta.url));
@@ -245,12 +255,14 @@ function releaseMigrations() {
       .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
       .sort();
     return Promise.all(
-      names.map(async (name) => ({
-        name,
-        checksum: createHash('sha256')
-          .update(await readFile(join(directory, name)))
-          .digest('hex')
-      }))
+      names
+        .filter((name) => !legacyMigrationAliases.has(name))
+        .map(async (name) => ({
+          name,
+          checksum: createHash('sha256')
+            .update(await readFile(join(directory, name)))
+            .digest('hex')
+        }))
     );
   })());
 }
@@ -323,12 +335,20 @@ export async function migrate(
       'ebdc7f0eef4aa0701ade0116ad859803b27ae44888253e6b974e75b4780c915b'
     ]
   ]);
-  const migrations = await Promise.all(
+  const allMigrations = await Promise.all(
     names.map(async (name) => {
       const sql = await readFile(join(directory, name), 'utf8');
       return { name, sql, checksum: createHash('sha256').update(sql).digest('hex') };
     })
   );
+  const allByName = new Map(allMigrations.map((migration) => [migration.name, migration]));
+  for (const [legacyName, currentName] of legacyMigrationAliases) {
+    const legacy = allByName.get(legacyName);
+    const current = allByName.get(currentName);
+    if (!legacy || !current || legacy.checksum !== current.checksum)
+      throw new Error(`Migration compatibility copy differs: ${legacyName}`);
+  }
+  const migrations = allMigrations.filter(({ name }) => !legacyMigrationAliases.has(name));
   const shipped0383 = (migration: { name: string; checksum: string }) =>
     parallel0383.get(migration.name) === migration.checksum;
   for (const [i, current] of migrations.entries()) {
@@ -344,13 +364,22 @@ export async function migrate(
   if (
     throughVersion !== undefined &&
     (!/^\d{4}$/.test(throughVersion) ||
-      !migrations.some(({ name }) => name.startsWith(`${throughVersion}_`)))
+      !allMigrations.some(({ name }) => name.startsWith(`${throughVersion}_`)))
   )
     throw new Error('Migration throughVersion must name an existing four-digit version');
+  const aliasesThroughVersion = new Set(
+    throughVersion === undefined
+      ? []
+      : [...legacyMigrationAliases]
+          .filter(([legacyName]) => legacyName.slice(0, 4) <= throughVersion)
+          .map(([, currentName]) => currentName)
+  );
   const selected =
     throughVersion === undefined
       ? migrations
-      : migrations.filter(({ name }) => name.slice(0, 4) <= throughVersion);
+      : migrations.filter(
+          ({ name }) => name.slice(0, 4) <= throughVersion || aliasesThroughVersion.has(name)
+        );
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -380,19 +409,25 @@ export async function migrate(
     const applied = await client.query<{ name: string; checksum: string }>(
       'SELECT name, checksum FROM keeco_schema_migrations ORDER BY name'
     );
-    const byName = new Map(migrations.map((m) => [m.name, m]));
+    const byName = allByName;
     for (const row of applied.rows) {
       if (byName.get(row.name)?.checksum !== row.checksum)
         throw new Error(`Applied migration differs or is missing: ${row.name}`);
     }
     const existing = new Set(applied.rows.map((row) => row.name));
+    for (const [legacyName, currentName] of legacyMigrationAliases)
+      if (existing.has(legacyName)) existing.add(currentName);
     // Reviewed additive hotfixes may ship before an unrelated pending branch.
     // Their checksums are still mandatory; they do not advance the sequential
     // migration frontier. Only use this marker for independent additive DDL.
     const independent = (name: string) =>
+      name === '1134_knowledge_linkee_delivery.sql' ||
       byName.get(name)?.sql.startsWith('-- keeco-independent-migration\n') === true;
-    const lastApplied = applied.rows.filter((row) => !independent(row.name)).at(-1)?.name;
-    const head = applied.rows.at(-1)?.name;
+    const normalizedApplied = applied.rows
+      .map((row) => legacyMigrationAliases.get(row.name) ?? row.name)
+      .sort();
+    const lastApplied = normalizedApplied.filter((name) => !independent(name)).at(-1);
+    const head = normalizedApplied.at(-1);
     if (throughVersion !== undefined && head && head.slice(0, 4) > throughVersion)
       throw new Error('Migration head is newer than the requested throughVersion');
     // The UUID v7 numeric-PK migrations rewrite existing rows. Never let an
