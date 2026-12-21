@@ -1419,7 +1419,25 @@ function TagEditView({
                         : {
                             label: '右上徽标',
                             value: badgeDisplay === 'show' ? previewTag.badge || '—' : '不显示'
-                          }
+                          },
+                      // The list has an 更新时间 column; the edit sidebar must
+                      // keep when the tag was created and last changed.
+                      ...(editingTag
+                        ? [
+                            {
+                              label: '创建时间',
+                              value: editingTag.createdAt
+                                ? formatFullDateTime(editingTag.createdAt)
+                                : '—'
+                            },
+                            {
+                              label: '更新时间',
+                              value: editingTag.updatedAt
+                                ? formatFullDateTime(editingTag.updatedAt)
+                                : '—'
+                            }
+                          ]
+                        : [])
                     ])
               ]}
             />

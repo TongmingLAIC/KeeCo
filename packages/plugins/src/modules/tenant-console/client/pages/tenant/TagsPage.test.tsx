@@ -268,6 +268,22 @@ describe('editId 参数驱动视图', () => {
     expect(screen.getByRole('button', { name: '返回标签列表' })).toBeTruthy();
   });
 
+  it('dates an existing tag in the edit sidebar, matching the list column', async () => {
+    const tag = makeTag({
+      id: '01917a3f-bb00-7000-8000-000000000098',
+      label: '带时间标签',
+      createdAt: '2026-11-01T00:00:00Z',
+      updatedAt: '2026-12-10T03:30:00Z'
+    });
+    mockRows.current = [tag];
+    mountPage(`/?editId=${tag.id}`);
+    // 列表有「更新时间」列；编辑视图的「相关信息」侧栏必须保留创建/更新时间，
+    // 否则打开后无法得知标签何时建立、何时改动。
+    await waitFor(() => expect(screen.getAllByText('带时间标签').length).toBeGreaterThan(0));
+    expect(screen.getByText('创建时间')).toBeTruthy();
+    expect(screen.getByText('更新时间')).toBeTruthy();
+  });
+
   it('返回按钮清除 editId 并回到列表', () => {
     mountPage('/?editId=new');
     expect(screen.getByText('新增标签')).toBeTruthy();
