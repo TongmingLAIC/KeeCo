@@ -131,6 +131,13 @@ export function CompactAutomationPanel({
             {/* The desktop detail shows 访问权限 and the mobile banner shows 执行权限;
                 the compact detail must not drop how the task may act. */}
             <small>{interfaceCopy(fromAutomationTaskWire(selected).permission)}</small>
+            {/* The desktop detail shows 完成后通知 and the mobile manage sheet
+                repeats it; the compact detail must not drop whether the owner is
+                notified. */}
+            <small>
+              {interfaceCopy('完成后通知')} ·{' '}
+              {interfaceCopy(selected.notifyOnCompletion ? '已开启' : '已关闭')}
+            </small>
             {selected.enabled && (
               // The list row and the desktop detail both surface the next
               // occurrence; the selected detail must not drop it.
