@@ -1,4 +1,6 @@
 import { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
+import { knowledgeCommand, knowledgeConfirmation } from './knowledge-actions.js';
+export { knowledgeConsentCard } from './knowledge-actions.js';
 export { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
 import { applicationEventHeaders } from '@keeco/channels';
 import { feishuMessagingApplication } from './messaging.js';
@@ -41,6 +43,7 @@ export interface FeishuCredentials {
 interface FeishuMention {
   key?: unknown;
   id?: { open_id?: unknown };
+  name?: unknown;
 }
 
 interface FeishuEnvelope {
@@ -62,6 +65,7 @@ interface FeishuEnvelope {
       tenant_key?: unknown;
     };
     message?: {
+      create_time?: unknown;
       message_id?: unknown;
       chat_id?: unknown;
       chat_type?: unknown;
@@ -75,6 +79,7 @@ interface FeishuEnvelope {
 interface FeishuEvent {
   readonly appId: string;
   readonly tenantKey: string;
+  readonly senderTenantKey: string;
   readonly eventId: string;
   readonly messageId: string;
   readonly senderOpenId: string;
@@ -86,7 +91,6 @@ interface FeishuEvent {
   readonly mentions: readonly FeishuMention[];
 }
 
-/** Legacy Outcome: exactly one of challenge / ignored / message. */
 type FeishuOutcome = Exclude<ChannelDecodeOutcome, { readonly binding: unknown }>;
 
 function asText(value: unknown): string {
@@ -172,10 +176,8 @@ function validSignature(
 function eventFromEnvelope(envelope: FeishuEnvelope): FeishuEvent {
   return {
     appId: asText(envelope.header?.['app_id']),
-    tenantKey: firstNonEmpty([
-      asText(envelope.header?.['tenant_key']),
-      asText(envelope.event?.['sender']?.['tenant_key'])
-    ]),
+    tenantKey: asText(envelope.header?.tenant_key).trim(),
+    senderTenantKey: asText(envelope.event?.sender?.tenant_key).trim(),
     eventId: asText(envelope.header?.['event_id']).trim(),
     messageId: asText(envelope.event?.message?.message_id).trim(),
     senderOpenId: asText(envelope.event?.['sender']?.['sender_id']?.['open_id']),
@@ -188,12 +190,29 @@ function eventFromEnvelope(envelope: FeishuEnvelope): FeishuEvent {
   };
 }
 
-function postText(content: Record<string, unknown>, mention: (key: string) => string): string {
+function styledText(text: string, style: unknown) {
+  if (!text.trim() || !Array.isArray(style)) return text;
+  if (style.includes('bold')) text = `**${text}**`;
+  if (style.includes('italic')) text = `*${text}*`;
+  if (style.includes('lineThrough')) text = `~~${text}~~`;
+  if (style.includes('underline')) text = `<u>${text}</u>`;
+  return text;
+}
+
+function postText(
+  content: Record<string, unknown>,
+  mention: (key: string, name?: string) => string
+): string {
   const invalid = () => new ChannelError('channel_invalid', 'Invalid Feishu post content.');
   // The expanded content has structured at nodes. Raw Markdown may contain literal @ keys.
-  const rows = content['content'] ?? content['content_v2'];
+  const expanded = content['content'];
+  const rows =
+    Array.isArray(expanded) && !expanded.length
+      ? (content['content_v2'] ?? expanded)
+      : (expanded ?? content['content_v2']);
   if (!Array.isArray(rows)) throw invalid();
   const lines = [asText(content['title'])];
+  let hasText = !!lines[0]?.trim();
   for (const row of rows) {
     if (!Array.isArray(row)) throw invalid();
     const parts: string[] = [];
@@ -203,19 +222,50 @@ function postText(content: Record<string, unknown>, mention: (key: string) => st
       const text = asText(node['text']);
       switch (node['tag']) {
         case 'text':
-        case 'md':
-          parts.push(text);
+          hasText ||= !!text.trim();
+          parts.push(styledText(text, node['style']));
           break;
-        case 'at':
-          parts.push(mention(asText(node['user_id'])));
+        case 'md': {
+          const markdown = text.replace(/!\[[^\]\r\n]*\]\([^()\r\n]*\)/g, '[图片未读取]');
+          hasText ||= !!markdown.replaceAll('[图片未读取]', '').trim();
+          parts.push(markdown);
           break;
+        }
+        case 'at': {
+          const label = mention(asText(node['user_id']), asText(node['user_name']));
+          hasText ||= !!label;
+          parts.push(label);
+          break;
+        }
         case 'a': {
           const href = asText(node['href']);
-          parts.push(href && href !== text ? (text ? `[${text}](${href})` : href) : text);
+          const link = /^https?:\/\//i.test(href) && URL.canParse(href);
+          hasText ||= !!text.trim() || link;
+          parts.push(
+            styledText(
+              link && href !== text ? (text ? `[${text}](${href})` : href) : text,
+              node['style']
+            )
+          );
           break;
         }
         case 'code_block':
+          hasText ||= !!text.trim();
           if (text.trim()) parts.push(['```' + asText(node['language']), text, '```'].join('\n'));
+          break;
+        case 'hr':
+          parts.push('---');
+          break;
+        case 'emotion': {
+          const emoji = asText(node['emoji_type']);
+          if (/^[A-Za-z0-9_-]{1,64}$/.test(emoji)) parts.push(`[${emoji}]`);
+          break;
+        }
+        case 'img':
+          parts.push('[图片未读取]');
+          break;
+        case 'media':
+          parts.push('[视频未读取]');
           break;
         default:
           parts.push(' ');
@@ -223,25 +273,30 @@ function postText(content: Record<string, unknown>, mention: (key: string) => st
     }
     lines.push(parts.join(''));
   }
-  return lines.join('\n');
+  return hasText ? lines.join('\n') : '';
 }
 
 function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOutcome {
   if (event.senderType !== 'user') return { ignored: 'unsupported_sender' };
+  // External chats can have a sender outside the enterprise receiving the event.
+  if (event.tenantKey && event.senderTenantKey && event.tenantKey !== event.senderTenantKey)
+    return { ignored: 'external_sender' };
   if (event.messageType !== 'text' && event.messageType !== 'post')
     return { ignored: 'unsupported_message_type' };
-  const botKeys = new Set<string>();
   if (event.chatType !== 'p2p') {
     if (event.chatType !== 'group' || !credentials.groupMentions)
       return { ignored: 'group_chat_not_enabled' };
     if (!credentials.botOpenId.trim()) return { ignored: 'bot_identity_unavailable' };
-    if (!Array.isArray(event.mentions))
-      throw new ChannelError('channel_invalid', 'Invalid Feishu message mentions.');
-    for (const entry of event.mentions) {
-      const key = asText(entry?.key);
-      if (entry?.id?.open_id === credentials.botOpenId && /^@_user_\d+$/.test(key))
-        botKeys.add(key);
-    }
+  }
+  if (!Array.isArray(event.mentions))
+    throw new ChannelError('channel_invalid', 'Invalid Feishu message mentions.');
+  const mentions = new Map<string, FeishuMention>();
+  for (const entry of event.mentions) {
+    const key = asText(entry?.key);
+    if (!/^@_user_\d+$/.test(key)) continue;
+    if (mentions.has(key))
+      throw new ChannelError('channel_invalid', 'Ambiguous Feishu message mention.');
+    mentions.set(key, entry);
   }
   let content: Record<string, unknown>;
   try {
@@ -253,22 +308,30 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
     throw new ChannelError('channel_invalid', 'Feishu message content is not valid JSON.');
   }
   let mentioned = false;
-  const mention = (key: string) => {
-    if (!botKeys.has(key)) return key;
-    mentioned = true;
-    return '';
+  const mention = (key: string, fallback = '') => {
+    const entry = mentions.get(key);
+    if (event.chatType === 'group' && entry?.id?.open_id === credentials.botOpenId) {
+      mentioned = true;
+      return '';
+    }
+    const name = (asText(entry?.name) || fallback)
+      .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ')
+      .trim()
+      .slice(0, 128);
+    if (name) return '@' + name;
+    return /^@_user_\d+$/.test(key) ? key : '@成员';
   };
   const text =
     event.messageType === 'post'
       ? postText(content, mention)
-      : asText(content['text']).replace(/@_user_\d+/g, mention);
+      : asText(content['text']).replace(/@_user_\d+/g, (key) => mention(key));
   if (event.chatType === 'group' && !mentioned) return { ignored: 'bot_not_mentioned' };
   if (text.trim() === '') return { ignored: 'empty_message' };
   const accountId = firstNonEmpty([event.appId, credentials.appId]);
   const message: InboundMessage = {
     provider: 'feishu',
     accountId,
-    providerTenantId: event.tenantKey,
+    providerTenantId: event.tenantKey || event.senderTenantKey,
     // Feishu can redeliver the same message under different event IDs.
     providerEventId: event.messageId || event.eventId,
     providerConversation: event.chatId,
@@ -339,9 +402,43 @@ export function decodeFeishuEvent(
   const headerAppId = asText(envelope.header?.['app_id']);
   if (credentials.appId !== '' && headerAppId !== credentials.appId)
     throw new ChannelError('channel_event_unauthorized', 'Feishu event app id mismatch.');
-  if (asText(envelope.header?.['event_type']) !== RECEIVE_MESSAGE_EVENT)
-    return { ignored: 'unsupported_event' };
-  return normalize(eventFromEnvelope(envelope), credentials);
+  const eventType = asText(envelope.header?.event_type);
+  // State-changing commands always require a recent signed delivery, even
+  // when the installation allows older events for ordinary conversation.
+  const signed =
+    credentials.encryptKey.trim() &&
+    credentials.appId.trim() &&
+    /^\d+$/.test(headers.timestamp) &&
+    validTimestamp(headers.timestamp, now, 300);
+  if (eventType === 'card.action.trigger') {
+    const interaction = signed && knowledgeConfirmation(envelope, Number(headers.timestamp) * 1000);
+    return interaction ? { interaction } : { ignored: 'unsupported_card_action' };
+  }
+  if (eventType !== RECEIVE_MESSAGE_EVENT) return { ignored: 'unsupported_event' };
+  const event = eventFromEnvelope(envelope);
+  const outcome = normalize(event, credentials);
+  if (!outcome.message) return outcome;
+  const command = knowledgeCommand(outcome.message.text);
+  if (!command) return outcome;
+  const created = asText(envelope.event?.message?.create_time);
+  if (
+    !signed ||
+    event.chatType !== 'p2p' ||
+    event.messageType !== 'text' ||
+    event.mentions.length ||
+    !event.tenantKey ||
+    event.senderTenantKey !== event.tenantKey ||
+    !/^om_[\w-]{1,128}$/.test(event.messageId) ||
+    !/^oc_[\w-]{1,100}$/.test(event.chatId) ||
+    !/^ou_[\w-]{1,100}$/.test(event.senderOpenId) ||
+    !/^\d{13}$/.test(created) ||
+    Math.abs(now.getTime() - Number(created)) > 300_000
+  )
+    return { ignored: 'unsupported_knowledge_command' };
+  const { text: _text, provider: _provider, ...source } = outcome.message;
+  return {
+    interaction: { ...source, ...command, messageId: event.messageId, occurredAt: Number(created) }
+  };
 }
 
 export interface FeishuChannelAdapterOptions {
@@ -620,6 +717,15 @@ export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions)
           body,
           new Date()
         );
+        if (
+          outcome.interaction &&
+          outcome.interaction.action !== 'knowledge.off' &&
+          !view.appSecret.trim()
+        )
+          throw new ChannelError(
+            'channel_event_credentials',
+            'Feishu delivery credentials unavailable.'
+          );
         await options.captureInstallation?.(view.tenantId);
         return outcome;
       }

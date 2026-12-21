@@ -10,6 +10,8 @@ export {
 export {
   HostBundleOwner,
   initializeHostBundle,
+  inheritedMobileStops,
+  mobileReviewDomains,
   hostBundleRestoreFilter,
   isHostBundleInstallation
 } from './host-bundle-owner.js';

@@ -5,6 +5,7 @@ const sources = [
   ['waiting', '有事在等我', 'sessions.waiting@1', true],
   ['goals', '交办的事有结果了', 'sessions.goal-state@1', true],
   ['todos', '待办快到期了', 'todos.due@1', true],
+  ['feishu-todos', '关联飞书的待办变更', 'todos.feishu-changes@1', false],
   ['calendar', '日程有变动或冲突', 'calendar.changes@1', true],
   ['decisions', '决定变更', 'highlights.decision-change@1', false],
   ['shared', '会话新动态', 'sessions.shared-activity@1', false]

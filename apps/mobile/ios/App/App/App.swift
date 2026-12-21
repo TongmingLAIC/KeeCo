@@ -35,8 +35,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    KeeDeviceFacilities.prepareCapabilities()
     UNUserNotificationCenter.current().delegate = self
+    KeeCarrierAccess.launch()
+    KeeDeviceFacilities.prepareCapabilities()
+    KeeExportProgress.retireInterrupted()
     #if KEECO_NATIVE_TEST_HOST
     // NativeTests build configuration ONLY (derived from Debug; see
     // project.pbxproj and the App scheme's TestAction). The isolated XCTest
@@ -65,11 +67,33 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
   }
 
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-    KeeTodoReminders.captureOpen(response); completionHandler()
+    KeeTodoReminders.captureOpen(response)
+    Task { @MainActor in KeeCarrierAccess.capture(response); completionHandler() }
   }
   func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
     let identifier = notification.request.identifier
-    completionHandler(identifier.hasPrefix("keeco.todo.") || identifier.hasPrefix("keeco.device.") ? [.banner,.sound] : [])
+    if identifier == KeeCarrierAccess.notification || identifier == KeeCarrierAccess.warning {
+      Task { @MainActor in
+        let access = KeeCarrierAccess.current
+        completionHandler(access != nil && access?.authorized != true ? [.banner, .sound] : [])
+      }
+      return
+    }
+    completionHandler(Self.presentation(for: identifier, screenTime: KeeDeviceScreenTime.store))
+  }
+
+  func applicationProtectedDataWillBecomeUnavailable(_ application: UIApplication) {
+    KeeCarrierAccess.current?.close()
+  }
+
+  func application(_ application: UIApplication, shouldAllowExtensionPointIdentifier identifier: UIApplication.ExtensionPointIdentifier) -> Bool {
+    identifier != .keyboard || !KeeWiFiEditor.isEditing
+  }
+
+  static func presentation(for identifier: String, screenTime: KeeScreenTimeStore?) -> UNNotificationPresentationOptions {
+    let allowed = identifier.hasPrefix("keeco.todo.") || identifier.hasPrefix("keeco.device.")
+      || (identifier.hasPrefix("keeco.screen.") && (try? screenTime?.permitsNotice(identifier)) == true)
+    return allowed ? [.banner, .sound] : []
   }
 
   func applicationWillTerminate(_ application: UIApplication) {
@@ -89,14 +113,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 }
 
 @available(iOS 16.0, *)
-struct OpenKeeCoIntent: AppIntent {
-  static var title: LocalizedStringResource = "打开 KeeCo"
-  static var openAppWhenRun: Bool { true }
-  static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
-  func perform() async throws -> some IntentResult { .result() }
-}
-
-@available(iOS 16.0, *)
 struct KeeCoShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
@@ -104,5 +120,30 @@ struct KeeCoShortcuts: AppShortcutsProvider {
       phrases: ["打开 \(.applicationName)", "进入 \(.applicationName) 会话"],
       shortTitle: "打开 KeeCo",
       systemImageName: "bubble.left.and.bubble.right")
+    AppShortcut(
+      intent: KeeDraftPhotoIntent(),
+      phrases: ["用 \(.applicationName) 拍照", "拍照添加到 \(.applicationName) 草稿"],
+      shortTitle: "拍照",
+      systemImageName: "camera")
+    AppShortcut(
+      intent: KeeDraftPhotosIntent(),
+      phrases: ["用 \(.applicationName) 选照片", "选择照片加入 \(.applicationName) 草稿"],
+      shortTitle: "选照片或视频",
+      systemImageName: "photo.on.rectangle")
+    AppShortcut(
+      intent: KeeDraftFileIntent(),
+      phrases: ["用 \(.applicationName) 选文件", "选择文件加入 \(.applicationName) 草稿"],
+      shortTitle: "选文件",
+      systemImageName: "folder")
+    AppShortcut(
+      intent: OpenKeeSystemEntryIntent(),
+      phrases: ["查看 \(.applicationName) 的 \(\.$entry)", "打开 \(.applicationName) 功能"],
+      shortTitle: "查看 KeeCo 功能",
+      systemImageName: "square.grid.2x2")
+    AppShortcut(
+      intent: ManageKeeSearchIntent(),
+      phrases: ["管理 \(.applicationName) 的系统搜索入口"],
+      shortTitle: "管理系统搜索入口",
+      systemImageName: "magnifyingglass")
   }
 }

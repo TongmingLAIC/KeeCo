@@ -193,14 +193,27 @@ const deviceOwnerKind = (database: SessionSqliteDatabase) => async (): Promise<P
 
 /** The device host's projects over a database whose schema is already current. */
 export function sqliteProjects(database: ProjectsSqliteDatabase): SqlProjects {
+  // Recheck the migration receipt on each open. Keep neither the initiating
+  // request's async context nor any actor's authority after preparation.
+  let preparation: Promise<void> | 'ready' | undefined;
   return new SqlProjects(sqliteEngine(database), {
     owner: deviceOwnerKind(database),
     // The device host owns the workspace folders on disk, so it answers deletion.
     deletion: true,
-    prepare: () =>
-      migrateLocalOwnerTables(database, 'projects', [
-        { table: 'projects', legacyColumn: 'owner_account_id', ownerColumn: 'owner_id' }
-      ]),
+    async prepare() {
+      if (preparation === 'ready') return;
+      if (preparation) return preparation;
+      try {
+        preparation = migrateLocalOwnerTables(database, 'projects', [
+          { table: 'projects', legacyColumn: 'owner_account_id', ownerColumn: 'owner_id' }
+        ]);
+        await preparation;
+        preparation = 'ready';
+      } catch (error) {
+        preparation = undefined;
+        throw error;
+      }
+    },
     ...(database.withCommitGuard
       ? {
           fence: sqliteCommitFence(

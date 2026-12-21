@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.telephony.TelephonyManager
+import android.service.notification.Condition
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -27,8 +28,6 @@ internal interface KeecoDeviceOperation {
     val settings: Intent
     /** A request a system app carries out in place of this app. */
     val handoff: Intent?
-    /** The confirm can name the one item only once access is allowed, so it is asked again then. */
-    val reconfirms: Boolean get() = false
     val pictured: Boolean get() = false
     /** The one item the confirm is about, for the person to see. Never called on the main thread. */
     fun preview(): android.graphics.Bitmap? = null
@@ -41,14 +40,33 @@ internal class KeecoDeviceFile(val bytes: ByteArray, val mediaType: String, val 
 
 /** The switches only the system's shell identity may flip, reached through the person's own Shizuku grant. */
 interface KeecoPrivilegedSettings {
-    val ready: Boolean
-    fun write(key: String, value: Boolean): Boolean
+    val session: String?
+    fun write(session: String, key: String, value: Boolean, beforeWrite: () -> Unit): Boolean
+}
+
+/** Each advanced switch is bound to the connection and current value shown on the device. */
+internal class KeecoPrivilegedReview(val session: String, val previous: Boolean) {
+    private var used = false
+    @Synchronized fun consume(connection: String?, current: Any?): Boolean {
+        if (used) return false
+        used = true
+        return session == connection && previous == current
+    }
 }
 
 /** The closed catalogue of system settings. A caller names a setting by a catalogue key only, so
  *  no request can reach a system key that is not listed here. */
-internal class KeecoDeviceSettings(private val context: Context, val action: String, private val input: JSONObject) : KeecoDeviceOperation {
+internal class KeecoDeviceSettings(private val context: Context, val action: String, private val input: JSONObject,
+                                  private val beforeWrite: () -> Unit) : KeecoDeviceOperation {
     companion object {
+        private const val DND = "focus.do-not-disturb"
+        internal fun interruption(filter: Int) = when (filter) {
+            NotificationManager.INTERRUPTION_FILTER_ALL -> "all" to false
+            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "priority" to true
+            NotificationManager.INTERRUPTION_FILTER_ALARMS -> "alarms" to true
+            NotificationManager.INTERRUPTION_FILTER_NONE -> "none" to true
+            else -> "unknown" to null
+        }
         val actions = listOf("settings.read", "settings.set", "settings.open")
         private val names = linkedMapOf(
             "display.brightness" to "屏幕亮度", "display.screen-timeout" to "自动锁屏时间", "display.dark-mode" to "深色模式",
@@ -79,10 +97,12 @@ internal class KeecoDeviceSettings(private val context: Context, val action: Str
     private val audio get() = context.getSystemService(AudioManager::class.java)
     private val notices get() = context.getSystemService(NotificationManager::class.java)
 
+    val privilegedWrite = action == "settings.set" && key in writesPrivileged
+    private var review: KeecoPrivilegedReview? = null
+
     init {
         require(action in actions)
-        // The system lets no ordinary app flip these; without the privileged lane only the person can, on the system's own page.
-        if (action == "settings.set" && key !in streams && key !in writesSystem && key !in writesPolicy && privileged?.ready != true) throw KeecoDeviceData.Refused("settings_panel_required")
+        if (privilegedWrite && privileged?.session == null) throw KeecoDeviceData.Refused("settings_panel_required")
     }
 
     override val confirms get() = action == "settings.set"
@@ -90,7 +110,14 @@ internal class KeecoDeviceSettings(private val context: Context, val action: Str
     override val scope: String
         get() {
             fun shown(value: Any?) = when (value) { true -> "开"; false -> "关"; "normal" -> "响铃"; "vibrate" -> "振动"; "silent" -> "静音"; null -> "未知"; else -> value.toString() }
-            return names[key] + "\n" + shown(read(key!!)) + " → " + shown(target)
+            val current = read(key!!)
+            val change = names[key] + "\n" + shown(current) + " → " + shown(target)
+            if (!privilegedWrite) return change
+            val session = privileged?.session ?: throw KeecoDeviceData.Refused("settings_panel_required")
+            check(review == null && current is Boolean)
+            review = KeecoPrivilegedReview(session, current)
+            val warning = if (key.startsWith("network.")) "\n切换后可能断网或断开已连接的设备。" else ""
+            return "仅本次允许 KeeCo 通过 Shizuku 修改系统设置。\n" + change + warning
         }
     override val permissions get() = emptyArray<String>()
     override val granted: Boolean
@@ -111,26 +138,87 @@ internal class KeecoDeviceSettings(private val context: Context, val action: Str
             else -> Settings.ACTION_BATTERY_SAVER_SETTINGS
         })
 
+    fun currentValue(): Any? = key?.let(::read)
+
+    // Automatic rules are scoped to the caller. Never inspect rule names, conditions or other apps.
+    private fun ownRule(): String? {
+        if (Build.VERSION.SDK_INT < 35) return null
+        return runCatching {
+            if (!notices.isNotificationPolicyAccessGranted) return null
+            val own = notices.automaticZenRules.entries.singleOrNull()
+            val state = when {
+                own == null -> "unknown"
+                !own.value.isEnabled -> "disabled"
+                else -> when (notices.getAutomaticZenRuleState(own.key)) {
+                    Condition.STATE_TRUE -> "active"
+                    Condition.STATE_FALSE -> "inactive"
+                    else -> "unknown"
+                }
+            }
+            state.takeIf { notices.isNotificationPolicyAccessGranted }
+        }.getOrNull()
+    }
+
+    private fun snapshot(name: String, field: String) = JSONObject().put("key", name).apply {
+        if (name == DND) {
+            val (filter, enabled) = interruption(runCatching { notices.currentInterruptionFilter }.getOrDefault(0))
+            put("filter", filter)
+            enabled?.let { put(field, it) }
+            ownRule()?.let { put("ownRule", it) }
+        } else read(name)?.let { put(field, it) }
+    }
+
+    fun afterReturn(previous: Any?): JSONObject? {
+        val name = key ?: return null
+        return snapshot(name, "current").put("previous", previous).takeIf { it.has("current") }
+    }
+
     override fun perform(): JSONObject {
         if (action == "settings.read") return JSONObject().put("data", JSONObject().put("settings", JSONArray(keys.map { name ->
-            JSONObject().put("key", name).apply { read(name)?.let { put("value", it) } }
+            snapshot(name, "value")
         })))
         check(action == "settings.set" && granted)
-        val name = key!!; val previous = read(name) ?: error("unreadable")
+        val name = key!!
+        if (privilegedWrite) return applyPrivileged(name)
+        val previous = read(name) ?: error("unreadable")
         val resolver = context.contentResolver
-        if (name in writesPrivileged) {
-            if (privileged?.write(name, target as Boolean) != true) throw KeecoDeviceData.Refused("settings_panel_required")
-            // The system applies these a moment after the request returns.
-            val deadline = android.os.SystemClock.elapsedRealtime() + 4000
-            while (read(name) != target && android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(100)
-        } else when (name) {
+        beforeWrite()
+        when (name) {
             "display.brightness" -> check(Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, Math.round((target as Int) * 255 / 100f)))
             "display.screen-timeout" -> check(Settings.System.putInt(resolver, Settings.System.SCREEN_OFF_TIMEOUT, (target as Int) * 1000))
             "sound.ringer-mode" -> audio.ringerMode = when (target) { "silent" -> AudioManager.RINGER_MODE_SILENT; "vibrate" -> AudioManager.RINGER_MODE_VIBRATE; else -> AudioManager.RINGER_MODE_NORMAL }
             "focus.do-not-disturb" -> notices.setInterruptionFilter(if (target == true) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL)
             else -> streams.getValue(name).let { stream -> audio.setStreamVolume(stream, Math.round((target as Int) * audio.getStreamMaxVolume(stream) / 100f), 0) }
         }
-        return JSONObject().put("data", JSONObject().put("key", name).put("previous", previous).put("current", read(name) ?: error("unreadable")))
+        if (name == DND) {
+            val deadline = android.os.SystemClock.elapsedRealtime() + 1200
+            while (granted && read(name) != target && android.os.SystemClock.elapsedRealtime() < deadline)
+                android.os.SystemClock.sleep(100)
+        }
+        return JSONObject().put("data", afterReturn(previous) ?: error("unreadable"))
+    }
+
+    private fun applyPrivileged(name: String): JSONObject {
+        val approved = checkNotNull(review)
+        review = null
+        val client = privileged ?: throw KeecoDeviceData.Refused("settings_panel_required")
+        var attempted = false
+        val accepted = client.write(approved.session, name, target as Boolean) {
+            val current = read(name)
+            if (privileged !== client || !approved.consume(client.session, current))
+                throw KeecoDeviceData.Refused("target_changed")
+            beforeWrite()
+            attempted = true
+        }
+        if (!attempted) throw KeecoDeviceData.Refused("settings_panel_required")
+        check(accepted)
+        // The system applies some changes asynchronously. Lost contact after dispatch is inconclusive.
+        val deadline = android.os.SystemClock.elapsedRealtime() + 4000
+        while (client.session == approved.session && read(name) != target && android.os.SystemClock.elapsedRealtime() < deadline)
+            android.os.SystemClock.sleep(100)
+        val data = checkNotNull(afterReturn(approved.previous))
+        check(privileged === client && client.session == approved.session && data.opt("current") == target)
+        return JSONObject().put("data", data)
     }
 
     /** The current value in catalogue terms, or null when this device cannot tell. */
@@ -141,7 +229,7 @@ internal class KeecoDeviceSettings(private val context: Context, val action: Str
             "display.screen-timeout" -> (Settings.System.getInt(resolver, Settings.System.SCREEN_OFF_TIMEOUT) / 1000).takeIf { it in 15..3600 }
             "display.dark-mode" -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
             "sound.ringer-mode" -> when (audio.ringerMode) { AudioManager.RINGER_MODE_SILENT -> "silent"; AudioManager.RINGER_MODE_VIBRATE -> "vibrate"; else -> "normal" }
-            "focus.do-not-disturb" -> notices.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+            DND -> interruption(notices.currentInterruptionFilter).second
             "network.wifi" -> (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).isWifiEnabled
             "network.bluetooth" -> Settings.Global.getInt(resolver, Settings.Global.BLUETOOTH_ON) == 1
             "network.mobile-data" -> if (Build.VERSION.SDK_INT >= 26) context.getSystemService(TelephonyManager::class.java).isDataEnabled else null

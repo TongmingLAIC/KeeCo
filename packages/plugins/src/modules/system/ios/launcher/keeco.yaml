@@ -1,0 +1,62 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-launcher
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 系统搜索
+  description: 由你选择是否在 Spotlight 中发布相机、系统分享、日历、设备权限及 3 个本机新草稿入口。只发布固定的功能名称与说明，不索引个人内容。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS system search
+      description: Choose whether to publish shortcuts for Camera, system sharing, Calendar, device permissions and three new local draft actions to Spotlight. Only fixed labels and descriptions are indexed. Personal content stays out of the index.
+  tags:
+    zh-CN:
+      - iOS
+      - Spotlight
+      - 系统搜索
+      - 新草稿
+    en:
+      - iOS
+      - Spotlight
+      - System search
+      - New draft
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-launcher
+        name: '@keeco/plugins/ios-launcher'
+  platforms: [ios]
+  operations:
+    systemSearch.status:
+      kind: application
+      entry: keeco-system-ios-launcher
+      version: 1.0.0
+      title: 查看系统搜索偏好
+      description: 仅本人可查看 KeeCo 的发布偏好。实际搜索结果由 iOS 决定。
+      operation: systemSearch.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/systemSearch.status
+      permissions:
+        device:
+          resourceType: device
+          action: systemSearch.status
+    systemSearch.set:
+      kind: application
+      entry: keeco-system-ios-launcher
+      version: 1.0.0
+      title: 设置系统搜索入口
+      description: 仅本人可向 Spotlight 发布或移除这 7 个入口。新草稿入口提供拍照、选照片或视频、选文件，不自动发送。成功仅表示系统已接受请求。
+      operation: systemSearch.set
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/systemSearch.set
+      permissions:
+        device:
+          resourceType: device
+          action: systemSearch.set

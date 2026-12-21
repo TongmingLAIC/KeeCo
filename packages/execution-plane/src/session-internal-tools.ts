@@ -1,3 +1,4 @@
+import { catalogDiscoveryTools } from '@keeco/contracts';
 import { sessionHumanInputTool } from '@keeco/plugins/sessions';
 import { meetingSessionOwnedTools } from '@keeco/plugins/meeting/portable';
 
@@ -5,7 +6,7 @@ import { meetingSessionOwnedTools } from '@keeco/plugins/meeting/portable';
 export const SESSION_CONVERSATION_TOOLS: ReadonlySet<string> = new Set([
   'tools.load',
   sessionHumanInputTool.id,
-  'catalog.search',
+  ...catalogDiscoveryTools,
   'catalog.result',
   'agent.plan',
   'agent.finish',

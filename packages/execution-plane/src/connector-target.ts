@@ -33,6 +33,7 @@ import {
   type ConnectionInvocationService,
   type ConnectionInvocationAuthorityContext,
   type ConnectorAdapter,
+  type ConnectorAttachments,
   type ConnectorRegistry,
   type ConnectionsService,
   type ConnectorOperation
@@ -78,6 +79,14 @@ class ConnectorToolError extends Error {
 
 export interface ConnectorToolTargetOptions {
   store: RunStore;
+  attachmentsFor?(
+    run: RunRecord,
+    connectorId: string,
+    operationId: string,
+    args: unknown,
+    key: string,
+    signal?: AbortSignal
+  ): (ConnectorAttachments & { revalidate(): Promise<void> }) | undefined;
   /**
    * The credential seam's authorization service, resolved LAZILY: both
    * entrypoints compose the target before (or independently of) the credential
@@ -414,7 +423,17 @@ export class ConnectorToolTarget implements ExecutionTarget {
           'external-unknown';
         let effectStarted = false;
         try {
+          const idempotencyKey = native ? command.idempotencyKey : call!.idempotencyKey;
+          const attachments = this.options.attachmentsFor?.(
+            run,
+            parsed.connectorId,
+            parsed.operationId,
+            arguments_,
+            idempotencyKey,
+            runtime?.signal
+          );
           const result = await connectionLane.invoke({
+            ...(attachments ? { attachments } : {}),
             resolveBinding: async (resolve) => {
               const choice = native
                 ? await this.options.store.readNativeConnectionChoice(native)
@@ -484,11 +503,16 @@ export class ConnectorToolTarget implements ExecutionTarget {
                 );
               return winner;
             },
-            ...(installedBinding
+            ...(installedBinding ? { connectionId: sealed.connector.connectionId! } : {}),
+            ...(installedBinding || attachments
               ? {
-                  connectionId: sealed.connector.connectionId!,
-                  validateResourceAuthority: (authority: ConnectionInvocationAuthorityContext) =>
-                    validateInstalledBinding!({ run, tool: sealed, authority })
+                  validateResourceAuthority: async (
+                    authority: ConnectionInvocationAuthorityContext
+                  ) => {
+                    await attachments?.revalidate();
+                    if (installedBinding)
+                      await validateInstalledBinding!({ run, tool: sealed, authority });
+                  }
                 }
               : {}),
             scope: { tenantId: run.tenantId, userId: principal.subject.id },
@@ -502,7 +526,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
               attemptId: command.attemptId,
               generation: command.leaseGeneration,
               operationVersion: sealed.capabilityVersion,
-              idempotencyKey: native ? command.idempotencyKey : call!.idempotencyKey,
+              idempotencyKey,
               ...(native
                 ? {
                     nativeTool: native,

@@ -1,11 +1,11 @@
+import { MobileSessionSwitcher } from '../session/MobileSessionSwitcher';
+import { useMobileSwitchHistory } from './useMobileSwitchHistory';
 import { settingsEntryState } from '../settings/settingsNavigation';
 import { Button, IconButton } from '@keeco/components/basic';
 import { SidebarQuickAction } from '@keeco/components/advanced/SidebarNavigation';
-import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import capabilities from '@keeco/shared/assets/mobile/sidebar/capabilities.svg';
 import { MobileWordmark } from '@keeco/components/mobile/MobileWordmark';
-import { projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
@@ -14,8 +14,8 @@ import { SpectrumIcon, type SpectrumIconName } from '@keeco/shared/icons/Spectru
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { marketRootPath } from '@keeco/shared/menu/marketRoutes';
 import './TabletNavigation.css';
-import { PanelLeft, Search, Plus } from 'lucide-react';
-import { useContext, useState, type MouseEvent } from 'react';
+import { PanelLeft, Search, Plus, ChevronDown, House, Smartphone } from 'lucide-react';
+import { type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import {
   homeDeviceParams,
@@ -24,11 +24,9 @@ import {
   peerHomePath
 } from '../desktop/isDesktopHome';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
-import { MobileHistoryMore } from '../session/MobileHistoryMore';
 import { MobileSessionListContext, useMobileSessionList } from '../session/MobileSessionList';
-import { CreateProjectDialog } from '../session/ProjectControls';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
-import { sessionReturnPath } from '../session/sessionReturnPath';
+import { mobileNavigationDevice, sessionReturnPath } from '../session/sessionReturnPath';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import type { WorkspaceNavEntry } from './workspaceNavEntries';
 
@@ -60,9 +58,7 @@ export function WorkspaceMobileNav({
   const navigate = useNavigate();
   const { status, user } = useAuth();
   const { requestLogin } = useAuthChallenge();
-  const [creating, setCreating] = useState(false);
   const recent = history?.recentHistory;
-  const catalog = recent?.home?.catalog;
   const beforeNavigate = () => {
     if (history?.beforeNavigate?.() === false) return false;
     if (!tablet && history?.historyOpen) history.toggleHistory();
@@ -73,16 +69,11 @@ export function WorkspaceMobileNav({
   };
   const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
   const params = new URLSearchParams(location.search);
-  const device = params.get(/^\/session\//.test(location.pathname) ? 'device' : 'homeDevice') ?? '';
+  const device = mobileNavigationDevice(location);
   const peer = !tablet && device;
   const projects = peer && peerDirectoryView(params) === 'projects';
-  const directory = params.get('navigation') === 'projects';
-  const local =
-    !tablet &&
-    !device &&
-    !directory &&
-    status === 'authenticated' &&
-    !!history?.mobileSidebarHistory;
+  const local = !tablet && !device && status === 'authenticated';
+  const switchHistory = useMobileSwitchHistory(local);
   const list = useMobileSessionList({
     sessions: local ? (recent?.sessions ?? []) : [],
     active: local && !!history?.historyOpen,
@@ -101,45 +92,89 @@ export function WorkspaceMobileNav({
       : returnTo?.startsWith('/?') || returnTo === '/'
         ? returnTo
         : '/';
-  const content = (
+  if (local) {
+    return (
+      <MobileSessionListContext value={list}>
+        <MobileSessionSwitcher
+          {...switchHistory}
+          footer={
+            list.selecting ? (
+              list.footer
+            ) : (
+              <footer className="mobile-switcher-footer">
+                <Link to="/" onClick={guardLink}>
+                  <House size={20} strokeWidth={1.8} aria-hidden />
+                  {interfaceCopy('主页')}
+                </Link>
+                <MobileHomeDevices
+                  variant="footer"
+                  selected=""
+                  renderTrigger={(label) => (
+                    <span className="mobile-switcher-device">
+                      <Smartphone size={19} strokeWidth={1.8} aria-hidden />
+                      <span>{label}</span>
+                      <ChevronDown size={14} strokeWidth={1.8} aria-hidden />
+                    </span>
+                  )}
+                  onSelect={(id) => {
+                    if (id && beforeNavigate()) navigate(peerHomePath(id));
+                  }}
+                />
+                {hostCapability('accountMenu') ? (
+                  <WorkspaceAccountMenu settingsTrigger beforeNavigate={beforeNavigate} />
+                ) : (
+                  <Link
+                    to="/settings"
+                    state={settingsEntryState(location)}
+                    onClick={guardLink}
+                    aria-label={interfaceCopy('设置')}
+                  >
+                    <span className="mobile-menu-settings" aria-hidden />
+                  </Link>
+                )}
+              </footer>
+            )
+          }
+        />
+        {list.dialogs}
+      </MobileSessionListContext>
+    );
+  }
+  return (
     <div
       className={tablet ? 'tablet-navigation' : 'mobile-menu-content'}
       data-android={(!tablet && androidPresentation()) || undefined}
     >
-      {list.selecting ? (
-        list.header
-      ) : (
-        <header className="mobile-menu-heading">
-          <Link to={home} onClick={guardLink} aria-label={interfaceCopy('返回首页')}>
-            <MobileWordmark />
-          </Link>
-          {tablet ? (
-            tabletSidebar && (
-              <IconButton
-                htmlType="button"
-                label={interfaceCopy(tabletSidebar.open ? '收起侧栏' : '展开侧栏')}
-                aria-controls={tabletSidebar.id}
-                aria-expanded={tabletSidebar.open}
-                onClick={tabletSidebar.toggle}
-                icon={<PanelLeft size={18} />}
-              />
-            )
-          ) : (
+      <header className="mobile-menu-heading">
+        <Link to={home} onClick={guardLink} aria-label={interfaceCopy('返回首页')}>
+          <MobileWordmark />
+        </Link>
+        {tablet ? (
+          tabletSidebar && (
             <IconButton
               htmlType="button"
-              label={interfaceCopy('收起导航')}
-              shape="circle"
-              surface="soft"
-              icon={<span className="mobile-menu-close" aria-hidden />}
-              aria-controls={history?.historyPanelId}
-              onClick={history?.toggleHistory}
+              label={interfaceCopy(tabletSidebar.open ? '收起侧栏' : '展开侧栏')}
+              aria-controls={tabletSidebar.id}
+              aria-expanded={tabletSidebar.open}
+              onClick={tabletSidebar.toggle}
+              icon={<PanelLeft size={18} />}
             />
-          )}
-        </header>
-      )}
+          )
+        ) : (
+          <IconButton
+            htmlType="button"
+            label={interfaceCopy('收起导航')}
+            shape="circle"
+            surface="soft"
+            icon={<span className="mobile-menu-close" aria-hidden />}
+            aria-controls={history?.historyPanelId}
+            onClick={history?.toggleHistory}
+          />
+        )}
+      </header>
       <div className="mobile-menu-scroll">
         {!device && (
-          <div className="mobile-menu-create" inert={list.selecting}>
+          <div className="mobile-menu-create">
             <Link
               to="/"
               state={{ newConversation: true }}
@@ -152,23 +187,9 @@ export function WorkspaceMobileNav({
               <Plus size={17} aria-hidden />
               {interfaceCopy('新会话')}
             </Link>
-            {!tablet && status === 'authenticated' && (
-              <SidebarQuickAction
-                htmlType="button"
-                label={interfaceCopy('新建项目')}
-                iconOnly
-                icon={<span className="mobile-menu-project" aria-hidden />}
-                disabled={!catalog?.available || catalog.loading || !!catalog.error}
-                onClick={() => setCreating(true)}
-              />
-            )}
           </div>
         )}
-        <nav
-          className="mobile-menu-links"
-          aria-label={interfaceCopy('应用')}
-          inert={list.selecting}
-        >
+        <nav className="mobile-menu-links" aria-label={interfaceCopy('应用')}>
           {entries.map(({ key, label, href, icon, matches }) => {
             const active = projects
               ? key === 'projects'
@@ -222,7 +243,6 @@ export function WorkspaceMobileNav({
           <MobileMenuHistory
             key={location.key}
             remote={!!device}
-            projects={directory}
             onSearch={() => {
               if (device) {
                 if (beforeNavigate()) navigate(peerHomePath(device, 'search'));
@@ -234,96 +254,69 @@ export function WorkspaceMobileNav({
           />
         )}
       </div>
-      {list.selecting ? (
-        list.footer
-      ) : (
-        <footer className="mobile-menu-footer">
-          {status === 'authenticated' ? (
-            <>
-              {!tablet && (
-                <MobileHomeDevices
-                  variant="footer"
-                  localLabel={hostCapability('mobileRuntime') ? undefined : user?.deviceName}
-                  selected={device}
-                  onSelect={(id) => {
-                    if (!beforeNavigate()) return;
-                    const onHome = isDesktopHome(location);
-                    navigate(
-                      {
-                        pathname: '/',
-                        search: homeDeviceParams(onHome ? location.search : '', id).toString()
-                      },
-                      { replace: onHome }
-                    );
-                  }}
-                />
-              )}
-              {hostCapability('accountMenu') ? (
-                <WorkspaceAccountMenu beforeNavigate={beforeNavigate} />
-              ) : (
-                <Link
-                  to="/settings"
-                  state={settingsEntryState(location)}
-                  onClick={guardLink}
-                  aria-label={interfaceCopy('设置')}
-                >
-                  {tablet ? (
-                    <>
-                      <SpectrumIcon name="settings" size={24} />
-                      {interfaceCopy('设置')}
-                    </>
-                  ) : (
-                    <span className="mobile-menu-settings" aria-hidden />
-                  )}
-                </Link>
-              )}
-            </>
-          ) : (
-            <Button
-              htmlType="button"
-              onClick={() => {
-                history?.toggleHistory();
-                requestLogin('manual');
-              }}
-            >
-              {interfaceCopy('登录')}
-            </Button>
-          )}
-        </footer>
-      )}
-      {list.dialogs}
-      <CreateProjectDialog
-        open={creating}
-        onClose={() => setCreating(false)}
-        onCreated={(project) => {
-          setCreating(false);
-          if (beforeNavigate()) navigate(projectManagementHref(project.id));
-        }}
-      />
+      <footer className="mobile-menu-footer">
+        {status === 'authenticated' ? (
+          <>
+            {!tablet && (
+              <MobileHomeDevices
+                variant="footer"
+                localLabel={hostCapability('mobileRuntime') ? undefined : user?.deviceName}
+                selected={device}
+                onSelect={(id) => {
+                  if (!beforeNavigate()) return;
+                  const onHome = isDesktopHome(location);
+                  navigate(
+                    {
+                      pathname: '/',
+                      search: homeDeviceParams(onHome ? location.search : '', id).toString()
+                    },
+                    { replace: onHome }
+                  );
+                }}
+              />
+            )}
+            {hostCapability('accountMenu') ? (
+              <WorkspaceAccountMenu beforeNavigate={beforeNavigate} />
+            ) : (
+              <Link
+                to="/settings"
+                state={settingsEntryState(location)}
+                onClick={guardLink}
+                aria-label={interfaceCopy('设置')}
+              >
+                {tablet ? (
+                  <>
+                    <SpectrumIcon name="settings" size={24} />
+                    {interfaceCopy('设置')}
+                  </>
+                ) : (
+                  <span className="mobile-menu-settings" aria-hidden />
+                )}
+              </Link>
+            )}
+          </>
+        ) : (
+          <Button
+            htmlType="button"
+            onClick={() => {
+              history?.toggleHistory();
+              requestLogin('manual');
+            }}
+          >
+            {interfaceCopy('登录')}
+          </Button>
+        )}
+      </footer>
     </div>
   );
-  return <MobileSessionListContext value={list}>{content}</MobileSessionListContext>;
 }
 
-function MobileMenuHistory({
-  remote,
-  projects,
-  onSearch
-}: {
-  remote: boolean;
-  projects: boolean;
-  onSearch: () => void;
-}) {
-  const history = useSharedSessionLayout();
-  const list = useContext(MobileSessionListContext);
-  const rows = history?.mobileSidebarHistory;
-  const recent = history?.recentHistory;
+function MobileMenuHistory({ remote, onSearch }: { remote: boolean; onSearch: () => void }) {
+  const rows = useSharedSessionLayout()?.mobileDeviceHistory;
   return (
     <nav className="mobile-menu-history" aria-label={interfaceCopy('会话历史')}>
-      <div className="mobile-menu-history-heading" inert={list?.selecting}>
-        {rows && (
-          <span>{interfaceCopy(remote ? '设备会话' : projects ? '项目与会话' : '最近使用')}</span>
-        )}
+      <div className="mobile-menu-history-heading">
+        {remote && rows && <span>{interfaceCopy('设备会话')}</span>}
         <SidebarQuickAction
           label={interfaceCopy('搜索')}
           className="mobile-menu-search"
@@ -331,32 +324,7 @@ function MobileMenuHistory({
           onClick={onSearch}
         />
       </div>
-      {rows && (
-        <div className="sess-history sess-history-sheet">
-          {remote || projects ? (
-            rows.all
-          ) : (
-            <>
-              {rows.recent}
-              {recent?.error && recent.home ? (
-                <LoadFailure
-                  title={recent.error}
-                  onRetry={recent.home.retry}
-                  isFetching={recent.loading}
-                />
-              ) : (
-                <MobileHistoryMore
-                  active={!!history?.historyOpen && !list?.busy}
-                  hasMore={!!recent?.home?.hasMore}
-                  loading={!!recent?.loading}
-                  failed={recent?.home?.moreFailed}
-                  onLoad={recent?.home?.loadMore}
-                />
-              )}
-            </>
-          )}
-        </div>
-      )}
+      {remote && rows && <div className="sess-history sess-history-sheet">{rows}</div>}
     </nav>
   );
 }

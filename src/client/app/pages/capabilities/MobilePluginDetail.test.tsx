@@ -139,6 +139,34 @@ it('does not register a shipped offer until the user confirms its digest', async
   );
 });
 
+it('confirms a disabled replacement against the last removed installation', async () => {
+  const offer = {
+    ...pkg,
+    packageKey: '@keeco/plugins/ios-share',
+    hostKey: 'ios-share',
+    builtin: 'ios-share',
+    reinstallAfter: installationId
+  };
+  vi.mocked(apiGet).mockImplementation(async (route) => {
+    if (route === prefix + 'installations') return [] as never;
+    if (route === prefix + 'packages') return { packages: [offer] } as never;
+    if (route === prefix + 'capabilities') return { catalog: true, import: false } as never;
+    throw new Error(route);
+  });
+  mount('/market/plugins?plugin=' + encodeURIComponent(offer.packageKey));
+  fireEvent.click(await screen.findByRole('button', { name: '安装插件' }));
+  const dialog = within(await screen.findByRole('dialog', { name: '安装本机插件？' }));
+  expect(dialog.getByText(/重新配置授权/)).toBeTruthy();
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole('button', { name: '确认安装' }));
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenCalledExactlyOnceWith(prefix + 'builtins/ios-share/install', {
+      digest: offer.digest,
+      reinstallAfter: installationId
+    })
+  );
+});
+
 it('reviews and approves one package digest before a separately versioned native enable, then confirms disable', async () => {
   mount();
   fireEvent.click(await screen.findByRole('button', { name: '查看权限' }));
@@ -252,5 +280,106 @@ it('withdraws controls when an installation disappears or a refresh fails', asyn
   await client.invalidateQueries({ queryKey: ['plugin-installations'] });
   expect(await screen.findByText('无法读取目录')).toBeTruthy();
   expect(screen.queryByText('此版本未安装在本机。')).toBeNull();
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('reviews the full device plugin name separately from the install action and OS permissions', async () => {
+  const hostKey = 'android-bluetooth-le';
+  const name = 'Android 蓝牙设备电量';
+  const offer = {
+    ...pkg,
+    packageId: '',
+    packageKey: '@keeco/plugins/' + hostKey,
+    name,
+    hostKey,
+    builtin: hostKey,
+    declaredCapabilities: [{ permissions: [{ resourceType: 'device', action: 'ble.status' }] }]
+  };
+  vi.mocked(apiGet).mockImplementation(async (route) => {
+    if (route === prefix + 'installations') return [] as never;
+    if (route === prefix + 'packages') return { packages: [offer] } as never;
+    if (route === prefix + 'capabilities') return { catalog: true, import: false } as never;
+    throw new Error(route);
+  });
+  mount('/market/plugins?plugin=' + encodeURIComponent(offer.packageKey));
+  fireEvent.click(await screen.findByRole('button', { name: '安装并启用' }));
+  const sheet = within(await screen.findByRole('dialog', { name: '安装并启用插件？' }));
+  expect(sheet.getByText(name)).toBeTruthy();
+  expect(sheet.getByText('启用插件不会自动授予系统权限。')).toBeTruthy();
+  expect(sheet.getByText(offer.digest)).toBeTruthy();
+  fireEvent.click(sheet.getByRole('button', { name: '取消' }));
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['ios-calendar', '@keeco/plugins/calendar'],
+  ['android-sms', '@keeco/bundle-sms'],
+  ['ios-scheduled-notifications', '@keeco/plugins/alarms'],
+  ['android-contacts', '@keeco/bundle-contacts'],
+  ['ios-photos', '@keeco/photos']
+])('keeps old install IDs and settings out of the %s replacement link', async (hostKey, old) => {
+  const offer = {
+    ...pkg,
+    packageId: '',
+    packageKey: '@keeco/plugins/' + hostKey,
+    hostKey,
+    builtin: hostKey
+  };
+  vi.mocked(apiGet).mockImplementation(async (route) => {
+    if (route === prefix + 'installations') return [] as never;
+    if (route === prefix + 'packages') return { packages: [offer] } as never;
+    if (route === prefix + 'capabilities') return { catalog: true, import: false } as never;
+    throw new Error(route);
+  });
+  mount(
+    '/market/plugins?plugin=' +
+      encodeURIComponent(old) +
+      '&installation=old&digest=old&panel=settings'
+  );
+  const link = await screen.findByRole('link', { name: '查看本机插件' });
+  expect(link.getAttribute('href')).toBe(
+    '/market/plugins?plugin=' + encodeURIComponent(offer.packageKey)
+  );
+  fireEvent.click(link);
+  const install = await screen.findByRole('button', { name: '安装插件' });
+  await waitFor(() => expect(install.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(install);
+  const sheet = within(await screen.findByRole('dialog', { name: '安装本机插件？' }));
+  expect(sheet.getByText(/请先审核再启用/)).toBeTruthy();
+  expect(sheet.getByText(offer.digest)).toBeTruthy();
+  fireEvent.click(sheet.getByRole('button', { name: '取消' }));
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('only links to matching built-in system actions and keeps a stale installation out of the selection', async () => {
+  const packages = [
+    ['ios-dial', 'iOS 拨号'],
+    ['ios-mail', 'iOS 邮件'],
+    ['ios-photos', 'iOS 相册'],
+    ['ios-browser', '冒名插件']
+  ].map(([key, name]) => ({
+    ...pkg,
+    name,
+    packageId: '',
+    hostKey: key,
+    builtin: key,
+    packageKey: key === 'ios-browser' ? 'manual/browser' : '@keeco/plugins/' + key
+  }));
+  vi.mocked(apiGet).mockImplementation(async (route) => {
+    if (route === prefix + 'installations') return [] as never;
+    if (route === prefix + 'packages') return { packages } as never;
+    if (route === prefix + 'capabilities') return { catalog: true, import: false } as never;
+    throw new Error(route);
+  });
+  mount(
+    '/market/plugins?plugin=%40keeco%2Fbundle-device-actions&installation=old&digest=old&panel=settings'
+  );
+  const mail = await screen.findByRole('link', { name: /iOS 邮件/ });
+  expect(mail.getAttribute('href')).toBe('/market/plugins?plugin=%40keeco%2Fplugins%2Fios-mail');
+  expect(screen.getByRole('link', { name: /iOS 拨号/ })).toBeTruthy();
+  expect(screen.queryByText('iOS 相册')).toBeNull();
+  expect(screen.queryByText('冒名插件')).toBeNull();
+  fireEvent.click(mail);
+  expect(await screen.findByRole('button', { name: '安装插件' })).toBeTruthy();
   expect(apiCommand).not.toHaveBeenCalled();
 });

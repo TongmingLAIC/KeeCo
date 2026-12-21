@@ -122,6 +122,20 @@ it('selects once on hold, swallowing the release click even after selection mode
   expect(select).toHaveBeenCalledOnce();
 });
 
+it('does not activate another control moved under a held pointer on release', () => {
+  render(<Row />);
+  const target = screen.getByText('更多');
+  pointer('pointerdown', 100);
+  act(() => vi.advanceTimersByTime(500));
+  pointer('pointerup', 100, 40, target);
+  fireEvent.click(target, { detail: 1, pointerId: 1 });
+  expect(more).not.toHaveBeenCalled();
+  pointer('pointerdown', 100, 40, target);
+  pointer('pointerup', 100, 40, target);
+  fireEvent.click(target, { detail: 1, pointerId: 1 });
+  expect(more).toHaveBeenCalledOnce();
+});
+
 it('leaves vertical scroll, edge gestures, more, right clicks and keyboard activation alone', () => {
   render(<Row />);
   const button = screen.getByRole('option');

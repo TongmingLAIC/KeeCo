@@ -53,6 +53,7 @@ const loaders = {
   projects: () => import('@keeco/plugins/projects'),
   office: () => import('@keeco/plugins/documents'),
   'workspace-files': () => import('./workspace-files/index.js'),
+  'desktop-files': () => import('./system-shared/desktop-files.js'),
   'project-files': () => import('./project-files/index.js'),
   git: () => import('./git/index.js'),
   shell: () => import('./shell/index.js'),
@@ -79,7 +80,7 @@ export function builtinModule(module: string): BuiltinModuleEntry | undefined {
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 229;
+export const BUILTIN_OPERATION_BASELINE = 244;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

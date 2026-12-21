@@ -110,4 +110,5 @@ export {
   type ConnectedSpeechModelView
 } from './local-connected-speech.js';
 
+export { createSessionAttachmentReader } from './session-attachment-reader.js';
 export { PortableDocumentHostAttachments } from './document-attachment-owner.js';

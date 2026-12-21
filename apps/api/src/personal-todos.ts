@@ -61,6 +61,33 @@ interface TodoRouteContext extends PersonalTodoRouteContext {
 
 const invalid = personalTodoInvalid;
 
+const todoAccess = Symbol('personalTodoAccess');
+
+/** Internal adapters enter the very same human policy and invocation as the HTTP routes. */
+export async function personalTodoAccess(request: FastifyRequest, subjectId: string) {
+  const context =
+    request.server.getDecorator<HostRouteMount<TodoRouteContext>['context']>(todoAccess);
+  const caller = await context(request);
+  if (caller.subjectId !== subjectId)
+    throw new RouteError(403, 'todo_owner_changed', '请重新登录。');
+  return {
+    list: (cursor?: string) =>
+      caller.admitted('list', undefined, (port) => port.list(cursor)) as Promise<
+        import('@keeco/contracts').PersonalTodoPage
+      >,
+    get: (id: string) =>
+      caller.admitted('get', undefined, (port) => port.get(id)) as Promise<
+        import('@keeco/contracts').PersonalTodo
+      >,
+    linked: (url: string) =>
+      caller.admitted('get', undefined, (port) => port.linked('url', url)) as Promise<
+        import('@keeco/contracts').PersonalTodoPage
+      >,
+    update: (id: string, input: Parameters<PersonalTodoRoutePort['update']>[1]) =>
+      caller.admitted('update', input, (port) => port.update(id, input))
+  };
+}
+
 function failure(error: unknown): RouteError {
   const refusal = personalTodoRefusal(error);
   if (!refusal) throw error;
@@ -151,6 +178,7 @@ export function registerPersonalTodoRoutes(
     failure,
     refusal: (error) => ({ error: { code: error.code, message: error.message } })
   };
+  app.decorate(todoAccess, mount.context);
   mountHostRoutes(app, [capabilitiesRoute], mount);
   mountHostRoutes(app, personalTodoRoutes, mount);
   if (shared)

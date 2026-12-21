@@ -470,15 +470,16 @@ export function PluginLibraryPage({
       );
     else await installImportedPlugin(pkg);
     setSource(false);
-    if (!management)
-      go(
-        capabilityHref(
-          params,
-          { plugin: pkg.packageKey },
-          suppliesCategory(pkg, category) ? base : '/market/plugins'
-        ),
-        { state: context(pkg.packageKey) }
+    if (!management) {
+      const target = capabilityHref(
+        params,
+        { plugin: pkg.packageKey },
+        suppliesCategory(pkg, category) ? base : '/market/plugins'
       );
+      // Installing from a detail page must retain the link back to its caller.
+      if (target !== location.pathname + location.search)
+        go(target, { state: context(pkg.packageKey) });
+    }
   };
   const installPackage = (pkg: Package, endpoint?: string) => {
     const run = () => operate(() => install(pkg, endpoint), pkg);

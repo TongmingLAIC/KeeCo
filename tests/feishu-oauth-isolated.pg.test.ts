@@ -14,12 +14,16 @@ import {
   verifyPassword
 } from '@keeco/identity';
 import { registerFeishuOAuthRoutes } from '../apps/api/src/feishu-oauth.js';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 
-const run = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const run = existsSync(testDatabaseConfigPath) ? describe : describe.skip;
 run('Feishu authorization bound to a browser and original subject', () => {
   it('uses the sealed secret and user-info endpoint, rejects replay/config drift/inactive tenants, and honors cookie configuration', async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+    const loaded = await loadConfig(testDatabaseConfigPath);
     if (!loaded.database) throw new Error('Test database required');
     const schema = `feishu_oauth_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...loaded.database, schema }, () => {});

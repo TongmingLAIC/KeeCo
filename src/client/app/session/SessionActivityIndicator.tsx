@@ -13,10 +13,12 @@ import { CircleHelp, Clock3, Loader2 } from 'lucide-react';
 import { productStatusPresentation } from '@keeco/components/basic/ProductStatus';
 import { listSessions } from './sessionApi';
 import { watchMobileSessionChanges } from './mobileSessionChanges';
+import type { SessionSummary } from './types';
 
 export type SessionActivityState = 'running' | 'waiting' | 'queued';
 export interface ActiveSessionActivity {
   id: string;
+  summary?: SessionSummary | undefined;
   projectId?: string | null;
   activity?: SessionActivityState | null;
 }
@@ -32,6 +34,16 @@ interface SessionActivity {
   activity: SessionActivityState;
 }
 const ActivityContext = createContext<ReadonlyMap<string, SessionActivity>>(new Map());
+// Undefined permits the initial history preview. Null invalidates it after a failed refresh.
+const WaitingContext = createContext<SessionSummary[] | null | undefined>(undefined);
+
+export function useSessionActivities() {
+  return useContext(ActivityContext);
+}
+
+export function useWaitingSessions() {
+  return useContext(WaitingContext);
+}
 const ProjectActivityContext = createContext<ReadonlyMap<string, SessionActivityState>>(new Map());
 const activityPriority: Record<SessionActivityState, number> = {
   queued: 1,
@@ -70,6 +82,7 @@ export function SessionActivityProvider({
   children: ReactNode;
 }) {
   const [roster, setRoster] = useState<ReadonlyMap<string, SessionActivity>>(new Map());
+  const [waiting, setWaiting] = useState<SessionSummary[] | null>();
   const hasActiveRun = useEffectEvent(() => Boolean(active?.activity));
   useEffect(() => {
     if (!enabled) return;
@@ -88,6 +101,7 @@ export function SessionActivityProvider({
       refreshAfterFlight = false;
       try {
         const next = new Map<string, SessionActivity>();
+        const pending = new Map<string, SessionSummary>();
         let cursor: string | undefined;
         do {
           if (cancelled || passController.signal.aborted || isHidden()) return;
@@ -102,16 +116,22 @@ export function SessionActivityProvider({
           for (const session of page.sessions) {
             const activity = liveSessionActivity(session.liveRun);
             if (activity) next.set(session.id, { projectId: session.projectId ?? null, activity });
+            if (activity === 'waiting') pending.set(session.id, session);
           }
           cursor = page.nextCursor;
         } while (cursor && !cancelled && !passController.signal.aborted && !isHidden());
         idle = !next.size && !hasActiveRun();
         setRoster((previous) => (sameActivityMap(previous, next) ? previous : next));
+        setWaiting((previous) =>
+          !pending.size && previous?.length === 0 ? previous : [...pending.values()]
+        );
       } catch {
         idle = false;
         // Do not keep claiming a background run is active after losing its source.
-        if (!cancelled && !passController.signal.aborted && !isHidden() && !refreshAfterFlight)
+        if (!cancelled && !passController.signal.aborted && !isHidden() && !refreshAfterFlight) {
           setRoster((previous) => (previous.size === 0 ? previous : new Map()));
+          setWaiting(null);
+        }
       } finally {
         if (activeController === passController) activeController = undefined;
         if (!cancelled && !isHidden()) {
@@ -155,6 +175,21 @@ export function SessionActivityProvider({
   const activeId = active?.id;
   const activeState = active?.activity;
   const activeProjectId = active?.projectId;
+  // A completed confirmation must not reappear between leaving a conversation and the next poll.
+  useEffect(() => {
+    if (!activeId || activeState === undefined || activeState === 'waiting') return;
+    setWaiting((current) =>
+      current?.some((row) => row.id === activeId)
+        ? current.filter((row) => row.id !== activeId)
+        : current
+    );
+    setRoster((current) => {
+      if (current.get(activeId)?.activity !== 'waiting') return current;
+      const next = new Map(current);
+      next.delete(activeId);
+      return next;
+    });
+  }, [activeId, activeState, roster]);
   const previousActivities = useRef<ReadonlyMap<string, SessionActivity>>(new Map());
   const activities = useMemo(() => {
     const next = new Map(enabled ? roster : []);
@@ -178,7 +213,11 @@ export function SessionActivityProvider({
   }, [activities]);
   return (
     <ActivityContext.Provider value={activities}>
-      <ProjectActivityContext.Provider value={projects}>{children}</ProjectActivityContext.Provider>
+      <WaitingContext.Provider value={enabled ? waiting : undefined}>
+        <ProjectActivityContext.Provider value={projects}>
+          {children}
+        </ProjectActivityContext.Provider>
+      </WaitingContext.Provider>
     </ActivityContext.Provider>
   );
 }

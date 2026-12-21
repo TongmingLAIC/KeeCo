@@ -10,8 +10,10 @@ function object(value: unknown): Record<string, unknown> | null {
 }
 
 function text(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0;
+  return typeof value === 'string' && value.trim().length > 0;
 }
+
+class MissingRefreshToken extends Error {}
 
 /** v3 success metadata is authoritative; missing scope or lifetime is not a grant. */
 export function parseFeishuOAuthToken(value: unknown, now = Date.now()) {
@@ -28,6 +30,8 @@ export function parseFeishuOAuthToken(value: unknown, now = Date.now()) {
   const expiresAt = new Date(feishuTokenExpiryMs(data['expires_in'], now)).toISOString();
   const grantedScopes = [...new Set(data['scope'].split(' ').filter(Boolean))];
   const hasRefresh = data['refresh_token'] !== undefined;
+  if (grantedScopes.includes('offline_access') && !text(data['refresh_token']))
+    throw new MissingRefreshToken('飞书未返回离线访问所需的刷新令牌');
   if (hasRefresh && !text(data['refresh_token'])) throw new Error('飞书刷新令牌无效');
   return {
     credential: {
@@ -108,7 +112,14 @@ export const refreshFeishuCredential: NonNullable<ProviderDefinitionHooks['refre
           : 'unavailable'
     };
   }
-  const parsed = parseFeishuOAuthToken(data, startedAt);
+  let parsed;
+  try {
+    parsed = parseFeishuOAuthToken(data, startedAt);
+  } catch (cause) {
+    // A successful exchange consumes the old grant even if its replacement is missing.
+    if (cause instanceof MissingRefreshToken) return { kind: 'expired' };
+    throw cause;
+  }
   if (
     Date.parse(parsed.expiresAt) <= Date.now() ||
     parsed.grantedScopes.some((scope) => !scopes.has(scope))

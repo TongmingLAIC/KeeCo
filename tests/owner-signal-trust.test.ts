@@ -9,6 +9,7 @@ it('never rates a record above the trust its source declares', () => {
     { 'inbox.mail@1': { trust: 'external', read: async () => [] } }
   );
   expect(signals.trust('todos.due@1', [{ id: 'a' }])).toBe('owner');
+  expect(signals.trust('todos.feishu-changes@1', [{ trust: 'owner' }])).toBe('external');
   expect(signals.trust('todos.due@1', [{ id: 'a' }, { id: 'b', trust: 'member' }])).toBe('member');
   expect(signals.trust('sessions.waiting@1', [{ id: 'a', trust: 'owner' }])).toBe('member');
   expect(signals.trust('inbox.mail@1', [{ id: 'a', trust: 'owner' }])).toBe('external');
@@ -41,5 +42,8 @@ it('grants an owner-review run tools only over content the owner wrote', () => {
     review.reviewTools(work(asked), context('todos.due@1', [{ id: 'a', trust: 'external' }]))
   ).toEqual([]);
   expect(review.reviewTools(work(asked), context('sessions.waiting@1', [{ id: 'a' }]))).toEqual([]);
+  expect(review.reviewTools(work(asked), context('todos.feishu-changes@1', [{ id: 'a' }]))).toEqual(
+    []
+  );
   expect(review.reviewTools(work(asked), context('unknown@1', []))).toEqual([]);
 });

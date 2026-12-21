@@ -1,3 +1,13 @@
+import ActivityKit
+
+@available(iOS 18, *)
+struct KeeExportAttributes: ActivityAttributes {
+  struct ContentState: Codable, Hashable {
+    let exported: Int
+  }
+  let total: Int
+}
+
 #if canImport(AlarmKit)
 import AlarmKit
 

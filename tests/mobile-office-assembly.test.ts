@@ -106,6 +106,14 @@ it('assembles the shared Office owner, persists all three formats, exports and f
       expect(exported.attachmentId).toBeTruthy();
       const bytes = await mounted.attachments.attachments.read(actor, exported.attachmentId);
       expect(bytes.content.subarray(0, 2)).toEqual(new Uint8Array([80, 75]));
+      const parsed = await mounted.office.understandAttachment(actor, exported.attachmentId);
+      expect(parsed).toMatchObject({
+        attachmentId: exported.attachmentId,
+        format,
+        contentDigest: (
+          await mounted.attachments.attachments.metadata(actor, exported.attachmentId)
+        ).digest
+      });
     }
     cancelDuringSave = new AbortController();
     await expect(

@@ -1,0 +1,133 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-calendar
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 日历
+  description: 在系统日历编辑器里确认保存，或授权 KeeCo 直接添加日程。查看、修改或删除日程需要完整日历访问权限。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: iOS Calendar
+      description: Save an event in the system editor or allow KeeCo to add it directly. Viewing, editing or deleting events requires full calendar access.
+  tags:
+    zh-CN:
+      - 系统日历
+      - 日程
+    en:
+      - Calendar
+      - Events
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-calendar
+        name: '@keeco/plugins/ios-calendar'
+  platforms: [ios]
+  operations:
+    calendar.list:
+      kind: application
+      entry: keeco-system-ios-calendar
+      version: 1.0.0
+      title: 查看日程
+      description: 授予完整日历访问权限并确认后，按时间段查看日程标题、时间和地点。
+      operation: calendar.list
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/calendar.list
+      permissions:
+        device:
+          resourceType: device
+          action: calendar.list
+    calendar.create:
+      kind: application
+      entry: keeco-system-ios-calendar
+      version: 1.0.0
+      title: 新建日程
+      description: 打开 iOS 日历编辑器并预填日程，由你确认保存或取消。
+      operation: calendar.create
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/calendar.create
+      permissions:
+        device:
+          resourceType: device
+          action: calendar.create
+    calendar.read:
+      kind: application
+      entry: keeco-system-ios-calendar
+      version: 1.0.0
+      title: 读取日程
+      description: 允许 KeeCo 使用系统日历后，智能体可按你的要求查询指定时段内的日程，包括所属日历、标题、时间、地点和备注。
+      operation: calendar.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/calendar.read
+      permissions:
+        device:
+          resourceType: device
+          action: calendar.read
+    calendars.read:
+      kind: application
+      entry: keeco-system-ios-calendar
+      version: 1.0.0
+      title: 查看日历列表
+      description: 允许 KeeCo 使用系统日历后，智能体可按你的要求查询日历名称和所属账户。
+      operation: calendars.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/calendars.read
+      permissions:
+        device:
+          resourceType: device
+          action: calendars.read
+    event.create:
+      kind: application
+      entry: keeco-system-ios-calendar
+      version: 1.0.0
+      title: 直接新建日程
+      description: 授权后直接在默认日历添加日程。你也可在 iPhone 上选择日历，拥有完整访问权限时可为非全天日程选择重复规则。
+      operation: event.create
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/event.create
+      permissions:
+        device:
+          resourceType: device
+          action: event.create
+    event.update:
+      kind: application
+      entry: keeco-system-ios-calendar
+      version: 1.0.0
+      title: 修改日程
+      description: 在手机上核对后，修改系统日历中的一条单次日程。可改标题、地点、备注或起止时间。至少改一项，起止时间须同时提供，结束时间须晚于开始时间。
+      operation: event.update
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/event.update
+      permissions:
+        device:
+          resourceType: device
+          action: event.update
+    event.delete:
+      kind: application
+      entry: keeco-system-ios-calendar
+      version: 1.0.0
+      title: 删除日程
+      description: 删除系统日历里的一条日程。确认框里会显示要删的是哪一条。
+      operation: event.delete
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/event.delete
+      permissions:
+        device:
+          resourceType: device
+          action: event.delete

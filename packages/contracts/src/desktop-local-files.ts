@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /** A handle lives only for the folder opened through the desktop's native picker. */
 export interface DesktopLocalFolder {
   token: string;
@@ -32,6 +34,48 @@ export type OpenDesktopManagedFile = (
   parts: string[],
   reveal: boolean
 ) => Promise<'opened' | 'revealed'>;
+
+const fileStatNumber = z.string().regex(/^(0|[1-9]\d{0,19})$/);
+const fileStatTime = z.string().regex(/^-?\d{1,24}$/);
+/** Private host-control proof derived from the authorized session folder and its file. */
+export const desktopWorkspaceFileSchema = z.strictObject({
+  root: z.string().min(1).max(32_767),
+  dev: fileStatNumber,
+  ino: fileStatNumber,
+  fileDev: fileStatNumber,
+  fileIno: fileStatNumber,
+  size: fileStatNumber,
+  mtimeNs: fileStatTime,
+  ctimeNs: fileStatTime
+});
+export type DesktopWorkspaceFile = z.infer<typeof desktopWorkspaceFileSchema>;
+
+export interface DesktopFileDelivery {
+  action: 'open' | 'reveal' | 'share' | 'export';
+  parts: string[];
+  workspace?: DesktopWorkspaceFile;
+}
+
+export interface DesktopFileReceipt {
+  status: 'opened' | 'revealed' | 'exported' | 'cancelled' | 'conflict' | 'changed';
+}
+
+export type DeliverDesktopManagedFile = (
+  input: DesktopFileDelivery,
+  authorize: (commit: () => Promise<DesktopFileReceipt>) => Promise<DesktopFileReceipt>
+) => Promise<DesktopFileReceipt>;
+
+export type DesktopFileRecord = {
+  at: string;
+  platform: string;
+  installationId: string | null;
+  callId: string;
+  packageKey: string;
+  packageVersion: string | null;
+  operation: `file.${DesktopFileDelivery['action']}`;
+  permission: 'files.read' | 'files.list';
+  status: DesktopFileReceipt['status'] | 'requested' | 'failed' | 'denied' | 'unknown';
+};
 
 export function isPrivateArtifactPathSegment(segment: string): boolean {
   const name = segment.toLowerCase();

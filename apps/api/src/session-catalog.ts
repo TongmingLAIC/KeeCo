@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel';
 import { sessionPluginSelectionPolicy } from '@keeco/plugins/composition';
 import {
   catalogDelegateDigest,
@@ -8,31 +9,45 @@ import {
   installedSkillId,
   isWithdrawnBuiltinPackage,
   localizedAssetField,
-  rankSessionCatalog,
+  createSessionCatalogRanker,
+  isCatalogKindQuery,
+  planSessionCatalog,
+  sessionCatalogContracts,
+  sessionCatalogLive,
+  sessionCatalogProducts,
+  sessionCatalogRead,
+  externalAgentProviderSchema,
   sessionPluginSelectionKey,
   type CatalogAssetKind,
-  type AppStoreInstallation,
   type ExternalAgentAvailability,
   type SessionCatalogItem,
   type SessionCatalogQuery,
   type SessionCatalogResult,
+  type SessionCatalogSearchRow,
   type SessionPluginSelection
 } from '@keeco/contracts';
-import type { CatalogSkillPin, InstalledSkillCatalog } from '@keeco/contracts';
+import type { SessionSkillCatalog } from '@keeco/plugins/skills';
+import type { CatalogSkillPin } from '@keeco/contracts';
 import type { AgentPinAuthority, AgentSubmissionReference } from '@keeco/agent-runtime';
 import { AgentPlatformError } from '@keeco/plugins/agents';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
-import type {
-  AgentAuthoringService,
-  AgentLifecycleService,
-  AgentReleaseRecord
-} from '@keeco/plugins/agents';
+import type { AgentLifecycleService, AgentReleaseRecord } from '@keeco/plugins/agents';
 import type { LinkeeCommunity } from '@keeco/plugins/linkee-community';
-import type { CordisCatalogReader } from './cordis-plugin-views.js';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import type { AgentReleaseAccess } from './agent-center.js';
+import { agentItems, publishedAgentItems, externalAgentItems } from './session-catalog/agents.js';
+import { productItems, readyDocument } from './session-catalog/products.js';
+import { skillItems } from './session-catalog/skills.js';
+import { marketReaders } from './session-catalog/market.js';
+import { modelItems, type CatalogModel } from './session-catalog/models.js';
+import {
+  workflowItems,
+  type CatalogWorkflows,
+  type WorkflowInterfaces
+} from './session-catalog/workflows.js';
+import { CatalogInstallations } from './session-catalog/installations.js';
+import { createGraphSummary, type CatalogRead } from './session-catalog/details.js';
 
-import { sessionSkillItems, uninstalledSkillItems } from './session-skill-search.js';
 import {
   withSessionProductCatalog,
   type SessionStandardProduct
@@ -62,14 +77,20 @@ export type SessionCatalogSearch = (
   purpose?: 'context'
 ) => Promise<SessionCatalogResult>;
 export type SessionCatalogStore = NonNullable<CatalogSources['store']>;
-type CatalogSources = {
+export type CatalogSources = {
   allowed(actor: Actor): Promise<boolean>;
   canManageGrants?(actor: Actor): Promise<boolean>;
-  plugins: CordisCatalogReader;
   standardProducts?(actor: Actor): Promise<SessionStandardProduct[]>;
-  skills(actor: Actor): Promise<InstalledSkillCatalog>;
+  plugins(
+    actor: Actor,
+    kind: 'plugin' | 'mcp' | undefined,
+    installations: CatalogInstallations
+  ): Promise<readonly CordisPluginDocument[]>;
+  workflows?(actor: Actor): Promise<CatalogWorkflows | null>;
+  models?(actor: Actor): Promise<readonly CatalogModel[]>;
+  connectedModels?(actor: Actor): Promise<readonly CatalogModel[]>;
+  skills(actor: Actor): Promise<SessionSkillCatalog>;
   agents(): {
-    authoring: AgentAuthoringService;
     lifecycle: AgentLifecycleService;
     grantedReleases?: AgentReleaseAccess;
     ungrantedCards?(actor: Actor, releases: readonly AgentReleaseRecord[]): Promise<Set<string>>;
@@ -85,19 +106,6 @@ type CatalogSources = {
   } | null>;
   community(actor: Actor): Promise<Pick<LinkeeCommunity, 'search'> | null>;
 };
-
-const directories = { plugin: 'plugins', skill: 'skills', mcp: 'mcp', agent: 'agents' } as const;
-const kinds = Object.keys(directories) as CatalogAssetKind[];
-
-function readyDocument(document: CordisPluginDocument) {
-  return (
-    document.context.installation === 'installed' &&
-    document.context.health === 'available' &&
-    document.context.admission === 'session_available' &&
-    document.context.configuration !== 'required' &&
-    !!document.sessionExecution?.selection.operations.length
-  );
-}
 
 export function readySessionSelections(
   documents: readonly CordisPluginDocument[],
@@ -138,7 +146,8 @@ export type CatalogDelegate = { name?: string; description?: string } & (
 type ReadDelegates = (
   principal: ExecutionPrincipal,
   wanted?: import('@keeco/contracts').SessionCatalogTarget,
-  model?: ExecutionBinding['model']
+  model?: ExecutionBinding['model'],
+  kind?: CatalogDelegate['kind']
 ) => Promise<CatalogDelegate[]>;
 
 export function registeredSessionDelegates(
@@ -288,9 +297,10 @@ export function registeredSessionDelegates(
     const found = await Promise.allSettled(parts);
     return found.flatMap((part) => (part.status === 'fulfilled' ? part.value : []));
   });
-  return async (principal, wanted, model) => {
+  return async (principal, wanted, model, kind) => {
+    const scope = wanted?.kind ?? kind;
     const found = await Promise.allSettled([
-      wanted?.kind === 'agent'
+      scope === 'agent'
         ? []
         : skills(catalogActor(principal)).then((catalog) =>
             catalog.data.flatMap((entry) => {
@@ -311,7 +321,7 @@ export function registeredSessionDelegates(
                 : [];
             })
           ),
-      wanted?.kind === 'skill' ? [] : registry.list(principal, wanted, model)
+      scope === 'skill' ? [] : registry.list(principal, wanted, model)
     ]);
     const rows: CatalogDelegate[] = [];
     for (const part of found) if (part.status === 'fulfilled') rows.push(...part.value);
@@ -321,9 +331,10 @@ export function registeredSessionDelegates(
 export async function sessionRuntimeSummaries(
   read: ReadDelegates,
   principal: ExecutionPrincipal,
-  model: ExecutionBinding['model']
+  model: ExecutionBinding['model'],
+  kind?: CatalogDelegate['kind']
 ) {
-  return (await read(principal, undefined, model)).map((item) => ({
+  return (await read(principal, undefined, model, kind)).map((item) => ({
     kind: item.kind,
     id: item.id,
     name: item.name || item.id,
@@ -331,403 +342,172 @@ export async function sessionRuntimeSummaries(
     digest: catalogDelegateDigest(item)
   }));
 }
-/** Catalog rows before ranking. keywords stay inside the search and are dropped from results. */
-type CatalogRow = SessionCatalogItem & { keywords?: readonly string[] };
 
-function pluginStatus(d: CordisPluginDocument): SessionCatalogItem['status'] {
-  const installation = d.sessionInstallation ?? d.native;
-  if (d.lifecycle?.action === 'install') return 'not-installed';
-  if (
-    d.lifecycle?.action === 'enable' ||
-    installation?.desiredState === 'disabled' ||
-    installation?.observedState === 'installed_disabled'
-  )
-    return 'disabled';
-  if (d.context.installation === 'not-installed') return 'not-installed';
-  if (d.context.configuration === 'required') return 'setup-required';
-  if (
-    d.context.admissionReason === 'enterprise_grant_required' &&
-    d.context.admission === 'session_unavailable' &&
-    d.context.installation === 'installed'
-  )
-    return 'unauthorized';
-  return readyDocument(d) ? 'ready' : 'unavailable';
+export type CatalogRow = SessionCatalogItem &
+  Pick<SessionCatalogSearchRow, 'keywords' | 'contracts'>;
+function itemOf({
+  keywords: _search,
+  contracts: _contracts,
+  ...item
+}: CatalogRow): SessionCatalogItem {
+  return item;
 }
 
-function pluginItems(actor: Actor, documents: readonly CordisPluginDocument[]): CatalogRow[] {
-  return documents
-    .filter((d) => d.context.admission !== 'platform_service')
-    .map((d) => {
-      const mcp = d.catalogKind === 'mcp';
-      const status = pluginStatus(d);
-      const selected = d.sessionExecution?.selection;
-      const installationId =
-        (selected && 'installationId' in selected ? selected.installationId : undefined) ??
-        d.sessionInstallation?.id ??
-        d.native?.installationId;
-      const item: CatalogRow = {
-        kind: mcp ? 'mcp' : 'plugin',
-        id: installationId ?? d.product.packageKey,
-        name: localizedAssetField(d.product, 'name'),
-        description: localizedAssetField(d.product, 'summary'),
-        status,
-        ...(status === 'unauthorized' && d.context.admissionReason
-          ? { admissionReason: d.context.admissionReason }
-          : {}),
-        url:
-          (mcp ? '/market/mcp' : '/market/plugins') +
-          '?' +
-          new URLSearchParams({
-            plugin:
-              d.product.sourceNamespace === 'bundled' && d.sessionModule?.name
-                ? d.sessionModule.name
-                : d.product.packageKey,
-            ...(installationId ? { installation: installationId } : {})
-          }),
-        ...(status === 'ready' && d.sessionExecution
-          ? {
-              providerKey: d.product.packageKey,
-              nativeOperations: d.sessionModule?.capabilities ?? []
-            }
-          : {}),
-        ...(status === 'ready' && d.sessionExecution?.version
-          ? { revision: d.sessionExecution.version }
-          : {}),
-        // Declared tags and the other locale are how people name a product they
-        // have not opened yet; the visible name and summary stay zh-CN.
-        keywords: [
-          ...(d.product.sceneTags ?? []),
-          localizedAssetField(d.product, 'name', 'en'),
-          localizedAssetField(d.product, 'summary', 'en')
-        ].filter(Boolean)
+export type CatalogReaders = Record<
+  string,
+  (actor: Actor, unavailable: (source: string) => void) => Promise<CatalogRow[]>
+>;
+
+function hostReaders(
+  sources: CatalogSources,
+  kinds: CatalogAssetKind[],
+  searching: boolean,
+  products?: Promise<SessionStandardProduct[]>,
+  exact?: CatalogRead,
+  workflowInterfaces?: WorkflowInterfaces
+) {
+  const { externalAgents, store, connectedModels } = sources;
+  const installations = new CatalogInstallations(kinds);
+  async function documents(actor: Actor, kind: 'plugin' | 'mcp' | undefined) {
+    const docs = await sources.plugins(actor, kind, installations);
+    return products ? withSessionProductCatalog(docs, await products) : docs;
+  }
+  let joint: ReturnType<typeof documents> | undefined;
+  async function readProducts(actor: Actor, kind: 'plugin' | 'mcp') {
+    // A mixed grant request must check both facets against the same live permissions.
+    const combined =
+      actor[sessionGrantTargets] && kinds.includes('plugin') && kinds.includes('mcp');
+    const rows = combined ? (joint ??= documents(actor, undefined)) : documents(actor, kind);
+    return productItems(actor, await rows, kind, exact?.id, exact && (await products));
+  }
+  const agent: CatalogReaders = {};
+  // External protocol aliases cannot collide with host-generated entity IDs.
+  const external =
+    exact && kinds.includes('agent')
+      ? externalAgentProviderSchema.safeParse(exact.id).success
+      : undefined;
+  if (external !== true) {
+    agent.agents = (actor) => agentItems(sources, actor, exact?.id, searching);
+    if (store)
+      agent['published-agents'] = async (actor, unavailable) => {
+        const catalog = await store(actor);
+        return catalog
+          ? publishedAgentItems(
+              catalog,
+              () => unavailable('published-agents'),
+              exact?.id,
+              searching
+            )
+          : [];
       };
-      const grants = actor[sessionGrantTargets];
-      const refs = grants?.get(d);
-      if (refs) grants?.set(item, refs);
-      return item;
-    });
-}
-
-async function nativeAgentItems(
-  actor: Actor,
-  read: CatalogSources['agents']
-): Promise<SessionCatalogItem[]> {
-  const agents = read();
-  if (!agents) throw new Error('agent_catalog_unavailable');
-  const rows = await agents.lifecycle.listInstallations(actor.tenantId);
-  const candidates: { release: AgentReleaseRecord; item: SessionCatalogItem }[] = [];
-  for (const row of rows) {
-    const { tenantId, agentId } = row;
-    if (tenantId !== actor.tenantId || (row.status !== 'installed' && row.status !== 'uninstalled'))
-      continue;
-    try {
-      const installed = row.status === 'installed';
-      const { release, canonicalSpec } = installed
-        ? await agents.lifecycle.resolveInstalledConfig({
-            tenantId,
-            agentId,
-            personalUseBy: actor.userId
-          })
-        : await agents.lifecycle.resolveReleaseConfig({
-            tenantId,
-            agentId,
-            releaseId: row.releaseId
-          });
-      // An uninstalled pin still needs a live release and the same audience as an installed one.
-      if (release.audience === 'personal' && release.createdBy !== actor.userId) continue;
-      candidates.push({
-        release,
-        item: {
-          kind: 'agent',
-          id: agentId,
-          name: localizedAssetField(canonicalSpec.metadata, 'name'),
-          description: localizedAssetField(canonicalSpec.metadata, 'description'),
-          status: installed ? 'ready' : 'not-installed',
-          url: '/market/agents'
-        }
-      });
-    } catch (error) {
-      if (!(error instanceof AgentPlatformError)) throw error;
-    }
   }
-  if (!candidates.length || !agents.grantedReleases) return candidates.map(({ item }) => item);
-  const granted = await agents.grantedReleases(
-    actor,
-    candidates.map(({ release }) => release)
-  );
-  const denied = candidates.filter(
-    ({ release, item }) =>
-      item.status === 'ready' && release.audience === 'store' && !granted.has(release.id)
-  );
-  const items = candidates.filter(({ release }) => granted.has(release.id)).map(({ item }) => item);
-  if (denied.length && agents.ungrantedCards) {
-    const visible = await agents.ungrantedCards(
-      actor,
-      denied.map(({ release }) => release)
-    );
-    for (const { release, item } of denied) {
-      if (!visible.has(release.id) || release.agentId !== item.id) continue;
-      item.status = 'unauthorized';
-      item.admissionReason = 'enterprise_grant_required';
-      actor[sessionGrantTargets]?.set(item, [{ kind: 'Agent', id: release.agentId }]);
-      items.push(item);
-    }
-  }
-  return items;
-}
-
-function externalAgentStatus(row: ExternalAgentAvailability): SessionCatalogItem['status'] {
-  switch (row.state) {
-    case 'not-installed':
-    case 'disabled':
-      return row.state;
-    case 'authorization-required':
-      return 'unauthorized';
-    case 'unsupported':
-      return 'unavailable';
-    case 'available':
-      return row.installed && row.available ? 'ready' : 'unavailable';
-    default:
-      return 'setup-required';
-  }
-}
-
-async function publishedAgentItems(
-  store: NonNullable<Awaited<ReturnType<SessionCatalogStore>>>,
-  onPartial: () => void
-): Promise<SessionCatalogItem[]> {
-  const rows = await store.service.listInstallations(store.owner, 'agent');
-  const results = await Promise.allSettled(
-    rows.map(async (row): Promise<SessionCatalogItem> => {
-      const detail = await store.service.installation(store.owner, row.id, 8, true);
-      const { installation } = detail;
-      const uninstalled = installation.realizationState === 'uninstalled';
-      // A retained installation record does not establish current catalog visibility.
-      const resource =
-        !uninstalled && detail.resource
-          ? detail.resource
-          : await store.service.detail(store.owner, row.itemId);
-      if (
-        installation.id !== row.id ||
-        resource.item.kind !== 'agent' ||
-        resource.item.id !== installation.itemId
-      )
-        throw new Error('agent_installation_selection_mismatch');
-      const { desiredState, realizationState } = installation;
-      let status: SessionCatalogItem['status'] = 'unavailable';
-      if (uninstalled) status = 'not-installed';
-      else if (desiredState === 'disabled' || realizationState === 'disabled') status = 'disabled';
-      else if (desiredState === 'enabled') {
-        if (realizationState === 'pending') status = 'setup-required';
-        if (
-          realizationState === 'ready' &&
-          installation.admissionOpen &&
-          detail.actions.useInSessionAvailable
+  if (external !== false && externalAgents)
+    agent['external-agents'] = async (actor) =>
+      externalAgentItems(
+        actor,
+        await externalAgents(actor),
+        sources.externalAgentAuthorized,
+        exact?.id,
+        searching
+      );
+  const host: Record<CatalogAssetKind, CatalogReaders> = {
+    agent,
+    skill: {
+      skills: async (actor, unavailable) =>
+        skillItems(await sources.skills(actor), unavailable, await products, exact?.id, searching)
+    },
+    plugin: {
+      plugins: (actor) => readProducts(actor, 'plugin')
+    },
+    mcp: {
+      mcp: (actor) => readProducts(actor, 'mcp')
+    },
+    workflow: {
+      workflows: async (actor, unavailable) =>
+        workflowItems(
+          (await sources.workflows?.(actor)) ?? null,
+          actor,
+          unavailable,
+          exact,
+          searching || exact ? workflowInterfaces : undefined
         )
-          status = 'ready';
-      }
-      return {
-        kind: 'agent',
-        id: installation.id,
-        name: resource.item.name,
-        description: resource.item.summary,
-        ...(!uninstalled && installation.effectiveRevisionId
-          ? { revision: installation.effectiveRevisionId }
-          : {}),
-        status,
-        url:
-          '/market/agents?' +
-          new URLSearchParams({
-            plugin: 'resource:' + resource.item.id,
-            ...(!uninstalled ? { installation: installation.id } : {})
-          })
-      };
-    })
-  );
-  if (results.some((result) => result.status === 'rejected')) onPartial();
-  return results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
-}
-
-function marketStatus(
-  itemId: string,
-  installations: readonly AppStoreInstallation[] | undefined
-): SessionCatalogItem['status'] {
-  if (!installations) return 'listed';
-  const current = installations.filter(
-    (row) => row.itemId === itemId && row.realizationState !== 'uninstalled'
-  );
-  if (!current.length) return 'not-installed';
-  if (
-    current.every((row) => row.desiredState === 'disabled' || row.realizationState === 'disabled')
-  )
-    return 'disabled';
-  return 'listed';
-}
-
-/** Host-owned, actor-scoped projection shared by the model and the discovery API.
- * A catalog result is never an executable tool definition or a grant. */
-export function createSessionCatalog(sources: CatalogSources) {
-  async function readRows(
-    actor: Actor,
-    source: SessionCatalogQuery['source'],
-    wanted: CatalogAssetKind[],
-    purpose?: 'context'
-  ) {
-    const unavailableSources: string[] = [];
-    const tasks = new Map<string, Promise<CatalogRow[]>>();
-    if (source === 'market') {
-      const community = await sources.community(actor).catch(() => null);
-      if (sources.store && wanted.some((kind) => kind !== 'mcp'))
-        tasks.set(
-          'store',
-          (async () => {
-            const store = await sources.store!(actor);
-            if (!store) throw new Error('store_unavailable');
-            const installations = await store.service.listInstallations(store.owner).catch(() => {
-              unavailableSources.push('store-installations');
-              return undefined;
-            });
-            const results: SessionCatalogItem[] = [];
-            for (const kind of wanted) {
-              if (kind === 'mcp') continue;
-              let after: string | undefined;
-              do {
-                const rows = await store.service.browse(store.owner, { kind, limit: 100, after });
-                for (const { item, version } of rows)
-                  results.push({
-                    kind,
-                    id: item.id,
-                    name: item.name,
-                    description: item.summary,
-                    revision: version.id,
-                    status: marketStatus(item.id, installations),
-                    url:
-                      '/market/' +
-                      directories[kind] +
-                      '?plugin=' +
-                      encodeURIComponent('resource:' + item.id)
-                  });
-                after = rows.length === 100 ? rows.at(-1)?.item.id : undefined;
-              } while (after);
-            }
-            return results;
-          })()
-        );
-      if (!community) unavailableSources.push('community');
-      // Only retrieve public directory metadata. User queries stay on the host.
-      if (community)
-        for (const kind of wanted)
-          tasks.set(
-            kind,
-            community
-              .search(
-                { tenantId: actor.tenantId, subjectId: actor.userId },
-                { category: directories[kind], locale: 'zh-CN', q: '' }
-              )
-              .then(({ items: rows }) =>
-                rows.map((row) => ({
-                  kind,
-                  id: row.id,
-                  name: row.name,
-                  description: row.summary ?? '',
-                  status: 'listed',
-                  url: row.detailUrl,
-                  ...(row.version ? { revision: row.version } : {})
-                }))
-              )
-          );
-    } else {
-      const products =
-        purpose !== 'context' && wanted.some((kind) => kind !== 'agent')
-          ? sources.standardProducts?.(actor).catch(() => {
-              unavailableSources.push('standard-products');
-              return [];
-            })
-          : undefined;
-      if (wanted.includes('plugin') || wanted.includes('mcp'))
-        tasks.set(
-          'plugins',
-          sources
-            .plugins(actor)
-            .then(async (documents) =>
-              pluginItems(
-                actor,
-                products ? withSessionProductCatalog(documents, await products) : documents
-              )
-            )
-        );
-      if (wanted.includes('skill'))
-        tasks.set(
-          'skills',
-          sources.skills(actor).then(async (catalog) => {
-            unavailableSources.push(...catalog.unavailable.map((source) => 'skills.' + source));
-            const entries = sessionSkillItems(catalog);
-            if (products) entries.push(...uninstalledSkillItems(await products, catalog));
-            return entries;
-          })
-        );
-      if (wanted.includes('agent')) {
-        if (sources.store)
-          tasks.set(
-            'published-agents',
-            sources
-              .store(actor)
-              .then((store) =>
-                store
-                  ? publishedAgentItems(store, () => unavailableSources.push('published-agents'))
-                  : []
-              )
-          );
-        tasks.set('agents', nativeAgentItems(actor, sources.agents));
-        if (sources.externalAgents)
-          tasks.set(
-            'external-agents',
-            sources.externalAgents(actor).then((rows) =>
-              Promise.all(
-                rows.map(async (row): Promise<SessionCatalogItem> => {
-                  let status = externalAgentStatus(row);
-                  let description = row.message;
-                  if (status === 'ready') {
-                    const allowed = await sources
-                      .externalAgentAuthorized?.(actor, row.provider)
-                      .catch(() => undefined);
-                    if (allowed !== true) {
-                      status = allowed === false ? 'unauthorized' : 'unavailable';
-                      description =
-                        allowed === false
-                          ? '请在智能体设置中启用此智能体'
-                          : '暂时无法确认此智能体的授权状态';
-                    }
-                  }
-                  return {
-                    kind: 'agent',
-                    id: row.provider,
-                    name: row.name,
-                    description,
-                    status,
-                    url: '/market/agents?external=' + encodeURIComponent(row.provider)
-                  };
-                })
-              )
-            )
-          );
-      }
+    },
+    model: {
+      models: async (actor) => {
+        if (!sources.models) throw new Error('model_catalog_unavailable');
+        return modelItems(await sources.models(actor), exact?.id, searching);
+      },
+      ...(connectedModels
+        ? {
+            'connected-models': async (actor) =>
+              modelItems(await connectedModels(actor), exact?.id, searching)
+          }
+        : {})
     }
-    const candidates: CatalogRow[] = [];
-    const results = await Promise.allSettled(tasks.values());
-    const names = [...tasks.keys()];
+  };
+  return kinds.flatMap((kind) => Object.entries(host[kind]));
+}
+
+const catalogMetrics = channel('keeco.session.catalog.stage');
+
+function catalogRead(
+  sources: CatalogSources,
+  actor: Actor,
+  source: SessionCatalogQuery['source'],
+  context = false,
+  exact?: CatalogRead,
+  searching = false,
+  workflowInterfaces?: WorkflowInterfaces
+) {
+  const candidates: CatalogRow[] = [];
+  const unavailable = new Set<string>();
+  let products: Promise<SessionStandardProduct[]> | undefined;
+  const read = async (kinds: CatalogAssetKind[]) => {
+    const started = performance.now();
+    if (
+      !context &&
+      source === 'host' &&
+      kinds.some((kind) => kind === 'plugin' || kind === 'mcp' || kind === 'skill')
+    ) {
+      products ??= sources.standardProducts?.(actor).catch(() => {
+        unavailable.add('standard-products');
+        return [];
+      });
+    }
+    const readers =
+      source === 'market'
+        ? Object.entries(marketReaders(sources, kinds, exact?.id))
+        : hostReaders(sources, kinds, searching, products, exact, workflowInterfaces);
+    const results = await Promise.allSettled(
+      readers.map(async ([, fetchRows]) => fetchRows(actor, (name) => unavailable.add(name)))
+    );
     for (const [index, result] of results.entries()) {
-      if (result.status === 'rejected') {
-        unavailableSources.push(names[index]!);
-        continue;
-      }
-      for (const item of result.value) if (wanted.includes(item.kind)) candidates.push(item);
+      if (result.status === 'rejected') unavailable.add(readers[index]![0]);
+      else for (const row of result.value) candidates.push(row);
     }
-    return { candidates, unavailableSources };
-  }
+    if (catalogMetrics.hasSubscribers)
+      catalogMetrics.publish({
+        stage: 'read',
+        context,
+        kinds,
+        ms: performance.now() - started,
+        sources: readers.length
+      });
+  };
+  return { candidates, unavailable, read };
+}
+
+/** Only visible rows take part in ranking. Tool admission stays with the current Run. */
+export function createSessionCatalog(sources: CatalogSources, rank = createSessionCatalogRanker()) {
+  const graph = createGraphSummary();
+  const workflowInterfaces: WorkflowInterfaces = new Map();
   const search: SessionCatalogSearch = async (actor, query, purpose) => {
     if (!(await sources.allowed(actor))) throw new Error('catalog_access_denied');
-    if (query.reviewRequests === true && purpose !== 'context') {
+    const context = purpose === 'context' || !!query[sessionCatalogProducts];
+    const target = query[sessionCatalogRead];
+    if (target && (!target.id || !query.kind || query.reviewRequests || context))
+      throw new Error('catalog_read_invalid');
+    if (query.reviewRequests === true && !context) {
       const review =
         query.source === 'host' && (await sources.canManageGrants?.(actor).catch(() => false));
       return {
@@ -744,25 +524,161 @@ export function createSessionCatalog(sources: CatalogSources) {
           : {})
       };
     }
-    const { candidates, unavailableSources } = await readRows(
+    const wanted = planSessionCatalog(query);
+    const host = !target && !context && query.source === 'host';
+    const live = host && query[sessionCatalogLive];
+    const describe = host && query.query && query[sessionCatalogContracts];
+    const {
+      candidates,
+      unavailable,
+      read: readHost
+    } = catalogRead(
+      sources,
       actor,
       query.source,
-      query.kind ? [query.kind] : kinds,
-      purpose
+      context,
+      target && { id: target.id, graph },
+      host && !!query.query && !isCatalogKindQuery(query.query),
+      workflowInterfaces
     );
-    const ranked = rankSessionCatalog(candidates, query.query);
-    const items = ranked.rows.slice(0, query.limit).map(({ keywords: _search, ...item }) => item);
+    let sessionRows = false;
+    const read =
+      !live && !describe
+        ? readHost
+        : async (kinds: CatalogAssetKind[]) => {
+            const start = candidates.length;
+            await readHost(kinds);
+            const domains = kinds.filter((kind) => kind === 'skill' || kind === 'agent');
+            const rows =
+              live && domains.length
+                ? await live(domains.length === 1 ? domains[0] : undefined)
+                : [];
+            if (rows.length) {
+              // A live pin cannot override the host's current status, revision or grants.
+              const seen = new Set(candidates.map((row) => row.kind + '/' + row.id));
+              for (const row of rows) {
+                const key = row.kind + '/' + row.id;
+                if (!domains.includes(row.kind) || seen.has(key)) continue;
+                seen.add(key);
+                candidates.push(row);
+                sessionRows = true;
+              }
+            }
+            if (describe && (kinds.includes('plugin') || kinds.includes('mcp'))) {
+              const ready = candidates
+                .slice(start)
+                .filter(
+                  (row) => row.status === 'ready' && (row.kind === 'plugin' || row.kind === 'mcp')
+                );
+              if (!ready.length) return;
+              // A bundle and its MCP servers may share an installation ID.
+              const current = await describe(ready);
+              for (const row of ready) {
+                const contracts = current.get(row);
+                if (contracts?.length) row.contracts = contracts;
+              }
+            }
+          };
+    const select = (kinds: CatalogAssetKind[]) => {
+      const started = performance.now();
+      const before = catalogMetrics.hasSubscribers ? rank.stats() : null;
+      const page = rank(
+        candidates,
+        query.query,
+        // Workspace metadata belongs to this run and must not survive in the shared index.
+        sessionRows
+          ? undefined
+          : JSON.stringify([
+              actor.tenantId,
+              actor.userId,
+              actor.authentication?.accountId,
+              query.source,
+              kinds
+            ]),
+        query.limit + 1
+      );
+      if (before) {
+        const after = rank.stats();
+        catalogMetrics.publish({
+          stage: 'rank',
+          context,
+          kinds,
+          ms: performance.now() - started,
+          rows: candidates.length,
+          bytes: after.bytes,
+          hits: after.hits - before.hits,
+          misses: after.misses - before.misses,
+          postingHits: after.postingHits - before.postingHits,
+          postingMisses: after.postingMisses - before.postingMisses
+        });
+      }
+      return page;
+    };
+
+    const first =
+      query.prefer && query.source === 'host' && query.query
+        ? wanted.filter((kind) => query.prefer!.includes(kind))
+        : [];
+    const rest = wanted.filter((kind) => !first.includes(kind));
+    let ranked;
+    let searchedKinds: CatalogAssetKind[] | undefined;
+    if (target) {
+      await read(wanted);
+      // An exact resource read cannot select a similar name or guess between two authorities.
+      const matches = candidates.filter((row) => row.kind === query.kind && row.id === target.id);
+      ranked = { rows: matches.length === 1 ? matches : [], match: 'all' as const };
+    } else if (first.length && rest.length) {
+      await read(first);
+      ranked = select(first);
+      if (
+        !unavailable.size &&
+        ranked.match === 'all' &&
+        ranked.rows.slice(0, query.limit).some((row) => row.status === 'ready')
+      ) {
+        searchedKinds = first;
+      } else {
+        // Preserve the first wave's visible rows. Missing and partial sources cannot establish coverage.
+        await read(rest);
+        ranked = select([...first, ...rest]);
+      }
+    } else {
+      await read(wanted);
+      ranked = select(wanted);
+    }
+    const hasMore = ranked.rows.length > query.limit;
+    let products: SessionCatalogItem[] | undefined;
+    if (!target && query.source === 'host' && query.query && !ranked.rows.length) {
+      products = candidates
+        .filter((row) => (row.kind === 'plugin' || row.kind === 'mcp') && row.status === 'ready')
+        .map(itemOf);
+    } else if (
+      query.source === 'host' &&
+      !query.query &&
+      query[sessionCatalogProducts] &&
+      hasMore &&
+      wanted.length === 2 &&
+      wanted.includes('plugin') &&
+      wanted.includes('mcp')
+    ) {
+      // Context assembly has a per-kind budget. A large plugin list must not crowd out MCP.
+      products = wanted.flatMap((kind) =>
+        rank(
+          candidates.filter((row) => row.kind === kind && row.status === 'ready'),
+          undefined,
+          undefined,
+          query.limit
+        ).rows.map(itemOf)
+      );
+    }
+    const items = ranked.rows.slice(0, query.limit).map(itemOf);
     const blocked = items.filter(
       (item) =>
         item.status === 'unauthorized' && item.admissionReason === 'enterprise_grant_required'
     );
-    if (
-      blocked.length &&
-      purpose !== 'context' &&
-      (await sources.canManageGrants?.(actor).catch(() => false))
-    ) {
+    if (blocked.length && !context && (await sources.canManageGrants?.(actor).catch(() => false))) {
       const kinds = { plugin: 'Plugin', skill: 'Skill', agent: 'Agent', mcp: 'Mcp' } as const;
       for (const item of blocked) {
+        if (item.kind === 'workflow' || item.kind === 'model') continue;
         const params = new URLSearchParams({
           tid: actor.tenantId,
           kind: kinds[item.kind],
@@ -772,9 +688,11 @@ export function createSessionCatalog(sources: CatalogSources) {
       }
     }
     return {
+      ...(searchedKinds ? { searchedKinds } : {}),
       items,
-      hasMore: ranked.rows.length > query.limit,
-      unavailableSources,
+      ...(products ? { [sessionCatalogProducts]: products } : {}),
+      hasMore,
+      unavailableSources: [...unavailable].sort(),
       ...(ranked.match === 'partial' && ranked.rows.length ? { match: 'partial' as const } : {})
     };
   };
@@ -791,12 +709,13 @@ export function createSessionCatalog(sources: CatalogSources) {
     )
       throw new Error('catalog_access_denied');
     const grants = new WeakMap<object, SessionGrantRef[]>();
-    const { candidates, unavailableSources } = await readRows(
+    const { candidates, unavailable, read } = catalogRead(
+      sources,
       { ...actor, [sessionGrantTargets]: grants },
-      'host',
-      [...new Set(targets.map((target) => target.kind))]
+      'host'
     );
-    if (unavailableSources.length) throw new Error('catalog_unavailable');
+    await read([...new Set(targets.map((target) => target.kind))]);
+    if (unavailable.size) throw new Error('catalog_unavailable');
     const missing = new Map<string, SessionGrantRef>();
     for (const { kind, id } of targets) {
       const matches = candidates.filter((row) => row.kind === kind && row.id === id);

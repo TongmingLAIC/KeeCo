@@ -87,17 +87,6 @@ spec:
       effect: external-unknown
       hosts: [desktop, web]
   operations:
-    local.paths.search:
-      kind: session
-      entry: keeco-sessions
-      version: 1.0.0
-      title: 查找本机路径
-      description: 查找当前设备所有者主目录内允许检索的文件或目录名称。 Search for files and folders by name in permitted parts of the device owner’s home directory.
-      availability: host
-      permissions:
-        sessions:
-          resourceType: sessions
-          action: sessions.files.read
     sessions.createDraft:
       kind: application
       entry: keeco-sessions
@@ -150,7 +139,128 @@ spec:
       entry: keeco-sessions
       version: 1.0.0
       title: 搜索能力目录
-      description: 按名称或用途查找 MCP 连接、插件、技能和智能体，查看安装或配置状态。 Search for MCP connections, plugins, skills and agents by name or purpose and check their setup status.
+      description: 按名称或任务查找智能体、技能、MCP 服务、工作流、模型和插件。 Find agents, skills, MCP services, workflows, models and plugins by name or task.
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.search
+    agent.search:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 查找智能体
+      description: 按任务或名称查找当前可见的智能体。 Find visible agents by name or task.
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.search
+    skill.search:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 查找技能
+      description: 按名称或用途查找技能与使用说明。 Find available skills and instructions by name or purpose.
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.search
+    mcp.search:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 查找 MCP 服务
+      description: 按用途查找 MCP 服务，查看连接状态。 Find MCP services by name or purpose and check their connection status.
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.search
+    workflow.search:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 查找工作流
+      description: 按名称或处理流程查找工作流，查看发布和安装状态。 Find workflows by name or purpose and check their release and installation status.
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.search
+    model.search:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 查找模型
+      description: 按名称或能力查找已获授权的模型，保留当前模型设置。 Find authorized models by name or capability without switching the current model.
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.search
+    plugins.search:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 查找插件
+      description: 按名称或用途查找插件，查看安装或配置状态。 Find plugins by name or purpose and check their setup status.
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.search
+    agent.read:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 读取智能体详情
+      description: 按 ID 读取智能体的能力和执行限制。 Read agent capabilities and execution constraints by ID.
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.search
+    mcp.read:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 读取 MCP 服务详情
+      description: 按 ID 读取 MCP 服务的连接状态与已授权操作。 Read MCP service connection status and authorized operations by ID.
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.search
+    workflow.read:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 读取工作流详情
+      description: 按 ID 读取工作流的发布版本、流程结构和输入输出。 Read workflow release, structure, inputs and outputs by ID.
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.search
+    model.read:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 读取模型详情
+      description: 按 ID 读取模型的能力、上下文和计价信息。 Read model capabilities, context and pricing by ID.
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.search
+    plugins.read:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 读取插件详情
+      description: 按 ID 读取插件的配置状态与已授权操作。 Read plugin setup status and authorized operations by ID.
       availability: host
       permissions:
         sessions:

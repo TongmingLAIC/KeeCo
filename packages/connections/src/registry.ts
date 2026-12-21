@@ -47,7 +47,7 @@ export interface SealedCallAuthority {
   readonly operationVersion?: string;
 }
 
-/** A human application's read request has an audit correlation, never a fabricated Run. */
+/** A human application request has an audit correlation, never a fabricated Run. */
 export interface ApplicationReadAuthority extends Omit<SealedCallAuthority, 'runId'> {
   readonly runId: null;
 }
@@ -66,7 +66,10 @@ export interface ProviderDefinitionHooks {
   /** Historical OAuth scopes do not opt an account into newly introduced effects. */
   readonly defaultDisabledModules?: readonly string[];
   /** Only an explicitly enabled parent can lift a child's default denial. */
-  readonly defaultModuleParent?: (module: string) => string | undefined;
+  readonly defaultModuleParent?: (
+    module: string,
+    disabledModules: readonly string[]
+  ) => string | undefined;
   permissionModule?(operation: string, connectorId: string): string | undefined;
   /** Pure classification of the original authentication method. Unknown kinds
    * cannot replace an existing connection; callers must authorize a new one. */
@@ -198,18 +201,39 @@ export interface ConnectorDefinition {
   readonly includeGrant?: boolean;
   /** Independent anonymous read channel. Its origin is never added to credentialed egress. */
   readonly publicCatalog?: { readonly baseUrl: string; readonly transport: EgressTransport };
+  /** A provider's private, signed file endpoint. Never receives connection credentials. */
+  readonly attachmentDownload?: {
+    readonly accepts: (url: URL) => boolean;
+    readonly transport: EgressTransport;
+  };
   /** 只允许受信内置包（如 CLI 托管）读取秘密。 */
   readonly needsSecret?: boolean;
   /** Domain implementation owned by an installed application. Never offered as
    * a standalone connector tool or invoked through generic connector authority. */
   readonly applicationOnly?: boolean;
+  /** Explicit opt-in for bounded, user-configured synchronization in the trusted host.
+   * Neither HTTP connector calls nor tool dispatch can select this path. */
+  readonly applicationSyncOperations?: readonly string[];
   readonly bundlePermissionOnly?: boolean;
   resultFailure?(operation: string, output: unknown): ConnectorFailure | null;
   invoke(operation: string, input: unknown, exec: ConnectorExec): Promise<unknown>;
 }
 
+export interface ConnectorAttachment {
+  readonly name: string;
+  readonly mediaType: string;
+  readonly content: Uint8Array;
+}
+/** One trusted Run attachment, never a filesystem capability. */
+export interface ConnectorAttachments {
+  read?(attachmentId: string): Promise<ConnectorAttachment>;
+  publish?(file: ConnectorAttachment): Promise<{ attachmentId: string }>;
+}
+
 /** 调用执行环境；凭据只经出站网关注入，连接器拿不到令牌本体。 */
 export interface ConnectorExec {
+  readonly attachments?: ConnectorAttachments;
+  readonly downloadAttachment?: (url: string) => Promise<Response>;
   readonly grant?: {
     readonly grantedScopes: readonly string[];
     readonly disabledModules: readonly string[];

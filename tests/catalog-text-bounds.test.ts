@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundedCatalogText } from '../packages/execution-plane/src/harness/catalog-text.ts';
+import { boundedCatalogText } from '../packages/execution-plane/src/harness/catalog-text.js';
 
 describe('boundedCatalogText', () => {
   it('keeps a short catalog label', () => {

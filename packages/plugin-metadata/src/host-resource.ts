@@ -1,6 +1,7 @@
 import type { Plugin } from '@keeco/cordis';
 
 interface ResourceExposure {
+  readonly available: boolean;
   readonly service: object;
   probe(): Promise<void>;
 }
@@ -31,6 +32,9 @@ export function createHostResourcePlugin(options: {
         active = false;
       });
       ctx.provide(options.provide, {
+        get available() {
+          return active;
+        },
         service: options.service,
         async probe() {
           if (!active) throw new Error('plugin_resource_unavailable');

@@ -38,6 +38,7 @@ import {
   powerSaveBlocker,
   safeStorage,
   session,
+  ShareMenu,
   shell,
   Tray,
   WebContentsView,
@@ -103,7 +104,9 @@ import {
 import { OsKeyVault, VaultError } from './vault.js';
 import { confirmLocalFolder } from './local-folder-trust.js';
 import { NativeDialogPresenter } from './native-dialog-presenter.js';
-import { LocalFiles, openManagedDocument } from './local-files.js';
+import { LocalFiles } from './local-files.js';
+import { managedFileDelivery } from './managed-file-delivery.js';
+import { systemShare } from './system-share.js';
 import { registerLocalFiles } from './local-files-ipc.js';
 import { SecurityScopedFolders } from './security-scoped-folders.js';
 import {
@@ -274,6 +277,7 @@ class DesktopHost {
   private tray: Tray | null = null;
   private trayReason: string | null = null;
   private supervisor: BackendSupervisor | null = null;
+  private systemAudioSupported = false;
   private control: HostControlServer | null = null;
   private nativeBrowser = new NativeBrowserHost(() => this.window);
   private vault: OsKeyVault | null = null;
@@ -424,16 +428,25 @@ class DesktopHost {
     app.once('will-quit', () => {
       void this.nativeBrowser.dispose();
     });
+    const platform = process.platform;
+    this.systemAudioSupported = supportsSystemAudio(
+      platform,
+      platform === 'darwin' ? process.getSystemVersion() : '',
+      app.isPackaged
+    );
     const systemAudio = installSystemAudio(
       session.defaultSession,
       () => this.window?.webContents,
       () => this.origin,
-      () =>
-        supportsSystemAudio(
-          process.platform,
-          process.platform === 'darwin' ? process.getSystemVersion() : '',
-          app.isPackaged
-        )
+      () => this.systemAudioAvailable(),
+      async () => {
+        const supervisor = this.supervisor;
+        return (
+          !!supervisor &&
+          (await supervisor.authorizeSystemAudio()) &&
+          this.supervisor === supervisor
+        );
+      }
     );
     installSessionGuards(session.defaultSession, () => this.origin, systemAudio);
     this.registerIpc();
@@ -629,7 +642,7 @@ class DesktopHost {
         }
       );
     }
-    if (platform === 'darwin' || platform === 'win32') {
+    if (platform === 'darwin' || platform === 'win32' || platform === 'linux') {
       const trusted = new Set(settings.trustedLocalFolders ?? []);
       this.localFiles = new LocalFiles({
         remembered: (id) => trusted.has(id),
@@ -732,6 +745,30 @@ class DesktopHost {
               .digest('hex')
           }
         : undefined;
+    const share = await systemShare({
+      platform,
+      systemEnvironment: () =>
+        buildBackendEnvironment({
+          platform,
+          homeDir: this.homeDir,
+          tmpDir: app.getPath('temp'),
+          ...(platform === 'win32' ? { systemRoot: this.windowsSystemRoot() } : {})
+        }),
+      sampleFile: windowIconPath,
+      hasMailHandler: () => Boolean(app.getApplicationNameForProtocol('mailto:')),
+      showMenu: (path) =>
+        this.showNativeDialog(
+          (owner) =>
+            new Promise<void>((resolve) => {
+              const menu = new ShareMenu({ filePaths: [path] });
+              menu.popup({ ...(owner ? { window: owner } : {}), callback: resolve });
+            })
+        )
+    }).catch(() => undefined);
+    const fileHost = {
+      openDocument: (path: string) => shell.openPath(path),
+      reveal: (path: string) => shell.showItemInFolder(path)
+    };
     const control = await HostControlServer.start({
       ...(!this.args.devBrowser || this.args.withDesktopWindow
         ? { nativeBrowser: this.nativeBrowser }
@@ -754,11 +791,49 @@ class DesktopHost {
         this.scheduleReminderExpiry();
         return receipt;
       },
-      openManagedDocument: (parts, reveal) =>
-        openManagedDocument(this.requireLayout().artifacts, parts, reveal, {
-          openDocument: (path) => shell.openPath(path),
-          reveal: (path) => shell.showItemInFolder(path)
-        }),
+      managedFiles: managedFileDelivery({
+        ...fileHost,
+        root: this.layout.root,
+        artifacts: this.layout.artifacts,
+        ...(share ? { share } : {}),
+        chooseDestination: async (name) => {
+          if (this.quitting) return null;
+          const options = {
+            title: desktopText('导出副本，请选择新的文件名', this.language),
+            defaultPath: name
+          };
+          const saved = await this.showNativeDialog((owner) =>
+            owner ? dialog.showSaveDialog(owner, options) : dialog.showSaveDialog(options)
+          );
+          return this.quitting || saved.canceled ? null : saved.filePath;
+        },
+        confirm: async (action, name) => {
+          if (this.quitting) return false;
+          const message =
+            action === 'reveal'
+              ? '在系统文件管理器中定位这份文件？'
+              : action === 'open'
+                ? '使用默认应用打开这份文件？'
+                : platform === 'linux'
+                  ? '将这份文件作为附件交给邮件应用起草邮件？'
+                  : '将这份文件交给系统分享菜单？';
+          const impact =
+            action === 'open'
+              ? '其他应用中的编辑可能会改变原文件。'
+              : action === 'share'
+                ? '请在系统界面选择接收方并完成发送。'
+                : 'KeeCo 将在本机显示原文件的位置。';
+          const result = await this.showNativeMessageBox({
+            type: 'question',
+            message: desktopText(message, this.language),
+            detail: isAbsolute(name) ? name + '\n\n' + desktopText(impact, this.language) : name,
+            buttons: [desktopText('取消', this.language), desktopText('继续', this.language)],
+            defaultId: 0,
+            cancelId: 0
+          });
+          return !this.quitting && result.response === 1;
+        }
+      }),
       chooseProject: async () => {
         const options: OpenDialogOptions = {
           title: desktopText('选择本地项目文件夹', this.language),
@@ -776,6 +851,7 @@ class DesktopHost {
       },
       hostInfo: {
         ...(nativeComputer ? { nativeComputer } : {}),
+        systemAudioCapture: this.systemAudioSupported,
         userTerminals: platform === 'darwin' || platform === 'win32',
         appVersion: app.getVersion(),
         platform,
@@ -1998,6 +2074,10 @@ class DesktopHost {
   /* Status                                                                  */
   /* ---------------------------------------------------------------------- */
 
+  private systemAudioAvailable(): boolean {
+    return this.systemAudioSupported && this.supervisor?.systemAudioAvailable === true;
+  }
+
   private buildStatus(): DesktopHostStatus {
     const backend: BackendSnapshot =
       this.fatalError !== null
@@ -2036,11 +2116,7 @@ class DesktopHost {
       tray: { enabled: this.tray !== null, reason: this.trayReason },
       capabilities: {
         localBackend: backend.phase === 'ready',
-        systemAudioCapture: supportsSystemAudio(
-          process.platform,
-          process.platform === 'darwin' ? process.getSystemVersion() : '',
-          app.isPackaged
-        ),
+        systemAudioCapture: this.systemAudioAvailable(),
         osKeychain: this.vaultSnapshot.state === 'available',
         arbitraryFileSystem: false,
         shellExecution: false,

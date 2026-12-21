@@ -1,0 +1,69 @@
+{
+  "$defs": {
+    "music.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "music.status": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "music.control": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "enum": ["play", "pause", "next", "previous", "queue"]
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        }
+      },
+      "required": ["command"],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "command": {
+            "const": "queue"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "ref": {}
+        },
+        "required": ["ref"]
+      },
+      "dependentSchemas": {
+        "ref": {
+          "properties": {
+            "command": {
+              "enum": ["play", "queue"]
+            }
+          }
+        }
+      }
+    }
+  }
+}

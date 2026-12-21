@@ -1,9 +1,12 @@
 import {
+  desktopWorkspaceFileSchema,
   nativeBrowserRequestSchema,
   meetingJoinUrl,
   systemCalendarRequest,
   hostNetworkTarget,
   hostNetworkRoute,
+  type DesktopFileDelivery,
+  type DesktopFileReceipt,
   type HostNetworkResolver,
   type MeetingLaunchReceipt,
   type SystemCalendarPort
@@ -22,7 +25,7 @@ import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contract
  * Node 24 with a fake vault.
  */
 
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   CONTROL_KEY_ID_PATTERN,
   CONTROL_MAX_LINE_BYTES,
@@ -51,12 +54,20 @@ export interface ControlFileSelectionPort {
   resolve(token: string): { path: string; name: string } | null;
 }
 
+type CommitManagedFile = () => Promise<DesktopFileReceipt>;
+
+export interface ManagedFilePort {
+  actions(): readonly DesktopFileDelivery['action'][];
+  prepare(input: DesktopFileDelivery, active: () => boolean): Promise<CommitManagedFile | null>;
+}
+
 export interface HostControlSessionOptions {
   /** Hex nonce written to the 0600 handshake file at startup. */
   nonce: string;
   vault: ControlVaultPort;
   files: ControlFileSelectionPort;
   openManagedDocument?: import('@keeco/contracts').OpenDesktopManagedFile;
+  managedFiles?: ManagedFilePort;
   nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   chooseProject?: () => Promise<string | null>;
   resolveSystemProxy?: HostNetworkResolver;
@@ -77,6 +88,7 @@ export interface ControlLineOutcome {
 }
 
 const MAX_MALFORMED_LINES = 3;
+const FILE_COMMIT_TIMEOUT_MS = 30_000;
 const MAX_ID_LENGTH = 64;
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
 const MASTER_KEY_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
@@ -102,6 +114,7 @@ export class HostControlSession {
   private handshaked = false;
   private closed = false;
   private malformed = 0;
+  private pendingFile: { token: string; expires: number; commit: CommitManagedFile } | null = null;
 
   constructor(options: HostControlSessionOptions) {
     const nonce = Buffer.from(options.nonce, 'utf8');
@@ -168,6 +181,9 @@ export class HostControlSession {
           return this.ok(envelope.id, {
             ...this.options.hostInfo,
             nativeBrowser: !!this.options.nativeBrowser,
+            ...(this.options.managedFiles
+              ? { managedFileActions: this.options.managedFiles.actions() }
+              : {}),
             ...(this.options.onBatteryPower
               ? { onBatteryPower: this.options.onBatteryPower() }
               : {}),
@@ -220,9 +236,13 @@ export class HostControlSession {
           return await this.handleVaultRemove(envelope);
         case 'file.resolve':
           return this.handleFileResolve(envelope);
+        case 'file.deliverManaged':
+        case 'file.commitManaged':
+          return this.handleManagedFile(envelope);
         case 'file.openManaged': {
           const { parts, reveal } = envelope.body;
           if (
+            this.options.managedFiles ||
             !this.options.openManagedDocument ||
             !Array.isArray(parts) ||
             parts.length < 1 ||
@@ -318,6 +338,7 @@ export class HostControlSession {
   /** Marks the connection closed so later lines are refused. */
   close(): void {
     this.closed = true;
+    this.pendingFile = null;
   }
 
   private readEnvelope(input: unknown): Envelope | { code: string; message: string } {
@@ -407,6 +428,66 @@ export class HostControlSession {
     await this.options.vault.remove(keyId);
     this.log('vault_remove', keyId);
     return this.ok(envelope.id, { keyId });
+  }
+
+  private async handleManagedFile({ id, op, body }: Envelope): Promise<ControlLineOutcome> {
+    const port = this.options.managedFiles;
+    const { parts, action } = body;
+    if (this.pendingFile && this.pendingFile.expires <= Date.now()) this.pendingFile = null;
+    try {
+      if (op === 'file.commitManaged') {
+        // A confirmation belongs to this socket alone. Even a failed commit consumes it.
+        const pending = this.pendingFile;
+        this.pendingFile = null;
+        if (
+          pending &&
+          body.token === pending.token &&
+          Object.keys(body).every((field) => ['id', 'op', 'v', 'token'].includes(field))
+        ) {
+          const { status } = await pending.commit();
+          return this.ok(id, { status });
+        }
+      } else if (
+        port &&
+        !this.pendingFile &&
+        (action === 'open' || action === 'reveal' || action === 'export' || action === 'share') &&
+        port.actions().includes(action) &&
+        Array.isArray(parts) &&
+        parts.length > 0 &&
+        parts.length <= 33 &&
+        parts.every(
+          (part): part is string =>
+            typeof part === 'string' && part.length > 0 && part.length <= 255
+        ) &&
+        (body.workspace === undefined || action !== 'export') &&
+        Object.keys(body).every((field) =>
+          ['id', 'op', 'v', 'parts', 'action', 'workspace'].includes(field)
+        )
+      ) {
+        const commit = await port.prepare(
+          {
+            parts,
+            action,
+            ...(body.workspace !== undefined
+              ? { workspace: desktopWorkspaceFileSchema.parse(body.workspace) }
+              : {})
+          },
+          () => !this.closed
+        );
+        if (!commit) return this.ok(id, { status: 'cancelled' });
+        if (!this.closed) {
+          const token = randomBytes(32).toString('hex');
+          this.pendingFile = { token, commit, expires: Date.now() + FILE_COMMIT_TIMEOUT_MS };
+          return this.ok(id, { status: 'prepared', token });
+        }
+      }
+    } catch {
+      this.log('managed_file_unavailable', op);
+    }
+    return {
+      reply: this.error(id, 'managed_file_unavailable', 'The file could not be delivered.'),
+      close: false
+    };
   }
 
   private handleFileResolve(envelope: Envelope): ControlLineOutcome {

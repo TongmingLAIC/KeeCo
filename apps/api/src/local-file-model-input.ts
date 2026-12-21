@@ -397,11 +397,23 @@ export function createLocalFileModelInputValidator(options: {
       };
       const inputs = await evidence();
       const original = JSON.stringify(inputs);
+      // With no media-bearing source there is no metadata authority to enter.
+      // The post-finalizer fence still compares the admitted parts and original input IDs.
+      const textOnly =
+        options.nativeLedger &&
+        !mediaSource &&
+        !materialOrder &&
+        !run.input.materialParts?.length &&
+        !run.input.materialProvenance &&
+        !retained.length &&
+        inputs.every((input) => !input.attachmentVersionIds.length) &&
+        !run.input.sessionContext?.sections.some((section) => section.contentParts?.length);
       const provenance = async () => {
         if (!options.document)
           return { documents: false, facts: [], attachmentIds: [] as string[] };
         if (!options.metadata && !options.metadataMany)
           throw new Error('file_model_attachment_provenance_unavailable');
+        if (textOnly) return { documents: false, facts: [], attachmentIds: [] as string[] };
         const live = await currentInput();
         const state = await admitted(live);
         const grouped = new Map<string, readonly ModelContentPart[]>();
@@ -426,6 +438,9 @@ export function createLocalFileModelInputValidator(options: {
         const attachmentIds = new Set<string>();
         const batch = async (ids: readonly string[]) => {
           const requested = [...new Set(ids)];
+          // An empty batch consumes no attachment authority. The surrounding
+          // dispatch and post-finalizer checks still run for text-only inputs.
+          if (!requested.length) return new Map<string, LocalAttachmentMetadata>();
           const rows = await options.metadataMany!(actor, requested, async () => {
             await currentInput();
           });
@@ -627,6 +642,7 @@ export function createLocalFileModelInputValidator(options: {
         // Awaited material checks may change current access. Re-prove the original dispatch
         // and the meeting dependency at the last validation boundary before consumption.
         if (options.meeting) await options.meeting(await currentInput());
+        else if (textOnly) await currentInput();
       };
       // These callbacks only validate; they do not disclose bytes or send a model
       // request. Retain all dispatch/owner fences, then compare the source snapshot

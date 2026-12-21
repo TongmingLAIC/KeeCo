@@ -239,7 +239,16 @@ it('keeps catalog scope declarations, typed MCP contracts and opt-in groups in s
     for (const scope of tool.scopes.flat())
       expect(Object.hasOwn(declared.scopes, scope), scope).toBe(true);
     if (tool.remote) continue;
-    const a = account([tool.name], tool.scopes[0]!);
+    const enabled = [tool.name];
+    if (tool.name === 'mail.user_mailbox.draft.send') {
+      const senderOnly = account(enabled, tool.scopes[0]!);
+      await expect(senderOnly.run('discover', { name: tool.name })).rejects.toMatchObject({
+        code: 'feishu_mcp_not_available'
+      });
+      expect(senderOnly.requests).toHaveLength(0);
+      enabled.push('mail.user_mailbox.draft.get');
+    }
+    const a = account(enabled, tool.scopes[0]!);
     await expect(a.run('discover', { name: tool.name }), tool.name).resolves.toMatchObject({
       name: tool.name,
       capability: 'connector.feishu-mcp.' + catalogRoutes[tool.risk],

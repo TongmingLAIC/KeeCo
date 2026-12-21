@@ -2,17 +2,16 @@ package ac.cn.tlaic.keeco
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.role.RoleManager
+import androidx.core.content.edit
 import android.app.usage.UsageStatsManager
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothManager
-import android.content.ContentProviderOperation
-import android.content.ContentValues
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -25,31 +24,19 @@ import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
 import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.media.ExifInterface
-import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
-import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
-import android.net.wifi.WifiInfo
-import android.net.wifi.WifiManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
-import android.os.Environment
 import android.os.PowerManager
-import android.os.StatFs
-import android.os.SystemClock
-import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.provider.Telephony
-import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
@@ -67,38 +54,87 @@ import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
-/** One bounded page of system data, or one system write, that the person confirmed on this device.
- *  The trusted realm validates every record again before it leaves the device owner. */
-internal class KeecoDeviceData(private val context: Context, val action: String, private val input: JSONObject) : KeecoDeviceOperation {
+/** The trusted realm validates every record again before it leaves the device owner. */
+internal class KeecoDeviceData(private val context: Context, val action: String, private val input: JSONObject, private val account: String = "",
+                               private val continueWrite: () -> Unit = {},
+                               private val beforeWrite: () -> Unit = {}) : KeecoDeviceOperation {
     /** The request is well formed but this device cannot serve it; `code` tells the caller why. */
     class Refused(val code: String) : Exception()
 
     companion object {
         val actions: List<String>
-            get() = listOf("calendar.read", "calendars.read", "event.create", "event.delete", "contacts.read", "contact.create", "contact.delete", "status.read", "location.read",
-                "alarm.set", "alarms.read", "alarm.cancel", "timer.start", "notification.schedule", "sms.read", "mms.read", "calls.read", "systemNotifications.read", "usage.read", "bluetooth.read", "music.read", "apps.read", "wifi.read") +
+            get() = listOf("calendar.read", "calendars.read", "contacts.read", "contact.create", "status.read", "location.read",
+                "alarms.read", "alarm.cancel", "notification.schedule", "sms.read", "mms.read", "calls.read", "systemNotifications.read", "usage.read", "bluetooth.read", "music.read", "apps.read", "wifi.read") +
                 if (Build.VERSION.SDK_INT >= 28) listOf("photos.read", "albums.read", "photo.fetch") else emptyList()
-        /** Writes whose whole effect the KeeCo approval card showed; the trusted realm may vouch for that approval. */
-        val approvable = setOf("alarm.set", "alarm.cancel", "notification.schedule", "event.create", "contact.create", "timer.start", "settings.set")
+        // A matching, explicit approval covers the fields shown on a single task card.
+        val approvable = setOf(
+            "alarms.read", "music.read", "notification.schedule", "event.create", "contact.create", "settings.set",
+            "calendar.read", "calendars.read", "contacts.read", "albums.read", "photos.read", "location.read",
+            "clock.alarm", "timer.start", "camera.capture", "audio.record", "screen.record", "bluetooth.pick",
+            "speech.recognize", "notifications.read", "steps.counter", "usb.read", "mediaSessions.read",
+            "speech.speak", "maps.open", "maps.lookup", "note.create", "app.open", "downloads.open", "print.jobs", "downloads.list"
+        )
+        private val agentInputs = mapOf(
+            "calendar.read" to setOf("limit", "startAt", "endAt", "startMs", "endMs", "calendars"),
+            "calendars.read" to setOf("limit"),
+            "contacts.read" to setOf("limit", "name", "phoneNumber"),
+            "photos.read" to setOf("limit", "startAt", "endAt", "startMs", "endMs", "kind", "countOnly", "includeAlbums"),
+            "albums.read" to setOf("limit")
+        )
+        fun agentRead(action: String, request: JSONObject, envelope: JSONObject): Boolean {
+            val allowed = agentInputs[action] ?: return false
+            if (envelope.length() != 3 || envelope.opt("action") != action ||
+                !envelope.has("input") || envelope.opt("agentRead") != true) return false
+            return request.keys().asSequence().all { key ->
+                key in allowed && when (key) {
+                    "limit", "startMs", "endMs" -> request.opt(key) is Number
+                    "startAt", "endAt" -> request.opt(key) is String && request.has(key.removeSuffix("At") + "Ms")
+                    "countOnly" -> request.opt(key) is Boolean
+                    "includeAlbums" -> request.opt(key) == false // No album breakdown on Android.
+                    "calendars" -> request.optJSONArray(key) != null
+                    else -> request.opt(key) is String
+                }
+            }
+        }
+
+        fun cardApproved(action: String, request: JSONObject, envelope: JSONObject): Boolean {
+            if (envelope.opt("approved") != true || action !in approvable || envelope.has("agentRead") ||
+                request.has("agentRead") || envelope.opt("continuation") == true || request.has("cursor") ||
+                request.has("album") || request.has("chooseOnDevice")) return false
+            return action != "location.read" || (!envelope.has("continuation") &&
+                (request.length() == 0 || request.length() == 1 && request.opt("approximate") is Boolean))
+        }
         const val LIMIT = 16 * 1024 * 1024
 
         // A photo or video is named to the agent by a reference minted when a confirmed read listed
         // it, so a fetch can never reach one the person was not shown a listing for.
-        private class Media(val id: Long, val video: Boolean)
+        private data class Media(val id: Long, val video: Boolean, val size: Long, val modified: Long, val generation: Long)
+        private val versions get() = listOf("_size", "date_modified") + if (Build.VERSION.SDK_INT >= 30)
+            listOf("generation_modified") else emptyList()
+        private fun Cursor.media(id: Long, video: Boolean) = Media(id, video, getLong(getColumnIndexOrThrow("_size")),
+            getLong(getColumnIndexOrThrow("date_modified")), getColumnIndex("generation_modified").let { if (it < 0) 0L else getLong(it) })
         private val photoRefs = HashMap<Long, String>()
         private val photoIds = HashMap<String, Media>()
-        private fun photoRef(id: Long, video: Boolean): String = synchronized(photoRefs) {
-            photoRefs.getOrPut(id) { UUID.randomUUID().toString().also { photoIds[it] = Media(id, video) } }
+        private fun photoRef(item: Media): String = synchronized(photoRefs) {
+            val previous = photoRefs[item.id]
+            if (previous != null && photoIds[previous] == item) previous
+            else UUID.randomUUID().toString().also {
+                if (previous != null) photoIds.remove(previous)
+                photoRefs[item.id] = it
+                photoIds[it] = item
+            }
         }
         private val files: Uri get() = MediaStore.Files.getContentUri("external")
 
-        /** A sender that is a person's own mobile number, as opposed to a service number or a sender name. */
-        fun personal(address: String?): Boolean {
-            val digits = address.orEmpty().filterNot { it == ' ' || it == '-' }.removePrefix("+").let { if (it.length == 13 && it.startsWith("86")) it.substring(2) else it }
-            return Regex("^1[3-9][0-9]{9}$").matches(digits)
+        fun mmsSubject(raw: String?, charset: Int): String {
+            // Some providers already decode UTF-8. Preserve their original text for code detection.
+            if (raw == null) return ""
+            if (charset != 106 || raw.any { it.code > 255 }) return raw
+            return try { raw.toByteArray(Charsets.ISO_8859_1).decodeToString(throwOnInvalidSequence = true) }
+            catch (_: java.nio.charset.CharacterCodingException) { raw }
         }
+
         /** The text parts of one multimedia message, and how many other parts it carries. */
         fun mmsParts(context: Context, id: Long): Pair<String, Int> {
             val text = StringBuilder(); var others = 0
@@ -164,39 +200,34 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
     private val end = time("endMs")
     private val at = time("atMs")
     private val name = text("name", 200)
-    private val phoneNumber = text("phoneNumber", 32)
+    private val phoneNumber = text("phoneNumber", 33)
     private val number = text("number", 100)
     private val app = text("app", 255)
     private val apps = if (input.has("apps")) packages(input.getJSONArray("apps")) else null
-    private val label = when (action) { "alarm.set", "timer.start" -> text("label", 100); "event.create" -> text("title", 500); else -> text("title", 100) }
+    private val label = text("title", 100)
     private val body = text("body", 500)
-    private val notes = text("notes", 2000)
-    private val place = text("location", 500)
-    private val organization = text("organization", 200)
+    private val organization = if (input.opt("organization") == "") null else text("organization", 200)
     private val query = text("query", 200)
     private val kind = text("kind", 5)
     private val mediaLabel get() = when (kind) { "photo" -> "照片"; "video" -> "视频"; else -> "照片和视频" }
     private val album = text("album", 512)
-    private val ref = if (action in setOf("event.delete", "contact.delete", "alarm.cancel")) input.getString("ref").also { require(it.length in 1..512) } else null
-    private val seconds = if (action == "timer.start") input.getInt("seconds").also { require(it in 1..86400) } else 0
-    private val serviceOnly = input.optBoolean("serviceOnly")
-    private val approximate = input.optBoolean("approximate")
-    private val phones = texts("phoneNumbers", 32)
+    private val ref = if (action == "alarm.cancel") input.getString("ref").also { require(it.length in 1..512) } else null
+    private val serviceOnly = if (input.has("serviceOnly")) input.get("serviceOnly") as Boolean else false
+    private val approximate = if (input.has("approximate")) input.get("approximate") as Boolean else false
+    private val phones = texts("phoneNumbers", 33)
     private val emails = texts("emailAddresses", 320)
     private val calendars: List<Long>? = if (input.has("calendars")) input.getJSONArray("calendars").let { list ->
         require(list.length() <= 50); (0 until list.length()).map { list.getString(it).also { ref -> require(ref.startsWith("calendar:")) }.substring(9).toLong() }
     } else null
+    val emptyCalendarScope = action == "calendar.read" && calendars?.isEmpty() == true
     private val media: Media?
-    private val writes = action in setOf("event.create", "event.delete", "contact.create", "contact.delete")
+    private val writes = action == "contact.create"
 
     init {
         require(action in actions)
         if (start != null && end != null) require(end > start)
-        if (action in setOf("calendar.read", "usage.read", "event.create")) require(start != null && end != null && end - start <= 31L * 86400000)
-        if (action == "event.create") require(label != null)
-        if (action == "event.delete") require(Regex("^[0-9]{1,18}\\|[0-9]{1,13}$").matches(ref!!))
+        if (action in setOf("calendar.read", "usage.read")) require(start != null && end != null && end - start <= 31L * 86400000)
         if (action == "alarm.cancel") UUID.fromString(ref)
-        if (action == "timer.start") require(label != null)
         if (action == "contact.create") { require(name != null); phones.forEach { require(Regex("^\\+?[0-9][0-9 ()-]{0,31}$").matches(it)) } }
         if (kind != null) require(kind == "photo" || kind == "video")
         if (album != null) require(Regex("^album:-?[0-9]{1,19}$").matches(album))
@@ -205,7 +236,7 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
             if (phoneNumber != null) require(Regex("^\\+?[0-9][0-9 ()-]{0,31}$").matches(phoneNumber))
         }
         if (app != null) require(packageId.matches(app))
-        if (action == "alarm.set" || action == "notification.schedule") {
+        if (action == "notification.schedule") {
             val now = System.currentTimeMillis()
             require(at != null && label != null && at > now + 5000 && at <= now + 366L * 86400000)
         }
@@ -219,25 +250,19 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
     }
 
     override val confirms: Boolean get() = action != "status.read" && action != "apps.read"
-    override val reconfirms: Boolean get() = action == "event.delete" || action == "contact.delete"
     override val pictured: Boolean get() = action == "photo.fetch"
     override val title: String
         get() = when (action) {
             "calendar.read" -> "读取手机日历"
             "calendars.read" -> "读取日历列表"
-            "event.create" -> "新建日程"
-            "event.delete" -> "删除日程"
             "contacts.read" -> "读取手机通讯录"
             "contact.create" -> "新建联系人"
-            "contact.delete" -> "删除联系人"
             "photos.read" -> if (countOnly) "统计${mediaLabel}数量" else "读取手机相册"
             "albums.read" -> "读取相簿列表"
             "photo.fetch" -> if (media!!.video) "取用相册视频" else "取用相册照片"
             "location.read" -> "读取当前位置"
-            "alarm.set" -> "设闹钟"
-            "alarms.read" -> "读取已设的闹钟"
-            "alarm.cancel" -> "取消闹钟"
-            "timer.start" -> "开始计时"
+            "alarms.read" -> "查看旧版 KeeCo 闹钟"
+            "alarm.cancel" -> "取消旧版 KeeCo 闹钟"
             "notification.schedule" -> "定时发系统通知"
             "sms.read" -> "读取短信"
             "mms.read" -> "读取彩信"
@@ -258,24 +283,19 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
             return when (action) {
                 "calendar.read" -> period + (if (calendars != null) "\n限你选定的 ${calendars.size} 个日历" else "") + "\n" + range
                 "calendars.read" -> "手机里的各个日历和所属账户\n" + range
-                "event.create" -> listOfNotNull(label, format.format(Date(start!!)) + " — " + format.format(Date(end!!)), place, notes).joinToString("\n")
-                "event.delete" -> if (!granted) "系统日历里的一个日程" else instance()?.let { it.getString("title") + "\n" + format.format(Date(it.getLong("begin"))) + " — " + format.format(Date(it.getLong("end"))) + if (it.getBoolean("repeats")) "\n只删除这一次" else "" } ?: "这个日程已经不存在"
                 "contacts.read" -> (if (name != null) "姓名包含“$name”的联系人" else if (phoneNumber != null) "号码为 $phoneNumber 的联系人" else "全部联系人") + "\n" + range
                 "contact.create" -> (listOfNotNull(name, organization) + phones + emails).joinToString("\n")
-                "contact.delete" -> if (!granted) "通讯录里的一个联系人" else contactName() ?: "这个联系人已经不存在"
                 "photos.read" -> {
                     val selection = (if (start == null && end == null) "" else "$period\n") +
                         (if (album != null) "指定相簿中的" else "允许访问的") + mediaLabel
                     if (countOnly) "$selection\n只返回数量，不提供单项详情或内容。"
-                    else "${selection}的总数、拍摄时间、尺寸和拍摄地点\n$range"
+                    else "${selection}的总数、拍摄时间和尺寸\n$range"
                 }
                 "albums.read" -> "相册里的相簿和各自的数量\n" + range
                 "photo.fetch" -> if (media!!.video) "把这段视频交给当前任务。" else "把这张照片交给当前任务。"
                 "location.read" -> if (approximate) "手机现在所在的大致位置和地名" else "手机现在所在的位置和地名"
-                "alarm.set" -> format.format(Date(at!!)) + "\n" + label
                 "alarms.read" -> "KeeCo 设的闹钟\n" + range
-                "alarm.cancel" -> KeecoDeviceNotifications.alarms(context).firstOrNull { it.first == ref }?.let { format.format(Date(it.second)) + "\n" + it.third } ?: "KeeCo 设的一个闹钟"
-                "timer.start" -> (if (seconds >= 3600) "${seconds / 3600} 小时 " else "") + (if (seconds % 3600 >= 60) "${seconds % 3600 / 60} 分 " else "") + (if (seconds % 60 > 0) "${seconds % 60} 秒" else "").trim() + "\n" + label + "\n交给系统“时钟”"
+                "alarm.cancel" -> KeecoDeviceNotifications.alarms(context, account).firstOrNull { it.first == ref }?.let { format.format(Date(it.second)) + "\n" + it.third } ?: "KeeCo 设的一个闹钟"
                 "notification.schedule" -> listOfNotNull(format.format(Date(at!!)), label, body).joinToString("\n")
                 "sms.read" -> (if (number != null) "号码包含“$number”的${senders}短信" else senders + "短信") + "，" + period + "\n" + range
                 "mms.read" -> (if (number != null) "号码包含“$number”的${senders}彩信" else senders + "彩信") + "，" + period + "\n" + range
@@ -288,16 +308,24 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
             }
         }
 
-    /** The permissions that decide whether the action can run; `permissions` may ask for more in the same prompt. */
+    private val requestedKind get() = media?.let { if (it.video) "video" else "photo" } ?: kind
+    private fun mediaFilter() = KeecoDeviceAccess.visualMedia(context).filter(requestedKind) ?: throw Refused("permission_denied")
+
     private val needed: Array<String>
         get() = when (action) {
-            "calendar.read", "calendars.read" -> arrayOf(Manifest.permission.READ_CALENDAR)
-            "event.create", "event.delete" -> arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+            "calendar.read", "calendars.read" -> if (emptyCalendarScope) emptyArray() else arrayOf(Manifest.permission.READ_CALENDAR)
             "contacts.read" -> arrayOf(Manifest.permission.READ_CONTACTS)
-            "contact.create", "contact.delete" -> arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
-            "photos.read", "albums.read", "photo.fetch" -> KeecoDeviceAccess.runtime("photos")
+            "contact.create" -> arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
+            "photos.read", "albums.read", "photo.fetch" -> {
+                val current = KeecoDeviceAccess.visualMedia(context)
+                // Limited access is a choice. Never prompt for the other collection during a read.
+                if (current.any) emptyArray() else KeecoDeviceAccess.runtime("photos").filterNot {
+                    Build.VERSION.SDK_INT >= 33 && (requestedKind == "video" && it == Manifest.permission.READ_MEDIA_IMAGES ||
+                        requestedKind == "photo" && it == Manifest.permission.READ_MEDIA_VIDEO)
+                }.toTypedArray()
+            }
             "location.read" -> if (approximate) arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION) else arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
-            "notification.schedule", "alarm.set" -> KeecoDeviceAccess.runtime("notifications")
+            "notification.schedule" -> KeecoDeviceAccess.runtime("notifications")
             "sms.read", "mms.read" -> arrayOf(Manifest.permission.READ_SMS)
             "calls.read" -> arrayOf(Manifest.permission.READ_CALL_LOG)
             "bluetooth.read" -> KeecoDeviceAccess.runtime("bluetooth")
@@ -307,31 +335,44 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
             else -> emptyArray()
         }
     private fun has(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    // A delegated query can ask for a first read grant. It cannot expand a partial grant or repeat a system denial.
+    fun firstReadPermissions(): Array<String> {
+        val group = when (action) {
+            "calendar.read", "calendars.read" -> "calendar"
+            "contacts.read" -> "contacts"
+            "photos.read", "albums.read" -> "photos"
+            "location.read" -> "location"
+            else -> return emptyArray()
+        }
+        return if (KeecoDeviceAccess.state(context, group) == "not-determined") needed else emptyArray()
+    }
+
+    fun readPermission(): String? = when (action) {
+        "calendar.read", "calendars.read" -> if (emptyCalendarScope) null else Manifest.permission.READ_CALENDAR
+        "contacts.read" -> Manifest.permission.READ_CONTACTS
+        "location.read" -> if (!approximate && has(Manifest.permission.ACCESS_FINE_LOCATION))
+            Manifest.permission.ACCESS_FINE_LOCATION else Manifest.permission.ACCESS_COARSE_LOCATION
+        else -> null
+    }
     override val permissions: Array<String>
-        get() = if (!countOnly && needed.isNotEmpty() && action in setOf("photos.read", "albums.read", "photo.fetch") && Build.VERSION.SDK_INT >= 29) needed + Manifest.permission.ACCESS_MEDIA_LOCATION else needed
+        get() = needed
     override val granted: Boolean
         get() = when (action) {
-            "systemNotifications.read" -> context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+            "systemNotifications.read" -> KeecoNotificationListener.granted(context)
             "usage.read" -> KeecoDeviceAccess.state(context, "usage") == "granted"
             "wifi.read" -> has(Manifest.permission.ACCESS_FINE_LOCATION)
             "notification.schedule" -> NotificationManagerCompat.from(context).areNotificationsEnabled()
-            "alarm.set" -> NotificationManagerCompat.from(context).areNotificationsEnabled() && KeecoDeviceAccess.state(context, "alarms") == "granted"
-            // Photos allowed before videos were asked for do not cover videos; a selection the person made covers what it holds.
-            "photos.read", "albums.read", "photo.fetch" ->
-                if (Build.VERSION.SDK_INT < 33) has(Manifest.permission.READ_EXTERNAL_STORAGE)
-                else has(Manifest.permission.READ_MEDIA_IMAGES) && has(Manifest.permission.READ_MEDIA_VIDEO) || Build.VERSION.SDK_INT >= 34 && !has(Manifest.permission.READ_MEDIA_IMAGES) && has(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            "photos.read", "albums.read", "photo.fetch" -> KeecoDeviceAccess.visualMedia(context).filter(requestedKind) != null
             else -> needed.isEmpty() || if (writes) needed.all(::has) else needed.any(::has)
         }
     override val refusal: String
         get() = when (action) {
             "systemNotifications.read" -> "系统设置里还没有给 KeeCo 打开“通知使用权”。"
             "usage.read" -> "系统设置里还没有给 KeeCo 打开“使用情况访问权限”。"
+            "photos.read", "albums.read", "photo.fetch" -> "当前系统授权未包含本次请求的照片或视频。"
             "wifi.read" -> "系统只在允许 KeeCo 使用精确位置时给出 Wi-Fi 的名称。"
-            "alarm.set" -> if (NotificationManagerCompat.from(context).areNotificationsEnabled()) "系统设置里还没有允许 KeeCo 设闹钟。" else "系统设置里没有允许 KeeCo 使用通知，闹钟到点时无法提醒。"
             else -> "系统设置里没有允许 KeeCo 使用" + when (action) {
-                "calendar.read", "calendars.read", "event.create", "event.delete" -> "日历"
-                "contacts.read", "contact.create", "contact.delete" -> "通讯录"
-                "photos.read", "albums.read", "photo.fetch" -> "相册"
+                "contacts.read", "contact.create" -> "通讯录"
                 "location.read" -> "位置"
                 "sms.read", "mms.read" -> "短信"
                 "calls.read" -> "通话记录"
@@ -344,27 +385,24 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
         get() = when (action) {
             "systemNotifications.read" -> KeecoDeviceAccess.settings(context, "notification-access")
             "usage.read" -> KeecoDeviceAccess.settings(context, "usage")
-            "alarm.set" -> KeecoDeviceAccess.settings(context, if (NotificationManagerCompat.from(context).areNotificationsEnabled()) "alarms" else "notifications")
             else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
         }
-    override val handoff: Intent?
-        get() = if (action != "timer.start") null
-        else Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, seconds).putExtra(AlarmClock.EXTRA_MESSAGE, label).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+    override val handoff: Intent? get() = null
 
     override fun perform(): JSONObject {
+        if (emptyCalendarScope) return JSONObject().put("records", JSONArray())
         check(granted)
         val resolver = context.contentResolver
         return when (action) {
             "status.read" -> JSONObject().put("data", status())
             "location.read" -> JSONObject().put("data", locate())
-            "notification.schedule" -> JSONObject().put("ref", KeecoDeviceNotifications.schedule(context, at!!, label!!, body.orEmpty(), false))
-            "alarm.set" -> JSONObject().put("ref", KeecoDeviceNotifications.schedule(context, at!!, label!!, "", true))
-            "alarms.read" -> slice(KeecoDeviceNotifications.alarms(context).map { JSONObject().put("ref", it.first).put("at", stamp(it.second)).put("state", "scheduled") })
-            "alarm.cancel" -> { if (!KeecoDeviceNotifications.cancel(context, ref!!)) throw Refused("alarm_unavailable"); JSONObject() }
+            "notification.schedule" -> JSONObject().put("ref", KeecoDeviceNotifications.schedule(context, account, at!!, label!!, body.orEmpty(), beforeWrite, continueWrite))
+            "alarms.read" -> slice(KeecoDeviceNotifications.alarms(context, account).map { JSONObject().put("ref", it.first).put("at", stamp(it.second)).put("state", "scheduled") })
+            "alarm.cancel" -> { if (!KeecoDeviceNotifications.cancel(context, account, ref!!, true)) throw Refused("alarm_unavailable"); JSONObject() }
             "calendar.read" -> {
                 val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, start!!); ContentUris.appendId(it, end!!) }.build()
                 val columns = arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.TITLE, CalendarContract.Instances.EVENT_LOCATION, CalendarContract.Instances.DESCRIPTION, CalendarContract.Instances.CALENDAR_DISPLAY_NAME)
-                val within = calendars?.let { if (it.isEmpty()) "0" else CalendarContract.Instances.CALENDAR_ID + " IN (" + it.joinToString(",") + ")" }
+                val within = calendars?.let { CalendarContract.Instances.CALENDAR_ID + " IN (" + it.joinToString(",") + ")" }
                 page(resolver.query(uri, columns, within, null, CalendarContract.Instances.BEGIN + " ASC, " + CalendarContract.Instances.EVENT_ID + " ASC")) {
                     JSONObject().put("ref", "${it.getLong(0)}|${it.getLong(1)}").put("calendar", clip(it.getString(7), 500)).put("title", clip(it.getString(4), 500))
                         .put("startsAt", stamp(it.getLong(1))).put("endsAt", stamp(it.getLong(2))).put("allDay", it.getInt(3) != 0)
@@ -374,91 +412,31 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
             "calendars.read" -> page(resolver.query(CalendarContract.Calendars.CONTENT_URI, arrayOf(CalendarContract.Calendars._ID, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, CalendarContract.Calendars.ACCOUNT_NAME), null, null, CalendarContract.Calendars._ID + " ASC")) {
                 JSONObject().put("ref", "calendar:" + it.getLong(0)).put("title", clip(it.getString(1), 500)).put("account", clip(it.getString(2), 500))
             }
-            "event.create" -> {
-                val calendar = resolver.query(CalendarContract.Calendars.CONTENT_URI, arrayOf(CalendarContract.Calendars._ID, CalendarContract.Calendars.IS_PRIMARY),
-                    CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL + " >= " + CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR, null, CalendarContract.Calendars._ID + " ASC")?.use { rows ->
-                    var chosen: Long? = null
-                    while (rows.moveToNext()) { if (chosen == null) chosen = rows.getLong(0); if (rows.getInt(1) != 0) { chosen = rows.getLong(0); break } }
-                    chosen
-                } ?: throw Refused("calendar_unavailable")
-                val whole = input.optBoolean("allDay")
-                val values = ContentValues().apply {
-                    put(CalendarContract.Events.CALENDAR_ID, calendar); put(CalendarContract.Events.TITLE, label)
-                    put(CalendarContract.Events.DTSTART, start!!); put(CalendarContract.Events.DTEND, end!!)
-                    put(CalendarContract.Events.EVENT_TIMEZONE, if (whole) "UTC" else TimeZone.getDefault().id); put(CalendarContract.Events.ALL_DAY, if (whole) 1 else 0)
-                    notes?.let { put(CalendarContract.Events.DESCRIPTION, it) }; place?.let { put(CalendarContract.Events.EVENT_LOCATION, it) }
-                }
-                val created = resolver.insert(CalendarContract.Events.CONTENT_URI, values) ?: error("event")
-                JSONObject().put("ref", "${ContentUris.parseId(created)}|$start")
-            }
-            "event.delete" -> {
-                val event = instance() ?: throw Refused("data_unavailable")
-                val series = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event.getLong("id"))
-                if (!event.getBoolean("repeats")) check(resolver.delete(series, null, null) == 1)
-                else if (event.getBoolean("synced")) {
-                    // An exception row cancels this one occurrence and leaves the series as it was.
-                    val values = ContentValues().apply { put(CalendarContract.Events.ORIGINAL_INSTANCE_TIME, event.getLong("begin")); put(CalendarContract.Events.STATUS, CalendarContract.Events.STATUS_CANCELED) }
-                    checkNotNull(resolver.insert(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_EXCEPTION_URI, event.getLong("id")), values))
-                } else {
-                    // The system cannot attach an exception row to a series no server has named; excluding the date does the same.
-                    // It rebuilds the occurrences from the values of the update alone, so the rule goes with the exclusion.
-                    val day = SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(event.getLong("begin")))
-                    val kept = arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.DURATION, CalendarContract.Events.RRULE, CalendarContract.Events.RDATE, CalendarContract.Events.EXRULE, CalendarContract.Events.EVENT_TIMEZONE, CalendarContract.Events.ALL_DAY, CalendarContract.Events.EXDATE)
-                    val values = ContentValues()
-                    (resolver.query(series, kept, null, null, null) ?: error("event")).use { row ->
-                        check(row.moveToFirst())
-                        for (index in 0..5) if (!row.isNull(index)) { if (index == 0) values.put(kept[0], row.getLong(0)) else values.put(kept[index], row.getString(index)) }
-                        values.put(kept[6], row.getInt(6))
-                        values.put(kept[7], listOf(row.getString(7).orEmpty(), day).filter { it.isNotEmpty() }.joinToString(","))
-                    }
-                    check(resolver.update(series, values, null, null) == 1)
-                }
-                JSONObject()
-            }
             "contacts.read" -> contacts()
-            "contact.create" -> {
-                val data = { kind: String -> ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI).withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0).withValue(ContactsContract.Data.MIMETYPE, kind) }
-                val operations = arrayListOf(
-                    ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI).withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null).withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null).build(),
-                    data(ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE).withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name).build()
-                )
-                organization?.let { operations += data(ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE).withValue(ContactsContract.CommonDataKinds.Organization.COMPANY, it).build() }
-                phones.forEach { operations += data(ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE).withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, it).withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE).build() }
-                emails.forEach { operations += data(ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE).withValue(ContactsContract.CommonDataKinds.Email.ADDRESS, it).withValue(ContactsContract.CommonDataKinds.Email.TYPE, ContactsContract.CommonDataKinds.Email.TYPE_OTHER).build() }
-                val raw = resolver.applyBatch(ContactsContract.AUTHORITY, operations)[0].uri ?: error("contact")
-                val lookup = ContactsContract.RawContacts.getContactLookupUri(resolver, raw) ?: error("contact")
-                JSONObject().put("ref", clip(lookup.pathSegments[2], 512))
-            }
-            "contact.delete" -> {
-                contactName() ?: throw Refused("data_unavailable")
-                check(resolver.delete(Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, ref), null, null) > 0)
-                JSONObject()
-            }
+            "contact.create" -> KeecoContacts.create(context, name!!, organization, phones, emails, beforeWrite)
             "photos.read" -> {
                 val taken = "COALESCE(datetaken, date_added * 1000)"
-                val where = listOfNotNull(when (kind) { "photo" -> "media_type = 1"; "video" -> "media_type = 3"; else -> "media_type IN (1,3)" },
+                val where = listOfNotNull(mediaFilter(),
                     start?.let { "$taken >= $it" }, end?.let { "$taken < $it" }, album?.let { "bucket_id = " + it.substring(6).toLong() }).joinToString(" AND ")
                 if (countOnly) {
                     val count = resolver.query(files, arrayOf("_id"), where, null, null)?.use { it.count } ?: error("provider")
                     return JSONObject().put("records", JSONArray()).put("totalCount", count)
                 }
-                val columns = listOf("_id", "media_type", "datetaken", "date_added", "width", "height", "bucket_display_name") + (if (Build.VERSION.SDK_INT >= 29) listOf("duration") else emptyList()) + if (Build.VERSION.SDK_INT >= 30) listOf("is_favorite") else emptyList()
-                val located = Build.VERSION.SDK_INT >= 29 && context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val columns = listOf("_id", "media_type", "datetaken", "date_added", "width", "height", "bucket_display_name") + versions + (if (Build.VERSION.SDK_INT >= 29) listOf("duration") else emptyList()) + if (Build.VERSION.SDK_INT >= 30) listOf("is_favorite") else emptyList()
                 page(resolver.query(files, columns.toTypedArray(), where, null, "$taken DESC, _id DESC")) {
                     val video = it.getInt(1) == 3
                     val duration = it.getColumnIndex("duration"); val favorite = it.getColumnIndex("is_favorite")
-                    JSONObject().put("ref", photoRef(it.getLong(0), video)).put("takenAt", stamp((if (it.isNull(2)) it.getLong(3) * 1000 else it.getLong(2)).coerceIn(0, 4102444800000L)))
+                    JSONObject().put("ref", photoRef(it.media(it.getLong(0), video))).put("takenAt", stamp((if (it.isNull(2)) it.getLong(3) * 1000 else it.getLong(2)).coerceIn(0, 4102444800000L)))
                         .put("width", it.getInt(4).coerceIn(0, 100000)).put("height", it.getInt(5).coerceIn(0, 100000))
                         .put("favorite", favorite >= 0 && it.getInt(favorite) != 0).put("screenshot", it.getString(6).orEmpty().contains("screenshot", true))
                         .put("kind", if (video) "video" else "photo").apply {
                             if (video && duration >= 0 && !it.isNull(duration)) put("durationSeconds", (it.getLong(duration) / 1000).coerceIn(0, 864000))
-                            if (located) coordinates(it.getLong(0), video)?.let { (latitude, longitude) -> put("latitude", latitude).put("longitude", longitude) }
                         }
                 }
             }
             "albums.read" -> {
                 val albums = LinkedHashMap<Long, Pair<String, Int>>()
-                (resolver.query(files, arrayOf("bucket_id", "bucket_display_name"), "media_type IN (1,3)", null, null) ?: error("provider")).use {
+                (resolver.query(files, arrayOf("bucket_id", "bucket_display_name"), mediaFilter(), null, null) ?: error("provider")).use {
                     while (it.moveToNext()) { if (it.isNull(0)) continue; val id = it.getLong(0); albums[id] = (albums[id]?.first ?: it.getString(1).orEmpty()) to (albums[id]?.second ?: 0) + 1 }
                 }
                 slice(albums.entries.sortedWith(compareBy({ it.value.first }, { it.key })).map { JSONObject().put("ref", "album:" + it.key).put("title", clip(it.value.first, 500)).put("count", it.value.second) })
@@ -469,21 +447,29 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
                 if (number != null) where += Telephony.Sms.ADDRESS + " LIKE ? ESCAPE '\\'"
                 val match = number?.let { arrayOf("%" + it.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%") }
                 page(resolver.query(Telephony.Sms.CONTENT_URI, smsColumns, where.joinToString(" AND "), match, Telephony.Sms.DATE + " DESC, " + Telephony.Sms._ID + " DESC"),
-                    if (serviceOnly) fun(row: Cursor): Boolean = !personal(row.getString(1)) else null, ::smsRecord)
+                    if (serviceOnly) fun(row: Cursor): Boolean = KeecoServiceMessages.accepts(row.getString(1)) else null, ::smsRecord)
             }
             "mms.read" -> {
                 // The multimedia store keeps seconds where the text store keeps milliseconds.
                 val where = mutableListOf("msg_box IN (1,2)")
                 start?.let { where += "date >= " + it / 1000 }; end?.let { where += "date < " + (it + 999) / 1000 }
-                val peers = HashMap<Long, String>()
-                fun peer(id: Long, sent: Boolean) = peers.getOrPut(id) {
-                    resolver.query(Uri.parse("content://mms/$id/addr"), arrayOf("address"), "type = " + if (sent) 151 else 137, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
+                var peer: String? = null
+                fun matches(row: Cursor): Boolean {
+                    val addresses = KeecoServiceMessages.Peer(sent = row.getInt(4) == 2, serviceOnly)
+                    val uri = Uri.parse("content://mms/${row.getLong(0)}/addr")
+                    resolver.query(uri, arrayOf("address", "type"), null, null, null)?.use {
+                        while (it.moveToNext()) addresses.add(it.getInt(1), it.getString(0))
+                    } ?: return false
+                    val found = addresses.result() ?: return false
+                    if (number != null && !found.contains(number)) return false
+                    peer = found
+                    return true
                 }
                 page(resolver.query(Telephony.Mms.CONTENT_URI, arrayOf("_id", "date", "sub", "sub_cs", "msg_box"), where.joinToString(" AND "), null, "date DESC, _id DESC"),
-                    if (number == null && !serviceOnly) null else fun(row: Cursor): Boolean = peer(row.getLong(0), row.getInt(4) == 2).let { (number == null || it.contains(number)) && !(serviceOnly && personal(it)) }) {
+                    ::matches) {
                     val id = it.getLong(0); val sent = it.getInt(4) == 2; val parts = mmsParts(context, id)
-                    val subject = it.getString(2).orEmpty().let { raw -> if (it.getInt(3) == 106) String(raw.toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8) else raw }
-                    JSONObject().put("ref", "mms:$id").put("number", clip(peer(id, sent), 100)).put("at", stamp((it.getLong(1) * 1000).coerceIn(0, 4102444800000L)))
+                    val subject = mmsSubject(it.getString(2), it.getInt(3))
+                    JSONObject().put("ref", "mms:$id").put("number", clip(checkNotNull(peer), 100)).put("at", stamp((it.getLong(1) * 1000).coerceIn(0, 4102444800000L)))
                         .put("subject", clip(subject, 500)).put("body", clip(parts.first, 2000)).put("attachments", parts.second.coerceIn(0, 100)).put("direction", if (sent) "sent" else "received")
                 }
             }
@@ -518,7 +504,7 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
                     @Suppress("MissingPermission") val major = device.bluetoothClass?.majorDeviceClass
                     // The hardware address identifies the device everywhere; only a digest of it leaves the phone.
                     val digest = MessageDigest.getInstance("SHA-256").digest(device.address.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
-                    JSONObject().put("ref", "bluetooth:$digest").put("name", clip(name, 500)).put("kind", when (major) {
+                    JSONObject().put("ref", "bluetooth:$digest").put("name", KeecoBluetoothData.name(name, 500)).put("kind", when (major) {
                         BluetoothClass.Device.Major.AUDIO_VIDEO -> "audio"
                         BluetoothClass.Device.Major.COMPUTER -> "computer"
                         BluetoothClass.Device.Major.PHONE -> "phone"
@@ -570,19 +556,6 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
         return JSONObject().put("records", records).apply { if (offset + limit < all.size) put("cursor", (offset + limit).toString()) }
     }
 
-    /** The occurrence a calendar reference names, or null when it is gone. */
-    private fun instance(): JSONObject? {
-        val (id, begin) = ref!!.split("|").let { it[0].toLong() to it[1].toLong() }
-        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, begin); ContentUris.appendId(it, begin + 1) }.build()
-        return context.contentResolver.query(uri, arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.END, CalendarContract.Instances.RRULE, CalendarContract.Events._SYNC_ID),
-            CalendarContract.Instances.EVENT_ID + " = $id AND " + CalendarContract.Instances.BEGIN + " = $begin", null, null)?.use {
-            if (!it.moveToFirst()) null
-            else JSONObject().put("id", id).put("begin", begin).put("title", it.getString(0).orEmpty()).put("end", it.getLong(1)).put("repeats", !it.getString(2).isNullOrEmpty()).put("synced", !it.getString(3).isNullOrEmpty())
-        }
-    }
-    private fun contactName(): String? = context.contentResolver.query(Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, ref), arrayOf(ContactsContract.Contacts.DISPLAY_NAME), null, null, null)
-        ?.use { if (it.moveToFirst()) it.getString(0).orEmpty() else null }
-
     private fun contacts(): JSONObject {
         val resolver = context.contentResolver
         val lookup = phoneNumber != null
@@ -610,18 +583,21 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
         }
     }
 
-    private fun mediaUri(item: Media): Uri = ContentUris.withAppendedId(if (item.video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI, item.id)
-    /** Where the photo or video was taken. The system gives it only for the unredacted original. */
-    @RequiresApi(29)
-    private fun coordinates(id: Long, video: Boolean): Pair<Double, Double>? = runCatching {
-        val original = MediaStore.setRequireOriginal(mediaUri(Media(id, video)))
-        val found = if (video) MediaMetadataRetriever().let { reader ->
-            try { reader.setDataSource(context, original); reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION) } finally { reader.release() }
-        }?.let { Regex("^([+-][0-9]+(?:\\.[0-9]+)?)([+-][0-9]+(?:\\.[0-9]+)?)").find(it) }?.let { it.groupValues[1].toDouble() to it.groupValues[2].toDouble() }
-        else context.contentResolver.openInputStream(original)?.use { stream -> FloatArray(2).takeIf { ExifInterface(stream).getLatLong(it) } }?.let { it[0].toDouble() to it[1].toDouble() }
-        found?.takeIf { it.first in -90.0..90.0 && it.second in -180.0..180.0 && (it.first != 0.0 || it.second != 0.0) }
-    }.getOrNull()
+    private fun mediaUri(id: Long, video: Boolean): Uri = ContentUris.withAppendedId(
+        if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+    private fun mediaUri(item: Media): Uri = mediaUri(item.id, item.video)
 
+    // A selected photo can leave the limited grant or be replaced between listing and confirmation.
+    fun checkMedia() {
+        val item = media ?: return
+        if (!granted) throw Refused("permission_denied")
+        val matches = runCatching {
+            context.contentResolver.query(mediaUri(item), versions.toTypedArray(), null, null, null)?.use {
+                it.count == 1 && it.moveToFirst() && it.media(item.id, item.video) == item
+            }
+        }.getOrNull()
+        if (matches != true) throw Refused("data_unavailable")
+    }
     /** The photo at no more than `edge` pixels on its longer side, upright. */
     @RequiresApi(28)
     private fun bitmap(edge: Int): Bitmap {
@@ -631,43 +607,49 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
             if (longest > edge) decoder.setTargetSize(maxOf(1, info.size.width * edge / longest), maxOf(1, info.size.height * edge / longest))
         }
     }
-    override fun preview(): Bitmap? = runCatching {
+    private var reviewed: KeecoMediaReview? = null
+    override fun preview(): Bitmap? {
         val item = media ?: return null
-        if (Build.VERSION.SDK_INT < 28) null
-        else if (!item.video) bitmap(1024)
-        else if (Build.VERSION.SDK_INT >= 29) context.contentResolver.loadThumbnail(mediaUri(item), android.util.Size(1024, 1024), null)
-        else @Suppress("DEPRECATION") MediaStore.Video.Thumbnails.getThumbnail(context.contentResolver, item.id, MediaStore.Video.Thumbnails.MINI_KIND, null)
-    }.getOrNull()
+        if (Build.VERSION.SDK_INT < 28) return null
+        reviewed = null
+        val file = fetch(item)
+        return KeecoMediaReview.preview(file).also {
+            checkMedia()
+            reviewed = KeecoMediaReview(file)
+        }
+    }
     override fun handover(): KeecoDeviceFile? {
         val item = media ?: return null
-        check(granted && Build.VERSION.SDK_INT >= 28)
+        if (Build.VERSION.SDK_INT < 28) throw Refused("unsupported_os")
+        val review = reviewed ?: throw Refused("data_unavailable")
+        reviewed = null
+        val file = fetch(item)
+        if (!review.matches(file)) throw Refused("target_changed")
+        return file
+    }
+
+    @RequiresApi(28)
+    private fun fetch(item: Media): KeecoDeviceFile {
+        checkMedia()
         if (!item.video) {
             val image = bitmap(2048)
-            try { return KeecoDeviceFile(ByteArrayOutputStream().also { check(image.compress(Bitmap.CompressFormat.JPEG, 85, it)) }.toByteArray(), "image/jpeg", "photo.jpg") } finally { image.recycle() }
+            try { return KeecoDeviceFile(ByteArrayOutputStream().also { check(image.compress(Bitmap.CompressFormat.JPEG, 85, it)) }.toByteArray(), "image/jpeg", "photo.jpg").also { checkMedia() } } finally { image.recycle() }
         }
         val resolver = context.contentResolver
         val (size, type, title) = resolver.query(mediaUri(item), arrayOf(MediaStore.Video.Media.SIZE, MediaStore.Video.Media.MIME_TYPE, MediaStore.Video.Media.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) Triple(it.getLong(0), it.getString(1).orEmpty(), it.getString(2).orEmpty()) else null } ?: throw Refused("media_unavailable_or_too_large")
         if (size !in 1..LIMIT || type !in setOf("video/mp4", "video/quicktime", "video/3gpp", "video/webm")) throw Refused("media_unavailable_or_too_large")
         val bytes = resolver.openInputStream(mediaUri(item))?.use { KeecoDeviceAccess.bounded(it) } ?: throw Refused("media_unavailable_or_too_large")
+        check(bytes.size.toLong() == size)
+        checkMedia()
         return KeecoDeviceFile(bytes, type, clip(title.ifEmpty { "video" }, 180))
     }
 
     private fun wifi(): JSONObject {
-        val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        if (connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) return JSONObject().put("connected", false)
-        val info: WifiInfo? = if (Build.VERSION.SDK_INT >= 31) {
-            // The system gives the name only to a callback that declares it wants location-bound details.
-            val found = AtomicReference<WifiInfo?>(); val settled = CountDownLatch(1)
-            val callback = object : ConnectivityManager.NetworkCallback(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) {
-                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) { found.set(capabilities.transportInfo as? WifiInfo); settled.countDown() }
-            }
-            connectivity.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback)
-            try { settled.await(3, TimeUnit.SECONDS) } finally { connectivity.unregisterNetworkCallback(callback) }
-            found.get()
-        } else @Suppress("DEPRECATION") context.getSystemService(WifiManager::class.java)?.connectionInfo
-        @Suppress("DEPRECATION") val name = info?.ssid.orEmpty().removeSurrounding("\"").takeIf { it.isNotEmpty() && it != "<unknown ssid>" }
-        return JSONObject().put("connected", true).apply { if (name != null) put("name", clip(name, 100)) }
+        val current = KeecoWifiConnection.read(context, withName = true)
+        return JSONObject().put("connected", current.connected).apply {
+            current.name?.let { put("name", clip(it, 100)) }
+        }
     }
 
     private fun status(): JSONObject {
@@ -677,17 +659,6 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
         val network = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         val level = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         val thermal = if (Build.VERSION.SDK_INT >= 29) power.currentThermalStatus else PowerManager.THERMAL_STATUS_NONE
-        val storage = runCatching { StatFs(Environment.getDataDirectory().path) }.getOrNull()
-        val outputs = context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        fun output(vararg types: Int) = outputs.firstOrNull { it.type in types }
-        val wireless = output(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, 26, 27, AudioDeviceInfo.TYPE_HEARING_AID)
-        val audio = when {
-            wireless != null -> "蓝牙：" + wireless.productName
-            output(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET) != null -> "有线耳机"
-            output(AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_DOCK) != null -> "外接设备"
-            output(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) != null -> "扬声器"
-            else -> null
-        }
         return JSONObject().apply { if (level in 0..100) put("batteryPercent", level) }
             .put("charging", battery.isCharging).put("lowPowerMode", power.isPowerSaveMode)
             .put("network", when {
@@ -706,10 +677,6 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
             })
             .put("timeZone", clip(TimeZone.getDefault().id, 100)).put("locale", clip(Locale.getDefault().toLanguageTag(), 100))
             .put("model", clip(Build.MANUFACTURER + " " + Build.MODEL, 100)).put("system", clip("Android " + Build.VERSION.RELEASE, 100))
-            .apply {
-                if (storage != null) put("storageFreeBytes", storage.availableBytes.coerceAtLeast(0)).put("storageTotalBytes", storage.totalBytes.coerceAtLeast(0))
-                if (audio != null) put("audioOutput", clip(audio, 200))
-            }
     }
 
     private fun locate(): JSONObject {
@@ -722,14 +689,20 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
         LocationManagerCompat.getCurrentLocation(manager, provider, cancel, { it.run() }) { found = it; located.countDown() }
         if (!located.await(20, TimeUnit.SECONDS)) cancel.cancel()
         val location = found ?: error("location")
+        if (!granted) throw Refused("permission_denied")
+        // Android may return a precise fused fix due to a previous grant. Bound it before
+        // geocoding, which can run outside this process.
+        val fix = KeecoLocationFix.limit(location.latitude, location.longitude,
+            if (location.hasAccuracy()) location.accuracy.toDouble() else 0.0,
+            precise && has(Manifest.permission.ACCESS_FINE_LOCATION))
         @Suppress("DEPRECATION") val place = if (!Geocoder.isPresent()) null else runCatching {
-            Geocoder(context, Locale.getDefault()).getFromLocation(location.latitude, location.longitude, 1)?.firstOrNull()?.let { address ->
+            Geocoder(context, Locale.getDefault()).getFromLocation(fix.latitude, fix.longitude, 1)?.firstOrNull()?.let { address ->
                 val district = listOfNotNull(address.adminArea, address.locality, address.subLocality).distinct().joinToString("")
-                if (approximate) district else address.getAddressLine(0) ?: (district + address.thoroughfare.orEmpty())
+                if (!fix.precise) district else address.getAddressLine(0) ?: (district + address.thoroughfare.orEmpty())
             }
         }.getOrNull()
-        return JSONObject().put("latitude", location.latitude).put("longitude", location.longitude)
-            .put("accuracyMeters", if (location.hasAccuracy()) location.accuracy.toDouble().coerceIn(0.0, 100000000.0) else 0.0)
+        return JSONObject().put("latitude", fix.latitude).put("longitude", fix.longitude)
+            .put("accuracyMeters", fix.accuracyMeters)
             .put("place", clip(place, 500)).put("capturedAt", stamp(location.time.coerceIn(0, 4102444800000L)))
     }
 }
@@ -737,6 +710,7 @@ internal class KeecoDeviceData(private val context: Context, val action: String,
 /** Notifications and alarms the person asked for at a later time. Only those still pending are
  *  kept, so that a restart of the phone can arm them again. */
 internal object KeecoDeviceNotifications {
+    val scoped = setOf("alarm.cancel", "alarms.read", "notification.schedule", "notifications.read", "notification.cancel")
     private const val CHANNEL = "keeco-device"
     private const val RINGING = "keeco-alarm"
     private const val ACTION = "ac.cn.tlaic.keeco.DEVICE_NOTIFICATION"
@@ -747,13 +721,27 @@ internal object KeecoDeviceNotifications {
     private fun alarm(context: Context, key: String, action: String = ACTION) = PendingIntent.getBroadcast(context, 0, Intent(context, KeecoDeviceNotificationReceiver::class.java).setAction(action).setData(Uri.parse("keeco-device://notification/$key")), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     private fun open(context: Context, key: String) = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { PendingIntent.getActivity(context, key.hashCode(), it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
 
-    /** An alarm is named by a bare UUID, a notification by a prefixed one, so neither can cancel the other. */
-    @Synchronized fun schedule(context: Context, at: Long, title: String, body: String, rings: Boolean): String {
+    /** New schedules are notifications only. Keep bare UUIDs reserved for pre-existing alarms. */
+    @Synchronized fun schedule(context: Context, account: String, at: Long, title: String, body: String, beforeWrite: () -> Unit, continueWrite: () -> Unit): String {
+        require(account.isNotBlank())
         val rows = pending(context)
         check(rows.length() < 60)
-        val key = (if (rings) "" else "keeco.device.") + UUID.randomUUID()
-        save(context, rows.put(key, JSONObject().put("at", at).put("title", title).put("body", body).put("rings", rings)))
-        arm(context, key, at, rings)
+        val key = "keeco.device." + UUID.randomUUID()
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled())
+            throw KeecoDeviceData.Refused("permission_denied")
+        rows.put(key, JSONObject().put("account", account).put("at", at).put("title", title).put("body", body).put("rings", false))
+        if (at <= System.currentTimeMillis()) throw KeecoDeviceData.Refused("target_changed")
+        beforeWrite()
+        try {
+            save(context, rows)
+            check(at > System.currentTimeMillis() && NotificationManagerCompat.from(context).areNotificationsEnabled())
+            continueWrite()
+            arm(context, key, at, false)
+        } catch (error: Exception) {
+            rows.remove(key)
+            save(context, rows)
+            throw error
+        }
         return key
     }
     // Without exact alarms the system may hold a notification back for ten minutes or more.
@@ -766,12 +754,27 @@ internal object KeecoDeviceNotifications {
     }
     @Synchronized fun pendingKeys(context: Context): List<String> = pending(context).keys().asSequence().toList()
     /** Pending alarms as reference, time and label, soonest first. */
-    @Synchronized fun alarms(context: Context): List<Triple<String, Long, String>> = pending(context).let { rows ->
-        rows.keys().asSequence().filter { rows.getJSONObject(it).optBoolean("rings") }.map { Triple(it, rows.getJSONObject(it).getLong("at"), rows.getJSONObject(it).getString("title")) }.sortedWith(compareBy({ it.second }, { it.first })).toList()
+    @Synchronized fun alarms(context: Context, account: String): List<Triple<String, Long, String>> = pending(context).let { rows ->
+        rows.keys().asSequence().filter { matches(rows.optJSONObject(it), account, true) }.map { Triple(it, rows.getJSONObject(it).getLong("at"), rows.getJSONObject(it).getString("title")) }.sortedWith(compareBy({ it.second }, { it.first })).toList()
     }
-    @Synchronized fun cancel(context: Context, key: String): Boolean {
+    // Unscoped historical entries may still ring, but no account can claim them.
+    private fun matches(row: JSONObject?, account: String, rings: Boolean) =
+        account.isNotBlank() && row?.opt("account") == account && row.opt("rings") == rings
+
+    @Synchronized fun notifications(context: Context, account: String): List<JSONObject> {
         val rows = pending(context)
-        if (rows.optJSONObject(key)?.optBoolean("rings") != true) return false
+        return rows.keys().asSequence().filter { matches(rows.optJSONObject(it), account, false) }
+            .sortedBy { rows.getJSONObject(it).getLong("at") }.map { key ->
+                val row = rows.getJSONObject(key)
+                JSONObject().put("ref", key).put("title", row.getString("title")).put("at", KeecoDeviceData.stamp(row.getLong("at")))
+            }.toList()
+    }
+    fun notification(context: Context, account: String, key: String): JSONObject =
+        notifications(context, account).firstOrNull { it.getString("ref") == key }
+            ?: throw KeecoDeviceData.Refused("notification_unavailable")
+    @Synchronized fun cancel(context: Context, account: String, key: String, rings: Boolean): Boolean {
+        val rows = pending(context)
+        if (!matches(rows.optJSONObject(key), account, rings)) return false
         rows.remove(key); save(context, rows)
         context.getSystemService(AlarmManager::class.java).cancel(alarm(context, key))
         return true
@@ -813,70 +816,67 @@ class KeecoDeviceNotificationReceiver : BroadcastReceiver() {
 /** What arrived since the trusted host last asked, for the sources the person subscribed to in KeeCo.
  *  A pull never asks the system for anything: a source KeeCo is not allowed to read gives nothing. */
 internal object KeecoDeviceSignals {
-    fun pull(context: Context, input: JSONObject): JSONObject {
+    // A dialer, SMS handler or assistant can inherit communication grants. Do not reuse them for subscriptions.
+    // Public Android APIs do not expose GRANTED_BY_ROLE; sample the grants at the role transition.
+    @Synchronized fun communicationSignalsPaused(app: Context): Boolean = Build.VERSION.SDK_INT >= 29 && runCatching {
+        val roles = app.getSystemService(RoleManager::class.java)
+        if (roles.isRoleHeld(RoleManager.ROLE_ASSISTANT) || roles.isRoleHeld(RoleManager.ROLE_DIALER) ||
+            roles.isRoleHeld(RoleManager.ROLE_SMS)) return@runCatching true
+        val screening = roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
+        val grants = (if (app.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) 1 else 0) or
+            (if (app.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED) 2 else 0)
+        val store = app.getSharedPreferences("keeco-screening-permissions", Context.MODE_PRIVATE)
+        val before = store.getInt("before", -1)
+        val prior = store.getInt("added", -1)
+        val added = KeecoCallScreeningRules.addedGrants(before, prior, grants, screening)
+        if (added != prior || !screening && before != grants) {
+            store.edit {
+                if (!screening) putInt("before", grants)
+                putInt("added", added)
+            }
+        }
+        added > 0
+    }.getOrDefault(true)
+
+    private fun allowed(context: Context?, permission: String) = context != null &&
+        context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED &&
+        !communicationSignalsPaused(context)
+
+    fun recheckCommunication(context: Context?, data: JSONObject) {
+        if (!allowed(context, Manifest.permission.READ_SMS)) data.put("sms", JSONArray())
+        if (!allowed(context, Manifest.permission.READ_CALL_LOG)) data.put("calls", JSONArray())
+    }
+
+    fun recheck(context: Context?, data: JSONObject, ticket: KeecoNotificationListener.Ticket) {
+        recheckCommunication(context, data)
+        for (source in listOf("sms", "calls", "notifications")) {
+            if (context == null || !KeecoNotificationListener.authorized(context, ticket, source))
+                data.put(source, JSONArray())
+        }
+    }
+
+    fun pull(context: Context, input: JSONObject, ticket: KeecoNotificationListener.Ticket): JSONObject {
+        check(KeecoNotificationListener.current(ticket))
         fun since(source: JSONObject) = source.getLong("sinceMs").also { require(it in 0..4102444800000L) }
-        fun allowed(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
         val sms = JSONArray(); val calls = JSONArray()
         if (input.has("sms")) {
-            val source = input.getJSONObject("sms"); val from = since(source); val serviceOnly = source.optBoolean("serviceOnly")
-            if (allowed(Manifest.permission.READ_SMS)) context.contentResolver.query(Telephony.Sms.CONTENT_URI, KeecoDeviceData.smsColumns,
+            val source = input.getJSONObject("sms"); val from = since(source); val serviceOnly = if (source.has("serviceOnly")) source.get("serviceOnly") as Boolean else false
+            if (KeecoNotificationListener.authorized(context, ticket, "sms") &&
+                allowed(context, Manifest.permission.READ_SMS)) context.contentResolver.query(Telephony.Sms.CONTENT_URI, KeecoDeviceData.smsColumns,
                 Telephony.Sms.TYPE + " = " + Telephony.Sms.MESSAGE_TYPE_INBOX + " AND " + Telephony.Sms.DATE + " >= $from", null, Telephony.Sms.DATE + " ASC, " + Telephony.Sms._ID + " ASC")?.use {
-                while (sms.length() < 100 && it.moveToNext()) if (!serviceOnly || !KeecoDeviceData.personal(it.getString(1))) sms.put(KeecoDeviceData.smsRecord(it))
+                while (sms.length() < 100 && it.moveToNext()) if (!serviceOnly || KeecoServiceMessages.accepts(it.getString(1))) sms.put(KeecoDeviceData.smsRecord(it))
             }
         }
         if (input.has("calls")) {
+            check(KeecoNotificationListener.current(ticket))
             val from = since(input.getJSONObject("calls"))
-            if (allowed(Manifest.permission.READ_CALL_LOG)) context.contentResolver.query(CallLog.Calls.CONTENT_URI, KeecoDeviceData.callColumns,
+            if (KeecoNotificationListener.authorized(context, ticket, "calls") &&
+                allowed(context, Manifest.permission.READ_CALL_LOG)) context.contentResolver.query(CallLog.Calls.CONTENT_URI, KeecoDeviceData.callColumns,
                 CallLog.Calls.TYPE + " = " + CallLog.Calls.MISSED_TYPE + " AND " + CallLog.Calls.DATE + " >= $from", null, CallLog.Calls.DATE + " ASC, " + CallLog.Calls._ID + " ASC")?.use {
                 while (calls.length() < 100 && it.moveToNext()) calls.put(KeecoDeviceData.callRecord(it))
             }
         }
-        val apps = if (input.has("notifications")) KeecoDeviceData.packages(input.getJSONObject("notifications").getJSONArray("apps")) else emptySet()
-        return JSONObject().put("sms", sms).put("calls", calls).put("notifications", KeecoNotificationListener.pull(context, apps))
-    }
-}
-
-/** The system binds this once the person turns on notification access for KeeCo. A notification is
- *  read where it sits when the person confirms a read. As one arrives it is kept only when it comes
- *  from an app the person subscribed to in KeeCo: in memory, at most 200 with the oldest dropped,
- *  until the trusted host takes it. The kept ones are dropped when the subscription ends or
- *  notification access is turned off. */
-class KeecoNotificationListener : NotificationListenerService() {
-    companion object {
-        @Volatile private var connected: KeecoNotificationListener? = null
-        internal fun connect(context: Context): KeecoNotificationListener {
-            if (connected == null) NotificationListenerService.requestRebind(ComponentName(context, KeecoNotificationListener::class.java))
-            val deadline = SystemClock.elapsedRealtime() + 3000
-            while (connected == null && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
-            return connected ?: error("listener")
-        }
-
-        private val kept = ArrayDeque<JSONObject>()
-        private var subscribed: Set<String>? = null
-        private fun store(context: Context) = context.getSharedPreferences("keeco-device-signals", Context.MODE_PRIVATE)
-        private fun subscribed(context: Context): Set<String> = subscribed ?: store(context).getStringSet("apps", null).orEmpty().toSet().also { subscribed = it }
-        /** Makes `apps` the subscription and hands over up to 100 of what was kept for it, oldest first. */
-        internal fun pull(context: Context, apps: Set<String>): JSONArray = synchronized(kept) {
-            if (apps != subscribed(context)) {
-                store(context).edit().putStringSet("apps", apps).apply(); subscribed = apps
-                kept.removeAll { it.getString("app") !in apps }
-            }
-            if (context.packageName !in NotificationManagerCompat.getEnabledListenerPackages(context)) kept.clear()
-            JSONArray().also { while (it.length() < 100 && kept.isNotEmpty()) it.put(kept.removeFirst()) }
-        }
-    }
-    override fun onListenerConnected() { connected = this }
-    override fun onListenerDisconnected() { connected = null }
-    override fun onDestroy() { connected = null; super.onDestroy() }
-    override fun onNotificationPosted(item: StatusBarNotification) {
-        if (!KeecoDeviceData.shown(this, item)) return
-        synchronized(kept) {
-            if (item.packageName !in subscribed(this)) return
-            val record = KeecoDeviceData.notificationRecord(this, item)
-            // A notification an app updates is one notification: only its latest state is kept.
-            kept.removeAll { it.getString("ref") == record.getString("ref") }
-            if (kept.size >= 200) kept.removeFirst()
-            kept.addLast(record)
-        }
+        return JSONObject().put("sms", sms).put("calls", calls)
+            .put("notifications", KeecoNotificationListener.pull(context, ticket))
     }
 }

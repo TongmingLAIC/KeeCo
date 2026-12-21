@@ -1,12 +1,14 @@
 import {
   catalogAssetKind,
   isCatalogKindQuery,
-  type CatalogAssetKind,
+  catalogSearchTool,
+  catalogSearchTools,
   type SessionItemView
 } from '@keeco/contracts';
 import { decodeCallValue, record } from '@keeco/shared/pluginUI/callValues';
 
-export type RequestTarget = { kind: CatalogAssetKind; id: string };
+const requestKind = catalogAssetKind.extract(['plugin', 'skill', 'mcp', 'agent']);
+export type RequestTarget = { kind: (typeof requestKind.options)[number]; id: string };
 export type SetupLink = RequestTarget & {
   name: string;
   action: 'install' | 'enable' | 'configure' | 'authorize';
@@ -67,7 +69,8 @@ export function catalogRequests(
     if (item.sessionId !== sessionId || item.parentItemId || item.kind !== 'call') continue;
     const call = record(item.payload);
     if (
-      call?.tool !== 'catalog.search' ||
+      typeof call?.tool !== 'string' ||
+      (call.tool !== 'catalog.search' && !catalogSearchTools.includes(call.tool)) ||
       call.status !== 'succeeded' ||
       call.lastEventType !== 'call.updated' ||
       call.runId !== execution.runId ||
@@ -97,6 +100,7 @@ export function catalogRequests(
       continue;
     }
     if (params?.reviewRequests === true) {
+      if (call.tool !== 'catalog.search') continue;
       review = result?.reviewUrl === reviewRequestsUrl(tenantId);
       continue;
     }
@@ -109,8 +113,12 @@ export function catalogRequests(
     for (const value of result.items) {
       const row = record(value);
       if (!row || typeof row.id !== 'string' || !row.id || row.id.length > 512) continue;
-      const kind = catalogAssetKind.safeParse(row.kind);
-      if (!kind.success) continue;
+      const kind = requestKind.safeParse(row.kind);
+      if (
+        !kind.success ||
+        (call.tool !== 'catalog.search' && call.tool !== catalogSearchTool(kind.data))
+      )
+        continue;
       const key = kind.data + ':' + row.id;
       const target = { kind: kind.data, id: row.id };
       const link = setupLink(row, target);

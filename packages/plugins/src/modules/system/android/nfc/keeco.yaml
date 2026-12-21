@@ -1,0 +1,60 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-nfc
+  version: 1.0.0
+  icon: icon.svg
+  title: Android NFC 标签写入
+  description: 在手机上核对并写入普通文字或 HTTPS 链接。读取标签确认写入结果，不格式化或锁定标签。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android NFC tag writer
+      description: Review and write plain text or an HTTPS link on this phone. Read the tag back to verify the write. No formatting or locking.
+  tags:
+    zh-CN:
+      - Android
+      - 近场通信
+      - 写入标签
+    en:
+      - Android
+      - NFC
+      - NDEF
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-nfc
+        name: '@keeco/plugins/android-nfc'
+  platforms: [android]
+  operations:
+    nfcTag.status:
+      kind: application
+      entry: keeco-system-android-nfc
+      version: 1.0.0
+      title: 检查 NFC 状态
+      description: 检查当前手机是否已开启 NFC，不读取标签内容。
+      operation: nfcTag.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/nfcTag.status
+      permissions:
+        device:
+          resourceType: device
+          action: nfcTag.status
+    nfcTag.write:
+      kind: application
+      entry: keeco-system-android-nfc
+      version: 1.0.0
+      title: 写入 NFC 标签
+      description: 在手机上输入内容，检查容量并确认是否覆盖。仅在重新读取同一标签并核实内容一致后记录成功。
+      operation: nfcTag.write
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/nfcTag.write
+      permissions:
+        device:
+          resourceType: device
+          action: nfcTag.write

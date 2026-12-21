@@ -1,0 +1,90 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-accessibility
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 屏幕放大
+  description: 在手机上调整 Android 原生放大倍率或还原屏幕。需要支持放大服务的版本和 Android 14 或更高版本。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android screen magnification
+      description: Adjust Android screen magnification or restore the screen. Requires the magnification build on Android 14 or later.
+  tags:
+    zh-CN:
+      - Android
+      - 辅助功能
+      - 放大
+    en:
+      - Android
+      - Accessibility
+      - Magnification
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-accessibility
+        name: '@keeco/plugins/android-accessibility'
+  platforms: [android]
+  operations:
+    magnifier.status:
+      kind: application
+      entry: keeco-system-android-accessibility
+      version: 1.0.0
+      title: 核对系统放大状态
+      description: 读取本机放大服务的连接状态和实际倍率，不读取屏幕内容。
+      operation: magnifier.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/magnifier.status
+      permissions:
+        device:
+          resourceType: device
+          action: magnifier.status
+    magnifier.settings:
+      kind: application
+      entry: keeco-system-android-accessibility
+      version: 1.0.0
+      title: 管理屏幕放大服务
+      description: 本人同意后打开系统辅助功能设置，返回后重新核对连接状态。
+      operation: magnifier.settings
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/magnifier.settings
+      permissions:
+        device:
+          resourceType: device
+          action: magnifier.settings
+    magnifier.set:
+      kind: application
+      entry: keeco-system-android-accessibility
+      version: 1.0.0
+      title: 放大本机屏幕
+      description: 本人确认后将系统放大倍率设为 2、3 或 4 倍，返回实际倍率。
+      operation: magnifier.set
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/magnifier.set
+      permissions:
+        device:
+          resourceType: device
+          action: magnifier.set
+    magnifier.reset:
+      kind: application
+      entry: keeco-system-android-accessibility
+      version: 1.0.0
+      title: 还原本机屏幕
+      description: 仅还原本次会话控制的放大，核对系统状态。
+      operation: magnifier.reset
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/magnifier.reset
+      permissions:
+        device:
+          resourceType: device
+          action: magnifier.reset

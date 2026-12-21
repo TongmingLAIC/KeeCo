@@ -33,6 +33,15 @@ const HOST_PROCESS_KEYS = new Set([
   'GIT_CONFIG_NOSYSTEM'
 ]);
 
+const LINUX_SHARE_SESSION_KEYS = new Set([
+  'DISPLAY',
+  'XAUTHORITY',
+  'WAYLAND_DISPLAY',
+  'XDG_RUNTIME_DIR',
+  'XDG_CURRENT_DESKTOP',
+  'DBUS_SESSION_BUS_ADDRESS'
+]);
+
 const member = (node) =>
   ts.isPropertyAccessExpression(node)
     ? node.name.text
@@ -84,10 +93,12 @@ export function hasServiceEnvironmentAccess(source, relativeFile) {
       // Service processes must never accept that credential from their environment.
       const desktopClientToken =
         relativeFile === 'apps/api/src/mcp-desktop-stdio.ts' && key === 'KEECO_MCP_TOKEN';
+      const linuxShareSession =
+        relativeFile === 'apps/desktop/src/system-share.ts' && LINUX_SHARE_SESSION_KEYS.has(key);
       if (
         !isProcess(node.expression) ||
         !key ||
-        (!HOST_PROCESS_KEYS.has(key) && !desktopClientToken) ||
+        (!HOST_PROCESS_KEYS.has(key) && !desktopClientToken && !linuxShareSession) ||
         writing
       )
         violation = true;

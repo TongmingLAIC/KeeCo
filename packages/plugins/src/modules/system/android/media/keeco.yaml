@@ -1,0 +1,61 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-media
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 媒体播放控制
+  description: 授予通知使用权后，查看活跃的媒体会话，向选定的应用发送播放、暂停或切换曲目指令。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Media playback
+      description: With notification access, review active media sessions and send playback commands to the selected app.
+  tags:
+    zh-CN:
+      - Android
+      - 媒体控制
+      - 播放
+      - 切歌
+    en:
+      - Android
+      - Media controls
+      - Playback
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-media
+        name: '@keeco/plugins/android-media'
+  platforms: [android]
+  operations:
+    mediaSessions.read:
+      kind: application
+      entry: keeco-system-android-media
+      version: 1.0.0
+      title: 查看活跃媒体会话
+      description: 在获得系统通知使用权后，列出可控制的媒体会话。
+      operation: mediaSessions.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/mediaSessions.read
+      permissions:
+        device:
+          resourceType: device
+          action: mediaSessions.read
+    media.control:
+      kind: application
+      entry: keeco-system-android-media
+      version: 1.0.0
+      title: 控制媒体播放
+      description: 向指定应用的唯一活跃会话请求播放、暂停、上一首或下一首。由同一播放会话回报状态。无法确认时只记录请求已提交。
+      operation: media.control
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/media.control
+      permissions:
+        device:
+          resourceType: device
+          action: media.control

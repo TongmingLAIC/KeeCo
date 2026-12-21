@@ -10,6 +10,7 @@ export interface ShippedPlugin {
   kind: string;
   packageFile: string;
   manifestFile: string;
+  sourcePrefix: string;
   families: string[];
   platforms?: string[];
   mobileEntry: boolean;

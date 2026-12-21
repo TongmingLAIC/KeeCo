@@ -74,9 +74,9 @@ function sanitizePickOptions(options) {
 }
 
 const localFiles = {
+  read: (token, parts) => ipcRenderer.invoke(CHANNELS.readLocalFile, token, parts),
   ...(process.platform === 'darwin'
     ? {
-        read: (token, parts) => ipcRenderer.invoke(CHANNELS.readLocalFile, token, parts),
         createFolder: (token, parts, name) =>
           ipcRenderer.invoke(CHANNELS.createLocalFolder, token, parts, name)
       }
@@ -104,7 +104,7 @@ const api = {
     },
     present: (input) => ipcRenderer.invoke(CHANNELS.nativeBrowserPresent, input)
   }),
-  ...(['darwin', 'win32'].includes(process.platform) ? { localFiles } : {}),
+  ...(['darwin', 'win32', 'linux'].includes(process.platform) ? { localFiles } : {}),
   setStartupDark: (dark) => {
     if (typeof dark !== 'boolean') return Promise.reject(new Error('invalid_theme'));
     return ipcRenderer.invoke(CHANNELS.setStartupDark, dark);

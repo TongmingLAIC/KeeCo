@@ -10,6 +10,7 @@ import type {
 } from '@keeco/shared/pluginUI/catalogDetail';
 import { PluginConnectionRow } from '@keeco/components/advanced/market/PluginConnectionRow';
 import { FeishuCalendarSources } from './FeishuCalendarSources';
+import { FeishuTodoSync } from './FeishuTodoSync';
 import { FeishuConnectionSummary } from './FeishuConnectionSummary';
 import { FeishuFeatures } from './FeishuFeatures';
 import { FeishuMcpAccess } from './FeishuMcpAccess';
@@ -58,6 +59,7 @@ import {
   disconnectConnection,
   migrateLegacyConnection
 } from '@keeco/plugins/connections/client/connectionAttempt';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { apiCommand, apiGet, apiRequest } from '@keeco/shared/api/client';
@@ -227,6 +229,7 @@ function PersonalAccounts({
   const listFormat = new Intl.ListFormat(language, { type: 'conjunction' });
   const client = useQueryClient();
   const descriptionId = useId();
+  const mobile = useMobileForm();
   const browser = useRef<ReturnType<typeof reserveAuthorizationWindow> | null>(null);
   const live = useRef(true);
   useEffect(() => {
@@ -414,6 +417,8 @@ function PersonalAccounts({
   }
   async function authorize(id: string, group?: PermissionGroup, single = false) {
     if (busy || consent || renew) return;
+    if (!group)
+      browser.current = mobile || legacyCalendarAccount ? null : reserveAuthorizationWindow();
     setBusy(true);
     setError('');
     try {
@@ -470,7 +475,10 @@ function PersonalAccounts({
           const authorizeUrl = feishuAuthorizationUrl(result.authorizeUrl);
           browser.current?.navigate(authorizeUrl);
           setRenew({ ...legacy, authorizeUrl });
-        } else setRenew(legacy);
+        } else {
+          browser.current?.cancel();
+          setRenew(legacy);
+        }
         return;
       }
       const binding = value.userBinding;
@@ -527,7 +535,7 @@ function PersonalAccounts({
       setReview({ kind: group.id, connectionId: selected?.id });
       return;
     }
-    browser.current = missing.length ? reserveAuthorizationWindow() : null;
+    browser.current = missing.length && !mobile ? reserveAuthorizationWindow() : null;
     setError('');
     if (selected) void authorize(selected.id, target, !!entry);
     else
@@ -544,11 +552,11 @@ function PersonalAccounts({
     setError('');
     setDisableTarget({ connectionId: selected.id, group });
   }
-  function confirmReview() {
+  function confirmReview(scan: boolean) {
     setReview(undefined);
     if (review?.kind === 'connect') {
       if (busy || consent || renew || !list.isSuccess || !installationId) return;
-      browser.current = reserveAuthorizationWindow();
+      browser.current = mobile || scan ? null : reserveAuthorizationWindow();
       setError('');
       setConsent({ title: copy('飞书账号'), method: 'device-code', scopes: ['offline_access'] });
       return;
@@ -876,7 +884,7 @@ function PersonalAccounts({
                         expired
                           ? copy('认证已过期')
                           : active
-                            ? copy('已认证 · 网页授权')
+                            ? copy('已认证 · 飞书授权')
                             : undefined
                       }
                     >
@@ -949,7 +957,7 @@ function PersonalAccounts({
                     />
                   ) : (
                     <GenericConnectionDialog
-                      autoOpenAuthorization
+                      autoOpenAuthorization={!!browser.current}
                       authorizationWindow={browser.current}
                       renderBrowserFailure={
                         managing
@@ -975,14 +983,15 @@ function PersonalAccounts({
                           />
                         ) : (
                           <FeishuAuthorizationStatus
+                            onCheck={onCheck}
                             account={consent.name}
                             scopes={consent.scopes}
                             message={
                               userCode
-                                ? copy('请在飞书网页上完成授权。如需验证码，请输入 {{code}}。', {
+                                ? copy('如需验证码，请输入 {{code}}。', {
                                     code: userCode
                                   })
-                                : copy(url ? '请在飞书网页上完成账号授权。' : '正在发起授权…')
+                                : copy(url ? '请在飞书中确认账号后返回' : '正在发起授权…')
                             }
                             url={url}
                             onCancel={closeConsent}
@@ -1126,6 +1135,9 @@ function PersonalAccounts({
                 setError('');
               }}
             />
+          )}
+          {!mcpOnly && installationId && !busy && !consent && !renew && (
+            <FeishuTodoSync installation={installationId} report={report} />
           )}
           {legacyCalendarAccount && (
             <p>

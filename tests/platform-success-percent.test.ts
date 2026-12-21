@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatSuccessPercent } from '../packages/plugins/src/modules/platform-console/client/pages/center/platform-success-percent.ts';
+import { formatSuccessPercent } from '../packages/plugins/src/modules/platform-console/client/pages/center/platform-success-percent.js';
 
 describe('formatSuccessPercent', () => {
   it('keeps exact rates', () => {

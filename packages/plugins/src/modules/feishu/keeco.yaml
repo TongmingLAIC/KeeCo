@@ -24,10 +24,17 @@ metadata:
       - Spreadsheets
   icon: icon.svg
 spec:
+  platforms: [windows, macos, linux, ios, android, web]
   patches:
     insert:
       - id: keeco-feishu
         name: '@keeco/plugins/feishu'
+  contains:
+    skills:
+      - feishu-todo-sync
+      - feishu-minutes-follow-up
+      - feishu-inbox-review
+      - feishu-knowledge-review
   targets:
     dsh:
       path: dsh
@@ -76,6 +83,26 @@ spec:
             - personal-write
             - enterprise-write
             - external-write
+        im:message:send_as_bot:
+          title: 以应用身份发送消息
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:resource:upload:
+          title: 上传消息图片或文件
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        im:resource:
+          title: 获取与上传消息图片或文件
+          dataClasses:
+            - personal-read
+            - enterprise-read
+            - personal-write
+            - enterprise-write
+            - external-write
         im:message:
           title: 获取与发送单聊和群聊消息
           dataClasses:
@@ -102,6 +129,18 @@ spec:
           dataClasses:
             - personal-read
             - enterprise-read
+        base:table:create:
+          title: 新增多维表格数据表
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        base:field:create:
+          title: 新增多维表格字段
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
         base:record:create:
           title: 创建多维表格记录
           dataClasses:
@@ -189,6 +228,11 @@ spec:
           dataClasses:
             - personal-read
             - enterprise-read
+        docs:event:subscribe:
+          title: 订阅云文档事件
+          dataClasses:
+            - personal-read
+            - enterprise-read
         docs:document.media:download:
           title: 下载文档图片和附件
           dataClasses:
@@ -204,6 +248,14 @@ spec:
           dataClasses:
             - personal-read
             - enterprise-read
+        contact:user.department_path:readonly:
+          title: 读取用户部门路径
+          dataClasses:
+            - personal-read
+        contact:user.employee:readonly:
+          title: 读取员工受雇信息
+          dataClasses:
+            - personal-read
         contact:user:search:
           title: 搜索用户
           dataClasses:
@@ -292,6 +344,16 @@ spec:
             - personal-write
             - enterprise-write
             - external-write
+        drive:file:download:
+          title: 下载云盘文件
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        drive:file:readonly:
+          title: 查看和下载云盘文件
+          dataClasses:
+            - personal-read
+            - enterprise-read
         drive:drive:readonly:
           title: 查看、评论和下载云空间文件
           dataClasses:
@@ -359,6 +421,12 @@ spec:
             - enterprise-read
         base:record:update:
           title: 修改多维表格记录
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        base:record:delete:
+          title: 删除多维表格记录
           dataClasses:
             - personal-write
             - enterprise-write
@@ -452,6 +520,26 @@ spec:
             - enterprise-read
             - enterprise-write
             - external-write
+        vc:meeting.meetingid:read:
+          title: 按会议号查询会议
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        vc:meeting.search:read:
+          title: 搜索视频会议
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        vc:record:readonly:
+          title: 查看会议录制
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        vc:note:read:
+          title: 查看会议纪要
+          dataClasses:
+            - personal-read
+            - enterprise-read
         # MCP catalog scopes
         approval:approval:read:
           title: approval:approval:read
@@ -1877,6 +1965,15 @@ spec:
             title: Read my email
             description: Read my email via Feishu MCP with the connected account.
             requirements: Connect a Feishu user account and enable the corresponding MCP permissions.
+    feishu-bot.send-attachment:
+      order: 74
+      requirements: 连接已开启机器人的飞书应用，授权上传和发消息，并允许读取所选会话附件。
+      metadata:
+        i18n:
+          en:
+            title: Send an attachment as a Feishu bot
+            description: Upload one KeeCo attachment and send it to a confirmed user or chat as the connected bot.
+            requirements: Connect a bot-enabled Feishu app, grant upload and send access, and allow reading the selected attachment.
   operationGroups:
     calendar:
       order: 1
@@ -2221,6 +2318,17 @@ spec:
         - feishu-mcp.mail-v1-user-mailbox-folder-list
         - feishu-mcp.mail-v1-user-mailbox-message-list
         - feishu-mcp.mail-v1-user-mailbox-message-get
+    bot-attachments:
+      order: 28
+      title: 机器人附件发送
+      description: 通过应用身份连接向指定用户或群聊发送会话附件。
+      metadata:
+        i18n:
+          en:
+            title: Bot attachments
+            description: Send a session attachment to a selected user or chat with an app connection.
+      operations:
+        - feishu-bot.send-attachment
   operations:
     calendar.list-calendars:
       kind: application
@@ -2338,6 +2446,38 @@ spec:
         directory:
           resourceType: directory
           action: orgSnapshotLoader
+    feishu-bot.send-attachment:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 以飞书机器人身份发送附件
+      description: 用机器人把用户附在本次 KeeCo 消息中的照片或文件发到飞书群聊或单聊。先确认机器人身份、收件人、附件原名及发送类型。图片最多 10 MiB，普通文件最多 20 MiB。结果不明时核对原会话，不自动重发。
+      connector: feishu-bot
+      operation: send-attachment
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/send-attachment
+      permissions:
+        feishu.bot-attachment:
+          resourceType: feishu.bot-attachment
+          action: send-attachment
+          connection: feishu
+          identities:
+            - app
+          scopeAlternatives:
+            upload-bot:
+              - im:resource:upload
+              - im:message:send_as_bot
+            resource-bot:
+              - im:resource
+              - im:message:send_as_bot
+            upload-message:
+              - im:resource:upload
+              - im:message
+            resource-message:
+              - im:resource
+              - im:message
     feishu-calendar.list-calendars:
       kind: connector
       activity: resourceRead
@@ -4418,7 +4558,7 @@ spec:
       entry: keeco-feishu
       version: 1.0.0
       title: 发现飞书工具
-      description: 按当前账号授权发现飞书 MCP 工具，覆盖审批、考勤打卡、日历、通讯录、云空间、即时通讯、邮箱、思维笔记、妙记、OKR、电子表格、幻灯片、任务、视频会议、知识库等领域。传 query 搜索任务分组、参会人、云盘权限等，省略参数分页列出。传 name 查看参数定义，再按 capability 调用。
+      description: 按当前账号授权发现飞书 MCP 工具，覆盖审批、考勤打卡、日历、通讯录、云空间、即时通讯、邮箱、思维笔记、妙记、OKR、电子表格、幻灯片、任务、视频会议、知识库、多维表格、画板等领域。传 query 搜索任务分组、参会人、云盘权限等，省略参数分页列出。传 name 查看参数定义，再按 capability 调用。
       connector: feishu-mcp
       operation: discover
       effect: none
@@ -4490,3 +4630,55 @@ spec:
           connection: feishu
           identities:
             - user
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: feishu-todo-sync
+  title: 飞书任务与个人待办
+  description: 核对关联的飞书任务和 KeeCo 个人待办，按指定方向同步标题、期限和完成状态。
+  i18n:
+    en:
+      title: Feishu tasks and personal todos
+      description: Compare linked Feishu tasks and personal KeeCo todos and sync titles, due dates and completion in the requested direction.
+spec:
+  path: skills/feishu-todo-sync/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: feishu-minutes-follow-up
+  title: 飞书妙记跟进
+  description: 从妙记原文核验承诺和期限，把选中的行动项关联到个人待办或飞书任务。
+  i18n:
+    en:
+      title: Feishu Minutes follow-up
+      description: Check commitments against a transcript and link selected actions to personal todos or Feishu tasks.
+spec:
+  path: skills/feishu-minutes-follow-up/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: feishu-inbox-review
+  title: 飞书待处理事项
+  description: 按指定时间和范围汇总飞书消息、邮件和审批，核对重复事项并准备回复草稿。
+  i18n:
+    en:
+      title: Feishu inbox review
+      description: Review messages, mail and approvals in the requested time range, consolidate duplicate items and draft responses.
+spec:
+  path: skills/feishu-inbox-review/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: feishu-knowledge-review
+  title: 飞书资料核对
+  description: 对照飞书云文档、云盘文本和 KeeCo 知识库，标出资料差异，按需准备可复核的更新稿。
+  i18n:
+    en:
+      title: Feishu knowledge review
+      description: Compare Feishu documents and text files with KeeCo knowledge sources and prepare a reviewable update.
+spec:
+  path: skills/feishu-knowledge-review/SKILL.md

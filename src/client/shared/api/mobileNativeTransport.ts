@@ -17,6 +17,7 @@ import { mobileNativeControlResponse } from './mobileNativeControl';
 import { mobileNativeReply } from './mobileNativeReply';
 import { deliverSessionPoll } from './sessionPoll';
 import { mobileNativeAttachmentResponse } from './mobileNativeAttachments';
+import { getSessionGeneration } from './session';
 /**
  * Mobile trusted-host API transport (phase 5a, 2026-10-23).
  *
@@ -909,29 +910,31 @@ export async function handleMobileNativeApiRequest(
   body?: unknown,
   headers?: HeadersInit
 ): Promise<Response | null> {
+  const session = getSessionGeneration();
   const response = await dispatchMobileNativeRequest(method, path, signal, body, headers);
-  if (
-    !response ||
-    response.status !== 503 ||
-    method !== 'POST' ||
-    !(
-      path.startsWith('/api/v1/connectors/devices/') ||
+  if (!response || response.status !== 503) return response;
+  const resumeHistory =
+    method === 'GET' &&
+    path.startsWith('/api/v1/sessions?') &&
+    new URLSearchParams(path.slice(path.indexOf('?') + 1)).get('historyOnly') === 'true';
+  const resumeDraftRead =
+    method === 'GET' &&
+    (path.startsWith('/api/self/v1/agent-attachments/detail?') ||
+      path === '/api/self/v1/models/default');
+  const prepareRequest =
+    method === 'POST' &&
+    (path.startsWith('/api/v1/connectors/devices/') ||
       isGatewayKeyImport(`${method} ${path}`) ||
       path === '/api/v1/session-inputs' ||
-      path === '/api/v1/session-drafts'
-    )
-  )
-    return response;
+      path === '/api/v1/session-drafts');
+  if (!resumeHistory && !resumeDraftRead && !prepareRequest) return response;
   // Opening the camera or returning from a system dialog can suspend the local
   // host. Retry only an explicit pre-dispatch readiness refusal. A lost receipt
   // or a domain refusal must always go back to the original caller.
+  const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
   let current = response;
   const until = Date.now() + 5000;
-  while (
-    current.status === 503 &&
-    Date.now() < until &&
-    (typeof document === 'undefined' || document.visibilityState !== 'hidden')
-  ) {
+  while (current.status === 503 && Date.now() < until && visible()) {
     const problem = await current
       .clone()
       .json()
@@ -939,6 +942,7 @@ export async function handleMobileNativeApiRequest(
     if (problem?.error?.code !== 'mobile_native_runtime_not_ready') break;
     await new Promise<void>((resolve) => setTimeout(resolve, REPROBE_INTERVAL_MS));
     if (signal?.aborted) throw callerAborted();
+    if (session !== getSessionGeneration() || !visible()) return current;
     const next = await dispatchMobileNativeRequest(method, path, signal, body, headers);
     if (!next) return current;
     current = next;

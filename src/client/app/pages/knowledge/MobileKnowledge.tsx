@@ -10,6 +10,7 @@ import {
   UnifiedSearchInput
 } from '@keeco/components/basic';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
+import { MobileReturnHome } from '../../workspace/MobileReturnHome';
 import { MobileTopBar } from '@keeco/components/mobile/MobileTopBar';
 import { listProjects, projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
 import {
@@ -112,16 +113,19 @@ export function MobileKnowledge({
       </span>
     ),
     actions: (
-      <IconButton
-        htmlType="button"
-        label={label}
-        aria-expanded={searching || !!search}
-        icon={<img src={searchIcon} alt="" />}
-        onClick={() => {
-          if (searching || search) onSearch('');
-          setSearching(!searching && !search);
-        }}
-      />
+      <>
+        <IconButton
+          htmlType="button"
+          label={label}
+          aria-expanded={searching || !!search}
+          icon={<img src={searchIcon} alt="" />}
+          onClick={() => {
+            if (searching || search) onSearch('');
+            setSearching(!searching && !search);
+          }}
+        />
+        <MobileReturnHome />
+      </>
     )
   };
   const { hoisted, chrome } = useMobilePageChrome(parts);

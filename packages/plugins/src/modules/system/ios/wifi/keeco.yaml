@@ -1,0 +1,60 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-wifi
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 无线局域网
+  description: 无需定位即可检查 Wi-Fi 路径。具备系统资格的版本可在本人确认后临时加入个人网络。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Wi-Fi
+      description: Check Wi-Fi availability without location access. Eligible builds can request a temporary connection to a personal network with your approval.
+  tags:
+    zh-CN:
+      - iOS
+      - Wi-Fi
+      - 临时连接
+    en:
+      - iOS
+      - Wi-Fi
+      - Temporary connection
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-wifi
+        name: '@keeco/plugins/ios-wifi'
+  platforms: [ios]
+  operations:
+    wifiNetwork.status:
+      kind: application
+      entry: keeco-system-ios-wifi
+      version: 1.0.0
+      title: 检查无线局域网状态
+      description: 检查系统是否有可用 Wi-Fi 路径和当前版本的加入资格，不读取网络名称。
+      operation: wifiNetwork.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/wifiNetwork.status
+      permissions:
+        device:
+          resourceType: device
+          action: wifiNetwork.status
+    wifiNetwork.join:
+      kind: application
+      entry: keeco-system-ios-wifi
+      version: 1.0.0
+      title: 临时加入 Wi-Fi
+      description: 本人在设备上输入名称和密码，系统确认后只临时加入。区分请求已受理和目标连接已核实。
+      operation: wifiNetwork.join
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/wifiNetwork.join
+      permissions:
+        device:
+          resourceType: device
+          action: wifiNetwork.join

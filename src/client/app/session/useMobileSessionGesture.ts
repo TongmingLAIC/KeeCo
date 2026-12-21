@@ -25,6 +25,7 @@ export function useMobileSessionGesture({
   const base = disabled ? 0 : side === 'left' ? LEFT : side === 'right' ? RIGHT : 0;
   const [motion, setMotion] = useState<'press' | number | null>(null);
   const pending = useRef<AbortController | null>(null);
+  const release = useRef<AbortController | null>(null);
   const suppressClick = useRef(false);
   const callbacks = useRef({ onSelect, onReveal });
   callbacks.current = { onSelect, onReveal };
@@ -33,6 +34,7 @@ export function useMobileSessionGesture({
     setMotion(null);
     return () => pending.current?.abort();
   }, [side, disabled]);
+  useEffect(() => () => release.current?.abort(), []);
 
   const start = (event: PointerEvent<HTMLDivElement>) => {
     if (event.isPrimary === false) return;
@@ -62,6 +64,24 @@ export function useMobileSessionGesture({
     };
     const hold = window.setTimeout(() => {
       cancel();
+      // Entering selection can move a different row or action under the same finger.
+      const guard = new AbortController();
+      release.current = guard;
+      const options = { signal: guard.signal, capture: true };
+      const clear = () => guard.abort();
+      window.addEventListener('pointerdown', clear, options);
+      window.addEventListener('pointercancel', clear, options);
+      window.addEventListener('keydown', clear, options);
+      window.addEventListener(
+        'click',
+        (click) => {
+          clear();
+          if (!click.detail || ('pointerId' in click && click.pointerId !== pointerId)) return;
+          click.preventDefault();
+          click.stopPropagation();
+        },
+        options
+      );
       callbacks.current.onSelect();
     }, HOLD_MS);
     signal.addEventListener('abort', () => {

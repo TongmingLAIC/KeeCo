@@ -51,6 +51,7 @@ vi.mock('@keeco/plugin-platform/portable', async (load) => ({
   }
 }));
 vi.mock('@keeco/execution-plane/harness-portable', () => ({
+  coreFilesPermissionScope: vi.fn(() => ({ current: vi.fn(), predicates: vi.fn() })),
   SqliteApplicationPermissionDeclarations: {
     open: async () => ({ bindInstallationPredicates: vi.fn() })
   }

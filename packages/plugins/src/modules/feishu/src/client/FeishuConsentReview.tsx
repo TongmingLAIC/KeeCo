@@ -1,12 +1,15 @@
 import {
   ArrowUpRight,
   CalendarDays,
+  ScanLine,
   FileText,
   KeyRound,
   ShieldCheck,
   Unplug,
   UserRound
 } from 'lucide-react';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { FeishuPhoneAuthorization, phoneAuthorizationUrl } from './FeishuPhoneAuthorization';
 import { Button } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
@@ -24,7 +27,7 @@ const reviews = {
     title: '连接飞书',
     hint: '本次仅验证账号，并保持登录状态',
     items: [
-      [UserRound, '验证账号身份', '在飞书网页上选择要连接的账号。'],
+      [UserRound, '验证账号身份', '在飞书中选择要连接的账号。'],
       [ShieldCheck, '按需开启权限', '读取文档或日历时，需另行授权。'],
       [Unplug, '随时断开连接', '在飞书插件的「管理连接」中断开账号。']
     ]
@@ -66,9 +69,10 @@ export function FeishuConsentReview({
   kind: ReviewKind;
   account?: string | undefined;
   onCancel(): void;
-  onContinue(): void;
+  onContinue(scan: boolean): void;
   onDetails(): void;
 }) {
+  const mobile = useMobileForm();
   const review = reviews[kind];
   const title = copy(review.title);
   return (
@@ -99,13 +103,22 @@ export function FeishuConsentReview({
               type="primary"
               icon={<ArrowUpRight size={14} />}
               iconPlacement="end"
-              onClick={onContinue}
+              onClick={() => onContinue(false)}
             >
               {copy('前往授权')}
             </Button>
           </>
         }
       >
+        {kind === 'connect' && !mobile && (
+          <Button
+            type="link"
+            icon={<ScanLine size={16} aria-hidden />}
+            onClick={() => onContinue(true)}
+          >
+            {copy('用手机飞书扫码')}
+          </Button>
+        )}
         {kind === 'calendar' && (
           <Button type="link" onClick={onDetails}>
             {copy('按操作选择权限')}
@@ -182,16 +195,14 @@ export function FeishuProgressReview({
   onRetry?: (() => void) | undefined;
   busy?: boolean;
 }) {
+  const mobile = useMobileForm();
+  const phone = url && !onRetry && phoneAuthorizationUrl(url, mobile);
   const review = account ? reviews.documents : reviews.connect;
   const title = copy(onRetry ? '飞书授权未完成' : account ? '等待文档授权' : '正在连接飞书');
   const hint =
     message ??
     copy(
-      !url
-        ? '正在发起授权…'
-        : account
-          ? '请在飞书中确认文档权限后返回'
-          : '请在飞书网页确认账号后返回'
+      !url ? '正在发起授权…' : account ? '请在飞书中确认文档权限后返回' : '请在飞书中确认账号后返回'
     );
   return (
     <ConnectionReviewDialog title={title} busy={false} onCancel={onCancel}>
@@ -200,43 +211,56 @@ export function FeishuProgressReview({
         title={title}
         domain={url ? new URL(url).hostname : 'accounts.feishu.cn'}
         phase={onRetry ? 'failed' : 'waiting'}
-        hint={
-          userCode
-            ? copy('请在飞书网页上完成授权。如需验证码，请输入 {{code}}。', { code: userCode })
-            : hint
+        hint={userCode ? copy('如需验证码，请输入 {{code}}。', { code: userCode }) : hint}
+        beforeLines={
+          phone && account ? (
+            <strong className="feishu-consent-account">
+              <bdi>{account}</bdi>
+            </strong>
+          ) : null
         }
-        lines={[
-          ...(onRetry
-            ? [
-                [ArrowUpRight, copy('请使用新链接'), copy('关闭旧网页，重新发起授权。')] as const,
-                account
-                  ? ([UserRound, account, copy('当前账号授权')] as const)
-                  : ([
-                      UserRound,
-                      copy('验证账号身份'),
-                      copy('在飞书网页上选择要连接的账号。')
-                    ] as const),
-                [
-                  ShieldCheck,
-                  copy('下次授权'),
-                  copy(account ? reviews.documents.hint : '仅验证账号，文档和日历仍需按需授权。')
-                ] as const
+        lines={
+          phone
+            ? []
+            : [
+                ...(onRetry
+                  ? [
+                      [
+                        ArrowUpRight,
+                        copy('请使用新链接'),
+                        copy('关闭旧网页，重新发起授权。')
+                      ] as const,
+                      account
+                        ? ([UserRound, account, copy('当前账号授权')] as const)
+                        : ([
+                            UserRound,
+                            copy('验证账号身份'),
+                            copy('在飞书中选择要连接的账号。')
+                          ] as const),
+                      [
+                        ShieldCheck,
+                        copy('下次授权'),
+                        copy(
+                          account ? reviews.documents.hint : '仅验证账号，文档和日历仍需按需授权。'
+                        )
+                      ] as const
+                    ]
+                  : review.items.map(
+                      ([Icon, label, description], index) =>
+                        [
+                          Icon,
+                          index === 0 && account ? (
+                            <>
+                              <bdi>{account}</bdi> · {copy(label)}
+                            </>
+                          ) : (
+                            copy(label)
+                          ),
+                          copy(description)
+                        ] as const
+                    ))
               ]
-            : review.items.map(
-                ([Icon, label, description], index) =>
-                  [
-                    Icon,
-                    index === 0 && account ? (
-                      <>
-                        <bdi>{account}</bdi> · {copy(label)}
-                      </>
-                    ) : (
-                      copy(label)
-                    ),
-                    copy(description)
-                  ] as const
-              ))
-        ]}
+        }
         actions={
           <>
             <Button variant="outlined" onClick={onCancel}>
@@ -256,6 +280,7 @@ export function FeishuProgressReview({
           </>
         }
       >
+        {url && phone && <FeishuPhoneAuthorization url={url} onCheck={onCheck} />}
         {url && !onRetry && (
           <Button
             type="link"

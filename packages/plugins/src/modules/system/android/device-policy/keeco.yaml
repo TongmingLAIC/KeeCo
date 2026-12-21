@@ -1,0 +1,60 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-device-policy
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 屏幕捕获策略
+  description: 限制受管设备或工作资料的屏幕捕获。仅适用于已配置 KeeCo 管理组件的受管版本，每次变更需验证锁屏凭据。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android screen capture policy
+      description: Restrict screen capture on managed devices or work profiles. Requires the managed build provisioned with KeeCo as owner and verification with a device credential for every change.
+  tags:
+    zh-CN:
+      - Android
+      - 设备管理
+      - 工作资料
+    en:
+      - Android
+      - Device management
+      - Work profile
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-device-policy
+        name: '@keeco/plugins/android-device-policy'
+  platforms: [android]
+  operations:
+    devicePolicy.status:
+      kind: application
+      entry: keeco-system-android-device-policy
+      version: 1.0.0
+      title: 核对屏幕捕获策略
+      description: 核对管理范围、本组件的限制和当前生效策略。
+      operation: devicePolicy.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/devicePolicy.status
+      permissions:
+        device:
+          resourceType: device
+          action: devicePolicy.status
+    devicePolicy.capture:
+      kind: application
+      entry: keeco-system-android-device-policy
+      version: 1.0.0
+      title: 调整屏幕捕获限制
+      description: 仅允许本人在本机验证身份后施加或撤回当前管理范围内的截图限制，返回系统实际策略。
+      operation: devicePolicy.capture
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/devicePolicy.capture
+      permissions:
+        device:
+          resourceType: device
+          action: devicePolicy.capture

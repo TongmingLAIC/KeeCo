@@ -72,7 +72,9 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
 
   private var navigationProxy: KeeNavigationDelegateProxy?
   private weak var hostPlugin: KeeCoHostPlugin?
+  private var shareChanges: DispatchSourceFileSystemObject?
   deinit {
+    shareChanges?.cancel()
     NotificationCenter.default.removeObserver(self)
     hostPlugin?.invalidateDocumentTransfers()
   }
@@ -490,6 +492,8 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
           })
       hostPlugin = plugin
       concreteBridge.registerPluginInstance(plugin)
+      KeeSystemNavigation.shared.bridge = self
+      watchShareInbox()
       for name in ["KeeCoSessionChanged", "KeeCoTodoOpened"] {
         NotificationCenter.default.addObserver(self, selector: #selector(nativeChange(_:)),
           name: Notification.Name(name), object: nil)
@@ -507,6 +511,45 @@ open class KeeCoBridgeViewController: CAPBridgeViewController {
       controller.removeScriptMessageHandler(forName: Self.bridgeMessageName)
       controller.add(denyAll, name: Self.bridgeMessageName)
       messageGuard = denyAll
+    }
+  }
+
+  private func watchShareInbox() {
+    guard let inbox = KeeShareInbox.shared else { return }
+    NotificationCenter.default.addObserver(self, selector: #selector(checkShareInbox),
+      name: UIApplication.didBecomeActiveNotification, object: nil)
+    // A share extension can commit while KeeCo stays active in a second window.
+    let descriptor = Darwin.open(inbox.root.path, O_EVTONLY | O_CLOEXEC)
+    guard descriptor >= 0 else { return }
+    let changes = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: .write, queue: .main)
+    changes.setEventHandler { [weak self] in self?.checkShareInbox() }
+    changes.setCancelHandler { Darwin.close(descriptor) }
+    shareChanges = changes
+    changes.resume()
+  }
+
+  @objc private func checkShareInbox() {
+    guard UIApplication.shared.applicationState == .active else { return }
+    DispatchQueue.global(qos: .utility).async { [weak self] in
+      guard KeeShareInbox.shared?.pending() == true else { return }
+      DispatchQueue.main.async {
+        guard UIApplication.shared.applicationState == .active, let self, let web = self.webView,
+          let url = web.url, web.window?.isKeyWindow == true, self.navigationPolicy.allowedOrigins.allows(url) else { return }
+        web.evaluateJavaScript("window.dispatchEvent(new Event('keeco:share-available'))", completionHandler: nil)
+      }
+    }
+  }
+
+  @MainActor func openSystemEntry(_ entry: KeeSystemNavigation.Destination) async -> Bool {
+    guard let web = webView, let url = web.url, !web.isLoading, web.window?.isKeyWindow == true,
+      navigationPolicy.allowedOrigins.allows(url) else { return false }
+    return await withCheckedContinuation { continuation in
+      web.callAsyncJavaScript(
+        "return !window.dispatchEvent(new CustomEvent('keeco:system-entry', {detail: entry, cancelable: true}));",
+        arguments: ["entry": entry.key], in: nil, in: .page
+      ) { result in
+        continuation.resume(returning: (try? result.get()) as? Bool == true)
+      }
     }
   }
 

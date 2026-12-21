@@ -196,7 +196,7 @@ export {
   retainsFeishuConfiguration,
   type FeishuAppNativeHost
 } from '../modules/feishu/calendar-installation-host.js';
-export { createSystemCalendarSource } from '../modules/system-apps/calendar-source.js';
+export { createSystemCalendarSource } from '../modules/system/macos/calendar/calendar-source.js';
 
 export const platformCatalogBundles = readPlatformCatalogBundles();
 export {
@@ -214,6 +214,7 @@ export { hostRosters } from './host-rosters.generated.js';
 
 export {
   HostBundleOwner,
+  desktopSearchPredecessor,
   hostBundleInstallKey,
   initializeHostBundle,
   hostBundleRestoreFilter,

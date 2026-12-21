@@ -258,6 +258,29 @@ export async function composeHostServices(d: IdentityScope) {
       const bundle = feishuPlugin;
       d.product.feishuPermissions({
         principalOf: keecoPrincipalOf,
+        ...(options.hostProfile !== 'mobile'
+          ? {
+              backgroundTodos: async () => {
+                const owner = await d.owners.current();
+                if (!owner || owner.ownerId !== todoOwner.ownerId) return null;
+                const binding = await bundle.context({
+                  tenantId: owner.tenantId,
+                  subjectKind: 'user',
+                  subjectId: owner.userId
+                });
+                if (!binding) return null;
+                const proof = await localExecutionPrincipal(owner);
+                return {
+                  principal: {
+                    ...proof.localOwnerAuthentication,
+                    scope: { tenantId: owner.tenantId, userId: owner.userId }
+                  },
+                  installationId: binding.installationId,
+                  service: todoService
+                };
+              }
+            }
+          : {}),
         connections: d.runtime.context.connections,
         core: connectionCoreStore,
         credentials: credentialStore,

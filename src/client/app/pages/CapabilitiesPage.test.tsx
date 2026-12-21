@@ -3346,6 +3346,7 @@ it('confirms the organization scope when installing a previously imported Model 
     return { import: true, catalog: true } as never;
   });
   mount(`/market/plugins?plugin=${encodeURIComponent(pkg.packageKey)}`);
+  const detailEntry = screen.getByLabelText('location').getAttribute('data-key');
   fireEvent.click(await screen.findByRole('button', { name: '安装插件' }));
   await screen.findByText(/模型服务将安装到当前组织/);
   expect(pluginApiCommand).not.toHaveBeenCalled();
@@ -3361,6 +3362,7 @@ it('confirms the organization scope when installing a previously imported Model 
     if (dialog) fireEvent.transitionEnd(dialog);
     expect(dialog).toBeNull();
   });
+  expect(screen.getByLabelText('location').getAttribute('data-key')).toBe(detailEntry);
 });
 
 it('keeps a failed current plugin installation retryable without granting code trust', async () => {

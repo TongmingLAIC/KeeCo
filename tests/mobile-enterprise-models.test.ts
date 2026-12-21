@@ -1,3 +1,7 @@
+import { mobileFeishuReads } from '@keeco/plugins/feishu/mobile';
+import { mobileFeishuRequest } from '@keeco/contracts/mobile-native-bridge';
+import { mobileFeishuReply } from './helpers/mobile-feishu.js';
+import { nativeBytes } from './helpers/mobile-artifact-native.js';
 import { describe, expect, it } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -210,7 +214,12 @@ class RoutedHttp implements TrustedHttpFacility {
   open(request: TrustedHttpOpenRequest): { jobId: number } {
     const jobId = this.nextJobId++;
     const url = new URL(request.url);
-    const body = request.body !== null ? (JSON.parse(request.body) as Record<string, unknown>) : {};
+    const body =
+      request.body === null
+        ? {}
+        : request.headers['content-type'] === 'application/x-www-form-urlencoded'
+          ? Object.fromEntries(new URLSearchParams(request.body))
+          : (JSON.parse(request.body) as Record<string, unknown>);
     const bearer = request.headers['authorization']?.slice('Bearer '.length) ?? null;
     this.calls.push({ pathname: url.pathname, body, bearer });
     const answer = this.route(request);
@@ -339,6 +348,9 @@ async function freshHost(
   clockMs: number,
   options: {
     aad: boolean;
+    now?: () => number;
+    platform?: 'android' | 'ios';
+    files?: ReturnType<typeof nativeBytes>['facility'];
     peer?: TrustedPeerFacility;
     socket?: TrustedSocketFacility;
     route: (request: TrustedHttpOpenRequest) => RemoteAnswer;
@@ -378,7 +390,9 @@ async function freshHost(
       facilities: {
         crypto: cryptoFacility,
         sqlite: binding,
-        clock: { now: () => clockMs },
+        clock: { now: options.now ?? (() => clockMs) },
+        ...(options.platform ? { platform: options.platform } : {}),
+        ...(options.files ? { files: options.files } : {}),
         secrets,
         http,
         ...(options.peer ? { peer: options.peer } : {}),
@@ -970,3 +984,234 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
     });
   }, 60_000);
 });
+
+it.each(['ios', 'android'] as const)(
+  'connects Feishu entirely on %s, recovers after re-entry and checks the plugin on use',
+  async (platform) => {
+    await withFile(async (path) => {
+      let now = Date.now();
+      let blockConsent = true;
+      let scope = 'offline_access task:task:read';
+      const files = nativeBytes().facility;
+      const start = () =>
+        freshHost(path, now, {
+          aad: true,
+          now: () => now,
+          platform,
+          files,
+          route: (request) => mobileFeishuReply(request, { scope, blockConsent })
+        });
+      let engine = await start();
+      const invoke = async (payload: unknown) => {
+        const result = await ok(engine.host, 'feishu.personal', payload);
+        expect(JSON.stringify(result)).not.toContain('private-');
+        return result;
+      };
+      try {
+        await ok(engine.host, 'owner.bootstrap', null);
+        expect(await invoke({ action: 'status' })).toEqual({ phase: 'idle' });
+        const registration = await invoke({ action: 'connect', access: 'tasks' });
+        expect(registration).toMatchObject({
+          phase: 'waiting',
+          stage: 'application',
+          userCode: 'USER-42'
+        });
+        expect(await invoke({ action: 'poll', id: registration.id })).toEqual(registration);
+        expect(engine.http.calls).toHaveLength(1);
+        now += 1100;
+        const pending = { phase: 'registered', id: registration.id };
+        expect(await invoke({ action: 'poll', id: registration.id })).toEqual(pending);
+        expect(await invoke({ action: 'status' })).toEqual(pending);
+        blockConsent = false;
+        const consent = await invoke({ action: 'poll', id: registration.id });
+        expect(consent).toMatchObject({ phase: 'waiting', stage: 'consent' });
+        await engine.close();
+        const bytes = await readFile(path);
+        expect(bytes.includes('private-device-code')).toBe(false);
+        expect(bytes.includes('private-client-secret')).toBe(false);
+        engine = await start();
+        await ok(engine.host, 'owner.bootstrap', null);
+        expect(await invoke({ action: 'status' })).toEqual(consent);
+        now += 1100;
+        const id = consent.id;
+        expect(await invoke({ action: 'poll', id })).toEqual({
+          phase: 'connected',
+          id,
+          access: 'tasks',
+          label: '本机用户'
+        });
+        expect(await invoke({ action: 'calendars', id })).toEqual({
+          phase: 'error',
+          reason: 'denied'
+        });
+        expect(await invoke({ action: 'disconnect', id: registration.id })).toEqual({
+          phase: 'error',
+          reason: 'changed'
+        });
+        now += 17000;
+        for (const result of await Promise.all([
+          invoke({ action: 'tasks', id }),
+          invoke({ action: 'tasks', id })
+        ]))
+          expect(result).toMatchObject({
+            phase: 'tasks',
+            items: [{ title: '核对日程', guid: 'guid' }]
+          });
+        expect(
+          engine.http.calls.filter((call) => call.body['grant_type'] === 'refresh_token')
+        ).toHaveLength(1);
+        expect(engine.http.calls.at(-1)?.bearer).toBe('rotated-private');
+        expect(await invoke({ action: 'disconnect', id })).toEqual({ phase: 'idle' });
+        scope = 'calendar:calendar:read calendar:calendar.event:read offline_access';
+        const application = await invoke({ action: 'connect', access: 'calendar' });
+        now += 1100;
+        const calendar = await invoke({ action: 'poll', id: application.id });
+        now += 1100;
+        const calendarId = calendar.id;
+        expect(await invoke({ action: 'poll', id: calendarId })).toMatchObject({
+          phase: 'connected',
+          access: 'calendar'
+        });
+        expect(await invoke({ action: 'tasks', id: calendarId })).toEqual({
+          phase: 'error',
+          reason: 'denied'
+        });
+        expect(await invoke({ action: 'calendars', id: calendarId })).toMatchObject({
+          phase: 'calendars',
+          items: [{ calendarId: 'main', title: '日程' }]
+        });
+        expect(
+          await invoke({
+            action: 'events',
+            id: calendarId,
+            calendarId: 'main',
+            from: '2026-12-01T00:00:00.000Z',
+            to: '2026-12-02T00:00:00.000Z'
+          })
+        ).toMatchObject({ phase: 'events', items: [{ title: '评审' }] });
+        const packages = (await receiveMobileTransferredResult(
+          await ok(engine.host, 'plugin.packages.list', null),
+          {
+            expectedEntry: 'plugin.packages.list',
+            read: (payload) => ok(engine.host, 'result.read', payload),
+            release: (payload) => ok(engine.host, 'result.release', payload)
+          }
+        )) as { packages: { packageKey: string; declaredCapabilities: { id: string }[] }[] };
+        const feishu = packages.packages.find(
+          (item) => item.packageKey === '@keeco/plugins/feishu'
+        )!;
+        expect(feishu.declaredCapabilities.map((item) => item.id).sort()).toEqual(
+          [
+            'feishu-calendar.list-calendars',
+            'feishu-calendar.read-events',
+            'feishu-task.get-my-tasks',
+            'feishu-workspace.read-document',
+            'feishu-workspace.list-document-blocks',
+            'feishu-workspace.get-wiki-node',
+            'feishu-workspace.list-wiki-spaces',
+            'feishu-workspace.list-wiki-nodes',
+            'feishu-drive.list-files',
+            'feishu-drive.search-documents',
+            'feishu-sheets.list-sheets',
+            'feishu-sheets.read-sheet-range',
+            'feishu-base.table-list',
+            'feishu-base.field-list',
+            'feishu-base.read-base-records',
+            'feishu-minutes.search',
+            'feishu-minutes.detail',
+            'feishu-minutes.artifacts'
+          ].sort()
+        );
+        const listing = await ok(engine.host, 'plugin.installations.list', null);
+        const rows = (await receiveMobileTransferredResult(listing, {
+          expectedEntry: 'plugin.installations.list',
+          read: (payload) => ok(engine.host, 'result.read', payload),
+          release: (payload) => ok(engine.host, 'result.release', payload)
+        })) as {
+          installation: { id: string; controlVersion: number };
+          revision: { packageKey: string };
+        }[];
+        const row = rows.find((row) => row.revision.packageKey === '@keeco/plugins/feishu')!;
+        await ok(engine.host, 'plugin.installations.control', {
+          action: 'disable',
+          id: row.installation.id,
+          expectedControlVersion: row.installation.controlVersion
+        });
+        const prior = engine.http.calls.length;
+        expect(await invoke({ action: 'calendars', id: calendarId })).toEqual({
+          phase: 'error',
+          reason: 'unavailable'
+        });
+        expect(engine.http.calls).toHaveLength(prior);
+      } finally {
+        await engine.close();
+      }
+      expect((await readFile(path)).includes('private-refresh-token')).toBe(false);
+    });
+  },
+  60_000
+);
+
+it('Feishu public bridge rejects internal queries, missing, unknown or repeated optional grants', () => {
+  for (const request of [
+    {
+      action: 'query',
+      tool: 'feishu-mail.get-message',
+      args: {},
+      id: '019a0245-3b42-7000-8000-000000000001'
+    },
+    { action: 'connect', access: 'extra' },
+    { action: 'connect', access: 'both', groups: ['mail', 'mail'] },
+    { action: 'connect', access: 'tasks', groups: ['send-message'] }
+  ])
+    expect(mobileFeishuRequest.safeParse(request).success).toBe(false);
+});
+
+it.each(['ios', 'android'] as const)(
+  'Feishu on %s never accepts partially granted message scopes',
+  async (platform) => {
+    await withFile(async (path) => {
+      let now = Date.now();
+      const scope = [
+        ...new Set([
+          'offline_access',
+          ...mobileFeishuReads.filter((t) => t.group === 'im').flatMap((t) => t.scopes)
+        ])
+      ].join(' ');
+      const missing = 'im:message.p2p_msg:get_as_user';
+      expect(scope).toContain(missing);
+      const engine = await freshHost(path, now, {
+        aad: true,
+        now: () => now,
+        platform,
+        files: nativeBytes().facility,
+        route: (request) => {
+          const result = mobileFeishuReply(request, { scope });
+          if (request.url.endsWith('/oauth/v3/token'))
+            return {
+              ...result,
+              json: { ...(result.json as object), scope: scope.replace(missing, '') }
+            };
+          return result;
+        }
+      });
+      try {
+        await ok(engine.host, 'owner.bootstrap', null);
+        const grant = (payload: unknown) => ok(engine.host, 'feishu.personal', payload);
+        const app = await grant({ action: 'connect', access: 'extra', groups: ['im'] });
+        now += 1100;
+        const consent = await grant({ action: 'poll', id: app.id });
+        expect(consent.stage).toBe('consent');
+        now += 1100;
+        expect(await grant({ action: 'poll', id: consent.id })).toEqual({
+          phase: 'error',
+          reason: 'denied'
+        });
+        expect(await grant({ action: 'status' })).toEqual({ phase: 'idle' });
+      } finally {
+        await engine.close();
+      }
+    });
+  },
+  60000
+);

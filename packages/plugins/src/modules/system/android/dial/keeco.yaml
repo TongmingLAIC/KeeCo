@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-dial
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 拨号
+  description: 在系统拨号界面填入号码，由你决定是否拨打。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Dialer
+      description: Open a number in the system dialer and decide whether to place the call.
+  tags:
+    zh-CN:
+      - Android
+      - 拨号
+      - 电话
+    en:
+      - Android
+      - Dialer
+      - Phone
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-dial
+        name: '@keeco/plugins/android-dial'
+  platforms: [android]
+  operations:
+    phone.dial:
+      kind: application
+      entry: keeco-system-android-dial
+      version: 1.0.0
+      title: 调出拨号界面
+      description: 打开系统拨号界面并填入号码，由你决定是否拨打。
+      operation: phone.dial
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/phone.dial
+      permissions:
+        device:
+          resourceType: device
+          action: phone.dial

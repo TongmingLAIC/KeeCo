@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-mail
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 邮件
+  description: 预填邮件草稿，由你核对收件人、正文和附件并决定是否发送。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Mail
+      description: Prepare an email draft so you can review the recipients, message and attachments before sending.
+  tags:
+    zh-CN:
+      - Android
+      - 邮件
+      - 撰写邮件
+    en:
+      - Android
+      - Mail
+      - Compose email
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-mail
+        name: '@keeco/plugins/android-mail'
+  platforms: [android]
+  operations:
+    mail.compose:
+      kind: application
+      entry: keeco-system-android-mail
+      version: 1.0.0
+      title: 撰写邮件
+      description: 在 Android 上打开邮件编辑器，填入收件人、主题和正文。由你核对附件并决定是否发送。
+      operation: mail.compose
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/mail.compose
+      permissions:
+        device:
+          resourceType: device
+          action: mail.compose

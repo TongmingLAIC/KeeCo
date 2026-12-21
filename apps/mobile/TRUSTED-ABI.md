@@ -512,29 +512,17 @@ test is never counted as a native pass.
 
 ## 可选 Android 设备执行设施
 
-`TrustedFacilities.deviceExecution` 是可选字段，不提升主 ABI 1.0 的最低要求；既有 Android 与 iOS 宿主可继续省略。独立设施 ABI 当前为 1，描述不匹配、宿主缺失、非 Android/shell 后端或应用授权权威未装配时，仅设备执行不可用。已接上原应用声明权威和人的可信调用入口；第二步加入真实 Kotlin/Shizuku Binder/UserService 的只读实现。屏幕操作仍不可用，只读授权/查询/自有服务失联重连/撤权后拒绝已通过一台专用实机；产品 UI 未交付，性能/后台停止仍未验收。
+`TrustedFacilities.deviceExecution` 的独立设施 ABI 为 1。主 ABI 1.0 允许宿主省略该设施。Android 的「设备信息」插件只向设备本人提供 `computer.query`。插件激活时注册查询权限，停用后注销并请求断开。系统授权独立于插件安装。此插件不向 Harness 注册工具。
 
-- `describe()` 返回有界 JSON；`submit()` 仅提交并立即返回临时递增 handle，不能阻塞等待原生完成。事件必须晚于 submit 返回，handle 在同 incarnation 内不复用。
-- `subscribe()` 属于独立有界事件通道，不替换原 HTTP/timer pump。第二步原生只读队列有界，HTTP/timer 和设备事件分别投递；真实停止确认仍待实机验证。
-- 单消息 UTF-8 最大 64 KiB，最多 8 个在途请求；通用操作契约包括 open/observe/act/close 与 human-observe/human-act；第二步 Android 实际只接受独立只读 query 请求，不接受 shell、脚本或二进制路径。
-- 原 ResourceManager 将自己已创建的 activation binding 传给 Provider.open 和原生设施。原生不得生成业务实体 ID；回执必须引用相同绑定。
-- 仍以原运行、资源、租约、应用声明和权限记录为权威；智能体 Android 调用必须走 assertApplicationCall，无映射即拒绝；人的直接调用用原 assertApplicationPolicy 和 ControlChannel 人类租约。原生授权和 native description 不产生 KeeCo 授权。
-- 取消只请求停止；超时、提交异常、unknown/interrupted 或不匹配回执保留清理债务，拒绝后续业务派发。只有匹配的关闭确认可清理对应记录；本轮未验证真实停止。
+### 本人查询
 
-- 人的可信入口为 `device.execution.describe/open/observe/act/close`。输入只接受应用包名、资源引用、观察预算、动作和非实体请求标记；不接受 owner/run/lease/fence/grant 声明。`human-*` envelope 明确 `actor: human` 且无 runId，实体 ID 由可信宿主分配。
-- 移动端复用原 `SqliteApplicationPermissionDeclarations`、商店目录/安装/准备记录和现有 CapabilityPermissions。只装载设备应用的随包描述；有效安装按固定版本读取，不以商店发布状态作运行依赖。安全撤销仍阻断。声明仍校验原 native-call writer fence、真实 Run 和安装 scope；当前尚不向 Harness 注册设备操作执行工具，原生调用工具闭环属于后续阶段。
-- 主显示器在派发 open 之前通过原资源状态与同驱动互斥检查；60 s 人类租约到期拒绝新输入。直接操作使用最新 10 s 内的观察并复核观察引用/变换；真实前台包、OS 用户、显示器变更等检查仍须由后续原生实现验收。
-- 元数据进入原附件所有权检查后才可返回。人类执行意图、operation/invocation、回执或 unknown 记入原资源事件；不记录原始文本或按键。重复 requestKey 不重发动作，当前返回 already_submitted；完整产品回执呈现待后续 UI。
-- 暂停释放人类租约和原生句柄；恢复只在同一所有者、有效安装、服务代次及确认清理后重建适配器，必须重新打开/观察，不重放输入。未知清理或服务代次变化保持不可用。第二步已实现只读 Binder 死亡后的拒绝和显式重新连接；真正有限后台与动作级停止/恢复仍在第 4 步。
-- 移动 SQL 驱动缺少真实异步源读取上下文/事务消费保护时，该类能力明确拒绝，不用全局变量模拟 AsyncLocalStorage。纯设备声明和只读准备探测不需要此上下文；桌面原 Node 适配器继续提供原保护。
+- 打开插件后可以查看连接状态。点击「连接 Shizuku」才发起授权。Android WebView 仅派发 `device.execution.status`、`device.execution.permission.request`、`device.execution.query` 和 `device.execution.disconnect`。即使插件停用也允许断开已有连接。
+- 查询只接受 `{kind:'system-info'}` 或 `{kind:'package-info',packages:[...]}`。前者返回 Android 版本、SDK 和安全补丁日期，后者只按请求顺序返回最多 16 个不同包名的查找结果、启用状态及版本。禁止传入所有者、授权、命令或路径。未找到应用也可能与系统可见范围有关。
+- `describe()` 的 `readQueries` 独立于屏幕能力。只支持 Android SDK ≥ 30、Shizuku API ≥ 13、UID 2000 和 user 0。系统未授权、离开前台、失联或不支持时拒绝读取。每次提交和交付都核对同一所有者、安装实例、控制版本与原生授权。断开、撤权、超时或服务代次变化会使旧结果失效。
+- `control(status | request-permission | disconnect | suspend)` 只返回有界缓存状态。Binder 检查在工作线程进行。`suspend` 仅供宿主生命周期使用，保留未完成的显式授权请求。`disconnect` 撤销该请求。旧的系统回调不能重新发起授权。
+- `submit({operation:'query',incarnation,timeoutMs,query})` 返回临时递增 handle。事件由独立的 `subscribe()` 通道异步投递，同一 incarnation 内不复用 handle。最多 8 个在途请求，单次限时 5000 ms，请求最大 8 KiB，结果最大 32 KiB。
+- 解绑失败时保留 release ledger，`cleanupPending` 为真时禁止新绑定。断开的 `stopConfirmed` 始终为 false，取消请求不能证明 Binder 已停止。
 
-### 第二步只读扩展
+### 原生验收
 
-- 可选 `control(status | request-permission | disconnect | suspend)`：只返回有界缓存状态；Binder 检查在专用工作线程。`suspend` 仅供宿主生命周期，保留未完成的显式授权请求；公开 disconnect 撤销该请求。OS 授权回调、恢复和实际绑定检查同一请求，不能由旧回调重新开始。
-- 公开人的入口增加 `device.execution.status`、`device.execution.permission.request`、`device.execution.query`、`device.execution.disconnect`；query 只接受 `{kind:'system-info'}` 或 `{kind:'package-info',packages:[...]}`，没有 user/owner/grant/shell 字段。
-- 原生 submit 请求为 `{operation:'query',incarnation,timeoutMs,query}`；timeoutMs 最多 5000，最多 16 个去重包名，请求最大 8 KiB、结果最大 32 KiB。字段和返回包顺序按共享 schema 检查；结果经过原应用权威复核后才发布。handle/nonce/request code 均为协议标识，不是业务实体 ID。
-- 描述的 `readQueries` 独立于屏幕能力 `capabilities.available`。当前屏幕 available=false、actions=[]；OS 未授权、非前台、失联、不支持时 readQueries=false。原生 SDK 固定 13.1.5，准入 Android SDK >=30 / Shizuku API >=13 / UID 2000 / user 0；不加载 root/Sui 路径。
-- `computer.query` 在提交查询和交付结果前校验同一位设备所有者、已启用的设备插件安装及其控制版本，以及原生查询授权。插件停用后，新的查询和在途结果都会被拒绝。用户直接查询不创建 Run。
-- Binder death、撤权、暂停和期限到达使旧结果失效；SDK 的授权缓存不作为派发/返回依据，使用官方服务 AIDL 重新检查。取消只抑制本轮结果，无法证明 Binder 已物理停止。
-- 解绑异常或队列拒绝保留原服务 release ledger，status 显示 cleanupPending；不能新绑定，close 重试原句柄。宿主只有在 ledger 清空且工作线程终止后才通过释放门禁。disconnect 的 `stopConfirmed` 始终 false，不能当作后台停止确认。
-- 实际设备、ROM 包可见性、OS 对话框、后台与性能验收见 过程记录（本地记录，不随源码分发），构建和协议测试不代表这些项目通过。
+只有 SDK 31 上带测试标记的指定 Android 验收包可通过原生受信宿主打开、观察和关闭屏幕资源。它复查安装、设备所有者、原始 activation binding、60 秒人类租约和附件归属，暂停后不恢复旧租约。清理超时或缺少匹配回执时拒绝后续派发，直到确认完成。协议保留的界面动作没有执行入口。构建与协议测试未覆盖真机权限弹窗、ROM 包可见性、后台停止及性能。

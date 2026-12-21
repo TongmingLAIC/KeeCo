@@ -43,6 +43,9 @@ export interface BuiltinToolContribution {
   /** Allows this owner’s non-interactive read to overlap the streaming model response. */
   readonly streamingRead?: true;
   readonly executionTimeoutMs?: number;
+  readonly presentationMeta?: NonNullable<
+    import('@keeco/harness/runtime/tools').ToolOutputDefinition['presentationMeta']
+  >;
   readonly display?: {
     readonly provider: import('@keeco/contracts').AssetText;
     readonly operation: import('@keeco/contracts').AssetText;

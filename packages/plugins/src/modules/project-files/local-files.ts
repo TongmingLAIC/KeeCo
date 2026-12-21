@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import {
   projectSourceLimits,
+  type DesktopWorkspaceFile,
   projectSourcePathsSchema,
   type ProjectFileRead,
   type ProjectFileView,
@@ -534,6 +535,52 @@ export class LocalCodeFiles implements ProjectFileStore {
         ...projectTextWindow(text, offset, lines),
         instructions
       };
+    });
+  }
+  /** A native handoff needs a stable file identity as well as the workspace's content
+   * version. Neither an absolute path nor version metadata supplied by a caller is proof. */
+  async desktopFile(actor: ProjectActor, id: string, path: string, expectedVersion?: number) {
+    return this.withDirectory(actor, id, 'projects.files.read', async (access) => {
+      const absolute = await this.path(access, path);
+      const root = await lstat(access.path, { bigint: true });
+      const before = await lstat(absolute, { bigint: true });
+      if (!root.isDirectory() || !before.isFile() || before.nlink !== 1n) throw denied();
+      const found = await this.bytes(access, path, 32 * 1024 * 1024);
+      const current = await lstat(absolute, { bigint: true });
+      if (
+        !found ||
+        current.ino !== before.ino ||
+        current.dev !== before.dev ||
+        current.ctimeNs !== before.ctimeNs ||
+        current.mtimeNs !== before.mtimeNs ||
+        current.size !== before.size
+      )
+        throw conflict();
+      const { version } = await this.observe(id, path, found.bytes);
+      if (expectedVersion !== undefined && version !== expectedVersion) throw conflict();
+      await access.validate();
+      const workspace: DesktopWorkspaceFile = {
+        root: access.path,
+        dev: String(root.dev),
+        ino: String(root.ino),
+        fileDev: String(current.dev),
+        fileIno: String(current.ino),
+        size: String(current.size),
+        mtimeNs: String(current.mtimeNs),
+        ctimeNs: String(current.ctimeNs)
+      };
+      return {
+        workspace,
+        parts: path.split('/'),
+        version,
+        sizeBytes: Number(current.size),
+        modifiedAt: current.mtime.toISOString()
+      };
+    }).catch((reason: unknown) => {
+      const failure = treeFailure(reason);
+      // Native filesystem errors include absolute names outside the model's path scope.
+      if (failure instanceof ProjectError) throw failure;
+      throw new ProjectError('project_unavailable', '无法核对原文件，请检查文件是否可以访问。');
     });
   }
   /** Same path/identity/revision owner, without reading parent instruction files. */

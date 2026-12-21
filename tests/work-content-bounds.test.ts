@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundedWorkContent } from '../packages/plugins/src/modules/work-management/work-content.ts';
+import { boundedWorkContent } from '../packages/plugins/src/modules/work-management/work-content.js';
 
 describe('boundedWorkContent', () => {
   it('keeps short content', () => {

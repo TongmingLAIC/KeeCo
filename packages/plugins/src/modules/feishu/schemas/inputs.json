@@ -1,6 +1,44 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "send-attachment": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "receiveId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^ou_[\\w-]{1,100}$"
+            },
+            {
+              "type": "string",
+              "pattern": "^oc_[\\w-]{1,100}$"
+            }
+          ],
+          "description": "已核对的目标群 chat_id 或同一应用下的成员 open_id。"
+        },
+        "attachmentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[\\w-]+$",
+          "description": "当前会话输入中的 KeeCo 附件 ID。"
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250,
+          "description": "本次消息中用户选定附件的完整原名。"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["image", "file"],
+          "description": "发送图片或普通文件，不能代替用户改换类型。"
+        }
+      },
+      "required": ["receiveId", "attachmentId", "fileName", "type"],
+      "additionalProperties": false
+    },
     "mcp-catalog-call": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

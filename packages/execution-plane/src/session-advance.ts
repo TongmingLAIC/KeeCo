@@ -19,6 +19,7 @@ import { hasEnteredMemory } from './session-memory-event.js';
 import { SessionTaskHandoff } from './session-task-handoff.js';
 import {
   isOnDemandSessionTool,
+  nativeDiscoveryNames,
   toolUserArguments,
   type BoundSessionPlugin,
   type BoundTool,
@@ -158,6 +159,7 @@ export interface SteerDeliveryPort {
  * narrowed to what supplement preparation needs.
  */
 export interface SteerAttachmentPorts {
+  nativePdfMaxBytes?: number;
   parseDocument?: import('@keeco/document').DocumentConsumerGuard;
   validateInput?(
     actor: import('@keeco/document').DocumentActor,
@@ -166,7 +168,7 @@ export interface SteerAttachmentPorts {
   read(
     actor: import('@keeco/document').DocumentActor,
     id: string
-  ): Promise<import('@keeco/document').DocumentAttachment>;
+  ): Promise<import('@keeco/document').DocumentAttachmentBytes>;
   understand?(
     actor: import('@keeco/document').DocumentActor,
     id: string
@@ -228,6 +230,7 @@ async function prepareSteerAttachments(input: {
       const prepared = await prepareAttachmentInput({
         attachment,
         ...options,
+        nativePdfMaxBytes: input.ports.nativePdfMaxBytes,
         protocol,
         ...(input.ports.understand
           ? { understand: () => parse(() => input.ports.understand!(actor, attachmentId)) }
@@ -512,11 +515,10 @@ function pluginLoadTimes(calls: RunFacts['calls'], nativeCalls: RunFacts['native
       result?.isError !== false
     )
       continue;
-    record(
-      pin.capability,
-      new Date(call.receiptRecordedAt),
-      pin.operation === undefined ? result.value : undefined
-    );
+    const loaded = nativeDiscoveryNames(call.providerOrTool, call.intent, result.value);
+    const at = new Date(call.receiptRecordedAt);
+    if (loaded.length) record('tools.load', at, result.value);
+    else record(pin.capability, at);
   }
   return times;
 }
@@ -874,6 +876,7 @@ export class SessionAdvance {
       const page = await this.admission.listInputs(scope, sessionId, {
         afterSeq,
         limit: 1000,
+        pendingOnly: true,
         withAuthorityCeiling: false
       });
       for (const input of page) {
@@ -1500,13 +1503,14 @@ export class SessionAdvance {
     ]);
   }
 
-  private async allInputs(scope: { tenantId: string }, sessionId: string) {
+  private async pendingInputs(scope: { tenantId: string }, sessionId: string) {
     const inputs: import('@keeco/plugins/sessions').SessionInputRecord[] = [];
     let afterSeq = 0;
     for (;;) {
       const page = await this.admission.listInputs(scope, sessionId, {
         afterSeq,
         limit: 1000,
+        pendingOnly: true,
         withAuthorityCeiling: false
       });
       inputs.push(...page);
@@ -1520,7 +1524,7 @@ export class SessionAdvance {
     sessionId: string
   ): Promise<void> {
     const cutoff = this.now().getTime() - this.requeueGraceMs;
-    const inputs = await this.allInputs(scope, sessionId);
+    const inputs = await this.pendingInputs(scope, sessionId);
     for (const input of inputs) {
       if (
         !['advance', 'queue'].includes(input.kind) ||
@@ -1538,7 +1542,7 @@ export class SessionAdvance {
     sessionId: string
   ): Promise<number> {
     if (!this.steer) return 0;
-    const inputs = await this.allInputs(scope, sessionId);
+    const inputs = await this.pendingInputs(scope, sessionId);
     let delivered = 0;
     for (const input of inputs) {
       if (input.kind !== 'steer' || input.status !== 'accepted' || input.claim !== null) continue;

@@ -1,0 +1,73 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-phone-settings
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 手机设置
+  description: 查看系统设置，授权后调整亮度、息屏时间、音量、响铃和勿扰。连接 Shizuku 后，还可逐次确认切换 Wi-Fi、蓝牙、移动数据、飞行模式、省电和深色模式。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Phone settings
+      description: Check system settings and adjust brightness, timeout, volume, ringer or Do Not Disturb with permission. With Shizuku connected, confirm each change to Wi-Fi, Bluetooth, mobile data, airplane mode, battery saver or dark mode on the phone.
+  tags:
+    zh-CN:
+      - Android
+      - 手机设置
+    en:
+      - Android
+      - Phone settings
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-phone-settings
+        name: '@keeco/plugins/android-phone-settings'
+  platforms: [android]
+  operations:
+    settings.read:
+      kind: application
+      entry: keeco-system-android-phone-settings
+      version: 1.0.0
+      title: 读取系统设置
+      description: 仅返回这台设备上可读取的设置值，无法获取的项会标为未知。
+      operation: settings.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/settings.read
+      permissions:
+        device:
+          resourceType: device
+          action: settings.read
+    settings.set:
+      kind: application
+      entry: keeco-system-android-phone-settings
+      version: 1.0.0
+      title: 修改系统设置
+      description: 确认后调整一项可写设置。可调项目取决于设备和系统授权。
+      operation: settings.set
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/settings.set
+      permissions:
+        device:
+          resourceType: device
+          action: settings.set
+    settings.open:
+      kind: application
+      entry: keeco-system-android-phone-settings
+      version: 1.0.0
+      title: 打开系统设置页
+      description: 在 Android 上打开相应的系统设置页，由你手动调整。打开页面无法确认开关已更改。
+      operation: settings.open
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/settings.open
+      permissions:
+        device:
+          resourceType: device
+          action: settings.open

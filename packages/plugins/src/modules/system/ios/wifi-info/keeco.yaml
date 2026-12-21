@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-wifi-info
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS Wi-Fi 信息
+  description: 经你确认后查看 Wi-Fi 状态。仅在系统允许时返回网络名称，不更改连接。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Wi-Fi information
+      description: Check Wi-Fi status after confirmation. Read the network name only when permitted, without changing the connection.
+  tags:
+    zh-CN:
+      - iOS
+      - Wi-Fi 信息
+      - 无线网络
+    en:
+      - iOS
+      - Wi-Fi information
+      - Wireless network
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-wifi-info
+        name: '@keeco/plugins/ios-wifi-info'
+  platforms: [ios]
+  operations:
+    wifi.read:
+      kind: application
+      entry: keeco-system-ios-wifi-info
+      version: 1.0.0
+      title: 读取当前 Wi-Fi
+      description: 经你确认后检查 Wi-Fi 状态。仅当系统允许时返回当前网络名称，只使用已有授权。
+      operation: wifi.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/wifi.read
+      permissions:
+        device:
+          resourceType: device
+          action: wifi.read

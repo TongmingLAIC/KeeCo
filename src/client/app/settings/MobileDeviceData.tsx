@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   mobileAccess,
-  mobileDeviceAccess,
   mobileDeviceScopes,
-  mobileDeviceSensitivity,
+  mobileTrackedActions,
   type MobileDeviceAction
 } from '@keeco/contracts/mobile-device';
 import { Button, ContentState, Switch } from '@keeco/components/basic';
@@ -34,32 +34,38 @@ import '../pages/capabilities/MobileCapabilityDirectory.css';
 import '../pages/capabilities/MobilePluginDetail.css';
 import '../pages/capabilities/MobileDeviceAccess.css';
 
-const states = {
-  on: '已启用',
-  partial: '部分系统权限未允许',
-  permission: '需要系统权限',
-  off: '未启用',
-  unsupported: '此设备不支持'
-} as const;
-const personal = (Object.keys(mobileDeviceSensitivity) as MobileDeviceAction[]).slice(0, 60);
+import { deviceStates, mobileDeviceState } from './mobileDeviceState';
 
 /** Every kind of phone data in one place: which are on, which models may receive the personal
  * ones, and what was read lately. Each row leads to the plugin that owns the controls. */
 export default function MobileDeviceData() {
   const language = useInterfaceLanguage();
   const location = useLocation();
+  const { user } = useAuth();
+  const subject = authSubjectId(user);
   const catalog = usePluginCatalog(null, false);
   const supported = useQuery({
-    queryKey: ['mobile-device', 'capabilities'],
+    staleTime: 0,
+    queryKey: ['mobile-device', 'capabilities', subject],
     queryFn: ({ signal }) => mobileDeviceCapabilities(signal)
   });
   const can = (action: MobileDeviceAction) => !!supported.data?.includes(action);
   const access = useQuery({
-    queryKey: ['mobile-device', 'access'],
+    staleTime: 0,
+    queryKey: ['mobile-device', 'access', subject],
     enabled: can('access.read'),
     queryFn: async ({ signal }) =>
       mobileAccess.parse((await performMobileDeviceAction('access.read', {}, signal)).data).access
   });
+  const client = useQueryClient();
+  useEffect(() => {
+    const returned = () => {
+      if (!document.hidden)
+        void client.invalidateQueries({ queryKey: ['mobile-device', 'access'] });
+    };
+    document.addEventListener('visibilitychange', returned);
+    return () => document.removeEventListener('visibilitychange', returned);
+  }, [client]);
   if (catalog.isError || supported.isError)
     return (
       <LoadFailure
@@ -83,23 +89,12 @@ export default function MobileDeviceData() {
             item.revision.packageKey === pkg.packageKey && item.revision.digest === pkg.digest
         )
       );
-      const offered = actions.filter(can);
-      const needed = offered.map((action) => mobileDeviceAccess[action]);
-      const asked = (access.data ?? []).filter(
-        (item) => needed.includes(item.permission) && item.state !== 'unavailable'
+      const state = mobileDeviceState(
+        !!row && pluginInstallActive(row.installation.observedState),
+        actions.filter(can),
+        androidPresentation(),
+        can('access.read') && !access.isError ? access.data : undefined
       );
-      const allowed = asked.filter(
-        (item) => item.state === 'granted' || item.state === 'limited'
-      ).length;
-      const state: keyof typeof states = !offered.length
-        ? 'unsupported'
-        : !row || !pluginInstallActive(row.installation.observedState)
-          ? 'off'
-          : allowed === asked.length
-            ? 'on'
-            : allowed || needed.includes(undefined)
-              ? 'partial'
-              : 'permission';
       return [{ pkg, row, state }];
     });
   return (
@@ -123,7 +118,7 @@ export default function MobileDeviceData() {
             >
               <span>{pluginName(pkg, language)}</span>
               <small data-state={state === 'on' ? 'granted' : undefined}>
-                {copy(states[state])}
+                {copy(deviceStates[state])}
               </small>
             </Link>
           ))}
@@ -132,8 +127,8 @@ export default function MobileDeviceData() {
           {copy('每一类数据的系统授权和读取范围在它自己的插件页面上设置。')}
         </p>
       </section>
-      {can('scope.read') && <Recipients />}
-      {can('accesses.read') && <RecentAccess actions={personal} />}
+      {can('scope.read') && <Recipients key={subject} />}
+      {can('accesses.read') && <RecentAccess actions={mobileTrackedActions} />}
     </div>
   );
 }
@@ -142,10 +137,12 @@ function Recipients() {
   const { user } = useAuth();
   const client = useQueryClient();
   const scopeKey = authSubjectId(user);
-  const key = ['mobile-device', 'scope', 'recipients'];
+  const key = ['mobile-device', 'scope', scopeKey, 'recipients'];
   const parse = (data: unknown) =>
     mobileDeviceScopes.recipients.parse((data as { scope?: unknown } | undefined)?.scope);
   const scope = useQuery({
+    staleTime: 0,
+    gcTime: 0,
     queryKey: key,
     queryFn: async ({ signal }) =>
       parse((await performMobileDeviceAction('scope.read', { domain: 'recipients' }, signal)).data)
@@ -160,7 +157,10 @@ function Recipients() {
           })
         ).data
       ),
-    onSuccess: (saved) => client.setQueryData(key, saved)
+    onSuccess: (saved) => {
+      client.setQueryData(key, saved);
+      void client.invalidateQueries({ queryKey: ['mobile-device', 'accesses'] });
+    }
   });
   const models = useSelfExecutionModels({ scopeKey, enabled: Boolean(scopeKey) });
   const [choosing, setChoosing] = useState(false);
@@ -173,7 +173,11 @@ function Recipients() {
         <div>
           <span>
             {copy('任何模型都可以接收')}
-            <small>{copy('关闭后，只有下面选中的模型能读到短信、通话、位置这类个人数据')}</small>
+            <small>
+              {copy(
+                '默认不向模型提供短信、位置、系统设置等个人数据。关闭此项时，只有选中的模型可以接收。'
+              )}
+            </small>
           </span>
           <Switch
             aria-label={copy('任何模型都可以接收')}
@@ -190,6 +194,7 @@ function Recipients() {
               type="link"
               inline
               aria-haspopup="dialog"
+              disabled={save.isPending}
               onClick={() => setChoosing(true)}
             >
               {chosen.length

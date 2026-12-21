@@ -1,0 +1,60 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-recording
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 录音与录屏
+  description: 按指定时长录音或录屏，生成当前会话附件。每次最多 60 秒，单个附件最大 16 MiB。
+  purpose: content
+  section: builtin
+  i18n:
+    en:
+      title: Android Audio and screen recording
+      description: Record up to 60 seconds of audio or screen video and attach the result to this conversation. The file size limit is 16 MiB.
+  tags:
+    zh-CN:
+      - Android
+      - 录音
+      - 录屏
+    en:
+      - Android
+      - Audio recording
+      - Screen recording
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-recording
+        name: '@keeco/plugins/android-recording'
+  platforms: [android]
+  operations:
+    audio.record:
+      kind: application
+      entry: keeco-system-android-recording
+      version: 1.0.0
+      title: 录制声音
+      description: 经你确认后使用麦克风录音 1 至 60 秒，录音作为附件加入会话。
+      operation: audio.record
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/audio.record
+      permissions:
+        device:
+          resourceType: device
+          action: audio.record
+    screen.record:
+      kind: application
+      entry: keeco-system-android-recording
+      version: 1.0.0
+      title: 录制屏幕
+      description: 经你确认后录制 1 至 60 秒的无声视频。开始前请检查画面中是否有私人信息。
+      operation: screen.record
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/screen.record
+      permissions:
+        device:
+          resourceType: device
+          action: screen.record

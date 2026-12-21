@@ -32,6 +32,16 @@ export async function openManagedDocument(
   reveal: boolean,
   host: { openDocument(path: string): Promise<string>; reveal(path: string): void }
 ): Promise<'opened' | 'revealed'> {
+  const { path, canOpen } = await managedDocument(directory, parts, reveal);
+  if (!reveal && canOpen) {
+    if (await host.openDocument(path)) throw new Error('local_open_failed');
+    return 'opened';
+  }
+  host.reveal(path);
+  return 'revealed';
+}
+
+export async function managedDocument(directory: string, parts: string[], allowDirectory: boolean) {
   if (
     !parts.length ||
     parts.some((part) => !validSegment(part) || isPrivateArtifactPathSegment(part))
@@ -39,23 +49,22 @@ export async function openManagedDocument(
     throw new Error('local_path_invalid');
   if (!(await lstat(directory)).isDirectory()) throw new Error('local_file_unavailable');
   let path = await realpath(directory);
-  for (const [index, part] of parts.entries()) {
+  for (const part of parts.slice(0, -1)) {
     path = join(path, part);
-    const info = await lstat(path);
-    const valid =
-      index === parts.length - 1
-        ? info.isFile() || (reveal && info.isDirectory())
-        : info.isDirectory();
-    if (!valid) throw new Error('local_file_unavailable');
+    if (!(await lstat(path)).isDirectory()) throw new Error('local_file_unavailable');
   }
-  if ((await realpath(path)).normalize('NFC') !== path.normalize('NFC'))
+  path = join(path, parts.at(-1)!);
+  const info = await lstat(path, { bigint: true });
+  if (
+    !(info.isFile() || (allowDirectory && info.isDirectory())) ||
+    (await realpath(path)).normalize('NFC') !== path.normalize('NFC')
+  )
     throw new Error('local_file_unavailable');
-  if (!reveal && documentExtensions.has(extname(path).toLowerCase())) {
-    if (await host.openDocument(path)) throw new Error('local_open_failed');
-    return 'opened';
-  }
-  host.reveal(path);
-  return 'revealed';
+  return {
+    path,
+    info,
+    canOpen: info.isFile() && documentExtensions.has(extname(path).toLowerCase())
+  };
 }
 
 function validSegment(name: unknown): name is string {
@@ -89,7 +98,6 @@ function folderIdentity(path: string, stat: BigIntStats) {
 }
 
 async function reference(handle: FileHandle, stat: BigIntStats) {
-  // The Linux path is also usable in host tests that inject a document opener.
   const ref =
     process.platform === 'darwin'
       ? `/.vol/${stat.dev}/${stat.ino}`
@@ -314,24 +322,24 @@ export class LocalFiles {
     const offset = cursor?.offset ?? 0;
     const end = offset + 200;
     const page = listing.entries.slice(offset, end);
-    if (process.platform === 'darwin' || process.platform === 'linux') {
-      await this.withDirectory(folder, segments, async (ref) => {
-        for (let index = 0; index < page.length; index += 24) {
-          await Promise.all(
-            page.slice(index, index + 24).map(async (entry, i) => {
-              const info = await lstat(join(ref, entry.name)).catch(() => undefined);
-              if (!info || info.isSymbolicLink()) return;
-              page[index + i] = {
-                ...entry,
-                ...(info.isFile() ? { sizeBytes: info.size } : {}),
-                modifiedAt: info.mtime.toISOString()
-              };
-            })
-          );
-        }
-        await this.resolve(token, segments);
-      });
-    }
+    const metadata = async (ref: string) => {
+      for (let index = 0; index < page.length; index += 24) {
+        await Promise.all(
+          page.slice(index, index + 24).map(async (entry, i) => {
+            const info = await lstat(join(ref, entry.name)).catch(() => undefined);
+            if (!info || info.isSymbolicLink()) return;
+            page[index + i] = {
+              ...entry,
+              ...(info.isFile() ? { sizeBytes: info.size } : {}),
+              modifiedAt: info.mtime.toISOString()
+            };
+          })
+        );
+      }
+      await this.resolve(token, segments);
+    };
+    if (process.platform === 'win32') await metadata(path);
+    else await this.withDirectory(folder, segments, metadata);
     return {
       entries: page,
       next: end < listing.entries.length ? { snapshot: listing.id, offset: end } : null
@@ -379,26 +387,25 @@ export class LocalFiles {
 
   async read(token: string, segments: string[]) {
     if (!segments.length) throw new Error('local_path_invalid');
-    const { folder } = await this.resolve(token, segments);
-    const handles: FileHandle[] = [];
+    const { folder, path } = await this.resolve(token, segments);
+    const expected = await lstat(path, { bigint: true });
+    if (!expected.isFile()) throw new Error('local_file_unavailable');
+    // Windows lacks a directory-relative open via Node. Bind the read to the
+    // checked file identity before reading and check it again before returning.
+    const file =
+      process.platform === 'win32'
+        ? await open(path, constants.O_RDONLY)
+        : await this.withDirectory(folder, segments.slice(0, -1), (parent) =>
+            open(
+              join(parent, segments.at(-1)!),
+              constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+            )
+          );
     try {
-      const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-      let file = await open(folder.path, flags | constants.O_DIRECTORY);
-      handles.push(file);
-      let info = await file.stat({ bigint: true });
-      if (folderIdentity(folder.path, info) !== folder.identity)
-        throw new Error('local_folder_changed');
-      for (const [index, name] of segments.entries()) {
-        const ref = await reference(file, info);
-        if (!ref) throw new Error('local_files_unavailable');
-        file = await open(
-          join(ref, name),
-          flags | (index < segments.length - 1 ? constants.O_DIRECTORY : 0)
-        );
-        handles.push(file);
-        info = await file.stat({ bigint: true });
-      }
-      if (!info.isFile()) throw new Error('local_file_unavailable');
+      const info = await file.stat({ bigint: true });
+      if (!info.isFile() || expected.ino !== info.ino || expected.dev !== info.dev)
+        throw new Error('local_file_changed');
+      await this.resolve(token, segments);
       const max = 30 * 1024 * 1024;
       if (info.size > BigInt(max)) throw new Error('local_file_too_large');
       // One extra byte detects growth without an unbounded readFile allocation.
@@ -410,8 +417,12 @@ export class LocalFiles {
         length += read.bytesRead;
       }
       const after = await file.stat({ bigint: true });
+      const current = await lstat(path, { bigint: true });
       await this.resolve(token, segments);
       if (
+        !current.isFile() ||
+        current.dev !== info.dev ||
+        current.ino !== info.ino ||
         after.size !== info.size ||
         after.mtimeNs !== info.mtimeNs ||
         after.ctimeNs !== info.ctimeNs ||
@@ -424,7 +435,7 @@ export class LocalFiles {
         modifiedAt: new Date(Number(info.mtimeMs)).toISOString()
       };
     } finally {
-      await Promise.all(handles.map((file) => file.close()));
+      await file.close();
     }
   }
 

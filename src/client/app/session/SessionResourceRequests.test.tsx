@@ -94,6 +94,11 @@ it('limits prompts to this viewer’s latest verified search and removes superse
     catalogRequests([input, ...items], 's', 'member', 'tenant');
   const result = { items: [plugin] };
   const denial = call(result);
+  expect(lookup(call(result, undefined, { tool: 'plugins.search' }))?.targets).toEqual([
+    { kind: 'plugin', id: plugin.id }
+  ]);
+  expect(lookup(call(result, undefined, { tool: 'skill.search' }))).toBeUndefined();
+  expect(lookup(call({ items: [{ ...plugin, kind: 'model' }] }))).toBeUndefined();
   expect(lookup(denial, denial)?.targets).toEqual([{ kind: 'plugin', id: plugin.id }]);
   for (const item of [
     call(result, {}),

@@ -5858,6 +5858,66 @@ it('retains a nested authorization result when the process is folded or compact'
   }
 });
 
+it.each([
+  ['device.weather.read', '读取天气', 'failed', '执行失败'],
+  ['device.location.read', '读取当前位置', 'cancelled', '已取消'],
+  ['device.share.text', '系统分享', 'opened', '已交给系统处理']
+])('shows the native %s receipt in the collapsed tool row', (tool, operation, status, label) => {
+  const state = stateWith([
+    item('phone', 'call', {
+      runId: 'r',
+      callId: 'tool:phone',
+      tool,
+      toolDisplay: { provider: '手机', operation },
+      status: 'succeeded',
+      detail: JSON.stringify({
+        output: JSON.stringify({ isError: false, value: { status } })
+      })
+    })
+  ]);
+  const view = render(<SessionTimeline draft={false} state={state} onSurfaceApplied={vi.fn()} />);
+  for (const toggle of view.container.querySelectorAll(
+    '[data-turn-process][aria-expanded="false"]'
+  ))
+    fireEvent.click(toggle);
+  const row = screen.getByRole('button', { name: new RegExp(operation) });
+  expect(row.textContent).toContain(label);
+  expect(row.getAttribute('aria-label')).not.toContain('已完成');
+  fireEvent.click(row);
+  expect(row.closest('.sess-tool-call')?.textContent).toContain(status);
+});
+
+it('shows a queued download in the collapsed tool row without claiming file completion', () => {
+  const ref = '019f0000-0000-7000-8000-0000abcde012';
+  const state = stateWith([
+    item('download', 'call', {
+      runId: 'r',
+      callId: 'tool:download',
+      tool: 'device.downloads.start',
+      toolDisplay: { provider: '手机', operation: '从公开链接下载文件' },
+      status: 'succeeded',
+      detail: JSON.stringify({
+        parameters: JSON.stringify({
+          name: 'report.pdf',
+          url: 'https://example.org/private-id/report'
+        }),
+        output: JSON.stringify({
+          isError: false,
+          value: { status: 'completed', data: { ref, state: 'queued' } }
+        })
+      })
+    })
+  ]);
+  const view = render(<SessionTimeline draft={false} state={state} onSurfaceApplied={vi.fn()} />);
+  for (const toggle of view.container.querySelectorAll(
+    '[data-turn-process][aria-expanded="false"]'
+  ))
+    fireEvent.click(toggle);
+  const row = screen.getByRole('button', { name: /从公开链接下载文件.*已排队/ });
+  expect(row.textContent).toContain('已排队');
+  expect(row.textContent).not.toMatch(/已完成|private-id/);
+});
+
 it('shows each native clock outcome once outside the folded process in both views', () => {
   vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
   vi.stubGlobal('navigator', { userAgent: 'iPhone' });
@@ -5927,6 +5987,27 @@ it('shows each native clock outcome once outside the folded process in both view
     expect(screen.getAllByLabelText('执行结果')).toHaveLength(2);
     view.unmount();
   }
+});
+
+it('keeps an Android Clock handoff unverified even when a receiver returns an identifier', () => {
+  const state = stateWith([
+    item('handoff', 'call', {
+      runId: 'r',
+      callId: 'a',
+      tool: 'device.clock.alarm',
+      status: 'succeeded',
+      receipt: {
+        parameters: { hour: 7, minute: 5, label: '例会' },
+        output: { status: 'completed', ref: 'private-reference' }
+      }
+    }),
+    item('final', 'agent_message', { runId: 'r', text: '收到', phase: 'final_answer' })
+  ]);
+  render(<SessionTimeline draft={false} state={state} onSurfaceApplied={vi.fn()} />);
+  const card = screen.getByLabelText('执行结果');
+  expect(card.textContent).toContain('07:05');
+  expect(card.textContent).toContain('核对是否保存');
+  expect(card.textContent).not.toMatch(/已完成|private-reference/);
 });
 
 it('only marks a direct clock write complete when its reference is recorded and keeps it private', () => {

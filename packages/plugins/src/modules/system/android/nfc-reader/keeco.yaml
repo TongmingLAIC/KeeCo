@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-nfc-reader
+  version: 1.0.0
+  icon: icon.svg
+  title: Android NFC 读取
+  description: 由你扫描 NFC 标签，读取 NDEF 文字或网址，不写入标签。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android NFC reader
+      description: Scan an NFC tag to read NDEF text or a URL without writing to it.
+  tags:
+    zh-CN:
+      - Android
+      - NFC 读取
+      - 标签
+    en:
+      - Android
+      - NFC reader
+      - Read tag
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-nfc-reader
+        name: '@keeco/plugins/android-nfc-reader'
+  platforms: [android]
+  operations:
+    nfc.read:
+      kind: application
+      entry: keeco-system-android-nfc-reader
+      version: 1.0.0
+      title: 读取 NFC 标签
+      description: 在支持 NFC 的 Android 设备上，由你扫描 NDEF 标签，仅读取文本或网址。
+      operation: nfc.read
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/nfc.read
+      permissions:
+        device:
+          resourceType: device
+          action: nfc.read

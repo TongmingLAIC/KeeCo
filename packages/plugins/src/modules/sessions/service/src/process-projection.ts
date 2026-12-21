@@ -1,4 +1,5 @@
 import {
+  catalogDiscoveryTools,
   sessionPluginLifecycleSchema,
   sessionProcessSchema,
   type SessionPluginLifecycleState,
@@ -50,6 +51,7 @@ const PLUGIN_LIFECYCLE_STATUS = {
   failed: 'failed'
 } as const satisfies Record<SessionPluginLifecycleState, SessionProcess['status']>;
 
+const discoveryTools = new Set(['tools.load', ...catalogDiscoveryTools]);
 const bookkeepingLookups = new Set([
   'agent.result',
   'office.listthemes',
@@ -80,7 +82,7 @@ export function projectSessionProcess(item: SessionItemView): SessionProcess {
     // visibility rules against the authorized row, preserving the original checkpoint.
     if (
       item.kind === 'call' &&
-      (p['tool'] === 'tools.load' || p['tool'] === 'catalog.search') &&
+      discoveryTools.has(text(p['tool']) ?? '') &&
       committed.data.kind === 'tool' &&
       committed.data.role === 'progress' &&
       committed.data.visibility === 'trajectory' &&

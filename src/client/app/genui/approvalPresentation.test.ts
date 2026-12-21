@@ -6,8 +6,7 @@
  * terms of the mode that asked, and only actionable pending calls qualify.
  */
 
-import { describe, expect, it, vi } from 'vitest';
-import { formatFullDateTime } from '@keeco/shared/format';
+import { describe, expect, it } from 'vitest';
 import {
   createdAutomationTaskId,
   describeApproval,
@@ -673,6 +672,66 @@ describe('phone approvals', () => {
     describeApproval(phone(`device.${tool}`, input), [])?.device;
   const resultOf = (tool: string, input: unknown, value: unknown) =>
     describeApprovalResult(phone(`device.${tool}`, input, { isError: false, value }), []);
+  it('reports only the submitted print or the selected job state without repeating job details', () => {
+    const ref = '019f0000-0000-7000-8000-000000000003';
+    const pdf = { attachmentId: ref };
+    const status = 'completed';
+    expect(resultOf('print.pdf', pdf, { status })?.result).toBe('已提交打印任务');
+    expect(resultOf('print.pdf', pdf, { status, data: { ref, state: 'started' } })?.result).toBe(
+      '已提交打印任务 · 正在打印'
+    );
+    const job = { ref, name: 'private.pdf', state: 'blocked', createdAt: '2026-12-18T05:45:00Z' };
+    const result = resultOf(
+      'print.jobs',
+      { ref },
+      { status, data: { jobs: [job], truncated: false } }
+    );
+    expect(result?.result).toBe('已暂停，等待处理');
+    expect(JSON.stringify(result)).not.toContain(job.name);
+    expect(JSON.stringify(result)).not.toContain(ref);
+    const data = {
+      jobs: [{ ...job, receivedBytes: 7, state: 'failed', reason: 'too_large' }],
+      truncated: false
+    };
+    expect(resultOf('downloads.list', { ref }, { status, data })?.result).toContain('128 MiB');
+    expect(resultOf('downloads.list', {}, { status, data })?.result).toBe('1 条');
+    expect(
+      resultOf('downloads.list', { ref }, { status, data: { jobs: [], truncated: false } })?.result
+    ).toBe('未找到指定任务');
+  });
+  it('reports exact progress only for the requested download and never rounds up to completion', () => {
+    const ref = '019f0000-0000-7000-8000-000000000003';
+    const other = '019f0000-0000-7000-8000-000000000004';
+    const progress = (
+      receivedBytes: number,
+      totalBytes?: number,
+      state = 'running',
+      target = ref
+    ) => {
+      const job = {
+        ref,
+        name: 'private.pdf',
+        createdAt: '2026-12-18T05:45:00Z',
+        receivedBytes,
+        totalBytes,
+        state
+      };
+      return resultOf(
+        'downloads.list',
+        { ref: target },
+        {
+          status: 'completed',
+          data: { jobs: [job], truncated: false }
+        }
+      )?.result;
+    };
+    expect(progress(999, 1000)).toBe('正在下载 · 已下载 999 / 1,000 字节（99%）');
+    expect(progress(1000, 1000)).not.toContain('100%');
+    expect(progress(1000, 1000, 'completed')).toBe('已完成 · 已下载 1,000 / 1,000 字节（100%）');
+    expect(progress(1234)).toBe('正在下载 · 已下载 1,234 字节');
+    expect(progress(0, 0)).toBe('正在下载 · 已下载 0 字节');
+    expect(progress(1, 2, 'running', other)).toBe('未找到指定任务');
+  });
   it('uses reviewed device fields as the scope and keeps access warnings visible', () => {
     const pending = phone('device.photos.read', { countOnly: true });
     const payload = pending.payload as Record<string, unknown>;
@@ -691,38 +750,24 @@ describe('phone approvals', () => {
     payload.approval = { ...approval, reason: 'delegation-required' };
     expect(describeApproval(pending, [])?.reason).toBe(explanation);
   });
-  it('distinguishes the named iOS clock shortcuts from Android alarm management', () => {
-    const alarm = { at: '2027-01-03T09:25:00+08:00', label: '晨会' };
+  it('does not offer retired alarm flows and always describes a system clock handoff', () => {
+    const alarm = { hour: 9, minute: 25, label: '晨会' };
     const timer = { seconds: 3661, label: '倒计时' };
-    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
-    try {
-      vi.stubGlobal('navigator', { userAgent: 'iPhone' });
-      const card = review('alarm.set', alarm);
-      expect(card?.confirmLabel).toBe('打开快捷指令');
-      expect(card?.message).toBe(alarm.label);
-      expect(card?.fields.map((field) => field.value)).toEqual([
-        formatFullDateTime(alarm.at),
-        Intl.DateTimeFormat().resolvedOptions().timeZone,
-        'KeeCo 时钟闹钟'
-      ]);
-      expect(review('timer.start', timer)?.fields.map((field) => field.value)).toEqual([
-        '1 小时 1 分钟 1 秒',
-        'KeeCo 时钟计时器'
-      ]);
-      for (const [tool, input] of [
-        ['alarm.set', alarm],
-        ['timer.start', timer]
-      ] as const) {
-        expect(resultOf(tool, input, { status: 'opened' })?.result).toContain('请到“时钟”核对');
-      }
-      expect(
-        resultOf('alarm.set', alarm, { status: 'failed', code: 'alarm_time_unsupported' })?.result
-      ).toContain('整分钟');
-      vi.stubGlobal('navigator', { userAgent: 'Android' });
-      expect(review('alarm.set', alarm)?.confirmLabel).toBe('确认设置');
-      expect(resultOf('timer.start', timer, { status: 'opened' })?.result).toBe('已交给系统时钟');
-    } finally {
-      vi.unstubAllGlobals();
+    expect(review('alarm.set', { at: '2027-01-03T09:25:00+08:00', label: '晨会' })).toBeUndefined();
+    expect(review('clock.alarm', alarm)).toMatchObject({
+      confirmLabel: '打开系统时钟',
+      message: alarm.label,
+      clock: { time: '09:25', handoff: true }
+    });
+    expect(review('timer.start', timer)?.fields.map((field) => field.value)).toEqual([
+      '1 小时 1 分钟 1 秒'
+    ]);
+    for (const [tool, input] of [
+      ['clock.alarm', alarm],
+      ['timer.start', timer]
+    ] as const) {
+      expect(resultOf(tool, input, { status: 'opened' })?.result).toContain('已交给系统时钟');
+      expect(resultOf(tool, input, { status: 'completed' })?.result).toContain('已交给系统时钟');
     }
   });
   it('shows the complete place query and limits search results without asking for an origin', () => {
@@ -752,12 +797,6 @@ describe('phone approvals', () => {
       { attachmentId: '019f0000-0000-7000-8000-000000000003' },
       'invalid_pdf',
       '可打印的 PDF'
-    ],
-    [
-      'wallet.add',
-      { attachmentId: '019f0000-0000-7000-8000-000000000003' },
-      'invalid_pass',
-      '有效的钱包票证'
     ]
   ] as const)('explains %s failure in the reviewed operation', (tool, input, code, hint) => {
     expect(resultOf(tool, input, { status: 'failed', code })?.result).toContain(hint);
@@ -833,8 +872,7 @@ describe('phone approvals', () => {
     ['file.export', '1 个文件', '文件名'],
     ['file.share', '1 个文件', '分享面板'],
     ['photo.save', '1 张图片', '相册'],
-    ['print.pdf', '1 个 PDF 文件', '打印面板'],
-    ['wallet.add', '1 张票证', '核对票证']
+    ['print.pdf', '1 个 PDF 文件', '打印面板']
   ])('reviews %s in the system UI without exposing attachment identifiers', (tool, value, hint) => {
     const attachmentId = '019f0000-0000-7000-8000-000000000003';
     const card = review(tool, { attachmentId });
@@ -888,10 +926,24 @@ describe('phone approvals', () => {
     expect(JSON.stringify(shared)).not.toContain('会议纪要');
   });
   it.each([
-    ['media.pick', '你选择的一张照片或一段视频'],
-    ['file.pick', '你选择的一个文件']
-  ])('limits %s to the item selected in the system picker', (tool, visible) => {
+    ['media.pick', '你选择的照片或视频'],
+    ['file.pick', '你选择的文件']
+  ])('limits %s to the items selected in the system picker', (tool, visible) => {
     expect(review(tool, {})?.fields).toContainEqual({ label: '可见内容', value: visible });
+    expect(review(tool, {})?.hint).toContain('最多选择 8 项，合计不超过 16 MiB');
+    expect(
+      resultOf(
+        tool,
+        {},
+        {
+          status: 'completed',
+          attachmentIds: [
+            '019f0000-0000-7000-8000-000000000003',
+            '019f0000-0000-7000-8000-000000000004'
+          ]
+        }
+      )?.result
+    ).toContain('已添加为附件');
     expect(
       resultOf(
         tool,
@@ -901,18 +953,10 @@ describe('phone approvals', () => {
     ).toContain('已添加为附件');
     expect(resultOf(tool, {}, { status: 'cancelled' })?.result).toBe('已取消系统操作');
   });
-  it('reviews a single local alarm and distinguishes expiry and an unknown receipt', () => {
+  it('keeps legacy receipts readable without offering the retired write', () => {
     const input = { at: new Date(Date.now() + 86400000).toISOString(), label: '赶早班车' };
     const ref = '019f0000-0000-7000-8000-0000abcde012';
-    expect(review('alarm.set', input)).toMatchObject({
-      confirmLabel: '确认设置',
-      message: input.label,
-      fields: [
-        { value: formatFullDateTime(input.at) },
-        { value: Intl.DateTimeFormat().resolvedOptions().timeZone },
-        { value: '仅一次' }
-      ]
-    });
+    expect(review('alarm.set', input)).toBeUndefined();
     expect(resultOf('alarm.set', input, { status: 'completed', ref })?.result).toBe('闹钟已设好');
     expect(
       resultOf('alarm.set', input, { status: 'failed', code: 'schedule_expired' })?.result
@@ -932,7 +976,7 @@ describe('phone approvals', () => {
     ['calendar.read', period, '仅限你允许的日历'],
     ['calendars.read', {}, '日历的名称和账户'],
     ['contacts.read', { name: '小林' }, '小林'],
-    ['photos.read', { ...period, kind: 'video' }, '位置坐标'],
+    ['photos.read', { ...period, kind: 'video' }, '拍摄时间、尺寸、时长'],
     ['albums.read', {}, '相簿名称'],
     ['reminders.read', { completed: true }, '仅已完成'],
     ['alarms.read', {}, 'KeeCo 设置的闹钟和倒计时'],
@@ -941,8 +985,15 @@ describe('phone approvals', () => {
   ] as const)('reviews %s by query scope, independently of page size', (tool, input, visible) => {
     const first = review(tool, { ...input, limit: 1 });
     expect(first?.hint).toContain('仅限本次任务，可在以上范围内继续读取');
-    expect(first?.fields.map((field) => field.value).join(' ')).toContain(visible);
-    expect(first).toEqual(review(tool, { ...input, limit: 100 }));
+    const fields = first?.fields.map((field) => field.value).join(' ');
+    expect(fields).toContain(visible);
+    if (tool === 'photos.read') expect(fields).not.toContain('位置坐标');
+    const larger = review(tool, { ...input, limit: 100 });
+    if (first?.readAccess) {
+      expect(first.readAccess.pageSize).toBe(1);
+      expect(first.fields.filter((field) => field.returnedData)).toHaveLength(1);
+      expect(larger).toEqual({ ...first, readAccess: { ...first.readAccess, pageSize: 100 } });
+    } else expect(first).toEqual(larger);
   });
   it('distinguishes scoped reads, native target review and attachment previews', () => {
     expect(review('reminders.read', {})?.fields[0]?.value).toBe('仅未完成');
@@ -972,7 +1023,7 @@ describe('phone approvals', () => {
       phone('device.sms.compose', input, { status: 'opened' }),
       []
     );
-    expect(result?.result).toBe('已打开短信编辑器');
+    expect(result?.result).toBe('已交给短信应用，无法确认送达');
     expect(JSON.stringify(result)).not.toContain('0612');
     expect(JSON.stringify(result)).not.toContain(input.body);
   });
@@ -989,13 +1040,20 @@ describe('phone approvals', () => {
         (f) => f.value
       )
     ).toEqual(['彩排', expect.any(String), expect.any(String), '三楼', '演示']);
-    expect(review('event.create', { ...event, allDay: true })?.fields[0]).toEqual({
+    expect(
+      review('event.create', {
+        ...event,
+        allDay: true,
+        startAt: '2026-12-15T00:00:00+08:00',
+        endAt: '2026-12-16T00:00:00+08:00'
+      })?.fields[0]
+    ).toEqual({
       label: '全天',
       value: '是'
     });
     for (const [status, result] of [
       ['cancelled', '已取消系统操作'],
-      ['opened', '已打开日历编辑器'],
+      ['opened', '已交给日历应用，请在日历中核对'],
       ['completed', '日程已保存']
     ]) {
       expect(

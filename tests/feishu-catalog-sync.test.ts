@@ -124,6 +124,39 @@ function fixture() {
   };
 }
 
+it('FS-T087 keeps document-specific event checks off until explicitly enabled', async () => {
+  const f = fixture();
+  const tool = catalogByName.get('drive.files.get_subscribe')!;
+  const discover = () => f.run('a', 'discover', { name: tool.name }, ['drive:drive']);
+  await f.set('a', true);
+  await expect(discover()).rejects.toMatchObject({ code: 'feishu_mcp_not_available' });
+  await f.set('a', true, tool.id);
+  await expect(discover()).resolves.toMatchObject({ name: tool.name, risk: 'read' });
+  expect(f.requests).toHaveLength(0);
+});
+
+it.each([
+  ['drive.user.subscription_status', 'mcp-catalog-85263d5d9c25f3c16d1be5a15b7a740c'],
+  ['mail.user_mailbox.draft.send', 'mcp-catalog-ed7a49da1bf3c9dde877af562bb9dd8e'],
+  ['mail.user_mailbox.draft.get', 'mcp-catalog-511824cc6417df1de4d5c98c711513d5'],
+  ['okr.objectives.patch', 'mcp-catalog-f951eaa2dc8085544e706a4435f7ec4e'],
+  ['slides.xml_presentation.history.revert', 'mcp-catalog-4fb423af890bab8345650489b92d35a1']
+])('preserves an explicit denial of %s when the input contract changes', async (name, previous) => {
+  const f = fixture();
+  const tool = catalogByName.get(name)!;
+  const discover = (user: string) => f.run(user, 'discover', { name }, tool.scopes[0]!);
+  await f.set('a', false, previous);
+  await f.set('a', true);
+  await f.set('b', true, previous);
+  await expect(discover('b')).rejects.toMatchObject({ code: 'feishu_mcp_not_available' });
+  await f.set('b', true);
+  await expect(discover('b')).resolves.toMatchObject({ name });
+  await expect(discover('a')).rejects.toMatchObject({ code: 'feishu_mcp_not_available' });
+  await f.set('a', true, tool.id);
+  await expect(discover('a')).resolves.toMatchObject({ name });
+  expect(f.requests).toHaveLength(0);
+});
+
 it('activates an entirely new scoped tool without restarting, separates accounts and respects removal, local denials and revocation', async () => {
   const time = vi.spyOn(Date, 'now');
   try {

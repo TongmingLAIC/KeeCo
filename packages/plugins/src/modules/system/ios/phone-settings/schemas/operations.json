@@ -1,0 +1,44 @@
+{
+  "$defs": {
+    "settings.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "keys": {
+          "minItems": 1,
+          "maxItems": 13,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "display.brightness",
+              "display.dark-mode",
+              "sound.volume.media",
+              "power.battery-saver",
+              "focus.do-not-disturb"
+            ]
+          }
+        }
+      },
+      "required": ["keys"],
+      "additionalProperties": false
+    },
+    "settings.set": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "const": "display.brightness"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": ["key", "value"],
+      "additionalProperties": false
+    }
+  }
+}

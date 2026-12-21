@@ -1,0 +1,125 @@
+{
+  "$defs": {
+    "status.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "access.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "access.request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "permission": {
+          "type": "string",
+          "enum": [
+            "calendar",
+            "contacts",
+            "photos",
+            "reminders",
+            "location",
+            "notifications",
+            "motion",
+            "music",
+            "home",
+            "focus",
+            "bluetooth",
+            "camera",
+            "microphone",
+            "speech",
+            "app-alarms"
+          ]
+        }
+      },
+      "required": ["permission"],
+      "additionalProperties": false
+    },
+    "access.select": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "permission": {
+          "type": "string",
+          "enum": ["photos", "contacts"]
+        }
+      },
+      "required": ["permission"],
+      "additionalProperties": false
+    },
+    "access.minimum": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "permission": {
+          "type": "string",
+          "enum": ["calendar", "photos"]
+        }
+      },
+      "required": ["permission"],
+      "additionalProperties": false
+    },
+    "scope.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "domain": {
+          "type": "string",
+          "enum": ["calendar", "location", "recipients"]
+        }
+      },
+      "required": ["domain"],
+      "additionalProperties": false
+    },
+    "scope.write": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "domain": {
+          "type": "string",
+          "enum": ["calendar", "location", "recipients"]
+        },
+        "scope": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": ["domain", "scope"],
+      "additionalProperties": false
+    },
+    "accesses.read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "actions": {
+          "minItems": 1,
+          "maxItems": 128,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z.]{1,64}$"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        }
+      },
+      "required": ["actions"],
+      "additionalProperties": false
+    }
+  }
+}

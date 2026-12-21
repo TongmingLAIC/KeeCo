@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatEnvironmentBytes } from '../packages/plugins/src/modules/projects/client/workspace/environment-bytes.ts';
+import { formatEnvironmentBytes } from '../packages/plugins/src/modules/projects/client/workspace/environment-bytes.js';
 
 describe('formatEnvironmentBytes', () => {
   it('keeps ordinary sizes', () => {

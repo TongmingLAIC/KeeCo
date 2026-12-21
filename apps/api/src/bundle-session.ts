@@ -27,6 +27,7 @@ import {
 import { nativeSessionModule } from './cordis-session-binding.js';
 import { standardPluginDisplay } from './standard-plugin-display.js';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
+import type { CatalogInstallations } from './session-catalog/installations.js';
 
 /** Project installed Bundles into the existing Session binding and native dispatch ports. */
 export class BundleSession {
@@ -56,14 +57,35 @@ export class BundleSession {
     ]);
   }
 
-  async owned(actor: StandardActor, id: string, metadataOnly = false) {
+  private installations(actor: StandardActor, metadataOnly: boolean, read?: CatalogInstallations) {
+    return read
+      ? read.read(this.options.service, actor, metadataOnly, 'bundle-host')
+      : this.options.service[metadataOnly ? 'installationContext' : 'listInstallations'](
+          actor,
+          'bundle-host'
+        );
+  }
+
+  owned(actor: StandardActor, id: string, metadataOnly = false) {
+    return this.resolveOwned(actor, id, metadataOnly);
+  }
+
+  private async resolveOwned(
+    actor: StandardActor,
+    id: string,
+    metadataOnly: boolean,
+    listed?: Awaited<ReturnType<StandardPluginService['installationContext']>>[number]
+  ) {
     try {
-      const snapshot = metadataOnly
-        ? (await this.options.service.installationContext(actor, 'bundle-host')).find(
-            (row) => row.installation.id === id && row.codeApproved
-          )
-        : await this.options.service.inspect(actor, id);
-      if (!snapshot) return null;
+      // A listed row is sufficient for discovery only. Execution must inspect and authorize afresh.
+      let snapshot: Awaited<ReturnType<StandardPluginService['inspect']>>;
+      if (metadataOnly) {
+        const entry =
+          listed ??
+          (await this.installations(actor, true)).find((row) => row.installation.id === id);
+        if (!entry?.codeApproved || entry.installation.id !== id) return null;
+        snapshot = entry;
+      } else snapshot = await this.options.service.inspect(actor, id);
       const component = snapshot.revision.components.find((row) => row.kind === 'bundle-host');
       const generation = this.options.bootstrap.installationGeneration(id);
       const observation = generation?.snapshot(false);
@@ -121,16 +143,15 @@ export class BundleSession {
 
   async catalog(
     actor: { tenantId: string; userId: string },
-    metadataOnly = false
+    metadataOnly = false,
+    read?: CatalogInstallations
   ): Promise<CordisPluginDocument[]> {
     const principal: StandardActor = {
       tenantId: actor.tenantId,
       subjectId: actor.userId,
       subjectKind: 'user'
     };
-    const rows = await this.options.service[
-      metadataOnly ? 'installationContext' : 'listInstallations'
-    ](principal, 'bundle-host');
+    const rows = await this.installations(principal, metadataOnly, read);
     const result: CordisPluginDocument[] = [];
     for (const row of rows.filter((entry) => entry.installation.observedState !== 'tombstoned')) {
       if (
@@ -138,7 +159,7 @@ export class BundleSession {
         hasUnsupportedBundleDeclaration(row.revision)
       )
         continue;
-      const owned = await this.owned(principal, row.installation.id, metadataOnly);
+      const owned = await this.resolveOwned(principal, row.installation.id, metadataOnly, row);
       const capability = owned && nativeCapability(this.options, row.installation.id);
       let hasSession = false;
       if (owned)

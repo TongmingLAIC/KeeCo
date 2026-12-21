@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-clipboard
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 剪贴板
+  description: 把指定文字写入本机剪贴板，不读取现有内容。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Clipboard
+      description: Copy text to the system clipboard without reading it.
+  tags:
+    zh-CN:
+      - iOS
+      - 剪贴板
+      - 复制文字
+    en:
+      - iOS
+      - Clipboard
+      - Copy text
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-clipboard
+        name: '@keeco/plugins/ios-clipboard'
+  platforms: [ios]
+  operations:
+    clipboard.write:
+      kind: application
+      entry: keeco-system-ios-clipboard
+      version: 1.0.0
+      title: 复制文字
+      description: 把指定文字写入系统剪贴板。
+      operation: clipboard.write
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/clipboard.write
+      permissions:
+        device:
+          resourceType: device
+          action: clipboard.write

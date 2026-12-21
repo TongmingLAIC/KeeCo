@@ -864,6 +864,7 @@ export async function composeBoot(d: Entry) {
     meetingPlugin,
     agendaPlugin,
     calendarPlugin,
+    localHostPlugin,
     feishuPlugin,
     async prepareConnectionProvider(
       scope: { tenantId: string; userId: string },

@@ -1,0 +1,62 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-speech
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 语音识别与朗读
+  description: 通过麦克风将你说的话转成文字，或朗读指定文字。系统语音服务可能需要联网。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Speech recognition and playback
+      description: Transcribe speech from the microphone or read text aloud. The system speech service may require a network connection.
+  tags:
+    zh-CN:
+      - Android
+      - 语音识别
+      - 听写
+      - 朗读
+    en:
+      - Android
+      - Speech
+      - Dictation
+      - Text to speech
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-speech
+        name: '@keeco/plugins/android-speech'
+  platforms: [android]
+  operations:
+    speech.recognize:
+      kind: application
+      entry: keeco-system-android-speech
+      version: 1.0.0
+      title: 识别语音
+      description: 经你允许后使用麦克风听写，返回识别出的文字。可指定识别语言。
+      operation: speech.recognize
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/speech.recognize
+      permissions:
+        device:
+          resourceType: device
+          action: speech.recognize
+    speech.speak:
+      kind: application
+      entry: keeco-system-android-speech
+      version: 1.0.0
+      title: 朗读文字
+      description: 在这台设备上朗读指定文字，可选择朗读语言。周围的人可能听到内容。
+      operation: speech.speak
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/speech.speak
+      permissions:
+        device:
+          resourceType: device
+          action: speech.speak

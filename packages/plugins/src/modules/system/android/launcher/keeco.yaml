@@ -1,0 +1,92 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-launcher
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 主屏幕与快捷设置
+  description: 查看已固定的 KeeCo 快捷方式和小组件数量。可申请添加主屏幕入口或快捷设置磁贴，打开 KeeCo 或通过拍照、选照片或视频、选文件创建本机草稿。草稿不会自动发送。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Home screen and Quick Settings
+      description: Check how many KeeCo shortcuts and widgets are pinned. Request a shortcut, widget or Quick Settings tile to open KeeCo or start a local draft with a new photo, existing media or files. Drafts are never sent automatically.
+  tags:
+    zh-CN:
+      - Android
+      - 快捷方式
+      - 小组件
+      - 快捷设置
+    en:
+      - Android
+      - Shortcut
+      - Widget
+      - Quick Settings
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-launcher
+        name: '@keeco/plugins/android-launcher'
+  platforms: [android]
+  operations:
+    launcher.status:
+      kind: application
+      entry: keeco-system-android-launcher
+      version: 1.0.0
+      title: 查看主屏幕入口数量
+      description: 仅本人可查看本机已固定的 KeeCo 快捷方式和小组件数量。
+      operation: launcher.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/launcher.status
+      permissions:
+        device:
+          resourceType: device
+          action: launcher.status
+    shortcut.pin:
+      kind: application
+      entry: keeco-system-android-launcher
+      version: 1.0.0
+      title: 添加 KeeCo 快捷方式
+      description: 默认打开 KeeCo，也可指定拍照、选照片或视频、选文件来创建本机新草稿。提交后请在主屏幕核对是否添加成功。
+      operation: shortcut.pin
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/shortcut.pin
+      permissions:
+        device:
+          resourceType: device
+          action: shortcut.pin
+    widget.pin:
+      kind: application
+      entry: keeco-system-android-launcher
+      version: 1.0.0
+      title: 添加 KeeCo 小组件
+      description: 请求添加带有拍照、选照片或视频、选文件三个新草稿入口的小组件。提交后请在主屏幕核对是否添加成功。
+      operation: widget.pin
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/widget.pin
+      permissions:
+        device:
+          resourceType: device
+          action: widget.pin
+    tile.add:
+      kind: application
+      entry: keeco-system-android-launcher
+      version: 1.0.0
+      title: 添加 KeeCo 快捷设置磁贴
+      description: 默认打开 KeeCo，也可指定拍照、选照片或视频、选文件来创建本机新草稿。由你在系统界面确认添加磁贴。
+      operation: tile.add
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/tile.add
+      permissions:
+        device:
+          resourceType: device
+          action: tile.add

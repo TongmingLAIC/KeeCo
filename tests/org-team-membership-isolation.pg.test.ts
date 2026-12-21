@@ -267,6 +267,136 @@ it('allows removing a suspended local member and clears only that original relat
   ]);
 }, 60000);
 
+async function syncedMember() {
+  const w = await world();
+  const source = await orgSyncTestSource(w.pool, w.tenantId);
+  const snapshot: OrgSnapshot = {
+    externalOrgId: 'isolated-organization',
+    departments: [{ id: 'dept', name: 'Original team', parentId: null }],
+    users: [
+      {
+        id: 'ou_member',
+        email: 'team-admin@example.test',
+        name: 'Team admin',
+        departmentIds: ['dept']
+      }
+    ]
+  };
+  const sync = new OrgSyncService(w.pool, async () => source.prove(snapshot), source.authority);
+  const input = {
+    tenantId: w.tenantId,
+    actorId: w.actor.id,
+    provider: 'feishu',
+    strategy: 'merge' as const,
+    targetTeamId: '',
+    idempotencyKey: 'first'
+  };
+  const apply = async (idempotencyKey: string) => {
+    const preview = await sync.preview(input);
+    return sync.apply({ ...input, idempotencyKey, snapshotDigest: preview.snapshotDigest });
+  };
+  await apply('first');
+  return { ...w, sync, input, snapshot, apply };
+}
+
+it('writes only changed Feishu team and member profiles on a new full sync', async () => {
+  const w = await syncedMember();
+  const state = async () =>
+    (
+      await w.pool.query(
+        `SELECT t.name,u.display_name,t.xmin::text AS team_rev,u.xmin::text AS user_rev,
+              t.updated_at AS team_time,u.updated_at AS user_time
+       FROM teams t JOIN team_members m ON m.team_id=t.id JOIN identity_users u ON u.id=m.user_id
+       WHERE t.id=$1 AND u.id=$2`,
+        [w.teamId, w.actor.id]
+      )
+    ).rows[0];
+  const before = await state();
+  expect(before).toMatchObject({ name: 'Original team', display_name: 'Team admin' });
+  await w.apply('unchanged');
+  expect(await state()).toEqual(before);
+  w.snapshot.departments[0]!.name = 'Updated team';
+  await w.apply('team-only');
+  const changed = await state();
+  expect(changed).toMatchObject({ name: 'Updated team', user_rev: before.user_rev });
+  w.snapshot.users[0]!.name = 'Updated member';
+  await w.apply('member-only');
+  expect(await state()).toMatchObject({
+    display_name: 'Updated member',
+    team_rev: changed.team_rev
+  });
+}, 60000);
+
+it.each(['member_without_email', 'duplicate_email'] as const)(
+  'keeps skipped Feishu members during merge and refuses a destructive replacement for %s',
+  async (kind) => {
+    const w = await syncedMember();
+    w.snapshot.users = [];
+    w.snapshot.warnings = [{ kind, id: 'ou_member', name: 'Team admin' }];
+    expect(await w.apply('partial-merge')).toMatchObject({
+      issues: w.snapshot.warnings,
+      summary: { membershipsRemoved: 0 }
+    });
+    const input = {
+      ...w.input,
+      strategy: 'replace' as const,
+      confirmReplace: true,
+      idempotencyKey: 'partial-replace'
+    };
+    await expect(w.sync.preview(input)).rejects.toMatchObject({ code: 'org_directory_incomplete' });
+    const warnings = w.snapshot.warnings;
+    delete w.snapshot.warnings;
+    const preview = await w.sync.preview(input);
+    expect(preview.summary.membershipsRemoved).toBe(1);
+    // An older preview may still be stored with informational skips.
+    await w.pool.query(
+      "UPDATE org_sync_snapshots SET snapshot=jsonb_set(snapshot,'{warnings}',$3::jsonb) WHERE tenant_id=$1 AND digest=$2",
+      [w.tenantId, preview.snapshotDigest, JSON.stringify(warnings)]
+    );
+    await expect(
+      w.sync.apply({ ...input, snapshotDigest: preview.snapshotDigest })
+    ).rejects.toMatchObject({ code: 'org_directory_incomplete' });
+    expect((await w.pool.query('SELECT user_id FROM team_members')).rows).toEqual([
+      { user_id: w.actor.id }
+    ]);
+    expect((await w.pool.query('SELECT user_id FROM org_sync_memberships')).rows).toEqual([
+      { user_id: w.actor.id }
+    ]);
+  },
+  60000
+);
+
+it.each(['suspended', 'left'] as const)(
+  'rechecks a mapped Feishu member after an email change when the member is %s',
+  async (reason) => {
+    const w = await syncedMember();
+    w.snapshot.users[0]!.email = 'new-address@example.test';
+    const preview = await w.sync.preview(w.input);
+    const blocked = await w.pool.query(
+      reason === 'suspended'
+        ? "UPDATE identity_users SET status='suspended' WHERE id=$1"
+        : "UPDATE identity_account_memberships SET status='left',left_at=now() WHERE user_id=$1",
+      [w.actor.id]
+    );
+    expect(blocked.rowCount).toBe(1);
+    await expect(
+      w.sync.apply({
+        ...w.input,
+        idempotencyKey: 'stale-member',
+        snapshotDigest: preview.snapshotDigest
+      })
+    ).rejects.toMatchObject({ code: 'org_email_conflict' });
+    await expect(w.sync.preview(w.input)).rejects.toMatchObject({ code: 'org_email_conflict' });
+    expect(
+      (await w.pool.query('SELECT email FROM identity_users WHERE id=$1', [w.actor.id])).rows
+    ).toEqual([{ email: 'team-admin@example.test' }]);
+    expect((await w.pool.query('SELECT idempotency_key FROM org_sync_operations')).rows).toEqual([
+      { idempotency_key: 'first' }
+    ]);
+  },
+  60000
+);
+
 async function replacement(w: Awaited<ReturnType<typeof world>>) {
   const source = await orgSyncTestSource(w.pool, w.tenantId);
   const sync = new OrgSyncService(

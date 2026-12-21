@@ -73,7 +73,7 @@ class TrustedQuickJsEngine private constructor(
     /** Pending-value slot read (once) by the fixed dispatch script. */
     private val pendingJson = AtomicReference<String?>(null)
     private var peerTls: TrustedPeerTls? = null
-    private val device = ac.cn.tlaic.keeco.KeecoDeviceFacilities()
+    private val device = ac.cn.tlaic.keeco.KeecoDeviceFacilities(appContext)
     private var sockets: TrustedSocket? = null
     private var socketSslFactory: javax.net.ssl.SSLSocketFactory? = null
     @VisibleForTesting

@@ -90,18 +90,34 @@ const sameValue = (column: string, value: EngineValue | undefined) =>
     : { sql: `${column} = ?`, params: [value] };
 
 // Only the authorization facts leave the database: a binding carries its whole tool closure.
+const AUTH_CONTEXT = [
+  'sessionId',
+  'sourceInputSeq',
+  'answeringInputSeq',
+  'executionOptions',
+  'discussionReview',
+  'policyRevision',
+  'digest'
+] as const satisfies readonly (keyof NonNullable<
+  SessionRunRevalidation['input']['sessionContext']
+>)[];
 const REVALIDATION_COLUMNS = `id, tenant_id, workspace_id, idempotency_key, session_id, session_stop_epoch, run_role,
   CAST(binding -> 'agent' AS TEXT) AS agent, CAST(input -> 'principal' AS TEXT) AS principal,
   CAST(input -> 'enterpriseMembership' AS TEXT) AS enterprise_membership,
-  CAST(input -> 'sessionContext' AS TEXT) AS session_context`;
+  ${AUTH_CONTEXT.map((key) => `CAST(input -> 'sessionContext' -> '${key}' AS TEXT) AS "${key}"`).join(', ')}`;
+const READ_AUTHORITY = `SELECT ${REVALIDATION_COLUMNS} FROM agent_runs WHERE id = ?`;
 
 function revalidationRecord(row: Row): SessionRunRevalidation {
-  const input = {
-    principal: parseJson(row['principal']),
-    enterpriseMembership: parseJson(row['enterprise_membership']),
-    sessionContext: parseJson(row['session_context'])
-  } as Pick<RunRecord['input'], 'principal' | 'enterpriseMembership' | 'sessionContext'>;
-  const context = input.sessionContext;
+  const principal = parseJson(row['principal']) as RunRecord['input']['principal'];
+  const enterpriseMembership = parseJson(
+    row['enterprise_membership']
+  ) as RunRecord['input']['enterpriseMembership'];
+  const context =
+    row['sessionId'] == null
+      ? undefined
+      : (Object.fromEntries(
+          AUTH_CONTEXT.filter((key) => row[key] != null).map((key) => [key, parseJson(row[key])])
+        ) as NonNullable<SessionRunRevalidation['input']['sessionContext']>);
   const agent = parseJson(row['agent']) as NonNullable<RunRecord['binding']>['agent'];
   return {
     id: String(row['id']),
@@ -115,15 +131,9 @@ function revalidationRecord(row: Row): SessionRunRevalidation {
       ? {}
       : { runRole: String(row['run_role']) as NonNullable<RunRecord['runRole']> }),
     input: {
-      ...(input.principal ? { principal: input.principal } : {}),
-      ...(input.enterpriseMembership ? { enterpriseMembership: input.enterpriseMembership } : {}),
-      ...(context
-        ? {
-            sessionContext: Object.fromEntries(
-              Object.entries(context).filter(([key]) => key !== 'sections')
-            ) as NonNullable<SessionRunRevalidation['input']['sessionContext']>
-          }
-        : {})
+      ...(principal ? { principal } : {}),
+      ...(enterpriseMembership ? { enterpriseMembership } : {}),
+      ...(context ? { sessionContext: context } : {})
     }
   };
 }
@@ -308,25 +318,75 @@ export class SessionLedger {
     };
   }
 
+  // A hint contains only the previous lookup keys, never a verdict or query results.
+  // A changed binding, a meeting or a peer check can require different reads.
+  private membershipHint:
+    { runId: string; sql: string; params: readonly EngineValue[] } | undefined;
+
+  async revalidateBatch(
+    engine: StorageEngine,
+    runId: string,
+    expectedSessionId?: string
+  ): Promise<SessionVerdict | undefined> {
+    const hint = this.membershipHint;
+    if (!hint || hint.runId !== runId) return;
+    const reads = [
+      { sql: READ_AUTHORITY, params: [runId] },
+      { sql: hint.sql, params: hint.params }
+    ];
+    const results = await engine.transaction(reads);
+    const changed = Symbol();
+    let index = 0;
+    // Use the ordinary decision code only with the exact reads it would issue.
+    // Anything else restarts in an interactive transaction, including peer judges.
+    const batch: Executor = {
+      query: async (sql, params = []) => {
+        const read = reads[index];
+        if (
+          !read ||
+          sql !== read.sql ||
+          params.length !== read.params.length ||
+          !params.every((value, i) => value === read.params[i])
+        )
+          throw changed;
+        return results[index++]!;
+      }
+    };
+    try {
+      const result = await this.revalidate(batch, runId, expectedSessionId);
+      if (!result.peer && index === reads.length) return result.verdict;
+    } catch (error) {
+      if (error !== changed) throw error;
+    }
+    if (this.membershipHint === hint) this.membershipHint = undefined;
+  }
+
   /** The Run's live Session authority as `on` reads it; the Run row is read there too. */
   async revalidate(
     on: Executor,
     runId: string,
     expectedSessionId?: string
   ): Promise<SessionAuthority> {
-    const row = (
-      await on.query(
-        `SELECT ${REVALIDATION_COLUMNS} FROM agent_runs WHERE id = ?`,
-        [runId],
-        'session.revalidateRun'
-      )
-    ).rows[0];
+    const row = (await on.query(READ_AUTHORITY, [runId], 'session.revalidateRun')).rows[0];
     if (!row) return { verdict: denied('run_missing'), peer: null };
     if (expectedSessionId !== undefined && row['session_id'] !== expectedSessionId)
       return { verdict: denied('session_binding_mismatch'), peer: null };
     // Runs outside a Session keep their binding policy.
     if (row['session_id'] == null) return { verdict: { ok: true }, peer: null };
-    return this.revalidateRecord(on, revalidationRecord(row));
+    if (this.host.enterpriseDirectory || this.membershipHint?.runId === runId)
+      return this.revalidateRecord(on, revalidationRecord(row));
+    let hint: typeof this.membershipHint;
+    const observed = await this.revalidateRecord(
+      {
+        query: (sql, params = [], label) => {
+          if (label === 'session.membershipAndInputs') hint = { runId, sql, params };
+          return on.query(sql, params, label);
+        }
+      },
+      revalidationRecord(row)
+    );
+    if (hint && observed.verdict.ok && !observed.peer) this.membershipHint = hint;
+    return observed;
   }
 
   /** The decision of `revalidate` for a Run record the caller read on `on`. */

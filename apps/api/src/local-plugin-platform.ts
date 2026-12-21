@@ -67,7 +67,12 @@ export async function openLocalPluginHost(options: {
   onBuiltinInstalled?: StandardPluginRoutesOptions['onBuiltinInstalled'];
   onService?(service: StandardPluginService): void;
   feishuCalendarSource?(actor: StandardActor): Promise<string | undefined>;
-  hostBundles?: { bundles: readonly HostBundle[]; composition: Composition; platform: string };
+  hostBundles?: {
+    bundles: readonly HostBundle[];
+    composition: Composition;
+    platform: string;
+    offerProbe?(domain: string): (() => Promise<boolean>) | undefined;
+  };
   native?: {
     access?: Pick<
       BundleAccessHost,
@@ -232,11 +237,16 @@ export async function openLocalPluginHost(options: {
       ...(options.managedOffers ?? []),
       ...(options.hostBundles?.bundles ?? [])
         .filter((bundle) => bundle !== feishu)
-        .map((bundle) => ({
-          key: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
-          bundle,
-          scope: async () => 'user' as const
-        })),
+        .map((bundle) => {
+          const key = bundle.supply.packageKey.slice('@keeco/plugins/'.length);
+          const available = options.hostBundles?.offerProbe?.(key);
+          return {
+            key,
+            bundle,
+            ...(available ? { available } : {}),
+            scope: async () => 'user' as const
+          };
+        }),
       ...(feishu
         ? [
             {

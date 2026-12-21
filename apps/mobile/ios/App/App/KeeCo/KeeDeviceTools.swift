@@ -40,7 +40,7 @@ final class KeeDeviceTools: NSObject, KeeDeviceExtension, VNDocumentCameraViewCo
     switch request.action {
     case "document.scan":
       guard let format = request.input["format"] as? String, ["text", "pdf"].contains(format) else { break }
-      let result = format == "pdf" ? "将扫描件作为 PDF 附件发送到当前会话。" : "在本机识别文字，最多发送 16,000 个字符到当前会话。"
+      let result = format == "pdf" ? "扫描件将作为本次请求的 PDF 附件。" : "在本机识别文字，最多返回 16,000 个字符。"
       request.confirm("扫描文档", .init(result, symbol: "doc.viewfinder", action: "开始扫描")) { [weak self] in self?.scan() }
       return
     case "text.translate":

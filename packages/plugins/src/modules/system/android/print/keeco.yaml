@@ -1,0 +1,75 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-print
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 打印
+  description: 将所选 PDF 交给系统打印。可查看本账号通过 KeeCo 提交的打印任务，或请求取消其中一项。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android printing
+      description: Print selected PDFs with Android. Check the status of your KeeCo print jobs or request cancellation.
+  tags:
+    zh-CN:
+      - Android
+      - 打印
+      - PDF
+    en:
+      - Android
+      - Print jobs
+      - PDF
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-print
+        name: '@keeco/plugins/android-print'
+  platforms: [android]
+  operations:
+    print.pdf:
+      kind: application
+      entry: keeco-system-android-print
+      version: 1.0.0
+      title: 打印 PDF
+      description: 在系统面板中选择打印机和份数。提交后可查看任务状态。
+      operation: print.pdf
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/print.pdf
+      permissions:
+        device:
+          resourceType: device
+          action: print.pdf
+    print.jobs:
+      kind: application
+      entry: keeco-system-android-print
+      version: 1.0.0
+      title: 查看打印任务
+      description: 查看当前账号经 KeeCo 在本机提交的打印任务及系统状态。
+      operation: print.jobs
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/print.jobs
+      permissions:
+        device:
+          resourceType: device
+          action: print.jobs
+    print.cancel:
+      kind: application
+      entry: keeco-system-android-print
+      version: 1.0.0
+      title: 取消打印任务
+      description: 核对打印任务后向系统请求取消。已打印的内容无法收回。
+      operation: print.cancel
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/print.cancel
+      permissions:
+        device:
+          resourceType: device
+          action: print.cancel

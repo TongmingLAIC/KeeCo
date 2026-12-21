@@ -1,7 +1,6 @@
 // B08/G2: automation pause/delete propagates cancellation to in-flight admitted
 // occurrences through the execution authority — never a fake local stop, never
 // stealing a live worker's lease, never failing the already-committed write.
-// WRITTEN, NOT RUN (未运行) — executed in the unified K07/F08 verification.
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,9 +22,9 @@ import {
   SqlAutomationExecutionRecords
 } from '@keeco/execution-plane';
 import type { AgentRunService, RunRecord } from '@keeco/agent-runtime';
-import { migrateTestSchema } from './helpers/bounded-test-database.js';
+import { migrateTestSchema, testDatabaseConfigPath } from './helpers/bounded-test-database.js';
 
-const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const describePg = existsSync(testDatabaseConfigPath) ? describe : describe.skip;
 
 /** Port double: records cancel intents; never pretends execution happened. */
 function fakeExecution(
@@ -99,7 +98,7 @@ describePg('automation pause/delete cancels in-flight admitted occurrences (B08/
   });
 
   beforeEach(async () => {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(testDatabaseConfigPath);
     if (!config.database) throw new Error('Test database required');
     schema = `automationp13_${randomBytes(8).toString('hex')}`;
     pool = createPool({ ...config.database, schema }, () => {});

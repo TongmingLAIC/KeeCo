@@ -203,6 +203,10 @@ const recordColumns = (of = '') =>
   `${inputColumns(of)},${of}queue_position,CAST(${of}authority_ceiling AS TEXT) AS authority_ceiling`;
 const INPUT_COLUMNS = inputColumns();
 const RECORD_COLUMNS = recordColumns();
+const DELIVERY_KEYS = ['continuationRunId', 'questionResponseMode', 'trigger', 'modelRoute'];
+const DELIVERY_COLUMNS = DELIVERY_KEYS.map(
+  (key) => `CAST(authority_ceiling -> '${key}' AS TEXT) AS "${key}"`
+).join(', ');
 const ITEM_CEILING_KEYS = [
   'peerAccess',
   'localOwnerAuthentication',
@@ -1516,6 +1520,28 @@ export class SqlSessionAdmission implements SessionAdmissionStore {
       )
     ).rows[0];
     return row ? mapInput(row) : null;
+  }
+
+  async getDeliveryInput(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string
+  ): Promise<SessionInputRecord | null> {
+    const row = (
+      await this.engine.query(
+        `SELECT ${INPUT_COLUMNS},queue_position,${DELIVERY_COLUMNS}
+         FROM session_inputs WHERE id=? AND session_id=? AND tenant_id=?`,
+        [inputId, sessionId, scope.tenantId],
+        'session.deliveryInput'
+      )
+    ).rows[0];
+    if (!row) return null;
+    return {
+      ...mapInput(row, 'none'),
+      authorityCeiling: Object.fromEntries(
+        DELIVERY_KEYS.filter((key) => row[key] != null).map((key) => [key, json(row[key])])
+      )
+    };
   }
 
   /** Timeline display only. Admission and execution require the complete stored ceiling. */

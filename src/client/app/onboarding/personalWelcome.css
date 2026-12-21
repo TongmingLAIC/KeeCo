@@ -78,23 +78,62 @@
 
     --welcome-edge: color-mix(in srgb, var(--keeco-mobile-accent) 15%, var(--keeco-mobile-paper));
     --welcome-mint: color-mix(in srgb, var(--keeco-mobile-online) 12%, var(--keeco-mobile-paper));
-    padding: var(--keeco-safe-top) max(24px, var(--keeco-safe-right), (100% - 35rem) / 2)
-      calc(var(--keeco-safe-bottom) + 13px) max(24px, var(--keeco-safe-left), (100% - 35rem) / 2);
+    --welcome-gutter: var(--keeco-space-6);
+    padding-block: var(--keeco-safe-top) calc(var(--keeco-safe-bottom) + 13px);
+    padding-inline: max(var(--welcome-gutter), var(--keeco-safe-left), (100% - 35rem) / 2)
+      max(var(--welcome-gutter), var(--keeco-safe-right), (100% - 35rem) / 2);
     background: var(--keeco-mobile-paper);
     color: var(--keeco-mobile-ink);
     overflow-wrap: anywhere;
     & > * {
       flex: none;
     }
-    &:is([data-step='device'], [data-step='model']) {
+    &:is([data-step='choice'], [data-step='personal'], [data-step='device'], [data-step='model']) {
       background: var(--keeco-mobile-canvas);
+    }
+    &:is([data-step='choice'], [data-step='personal']) {
+      --welcome-gutter: var(--keeco-page-padding);
+    }
+    &[data-step='choice'] {
+      isolation: isolate;
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0 0 auto;
+        height: clamp(14rem, 36dvh, 20rem);
+        z-index: -1;
+        background: url('../../shared/assets/mobile/settings/light.png') center top / cover
+          no-repeat;
+      }
+      .welcome-hero {
+        flex: 1 0 auto;
+        align-content: end;
+        justify-items: center;
+        text-align: center;
+        padding-block: var(--keeco-space-5) var(--keeco-space-8);
+        .keeco-logo {
+          width: min(100%, calc(3 * var(--keeco-space-12)));
+          height: auto;
+          margin-bottom: var(--keeco-space-6);
+        }
+        p {
+          margin-top: var(--keeco-space-2);
+          text-wrap: balance;
+        }
+        @media (orientation: landscape) {
+          padding-block: 0 var(--keeco-space-4);
+          .keeco-logo {
+            margin-bottom: var(--keeco-space-2);
+          }
+        }
+      }
     }
     .welcome-bar {
       display: grid;
       grid-template-columns: 44px minmax(0, 1fr) 44px;
       align-items: center;
       min-height: var(--keeco-mobile-bar-height);
-      margin-inline: -8px;
+      margin-inline: calc(var(--keeco-space-4) - var(--welcome-gutter));
       gap: var(--keeco-space-3);
       text-align: center;
       &[data-android] {
@@ -133,16 +172,10 @@
         line-height: 24px;
         color: var(--keeco-mobile-secondary);
       }
-      & > img {
-        margin-bottom: min(4.85dvh, 45px);
-      }
-    }
-    &:is([data-step='choice'], [data-step='ready']) .welcome-hero {
-      justify-items: center;
-      text-align: center;
-      padding-bottom: min(3.9dvh, 36px);
     }
     &[data-step='ready'] .welcome-hero {
+      justify-items: center;
+      text-align: center;
       padding-bottom: min(4.5dvh, 42px);
     }
     .welcome-check {
@@ -154,7 +187,6 @@
       background: var(--welcome-mint);
       margin-bottom: var(--keeco-space-6);
     }
-    .welcome-options,
     .welcome-model,
     .welcome-site {
       border-radius: var(--keeco-mobile-radius);
@@ -163,19 +195,29 @@
     }
     .welcome-options {
       display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      &::before {
-        content: '';
-        grid-area: 2 / 1;
-        margin-inline: var(--keeco-space-4);
-        height: 1px;
-        background: var(--keeco-mobile-split);
-      }
-      button:last-child .welcome-option-icon {
-        background: var(--welcome-mint);
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+      gap: var(--keeco-space-3);
+      & > button {
+        gap: var(--keeco-space-3);
+        padding-inline: var(--keeco-space-3);
       }
     }
-    .welcome-option,
+    .welcome-option {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      gap: var(--keeco-space-1);
+      line-height: 1.5;
+      strong {
+        font-weight: var(--keeco-weight-strong);
+      }
+      small {
+        font-size: var(--keeco-mobile-label);
+        font-weight: var(--keeco-weight-regular);
+        color: var(--keeco-mobile-secondary);
+        text-wrap: balance;
+      }
+    }
     .welcome-model,
     .welcome-site {
       display: grid;
@@ -198,11 +240,7 @@
         font-size: var(--keeco-font-body);
         line-height: 22px;
       }
-      small + small {
-        font-size: var(--keeco-mobile-label);
-      }
     }
-    .welcome-option:active,
     .welcome-model:active {
       border-radius: var(--keeco-mobile-radius);
       background: var(--keeco-mobile-selected);
@@ -214,9 +252,6 @@
       height: 44px;
       border-radius: var(--keeco-radius-lg);
       background: var(--keeco-mobile-selected);
-    }
-    &[data-step='personal'] .welcome-option {
-      min-height: 124px;
     }
     .welcome-scope,
     .welcome-hint,
@@ -235,11 +270,13 @@
       margin-top: 28px;
     }
     .welcome-foot {
+      flex: 2 0 auto;
       text-align: center;
-      margin-top: auto;
-      padding-top: 24px;
+      padding-top: var(--keeco-space-4);
       button {
-        min-height: 56px;
+        min-height: var(--keeco-space-12);
+        font-size: var(--keeco-font-body);
+        color: var(--keeco-mobile-secondary);
       }
     }
     .personal-welcome-ready,
@@ -419,11 +456,16 @@
   }
 
   .theme-dark .personal-welcome {
-    .welcome-bar img,
-    .welcome-hero > img {
+    &[data-step='choice']::before {
+      opacity: 0.55;
+    }
+    .welcome-options {
+      --keeco-mobile-paper: var(--keeco-mobile-soft);
+      --keeco-shadow-mobile: none;
+    }
+    .welcome-bar img {
       filter: brightness(0) invert(1);
     }
-    .welcome-option-icon,
     .welcome-check,
     .welcome-site .welcome-option-icon {
       background: var(--keeco-mobile-paper);
