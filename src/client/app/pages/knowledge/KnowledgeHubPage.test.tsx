@@ -492,6 +492,16 @@ describe('KnowledgeHubPage', () => {
     expect(screen.queryByRole('heading', { name: '可访问的知识库' })).toBeNull();
   });
 
+  it('surfaces a failed base status in the detail header, not only in settings', () => {
+    sharedMock.useKnowledgeBases.mockImplementation((scope: 'self' | 'tenant') => ({
+      data: scope === 'tenant' ? [baseFixture({ status: 'failed' })] : []
+    }));
+    renderKnowledgeHub('/knowledge?id=kb-1');
+    // A base can be enabled yet still failed to provision; the header must not
+    // present it as healthy by leaving status only in the settings tab.
+    expect(screen.getByText(/失败/)).toBeTruthy();
+  });
+
   it('falls back to the detail query for an unlisted base deep link', () => {
     sharedMock.useKnowledgeBases.mockImplementation(() => ({
       data: [],
