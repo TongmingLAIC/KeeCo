@@ -246,6 +246,15 @@ describe('CollaborationInteractionMessage', () => {
     expect(screen.getByText(/将覆盖 3 处未保存的段落/)).toBeTruthy();
   });
 
+  it('marks a truncated review preview on a decided approval card', () => {
+    const item = decidedApproval(true);
+    item.decision!.review!.previewTruncated = true;
+    render(<CollaborationInteractionMessage item={item} />);
+    // The pending card notes 预览已截断 when request.review.previewTruncated is
+    // set; the settled history must not present a clipped preview as complete.
+    expect(screen.getByText(/预览已截断/)).toBeTruthy();
+  });
+
   it('shows a rejected card with the original ask intact', () => {
     render(<CollaborationInteractionMessage item={decidedApproval(false)} />);
     const card = screen.getByLabelText('授权决定记录');
