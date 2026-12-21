@@ -674,6 +674,7 @@ export function KnowledgeBaseDetail({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message, modal } = AntdApp.useApp();
+  const nonReadyStatus = base.status === 'provisioning' || base.status === 'failed';
   const mobile = useMobileForm() && !browseOnly;
   const [tab, setTab] = useState('documents');
   const [editOpen, setEditOpen] = useState(false);
@@ -729,12 +730,20 @@ export function KnowledgeBaseDetail({
         }
         meta={
           !mobile &&
-          (base.description || !base.enabled) && (
+          (base.description || !base.enabled || nonReadyStatus) && (
             <>
               {base.description && (
                 <p className="knowledge-detail-description">{base.description}</p>
               )}
               {!base.enabled && <Tag variant="filled">{interfaceCopy('已停用')}</Tag>}
+              {nonReadyStatus && (
+                // A base can be enabled yet still provisioning or failed; the
+                // header must not present it as healthy by leaving the status
+                // only in the settings tab.
+                <Tag variant="filled" color={baseStatusTagColors[base.status] ?? 'default'}>
+                  {baseStatusLabels[base.status] ?? base.status}
+                </Tag>
+              )}
             </>
           )
         }
