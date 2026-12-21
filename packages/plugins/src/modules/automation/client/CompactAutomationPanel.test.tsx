@@ -105,6 +105,15 @@ it('shows the task permission in the compact detail, matching the desktop detail
   expect(screen.getByText(/请求批准/)).toBeTruthy();
 });
 
+it('names the execution target in the compact detail, matching the desktop detail', () => {
+  state.tasks = [task('task-1', '每周简报', { agentId: 'agent-1' })];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
+  // The desktop detail shows 执行智能体 (resourceNames/agentName, else a labelled
+  // fallback); the compact detail must not drop which target runs the task.
+  expect(screen.getByText(/执行智能体|插件方案/)).toBeTruthy();
+});
+
 it('shows the completion notification state in the compact detail, matching the desktop detail', () => {
   state.tasks = [task('task-1', '每周简报', { notifyOnCompletion: true })];
   show();

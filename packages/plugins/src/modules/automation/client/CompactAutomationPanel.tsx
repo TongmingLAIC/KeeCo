@@ -128,6 +128,19 @@ export function CompactAutomationPanel({
               {formatFrequency(fromAutomationTaskWire(selected).frequency)} ·{' '}
               {selected.enabled ? interfaceCopy('已开启') : interfaceCopy('已暂停')}
             </small>
+            {/* The desktop detail names 执行智能体/插件方案; the compact detail
+                must not drop which target runs the task. Names are not resolved
+                here, so fall back to the same labelled placeholder. */}
+            <small>
+              {interfaceCopy(selected.resources?.length ? '插件方案' : '执行智能体')} ·{' '}
+              {interfaceCopy(
+                selected.resources?.length || selected.agentId
+                  ? selected.resources?.length
+                    ? '方案名称暂不可用'
+                    : '智能体名称暂不可用'
+                  : '未选择智能体'
+              )}
+            </small>
             {/* The desktop detail shows 访问权限 and the mobile banner shows 执行权限;
                 the compact detail must not drop how the task may act. */}
             <small>{interfaceCopy(fromAutomationTaskWire(selected).permission)}</small>
