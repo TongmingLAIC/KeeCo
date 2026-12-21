@@ -9,7 +9,11 @@ import { useAutomationTasks, useAutomationRuns } from '@keeco/plugins/automation
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { automationSectionHref, automationSections, type AutomationSection } from './sections';
-import { formatFrequency, fromAutomationTaskWire } from './automationTaskModel';
+import {
+  formatFrequency,
+  fromAutomationRunWire,
+  fromAutomationTaskWire
+} from './automationTaskModel';
 import { timezoneLabel } from './automationTimezones';
 import { executionTime, nextOccurrenceText, occurrenceTime } from './AutomationDirectory';
 import { useAutomationUIHost } from './host';
@@ -116,6 +120,17 @@ export function CompactAutomationPanel({
                     {interfaceCopy(run.pendingInteraction ? '前往处理' : '打开会话')}
                   </Link>
                 ) : null}
+                {(run.status === 'failed' || run.status === 'skipped') &&
+                  (() => {
+                    const reason = fromAutomationRunWire(
+                      run,
+                      tasks.data?.find((task) => task.id === run.taskId)?.name ?? ''
+                    ).reason;
+                    // The desktop AutomationResult shows run.reason for a
+                    // failed/skipped run; the compact runs list must not leave
+                    // the reason unexplained.
+                    return reason ? <small>{reason}</small> : null;
+                  })()}
               </div>
             ))}
           </div>
