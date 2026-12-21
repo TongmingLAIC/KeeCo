@@ -84,3 +84,27 @@ it('marks a disabled base in the compact detail, matching the desktop detail', (
   fireEvent.click(screen.getByRole('button', { name: /产品手册/ }));
   expect(screen.getByText(/已停用/)).toBeTruthy();
 });
+
+it('dates when the base was created in the compact detail, matching the desktop detail', () => {
+  queries.list.mockReturnValue({
+    data: [base],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  });
+  const Frame = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
+  render(
+    <MemoryRouter>
+      <CompactKnowledgePanel
+        Frame={Frame as never}
+        LayoutSwitch={() => null}
+        QueryMessage={({ children }: { children: React.ReactNode }) => <div>{children}</div>}
+        onLocationChange={() => {}}
+      />
+    </MemoryRouter>
+  );
+  // The desktop detail shows 创建时间 via formatFullDateTime(base.createdAt); the
+  // compact detail must not drop when the base was created.
+  fireEvent.click(screen.getByRole('button', { name: /产品手册/ }));
+  expect(window.document.querySelector('time[datetime="2026-11-01T00:00:00Z"]')).not.toBeNull();
+});
