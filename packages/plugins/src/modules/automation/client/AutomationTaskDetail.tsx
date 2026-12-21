@@ -234,6 +234,20 @@ export function AutomationTaskDetail({
                 </dd>
               </div>
               <div>
+                {/* The directory list surfaces the task source; the detail must
+                    not drop how the task was created. */}
+                <dt>{interfaceCopy('来源')}</dt>
+                <dd>
+                  {interfaceCopy(
+                    {
+                      manual: '手动创建',
+                      conversation: '对话内创建',
+                      agent_authored: '智能体创建'
+                    }[task.source]
+                  )}
+                </dd>
+              </div>
+              <div>
                 <dt>{interfaceCopy('上次执行')}</dt>
                 <dd>
                   {task.lastRunAt ? (
