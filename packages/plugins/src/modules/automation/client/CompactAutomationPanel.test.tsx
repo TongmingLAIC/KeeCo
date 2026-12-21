@@ -113,6 +113,27 @@ it('dates the last run in the compact detail, matching the desktop detail', () =
   expect(window.document.querySelector('time[datetime="2026-12-18T01:00:00.000Z"]')).not.toBeNull();
 });
 
+it('shows when a run executed in the compact runs list, matching the desktop run table', () => {
+  state.tasks = [task('task-1', '每周简报')];
+  state.runs = [
+    {
+      id: 'run',
+      tenantId: 'tenant',
+      taskId: 'task-1',
+      status: 'succeeded',
+      scheduledAt: '2026-12-20T01:00:00.000Z',
+      startedAt: '2026-12-20T01:00:05.000Z',
+      finishedAt: '2026-12-20T01:02:30.000Z',
+      createdAt: '2026-12-20T01:00:00.000Z'
+    }
+  ];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '运行记录' }));
+  // The desktop run table has an 执行时间 column from startedAt/finishedAt; the
+  // compact runs list must not drop when the run actually executed.
+  expect(window.document.querySelector('time[datetime="2026-12-20T01:00:05.000Z"]')).not.toBeNull();
+});
+
 it('marks a run awaiting the owner in the compact runs list, matching the desktop run list', () => {
   state.runs = [
     {
