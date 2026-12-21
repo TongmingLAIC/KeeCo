@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ConfigProvider } from '@keeco/components/basic';
 import { AutomationTaskDetail } from './AutomationTaskDetail';
-import type { AutomationTask } from './automationTaskModel';
+import type { AutomationRunRecord, AutomationTask } from './automationTaskModel';
 
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { kind: 'local-owner', ownerId: 'owner' } })
@@ -31,7 +31,7 @@ const task = {
   lastRunAt: '2026-09-06T09:00:00Z'
 } satisfies AutomationTask;
 
-function show(override: Partial<AutomationTask> = {}) {
+function show(override: Partial<AutomationTask> = {}, runs: AutomationRunRecord[] = []) {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -41,7 +41,7 @@ function show(override: Partial<AutomationTask> = {}) {
           <AutomationTaskDetail
             task={{ ...task, ...override }}
             runPath={(id) => `/runs/${id}`}
-            runs={[]}
+            runs={runs}
             runsLoading={false}
             runsError={null}
             runsRetry={vi.fn()}
@@ -122,6 +122,23 @@ it('links the source session of a conversation-created task, as the directory li
   const link = term!.nextElementSibling?.querySelector('a');
   expect(link?.getAttribute('href')).toBe('/session/session-1');
   expect(link?.textContent).toBe('创建它的会话');
+});
+
+it('shows when a recent run actually executed, matching the desktop run table', () => {
+  const run: AutomationRunRecord = {
+    id: 'run-1',
+    automationId: 'task-1',
+    automationName: '每周简报',
+    status: 'succeeded',
+    scheduledAt: '2026-12-20T01:00:00.000Z',
+    startedAt: '2026-12-20T01:00:05.000Z',
+    finishedAt: '2026-12-20T01:02:30.000Z'
+  };
+  const { container } = show({}, [run]);
+  // The desktop run table, mobile list and compact runs list all show the
+  // execution time (startedAt–finishedAt); the detail's recent-run row must not
+  // drop it and leave only the scheduled time.
+  expect(container.querySelector('time[datetime="2026-12-20T01:00:05.000Z"]')).not.toBeNull();
 });
 
 it('shows when a change-triggered task last checked its source', () => {
