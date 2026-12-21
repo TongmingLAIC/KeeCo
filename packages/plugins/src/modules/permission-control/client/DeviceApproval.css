@@ -41,8 +41,6 @@
     }
     .device-settings {
       flex: none;
-      padding-inline: 0;
-      font-size: var(--keeco-font-label);
     }
   }
   .device-review {

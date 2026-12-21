@@ -9,6 +9,7 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 export function PluginAccessPanel({
   title,
   action,
+  triggerMode = 'summary',
   children,
   renderDialog,
   open: controlledOpen,
@@ -16,6 +17,7 @@ export function PluginAccessPanel({
 }: {
   title: string;
   action: string;
+  triggerMode?: 'summary' | 'link' | 'external';
   children?: ReactNode;
   renderDialog?: (close: () => void) => ReactNode;
   open?: boolean;
@@ -32,23 +34,30 @@ export function PluginAccessPanel({
     change(false);
     requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   }
+  const triggerButton = (
+    <Button
+      ref={trigger}
+      {...(triggerMode === 'link'
+        ? { type: 'link' as const, inline: true }
+        : { presentation: 'secondary-surface' as const, variant: 'outlined' as const })}
+      size="small"
+      aria-haspopup="dialog"
+      aria-label={`${title} · ${action}`}
+      onClick={() => change(true)}
+    >
+      {action}
+    </Button>
+  );
   return (
     <>
-      <div className="plugin-access-summary">
-        <ShieldCheck size={20} aria-hidden />
-        <strong>{title}</strong>
-        <Button
-          ref={trigger}
-          presentation="secondary-surface"
-          variant="outlined"
-          size="small"
-          aria-haspopup="dialog"
-          aria-label={`${title} · ${action}`}
-          onClick={() => change(true)}
-        >
-          {action}
-        </Button>
-      </div>
+      {triggerMode === 'link' && triggerButton}
+      {triggerMode === 'summary' && (
+        <div className="plugin-access-summary">
+          <ShieldCheck size={20} aria-hidden />
+          <strong>{title}</strong>
+          {triggerButton}
+        </div>
+      )}
       {open &&
         (renderDialog ? (
           renderDialog(close)

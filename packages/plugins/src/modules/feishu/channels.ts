@@ -1,4 +1,4 @@
-export { knowledgeConsentCard } from "./knowledge-actions.js";
+export { knowledgeConsentCard } from './knowledge-actions.js';
 import { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
 export { validateFeishuCardV2, type FeishuCardV2 } from './card.js';
 import { applicationEventHeaders } from '@keeco/channels';

@@ -4851,47 +4851,16 @@ it('uninstalls an installed community skill from the card menu', async () => {
   expect(await screen.findByRole('button', { name: '安装' })).toBeTruthy();
 });
 
-function communityBackend({
-  rows,
-  calls,
-  facets,
-  installedRows
-}: {
-  rows: unknown[];
-  calls?: Record<string, unknown>[];
-  facets?: unknown;
-  installedRows?: unknown[];
-}) {
-  return async (path: string, options?: { query?: Record<string, unknown> }) => {
-    if (path.endsWith('/linkee-community'))
-      return {
-        enabled: true,
-        account: linkedCommunityAccount,
-        expiresAt: communityExpiration(),
-        authorization: verifiedCommunityAuthorization,
-        credentialStorage: true
-      } as never;
-    if (path.endsWith('/markets/community/facets'))
-      return (facets ?? { platforms: [], publishers: [], tags: [] }) as never;
-    if (path.endsWith('/markets/community')) {
-      calls?.push({ ...options?.query });
-      return { configured: true, total: rows.length, plugins: rows } as never;
-    }
-    if (path === '/api/v1/skills/hub/installed')
-      return { data: installedRows ?? [] } as never;
-    throw new Error('Unexpected get: ' + path);
-  };
-}
-
-const communityFacets = {
-  platforms: [{ value: 'windows', count: 3 }],
-  publishers: [{ value: 'linkee-team', count: 4, label: '灵玑团队' }],
-  tags: [{ value: '编程', count: 12 }]
-};
-
 it('passes community directory sort and filters to the server and resets them from chips', async () => {
   const rows = [
-    { id: id(61), name: '编程助手', summary: '写代码', tags: ['编程'], version: null, detailUrl: 'https://example.org/61' }
+    {
+      id: id(61),
+      name: '编程助手',
+      summary: '写代码',
+      tags: ['编程'],
+      version: null,
+      detailUrl: 'https://example.org/61'
+    }
   ];
   const calls: Record<string, unknown>[] = [];
   vi.mocked(pluginApiGet).mockImplementation(
@@ -4902,7 +4871,9 @@ it('passes community directory sort and filters to the server and resets them fr
   expect(calls.at(-1)).toMatchObject({ sort: 'default', category: 'plugins' });
 
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '排序' }));
-  fireEvent.click(await screen.findByText('最近更新', { selector: '.ant-select-item-option-content' }));
+  fireEvent.click(
+    await screen.findByText('最近更新', { selector: '.ant-select-item-option-content' })
+  );
   await waitFor(() => expect(calls.at(-1)).toMatchObject({ sort: 'updated' }));
 
   fireEvent.click(screen.getByRole('button', { name: '筛选' }));
@@ -5096,9 +5067,9 @@ it('reviews blocking community findings in the install dialog instead of install
   fireEvent.click(await screen.findByRole('button', { name: '安装' }));
   const dialog = await screen.findByRole('dialog', { name: '审核技能安装' });
   expect(await within(dialog).findByText('入口包含未声明的命令')).toBeTruthy();
-  expect((within(dialog).getByRole('button', { name: '确认安装' }) as HTMLButtonElement).disabled).toBe(
-    true
-  );
+  expect(
+    (within(dialog).getByRole('button', { name: '确认安装' }) as HTMLButtonElement).disabled
+  ).toBe(true);
   expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions/preview', {
     sourceKey: 'community',
     remoteAssetId: id(64),
@@ -5138,9 +5109,11 @@ it('launches an installed community skill into a session', async () => {
   );
   mount('/market/skills?view=community');
   fireEvent.click(await screen.findByRole('button', { name: '使用' }));
-  expect(JSON.parse(screen.getByLabelText('navigation-state').textContent ?? 'null')).toMatchObject({
-    launchInstalledSkill: { skillId: id(902), revisionId: id(903), name: '报表核对' }
-  });
+  expect(JSON.parse(screen.getByLabelText('navigation-state').textContent ?? 'null')).toMatchObject(
+    {
+      launchInstalledSkill: { skillId: id(902), revisionId: id(903), name: '报表核对' }
+    }
+  );
 });
 
 it('uninstalls an installed community skill from the card menu', async () => {

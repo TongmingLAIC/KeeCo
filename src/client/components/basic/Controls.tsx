@@ -19,6 +19,7 @@ import { UnifiedSearchInput } from './UnifiedSearchInput';
 import './Controls.css';
 import './TabControls.css';
 import './optionControls.css';
+import '../ControlPresentations.css';
 
 export const ButtonDefaultType = createContext<'default' | 'text'>('default');
 const ButtonPresentationContext = createContext<

@@ -120,7 +120,7 @@ export function useGuides(enabled = true) {
   });
 }
 
-function catalogKey(pkg: PluginPackage) {
+export function catalogKey(pkg: PluginPackage) {
   return packageOrigin(pkg) === 'builtin' ? pluginCatalogKey(pkg) : undefined;
 }
 
@@ -191,14 +191,14 @@ function memberIcon(group: MemberGroup) {
 interface MemberGroup {
   label: string;
   origin: string;
-  items: (GuideItem & { child?: PluginGuide })[];
+  items: (GuideItem & { child?: PluginGuide; href?: string })[];
 }
 
 type Panel =
   | { kind: 'functions' }
   | { kind: 'usage' }
   | { kind: 'scope' }
-  | { kind: 'item'; item: GuideItem; group?: MemberGroup }
+  | { kind: 'item'; item: GuideItem & { href?: string }; group?: MemberGroup }
   | { kind: 'group'; group: MemberGroup };
 
 export function PluginGuideFeatures({ pkg }: { pkg: PluginPackage }) {
@@ -479,10 +479,11 @@ export function WorkflowFeatures({
   );
 }
 
-function GuideContent({
+export function GuideContent({
   entry,
   guides,
   compact = false,
+  live,
   declaredCount,
   usageOpen = false,
   onCloseUsage
@@ -490,10 +491,19 @@ function GuideContent({
   entry: PluginGuide;
   guides: PluginGuide[];
   compact?: boolean;
+  live?: {
+    access?: React.ReactNode;
+    permissions?: React.ReactNode;
+    examples?: React.ReactNode;
+    skills?: (GuideItem & { href?: string })[];
+    links?: CatalogOverview['featureLinks'];
+    operations?: React.ReactNode;
+  };
   declaredCount?: number | undefined;
   usageOpen?: boolean;
   onCloseUsage?: () => void;
 }) {
+  if (entry.key === 'knowledge-subscription') return null;
   const [selected, show] = useState<Panel>();
   const panel: Panel | undefined = usageOpen ? { kind: 'usage' } : selected;
   const go = useNavigate();
@@ -509,7 +519,8 @@ function GuideContent({
       origin: platform ? copy('宿主管理') : copy('随主插件提供'),
       items: children.map((child) => ({ title: child.name, description: child.summary, child }))
     });
-  if (entry.skills) groups.push({ label: copy('技能'), origin: memberOrigin, items: entry.skills });
+  const skills = live?.skills ?? entry.skills;
+  if (skills) groups.push({ label: copy('技能'), origin: memberOrigin, items: skills });
   if (entry.mcp) groups.push({ label: 'MCP', origin: memberOrigin, items: entry.mcp });
   const functions = entry.functions ?? entry.features;
   const icons = guideIcons(entry);
@@ -528,6 +539,7 @@ function GuideContent({
   };
   const openMember = (item: MemberGroup['items'][number], group: MemberGroup) => {
     if (item.child) go(guideHref(item.child.section, item.child.key));
+    else if (item.href) go(item.href);
     else openItem(item, group.items.length === 1 ? group : undefined);
   };
   const title =
@@ -558,14 +570,16 @@ function GuideContent({
       <ListItemButton
         variant="card"
         className="plugin-guide-member"
-        key={item.title}
+        key={item.href ?? item.title}
         aria-haspopup={item.child ? undefined : 'dialog'}
         onClick={() => openMember(item, group)}
       >
         <img src={memberIcon(group)} alt="" />
         <span>
           <strong>{item.title}</strong>
-          <span>{item.description}</span>
+          <span>
+            {panel?.kind === 'group' ? item.description : (item.preview ?? item.description)}
+          </span>
         </span>
         {(panel?.kind !== 'group' || item.child) && <ChevronRight size={16} aria-hidden />}
       </ListItemButton>
