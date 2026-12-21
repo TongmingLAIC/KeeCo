@@ -25,7 +25,7 @@ import {
   useKnowledgeChunks,
   useUpdateKnowledgeChunk
 } from '@keeco/plugins/knowledge/client/hooks';
-import { documentTypeLabel, documentStatusLabels } from './knowledgePresentation';
+import { documentTypeLabel, documentStatusLabels, formatBytes } from './knowledgePresentation';
 import { formatFullDateTime } from '@keeco/shared/domain';
 
 /**
@@ -108,6 +108,9 @@ export function KnowledgeChunksDrawer({
         <Space wrap>
           <span>{document.name}</span>
           <Tag variant="filled">{documentTypeLabel(document.mimeType)}</Tag>
+          {/* The document list renders sizeBytes as its "size" column; the drawer
+              must keep the file size instead of dropping it once a document is opened. */}
+          <span>{formatBytes(document.sizeBytes)}</span>
           <time className="knowledge-document-updated" dateTime={document.updatedAt}>
             {interfaceCopy('更新于 {{time}}', { time: formatFullDateTime(document.updatedAt) })}
           </time>
