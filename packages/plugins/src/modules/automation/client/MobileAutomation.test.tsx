@@ -82,6 +82,27 @@ it('keeps the task’s last run and creation time on the phone, matching the des
   expect(container.querySelector(`time[datetime="${task.createdAt}"]`)).not.toBeNull();
 });
 
+it('shows how the task was created on the phone settings, matching the desktop detail', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <MobileTaskSettings
+          task={{ ...task, source: 'agent_authored' }}
+          manage={false}
+          openManage={() => {}}
+          historyPath="/automations/history"
+          onEdit={() => {}}
+          actions={null}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  // The desktop detail names 来源 (手动/对话/智能体创建); the phone settings must
+  // not drop how the task came to exist.
+  expect(container.textContent).toContain('智能体创建');
+});
+
 it('presents the task requirement on the phone manage sheet, matching the desktop detail', () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
