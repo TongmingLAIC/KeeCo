@@ -103,6 +103,33 @@ it('shows how the task was created on the phone settings, matching the desktop d
   expect(container.textContent).toContain('智能体创建');
 });
 
+it('links the source session of a conversation-created task on the phone, matching the desktop detail', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <MobileTaskSettings
+          task={{
+            ...task,
+            source: 'conversation',
+            creationSession: { id: 'session-1', title: '创建它的会话' }
+          }}
+          manage={false}
+          openManage={() => {}}
+          historyPath="/automations/history"
+          onEdit={() => {}}
+          actions={null}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  // The desktop detail links the conversation that created the task; the phone
+  // settings must not drop that source session.
+  const link = container.querySelector('a[href="/session/session-1"]');
+  expect(link).not.toBeNull();
+  expect(link?.textContent).toContain('创建它的会话');
+});
+
 it('presents the task requirement on the phone manage sheet, matching the desktop detail', () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(

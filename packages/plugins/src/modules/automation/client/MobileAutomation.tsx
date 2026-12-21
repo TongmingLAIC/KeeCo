@@ -271,6 +271,20 @@ export function MobileTaskSettings({
             </small>
           </span>
         </div>
+        {task.creationSession && (
+          <Link to={'/session/' + encodeURIComponent(task.creationSession.id)}>
+            <span>
+              <img src={plan} alt="" />
+            </span>
+            <span>
+              {/* The desktop detail links the conversation that created the
+                  task; the phone settings must not drop that source session. */}
+              <strong>{copy('来源会话')}</strong>
+              <small>{task.creationSession.title.trim() || copy('未命名会话')}</small>
+            </span>
+            <img alt="" src={next} />
+          </Link>
+        )}
         <Link to={historyPath}>
           <span>
             <img src={history} alt="" />
