@@ -143,6 +143,15 @@ function ResourceList({
         owners.get(row.ownerAccountId) ?? <Identifier value={row.ownerAccountId} />
     },
     {
+      title: '创建时间',
+      key: 'created',
+      render: (row: Resource) => (
+        <time dateTime={row.createdAt} title={formatFullDateTime(row.createdAt)}>
+          {activityTime(row.createdAt)}
+        </time>
+      )
+    },
+    {
       title: '更新时间',
       key: 'updated',
       render: (row: Resource) => (
