@@ -397,7 +397,11 @@ export function MobileRuns({
               <span>
                 <strong>{run.automationName}</strong>
                 <small>{occurrenceTime(run.scheduledAt)}</small>
-                {run.startedAt && <small>{executionTime(run)}</small>}
+                {(run.startedAt || run.finishedAt) && (
+                  // executionTime renders a finishedAt-only run too; guarding on
+                  // startedAt alone dropped that run's time.
+                  <small>{executionTime(run)}</small>
+                )}
                 {(run.status === 'failed' || run.status === 'skipped') && run.reason && (
                   // The desktop AutomationResult and compact runs list show the
                   // reason for a failed/skipped run; the phone list must not
