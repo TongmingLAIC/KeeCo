@@ -14,7 +14,15 @@ const model = (patch: Partial<CompanionModel> = {}): CompanionModel => ({
   allowance: 0.8,
   asking: false,
   askError: '',
-  recap: { organized: true, decisions: ['周三提测'], actions: [], questions: [] },
+  recap: {
+    organized: true,
+    decisions: ['周三提测'],
+    actions: [],
+    questions: [],
+    requirements: [],
+    issues: [],
+    risks: []
+  },
   ...patch
 });
 const intents = () => ({
@@ -60,4 +68,33 @@ it('asks from the panel and closes with a recap once listening ends', () => {
   expect(screen.getByRole('region', { name: '友声收尾' }).textContent).toContain('周三提测');
   fireEvent.click(screen.getByRole('button', { name: '看完整记录' }));
   expect(actions.openRecord).toHaveBeenCalled();
+});
+
+it('keeps requirements, issues and risks in the recap, not only decisions', () => {
+  const actions = intents();
+  const view = render(<MeetingCompanionView model={model()} intents={actions} />);
+  view.rerender(
+    <MeetingCompanionView
+      model={model({
+        phase: 'ended',
+        recap: {
+          organized: true,
+          decisions: [],
+          actions: [],
+          questions: [],
+          requirements: ['导出要支持 CSV'],
+          issues: ['登录偶发超时'],
+          risks: ['第三方接口可能延期']
+        }
+      })}
+      intents={actions}
+    />
+  );
+  // The full record renders requirements/issues/risks (surfaces.tsx); the recap
+  // must keep them too and not claim the meeting had nothing worth recording.
+  const recap = screen.getByRole('region', { name: '友声收尾' });
+  expect(recap.textContent).toContain('导出要支持 CSV');
+  expect(recap.textContent).toContain('登录偶发超时');
+  expect(recap.textContent).toContain('第三方接口可能延期');
+  expect(recap.textContent).not.toContain('这场没有需要记下的结论');
 });
