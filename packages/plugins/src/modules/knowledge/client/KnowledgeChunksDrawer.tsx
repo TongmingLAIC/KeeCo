@@ -133,7 +133,11 @@ export function KnowledgeChunksDrawer({
           {interfaceCopy('文档完成解析并索引后，才能查看和编辑内容。当前状态：')}
           {document.status === 'parsing'
             ? interfaceCopy('解析中（{{v0}}%）', { v0: document.parseProgress })
-            : documentStatusLabels[document.status]}
+            : document.status === 'failed' && document.error
+              ? // The document list's status cell shows `status · error`; the
+                // drawer must keep the failure reason too.
+                `${documentStatusLabels[document.status]} · ${document.error}`
+              : documentStatusLabels[document.status]}
         </Typography.Paragraph>
       ) : null}
       <QueryState
