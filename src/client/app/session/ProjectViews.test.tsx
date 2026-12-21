@@ -805,6 +805,25 @@ it('shows the project session count and last update in its detail header', async
   expect(within(heading).getByText(/更新于/)).toBeTruthy();
 });
 
+it('dates when the project was created, not only when it last changed', async () => {
+  mocks.location.search = '?project=project-a&tab=settings';
+  mocks.get.mockResolvedValue({
+    project: {
+      ...project,
+      createdAt: '2026-10-01T00:00:00Z',
+      updatedAt: '2026-10-09T00:00:00Z'
+    }
+  });
+  render(
+    <MemoryRouter>
+      <ProjectDetails projectId={project.id} onAvailability={() => {}} />
+    </MemoryRouter>
+  );
+  // The header dates only the last update; the project read also returns
+  // createdAt, which the settings view must not drop.
+  expect(await screen.findByText(/创建于/)).toBeTruthy();
+});
+
 it('does not infer folder access from an imported agent path', async () => {
   mocks.get.mockResolvedValue({
     project: {
