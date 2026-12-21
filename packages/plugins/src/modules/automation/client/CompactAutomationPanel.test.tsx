@@ -105,6 +105,21 @@ it('shows the task permission in the compact detail, matching the desktop detail
   expect(screen.getByText(/请求批准/)).toBeTruthy();
 });
 
+it('dates when a change task last checked its source in the compact detail, matching the desktop detail', () => {
+  const checkedAt = '2026-12-20T01:30:00.000Z';
+  state.tasks = [
+    task('task-1', '变更监听', {
+      schedule: { kind: 'change', source: 'feishu', timezone: 'Asia/Shanghai' },
+      observation: { status: 'waiting', checkedAt }
+    })
+  ];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: /变更监听/ }));
+  // The desktop detail dates the last source check for a change task; the
+  // compact detail must not leave the wait undated.
+  expect(window.document.querySelector(`time[datetime="${checkedAt}"]`)).not.toBeNull();
+});
+
 it('names the execution target in the compact detail, matching the desktop detail', () => {
   state.tasks = [task('task-1', '每周简报', { agentId: 'agent-1' })];
   show();
