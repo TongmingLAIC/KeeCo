@@ -68,7 +68,7 @@ export function MeetingCompanionView({
 
   if (model.phase === 'ended') {
     if (!recap) return null;
-    const { decisions, actions, questions, organized } = model.recap;
+    const { decisions, actions, questions, requirements, issues, risks, organized } = model.recap;
     return (
       <section className="ys-companion ys-recap" aria-label="友声收尾">
         <header>
@@ -116,7 +116,42 @@ export function MeetingCompanionView({
             </ul>
           </div>
         ) : null}
-        {!decisions.length && !actions.length && !questions.length ? (
+        {requirements.length ? (
+          <div className="ys-recap-group">
+            <h3>需求</h3>
+            <ul>
+              {requirements.slice(0, 5).map((text, index) => (
+                <li key={index}>{text}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {issues.length ? (
+          <div className="ys-recap-group">
+            <h3>问题</h3>
+            <ul>
+              {issues.slice(0, 5).map((text, index) => (
+                <li key={index}>{text}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {risks.length ? (
+          <div className="ys-recap-group">
+            <h3>风险</h3>
+            <ul>
+              {risks.slice(0, 5).map((text, index) => (
+                <li key={index}>{text}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {!decisions.length &&
+        !actions.length &&
+        !questions.length &&
+        !requirements.length &&
+        !issues.length &&
+        !risks.length ? (
           <p className="ys-muted">
             {organized ? '这场没有需要记下的结论。' : '结论整理好之后会出现在完整记录里。'}
           </p>
