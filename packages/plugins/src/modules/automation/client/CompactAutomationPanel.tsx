@@ -106,13 +106,14 @@ export function CompactAutomationPanel({
                   }{' '}
                   · {new Date(run.scheduledAt).toLocaleString(interfaceLocale())}
                 </StatusNotice>
-                {run.startedAt && (
+                {(run.startedAt || run.finishedAt) && (
                   // The desktop run table has an 执行时间 column from
                   // startedAt/finishedAt; the compact runs list must not drop
-                  // when the run actually executed.
+                  // when the run actually executed, including a finishedAt-only
+                  // run.
                   <small>
                     {interfaceCopy('执行于 ')}
-                    <time dateTime={run.startedAt}>{executionTime(run)}</time>
+                    <time dateTime={run.startedAt ?? run.finishedAt}>{executionTime(run)}</time>
                   </small>
                 )}
                 {run.sessionId ? (
