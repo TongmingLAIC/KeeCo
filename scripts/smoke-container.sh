@@ -16,6 +16,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # All data and credentials are disposable. No host ports or shared volumes.
+# The isolated database is empty and has no concurrent writers.
 docker network create --internal "$network" >/dev/null
 docker run -d --name "$postgres" --network "$network" --network-alias postgres \
   --tmpfs /var/lib/postgresql/data:rw,size=512m \
@@ -33,7 +34,7 @@ until docker exec "$postgres" pg_isready -h 127.0.0.1 -U keeco -d keeco >/dev/nu
 done
 
 docker run --rm --network "$network" "$image" \
-  node apps/cli/dist/index.js db migrate --config deploy/container.yaml >/dev/null
+  node apps/cli/dist/index.js db migrate --allow-runtime-identity-rename --config deploy/container.yaml >/dev/null
 docker run -d --name "$api" --network "$network" --read-only --tmpfs /tmp \
   --cap-drop ALL --security-opt no-new-privileges --init \
   -e SMOKE_COOKIE="$name" "$image" sh -ec '
