@@ -155,6 +155,13 @@ export function CompactAutomationPanel({
                 }[selected.source]
               )}
             </small>
+            {/* The desktop detail and mobile manage sheet show a pinned model;
+                the compact detail must not drop it. */}
+            {selected.modelId && selected.modelId !== 'auto' && (
+              <small>
+                {interfaceCopy('模型')} · {selected.modelId}
+              </small>
+            )}
             {/* The desktop detail shows 完成后通知 and the mobile manage sheet
                 repeats it; the compact detail must not drop whether the owner is
                 notified. */}

@@ -138,6 +138,15 @@ it('shows how the task was created in the compact detail, matching the desktop d
   expect(screen.getByText(/智能体创建/)).toBeTruthy();
 });
 
+it('shows a pinned model in the compact detail, matching the desktop detail', () => {
+  state.tasks = [task('task-1', '每周简报', { modelId: 'gpt-x' })];
+  show();
+  fireEvent.click(screen.getByRole('button', { name: /每周简报/ }));
+  // The desktop detail and mobile manage sheet show the model when it is not
+  // 'auto'; the compact detail must not drop a pinned model.
+  expect(screen.getByText(/模型 · gpt-x/)).toBeTruthy();
+});
+
 it('shows the completion notification state in the compact detail, matching the desktop detail', () => {
   state.tasks = [task('task-1', '每周简报', { notifyOnCompletion: true })];
   show();
