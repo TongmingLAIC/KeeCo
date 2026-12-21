@@ -60,3 +60,27 @@ it('keeps the last update time in the compact detail, matching the desktop detai
   fireEvent.click(screen.getByRole('button', { name: /产品手册/ }));
   expect(window.document.querySelector('time[datetime="2026-12-15T02:30:00Z"]')).not.toBeNull();
 });
+
+it('marks a disabled base in the compact detail, matching the desktop detail', () => {
+  queries.list.mockReturnValue({
+    data: [{ ...base, enabled: false }],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  });
+  const Frame = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
+  render(
+    <MemoryRouter>
+      <CompactKnowledgePanel
+        Frame={Frame as never}
+        LayoutSwitch={() => null}
+        QueryMessage={({ children }: { children: React.ReactNode }) => <div>{children}</div>}
+        onLocationChange={() => {}}
+      />
+    </MemoryRouter>
+  );
+  // The desktop detail shows 状态: 已停用 for a disabled base; the compact detail
+  // must not read as active by omitting the state.
+  fireEvent.click(screen.getByRole('button', { name: /产品手册/ }));
+  expect(screen.getByText(/已停用/)).toBeTruthy();
+});
