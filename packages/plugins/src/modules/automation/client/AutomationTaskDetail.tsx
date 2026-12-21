@@ -17,7 +17,13 @@ import {
   type AutomationRunRecord,
   type AutomationTask
 } from './automationTaskModel';
-import { TaskStatus, RunStatus, nextOccurrenceText, occurrenceTime } from './AutomationDirectory';
+import {
+  TaskStatus,
+  RunStatus,
+  executionTime,
+  nextOccurrenceText,
+  occurrenceTime
+} from './AutomationDirectory';
 
 const { Text, Title } = Typography;
 
@@ -330,6 +336,12 @@ export function AutomationTaskDetail({
                 data.map((run) => (
                   <Link key={run.id} className="automation-recent-run" to={runPath(run.id)}>
                     <time dateTime={run.scheduledAt}>{occurrenceTime(run.scheduledAt)}</time>
+                    {(run.startedAt || run.finishedAt) && (
+                      // The desktop run table, mobile list and compact runs list
+                      // all show when the run actually executed; the detail's
+                      // recent-run row must not drop it.
+                      <time dateTime={run.startedAt ?? run.finishedAt}>{executionTime(run)}</time>
+                    )}
                     <RunStatus run={run} />
                     <ChevronRight size={16} aria-hidden />
                   </Link>
