@@ -474,4 +474,165 @@ describe('native operation transport', () => {
     });
     expect(receipts[0]?.usage).toBeUndefined();
   });
+
+  it('settles OpenAI Responses SSE error events and JSON failed/incomplete envelopes accurately', async () => {
+    const sseErrUrl = await serve((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+      res.write(
+        'event: response.created\ndata: {"type":"response.created","response":{"status":"in_progress"}}\n\n'
+      );
+      res.write(
+        'event: error\ndata: {"type":"error","code":"server_error","message":"upstream failed"}\n\n'
+      );
+      res.end();
+    });
+    const sseReceipts: NativeReceipt[] = [];
+    const sseRes = await executeNativeModel({
+      binding: { protocol: 'openai.responses', model: 'm', baseUrl: sseErrUrl, apiKey: 'test' },
+      request: { protocol: 'openai.responses', body: { stream: true } },
+      beforeDispatch: async () => {},
+      onSettled: async (r) => {
+        sseReceipts.push(r);
+      }
+    });
+    await new Response(sseRes.body).text();
+    expect(sseReceipts).toHaveLength(1);
+    expect(sseReceipts[0]).toMatchObject({
+      status: 'failed',
+      errorCode: 'provider_response_failed'
+    });
+
+    const jsonFailedUrl = await serve((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          id: 'resp_fail',
+          object: 'response',
+          status: 'failed',
+          error: { code: 'server_error', message: 'boom' }
+        })
+      );
+    });
+    const failedReceipts: NativeReceipt[] = [];
+    const failedRes = await executeNativeModel({
+      binding: { protocol: 'openai.responses', model: 'm', baseUrl: jsonFailedUrl, apiKey: 'test' },
+      request: { protocol: 'openai.responses', body: { input: 'hi' } },
+      beforeDispatch: async () => {},
+      onSettled: async (r) => {
+        failedReceipts.push(r);
+      }
+    });
+    await new Response(failedRes.body).text();
+    expect(failedReceipts[0]).toMatchObject({
+      status: 'failed',
+      errorCode: 'provider_response_failed'
+    });
+
+    const jsonIncUrl = await serve((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          id: 'resp_inc',
+          object: 'response',
+          status: 'incomplete',
+          error: null,
+          usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 }
+        })
+      );
+    });
+    const incReceipts: NativeReceipt[] = [];
+    const incRes = await executeNativeModel({
+      binding: { protocol: 'openai.responses', model: 'm', baseUrl: jsonIncUrl, apiKey: 'test' },
+      request: { protocol: 'openai.responses', body: { input: 'hi' } },
+      beforeDispatch: async () => {},
+      onSettled: async (r) => {
+        incReceipts.push(r);
+      }
+    });
+    await new Response(incRes.body).text();
+    expect(incReceipts[0]).toMatchObject({
+      status: 'truncated',
+      errorCode: 'provider_truncated',
+      usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 }
+    });
+  });
+
+  it('settles mid-stream error envelopes as failed even when followed by [DONE] or message_stop', async () => {
+    const chatUrl = await serve((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n');
+      res.write('data: {"error":{"message":"rate limit","type":"server_error"}}\n\n');
+      res.write('data: [DONE]\n\n');
+      res.end();
+    });
+    const chatReceipts: NativeReceipt[] = [];
+    const chatRes = await executeNativeModel({
+      binding: { protocol: 'openai.chat', model: 'm', baseUrl: chatUrl, apiKey: 'test' },
+      request: { protocol: 'openai.chat', body: { stream: true, messages: [] } },
+      beforeDispatch: async () => {},
+      onSettled: async (r) => {
+        chatReceipts.push(r);
+      }
+    });
+    await new Response(chatRes.body).text();
+    expect(chatReceipts[0]).toMatchObject({
+      status: 'failed',
+      errorCode: 'provider_response_failed'
+    });
+
+    const geminiUrl = await serve((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end('data: {"error":{"code":500,"message":"Internal error","status":"INTERNAL"}}\n\n');
+    });
+    const geminiReceipts: NativeReceipt[] = [];
+    const geminiRes = await executeNativeModel({
+      binding: {
+        protocol: 'gemini.generate_content',
+        model: 'm',
+        baseUrl: geminiUrl,
+        apiKey: 'test'
+      },
+      request: { protocol: 'gemini.generate_content', body: { contents: [] } },
+      beforeDispatch: async () => {},
+      onSettled: async (r) => {
+        geminiReceipts.push(r);
+      }
+    });
+    await new Response(geminiRes.body).text();
+    expect(geminiReceipts[0]).toMatchObject({
+      status: 'failed',
+      errorCode: 'provider_response_failed'
+    });
+
+    const anthropicUrl = await serve((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(
+        'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":15,"output_tokens":1}}}\n\n'
+      );
+      res.write(
+        'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n'
+      );
+      res.write('event: message_stop\ndata: {"type":"message_stop"}\n\n');
+      res.end();
+    });
+    const anthropicReceipts: NativeReceipt[] = [];
+    const anthropicRes = await executeNativeModel({
+      binding: {
+        protocol: 'anthropic.messages',
+        model: 'm',
+        baseUrl: anthropicUrl,
+        apiKey: 'test'
+      },
+      request: { protocol: 'anthropic.messages', body: { stream: true } },
+      beforeDispatch: async () => {},
+      onSettled: async (r) => {
+        anthropicReceipts.push(r);
+      }
+    });
+    await new Response(anthropicRes.body).text();
+    expect(anthropicReceipts[0]).toMatchObject({
+      status: 'failed',
+      errorCode: 'provider_response_failed'
+    });
+  });
 });
