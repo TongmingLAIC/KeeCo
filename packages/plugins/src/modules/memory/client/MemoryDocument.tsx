@@ -231,6 +231,9 @@ export function MemoryDocument<Draft extends { remove?: boolean }>({
               scope && memoryKindLabel(scope.kind),
               !active && interfaceCopy('只读'),
               document && hasContent && interfaceCopy(document.enabled ? '用于会话' : '已停用'),
+              // The recall preview and call records mark a private memory with
+              // "私密"; the document header must keep that fact too.
+              document?.private && interfaceCopy('私密'),
               document?.updatedAt &&
                 interfaceCopy('更新于 ') +
                   new Date(document.updatedAt).toLocaleDateString(interfaceLocale(), {
