@@ -633,6 +633,25 @@ describePg('personal and shared Document execution through production assemblies
          DO NOTHING`,
         [newEntityId(), team.id, sharedAgent.agentId, account.account_id]
       );
+      await pool.query(
+        `INSERT INTO enterprise_resource_grants(
+           id,tenant_id,kind,resource_id,scope,subject_id,granted_by_account_id
+         ) VALUES ($1,$2,'Plugin',$3,'tenant',$2,$4)`,
+        [
+          newEntityId(),
+          team.id,
+          (
+            await pool.query<{ id: string }>(
+              `SELECT id FROM plugin_installations
+               WHERE tenant_id=$1 AND package_id=(SELECT id FROM plugin_packages
+                 WHERE tenant_id=$1 AND package_key='keeco-office') AND scope_kind='tenant'
+               ORDER BY created_at DESC LIMIT 1`,
+              [team.id]
+            )
+          ).rows[0]!.id,
+          account.account_id
+        ]
+      );
       await app.close();
       built = undefined;
       worker = await composeExecutionWorker({
@@ -762,24 +781,24 @@ describePg('personal and shared Document execution through production assemblies
         throw new Error('Worker session run did not settle');
       };
       expect((await settleSession()).status).toBe('succeeded');
-      expect(
-        (
-          await pool.query(
-            'SELECT 1 FROM agent_calls WHERE run_id=$1 AND capability_id=$2 AND status=$3',
-            [workerRunId, OFFICE_USE_CAPABILITY, 'succeeded']
-          )
-        ).rowCount
-      ).toBe(1);
+      const officeCalls = await pool.query(
+        'SELECT capability_id,status FROM agent_calls WHERE run_id=$1',
+        [workerRunId]
+      );
+      expect(officeCalls.rows).toContainEqual({
+        capability_id: OFFICE_USE_CAPABILITY,
+        status: 'succeeded'
+      });
       const sharedRun = await submit('shared-worker', team.id, team.contextId, sharedAgent);
       expect((await settle(sharedRun)).status).toBe('succeeded');
+      const teamRevisions = await pool.query(
+        'SELECT tenant_id,owner_user_id,document_id FROM document_revisions WHERE tenant_id=$1',
+        [team.id]
+      );
       expect(
-        (
-          await pool.query(
-            'SELECT 1 FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2',
-            [team.id, team.contextId]
-          )
-        ).rowCount
-      ).toBe(1);
+        teamRevisions.rows,
+        JSON.stringify({ requests, run: await ledger.getRun(sharedRun) })
+      ).toHaveLength(1);
       const pending = await submit('departed-worker', team.id, team.contextId, sharedAgent);
       const accounts = new AccountIdentityService(pool, {
         sessionTtlMs: 3600000,

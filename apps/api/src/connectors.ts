@@ -392,6 +392,32 @@ export function registerConnectorRoutes(
       };
       reply.raw.once('close', closed);
       try {
+        const projectId = (parsed.data as Record<string, unknown>)['projectId'];
+        if (options.projects && typeof projectId === 'string') {
+          try {
+            await options.connections.authorizeUse(actor.tenantId, actor.userId, {
+              connectorId: selection.data.provider,
+              connectionId: selection.data.connectionId,
+              operations: [operation]
+            });
+          } catch (error) {
+            if (error instanceof ConnectionError && error.code === 'connector_scope_insufficient') {
+              sendError(request, reply, 403, error.code, error.message);
+              return reply;
+            }
+            sendError(request, reply, 404, 'connector_not_found', '仓库连接或项目不存在。');
+            return reply;
+          }
+          try {
+            await options.projects.get(actor, projectId);
+          } catch (error) {
+            if (error instanceof ProjectError && error.code === 'project_denied') {
+              sendError(request, reply, 403, error.code, error.message);
+              return reply;
+            }
+            throw error;
+          }
+        }
         return await options.connections.invoke(
           actor.tenantId,
           actor.userId,

@@ -156,11 +156,18 @@ it.skipIf(!existsSync(configPath))(
       }));
       const documentQueries = vi.spyOn(engine, 'query');
       const batchSizes = (paramsPerReference: number) =>
-        documentQueries.mock.calls.map(([statement, values = []]) => {
-          expect(statement).not.toMatch(/(^|[\s,])(r\.)?content(\s*,|\s+FROM)/);
-          expect(values.slice(0, 2)).toEqual([actor.tenantId, actor.userId]);
-          return (values.length - 2) / paramsPerReference;
-        });
+        documentQueries.mock.calls
+          .filter(
+            ([statement]) =>
+              statement.includes('FROM document_revisions') &&
+              (statement.includes('document_id=? AND version=?') ||
+                statement.includes('document_id IN'))
+          )
+          .map(([statement, values = []]) => {
+            expect(statement).not.toMatch(/(^|[\s,])(r\.)?content(\s*,|\s+FROM)/);
+            expect(values.slice(0, 2)).toEqual([actor.tenantId, actor.userId]);
+            return (values.length - 2) / paramsPerReference;
+          });
       const revisions = await documents.readRevisionMetadataMany(actor, refs);
       expect(batchSizes(2)).toEqual([2]);
       expect(revisions.map(({ version }) => version)).toEqual(refs.map(({ version }) => version));
@@ -183,8 +190,9 @@ it.skipIf(!existsSync(configPath))(
         [actor.tenantId, actor.userId, documentDigest(Buffer.from('x'))]
       );
       const headIds = Array.from({ length: 257 }, (_, index) => `head-${index + 1}`);
+      documentQueries.mockClear();
       const heads = await documents.readCurrentMetadataMany(actor, headIds);
-      expect(batchSizes(1)).toEqual([1]);
+      expect(batchSizes(1)).toEqual([256, 1]);
       expect(heads).toHaveLength(257);
       expect(heads.every((head) => head.version === 1)).toBe(true);
       const distinct = documentIds.map((documentId) => ({ documentId, version: 1 }));

@@ -25,7 +25,10 @@ import {
   type SqlSessionStore
 } from '@keeco/session';
 import type { AcceptSubmissionInput, SessionActorRef } from '@keeco/session';
-import { applyCurrentSessionColumns } from './helpers/legacy-session-schema.js';
+import {
+  applyCurrentSessionColumns,
+  dropCurrentSessionColumns
+} from './helpers/legacy-session-schema.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -610,6 +613,7 @@ describePg('PgSessionAdmission (US03 admission, evidence, control)', () => {
     const sql = await readFile(resolve('migrations/0164_unified_sessions.sql'), 'utf8');
     await pool.query(sql);
     const { rows } = await pool.query('SELECT current_schema() AS name');
+    await dropCurrentSessionColumns(pool);
     await migrate(pool, resolve('migrations'), rows[0].name);
     const admission = new PgSessionAdmission(pool);
     const draft = await admission.createDraft(TENANT, 'u1', 60 * 1000, new Date());

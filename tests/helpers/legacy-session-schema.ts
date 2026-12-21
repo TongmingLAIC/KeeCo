@@ -62,6 +62,7 @@ const STEPS: readonly AdditiveStep[] = [
   {
     file: '0389_session_agent_draft_targets.sql',
     undo: [
+      'ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_agent_draft_target_complete',
       `ALTER TABLE sessions DROP COLUMN IF EXISTS authoring_agent_id,
         DROP COLUMN IF EXISTS authoring_draft_version`
     ]
