@@ -342,6 +342,14 @@ function ApprovalHistoryCard({ decision }: { decision: CollaborationApprovalHist
           {decision.review.preview ? <pre>{decision.review.preview}</pre> : null}
         </Disclosure>
       ) : null}
+      {decision.risk ? (
+        // The pending card names 操作影响 from request.risk; the settled history
+        // must keep the same impact instead of dropping it.
+        <p className="collaboration-interaction-history-risk">
+          <span>{interfaceCopy('操作影响')}</span>
+          {decision.risk}
+        </p>
+      ) : null}
       {details.length ? (
         <dl className="collaboration-interaction-history-facts">
           {details.map((detail) => (
