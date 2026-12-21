@@ -179,6 +179,20 @@ it('shows how much open work each matter carries in the list', () => {
   expect(screen.getByText('待决定 1')).toBeTruthy();
 });
 
+it('shows the member count the list aggregates carry', () => {
+  mocks.data.data[0]!.aggregates = {
+    discussionCount: 0,
+    openTodoCount: 0,
+    pendingDecisionCount: 0,
+    memberCount: 4,
+    members: []
+  };
+  // The list already renders discussion, todo and decision counts from the same
+  // aggregates; it must not drop the member count.
+  page('/matters');
+  expect(screen.getByText('成员 4')).toBeTruthy();
+});
+
 it('submits search to the server instead of filtering a limited page locally', async () => {
   page('/matters?cursor=older-page');
   const input = screen.getByRole('searchbox', { name: '搜索事项' });

@@ -275,6 +275,14 @@ function MattersPage() {
                             })}
                           </span>
                         )}
+                        {item.aggregates && item.aggregates.memberCount > 0 && (
+                          <span>
+                            <UserRound size={13} aria-hidden />
+                            {interfaceCopy('成员 {{v0}}', {
+                              v0: String(item.aggregates.memberCount)
+                            })}
+                          </span>
+                        )}
                         <time dateTime={item.updatedAt}>
                           {interfaceCopy('更新于')}{' '}
                           {new Date(item.updatedAt).toLocaleString(interfaceLocale(), {
