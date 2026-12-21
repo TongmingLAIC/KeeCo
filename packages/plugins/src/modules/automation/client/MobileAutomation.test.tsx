@@ -43,6 +43,30 @@ it('keeps a run’s actual execution time on the phone, matching the desktop run
   expect(link?.textContent).toContain(executionTime(run));
 });
 
+it('shows why a run failed or was skipped on the phone, matching the desktop result', () => {
+  const skipped: AutomationRunRecord = {
+    ...run,
+    status: 'skipped',
+    reason: '任务已暂停，本次执行已跳过。'
+  };
+  const { container } = render(
+    <MemoryRouter>
+      <MobileRuns
+        tasks={[]}
+        runs={[skipped]}
+        runPath={(id) => `/automations/runs/${id}`}
+        detailPath={(id) => `/automations/${id}`}
+        avatar={() => undefined}
+      />
+    </MemoryRouter>
+  );
+  // The desktop AutomationResult and compact runs list show run.reason for a
+  // failed/skipped run; the phone list must not leave the reason unexplained.
+  expect(container.querySelector('.mobile-automation-runs a')?.textContent).toContain(
+    '任务已暂停，本次执行已跳过。'
+  );
+});
+
 const task = {
   id: 'task-1',
   name: '每周简报',
