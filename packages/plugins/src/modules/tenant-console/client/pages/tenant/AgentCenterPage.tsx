@@ -369,6 +369,9 @@ function AgentGrantSummary({
         <>
           <SemanticTag {...release} />
           {auth && <SemanticTag label={auth.label} color={auth.color} />}
+          {PUBLISHED.has(agent.releaseStatus ?? '') && agent.publishedAt && (
+            <span className="agent-catalog-meta">{formatActivityDateTime(agent.publishedAt)}</span>
+          )}
         </>
       }
       subtitle={presentCatalogSourceLine(agent)}
