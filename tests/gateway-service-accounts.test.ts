@@ -693,6 +693,159 @@ describe('rotation link §5 (memory)', () => {
     });
   });
 
+  it('rejects rotation links that widen a closed ([]) scope dimension to non-empty or unrestricted, while allowing closed-to-closed', async () => {
+    seedGrant();
+    const stack = makeStack();
+    const deadline = new Date(clock.now.getTime() + 3_600_000).toISOString();
+
+    // Closed endpoints ([]) -> non-empty endpoints (['chat']): must reject as scope_expansion.
+    await stack.keysStore.insert(
+      record({
+        id: 'gk_closed_ep_1',
+        serviceAccountId: ACCOUNT,
+        scopes: { names: ['models.read'], endpoints: [] }
+      })
+    );
+    await stack.keysStore.insert(
+      record({
+        id: 'gk_open_ep_chat',
+        serviceAccountId: ACCOUNT,
+        scopes: { names: ['models.read'], endpoints: ['chat'] }
+      })
+    );
+    await stack.transactor.within((tx) =>
+      stack.governedStore.markRotationDue(
+        TENANT,
+        ACCOUNT,
+        'gk_closed_ep_1',
+        deadline,
+        'gk_open_ep_chat',
+        tx
+      )
+    );
+    await expect(
+      stack.keys.verifyRotationLink({
+        tenantId: TENANT,
+        subjectId: ACCOUNT,
+        heldCredentialId: 'gk_closed_ep_1'
+      })
+    ).resolves.toMatchObject({
+      ok: false,
+      reason: 'scope_expansion',
+      proposedCredentialId: 'gk_open_ep_chat'
+    });
+
+    // Closed endpoints ([]) -> absent/unrestricted endpoints: must reject as scope_expansion.
+    await stack.keysStore.insert(
+      record({
+        id: 'gk_closed_ep_2',
+        serviceAccountId: ACCOUNT,
+        scopes: { names: ['models.read'], endpoints: [] }
+      })
+    );
+    await stack.keysStore.insert(
+      record({
+        id: 'gk_unrestricted_ep',
+        serviceAccountId: ACCOUNT,
+        scopes: { names: ['models.read'] }
+      })
+    );
+    await stack.transactor.within((tx) =>
+      stack.governedStore.markRotationDue(
+        TENANT,
+        ACCOUNT,
+        'gk_closed_ep_2',
+        deadline,
+        'gk_unrestricted_ep',
+        tx
+      )
+    );
+    await expect(
+      stack.keys.verifyRotationLink({
+        tenantId: TENANT,
+        subjectId: ACCOUNT,
+        heldCredentialId: 'gk_closed_ep_2'
+      })
+    ).resolves.toMatchObject({
+      ok: false,
+      reason: 'scope_expansion',
+      proposedCredentialId: 'gk_unrestricted_ep'
+    });
+
+    // Closed endpoints ([]) -> closed endpoints ([]): non-expanding, allowed.
+    await stack.keysStore.insert(
+      record({
+        id: 'gk_closed_ep_3',
+        serviceAccountId: ACCOUNT,
+        scopes: { names: ['models.read'], endpoints: [] }
+      })
+    );
+    await stack.keysStore.insert(
+      record({
+        id: 'gk_closed_ep_successor',
+        serviceAccountId: ACCOUNT,
+        scopes: { names: ['models.read'], endpoints: [] }
+      })
+    );
+    await stack.transactor.within((tx) =>
+      stack.governedStore.markRotationDue(
+        TENANT,
+        ACCOUNT,
+        'gk_closed_ep_3',
+        deadline,
+        'gk_closed_ep_successor',
+        tx
+      )
+    );
+    await expect(
+      stack.keys.verifyRotationLink({
+        tenantId: TENANT,
+        subjectId: ACCOUNT,
+        heldCredentialId: 'gk_closed_ep_3'
+      })
+    ).resolves.toMatchObject({
+      ok: true,
+      replacement: { id: 'gk_closed_ep_successor' }
+    });
+  });
+
+  it('rotate rejects non-finite overlapHours and unparseable held expiresAt', async () => {
+    seedGrant();
+    const stack = makeStack();
+    const active = await stack.governed.create(ACTOR, {
+      serviceAccountId: ACCOUNT,
+      name: 'active-key',
+      scopes: ['models.read']
+    });
+
+    for (const overlapHours of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      await expect(
+        stack.governed.rotate(ACTOR, active.key.id, { overlapHours })
+      ).rejects.toMatchObject({
+        name: 'GatewayKeyError',
+        code: 'gateway_key_invalid'
+      });
+    }
+
+    for (const [id, expiresAt] of [
+      ['gk_corrupt_expiry', 'not-a-timestamp'],
+      ['gk_empty_expiry', '']
+    ] as const) {
+      await stack.keysStore.insert(
+        record({
+          id,
+          serviceAccountId: ACCOUNT,
+          scopes: { names: ['models.read'] },
+          expiresAt
+        })
+      );
+      await expect(stack.governed.rotate(ACTOR, id, { overlapHours: 1 })).rejects.toMatchObject({
+        name: 'GatewayKeyError',
+        code: 'gateway_key_not_found'
+      });
+    }
+  });
+
   it('rejects nominations that are not the stored successor, and unknown or foreign rows', async () => {
     seedGrant();
     grants.set('t1/svc987654321', {

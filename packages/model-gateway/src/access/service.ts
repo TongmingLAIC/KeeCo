@@ -433,22 +433,33 @@ export class GatewayKeyService {
       if ((held.replacementKeyId ?? null) !== proposed.id) {
         return { ok: false, reason: 'no_link', proposedCredentialId: proposedId };
       }
-      // Non-expansion per dimension, legacy empty-array semantics: an empty
-      // HELD dimension is "no restriction recorded" (nothing to widen); a
-      // non-empty held dimension demands a non-empty, subset proposed one —
-      // dropping to empty would mean unrestricted, i.e. WIDER.
-      const dims: Array<[readonly string[] | null, readonly string[] | null]> = [
-        [keyArray(held.scopes, 'names'), keyArray(proposed.scopes, 'names')],
-        [keyArray(held.scopes, 'endpoints'), keyArray(proposed.scopes, 'endpoints')],
-        [keyArray(held.scopes, 'models'), keyArray(proposed.scopes, 'models')],
-        [keyArray(held.scopes, 'workspaces'), keyArray(proposed.scopes, 'workspaces')],
-        [keyArray(held.scopes, 'ipAllowlist'), keyArray(proposed.scopes, 'ipAllowlist')]
+      // Non-expansion per dimension matching GatewayAccess.assertScope():
+      // - undefined/null means unrestricted (nothing to widen on the held side,
+      //   but dropping a restricted held dimension to unrestricted widens).
+      // - [] means explicitly closed / deny-all (cannot widen to non-empty or
+      //   unrestricted; only [] -> [] preserves the closed restriction).
+      // - a non-empty held dimension requires a non-empty subset.
+      const dims: Array<[ScopeDimension, ScopeDimension]> = [
+        [scopeDimension(held.scopes, 'names'), scopeDimension(proposed.scopes, 'names')],
+        [scopeDimension(held.scopes, 'endpoints'), scopeDimension(proposed.scopes, 'endpoints')],
+        [scopeDimension(held.scopes, 'models'), scopeDimension(proposed.scopes, 'models')],
+        [scopeDimension(held.scopes, 'workspaces'), scopeDimension(proposed.scopes, 'workspaces')],
+        [scopeDimension(held.scopes, 'ipAllowlist'), scopeDimension(proposed.scopes, 'ipAllowlist')]
       ];
       for (const [heldDim, proposedDim] of dims) {
         if (heldDim === null || proposedDim === null) {
           return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
         }
-        if (heldDim.length === 0) continue;
+        if (heldDim === 'unrestricted') continue;
+        if (proposedDim === 'unrestricted') {
+          return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
+        }
+        if (heldDim.length === 0) {
+          if (proposedDim.length > 0) {
+            return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
+          }
+          continue;
+        }
         if (proposedDim.length === 0) {
           return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
         }
@@ -485,10 +496,15 @@ export class GatewayKeyService {
   }
 }
 
-/** Scope-array reader over the 0010 scopes jsonb convention. */
-function keyArray(scopes: Record<string, unknown>, key: string): string[] | null {
+type ScopeDimension = 'unrestricted' | readonly string[] | null;
+
+/**
+ * Scope-dimension reader over the 0010 scopes jsonb convention.
+ * Distinguishes absent/null ('unrestricted') from an explicit empty array ([] = closed).
+ */
+function scopeDimension(scopes: Record<string, unknown>, key: string): ScopeDimension {
   const value = scopes[key];
-  if (value === undefined || value === null) return [];
+  if (value === undefined || value === null) return 'unrestricted';
   if (!Array.isArray(value) || !value.every((entry) => typeof entry === 'string')) return null;
   return value;
 }
