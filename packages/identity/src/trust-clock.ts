@@ -144,3 +144,16 @@ export async function checkpointObservedExpiries(
   rememberPersistedFloor(db, targetFloor);
   return Number(results[0]?.changes ?? 0);
 }
+
+/**
+ * Epoch-based expiry comparison (fail-closed): unparseable timestamps or
+ * instants at/before `effective` are treated as expired so malformed or
+ * non-UTC offset values never bypass deadline checks via string ordering.
+ */
+export function isExpiredTimestamp(expiresAt: string, effective: string): boolean {
+  const expiresAtMs = Date.parse(expiresAt);
+  const effectiveMs = Date.parse(effective);
+  return (
+    !Number.isFinite(expiresAtMs) || !Number.isFinite(effectiveMs) || expiresAtMs <= effectiveMs
+  );
+}

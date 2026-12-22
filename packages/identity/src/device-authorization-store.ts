@@ -11,7 +11,12 @@ import {
 import { sqliteEngine, type StorageEngine } from '@keeco/storage/driver';
 import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
-import { effectiveTrustNow, trustFloorBump } from './trust-clock.js';
+import {
+  checkpointObservedExpiries,
+  effectiveTrustNow,
+  isExpiredTimestamp,
+  trustFloorBump
+} from './trust-clock.js';
 
 export interface DeviceAuthorizationOptions {
   now?: () => Date;
@@ -33,7 +38,7 @@ type CredentialState =
     }
   | { state: 'unknown' }
   | { state: 'blocked' }
-  | { state: 'expired' };
+  | { state: 'expired'; expiresAt: string };
 
 /**
  * The cross-device authorization plane. All mutations are single batches;
@@ -76,7 +81,8 @@ export class DeviceAuthorizationStore implements DeviceAuthorizationPort {
     if (!row) return { state: 'unknown' };
     if (row['blocked_at']) return { state: 'blocked' };
     const expiresAt = row['expires_at'] ? String(row['expires_at']) : null;
-    if (expiresAt && expiresAt <= effective) return { state: 'expired' };
+    if (expiresAt && isExpiredTimestamp(expiresAt, effective))
+      return { state: 'expired', expiresAt };
     return {
       state: 'valid',
       deviceId: String(row['device_id']),
@@ -90,8 +96,12 @@ export class DeviceAuthorizationStore implements DeviceAuthorizationPort {
   async resolveDevicePrincipal(input: {
     deviceKey: string;
   }): Promise<DeviceAuthorizationPrincipal | null> {
-    const { effective } = await effectiveTrustNow(this.engine, this.now);
-    const credential = await this.credentialState(input.deviceKey, effective);
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
+    const credential = await this.credentialState(input.deviceKey, trustTime.effective);
+    if (credential.state === 'expired') {
+      await checkpointObservedExpiries(this.engine, trustTime, [credential.expiresAt]);
+      return null;
+    }
     if (credential.state !== 'valid') return null;
     return {
       deviceId: credential.deviceId,
@@ -105,11 +115,14 @@ export class DeviceAuthorizationStore implements DeviceAuthorizationPort {
   async explainDeviceCredential(input: {
     deviceKey: string;
   }): Promise<DeviceCredentialDenial | null> {
-    const { effective } = await effectiveTrustNow(this.engine, this.now);
-    const credential = await this.credentialState(input.deviceKey, effective);
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
+    const credential = await this.credentialState(input.deviceKey, trustTime.effective);
     if (credential.state === 'valid') return null;
     if (credential.state === 'blocked') return 'credential_blocked';
-    if (credential.state === 'expired') return 'credential_expired';
+    if (credential.state === 'expired') {
+      await checkpointObservedExpiries(this.engine, trustTime, [credential.expiresAt]);
+      return 'credential_expired';
+    }
     return 'unknown_credential';
   }
 
@@ -119,11 +132,15 @@ export class DeviceAuthorizationStore implements DeviceAuthorizationPort {
     decision: CachedAuthorizationDecision;
     authorityTtlMs?: number;
   }): Promise<AuthorizationCacheSeed> {
-    const { effective } = await effectiveTrustNow(this.engine, this.now);
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
+    const { effective } = trustTime;
     const credential = await this.credentialState(input.deviceKey, effective);
     if (credential.state === 'unknown') return { stored: false, cause: 'unknown_credential' };
     if (credential.state === 'blocked') return { stored: false, cause: 'credential_blocked' };
-    if (credential.state === 'expired') return { stored: false, cause: 'credential_expired' };
+    if (credential.state === 'expired') {
+      await checkpointObservedExpiries(this.engine, trustTime, [credential.expiresAt]);
+      return { stored: false, cause: 'credential_expired' };
+    }
     const ttl = Math.min(input.authorityTtlMs ?? Number.MAX_SAFE_INTEGER, this.cacheTtlMs);
     // The hard deadline shrinks to the credential's own deadline when that
     // comes sooner — offline grace never outlives the credential.
@@ -159,13 +176,16 @@ export class DeviceAuthorizationStore implements DeviceAuthorizationPort {
     deviceKey: string;
     scopeKey: string;
   }): Promise<AuthorizationCacheLookup> {
-    const { effective } = await effectiveTrustNow(this.engine, this.now);
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
     // Credential first: a dead credential is a miss even with a live entry,
     // so revocation/rotation/merge beat the cache with no extra write.
-    const credential = await this.credentialState(input.deviceKey, effective);
+    const credential = await this.credentialState(input.deviceKey, trustTime.effective);
     if (credential.state === 'unknown') return { hit: false, cause: 'unknown_credential' };
     if (credential.state === 'blocked') return { hit: false, cause: 'credential_blocked' };
-    if (credential.state === 'expired') return { hit: false, cause: 'credential_expired' };
+    if (credential.state === 'expired') {
+      await checkpointObservedExpiries(this.engine, trustTime, [credential.expiresAt]);
+      return { hit: false, cause: 'credential_expired' };
+    }
     const row = (
       await this.engine.query(
         'SELECT allowed,reason,expires_at FROM identity_device_authorization_cache WHERE device_id=? AND scope_key=?',
@@ -174,7 +194,7 @@ export class DeviceAuthorizationStore implements DeviceAuthorizationPort {
     ).rows[0];
     if (!row) return { hit: false, cause: 'no_entry' };
     const expiresAt = String(row['expires_at']);
-    if (expiresAt <= effective) {
+    if (isExpiredTimestamp(expiresAt, trustTime.effective)) {
       // Housekeeping in the same breath as the miss: the stale row goes away.
       await this.engine.transaction([
         {
@@ -182,6 +202,7 @@ export class DeviceAuthorizationStore implements DeviceAuthorizationPort {
           params: [credential.deviceId, input.scopeKey]
         }
       ]);
+      await checkpointObservedExpiries(this.engine, trustTime, [expiresAt]);
       return { hit: false, cause: 'entry_expired' };
     }
     return {
