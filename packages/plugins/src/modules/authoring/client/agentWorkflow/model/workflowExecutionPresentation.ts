@@ -255,9 +255,25 @@ export function workflowObservationLinkageLabel(kind: string): string {
   return OBSERVATION_LINKAGE_LABELS[kind] ?? '扩展证据';
 }
 
-export function workflowObservationTimelineKindLabel(kind: string): string {
+const LEDGER_EVENT_TYPE_LABELS: Readonly<Record<string, string>> = {
+  'run.started': '开始执行',
+  'graph.transition': '推进执行',
+  'run.succeeded': '执行成功',
+  'run.failed': '执行失败',
+  'input.steered': '追加输入'
+};
+
+/**
+ * The server stamps every observation timeline row `kind:'execution'` and puts
+ * the real ledger event type beside it. Naming the row from `kind` alone would
+ * collapse run.started, graph.transition and run.succeeded/run.failed into the
+ * same constant label, so prefer the concrete type when it is present.
+ */
+export function workflowObservationTimelineKindLabel(kind: string, type?: string): string {
+  const typed = type ? LEDGER_EVENT_TYPE_LABELS[type] : undefined;
+  if (typed) return typed;
   const labels: Readonly<Record<string, string>> = {
-    execution: '执行启动',
+    execution: '执行事件',
     node_run: '节点运行',
     wait: '等待',
     human_task: '人工审批',
@@ -266,7 +282,18 @@ export function workflowObservationTimelineKindLabel(kind: string): string {
   return labels[kind] ?? OBSERVATION_LINKAGE_LABELS[kind] ?? '运行事件';
 }
 
-export function workflowObservationTimelineDetail(kind: string, detail?: string): string {
+export function workflowObservationTimelineDetail(
+  kind: string,
+  detail?: string,
+  type?: string
+): string {
+  if (type) {
+    if (type === 'run.started') return '已创建本次执行';
+    if (type === 'graph.transition') return '已推进到下一个节点';
+    if (type === 'run.succeeded') return '本次执行已完成';
+    if (type === 'run.failed') return '本次执行失败';
+    if (type === 'input.steered') return '已追加输入';
+  }
   if (kind === 'execution') return '已创建本次执行';
   if (kind === 'node_run') return workflowNodeKindLabel(detail ?? '');
   if (kind === 'checkpoint') return '已保存可恢复状态';

@@ -442,6 +442,21 @@ describe('workflow execution presentation', () => {
     expect(workflowFieldPolicyLabel('digest_only')).toBe('仅显示校验码');
   });
 
+  it('names an execution-kind timeline row by its real ledger type', () => {
+    // Every server-built observation timeline row shares kind:'execution'; only
+    // the real event type tells a start from a success or failure.
+    expect(workflowObservationTimelineKindLabel('execution', 'run.started')).toBe('开始执行');
+    expect(workflowObservationTimelineKindLabel('execution', 'graph.transition')).toBe('推进执行');
+    expect(workflowObservationTimelineKindLabel('execution', 'run.succeeded')).toBe('执行成功');
+    expect(workflowObservationTimelineKindLabel('execution', 'run.failed')).toBe('执行失败');
+    expect(workflowObservationTimelineDetail('execution', undefined, 'run.succeeded')).toBe(
+      '本次执行已完成'
+    );
+    expect(workflowObservationTimelineDetail('execution', undefined, 'run.failed')).toBe(
+      '本次执行失败'
+    );
+  });
+
   it('turns runtime failure codes into a concrete reason and next step', () => {
     expect(workflowFailurePresentation('child_workflow_failed')).toEqual({
       title: '子工作流执行失败',
