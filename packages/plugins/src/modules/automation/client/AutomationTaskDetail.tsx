@@ -353,6 +353,12 @@ export function AutomationTaskDetail({
                       <time dateTime={run.startedAt ?? run.finishedAt}>{executionTime(run)}</time>
                     )}
                     <RunStatus run={run} />
+                    {(run.status === 'failed' || run.status === 'skipped') && run.reason && (
+                      // The desktop run table, mobile list and compact runs list
+                      // all show run.reason for a failed/skipped run; the detail's
+                      // recent-run row must not leave it unexplained.
+                      <small className="automation-recent-run-reason">{run.reason}</small>
+                    )}
                     <ChevronRight size={16} aria-hidden />
                   </Link>
                 ))
