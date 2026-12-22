@@ -770,6 +770,8 @@ export interface WorkflowDebugNodeTrailItem {
   runId?: string;
   label: string;
   statusLabel: string;
+  /** Attempt count of the latest run; >1 means the node was retried. */
+  attemptNumber?: number;
   failed: boolean;
   ran: boolean;
 }
@@ -804,6 +806,7 @@ export function presentWorkflowDebugNodes(input: {
       runId: run.id,
       label: node.label,
       statusLabel,
+      attemptNumber: run.attemptNumber,
       failed: run.status === 'failed' || timeout,
       ran: true
     };

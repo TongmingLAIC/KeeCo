@@ -3,6 +3,7 @@ import {
   buildWorkflowNodeDisplayLabels,
   buildWorkflowNodeRunDisplayLabels,
   buildWorkflowRuntimeSnapshot,
+  presentWorkflowDebugNodes,
   terminalWorkflowNodeCount,
   workflowExecutionStatusPresentation,
   workflowFailurePresentation,
@@ -487,5 +488,38 @@ describe('workflow execution presentation', () => {
       title: '节点运行失败',
       guidance: '根据失败码检查节点配置；需要更多信息时打开执行详情。'
     });
+  });
+
+  it('carries each node run retry count into the debug trail', () => {
+    const trail = presentWorkflowDebugNodes({
+      nodes: [
+        { id: 'model', label: '调用模型' },
+        { id: 'end', label: '结束' }
+      ],
+      runs: [
+        {
+          id: 'run-model',
+          nodeId: 'model',
+          nodeKind: 'ModelCall',
+          pathId: 'path-model',
+          status: 'succeeded',
+          attemptNumber: 3,
+          version: 3
+        },
+        {
+          id: 'run-end',
+          nodeId: 'end',
+          nodeKind: 'End',
+          pathId: 'path-end',
+          status: 'succeeded',
+          attemptNumber: 1,
+          version: 1
+        }
+      ]
+    });
+    // The canvas names a retried node "第 N 次"; the debug trail must keep that
+    // count so a node that needed three attempts is not read as a first-try pass.
+    expect(trail.find((node) => node.nodeId === 'model')?.attemptNumber).toBe(3);
+    expect(trail.find((node) => node.nodeId === 'end')?.attemptNumber).toBe(1);
   });
 });

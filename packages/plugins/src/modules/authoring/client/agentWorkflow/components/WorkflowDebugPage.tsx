@@ -177,6 +177,9 @@ export function WorkflowDebugPage({
               onClick={() => setSelectedId(node.nodeId)}
             >
               {node.label} · {node.statusLabel}
+              {node.attemptNumber && node.attemptNumber > 1
+                ? ` · ${interfaceCopy('第 {{v0}} 次', { v0: String(node.attemptNumber) })}`
+                : ''}
             </Button>
           ))}
           <Button
