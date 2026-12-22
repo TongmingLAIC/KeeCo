@@ -44,6 +44,7 @@ import {
   MEETING_WHISPER_LIMITS,
   MEETING_WHISPER_POLICY,
   meetingCaptureIssueLabel,
+  meetingResearchStatusLabel,
   meetingSceneLabel,
   meetingWhisperKindLabel,
   meetingWhisperLevelLabel,
@@ -565,6 +566,14 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
                 onChange={(enabled) => void m.setResearch(enabled)}
               />
               <span>仅使用本会话内容和附件，可能产生模型费用。</span>
+              {/* The backend projects follow-up status on every read; show its
+                  progress rather than reducing follow-up to an on/off switch. */}
+              {m.record.research?.enabled && m.record.research.status ? (
+                <span role="status">
+                  {interfaceCopy('跟进状态')} ·{' '}
+                  {meetingResearchStatusLabel(m.record.research.status)}
+                </span>
+              ) : null}
               {m.researchError ? (
                 <StatusNotice as="span" tone="error" role="alert">
                   {m.researchError}
