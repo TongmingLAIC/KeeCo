@@ -133,6 +133,27 @@ it('keeps the task’s last run and creation time on the phone, matching the des
   expect(container.querySelector(`time[datetime="${task.createdAt}"]`)).not.toBeNull();
 });
 
+it('shows when the task was last edited on the phone settings, as the desktop detail does', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <MobileTaskSettings
+          task={task}
+          manage={false}
+          openManage={() => {}}
+          historyPath="/automations/history"
+          onEdit={() => {}}
+          actions={null}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  // The desktop detail surfaces 更新于 when the store bumps updatedAt; the phone
+  // settings must not drop when the task was last edited.
+  expect(container.querySelector(`time[datetime="${task.updatedAt}"]`)).not.toBeNull();
+});
+
 it('shows how the task was created on the phone settings, matching the desktop detail', () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const { container } = render(
