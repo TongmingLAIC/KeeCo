@@ -16,6 +16,7 @@ import {
   useKnowledgeBases
 } from '@keeco/plugins/knowledge/client/hooks';
 import { KnowledgeBaseDetail } from '@keeco/plugins/knowledge/client/KnowledgeBaseDetail';
+import { baseStatusLabels } from '@keeco/plugins/knowledge/client';
 import {
   KnowledgeBaseFormModal,
   type KnowledgeBaseFormValues
@@ -166,34 +167,45 @@ export default function KnowledgeHubPage() {
         .includes(search.trim().toLocaleLowerCase())
     )
     .sort((a, b) => (b.base.updatedAt ?? '').localeCompare(a.base.updatedAt ?? ''))
-    .map(({ base, scope }) => ({
-      id: scope + ':' + base.id,
-      baseId: base.id,
-      scope,
-      name: base.name,
-      icon: <spectrumIcons.knowledge size={24} />,
-      meta: [
-        interfaceCopy(scope === 'tenant' ? '团队知识库' : '个人知识库'),
-        base.updatedAt ? formatMaterialTime(base.updatedAt) : '',
-        interfaceCopy('{{v0}} 份', { v0: base.itemCount }),
-        base.enabled ? '' : interfaceCopy('已停用')
-      ]
-        .filter(Boolean)
-        .join(' · '),
-      type: interfaceCopy(scope === 'tenant' ? '团队知识库' : '个人知识库'),
-      source: interfaceCopy(scope === 'tenant' ? '团队知识库' : '我的知识库'),
-      modified: base.updatedAt ? formatMaterialTime(base.updatedAt) : undefined,
-      cells: {
-        // The detail and the compact preview mark a disabled base with 已停用;
-        // the desktop listing's content cell must not omit the state either.
-        content: [
+    .map(({ base, scope }) => {
+      // A base can be enabled yet still provisioning or failed; the detail
+      // header and the catalog row surface that status, so the merged listing
+      // must not read a failed base as healthy by leaving only the count.
+      const nonReady =
+        base.status === 'provisioning' || base.status === 'failed'
+          ? (baseStatusLabels[base.status] ?? base.status)
+          : '';
+      return {
+        id: scope + ':' + base.id,
+        baseId: base.id,
+        scope,
+        name: base.name,
+        icon: <spectrumIcons.knowledge size={24} />,
+        meta: [
+          interfaceCopy(scope === 'tenant' ? '团队知识库' : '个人知识库'),
+          base.updatedAt ? formatMaterialTime(base.updatedAt) : '',
           interfaceCopy('{{v0}} 份', { v0: base.itemCount }),
-          base.enabled ? '' : interfaceCopy('已停用')
+          base.enabled ? '' : interfaceCopy('已停用'),
+          nonReady
         ]
           .filter(Boolean)
-          .join(' · ')
-      }
-    }));
+          .join(' · '),
+        type: interfaceCopy(scope === 'tenant' ? '团队知识库' : '个人知识库'),
+        source: interfaceCopy(scope === 'tenant' ? '团队知识库' : '我的知识库'),
+        modified: base.updatedAt ? formatMaterialTime(base.updatedAt) : undefined,
+        cells: {
+          // The detail and the compact preview mark a disabled base with 已停用;
+          // the desktop listing's content cell must not omit the state either.
+          content: [
+            interfaceCopy('{{v0}} 份', { v0: base.itemCount }),
+            base.enabled ? '' : interfaceCopy('已停用'),
+            nonReady
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        }
+      };
+    });
 
   const emptyCatalog = !activeId && !search && !loading && !failures.length && !listed.length;
   const denialOnly = denied && !listed.length && !activeId;
