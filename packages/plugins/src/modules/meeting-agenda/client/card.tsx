@@ -108,6 +108,11 @@ export function AgendaEventCard({
         </div>
         <div className="meeting-agenda-home-content">
           <strong>{title ?? event.title}</strong>
+          {ended && (
+            // The row, timeline and agenda list layouts label a past event
+            // 已结束; the home card must not present a past event as upcoming.
+            <span className="meeting-agenda-ended">{interfaceCopy('已结束')}</span>
+          )}
           <p>
             {[
               event.location?.name,
