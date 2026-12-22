@@ -341,6 +341,38 @@ it('pins an archived snapshot while new analysis arrives and preserves its sourc
   expect(screen.queryByText('调查配置失败')).toBeNull();
 });
 
+it('shows an archived revision transcript coverage and capture interruptions', async () => {
+  const m = meeting();
+  m.record!.revisions = [
+    {
+      revision: 1,
+      at: '2026-10-24T10:00:00Z',
+      callId: 'call-one',
+      modelId: 'model-one',
+      through: 2,
+      final: false,
+      digest: structuredClone(m.record!.digest!),
+      captureIssues: []
+    },
+    {
+      revision: 2,
+      at: '2026-10-24T11:00:00Z',
+      callId: 'call-two',
+      modelId: 'model-two',
+      through: 3,
+      final: true,
+      digest: structuredClone(m.record!.digest!),
+      captureIssues: [{ captureId: 'capture-two', atMs: 4000, reason: 'speech' }]
+    }
+  ];
+  render(<MeetingRecordPane meeting={m} embedded />);
+  fireEvent.click(await screen.findByRole('tab', { name: '整理记录' }));
+  // The export renders each revision's transcript coverage and interruptions;
+  // the history pane must not drop them for the selected snapshot.
+  expect(await screen.findByText(/转写 1–3/)).toBeTruthy();
+  expect(screen.getByText(/语音服务中断，转写可能缺失/)).toBeTruthy();
+});
+
 it('loads history on demand and retries a failed read without claiming an empty archive', async () => {
   const m = meeting();
   const archive = {
