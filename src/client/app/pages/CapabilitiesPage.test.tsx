@@ -5533,12 +5533,18 @@ it('opens independent workflows on their original editor and installation receip
   expect(await screen.findByRole('heading', { name: '月结' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '运行工作流' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '卸载' })).toBeTruthy();
+  // The catalog read returns latestRelease.channel; the detail must name which
+  // channel is installed instead of only its date and notes.
+  expect(screen.getByText('发布渠道')).toBeTruthy();
+  expect(screen.getByText('正式版')).toBeTruthy();
   const update = vi
     .spyOn(workflowInstallationApi, 'update')
     .mockRejectedValue(new Error('unexpected update'));
   fireEvent.click(screen.getByRole('button', { name: '更新' }));
   const confirm = within(await screen.findByRole('dialog'));
   expect(confirm.getByText('补充核对步骤')).toBeTruthy();
+  expect(confirm.getByText('发布渠道')).toBeTruthy();
+  expect(confirm.getByText('正式版')).toBeTruthy();
   fireEvent.click(confirm.getByRole('button', { name: '取消' }));
   fireEvent.click(screen.getByRole('button', { name: '返回工作流目录' }));
   expect(screen.getByLabelText('location').dataset.key).toBe(listKey);
