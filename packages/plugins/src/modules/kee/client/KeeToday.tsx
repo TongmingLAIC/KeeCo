@@ -264,6 +264,7 @@ export function KeeToday({
                     to={'/session/' + encodeURIComponent(goal.sessionId)}
                   >
                     <span>{goal.objective}</span>
+                    {goal.title && <small>{goal.title}</small>}
                     <time dateTime={goal.updatedAt}>{time.format(new Date(goal.updatedAt))}</time>
                     <KeeBadge tone={goal.status === 'paused' ? 'warning' : 'success'}>
                       {copy(goal.status === 'paused' ? '已暂停' : '进行中')}
