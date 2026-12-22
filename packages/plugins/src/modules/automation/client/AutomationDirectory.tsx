@@ -95,6 +95,7 @@ export function TaskTable({
             <th scope="col">{interfaceCopy('任务名称')}</th>
             <th scope="col">{interfaceCopy('触发条件')}</th>
             <th scope="col">{interfaceCopy('下次执行')}</th>
+            <th scope="col">{interfaceCopy('上次执行')}</th>
             <th scope="col">{interfaceCopy('创建时间')}</th>
             <th scope="col">{interfaceCopy('状态')}</th>
             <th aria-hidden="true" />
@@ -123,6 +124,11 @@ export function TaskTable({
             const session = task.creationSession;
             const created = Number.isFinite(Date.parse(task.createdAt)) ? (
               <time dateTime={task.createdAt}>{occurrenceTime(task.createdAt)}</time>
+            ) : (
+              '—'
+            );
+            const last = task.lastRunAt ? (
+              <time dateTime={task.lastRunAt}>{occurrenceTime(task.lastRunAt)}</time>
             ) : (
               '—'
             );
@@ -159,9 +165,15 @@ export function TaskTable({
                   <small className="automation-narrow">
                     {interfaceCopy('创建于')} {created}
                   </small>
+                  {task.lastRunAt && (
+                    <small className="automation-narrow">
+                      {interfaceCopy('上次执行')} {last}
+                    </small>
+                  )}
                 </th>
                 <td className="automation-wide">{condition}</td>
                 <td className="automation-wide">{next}</td>
+                <td className="automation-wide">{last}</td>
                 <td className="automation-wide">{created}</td>
                 <td>
                   <TaskStatus enabled={task.enabled} />
