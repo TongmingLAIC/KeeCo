@@ -73,7 +73,7 @@ let requests: PendingResourceRequest[];
 const directory = {
   tenantId: 'enterprise',
   resources: [
-    { kind: 'Agent', id: 'shared', name: '销售助手' },
+    { kind: 'Agent', id: 'shared', name: '销售助手', description: '帮销售团队整理客户跟进记录' },
     { kind: 'Skill', id: 'shared', name: '周报汇总' },
     { kind: 'Plugin', id: 'plugin', name: '文档处理' },
     { kind: 'Mcp', id: 'mcp', name: '数据检索', binding: 'v2' },
@@ -130,6 +130,15 @@ it('separates permissions by kind for resources sharing an ID and restores filte
   fireEvent.click(button('返回资源授权'));
   expect(screen.queryByText('销售助手')).toBeNull();
   expect(button(/周报汇总.*管理授权/)).toBeTruthy();
+});
+
+it('keeps the resource description on its grant detail, as the resource list does', async () => {
+  mount();
+  expect(await screen.findByText('销售助手')).toBeTruthy();
+  // The resource list shows the resource description under its name; opening
+  // that resource's grant page must not drop it.
+  fireEvent.click(button(/销售助手.*管理授权/));
+  expect(await screen.findByText('帮销售团队整理客户跟进记录')).toBeTruthy();
 });
 
 it('binds an assignment to the selected version and tenant', async () => {
