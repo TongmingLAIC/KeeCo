@@ -71,6 +71,33 @@ it('shows the current account’s unsent text with a live confirmation, pin and 
   expect(guard).not.toHaveBeenCalled();
 });
 
+it('names the external agent and marks an archived session on the flat recent row', () => {
+  // The grouped directory (SessionDirectory) shows the external-agent badge and
+  // the 归档 marker for the same sessions; the flat recent row is the lone
+  // renderer that drops them.
+  const archived: SessionSummary = {
+    ...row,
+    lifecycle: 'archived',
+    externalAgent: { provider: 'claude-code' }
+  };
+  function Archived() {
+    const list = useMobileSessionList({ sessions: [archived], scope: 'test', active: true });
+    return (
+      <MobileSessionListContext value={list}>
+        <MobileRecentSessionRow session={archived} onClick={guard} />
+      </MobileSessionListContext>
+    );
+  }
+  render(
+    <MemoryRouter>
+      <Archived />
+    </MemoryRouter>
+  );
+  const link = within(screen.getByRole('link'));
+  expect(link.getByText('归档')).toBeTruthy();
+  expect(link.getByTitle(/Claude/)).toBeTruthy();
+});
+
 it('ignores another account’s draft and preserves the list URL on navigation', () => {
   saveSessionDraft('other', 'session:recent', '其他账号草稿');
   render(

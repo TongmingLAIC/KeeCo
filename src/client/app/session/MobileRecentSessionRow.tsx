@@ -10,6 +10,7 @@ import { mobileSessionTitle } from '../desktop/mobileSessionTitle';
 import { MobileSessionListContext, MobileSessionRow } from './MobileSessionList';
 import type { SessionActivityState } from './SessionActivityIndicator';
 import type { SessionSummary } from './types';
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { useSessionDraftPreview } from './useSessionDraftPreview';
 import './MobileRecentSessionRow.css';
 
@@ -49,6 +50,12 @@ export function MobileRecentSessionRow({
       >
         <span>
           <strong>{title}</strong>
+          {session.externalAgent && (
+            <NativeAgentBadge iconOnly fallback="keeco" source={session.externalAgent} />
+          )}
+          {session.lifecycle === 'archived' && (
+            <small className="mobile-session-archived">{interfaceCopy('归档')}</small>
+          )}
           {pinned && (
             <Pin size={14} strokeWidth={1.8} role="img" aria-label={interfaceCopy('已置顶')} />
           )}
