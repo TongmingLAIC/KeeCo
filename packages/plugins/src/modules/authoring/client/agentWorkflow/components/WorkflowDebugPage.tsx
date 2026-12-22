@@ -263,7 +263,7 @@ export function WorkflowDebugPage({
               ))}
               {effects.map((effect) => (
                 <li key={effect.id}>
-                  {interfaceCopy('外部操作')} · {effect.status}
+                  {effectClassLabel(effect.class)} · {effect.status}
                   {effect.failureCode
                     ? ` · ${workflowFailurePresentation(effect.failureCode).title}`
                     : ''}
@@ -389,6 +389,13 @@ function presentPayload(value: unknown): string {
   } catch {
     return '输出无法显示';
   }
+}
+
+/** Only non-`none` side effects are journaled; tell a retry-safe write from an unverifiable one. */
+function effectClassLabel(effectClass: string): string {
+  if (effectClass === 'idempotent') return interfaceCopy('可重复写入');
+  if (effectClass === 'external-unknown') return interfaceCopy('外部影响');
+  return interfaceCopy('外部操作');
 }
 
 export function workflowDebugTraceHref(sessionId?: string): string | undefined {
