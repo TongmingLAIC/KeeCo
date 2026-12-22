@@ -1120,6 +1120,8 @@ function MeetingRecordContent({
               <p className="sess-meeting-muted">
                 {interfaceCopy('模型 {{v0}}', { v0: archived.modelId })}
                 {' · '}
+                {interfaceCopy('调用 {{v0}}', { v0: archived.callId })}
+                {' · '}
                 {interfaceCopy('转写 1–{{v0}}', { v0: String(archived.through) })}
                 {archived.captureIssues.length
                   ? ' · ' +
