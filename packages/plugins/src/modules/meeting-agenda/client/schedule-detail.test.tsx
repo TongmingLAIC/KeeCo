@@ -89,3 +89,23 @@ it('marks a cancelled event in its detail, as the agenda card does', async () =>
   );
   expect(await screen.findByText('已取消')).toBeTruthy();
 });
+
+it('marks a calendar-missing event in its detail, as the agenda card does', async () => {
+  // The agenda card labels an event whose calendar was removed 暂不可用; opening
+  // its detail must not read as if the event were still reachable.
+  render(
+    <App>
+      <ScheduleDetail
+        event={{ ...event, calendarMissing: true }}
+        due={false}
+        busy={false}
+        canOpenSession={false}
+        onClose={() => {}}
+        onEdit={() => {}}
+        onOpenSession={() => {}}
+        onChanged={async () => {}}
+      />
+    </App>
+  );
+  expect(await screen.findByText('暂不可用')).toBeTruthy();
+});
