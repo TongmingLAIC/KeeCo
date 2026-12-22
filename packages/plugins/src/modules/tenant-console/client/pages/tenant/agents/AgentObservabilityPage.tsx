@@ -1336,7 +1336,14 @@ function WorkflowFailureDetail({
                 ...(effect?.attestation
                   ? [
                       { label: '核验结论', value: effectLabel(effect) },
-                      { label: '依据', value: effect.attestation.reason }
+                      { label: '依据', value: effect.attestation.reason },
+                      // The standalone (node-less) effect branch also shows who
+                      // recorded the attestation and when; a node-matched effect
+                      // must not drop that same evidence.
+                      {
+                        label: '记录',
+                        value: `${names.user(effect.attestation.decidedBy)} · ${formatFullDateTime(effect.attestation.decidedAt)}`
+                      }
                     ]
                   : []),
                 ...(unknown

@@ -376,6 +376,56 @@ describe('AgentObservabilityPage', () => {
     expect(screen.getAllByText(/模型调用超时/).length).toBeGreaterThan(1);
   });
 
+  it('shows the attestation recorder in a node-matched effect step, not just the standalone one', () => {
+    // An attested effect attached to a node run renders in the node-mapped step;
+    // the same attestation shown for a node-less effect includes a 记录 field with
+    // who recorded it and when. Both branches must surface it.
+    observation.nodeRuns = [
+      {
+        id: 'node-run-1',
+        nodeId: 'write-node',
+        nodeKind: 'PluginCall',
+        pathId: 'path-write',
+        status: 'succeeded',
+        attemptNumber: 1,
+        version: 1
+      }
+    ];
+    journal.effects = [
+      {
+        id: 'effect-attested',
+        nodeRunId: 'node-run-1',
+        class: 'external_write',
+        status: 'succeeded',
+        requestDigest: 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+        attemptNumber: 1,
+        version: 4,
+        createdAt: '2026-07-29T00:00:00Z',
+        updatedAt: '2026-07-29T00:01:00Z',
+        attestation: {
+          outcome: 'confirmed_applied',
+          reason: '供应商审计日志确认生效',
+          receiptRef: 'agent-attachment:receipt-file',
+          decidedBy: 'reviewer-1',
+          decidedAt: '2026-07-29T00:02:00Z'
+        }
+      }
+    ];
+    render(
+      <MemoryRouter
+        initialEntries={['/tenant/agent/observability?tid=tenant-1&execution=exec-failed-1']}
+      >
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('核验结论')).toBeTruthy();
+    expect(screen.getByText('依据')).toBeTruthy();
+    expect(screen.getByText('记录')).toBeTruthy();
+    expect(document.body.textContent).toContain('reviewer-1');
+  });
+
   it('distinguishes my pending action from another approver and links to the existing debug execution', () => {
     executions = [
       {
