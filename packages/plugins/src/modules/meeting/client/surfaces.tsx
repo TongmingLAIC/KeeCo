@@ -1105,6 +1105,21 @@ function MeetingRecordContent({
                 label: `${new Date(entry.at).toLocaleString()}${entry.final ? ' · 会后整理' : ''}`
               }))}
             />
+            {archived ? (
+              // The export names each revision's transcript coverage and
+              // interruptions; the history pane must not drop them either.
+              <p className="sess-meeting-muted">
+                {interfaceCopy('转写 1–{{v0}}', { v0: String(archived.through) })}
+                {archived.captureIssues.length
+                  ? ' · ' +
+                    interfaceCopy('采集中断 {{v0}} 次', {
+                      v0: String(archived.captureIssues.length)
+                    }) +
+                    ' · ' +
+                    meetingCaptureIssueLabel(archived.captureIssues[0]!.reason)
+                  : ''}
+              </p>
+            ) : null}
             {historyLoading ? <ContentState busy title={'正在读取整理记录…'} /> : null}
             {historyError ? (
               <StatusNotice as="p" tone="error" role="alert">
