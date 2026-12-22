@@ -120,6 +120,9 @@ describe('LoginEventsPage', () => {
     );
     expect(screen.getByText('刚刚')).toBeTruthy();
     expect(screen.queryByText('192.0.2.31')).toBeNull();
+    // The failure drawer names why a login failed (密码错误); the list is where
+    // a reviewer scans for anomalies, so the row must not drop the reason.
+    expect(screen.getByText('密码错误')).toBeTruthy();
     fireEvent.click(screen.getByText('user@example.org'));
     const drawer = within(await screen.findByRole('dialog'));
     expect(drawer.getByText('登录失败详情')).toBeTruthy();

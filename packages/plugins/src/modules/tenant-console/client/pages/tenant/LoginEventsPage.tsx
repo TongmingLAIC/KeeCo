@@ -267,6 +267,13 @@ export default function LoginEventsPage() {
                     </span>
                     <span className="login-result">
                       <LoginResultTag result={event.result} />
+                      {/* The failure drawer names why a login failed; the list is
+                          where a reviewer scans for anomalies and must not drop it. */}
+                      {event.result !== 'success' && event.reason && (
+                        <small className="login-result-reason">
+                          {loginReasonLabel(event.reason)}
+                        </small>
+                      )}
                     </span>
                   </ListItemButton>
                 ))}
