@@ -109,3 +109,23 @@ it('marks a calendar-missing event in its detail, as the agenda card does', asyn
   );
   expect(await screen.findByText('暂不可用')).toBeTruthy();
 });
+
+it('shows how the event came to exist, as the agenda card does', async () => {
+  // The agenda card labels a hand-entered event 手动整理 and a notification one
+  // 来自通知; the detail must not drop how the event was captured.
+  render(
+    <App>
+      <ScheduleDetail
+        event={{ ...event, evidence: 'manual' }}
+        due={false}
+        busy={false}
+        canOpenSession={false}
+        onClose={() => {}}
+        onEdit={() => {}}
+        onOpenSession={() => {}}
+        onChanged={async () => {}}
+      />
+    </App>
+  );
+  expect(await screen.findByText('手动整理')).toBeTruthy();
+});

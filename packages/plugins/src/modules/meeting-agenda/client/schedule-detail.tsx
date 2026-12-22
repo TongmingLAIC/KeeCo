@@ -257,6 +257,22 @@ export function ScheduleDetail({
             </div>
             <div>
               <dt>
+                <Folder size={20} strokeWidth={1.75} aria-hidden />
+                {interfaceCopy('记录方式')}
+              </dt>
+              <dd>
+                {/* The agenda card labels a hand-entered event 手动整理 and a
+                    notification one 来自通知; the detail must not drop how the
+                    event was captured. */}
+                {event.evidence === 'manual'
+                  ? interfaceCopy('手动整理')
+                  : event.evidence === 'notification'
+                    ? interfaceCopy('来自通知')
+                    : interfaceCopy('日历同步')}
+              </dd>
+            </div>
+            <div>
+              <dt>
                 <Repeat size={20} aria-hidden />
                 {interfaceCopy('重复')}
               </dt>
