@@ -1378,6 +1378,7 @@ function WorkflowFailureDetail({
                   title={node.title}
                   status={unknown ? '等待核验' : node.statusLabel}
                   meta={[
+                    node.iterationLabel ?? '',
                     node.attemptNumber ? `第 ${node.attemptNumber} 次尝试` : '',
                     node.latencyLabel ?? ''
                   ]
