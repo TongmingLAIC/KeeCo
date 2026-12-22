@@ -354,6 +354,13 @@ function cardTone(status: string) {
   return 'muted';
 }
 
+/** Only non-`none` side effects are journaled; tell a retry-safe write from an unverifiable one. */
+function effectClassLabel(effectClass: string): string {
+  if (effectClass === 'idempotent') return '可重复写入';
+  if (effectClass === 'external-unknown') return '外部影响';
+  return '外部操作';
+}
+
 function effectLabel(effect: WorkflowEffectJournalView) {
   if (effect.attestation)
     return effect.attestation.outcome === 'confirmed_applied' ? '已核验发生' : '已核验未发生';
@@ -1405,7 +1412,7 @@ function WorkflowFailureDetail({
                 <WorkflowEvidenceStep
                   key={effect.id}
                   tone={cardTone(pendingEffect(effect) ? 'unknown' : effect.status)}
-                  kind="外部操作"
+                  kind={effectClassLabel(effect.class)}
                   title={operationName(observation.data, effect)}
                   status={pendingEffect(effect) ? '等待核验' : effectLabel(effect)}
                   meta={`第 ${effect.attemptNumber} 次尝试`}
@@ -1438,11 +1445,8 @@ function WorkflowFailureDetail({
               ))}
             {pending.map((effect) => (
               <div className="workflow-execution-fact" key={effect.id}>
-                <span>外部操作</span>
-                <strong>
-                  {effect.class === 'external_write' && '外部写入 · '}
-                  {operationName(observation.data, effect)}
-                </strong>
+                <span>{effectClassLabel(effect.class)}</span>
+                <strong>{operationName(observation.data, effect)}</strong>
               </div>
             ))}
             {pending.length > 0 && (
