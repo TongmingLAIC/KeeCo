@@ -1328,6 +1328,10 @@ function WorkflowFailureDetail({
               const notStarted = ['pending', 'not_run', 'skipped', 'unrecorded'].includes(
                 node.status
               );
+              // A sub-workflow node reports its child execution's failure through
+              // childFailureCode; the session step list falls back to it, so the
+              // evidence panel must not read a failed child as healthy.
+              const failureCode = node.failureCode ?? node.childFailureCode;
               const fields = [
                 ...(effect?.attestation
                   ? [
@@ -1361,11 +1365,11 @@ function WorkflowFailureDetail({
                         : [])
                     ]
                   : []),
-                ...(node.failureCode && !unknown
+                ...(failureCode && !unknown
                   ? [
                       {
                         label: '失败',
-                        value: workflowFailurePresentation(node.failureCode).title
+                        value: workflowFailurePresentation(failureCode).title
                       }
                     ]
                   : [])
@@ -1613,6 +1617,10 @@ function WorkflowTrace({
           {nodes.map((node) => {
             const tone = cardTone(node.status);
             const Icon = tone === 'success' ? Check : tone === 'error' ? CircleX : Activity;
+            // A sub-workflow node surfaces its child execution's failure through
+            // childFailureCode; the session step list falls back to it, so the
+            // trace must not show a failed child as healthy.
+            const failureCode = node.failureCode ?? node.childFailureCode;
             return (
               <li key={node.id} data-tone={tone}>
                 <span className="execution-monitor-marker">
@@ -1624,8 +1632,7 @@ function WorkflowTrace({
                     {node.kindTitle} · {node.statusLabel}
                     {node.iterationLabel && ' · ' + node.iterationLabel}
                     {node.attemptNumber > 1 && ` · 第 ${node.attemptNumber} 次尝试`}
-                    {node.failureCode &&
-                      ' · ' + workflowFailurePresentation(node.failureCode).title}
+                    {failureCode && ' · ' + workflowFailurePresentation(failureCode).title}
                   </p>
                 </div>
                 <span className="execution-monitor-sub">{node.latencyLabel}</span>
