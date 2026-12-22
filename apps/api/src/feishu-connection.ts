@@ -38,11 +38,11 @@ const command = z.discriminatedUnion('action', [
 ]);
 export function mountFeishuConnection(
   app: FastifyInstance,
-  resolve: () => FeishuAuth | undefined,
+  resolve: (request?: FastifyRequest) => FeishuAuth | undefined | Promise<FeishuAuth | undefined>,
   accountFor: (request: FastifyRequest) => string | undefined
 ) {
-  const connection = () => {
-    const current = resolve();
+  const connection = async (request?: FastifyRequest) => {
+    const current = await resolve(request);
     if (!current) throw new PluginUnavailableError('飞书');
     return current;
   };
@@ -51,15 +51,17 @@ export function mountFeishuConnection(
     if (!id) throw fail(401, '需要有效账号。');
     return id;
   };
-  app.get('/api/v1/connectors/feishu', (request, reply) => {
+  app.get('/api/v1/connectors/feishu', async (request, reply) => {
     reply.header('cache-control', 'no-store');
-    return connection().status(account(request));
+    const id = account(request);
+    return (await connection(request)).status(id);
   });
-  app.get('/api/v1/connectors/feishu/calendars', (request, reply) => {
+  app.get('/api/v1/connectors/feishu/calendars', async (request, reply) => {
     reply.header('cache-control', 'no-store');
     const input = z.object({ connectionId: z.string().uuidv7() }).safeParse(request.query);
     if (!input.success) throw fail(400, '请选择飞书连接。');
-    return connection().calendars(account(request), input.data.connectionId);
+    const id = account(request);
+    return (await connection(request)).calendars(id, input.data.connectionId);
   });
   app.post('/api/v1/connectors/feishu', { logLevel: 'silent' }, async (request, reply) => {
     reply.header('cache-control', 'no-store');
@@ -76,20 +78,21 @@ export function mountFeishuConnection(
       parsed = command.safeParse(request.body);
     if (!parsed.success) throw fail(400, '飞书连接参数无效。');
     const input = parsed.data;
+    const service = await connection(request);
     switch (input.action) {
       case 'configure':
-        await connection().configure(id, {
+        await service.configure(id, {
           clientId: input.clientId,
           clientSecret: input.clientSecret
         });
         return { configured: true };
       case 'authorize':
-        return connection().beginWeb(id, input.connectionId, input.requestedScopes);
+        return service.beginWeb(id, input.connectionId, input.requestedScopes);
       case 'cancel':
-        await connection().cancel(id);
+        await service.cancel(id);
         return { cancelled: true };
       case 'disconnect':
-        await connection().disconnect(id, input.connectionId);
+        await service.disconnect(id, input.connectionId);
         return { disconnected: true };
     }
   });
@@ -100,7 +103,7 @@ export function mountFeishuConnection(
     async (request, reply) => {
       let success = false;
       try {
-        await connection().complete(request.query);
+        await (await connection()).complete(request.query);
         success = true;
       } catch {
         // Never reflect authorization codes or upstream error payloads into HTML/logs.

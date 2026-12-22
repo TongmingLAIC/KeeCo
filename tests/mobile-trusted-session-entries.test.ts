@@ -9,6 +9,13 @@ import { createContext, runInContext } from 'node:vm';
 import { createHash, randomBytes, webcrypto } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
+import {
+  mobileAccessRecord,
+  mobileDeviceActions,
+  mobileDeviceHosted,
+  personalDeviceKinds
+} from '@keeco/contracts/mobile-device';
+import { readDeviceOperations } from '../apps/mobile/host/device-operations.js';
 import { receiveMobileTransferredResult } from '@keeco/contracts/mobile-transfer';
 import { builtinModelServiceRegistrations } from '@keeco/contracts/omniroute/model-service-setup.generated';
 import { isEntityId, newEntityId } from '@keeco/ids';
@@ -199,6 +206,42 @@ const readSessions = (value: unknown): { sessionId: string; title: string }[] =>
   }));
 };
 
+function checkHealthCatalog(
+  platform: 'ios' | 'android',
+  actions: unknown,
+  packages: {
+    packageKey: string;
+    declaredCapabilities: { id: string }[];
+    summary?: unknown;
+    i18n?: unknown;
+  }[],
+  available: boolean
+) {
+  const expected = available ? ['health.steps', 'health.summary'] : [];
+  const key = '@keeco/plugins/' + platform + '-health';
+  const health = packages.filter((pkg) => pkg.packageKey.endsWith('-health'));
+  expect(health.map((pkg) => pkg.packageKey)).toEqual(available ? [key] : []);
+  expect((actions as string[]).filter((id) => id.startsWith('health.')).sort()).toEqual(expected);
+  expect(
+    packages
+      .flatMap((pkg) =>
+        pkg.declaredCapabilities
+          .filter(({ id }) => id.startsWith('health.'))
+          .map(({ id }) => pkg.packageKey + '/' + id)
+      )
+      .sort()
+  ).toEqual(expected.map((id) => key + '/' + id));
+  const common = packages.find(
+    (pkg) => pkg.packageKey === '@keeco/plugins/' + platform + '-device-actions'
+  )!;
+  expect(JSON.stringify([common.summary, common.i18n])).not.toMatch(/健康|health/iu);
+  if (available) {
+    const summary = JSON.stringify(health[0]!.summary);
+    expect(summary).toContain(platform === 'ios' ? 'HealthKit' : 'Health Connect');
+    expect(summary).not.toMatch(platform === 'ios' ? /Health Connect|Android/u : /HealthKit|iOS/u);
+  }
+}
+
 describe('trusted session/model entries are durable and authorized (phase 5b)', () => {
   it.each(['ios', 'android'] as const)(
     'binds the read-only file listing, version and search to the active owner on %s',
@@ -256,7 +299,123 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
   );
 
   it.each(['ios', 'android'] as const)(
-    'lists declared Office and meeting skills on %s without their instructions',
+    'revokes native handoffs with the %s installation and restores only approved scopes',
+    async (platform) => {
+      await withFile(async (path) => {
+        const sessions = new Map<string, Record<string, unknown>>();
+        const reopen = () =>
+          freshHost(path, Date.now(), undefined, nativeBytes().facility, platform, {
+            call(operation, raw) {
+              if (operation === 'describe')
+                return JSON.stringify({
+                  value: {
+                    actions:
+                      platform === 'ios'
+                        ? ['share.receive', 'systemSearch.set']
+                        : ['share.receive'],
+                    shareSession: true,
+                    systemSearchSession: platform === 'ios',
+                    handoffStops: true
+                  }
+                });
+              if (operation.endsWith('.session')) sessions.set(operation, JSON.parse(raw));
+              return JSON.stringify({ value: null });
+            }
+          });
+        let engine = await reopen();
+        const control = (input: unknown) => ok(engine.host, 'plugin.installations.control', input);
+        try {
+          const { ownerId } = await ok(engine.host, 'owner.bootstrap', null);
+          const active = { accountScope: ownerId, expiresAt: expect.any(Number) };
+          expect(sessions.get('share.session')).toEqual(active);
+          if (platform === 'ios')
+            expect(sessions.get('systemSearch.session')).toEqual({ stopped: true });
+          const { packages } = (await readCatalog(engine.host, 'plugin.packages.list')) as {
+            packages: { builtin?: string; digest: string }[];
+          };
+          const install = (builtin: string) =>
+            control({
+              action: 'install',
+              builtin,
+              digest: packages.find((pkg) => pkg.builtin === builtin)!.digest
+            });
+          const sharing = await install(platform + '-share');
+          const search = platform === 'ios' ? await install('ios-launcher') : null;
+          if (search) expect(sessions.get('systemSearch.session')).toEqual(active);
+          const paused = await control({
+            action: 'disable',
+            id: sharing.id,
+            expectedControlVersion: sharing.controlVersion
+          });
+          expect(sessions.get('share.session')).toEqual({ stopped: true });
+          await ok(engine.host, 'owner.current', null);
+          expect(sessions.get('share.session')).toEqual({ stopped: true });
+          await engine.close();
+          sessions.clear();
+          engine = await reopen();
+          await ok(engine.host, 'owner.bootstrap', null);
+          expect(sessions.get('share.session')).toEqual({ stopped: true });
+          if (search) {
+            expect(sessions.get('systemSearch.session')).toEqual(active);
+            await control({
+              action: 'disable',
+              id: search.id,
+              expectedControlVersion: search.controlVersion
+            });
+            expect(sessions.get('systemSearch.session')).toEqual({ stopped: true });
+          }
+          const restored = await control({
+            action: 'enable',
+            id: sharing.id,
+            expectedControlVersion: paused.controlVersion
+          });
+          expect(sessions.get('share.session')).toEqual(active);
+          await control({
+            action: 'revoke',
+            id: sharing.id,
+            expectedControlVersion: restored.controlVersion
+          });
+          expect(sessions.get('share.session')).toEqual({ stopped: true });
+          if (platform === 'android') {
+            await engine.close();
+            sessions.clear();
+            engine = await reopen();
+            await ok(engine.host, 'owner.bootstrap', null);
+            expect(sessions.get('share.session')).toEqual({ stopped: true });
+          }
+          const builtin = platform + '-share';
+          const catalog = (await readCatalog(engine.host, 'plugin.packages.list')) as {
+            packages: { builtin?: string; digest: string; reinstallAfter?: string }[];
+          };
+          const offer = catalog.packages.find((pkg) => pkg.builtin === builtin)!;
+          expect(offer.reinstallAfter).toBe(sharing.id);
+          expect(await install(builtin)).not.toHaveProperty('id');
+          const replace = {
+            action: 'install',
+            builtin,
+            digest: offer.digest,
+            reinstallAfter: offer.reinstallAfter
+          };
+          const replacement = await control(replace);
+          expect(replacement.observedState).toBe('installed_disabled');
+          expect(replacement.id).not.toBe(sharing.id);
+          expect(await control(replace)).not.toHaveProperty('id');
+          expect(sessions.get('share.session')).toEqual({ stopped: true });
+          await control({
+            action: 'enable',
+            id: replacement.id,
+            expectedControlVersion: replacement.controlVersion
+          });
+          expect(sessions.get('share.session')).toEqual(active);
+        } finally {
+          await engine.close();
+        }
+      });
+    }
+  );
+
+  it.each(['ios', 'android'] as const)(
+    'lists only the native file and sharing plugins for %s and keeps Office and meeting skills inactive until confirmed',
     async (platform) => {
       await withFile(async (path) => {
         const engine = await freshHost(
@@ -271,8 +430,15 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
               if (operation !== 'describe') throw new Error('unexpected device action');
               return JSON.stringify({
                 value: {
+                  shared: true,
+                  foldersSession: true,
                   actions: [
                     'media.pick',
+                    'file.pick',
+                    'file.export',
+                    'folders.read',
+                    'file.share',
+                    'share.receive',
                     'contact.pick',
                     'calendar.list',
                     'sms.compose',
@@ -285,49 +451,969 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         );
         try {
           await ok(engine.host, 'owner.bootstrap', null);
+          await ok(engine.host, 'runtime.ui.snapshot', null);
           type Release = { packageKey: string; packageId: string; digest: string };
           const { packages } = (await readCatalog(engine.host, 'plugin.packages.list')) as {
             packages: (Release & {
+              builtin?: string;
               declaredCapabilities: { id: string }[];
               contents?: { skills: { key: string }[] };
             })[];
           };
-          const installed = (await readCatalog(engine.host, 'plugin.installations.list')) as {
-            revision: Release;
-            installation: { observedState: string };
-          }[];
+          const installed = async () =>
+            (await readCatalog(engine.host, 'plugin.installations.list')) as {
+              revision: Release;
+              installation: { observedState: string };
+            }[];
           const operations = (key: string) =>
             packages
               .find((pkg) => pkg.packageKey === '@keeco/plugins/' + key)
               ?.declaredCapabilities.map((c) => c.id);
-          expect(operations('photos')).toEqual(['media.pick']);
-          expect(operations('calendar')).toEqual(['calendar.list']);
-          expect(operations('device-actions')).toEqual([
-            'phone.dial',
+          expect(operations('photos')).toBeUndefined();
+          expect(operations(platform + '-photos')).toEqual(['media.pick']);
+          expect(operations('calendar')).toBeUndefined();
+          expect(operations(platform + '-calendar')).toEqual(['calendar.list']);
+          expect(packages.find((pkg) => pkg.builtin === platform + '-calendar')).toMatchObject({
+            summary: {
+              'zh-CN': '按授权范围查找日程。',
+              en: 'Find events within your allowed scope.'
+            }
+          });
+          expect(packages.find((pkg) => pkg.builtin === platform + '-photos')).toMatchObject({
+            summary: { 'zh-CN': '只导入你选中的照片或视频，无需开放整个相册。' }
+          });
+          expect(operations(platform + '-files')).toEqual([
+            'file.pick',
+            'file.export',
+            'folders.read'
+          ]);
+          expect(operations(platform + '-share')).toEqual(['file.share', 'share.receive']);
+          const other = platform === 'ios' ? 'android' : 'ios';
+          expect(operations(other + '-files')).toBeUndefined();
+          expect(operations(other + '-share')).toBeUndefined();
+          expect(operations(platform + '-launcher')).toBeUndefined();
+          expect(operations(other + '-launcher')).toBeUndefined();
+          expect(operations('folders')).toBeUndefined();
+          expect(operations('device-actions')).toBeUndefined();
+          expect(operations(platform + '-dial')).toEqual(['phone.dial']);
+          expect(operations(platform + '-device-actions')).toEqual([
             'scope.read',
             'scope.write',
             'accesses.read'
           ]);
+          const describe = () => ok(engine.host, 'device.describe', {});
+          const described = await describe();
+          checkHealthCatalog(platform, described.actions, packages, false);
+          expect(described).toMatchObject({
+            shared: true,
+            actions: expect.arrayContaining(['file.pick', 'file.export', 'share.receive'])
+          });
+          expect(described.actions).not.toContain('files.export');
+          expect(
+            await ok(engine.host, 'device.start', {
+              action: 'files.export',
+              input: { attachmentId: newEntityId(), additionalAttachmentIds: [newEntityId()] }
+            })
+          ).toMatchObject({ ok: false, code: 'device_unavailable' });
+          const sharing = packages.find((pkg) => pkg.builtin === platform + '-share')!;
+          const shareInstallation = await ok(engine.host, 'plugin.installations.control', {
+            action: 'install',
+            builtin: sharing.builtin,
+            digest: sharing.digest
+          });
+          const paused = await ok(engine.host, 'plugin.installations.control', {
+            action: 'disable',
+            id: shareInstallation.id,
+            expectedControlVersion: shareInstallation.controlVersion
+          });
+          const disabled = await describe();
+          expect(disabled.shared).toBe(false);
+          expect(disabled.actions).toContain('file.pick');
+          expect(disabled.actions).not.toContain('share.receive');
+          await ok(engine.host, 'plugin.installations.control', {
+            action: 'enable',
+            id: shareInstallation.id,
+            expectedControlVersion: paused.controlVersion
+          });
+          expect(await describe()).toMatchObject({
+            shared: true,
+            actions: expect.arrayContaining(['share.receive'])
+          });
           for (const [key, skill, title] of [
             ['documents', 'builtin.office.excel-table', 'Excel 数据表'],
             ['meeting', 'builtin.meeting.meeting-review', '会议纪要核对']
           ]) {
-            const row = installed.find(
-              ({ revision }) => revision.packageKey === '@keeco/plugins/' + key
-            );
-            expect(row?.installation.observedState).toBe('active');
-            const entry = packages
-              .find(
-                (pkg) =>
-                  pkg.packageId === row?.revision.packageId && pkg.digest === row.revision.digest
-              )
-              ?.contents?.skills.find((item) => item.key === skill);
+            const packageKey = '@keeco/plugins/' + key;
+            const offer = packages.find((pkg) => pkg.packageKey === packageKey);
+            expect(offer).toMatchObject({ builtin: key, packageId: '' });
+            const entry = offer?.contents?.skills.find((item) => item.key === skill);
             expect(entry).toMatchObject({
               name: { 'zh-CN': title },
               summary: { en: expect.any(String) }
             });
             expect(entry).not.toHaveProperty('instruction');
+            const installation = async () =>
+              (await installed()).find(({ revision }) => revision.packageKey === packageKey);
+            expect(await installation()).toBeUndefined();
+            const request = { action: 'install', builtin: key, digest: offer!.digest };
+            await ok(engine.host, 'plugin.installations.control', request);
+            const row = await installation();
+            expect(row?.installation.observedState).toBe('active');
+            expect(row?.revision.digest).toBe(offer!.digest);
+            const current = (await readCatalog(engine.host, 'plugin.packages.list')) as {
+              packages: typeof packages;
+            };
+            const registered = current.packages.find(
+              (pkg) =>
+                pkg.packageId === row?.revision.packageId && pkg.digest === row.revision.digest
+            );
+            expect(registered?.contents?.skills.find((item) => item.key === skill)).toEqual(entry);
+            expect(registered).not.toHaveProperty('builtin');
           }
+        } finally {
+          await engine.close();
+        }
+      });
+    }
+  );
+
+  it.each(['ios', 'android'] as const)(
+    'binds the %s calendar and message receipts to their own installations without writing private content',
+    async (platform) => {
+      await withFile(async (path) => {
+        const starts: Record<string, unknown>[] = [];
+        let result: unknown;
+        let releasing: string | null = null;
+        const engine = await freshHost(
+          path,
+          Date.now(),
+          undefined,
+          nativeBytes().facility,
+          platform,
+          {
+            call(operation, payload) {
+              if (operation === 'describe')
+                return JSON.stringify({
+                  value: {
+                    actions: [
+                      'event.create',
+                      'calendar.create',
+                      'sms.compose',
+                      'contact.create',
+                      'contact.update',
+                      'contact.delete',
+                      'access.request',
+                      'access.select',
+                      'access.minimum',
+                      'access.expand',
+                      'contact.pick'
+                    ],
+                    calendarChooser: true
+                  }
+                });
+              if (operation === 'start') starts.push(JSON.parse(payload));
+              return JSON.stringify({
+                value:
+                  operation === 'start'
+                    ? starts.length
+                    : operation === 'poll'
+                      ? result
+                      : operation === 'release'
+                        ? releasing
+                        : null
+              });
+            }
+          }
+        );
+        try {
+          const call = (op: string, input: unknown) => ok(engine.host, op, input);
+          await call('owner.bootstrap', null);
+          const issue = async (action: string, input: unknown, response: unknown) => {
+            const job = await call('device.start', { action, input });
+            expect(job.id).toBeTruthy();
+            result = response;
+            const reply = await call('device.poll', job);
+            await call('device.cancel', job);
+            return reply;
+          };
+          const unsupported = platform === 'ios' ? 'sms' : 'reminders';
+          expect(
+            await call('device.start', {
+              action: 'access.request',
+              input: { permission: unsupported }
+            })
+          ).toMatchObject({ ok: false });
+          for (const action of ['scope.read', 'scope.write']) {
+            const job = await call('device.start', {
+              action,
+              input: { domain: 'sms', ...(action === 'scope.write' ? { scope: { days: 7 } } : {}) }
+            });
+            if (platform === 'ios') expect(job).toMatchObject({ ok: false });
+            else {
+              expect(job.id).toBeTruthy();
+              await call('device.cancel', job);
+            }
+          }
+          expect(starts).toHaveLength(0);
+          const limited = { domain: 'calendar', scope: { calendars: ['private-team-calendar'] } };
+          expect(await issue('scope.write', limited, null)).toMatchObject({
+            status: 'completed',
+            data: { scope: limited.scope }
+          });
+          expect(await issue('scope.read', { domain: 'calendar' }, null)).toMatchObject({
+            status: 'completed',
+            data: { scope: limited.scope }
+          });
+          const entry = await issue('accesses.read', { actions: ['scope.write'], limit: 1 }, null);
+          expect(entry.records).toMatchObject([
+            {
+              action: 'scope.write',
+              count: 0,
+              scope: {
+                domain: 'calendar',
+                selectedCount: 1,
+                previous: { domain: 'calendar', selectedCount: 'all' }
+              },
+              receipt: {
+                status: 'completed',
+                component: { packageKey: '@keeco/plugins/' + platform + '-device-actions' }
+              }
+            }
+          ]);
+          expect(JSON.stringify(entry)).not.toContain('private-team-calendar');
+          expect(starts).toHaveLength(0);
+          const event = {
+            title: 'private-event',
+            startAt: '2026-12-16T00:00:00+14:00',
+            endAt: '2026-12-17T00:00:00+14:00'
+          };
+          const selected = { ...event, chooseOnDevice: true, allDay: true };
+          expect(
+            await issue('event.create', selected, { status: 'completed', ref: 'hidden-id' })
+          ).toEqual({ status: 'completed', ref: 'hidden-id' });
+          expect(starts[0]).toMatchObject({
+            action: 'event.create',
+            input: { ...selected, startMs: Date.parse(event.startAt) }
+          });
+          expect(starts[0]).not.toHaveProperty('approved');
+          expect(await issue('event.create', selected, { status: 'completed' })).toEqual({
+            status: 'failed',
+            code: 'write_unverified'
+          });
+          expect(
+            await issue('event.create', selected, {
+              status: 'failed',
+              code: 'calendar_unavailable'
+            })
+          ).toEqual({ status: 'failed', code: 'calendar_unavailable' });
+          expect(await issue('calendar.create', event, { status: 'completed' })).toMatchObject({
+            status: platform === 'ios' ? 'completed' : 'opened'
+          });
+          const sms = { recipients: ['13800000001'], body: 'private-message' };
+          expect(await issue('sms.compose', sms, { status: 'completed' })).toEqual({
+            status: 'opened'
+          });
+          expect(await issue('sms.compose', sms, { status: 'cancelled' })).toEqual({
+            status: 'cancelled'
+          });
+          const waiting = await call('device.start', { action: 'event.create', input: selected });
+          releasing = 'write_unverified';
+          await call('device.cancel', waiting);
+          const recent = await call('device.start', {
+            action: 'accesses.read',
+            input: { actions: ['calendar.create', 'event.create', 'sms.compose'] }
+          });
+          const records = mobileAccessRecord
+            .array()
+            .parse((await call('device.poll', recent)).records);
+          expect(records).toHaveLength(7);
+          expect(records.find((r) => r.receipt?.requestId === waiting.id)?.receipt).toMatchObject({
+            status: 'failed',
+            failureCode: 'write_unverified'
+          });
+          for (const record of records)
+            expect(record.receipt).toMatchObject({
+              platform,
+              component: {
+                packageKey:
+                  '@keeco/plugins/' +
+                  platform +
+                  (record.action === 'sms.compose' ? '-sms' : '-calendar')
+              }
+            });
+          expect(new Set(records.map((r) => r.receipt?.component.installationId)).size).toBe(2);
+          expect(JSON.stringify(records)).not.toMatch(
+            /private-event|hidden-id|private-message|13800000001/
+          );
+          releasing = null;
+          const valid = { permission: 'camera', state: 'granted' };
+          expect(
+            await issue(
+              'access.request',
+              { permission: 'camera' },
+              { status: 'completed', data: valid }
+            )
+          ).toMatchObject({ status: 'completed', data: valid });
+          for (const state of ['denied', 'not-determined', 'unavailable']) {
+            expect(
+              await issue(
+                'access.request',
+                { permission: 'camera' },
+                { status: 'completed', data: { permission: 'camera', state } }
+              )
+            ).toEqual({
+              status: 'failed',
+              code: state === 'unavailable' ? 'device_unavailable' : 'permission_denied'
+            });
+          }
+          const minimums =
+            platform === 'ios'
+              ? { calendar: 'add', photos: 'add' }
+              : { calendar: 'read', contacts: 'read', location: 'approximate' };
+          for (const [permission, limitedTo] of Object.entries(minimums)) {
+            const data = { permission, state: 'limited', limitedTo };
+            expect(
+              await issue('access.minimum', { permission }, { status: 'completed', data })
+            ).toEqual({ status: 'completed', data });
+            expect(starts.at(-1)).toEqual({
+              action: 'access.minimum',
+              input: { permission },
+              accountScope: expect.any(String),
+              personal: true
+            });
+          }
+          const grants = await issue('accesses.read', { actions: ['access.minimum'] }, null);
+          expect(grants.records).toHaveLength(Object.keys(minimums).length);
+          for (const grant of mobileAccessRecord.array().parse(grants.records)) {
+            const expected = Object.entries(minimums).find(
+              ([name]) => name === grant.scope.permission
+            )?.[1];
+            expect(expected).toBeTruthy();
+            expect(grant.scope).toMatchObject({
+              requestedLevel: expected,
+              state: 'limited',
+              limitedTo: expected
+            });
+            expect(grant.receipt).toMatchObject({
+              status: 'completed',
+              platform,
+              source: { kind: 'manual' },
+              component: { packageKey: '@keeco/plugins/' + platform + '-device-actions' }
+            });
+          }
+          expect(
+            await call('device.start', {
+              action: 'access.minimum',
+              input: { permission: platform === 'ios' ? 'contacts' : 'photos' }
+            })
+          ).toMatchObject({ ok: false });
+          const discarded = await call('device.start', {
+            action: 'access.request',
+            input: { permission: 'camera' }
+          });
+          result = { status: 'completed', data: { permission: 'camera', state: 'denied' } };
+          releasing = 'completed';
+          expect(await call('device.cancel', discarded)).toMatchObject({ status: 'failed' });
+          const historyGrants = await issue('accesses.read', { actions: ['access.request'] }, null);
+          expect(mobileAccessRecord.array().parse(historyGrants.records)[0]).toMatchObject({
+            scope: { permission: 'camera', state: 'denied' },
+            receipt: { status: 'failed', failureCode: 'permission_denied' }
+          });
+          releasing = null;
+          const upgrade = { permission: 'calendar', from: 'read' };
+          if (platform === 'ios') {
+            expect(
+              await call('device.start', { action: 'access.expand', input: upgrade })
+            ).toMatchObject({ ok: false });
+          } else {
+            const action = 'access.expand';
+            for (const [permission, from, requestedLevel] of [
+              ['calendar', 'read', 'write'],
+              ['contacts', 'write', 'read'],
+              ['location', 'approximate', 'precise']
+            ]) {
+              const input = { permission, from };
+              const data = { permission, state: 'granted' };
+              expect(await issue(action, input, { status: 'completed', data })).toEqual({
+                status: 'completed',
+                data
+              });
+              expect(starts.at(-1)).toEqual({
+                action,
+                input,
+                personal: true,
+                accountScope: expect.any(String)
+              });
+              const expanded = await issue('accesses.read', { actions: [action] }, null);
+              expect(mobileAccessRecord.array().parse(expanded.records)[0]).toMatchObject({
+                scope: { permission, from, requestedLevel, state: 'granted' },
+                receipt: { status: 'completed', source: { kind: 'manual' } }
+              });
+            }
+            expect(
+              await issue(action, upgrade, {
+                status: 'completed',
+                data: {
+                  permission: 'calendar',
+                  state: 'limited',
+                  limitedTo: 'read',
+                  canExpand: true
+                }
+              })
+            ).toEqual({ status: 'failed', code: 'permission_denied' });
+            expect(await issue(action, upgrade, { status: 'opened' })).toMatchObject({
+              status: 'failed'
+            });
+          }
+          const scopes = platform === 'ios' ? ['photos', 'contacts'] : ['photos'];
+          for (const permission of scopes) {
+            expect(await issue('access.select', { permission }, { status: 'opened' })).toEqual({
+              status: 'opened'
+            });
+            expect(starts.at(-1)).toEqual({
+              action: 'access.select',
+              input: { permission },
+              accountScope: expect.any(String),
+              personal: true
+            });
+          }
+          expect(
+            await call('device.start', {
+              action: 'access.select',
+              input: { permission: platform === 'ios' ? 'calendar' : 'contacts' }
+            })
+          ).toMatchObject({ ok: false });
+          const picked = await issue('accesses.read', { actions: ['access.select'] }, null);
+          expect(picked.records).toHaveLength(scopes.length);
+          for (const record of mobileAccessRecord.array().parse(picked.records)) {
+            expect(scopes).toContain(record.scope.permission);
+            expect(record.receipt).toMatchObject({
+              status: 'opened',
+              component: { packageKey: '@keeco/plugins/' + platform + '-device-actions' }
+            });
+          }
+          const writes = [
+            ['contact.create', { name: 'Private Person' }],
+            ['contact.update', { ref: 'private-ref', organization: 'Private Org' }],
+            ['contact.delete', { ref: 'private-ref' }]
+          ] as const;
+          for (const [action, input] of writes) {
+            if (action !== 'contact.delete')
+              expect(await issue(action, input, { status: 'completed' })).toMatchObject({
+                status: 'failed',
+                code: 'write_unverified'
+              });
+            const pending = await call('device.start', { action, input });
+            expect(pending.id).toBeTruthy();
+            releasing = 'write_unverified';
+            await call('device.cancel', pending);
+            releasing = null;
+          }
+          const changes = await call('device.start', {
+            action: 'accesses.read',
+            input: { actions: writes.map(([a]) => a) }
+          });
+          const changed = mobileAccessRecord
+            .array()
+            .parse((await call('device.poll', changes)).records);
+          expect(changed).toHaveLength(5);
+          for (const item of changed)
+            expect(item.receipt).toMatchObject({
+              status: 'failed',
+              failureCode: 'write_unverified',
+              component: { packageKey: '@keeco/plugins/' + platform + '-contacts' }
+            });
+          expect(JSON.stringify(changed)).not.toMatch(/Private Person|Private Org|private-ref/);
+        } finally {
+          await engine.close();
+        }
+      });
+    }
+  );
+
+  it.each(['ios', 'android'] as const)(
+    'exports one batch of authorized %s attachments per request and records only confirmed copies',
+    async (platform) => {
+      await withFile(async (path) => {
+        const calls: { operation: string; input: Record<string, unknown> }[] = [];
+        let reply: unknown;
+        let handle = 0;
+        const engine = await freshHost(
+          path,
+          Date.now(),
+          undefined,
+          nativeBytes().facility,
+          platform,
+          {
+            call(operation, payload) {
+              if (operation === 'describe')
+                return JSON.stringify({
+                  value: { actions: ['file.export', 'files.export', 'file.share'] }
+                });
+              calls.push({ operation, input: JSON.parse(payload) });
+              const value = operation === 'start' ? ++handle : operation === 'poll' ? reply : null;
+              return JSON.stringify({ value });
+            }
+          }
+        );
+        try {
+          const call = (op: string, input: unknown) => ok(engine.host, op, input);
+          await call('owner.bootstrap', null);
+          const upload = async (name: string, data: string) => {
+            const { uploadId } = await call('attachment.begin', {
+              name,
+              mediaType: 'text/plain',
+              sizeBytes: 3
+            });
+            await call('attachment.append', { uploadId, offset: 0, data });
+            return (await call('attachment.commit', { uploadId })).id;
+          };
+          const first = await upload('private-a.txt', 'YWJj');
+          const second = await upload('private-b.txt', 'ZGVm');
+          const action = 'files.export';
+          const batch = { attachmentId: first, additionalAttachmentIds: [second] };
+          const issue = async (action: string, input: unknown, response: unknown) => {
+            reply = response;
+            const pending = await call('device.start', { action, input });
+            expect(pending.id).toBeTruthy();
+            const result = await call('device.poll', pending);
+            expect(await call('device.poll', pending)).toEqual(result);
+            await call('device.cancel', pending);
+            return result;
+          };
+          const incomplete = {
+            status: 'failed',
+            code: 'file_export_incomplete',
+            data: { exported: 1, total: 2 }
+          };
+          expect(await issue(action, batch, incomplete)).toEqual(incomplete);
+          expect(calls.filter(({ operation }) => operation === 'start')).toHaveLength(1);
+          expect(calls.filter(({ operation }) => operation === 'poll')).toHaveLength(1);
+          expect(
+            calls.filter(({ operation }) => operation === 'append').map(({ input }) => input.data)
+          ).toEqual(['YWJj', 'ZGVm']);
+          const presentations = () => calls.filter(({ operation }) => operation === 'present');
+          expect(presentations()).toMatchObject([
+            {
+              input: {
+                files: [
+                  { name: 'private-a.txt', sizeBytes: 3 },
+                  { name: 'private-b.txt', sizeBytes: 3 }
+                ]
+              }
+            }
+          ]);
+          expect(
+            await call('device.start', {
+              action,
+              input: { attachmentId: first, additionalAttachmentIds: [newEntityId()] }
+            })
+          ).toMatchObject({ ok: false });
+          expect(presentations()).toHaveLength(1);
+          const success = { status: 'completed', data: { exported: 2, total: 2 } };
+          expect(await issue(action, batch, success)).toEqual(success);
+          expect(await issue(action, batch, { status: 'cancelled' })).toEqual({
+            status: 'cancelled'
+          });
+          expect(
+            await issue(action, batch, { status: 'completed', data: { exported: 3, total: 3 } })
+          ).toEqual({
+            status: 'failed',
+            code: 'file_export_incomplete'
+          });
+          expect(
+            await issue('file.export', { attachmentId: first }, { status: 'completed' })
+          ).toEqual({ status: 'completed' });
+          expect(presentations().at(-1)?.input).toMatchObject({ name: 'private-a.txt' });
+          expect(presentations().at(-1)?.input).not.toHaveProperty('files');
+          const history = await issue('accesses.read', { actions: [action], limit: 20 }, null);
+          const records = mobileAccessRecord.array().parse(history.records);
+          const confirmed = records.filter((record) => record.count > 0);
+          expect(confirmed).toHaveLength(2);
+          expect(confirmed.find((record) => record.count === 1)).toMatchObject({
+            action,
+            scope: { resource: 'attachment', total: 2 },
+            receipt: {
+              source: { kind: 'manual' },
+              platform,
+              status: 'failed',
+              failureCode: 'file_export_incomplete',
+              component: { packageKey: '@keeco/plugins/' + platform + '-files' }
+            }
+          });
+          expect(confirmed.find((record) => record.count === 2)?.receipt?.status).toBe('completed');
+          expect(records.some((record) => record.receipt?.status === 'cancelled')).toBe(true);
+          for (const secret of ['private-a', 'private-b', 'YWJj', 'ZGVm', first, second])
+            expect(JSON.stringify(records)).not.toContain(String(secret));
+        } finally {
+          await engine.close();
+        }
+      });
+    }
+  );
+
+  it('offers only authorized iOS attachments to the mail and print sheets and retains no file names or draft content', async () => {
+    await withFile(async (path) => {
+      const calls: { operation: string; input: Record<string, unknown> }[] = [];
+      let reply: unknown;
+      let handle = 0;
+      const actions = ['mail.compose', 'print.pdf'];
+      const engine = await freshHost(path, Date.now(), undefined, nativeBytes().facility, 'ios', {
+        call(operation, raw) {
+          if (operation === 'describe')
+            return JSON.stringify({ value: { actions, multiMail: true, multiPrint: true } });
+          calls.push({ operation, input: JSON.parse(raw) });
+          const value = operation === 'start' ? ++handle : operation === 'poll' ? reply : null;
+          return JSON.stringify({ value });
+        }
+      });
+      try {
+        const call = (entry: string, input: unknown) => ok(engine.host, entry, input);
+        await call('owner.bootstrap', null);
+        const upload = async (name: string, content: string, mediaType = 'application/pdf') => {
+          const data = Buffer.from(content);
+          const { uploadId } = await call('attachment.begin', {
+            name,
+            mediaType,
+            sizeBytes: data.length
+          });
+          await call('attachment.append', { uploadId, offset: 0, data: data.toString('base64') });
+          return (await call('attachment.commit', { uploadId })).id;
+        };
+        const first = await upload('private-a.pdf', '%PDF-1.6\n');
+        const second = await upload('private-b.pdf', '%PDF-1.7\n');
+        const note = await upload('private-note.txt', 'abc', 'text/plain');
+        const issue = async (action: string, input: unknown, response?: unknown) => {
+          reply = response;
+          const job = await call('device.start', { action, input });
+          expect(job.id).toBeTruthy();
+          const result = await call('device.poll', job);
+          expect(await call('device.poll', job)).toEqual(result);
+          await call('device.cancel', job);
+          return result;
+        };
+        const sheets = () => calls.filter(({ operation }) => operation === 'present');
+        const mixed = { attachmentId: first, additionalAttachmentIds: [note] };
+        expect(await issue('print.pdf', mixed)).toEqual({ status: 'failed', code: 'invalid_pdf' });
+        expect(sheets()).toHaveLength(0);
+        const mail = {
+          to: 'recipient@example.org',
+          subject: 'private-subject',
+          body: 'private-text'
+        };
+        for (const action of actions) {
+          const draft = action === 'mail.compose';
+          const input = draft
+            ? { ...mail, ...mixed }
+            : { ...mixed, additionalAttachmentIds: [second] };
+          const before = sheets().length;
+          expect(
+            await call('device.start', {
+              action,
+              input: { ...input, additionalAttachmentIds: [newEntityId()] }
+            })
+          ).toMatchObject({ ok: false });
+          expect(sheets()).toHaveLength(before);
+          const success = draft
+            ? { status: 'completed', code: 'draft_saved' }
+            : { status: 'completed' };
+          const failure = {
+            status: 'failed',
+            code: draft ? 'mail_attachment_unavailable' : 'print_failed'
+          };
+          for (const response of [success, failure, { status: 'cancelled' }])
+            expect(await issue(action, input, response)).toEqual(response);
+          expect(sheets()).toHaveLength(before + 3);
+          expect(sheets().at(-1)?.input).toMatchObject({
+            files: [
+              { name: 'private-a.pdf', sizeBytes: 9 },
+              draft
+                ? { name: 'private-note.txt', sizeBytes: 3 }
+                : { name: 'private-b.pdf', sizeBytes: 9 }
+            ]
+          });
+        }
+        const records = mobileAccessRecord
+          .array()
+          .parse((await issue('accesses.read', { actions })).records);
+        for (const [action, name] of [
+          ['mail.compose', 'ios-mail'],
+          ['print.pdf', 'ios-print']
+        ]) {
+          const history = records.filter((row) => row.action === action);
+          for (const status of ['completed', 'cancelled', 'failed']) {
+            expect(history.find((row) => row.receipt?.status === status)).toMatchObject({
+              scope: { total: 2 },
+              receipt: {
+                source: { kind: 'manual' },
+                component: { packageKey: '@keeco/plugins/' + name }
+              }
+            });
+          }
+        }
+        for (const secret of ['private-', 'recipient@example.org', first, second, note])
+          expect(JSON.stringify(records)).not.toContain(String(secret));
+      } finally {
+        await engine.close();
+      }
+    });
+  });
+
+  it.each([
+    [
+      'android',
+      'android-usb',
+      'usb.pick',
+      {
+        device: { vendorId: 2, productId: 3, deviceClass: 1, interfaces: [] }
+      }
+    ],
+    ['ios', 'ios-music', 'music.status', { state: 'stopped' }],
+    ['android', 'android-media', 'mediaSessions.read', { sessions: [], truncated: false }],
+    ['ios', 'ios-launcher', 'systemSearch.status', { enabled: true, legacy: true }],
+    ['ios', 'ios-launcher', 'systemSearch.set', { enabled: true }],
+    ['android', 'android-launcher', 'launcher.status', { pinned: ['home', 'file'], widgets: 2 }]
+  ] as const)(
+    'honors disabling %s %s for direct requests and pending %s results',
+    async (platform, builtin, action, data) => {
+      await withFile(async (path) => {
+        let starts = 0;
+        let polls = 0;
+        const engine = await freshHost(
+          path,
+          Date.now(),
+          undefined,
+          nativeBytes().facility,
+          platform,
+          {
+            call(operation) {
+              if (operation === 'describe') return JSON.stringify({ value: { actions: [action] } });
+              if (operation === 'start') return JSON.stringify({ value: ++starts });
+              if (operation === 'poll') {
+                polls++;
+                return JSON.stringify({ value: { status: 'completed', data } });
+              }
+              return JSON.stringify({ value: null });
+            }
+          }
+        );
+        try {
+          const call = (op: string, input: unknown) => ok(engine.host, op, input);
+          const { ownerId } = await call('owner.bootstrap', null);
+          const { packages } = (await readCatalog(engine.host, 'plugin.packages.list')) as {
+            packages: { builtin?: string; digest: string }[];
+          };
+          const digest = packages.find((pkg) => pkg.builtin === builtin)!.digest;
+          const manage = (params: unknown) => call('plugin.installations.control', params);
+          const installed = await manage({ action: 'install', builtin, digest });
+          const input = action === 'systemSearch.set' ? { enabled: true } : {};
+          const target =
+            builtin.endsWith('-launcher') || action === 'usb.pick'
+              ? { ownerId, installationId: installed.id }
+              : undefined;
+          if (target) {
+            for (const stale of [{ ownerId: newEntityId() }, { installationId: newEntityId() }])
+              expect(
+                await call('device.start', { action, input, target: { ...target, ...stale } })
+              ).toMatchObject({
+                ok: false,
+                code: 'device_unavailable'
+              });
+            expect(starts).toBe(0);
+          }
+          const start = () =>
+            call('device.start', { action, input, ...(target ? { target } : {}) });
+          const pending = await start();
+          expect(pending.id).toBeTruthy();
+          const disabled = await manage({
+            action: 'disable',
+            id: installed.id,
+            expectedControlVersion: installed.controlVersion
+          });
+          expect((await call('device.describe', {})).actions).not.toContain(action);
+          expect(await start()).toMatchObject({ ok: false, code: 'device_unavailable' });
+          expect(starts).toBe(1);
+          await manage({
+            action: 'enable',
+            id: installed.id,
+            expectedControlVersion: disabled.controlVersion
+          });
+          expect(await call('device.poll', pending)).toMatchObject({
+            ok: false,
+            code: 'device_unavailable'
+          });
+          expect(polls).toBe(0);
+          const fresh = await start();
+          expect(await call('device.poll', fresh)).toMatchObject({ status: 'completed', data });
+          expect(starts).toBe(2);
+          expect(polls).toBe(1);
+          await call('device.cancel', fresh);
+        } finally {
+          await engine.close();
+        }
+      });
+    }
+  );
+
+  it('keeps only home requests on an older Android launcher bridge', async () => {
+    await withFile(async (path) => {
+      const actions = ['shortcut.pin', 'widget.pin', 'tile.add'];
+      const starts: unknown[] = [];
+      const engine = await freshHost(
+        path,
+        Date.now(),
+        undefined,
+        nativeBytes().facility,
+        'android',
+        {
+          call(operation, raw) {
+            if (operation === 'describe') return JSON.stringify({ value: { actions } });
+            if (operation === 'start') {
+              const { action, input } = JSON.parse(raw);
+              starts.push({ action, input });
+              return JSON.stringify({ value: starts.length });
+            }
+            return JSON.stringify({ value: null });
+          }
+        }
+      );
+      try {
+        const call = (op: string, input: unknown) => ok(engine.host, op, input);
+        const { ownerId } = await call('owner.bootstrap', null);
+        const { packages } = (await readCatalog(engine.host, 'plugin.packages.list')) as {
+          packages: {
+            builtin?: string;
+            digest: string;
+            summary: unknown;
+            declaredCapabilities: { id: string }[];
+          }[];
+        };
+        const offer = packages.find((item) => item.builtin === 'android-launcher')!;
+        expect(offer.declaredCapabilities.map(({ id }) => id).sort()).toEqual([...actions].sort());
+        expect(JSON.stringify(offer.summary)).not.toMatch(/新草稿|已固定|draft|pinned/iu);
+        expect((await call('device.describe', {})).actions).not.toContain('launcher.status');
+        const { id } = await call('plugin.installations.control', {
+          action: 'install',
+          builtin: offer.builtin,
+          digest: offer.digest
+        });
+        const target = { ownerId, installationId: id };
+        for (const action of actions) {
+          const start = (input: unknown) => call('device.start', { action, input, target });
+          expect(await start({ destination: 'file' })).toMatchObject({
+            ok: false,
+            code: 'device_unavailable'
+          });
+          const pending = await start({});
+          expect(pending.id).toBeTruthy();
+          await call('device.cancel', pending);
+        }
+        expect(starts).toEqual(actions.map((action) => ({ action, input: {} })));
+      } finally {
+        await engine.close();
+      }
+    });
+  });
+
+  it.each(['ios', 'android'] as const)(
+    'exposes only the %s device operations even if the native bridge reports both platforms',
+    async (platform) => {
+      await withFile(async (path) => {
+        const declared = readDeviceOperations(platform);
+        const actions = Object.keys(mobileDeviceActions)
+          .filter((action) => !(mobileDeviceHosted as readonly string[]).includes(action))
+          .concat('signals.pull');
+        const capabilities = {
+          actions,
+          shared: true,
+          foldersSession: true,
+          shareSession: true,
+          jobsSession: true,
+          multiShare: true,
+          photoBreakdown: true,
+          ...Object.fromEntries(personalDeviceKinds.map((kind) => [kind + 'Session', true]))
+        };
+        const engine = await freshHost(
+          path,
+          Date.now(),
+          undefined,
+          nativeBytes().facility,
+          platform,
+          {
+            call(operation) {
+              return JSON.stringify({ value: operation === 'describe' ? capabilities : null });
+            }
+          }
+        );
+        try {
+          await ok(engine.host, 'owner.bootstrap', null);
+          const available = await ok(engine.host, 'device.describe', {});
+          expect((available.actions as string[]).slice().sort()).toEqual(
+            [...declared.keys()].sort()
+          );
+          const { packages } = (await readCatalog(engine.host, 'plugin.packages.list')) as {
+            packages: {
+              packageKey: string;
+              name: unknown;
+              summary: { 'zh-CN': string; en: string };
+              i18n?: { translations: Record<string, { summary: string }> };
+              localizedTags: unknown;
+              publicActions: { id: string }[];
+              declaredCapabilities: { id: string }[];
+            }[];
+          };
+          const devicePackage = (domain: string) =>
+            packages.find((pkg) => pkg.packageKey === '@keeco/plugins/' + domain)!;
+          checkHealthCatalog(platform, available.actions, packages, true);
+          const launcher = devicePackage(platform + '-launcher');
+          expect(
+            devicePackage(platform === 'ios' ? 'android-launcher' : 'ios-launcher')
+          ).toBeUndefined();
+          expect(launcher.declaredCapabilities.map(({ id }) => id).sort()).toEqual(
+            platform === 'ios'
+              ? ['systemSearch.set', 'systemSearch.status']
+              : ['launcher.status', 'shortcut.pin', 'tile.add', 'widget.pin']
+          );
+          if (platform === 'ios') {
+            expect(launcher.summary).toContain('Spotlight');
+            expect(launcher.summary).toContain('不索引个人内容');
+          } else expect(launcher.summary['zh-CN']).toContain('新草稿');
+          const alarms = devicePackage(
+            platform === 'ios' ? 'ios-scheduled-notifications' : 'android-alarms'
+          );
+          const music = devicePackage(platform + '-music');
+          expect(devicePackage('calendar')).toBeUndefined();
+          expect(devicePackage('sms')).toBeUndefined();
+          const other = platform === 'ios' ? 'android' : 'ios';
+          expect(devicePackage(other + '-sms')).toBeUndefined();
+          expect(devicePackage(other + '-calendar')).toBeUndefined();
+          const calendar = devicePackage(platform + '-calendar');
+          expect(JSON.stringify(calendar.summary)).not.toContain('macOS');
+          expect(music.summary.en).toContain('music library');
+          expect(alarms.name).toMatchObject({
+            'zh-CN': platform === 'ios' ? 'iOS 定时通知' : 'Android 定时通知与系统计时器'
+          });
+          if (platform === 'ios') {
+            expect(JSON.stringify([alarms.localizedTags, alarms.summary, alarms.i18n])).not.toMatch(
+              /Android|计时器|倒计时|闹钟|[Tt]imer/u
+            );
+            expect(music.summary['zh-CN']).toContain('播放状态');
+            expect(devicePackage(platform + '-sms').summary['zh-CN']).not.toContain('查看');
+          } else {
+            expect(alarms.summary.en).toContain('timer');
+            expect(JSON.stringify([music.summary, music.i18n])).not.toMatch(/iOS|播放|playback/u);
+            expect(devicePackage(platform + '-sms').summary['zh-CN']).toContain('彩信');
+          }
+          const actual = packages.flatMap((pkg) =>
+            pkg.declaredCapabilities
+              .filter((op) => Object.hasOwn(mobileDeviceActions, op.id))
+              .map(({ id }) => pkg.packageKey + '/' + id)
+          );
+          expect(actual.sort()).toEqual(
+            [...declared]
+              .map(([action, { domain }]) => '@keeco/plugins/' + domain + '/' + action)
+              .sort()
+          );
         } finally {
           await engine.close();
         }

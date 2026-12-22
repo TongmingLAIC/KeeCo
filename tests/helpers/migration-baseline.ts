@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, copyFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, copyFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Pool } from 'pg';
@@ -43,4 +43,26 @@ export async function migrationFile(version: string): Promise<string> {
   const match = (await readdir(source)).find((name) => name.startsWith(`${version}_`));
   if (!match) throw new Error(`No migration with version ${version}`);
   return join(source, match);
+}
+
+// Keep the permission matrix pinned while exercising today's account, role and audit stores.
+export async function migrateIdentityStoreDependencies(
+  pool: Pool,
+  baseline: '0040' | '0049' | '0050'
+): Promise<void> {
+  for (const version of [
+    '0041',
+    '0044',
+    '0073',
+    '0076',
+    '0079',
+    '0110',
+    '0112',
+    '0113',
+    '0114',
+    '0368',
+    '0730'
+  ]) {
+    if (version > baseline) await pool.query(await readFile(await migrationFile(version), 'utf8'));
+  }
 }

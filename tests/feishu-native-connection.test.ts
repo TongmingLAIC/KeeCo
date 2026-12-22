@@ -21,6 +21,8 @@ import {
   createOAuthPkceAuthMethod,
   createDeviceCodeAuthMethod
 } from '@keeco/connections';
+import { createFeishuMcpConnector } from '../packages/plugins/src/modules/feishu/provider/mcp.js';
+import { catalogByName } from '../packages/plugins/src/modules/feishu/provider/catalog.js';
 import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 import { createFeishuNativeCalendarConnector } from '../packages/plugins/src/modules/feishu/provider/calendar.js';
 import { createFeishuApi } from '../packages/plugins/src/modules/feishu/connection/api.js';
@@ -42,7 +44,7 @@ const tokenBody = () => ({
   refresh_token_expires_in: 86400,
   scope: oauthScopes.join(' ')
 });
-async function fixture(profile: 'web' | 'desktop' = 'web') {
+async function fixture(profile: 'web' | 'desktop' = 'web', confidentialAppStorage = false) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-feishu-native-'));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const database = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
@@ -142,7 +144,8 @@ async function fixture(profile: 'web' | 'desktop' = 'web') {
     arch: 'arm64',
     publicIngress: true,
     loopbackCallback: false,
-    keystore: 'server-kms',
+    keystore: profile === 'web' ? 'server-kms' : 'keychain',
+    confidentialAppStorage,
     clis: {}
   };
   const app = await core.saveApp({
@@ -289,6 +292,62 @@ async function fixture(profile: 'web' | 'desktop' = 'web') {
     principal
   };
 }
+
+it.each(['web', 'desktop'] as const)(
+  'discovers and uses a live OAuth grant through the %s MCP host until disabled',
+  async (profile) => {
+    const f = await fixture(profile, profile === 'desktop');
+    const mcp = createFeishuMcpConnector();
+    const catalog = vi.fn(async (req: Request) => {
+      expect(req.url).toBe(mcp.publicCatalog!.baseUrl + 'manifest.json');
+      expect(req.headers.has('authorization')).toBe(false);
+      return new Response(null, { status: 503 });
+    });
+    mcp.publicCatalog!.transport.prepare = async () => ({ send: catalog });
+    f.registry.connector(mcp);
+    const connectionId = await f.connect();
+    const name = 'calendar.list';
+    const access = (enabled: boolean) =>
+      setConnectionModuleAccess(
+        f.credentials,
+        f.scope.tenantId,
+        connectionId,
+        catalogByName.get(name)!.id,
+        enabled
+      );
+    const invoke = (operationId: string, input: Record<string, unknown>) =>
+      f.service.invoke({
+        scope: f.scope,
+        principal: f.principal,
+        connectionId,
+        connectorId: 'feishu-mcp',
+        operationId,
+        input,
+        call: { runId: 'isolated-run', callId: newEntityId(), operationVersion: '1.0.0' }
+      });
+    await expect(invoke('discover', {})).resolves.toMatchObject({ output: { tools: [] } });
+    expect(catalog).not.toHaveBeenCalled();
+    await setConnectionModuleAccess(
+      f.credentials,
+      f.scope.tenantId,
+      connectionId,
+      'mcp-auto',
+      true
+    );
+    await expect(invoke('discover', { name })).resolves.toMatchObject({
+      output: { capability: 'connector.feishu-mcp.catalog-read', inputSchema: { type: 'object' } }
+    });
+    expect(f.state.sent).toHaveLength(0);
+    const args = { name, arguments: {} };
+    await expect(invoke('catalog-read', args)).resolves.toMatchObject({
+      output: { structuredContent: { calendar_list: [{ calendar_id: 'external-calendar' }] } }
+    });
+    expect(catalog).toHaveBeenCalledTimes(1);
+    await access(false);
+    await expect(invoke('catalog-read', args)).rejects.toThrow();
+    expect(f.state.sent).toHaveLength(1);
+  }
+);
 
 it('enforces KeeCo module denial at invocation and before network dispatch, even after OAuth renewal', async () => {
   const f = await fixture();
@@ -774,6 +833,8 @@ it.each([
   { expires_in: undefined },
   { expires_in: 0 },
   { expires_in: -1 },
+  { refresh_token: undefined },
+  { refresh_token: '   ' },
   { refresh_token_expires_in: undefined }
 ])('does not publish invalid OAuth token metadata %j', async (patch) => {
   const f = await fixture();
@@ -866,6 +927,11 @@ it.each([
   { status: 200, body: { ...tokenBody(), expires_in: 0 }, expectedStatus: 'active' },
   {
     status: 200,
+    body: { ...tokenBody(), refresh_token: undefined },
+    expectedStatus: 'reauth_required'
+  },
+  {
+    status: 200,
     body: { ...tokenBody(), refresh_token_expires_in: undefined },
     expectedStatus: 'active'
   }
@@ -888,6 +954,24 @@ it.each([
     });
   }
 );
+
+it('requests consent again for a historical offline grant missing its sealed refresh token', async () => {
+  const f = await fixture();
+  const { id } = await f.completeOAuth();
+  await f.credentials.modifyRecord(f.scope.tenantId, credentialKey('connection', id), (stored) => {
+    const { refreshToken: _unused, ...rest } = stored as Record<string, unknown>;
+    return rest;
+  });
+  f.state.sent.length = 0;
+  expect(
+    await f.refresh.refresh({ tenantId: f.scope.tenantId, connectionId: id, expectedRevision: 1 })
+  ).toBeNull();
+  expect(f.state.sent).toHaveLength(0);
+  expect(await f.core.connectionOf(id)).toMatchObject({
+    status: 'reauth_required',
+    credentialRevision: 1
+  });
+});
 
 it('drops the consumed refresh grant and persists narrowed permissions when offline access is removed', async () => {
   const f = await fixture();

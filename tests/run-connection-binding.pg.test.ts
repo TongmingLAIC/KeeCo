@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { expectWaitingOn } from './helpers/expect-blocked-query.js';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
@@ -60,19 +61,7 @@ test('pins one connection across PostgreSQL hosts and refuses a claimant whose l
         settled = true;
       });
       try {
-        const deadline = Date.now() + 3000;
-        let waiting = false;
-        while (Date.now() < deadline) {
-          const locks = await pool.query(`SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid()
-            AND wait_event_type='Lock' AND query LIKE 'SELECT * FROM agent_attempts WHERE id=%FOR UPDATE'
-            AND query_start > clock_timestamp()-interval '5 seconds'`);
-          if (locks.rowCount) {
-            waiting = true;
-            break;
-          }
-          await new Promise((resolve) => setTimeout(resolve, 10));
-        }
-        expect(waiting).toBe(true);
+        await expectWaitingOn(blocker);
         expect(settled).toBe(false);
         await blocker.query('SELECT pg_sleep(0.65)');
         const expiry = await blocker.query(
@@ -173,19 +162,7 @@ test.each(['scope', 'lock', 'history', 'digest'] as const)(
           (value) => ({ value }),
           (error) => ({ error })
         );
-        const deadline = Date.now() + 3000;
-        let waiting = false;
-        while (Date.now() < deadline) {
-          const locks = await pool.query(
-            "SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'SELECT * FROM agent_attempts WHERE id=%AND run_id=%FOR UPDATE'"
-          );
-          if (locks.rowCount) {
-            waiting = true;
-            break;
-          }
-          await new Promise((resolve) => setTimeout(resolve, 10));
-        }
-        expect(waiting).toBe(true);
+        await expectWaitingOn(holder);
         let lockError: unknown = null;
         try {
           // Same lock order as applyReceipt/recoverExpired: attempt, then call, then run.

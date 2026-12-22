@@ -86,6 +86,22 @@ function mount(refresh: number, selectedDeviceId?: string) {
 function reply(devices: RemoteSessionGroup[]) {
   return { groups: devices };
 }
+it.each([401, 403, 404, 410])(
+  'stops polling refused device access (%s) until manual refresh',
+  async (status) => {
+    vi.useFakeTimers();
+    apiCommandMock.mockRejectedValue(new ApiError(status, 'refused', {}));
+    mount(0);
+    await act(() => vi.advanceTimersByTimeAsync(46_000));
+    expect(apiCommandMock).toHaveBeenCalledTimes(1);
+    apiCommandMock.mockResolvedValue(reply([]));
+    fireEvent.click(screen.getByRole('button', { name: 'refresh directory' }));
+    await act(() => vi.advanceTimersByTimeAsync(25));
+    expect(apiCommandMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('ready')).toBeTruthy();
+  }
+);
+
 function available(id: string): RemoteSessionGroup {
   return {
     ...group(id),

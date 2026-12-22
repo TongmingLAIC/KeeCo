@@ -1,11 +1,13 @@
+import { SessionEntry } from '@keeco/components/advanced/market/PluginSessionWorkspace';
 import type { Plugin } from '@keeco/cordis';
+import { Button } from '@keeco/components/basic';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, authSubjectKind } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams, useNavigate } from 'react-router-dom';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import { Activity, ArrowUpRight, EyeOff, MessageSquare, ShieldCheck } from 'lucide-react';
 import { monitorPackage, monitorProjection } from '../public.js';
@@ -36,39 +38,110 @@ function InactiveTrajectory() {
   );
 }
 
-function MonitorGuide({ active }: { active: boolean }) {
+function MonitorAccess() {
+  const [params] = useSearchParams();
+  return (
+    <SessionEntry
+      title={copy('当前账号')}
+      subtitle={copy('展示当前账号有权查看的任务和调用记录。')}
+      action={copy('插件设置')}
+      to={capabilityHref(params, { panel: 'settings' }, '/market/plugins')}
+    />
+  );
+}
+function OpenMonitor() {
+  const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
-  const to = capabilityHref(params, { panel: null, plugin: monitorPackage }, '/market/plugins');
+  return (
+    <Button
+      type="primary"
+      onClick={() =>
+        navigate(
+          capabilityHref(
+            params,
+            { panel: null, calls: null, monitorView: null, plugin: monitorPackage },
+            '/market/plugins'
+          ),
+          { state: location.state }
+        )
+      }
+    >
+      {copy('打开 Monitor')}
+    </Button>
+  );
+}
+
+function MonitorGuide({ active, management }: { active: boolean; management: boolean }) {
+  const location = useLocation();
+  const [params] = useSearchParams();
+  const to = (monitorView: string | null) =>
+    capabilityHref(
+      params,
+      { panel: null, calls: null, monitorView, plugin: monitorPackage },
+      '/market/plugins'
+    );
   return (
     <section className="monitor-guide">
-      <header>
-        <h2>{copy('使用方法')}</h2>
-        {active && (
-          <Link to={to} state={location.state}>
-            <ArrowUpRight size={16} aria-hidden />
-            {copy('打开监测')}
+      <h2>{copy('监测视图')}</h2>
+      <nav aria-label={copy('监测视图')} className="monitor-guide-cards">
+        {(
+          [
+            [
+              Activity,
+              '任务概览',
+              '按近 1 天、7 天或 30 天查看自己的任务。加载更早的记录时，自动刷新会暂停。',
+              null
+            ],
+            [EyeOff, '效率诊断', '定位失败步骤并查看重试原因。', 'diagnostics'],
+            [ShieldCheck, '对比趋势', '按时段、模型、智能体或工具比较执行表现。', 'comparison']
+          ] as const
+        ).map(([Icon, title, body, view]) => {
+          const content = (
+            <>
+              <strong>
+                <Icon size={18} aria-hidden />
+                {copy(title)}
+              </strong>
+              <p>{copy(body)}</p>
+            </>
+          );
+          return active ? (
+            <Link to={to(view)} key={title} state={location.state}>
+              {content}
+            </Link>
+          ) : (
+            <div key={title}>{content}</div>
+          );
+        })}
+      </nav>
+      {(!active || management) && <h2>{copy('连接与授权')}</h2>}
+      <div className="monitor-guide-auth">
+        <ShieldCheck size={20} aria-hidden />
+        <div>
+          <strong>{copy('当前账号')}</strong>
+          <p>
+            {copy(
+              '任务概览仅统计你可读取的本人任务。完整记录不可用时，回复入口只展示会话中可见的事件。查看费用需要本人用量权限。'
+            )}
+          </p>
+        </div>
+        {active && management && (
+          <Link
+            to={capabilityHref(params, { panel: 'settings' }, '/market/plugins')}
+            state={location.state}
+          >
+            {copy('插件设置')} <ArrowUpRight size={16} aria-hidden />
           </Link>
         )}
-      </header>
+      </div>
+      <h2>{copy('使用方法')}</h2>
       {(
         [
           [
             MessageSquare,
             copy('从回复进入'),
             copy('在助手回复下选择「更多操作 → 查看执行过程」，直接定位这条回复。')
-          ],
-          [
-            Activity,
-            copy('浏览任务'),
-            copy('按近 1 天、7 天或 30 天查看自己的任务。加载更早的记录时，自动刷新会暂停。')
-          ],
-          [
-            ShieldCheck,
-            copy('数据范围'),
-            copy(
-              '任务概览仅统计你可读取的本人任务。完整记录不可用时，回复入口只展示会话中可见的事件。查看费用需要本人用量权限。'
-            )
           ],
           [
             EyeOff,
@@ -89,15 +162,36 @@ function MonitorGuide({ active }: { active: boolean }) {
   );
 }
 
-export const monitorCatalogDetail: CatalogDetailProvider = ({ pkg, active, management }) => {
+export const monitorCatalogDetail: CatalogDetailProvider = ({
+  pkg,
+  active,
+  management,
+  search
+}) => {
   if (pkg.packageKey !== monitorPackage) return;
-  if (active && !management) return { runtimeView: <MonitorSurface /> };
+  const details =
+    search?.get('monitorView') === 'about' && !search.has('runId') && !search.has('itemId');
+  if (active && !management && !details) return { runtimeView: <MonitorSurface /> };
   return {
-    ...(active && { runtimeView: <MonitorSurface /> }),
+    ...(!management && {
+      overview: {
+        summary: copy('追踪任务耗时、模型调用和工具执行结果。'),
+        featureLinks: [null, 'model', 'tool'].map((calls) =>
+          capabilityHref(
+            search ?? new URLSearchParams(),
+            { plugin: monitorPackage, panel: null, monitorView: null, calls },
+            '/market/plugins'
+          )
+        )
+      },
+      ...(active && { accounts: <MonitorAccess /> })
+    }),
+    ...(active && { primaryAction: <OpenMonitor /> }),
+    ...(active && management && { runtimeView: <MonitorSurface /> }),
     body: (
       <>
         {!active && <InactiveTrajectory />}
-        <MonitorGuide active={active} />
+        <MonitorGuide active={active} management={management} />
       </>
     )
   };

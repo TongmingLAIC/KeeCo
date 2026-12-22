@@ -19,7 +19,7 @@ export const MODEL_REALTIME_KEY_PATH = modelRealtimeGateway.keyPath;
 const protocol = 'model.realtime';
 type Actor = ModelPrincipal & {
   resolveModel?(model: string): string;
-  authorizeModel?(model: string, protocol: string): Promise<void>;
+  authorizeModel?(id: string, protocol: string): Promise<void>;
 };
 
 function emit(socket: WebSocket, data: Buffer | string) {
@@ -52,7 +52,7 @@ export function registerRealtimeGateway(
         if (
           typeof model !== 'string' ||
           !model.trim() ||
-          model.length > 256 ||
+          model.length > (path === MODEL_REALTIME_KEY_PATH ? 128 + 1 + 256 : 256) ||
           request.headers['sec-websocket-protocol']?.trim() !== MODEL_REALTIME_PROTOCOL
         )
           return reply.code(400).send({ error: { code: 'model_realtime_invalid' } });
@@ -63,11 +63,12 @@ export function registerRealtimeGateway(
           return reply;
         }
         try {
-          await actor.authorizeModel?.(model.trim(), protocol);
+          const resolved = actor.resolveModel?.(model.trim()) ?? model.trim();
+          await actor.authorizeModel?.(resolved, protocol);
+          sessions.set(request, { actor, model: resolved });
         } catch {
           return reply.code(403).send({ error: { code: 'model_not_authorized' } });
         }
-        sessions.set(request, { actor, model: actor.resolveModel?.(model.trim()) ?? model.trim() });
       }
     },
     (socket: WebSocket, request) => {

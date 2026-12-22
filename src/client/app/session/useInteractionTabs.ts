@@ -1,6 +1,14 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { interactionsApi, type InteractionResourceSummary } from '@keeco/shared/api/interactions';
 import type { SessionTab } from '../workspace/useWorkspaceTabs';
+import { notifyBrowserPagesChanged } from './BrowserActivityIndicator';
+import { createInteractionPoll } from './interactionPolling';
+
+export function isInteractionTool(tool: string, operation?: string) {
+  return [tool, operation].some(
+    (name) => name?.startsWith('browser.') || name?.startsWith('computer.')
+  );
+}
 
 export function interactionResourceTab(resource: InteractionResourceSummary): SessionTab {
   return {
@@ -20,6 +28,7 @@ export function interactionResourceTab(resource: InteractionResourceSummary): Se
 export function useInteractionTabs(input: {
   sessionId?: string;
   enabled: boolean;
+  activityKey?: string | undefined;
   isCurrent: () => boolean;
   showBrowser: boolean;
   attach: (
@@ -28,78 +37,31 @@ export function useInteractionTabs(input: {
     replacesKey?: string
   ) => void;
 }) {
-  const { sessionId, enabled, isCurrent, showBrowser, attach } = input;
+  const { sessionId, enabled, activityKey, isCurrent, showBrowser, attach } = input;
+  const seen = useMemo(() => new Set<string>(), [sessionId, isCurrent]);
   useEffect(() => {
     if (!enabled || !sessionId) return;
-    let cancelled = false;
-    let seen: Set<string> | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let activeController: AbortController | undefined;
-    let refreshAfterFlight = false;
-    const isHidden = () => document.visibilityState === 'hidden';
-    const discover = async () => {
-      clearTimeout(timer);
-      timer = undefined;
-      if (cancelled || activeController || isHidden()) return;
-      const passController = new AbortController();
-      activeController = passController;
-      refreshAfterFlight = false;
-      try {
-        const page = await interactionsApi.listResources(
-          undefined,
-          sessionId,
-          passController.signal
+    let newActivity = Boolean(activityKey);
+    const poll = createInteractionPoll([3_000, 3_000, 3_000, 9_000], async (signal) => {
+      if (!isCurrent()) return false;
+      const { resources } = await interactionsApi.listResources(undefined, sessionId, signal);
+      if (signal.aborted || !isCurrent()) return false;
+      const fresh = resources.filter((row) => !seen.has(row.resourceId));
+      // A new call may operate a different page inside an already attached browser.
+      if ((newActivity ? resources : fresh).some((row) => row.kind === 'browser'))
+        notifyBrowserPagesChanged();
+      newActivity = false;
+      for (const resource of fresh.reverse()) {
+        seen.add(resource.resourceId);
+        attach(
+          interactionResourceTab(resource),
+          showBrowser && resource.kind === 'browser' ? 'foreground' : 'background',
+          resource.replacesResourceId ? `interaction:${resource.replacesResourceId}` : undefined
         );
-        if (
-          cancelled ||
-          passController.signal.aborted ||
-          isHidden() ||
-          refreshAfterFlight ||
-          !isCurrent()
-        )
-          return;
-        const fresh = page.resources.filter((row) => !seen?.has(row.resourceId));
-        seen = new Set([...(seen ?? []), ...page.resources.map((row) => row.resourceId)]);
-        for (const resource of fresh.reverse())
-          attach(
-            interactionResourceTab(resource),
-            showBrowser && resource.kind === 'browser' ? 'foreground' : 'background',
-            resource.replacesResourceId ? `interaction:${resource.replacesResourceId}` : undefined
-          );
-      } catch {
-        /* The resource chooser exposes retry and errors; background discovery stays quiet. */
-      } finally {
-        if (activeController === passController) activeController = undefined;
-        if (!cancelled && !isHidden()) {
-          if (refreshAfterFlight) {
-            refreshAfterFlight = false;
-            void discover();
-          } else {
-            timer = setTimeout(() => void discover(), 3000);
-          }
-        }
       }
-    };
-    const onVisibilityChange = () => {
-      if (isHidden()) {
-        refreshAfterFlight = false;
-        clearTimeout(timer);
-        timer = undefined;
-        activeController?.abort();
-      } else if (activeController) {
-        refreshAfterFlight = true;
-      } else {
-        void discover();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    void discover();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      activeController?.abort();
-      activeController = undefined;
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [enabled, sessionId, isCurrent, showBrowser, attach]);
+      return fresh.length > 0;
+    });
+    poll.wake();
+    return poll.dispose;
+  }, [enabled, sessionId, activityKey, isCurrent, showBrowser, attach, seen]);
 }

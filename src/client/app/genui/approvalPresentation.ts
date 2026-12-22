@@ -1,3 +1,4 @@
+import { approvalFieldLabels } from '@keeco/shared/pluginUI/permissionControl';
 import { deviceApproval, deviceOutcome } from './deviceApproval';
 import { officeApproval } from '@keeco/plugins/documents/client/sessionCall';
 import { automationApproval } from '@keeco/plugins/automation/client/sessionApproval';
@@ -32,35 +33,20 @@ import type { ApprovalRequest } from '@keeco/shared/pluginUI/permissionControl';
 
 const MAX_CHANGES = 4;
 
-const FIELD_LABELS: Record<string, string> = {
-  path: '文件',
-  filePath: '文件',
-  url: '网址',
-  query: '搜索',
-  request: '任务内容',
-  command: '命令',
-  cmd: '命令',
-  cwd: '目录',
-  content: '内容',
-  text: '内容',
-  message: '内容',
-  expectedVersion: '文件版本',
-  oldString: '查找文字',
-  newString: '替换为',
-  replaceAll: '替换全部匹配内容'
-};
-
-function toolChanges(input: unknown): string[] {
+function toolFields(input: unknown) {
   const fields = record(input);
   if (!fields) {
-    const text = textOf(input);
-    return text ? [clip(text, 120)] : [];
+    const text = typeof input === 'string' ? input : '';
+    return text ? [{ label: '', value: text }] : [];
   }
   return Object.entries(fields).flatMap(([key, value]) => {
-    const text = typeof value === 'object' && value !== null ? '' : textOf(value);
-    return text && Object.hasOwn(FIELD_LABELS, key)
-      ? [`${interfaceCopy(FIELD_LABELS[key]!)}：${clip(text, 120)}`]
-      : [];
+    if (!Object.hasOwn(approvalFieldLabels, key) || value === null || typeof value === 'object')
+      return [];
+    let text = textOf(value);
+    if (key === 'repo' && typeof fields.owner === 'string' && fields.owner && text) {
+      text = fields.owner + ' / ' + text;
+    }
+    return text ? [{ label: interfaceCopy(approvalFieldLabels[key]!), value: text }] : [];
   });
 }
 
@@ -82,7 +68,10 @@ export function describeApproval(
   const parameters = decodeCallValue(receipt?.parameters);
   const name = record(payload?.agentProfile)?.name;
   let reason = request.reason;
-  if (typeof approval?.explanation === 'string' && approval.explanation.trim())
+  if (request.device && approval?.reason === 'operation-confirmation') {
+    if (typeof approval.explanation === 'string' && approval.explanation.trim())
+      request.device.reviewNote = approval.explanation;
+  } else if (typeof approval?.explanation === 'string' && approval.explanation.trim())
     reason = approval.explanation;
   else if (approval?.reason === 'mandatory-confirmation')
     reason = interfaceCopy('此操作需要逐次确认。') + reason;
@@ -133,7 +122,7 @@ function describeApprovalDetails(
       callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
       requestDigest: approval.requestDigest,
       category: 'device',
-      reason: reasonOf(mode),
+      reason: '',
       changes: [],
       more: 0,
       ...(mode ? { mode } : {}),
@@ -154,11 +143,8 @@ function describeApprovalDetails(
       target: cwd,
       category: 'command',
       ...(mode ? { mode } : {}),
-      reason: interfaceCopy('项目文件操作会读写此文件夹。'),
-      changes: [
-        interfaceCopy('项目') + ' · ' + String(file.projectId),
-        interfaceCopy('网络') + ' · ' + hosts
-      ],
+      reason: interfaceCopy('脚本将在当前会话的工作范围内执行，文件改动会直接保存。'),
+      changes: [interfaceCopy('网络') + ' · ' + hosts],
       more: 0,
       fileContent: file.script,
       contentLabel: interfaceCopy('脚本')
@@ -283,16 +269,32 @@ function describeApprovalDetails(
   }
   const document = officeApproval(item, items, view);
   const target = document?.target ?? view.subject;
+  const documentId = !document && (file?.documentId ?? file?.document_id);
+  const fields = document
+    ? []
+    : toolFields(view.input).filter(({ value }) => !target || value !== target);
   const changes =
     document?.changes ??
-    toolChanges(view.input).filter((line) => !target || !line.endsWith(`：${target}`));
+    fields.map(({ label, value }) => (label ? label + '：' + clip(value, 120) : clip(value, 120)));
   return {
     itemId: item.itemId,
     runId: payload.runId,
     callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
     requestDigest: approval.requestDigest,
     action: view.label,
+    ...(!document && view.provider
+      ? {
+          provider: view.provider,
+          fields: fields.slice(0, MAX_CHANGES).map(({ label, value }) => ({
+            label: label || interfaceCopy('操作参数'),
+            value: clip(value, 120)
+          }))
+        }
+      : {}),
     ...(target ? { target } : {}),
+    ...(typeof documentId === 'string' && documentId && documentId !== target
+      ? { reviewIdentifiers: [{ label: interfaceCopy('文档'), value: documentId }] }
+      : {}),
     category: document ? 'edit' : view.category,
     ...(mode ? { mode } : {}),
     reason: reasonOf(mode, document?.effect),
@@ -300,7 +302,9 @@ function describeApprovalDetails(
     more: Math.max(0, changes.length - MAX_CHANGES),
     ...(changes.length > MAX_CHANGES || changes.some((line) => line.includes('…'))
       ? {
-          fileContent: document ? JSON.stringify(view.input, null, 2) : changes.join('\n'),
+          fileContent: document
+            ? JSON.stringify(view.inputPresentation, null, 2)
+            : fields.map(({ label, value }) => (label ? label + '：' + value : value)).join('\n'),
           contentLabel: interfaceCopy('操作参数')
         }
       : {})
@@ -332,10 +336,10 @@ export function describeApprovalResult(item: SessionItemView, items: readonly Se
   const request = describeApprovalDetails(item, items, false);
   if (!request) return null;
   const decidedAt = record(record(item.payload)?.approval)?.decidedAt;
-  const outcome =
-    status === 'approved' && request.category === 'device'
-      ? deviceOutcome(record(item.payload)?.tool, presentCall(item.payload).output)
-      : undefined;
+  const call = status === 'approved' && request.category === 'device' && presentCall(item.payload);
+  const outcome = call
+    ? deviceOutcome(record(item.payload)?.tool, call.output, record(call.input)?.ref)
+    : undefined;
   return {
     ...(typeof decidedAt === 'string' && Number.isFinite(Date.parse(decidedAt))
       ? { decidedAt }

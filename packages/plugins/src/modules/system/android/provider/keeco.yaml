@@ -1,0 +1,77 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-provider
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 文件提供器
+  description: 经你确认，将附件的只读副本临时提供给 Android 系统文件选择器，最多保留 10 分钟，限打开一次。你可以查看和撤回临时副本。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android document provider
+      description: After confirmation, share a read-only copy of an attachment in the Android file picker. It can be opened once and expires within 10 minutes. Review and withdraw active copies.
+  tags:
+    zh-CN:
+      - Android
+      - 文件提供器
+      - 系统文件选择器
+      - 临时共享
+    en:
+      - Android
+      - Document provider
+      - File picker
+      - Temporary sharing
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-provider
+        name: '@keeco/plugins/android-provider'
+  platforms: [android]
+  operations:
+    provider.publish:
+      kind: application
+      entry: keeco-system-android-provider
+      version: 1.0.0
+      title: 临时提供附件副本
+      description: 确认后，其他应用可以通过系统文件选择器打开附件的只读副本。限打开一次，最长 10 分钟。
+      operation: provider.publish
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/provider.publish
+      permissions:
+        device:
+          resourceType: device
+          action: provider.publish
+    provider.list:
+      kind: application
+      entry: keeco-system-android-provider
+      version: 1.0.0
+      title: 查看临时副本
+      description: 经你确认后，最多列出 100 个临时副本，包含文件名、大小和引用。
+      operation: provider.list
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/provider.list
+      permissions:
+        device:
+          resourceType: device
+          action: provider.list
+    provider.remove:
+      kind: application
+      entry: keeco-system-android-provider
+      version: 1.0.0
+      title: 撤回临时副本
+      description: 确认后撤回指定副本。原附件保留，已被其他应用读取的内容无法收回。
+      operation: provider.remove
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/provider.remove
+      permissions:
+        device:
+          resourceType: device
+          action: provider.remove

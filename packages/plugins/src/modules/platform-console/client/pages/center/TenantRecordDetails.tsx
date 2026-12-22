@@ -1,5 +1,5 @@
 import { tenantModalSlots, tenantRecordForm } from './TenantFormLayout';
-import { useEffect, useState } from 'react';
+import { type ComponentProps, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Alert,
@@ -24,9 +24,9 @@ import { canRetainQueryData } from '@keeco/components/basic/QueryState';
 import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
 import { useCan } from '@keeco/shared/auth';
-import { Building2, ChevronRight, CircleCheck, LockKeyhole } from 'lucide-react';
+import { Building2, ChevronRight, CircleCheck, Gauge, LockKeyhole } from 'lucide-react';
 import type { TenantDTO, TenantQuota, UpdateTenantQuotaRequest } from '@keeco/shared/api';
-import { formatCostByCurrency, formatFullDateTime, formatTokens } from '@keeco/shared/domain';
+import { formatCost, formatFullDateTime, formatTokens } from '@keeco/shared/domain';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
   useCenterAudit,
@@ -78,17 +78,17 @@ export function TenantRecordDetails({
   const denied = detail.error?.status === 401 || detail.error?.status === 403;
   const restricted = denied || detail.error?.status === 404;
   const ready = Boolean(tenant && !detail.error);
+  const frozen = Boolean(tenant && (state === 'frozen' || tenant.status === 'suspended'));
+  const created = Boolean(tenant && state === 'created' && !frozen);
   const audit = useCenterAudit(
     { enabled: ready && canViewAudit },
     { tenantId: tenant?.id, limit: 3 }
   );
-  const quota = useCenterTenantQuota(tenant?.id, { enabled: ready });
+  const quota = useCenterTenantQuota(tenant?.id, { enabled: ready && !created && !frozen });
   const currentQuota =
     canRetainQueryData(quota.error) && quota.data?.tenantId === tenant?.id ? quota.data : undefined;
   const activities = canRetainQueryData(audit.error) ? audit.data : undefined;
   const auditHref = (query: string) => rebaseAdminHref(`/center/audit?${query}`, pathname);
-  const frozen = Boolean(tenant && (state === 'frozen' || tenant.status === 'suspended'));
-  const created = Boolean(tenant && state === 'created' && !frozen);
   return (
     <Drawer
       overlaySize="standard"
@@ -102,7 +102,7 @@ export function TenantRecordDetails({
           subtitle={tenant?.name}
           meta={
             tenant && (
-              <Tag variant="filled" color={frozen ? 'warning' : 'success'}>
+              <Tag className="platform-record-status" variant="filled" color="processing">
                 {frozen ? '已冻结' : '正常'}
               </Tag>
             )
@@ -115,7 +115,7 @@ export function TenantRecordDetails({
         <div className="platform-record-actions">
           {frozen ? (
             <>
-              <Button variant="outlined" onClick={onClose}>
+              <Button variant="filled" color="primary" onClick={onClose}>
                 取消
               </Button>
               <Button type="primary" onClick={onClose}>
@@ -124,7 +124,7 @@ export function TenantRecordDetails({
             </>
           ) : (
             <>
-              <Button variant="outlined" onClick={onClose}>
+              <Button variant="filled" color="primary" onClick={onClose}>
                 {created ? '返回列表' : '关闭'}
               </Button>
               {detail.isPending && consoleHref && (
@@ -202,7 +202,7 @@ export function TenantRecordDetails({
                           : formatTokens(summary.monthlyTokens) + ' Token',
                         summary.monthlyCostCents === null
                           ? '费用未完整计价'
-                          : formatCostByCurrency(undefined, summary.monthlyCostCents)
+                          : formatCost(summary.monthlyCostCents)
                       ].join(' · ')
                   },
                   !frozen &&
@@ -321,6 +321,36 @@ export function TenantRecordDetails({
                   columns={1}
                   items={[
                     { key: 'id', label: '企业 ID', value: tenant.id, copy: true },
+                    ...(tenant.tenantIdentifier
+                      ? [
+                          {
+                            key: 'identifier',
+                            label: '企业标识',
+                            value: tenant.tenantIdentifier,
+                            copy: true
+                          }
+                        ]
+                      : []),
+                    ...(tenant.enterpriseDomain
+                      ? [
+                          {
+                            key: 'domain',
+                            label: '企业域名',
+                            value: tenant.enterpriseDomain,
+                            copy: true
+                          }
+                        ]
+                      : []),
+                    ...(tenant.managerEmails?.length
+                      ? [
+                          {
+                            key: 'managers',
+                            label: '管理员邮箱',
+                            value: tenant.managerEmails.join('、'),
+                            copy: true
+                          }
+                        ]
+                      : []),
                     {
                       key: 'created',
                       label: '创建时间',
@@ -385,9 +415,7 @@ function quotaTokens(tokens: number) {
 }
 
 function quotaCost(cents: number) {
-  return interfaceLocale() === 'zh-CN'
-    ? `${formatCount(cents / 100)} 元`
-    : formatCostByCurrency(undefined, cents);
+  return interfaceLocale() === 'zh-CN' ? `${formatCount(cents / 100)} 元` : formatCost(cents);
 }
 
 function quotaSummary(quota: TenantQuota) {
@@ -541,7 +569,11 @@ export function TenantActionDialog({
         }}
         onOk={() => editForm.submit()}
         confirmLoading={updateTenant.isPending}
-        cancelButtonProps={{ variant: 'outlined' }}
+        cancelButtonProps={{
+          color: 'primary',
+          variant: 'filled',
+          disabled: updateTenant.isPending
+        }}
         okText={updateTenant.isPending ? '保存中…' : '保存'}
         cancelText="取消"
       >
@@ -568,7 +600,7 @@ export function TenantActionDialog({
       <Drawer
         title={
           <DetailSummary
-            icon={<Building2 size={22} aria-hidden />}
+            icon={<Gauge size={21} aria-hidden />}
             title="调整企业配额"
             subtitle={quotaTenant?.name}
           />
@@ -582,7 +614,12 @@ export function TenantActionDialog({
         }}
         footer={
           <div className="platform-record-actions">
-            <Button variant="outlined" onClick={requestClose} disabled={updateQuota.isPending}>
+            <Button
+              color="primary"
+              variant="filled"
+              onClick={requestClose}
+              disabled={updateQuota.isPending}
+            >
               取消
             </Button>
             <Button
@@ -744,8 +781,17 @@ export function ImpactConfirmation() {
         }
       ]}
     >
-      <Switch aria-label="已确认影响" checkedChildren="开启" unCheckedChildren="关闭" />
+      <ImpactSwitch />
     </Form.Item>
+  );
+}
+
+function ImpactSwitch(props: ComponentProps<typeof Switch>) {
+  return (
+    <span className="tenant-impact-switch">
+      <Switch {...props} aria-label="已确认影响" />
+      <span aria-hidden>{props.checked ? '开启' : '关闭'}</span>
+    </span>
   );
 }
 

@@ -12,10 +12,10 @@ import { PgRunStore } from '@keeco/agent-runtime';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { PgRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { officeRegistration } from '@keeco/plugins';
-import { buildApp } from '../../apps/api/dist/app.js';
 
 const {
   config: options,
+  capabilities,
   call,
   request,
   point,
@@ -25,7 +25,6 @@ const {
 if (!/^management_credentials_[a-f0-9]+$/.test(options.database?.schema))
   throw Error('Isolated test schema required');
 const config = configSchema.parse(options);
-const host = await buildApp(config);
 const pause = async (value) => {
   process.send({ point, value });
   await new Promise(() => {});
@@ -34,26 +33,35 @@ if (point === 'before-commit') {
   // Stop the resource owner after both the mutation and its receipt reached
   // PostgreSQL, exactly when that connection would send COMMIT.
   const query = pg.Client.prototype.query;
-  const receipts = new WeakMap();
-  pg.Client.prototype.query = function (sql, ...args) {
-    if (typeof sql === 'string') {
-      if (request && sql.startsWith('INSERT INTO file_command_receipts')) receipts.set(this, {});
-      if (call && /^UPDATE agent_call_correlations\s+SET receipt=/.test(sql)) {
-        const [runId, callId, serialized] = args[0];
-        if (runId === call.native.runId && callId === call.native.callId) {
-          const { result } = JSON.parse(serialized);
-          receipts.set(
-            this,
-            expiringLeaseMs ? { pid: process.pid, result: result.value } : result.value
-          );
-        }
-      }
-      if (sql === 'COMMIT' && receipts.has(this)) return pause(receipts.get(this));
+  const receipts = new WeakSet();
+  pg.Client.prototype.query = function (statement, ...args) {
+    const sql = typeof statement === 'string' ? statement : statement.text;
+    if (request && /^\s*INSERT INTO file_command_receipts\b/i.test(sql)) receipts.add(this);
+    if (call && /^\s*UPDATE agent_call_correlations\s+SET receipt\s*=/i.test(sql))
+      receipts.add(this);
+    if (sql === 'ROLLBACK') receipts.delete(this);
+    if (sql === 'COMMIT' && receipts.delete(this)) {
+      if (request) return pause({});
+      const { runId, callId, attemptId } = call.native;
+      return query
+        .call(
+          this,
+          'SELECT receipt FROM agent_call_correlations WHERE run_id=$1 AND call_id=$2 AND attempt_id=$3',
+          [runId, callId, attemptId]
+        )
+        .then(({ rows }) => {
+          const receipt = rows[0]?.receipt;
+          if (!receipt) throw Error('Missing uncommitted resource receipt');
+          const { value } = receipt.result;
+          return pause(expiringLeaseMs ? { pid: process.pid, result: value } : value);
+        });
     }
-    return query.call(this, sql, ...args);
+    return query.call(this, statement, ...args);
   };
 }
 if (request) {
+  const { buildApp } = await import('../../apps/api/dist/app.js');
+  const host = await buildApp(config);
   const reply = await host.app.inject(request);
   if (reply.statusCode !== 200) throw new Error('File command failed: ' + reply.body);
   await pause(reply.json());
@@ -65,7 +73,7 @@ const worker = await composeExecutionWorker({
   context: root,
   config,
   pool,
-  capabilityCatalog: host.runtime.harness.capabilityCatalog.list,
+  capabilityCatalog: () => capabilities,
   mountOffice: async (options) => {
     const scope = root.isolate('office');
     const fiber = scope.plugin(officeRegistration(options).plugin);
@@ -212,6 +220,5 @@ try {
   if (point === 'after-commit') await pause(receipt.result.value);
 } finally {
   await worker.close();
-  await host.app.close();
   await pool.end();
 }

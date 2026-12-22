@@ -171,7 +171,7 @@ export function AgentGrantCreatePanel({
           创建授权
         </PrimaryActionButton>
         <Typography.Paragraph type="secondary" className="agent-grant-note">
-          授权不自动开放模型、应用或数据访问；实际执行仍受发起人权限和企业资源策略约束。
+          智能体的可见范围不包含模型、应用或数据的访问权限。使用时会核对发起人的资源授权。
         </Typography.Paragraph>
       </Form>
     </div>

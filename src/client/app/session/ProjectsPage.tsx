@@ -8,6 +8,7 @@ import { PageHeader, ListToolbar } from '@keeco/components/advanced/PageSkeleton
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import { useAuth } from '@keeco/shared/auth';
@@ -244,6 +245,15 @@ function ProjectCard({
               <span>{project.localFolder.path}</span>
             </div>
           )}
+          <div className="project-management-updated">
+            <time dateTime={project.createdAt}>
+              {interfaceCopy('创建于 {{time}}', { time: formatDateTime(project.createdAt) })}
+            </time>
+            {' · '}
+            <time dateTime={project.updatedAt}>
+              {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
+            </time>
+          </div>
         </div>
       </Link>
       <div className="project-management-card-actions">

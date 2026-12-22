@@ -1,0 +1,43 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-scheduled-notifications
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 定时通知
+  description: 为当前账户安排一条 KeeCo 通知。实际显示和响铃取决于系统通知设置。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: iOS Scheduled notifications
+      description: Schedule a KeeCo notification for the current account. System settings determine whether it appears or plays a sound.
+  tags:
+    zh-CN:
+      - iOS
+      - 定时通知
+    en:
+      - iOS
+      - Scheduled notifications
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-scheduled-notifications
+        name: '@keeco/plugins/ios-scheduled-notifications'
+  platforms: [ios]
+  operations:
+    notification.schedule:
+      kind: application
+      entry: keeco-system-ios-scheduled-notifications
+      version: 1.0.0
+      title: 定时发送 KeeCo 通知
+      description: 经你确认，在指定时间发送一条 KeeCo 通知。安排成功后是否显示和响铃取决于系统通知设置。
+      operation: notification.schedule
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/notification.schedule
+      permissions:
+        device:
+          resourceType: device
+          action: notification.schedule

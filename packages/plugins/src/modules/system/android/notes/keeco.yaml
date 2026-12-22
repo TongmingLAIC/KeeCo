@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-notes
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 新建笔记
+  description: 将标题和正文交给支持新建笔记的应用。请在目标应用中核对并保存。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: Android New note
+      description: Send a title and text to an app that supports creating notes. Review and save the note in that app.
+  tags:
+    zh-CN:
+      - Android
+      - 笔记
+      - 便签
+    en:
+      - Android
+      - Notes
+      - Memo
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-notes
+        name: '@keeco/plugins/android-notes'
+  platforms: [android]
+  operations:
+    note.create:
+      kind: application
+      entry: keeco-system-android-notes
+      version: 1.0.0
+      title: 打开新笔记
+      description: 将标题和正文交给笔记应用。请在该应用中确认保存结果。
+      operation: note.create
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/note.create
+      permissions:
+        device:
+          resourceType: device
+          action: note.create

@@ -1,7 +1,7 @@
 .keeco-cost-page {
   display: flex;
   flex-direction: column;
-  gap: var(--keeco-space-5);
+  gap: var(--console-gap);
   min-width: 0;
 }
 .keeco-cost-page > .keeco-list-toolbar,
@@ -264,6 +264,7 @@
   color: var(--keeco-color-primary);
 }
 .keeco-cost-trend .keeco-panel-body {
+  padding-block: var(--keeco-space-1) var(--keeco-space-4);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--keeco-space-3);
@@ -282,17 +283,44 @@
   min-width: 0;
 }
 .keeco-cost-trend .keeco-panel-extra {
-  column-gap: var(--keeco-space-5);
+  column-gap: var(--keeco-space-3);
+}
+.keeco-cost-picker {
+  padding: var(--keeco-space-3);
+}
+.keeco-cost-gap-link {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: var(--keeco-space-5);
+  min-height: var(--console-field-height);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+  white-space: nowrap;
+}
+.keeco-cost-gap-link:hover {
+  text-decoration: underline;
+}
+@container admin-content (min-width: 768px) {
+  .keeco-usage-page .keeco-cost-trend .keeco-panel-header,
+  .keeco-usage-page .keeco-usage-distribution .keeco-panel-header {
+    padding-inline: calc(var(--keeco-space-6) - 1px);
+    padding-block: var(--keeco-space-3);
+    min-height: calc(var(--keeco-space-12) + var(--keeco-space-2));
+  }
+  .keeco-usage-page .keeco-cost-trend .keeco-panel-header {
+    padding-block-end: 0;
+  }
+  .keeco-usage-page .keeco-usage-distribution[data-flush] > .keeco-panel-body {
+    padding-top: 0;
+  }
+  .keeco-usage-page .keeco-toolbar-options .tm-option-pills > .keeco-button {
+    min-height: calc(var(--console-field-height) - var(--keeco-space-1));
+    min-width: calc(var(--keeco-space-12) + var(--keeco-space-6));
+  }
 }
 .keeco-cost-page .keeco-panel-header {
   align-items: center;
-}
-.keeco-cost-page .keeco-panel-extra .keeco-inline-tabs {
-  min-width: 0;
-}
-.keeco-cost-page .keeco-panel-extra .keeco-inline-tabs > :first-child {
-  height: var(--keeco-touch-target);
-  margin-block: 0;
 }
 .keeco-cost-facts {
   display: grid;
@@ -355,7 +383,7 @@
 
 @container admin-content (min-width:768px) {
   .keeco-usage-page .keeco-panel-header h2 {
-    font-size: var(--keeco-font-title);
+    font-size: var(--console-heading-size);
     font-weight: var(--keeco-weight-strong);
     line-height: var(--keeco-leading-title);
   }

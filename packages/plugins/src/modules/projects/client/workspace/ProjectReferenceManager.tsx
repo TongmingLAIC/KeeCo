@@ -24,7 +24,14 @@ const message = (error: unknown) =>
 export const materialStatus = (material: ProjectMaterialView) => {
   if (material.lifecycle === 'removed') return { label: interfaceCopy('已移除'), tone: 'muted' };
   if (material.source === 'missing') return { label: interfaceCopy('来源已删除'), tone: 'warn' };
-  if (material.source === 'revised') return { label: interfaceCopy('已有新版本'), tone: 'warn' };
+  if (material.source === 'revised')
+    return {
+      label:
+        material.currentVersion === null
+          ? interfaceCopy('已有新版本')
+          : interfaceCopy('已有新版本 v{{v0}}', { v0: material.currentVersion }),
+      tone: 'warn'
+    };
   return { label: interfaceCopy('当前版本'), tone: 'ok' };
 };
 
@@ -205,6 +212,16 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
               <small className={'sess-material-status-' + status.tone}>
                 {material.format} {interfaceCopy(' · 固定 v')}
                 {material.pinnedVersion} · {status.label}
+                {material.addedAt && (
+                  <>
+                    {' · '}
+                    <time dateTime={material.addedAt}>
+                      {interfaceCopy('加入于 {{time}}', {
+                        time: new Date(material.addedAt).toLocaleDateString(interfaceLocale())
+                      })}
+                    </time>
+                  </>
+                )}
               </small>
               <ConfirmActionButton
                 className="sess-text-button"

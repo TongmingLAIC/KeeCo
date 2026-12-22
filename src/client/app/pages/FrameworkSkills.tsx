@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, ChoiceInput, ContentState, Modal, Select } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
-import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
+import { externalAgentProfile } from '@keeco/shared/assets/logos/coding-agents';
 import { FolderSearch } from 'lucide-react';
 import type { PluginPackage } from './pluginLibraryPresentation';
 import './FrameworkSkills.css';
@@ -154,12 +154,6 @@ const stateLabel = (state: string) =>
     )[state] ?? state
   );
 
-function frameworkMark(key: string) {
-  return Object.hasOwn(externalAgentIcons, key)
-    ? externalAgentIcons[key as keyof typeof externalAgentIcons]
-    : undefined;
-}
-
 export function FrameworkSkillDisclosure({
   owner,
   initiallyOpen,
@@ -281,7 +275,7 @@ function FrameworkTarget({
   });
   const source = origin.data?.origin;
   const heading = useId();
-  const mark = frameworkMark(target.key);
+  const mark = externalAgentProfile(target.key).avatarUrl;
   return (
     <section className="framework-source" aria-labelledby={heading}>
       <span className="framework-source-icon" aria-hidden>

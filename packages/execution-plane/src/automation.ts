@@ -44,6 +44,12 @@ export const automationApprovalMode = (
     scoped_research: 'full_access'
   })[permission] as ToolApprovalMode;
 
+function refuseAdmission(reason: string, review = false): never {
+  if (reason === 'missing_service' || reason === 'unknown_capability')
+    throw new Error('Automation admission unavailable on this executor; leave work recoverable');
+  throw new AutomationAdmissionRefused(reason, review && reason === 'model_unavailable');
+}
+
 const preparationSchema = z.strictObject({
   schema: z.literal('automation-native/v1'),
   occurrenceDigest: z.string(),
@@ -442,16 +448,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       submission = defaultSubmission;
       result = await this.options.resolver.resolveForSubmission({ ...resolution, submission });
     }
-    if (!result.ok) {
-      if (result.reason === 'missing_service' || result.reason === 'unknown_capability')
-        throw new Error(
-          'Automation admission unavailable on this executor; leave work recoverable'
-        );
-      throw new AutomationAdmissionRefused(
-        result.reason,
-        review && result.reason === 'model_unavailable'
-      );
-    }
+    if (!result.ok) refuseAdmission(result.reason, review);
     const { binding } = result;
     if (work.input.permission === 'scoped_research') {
       const spec = installed.canonicalSpec;
@@ -580,6 +577,20 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     if (!executor) throw new Error('Automation graph executor unavailable; leave work recoverable');
     const entry = this.options.sessionEntry?.();
     if (this.options.sessionEntry && !entry) throw new Error('session_entry_unavailable');
+    if (entry && work.prepared) {
+      // A recovered handoff must revalidate the original grants before opening a
+      // Session, which otherwise reports revocation as a generic admission failure.
+      const { principal, agent } = prepared.binding;
+      const current = await this.options.resolver.resolveForSubmission({
+        principal,
+        scope: { tenantId: principal.tenantId, workspaceId: principal.workspaceId },
+        agent,
+        existing: prepared.binding,
+        submission: prepared.submission
+      });
+      if (!current.ok)
+        refuseAdmission(current.reason, work.input.deliveryPolicy === 'owner_review');
+    }
     const result = entry
       ? {
           outcome: 'created' as const,
@@ -616,13 +627,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
           ...(prepared.binding.agent ? { agent: prepared.binding.agent } : {}),
           existingBinding: prepared.binding
         });
-    if (result.outcome === 'refused') {
-      if (result.reason === 'missing_service' || result.reason === 'unknown_capability')
-        throw new Error(
-          'Automation admission unavailable on this executor; leave work recoverable'
-        );
-      throw new AutomationAdmissionRefused(result.reason);
-    }
+    if (result.outcome === 'refused') refuseAdmission(result.reason);
     if (result.outcome === 'conflict') throw new Error('Automation native idempotency conflict');
     this.options.onAdmitted?.();
     // B08: after the durable ledger row exists, hand advancement to ONE

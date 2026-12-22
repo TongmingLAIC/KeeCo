@@ -219,11 +219,13 @@ export function cordisSessionItems(
                 ? '插件已停用；启用后可继续使用原有会话组合。'
                 : required
                   ? '需要完成配置后才能使用。'
-                  : document.context.admission === 'session_unavailable'
-                    ? '会话执行能力尚未就绪。'
-                    : ready
-                      ? '此插件无需加入会话。'
-                      : '插件暂无法使用。',
+                  : document.context.admissionReason === 'enterprise_grant_required'
+                    ? '当前企业未授权此账号在会话中使用该插件，请联系管理员。'
+                    : document.context.admission === 'session_unavailable'
+                      ? '会话执行能力尚未就绪。'
+                      : ready
+                        ? '此插件无需加入会话。'
+                        : '插件暂无法使用。',
       abilities:
         selection?.operations.map((id) => ({
           id,

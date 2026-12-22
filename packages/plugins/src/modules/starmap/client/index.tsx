@@ -1,3 +1,4 @@
+import { Network, Smartphone, ShieldCheck } from 'lucide-react';
 import type { Plugin } from '@keeco/cordis';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { Button } from '@keeco/components/basic';
@@ -10,7 +11,6 @@ import {
 import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { Link, useHref, useLinkClickHandler, useMatch, useLocation } from 'react-router-dom';
-import { Network } from 'lucide-react';
 import { starmapPackage, starmapPath, starmapProjection } from '../identity';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
 
@@ -31,16 +31,34 @@ export const starmapCatalogDetail: CatalogDetailProvider = ({
 }) => {
   if (pkg.packageKey !== starmapPackage || !active || management) return;
   return {
-    leadingSections: [
-      {
-        key: 'starmap',
-        children: (
-          <AccountConnectionControls.Provider value={hostAccountConnection}>
-            <PluginSurface slot="plugin.detail" id={detailSurfaceId} />
-          </AccountConnectionControls.Provider>
-        )
-      }
-    ]
+    overview: {
+      summary: copy('连接企业与设备，管理跨网络的资源授权。'),
+      highlights: [
+        {
+          key: 'network',
+          title: copy('网络全景'),
+          summary: copy('查看企业、设备和智能体的连接，定位离线节点。'),
+          icon: Network
+        },
+        {
+          key: 'pair',
+          title: copy('设备配对'),
+          summary: copy('出示邀请并核对数字，在不同网络之间配对。'),
+          icon: Smartphone
+        },
+        {
+          key: 'resources',
+          title: copy('共享授权'),
+          summary: copy('选择对方可用的资料、会话和工具，随时撤回。'),
+          icon: ShieldCheck
+        }
+      ]
+    },
+    accounts: (
+      <AccountConnectionControls.Provider value={hostAccountConnection}>
+        <PluginSurface slot="plugin.detail" id={detailSurfaceId} />
+      </AccountConnectionControls.Provider>
+    )
   };
 };
 
@@ -61,7 +79,13 @@ function OpenStarmap() {
       </Link>
     );
   return (
-    <Button href={href} onClick={open} variant="outlined" icon={<Network size={16} />}>
+    <Button
+      href={href}
+      onClick={open}
+      className={devicesPage ? undefined : 'starmap-launch'}
+      type={devicesPage ? 'default' : 'primary'}
+      icon={devicesPage ? <Network size={16} /> : undefined}
+    >
       {copy('打开织星')}
     </Button>
   );

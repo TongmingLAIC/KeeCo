@@ -394,7 +394,7 @@ describe('ProtocolRouteGraphView', () => {
     expect(screen.getByText('通道就绪')).toBeTruthy();
     expect(screen.getByText('上游协议已有启用通道')).toBeTruthy();
     expect(
-      screen.getByText('https://platform.example.com/api/gateway/v1/chat/completions')
+      screen.getByText('https://platform.example.com/api/llm/v1/chat/completions')
     ).toBeTruthy();
     expect(screen.getByText('https://api.z.ai/v1/chat/completions')).toBeTruthy();
     expect(screen.getByRole('button', { name: '关闭验证提示' })).toBeTruthy();

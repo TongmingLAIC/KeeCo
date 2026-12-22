@@ -69,11 +69,29 @@ export async function allowWebApplication(
   domain: 'sessions' | 'projects' | 'directory',
   capabilities: string[]
 ) {
-  const response = await app.inject({
-    url: '/api/v1/standard-plugins/installations',
-    headers: { cookie }
-  });
-  if (response.statusCode !== 200) throw new Error(response.body);
+  const headers = { cookie, host: 'localhost', origin: 'http://localhost' };
+  if (domain === 'directory') {
+    const added = await app.inject({
+      method: 'POST',
+      url: '/api/v1/standard-plugins/builtins/directory/install',
+      headers,
+      payload: {}
+    });
+    if (added.statusCode !== 200) throw new Error(added.body);
+    const item = added.json();
+    if (item.desiredState !== 'enabled') {
+      const enabled = await app.inject({
+        method: 'POST',
+        url: `/api/v1/standard-plugins/installations/${item.id}/enable`,
+        headers,
+        payload: { expectedControlVersion: item.controlVersion }
+      });
+      if (enabled.statusCode !== 200) throw new Error(enabled.body);
+    }
+  } else {
+    const response = await app.inject({ url: '/api/v1/' + domain, headers });
+    if (response.statusCode !== 200) throw new Error(response.body);
+  }
   const { rows } = await pool.query<{ id: string }>(
     `SELECT i.id FROM plugin_installations i
      JOIN plugin_packages p ON p.id=i.package_id AND p.tenant_id=i.tenant_id

@@ -12,6 +12,7 @@ export const darkStartupBackground = '#0f1115';
 
 export interface StartupAssets {
   logo: string;
+  brush?: string;
   silk?: string;
   controls: string;
   recoveryStyles: string;
@@ -38,7 +39,7 @@ function icon(name: string): string {
 
 function shellHeader(art: StartupAssets, version: string, language: DesktopLanguage): string {
   return `<header class="windowbar"><div class="identity">
-    ${art.logo ? `<img src="data:image/svg+xml;base64,${art.logo}" alt="">` : ''}<strong>KeeCo</strong>
+    ${art.logo ? `<img src="data:image/svg+xml;base64,${art.logo}" alt="KeeCo">` : '<strong>KeeCo</strong>'}
     <span class="workspace-name">${escapeHtml(desktopText('本机工作区', language))}</span>
   </div><span class="version" aria-label="${escapeHtml(desktopText('KeeCo 版本', language))}">v${escapeHtml(version)}</span></header>`;
 }
@@ -104,12 +105,15 @@ export function startupPageUrl(
   const t = (source: string) => escapeHtml(desktopText(source, language));
   if (!retry) {
     const label = t('正在启动 KeeCo');
+    const brush = art.brush
+      ? `--keeco-startup-brush: url(data:image/svg+xml;base64,${art.brush});`
+      : '';
     const silk = art.silk ? `--keeco-startup-silk: url(data:image/webp;base64,${art.silk});` : '';
     return staticPageUrl(
       language,
       'KeeCo',
       `<div class="keeco-startup" data-boot role="status" aria-label="${label}">${art.logo && styles ? '<span class="keeco-startup-mark" aria-hidden="true"></span>' : label}</div>`,
-      `:root { --keeco-startup-logo: url(data:image/svg+xml;base64,${art.logo}); ${silk} }\n${styles}`
+      `:root { --keeco-startup-logo: url(data:image/svg+xml;base64,${art.logo}); ${brush} ${silk} }\n${styles}`
     );
   }
   return staticPageUrl(
@@ -124,6 +128,22 @@ export function startupPageUrl(
       </div></section>${progressPanel(retry.started.workspace !== undefined ? 'workspace' : retry.started.service !== undefined ? 'service' : 'environment', retry, language)}
     </div></main>`,
     art.recoveryStyles
+  );
+}
+
+export function startupPosterUrl(name: string, image: string, portrait: boolean, styles: string) {
+  return staticPageUrl(
+    'zh-CN',
+    'KeeCo',
+    `<main role="dialog" aria-modal="true" aria-label="广告" class="keeco-promo"${portrait ? ' data-portrait' : ''}>
+      <div class="keeco-promo-sheet">
+        <img src="data:image/webp;base64,${image}" alt="灵玑 OS · ${escapeHtml(name)}">
+        <span class="keeco-promo-tag">广告</span>
+        <button type="button" class="keeco-promo-more">了解更多</button>
+      </div>
+      <button type="button" class="keeco-promo-skip" aria-label="跳过广告">跳过<span aria-hidden="true">5 s</span></button>
+    </main>`,
+    styles
   );
 }
 

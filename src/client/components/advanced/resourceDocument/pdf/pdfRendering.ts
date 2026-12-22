@@ -22,7 +22,12 @@ export async function loadPdf(bytes: Uint8Array) {
 
 /** Shared canvas renderer. File owners supply bytes; this module never creates or saves files.
  * `zoom` multiplies the page-fit scale; the frame is expected to scroll past the viewport. */
-export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: number, zoom = 1) {
+export function usePdfPage(
+  pdf: PDFDocumentProxy | undefined,
+  currentPage: number,
+  zoom = 1,
+  fitWidth = false
+) {
   const [renderedPage, setRenderedPage] = useState<{
     pdf: PDFDocumentProxy;
     page: number;
@@ -50,16 +55,19 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
     if (!element) return;
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
-      if (rect)
+      if (rect) {
+        // Continuous pages determine their own height from the rendered width.
+        const height = fitWidth ? Infinity : rect.height;
         setBounds((current) =>
-          current.width === rect.width && current.height === rect.height
+          current.width === rect.width && current.height === height
             ? current
-            : { width: rect.width, height: rect.height }
+            : { width: rect.width, height }
         );
+      }
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [fitWidth]);
 
   useEffect(() => {
     if (!pdf || !canvas.current || !bounds.width || !bounds.height) return;
@@ -77,7 +85,7 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
       if (!active || !canvas.current) return;
       const original = pdfPage.getViewport({ scale: 1 });
       const fit = Math.min(bounds.width / original.width, bounds.height / original.height);
-      const next = pdfPage.getViewport({ scale: Math.max(0.05, fit * zoom) });
+      const next = pdfPage.getViewport({ scale: fitWidth ? fit : Math.max(0.05, fit * zoom) });
       const ratio = Math.min(
         window.devicePixelRatio || 1,
         2,
@@ -96,7 +104,14 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
         viewport: next,
         transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0]
       });
-      cancel = () => task.cancel();
+      cancel = () => {
+        task.cancel();
+        if (fitWidth) {
+          // Release offscreen backing stores without waiting for WebKit's next GC.
+          target.width = target.height = 0;
+          pdfPage.cleanup();
+        }
+      };
       await task.promise;
       if (active) {
         setRenderedPage({ pdf, page: currentPage, viewport: next });
@@ -131,11 +146,11 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
     });
     return () => {
       active = false;
-      cancel?.();
       cancelText?.();
+      cancel?.();
       textContainer?.replaceChildren();
     };
-  }, [pdf, currentPage, bounds, zoom]);
+  }, [pdf, currentPage, bounds, zoom, fitWidth]);
 
   const displayedPage = renderedPage?.pdf === pdf ? renderedPage : undefined;
   return {

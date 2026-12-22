@@ -34,7 +34,7 @@ export {
   type InstalledModelServiceSource
 } from './model-service-policy.js';
 export type { ContextBudgetPolicy } from './context-budget.js';
-export { contextModelCapacityOf } from './context-budget.js';
+export { contextModelCapacityOf, sessionGenerationLimit } from './context-budget.js';
 export { createAssemblyModelCapacity } from './assembly-capacity.js';
 export {
   ModelPublicationRevisionService,
@@ -144,7 +144,7 @@ export type {
   GatewayKeyErrorCode,
   GatewayKeyStatus
 } from './access/types.js';
-export { CURRENT_HASH_SCHEME, LEGACY_TOKEN_PREFIX, GatewayKeyError } from './access/types.js';
+export { CURRENT_HASH_SCHEME, GatewayKeyError } from './access/types.js';
 export type { GatewayApiKeyPatch, GatewayApiKeyStore } from './access/port.js';
 export { InMemoryGatewayApiKeyStore } from './access/memory.js';
 export { SqlGatewayApiKeyStore } from './access/sql.js';

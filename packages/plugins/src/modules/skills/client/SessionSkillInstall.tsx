@@ -19,6 +19,7 @@ import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { skillHubApi } from './api/skillHub';
 import type { SkillHubAcquisitionView } from '@keeco/shared/api/types/skillHub';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
+import { formatFullDateTime } from '@keeco/shared/format';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
@@ -435,6 +436,16 @@ function SkillSearch({
                   {display(item).name}
                 </Button>{' '}
                 {display(item).description}
+                {item.lastModifiedAt && (
+                  // The detail view dates the upstream skill with 更新于; the
+                  // search list must keep that freshness too.
+                  <small>
+                    {' · '}
+                    {copy('更新于 {{time}}', {
+                      time: formatFullDateTime(item.lastModifiedAt)
+                    })}
+                  </small>
+                )}
               </li>
             ))}
           </ul>
@@ -473,11 +484,16 @@ function SkillVersions({
     detail.data?.versions.filter(
       (v) => v.packageAvailable && (!asset.version || v.version === asset.version)
     ) ?? [];
+  // The upstream modification time is separate from the version list: a user
+  // choosing a version needs to know how stale the listing is.
+  const updated = detail.data?.lastModifiedAt ?? undefined;
   const [chosen, setChosen] = useState('');
   const version = available.some((v) => v.version === chosen)
     ? chosen
     : (available.find((v) => v.version === detail.data?.latestVersion)?.version ??
       available[0]?.version);
+  // What changed in the version the user is about to download.
+  const chosenChangelog = available.find((v) => v.version === version)?.changelog;
   return (
     <>
       <Button type="link" disabled={pending} onClick={onBack}>
@@ -499,13 +515,43 @@ function SkillVersions({
         <>
           <h3>{display(detail.data).name}</h3>
           <p>{display(detail.data).description}</p>
+          {detail.data.stale && (
+            // A failed refresh serves the cached detail marked stale; the
+            // search list already says so, but the version picker must too.
+            <StatusNotice as="p" tone="loading" role="status">
+              {copy('正在显示缓存结果')}
+            </StatusNotice>
+          )}
+          {(detail.data.author || (detail.data.installs ?? 0) > 0) && (
+            <p className="skill-install-meta">
+              {[
+                detail.data.author && copy('作者 {{name}}', { name: detail.data.author }),
+                (detail.data.installs ?? 0) > 0 &&
+                  copy('{{count}} 次安装', { count: String(detail.data.installs) })
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
+          {updated && (
+            <p className="skill-install-updated">
+              {copy('更新于 {{time}}', { time: formatFullDateTime(updated) })}
+            </p>
+          )}
           {available.length ? (
             <Space wrap>
               <Select
                 aria-label={copy('版本')}
                 value={version}
                 disabled={pending}
-                options={available.map((v) => ({ value: v.version, label: v.version }))}
+                options={available.map((v) => ({
+                  value: v.version,
+                  // Each version's own publish time, distinct from the listing's
+                  // last-modified time shown above.
+                  label: v.publishedAt
+                    ? `${v.version} · ${formatFullDateTime(v.publishedAt)}`
+                    : v.version
+                }))}
                 onChange={setChosen}
               />
               <Button loading={pending} onClick={() => version && onPreview(version)}>
@@ -514,6 +560,11 @@ function SkillVersions({
             </Space>
           ) : (
             <p>{copy('此技能没有可下载的版本')}</p>
+          )}
+          {chosenChangelog && (
+            <p className="skill-install-changelog">
+              {copy('本版说明：{{text}}', { text: chosenChangelog })}
+            </p>
           )}
         </>
       )}

@@ -10,14 +10,48 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.DataInputStream
 import java.io.File
+import java.io.InputStream
+import java.nio.ByteOrder
 import java.security.KeyStore
 import java.security.MessageDigest
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
 
+internal class TrustedScript private constructor(
+    private val open: () -> InputStream, private val literal: String?
+) {
+    constructor(context: Context, path: String) : this({ context.assets.open(path) }, null)
+    constructor(script: String) : this({ script.byteInputStream() }, script)
+
+    fun text(): String = literal ?: DataInputStream(open()).use { input ->
+        // AssetInputStream reports the exact remaining asset length.
+        val bytes = ByteArray(input.available())
+        input.readFully(bytes)
+        check(input.read() == -1) { "trusted asset length mismatch" }
+        String(bytes, Charsets.UTF_8)
+    }
+
+    // Bind bytecode to the installed source without materializing the JS string on a hit.
+    fun digest(): ByteArray = DataInputStream(open()).use { input ->
+        val hash = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        var remaining = input.available()
+        while (remaining > 0) {
+            val count = minOf(remaining, buffer.size)
+            input.readFully(buffer, 0, count)
+            hash.update(buffer, 0, count)
+            remaining -= count
+        }
+        check(input.read() == -1) { "trusted asset length mismatch" }
+        hash.digest()
+    }
+}
+
 /** QuickJS bytecode must be authenticated before the VM sees a single byte. */
-internal class TrustedScriptCache private constructor(context: Context, script: String, engine: String) {
+internal class TrustedScriptCache private constructor(
+    private val context: Context, script: TrustedScript, private val engine: String
+) {
     private val file = AtomicFile(File(context.codeCacheDir, "keeco-trusted.qbc"))
     private val evaluating = File(context.codeCacheDir, "keeco-trusted.evaluating")
     private val identity = listOf(
@@ -25,7 +59,18 @@ internal class TrustedScriptCache private constructor(context: Context, script: 
         BuildConfig.QUICKJS_LIBRARY_VERSION, engine, System.getProperty("os.arch"), Process.is64Bit(),
         Build.FINGERPRINT
     ).joinToString("\u0000").toByteArray() + signer(context)
-    private val source = sha256(script.toByteArray())
+    private val source = script.digest()
+
+    fun packaged(): ByteArray? {
+        if (!Process.is64Bit() || ByteOrder.nativeOrder() != ByteOrder.LITTLE_ENDIAN) return null
+        // Only the signed native asset is trusted here. Writable cache files
+        // must still pass the device-bound MAC in load().
+        return try {
+            DataInputStream(context.assets.open("keeco/trusted-identity.qbc")).use {
+                readPackaged(it, BuildConfig.QUICKJS_LIBRARY_VERSION, engine, source)
+            }
+        } catch (_: Exception) { null }
+    }
 
     private fun key(create: Boolean): SecretKey? {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -79,7 +124,20 @@ internal class TrustedScriptCache private constructor(context: Context, script: 
     companion object {
         private const val KEY_ALIAS = "ac.cn.tlaic.keeco.script-cache.v1"
         private const val MAX_BYTES = 48 * 1024 * 1024
-        fun open(context: Context, script: String, engine: String): TrustedScriptCache? {
+        internal fun readPackaged(
+            input: DataInputStream, library: String, engine: String, source: ByteArray
+        ): ByteArray? {
+            if (input.readUTF() != "keeco-apk-qbc-1" || input.readUTF() != library ||
+                input.readUTF() != engine) return null
+            if (!MessageDigest.isEqual(source, ByteArray(32).also(input::readFully))) return null
+            val digest = ByteArray(32).also(input::readFully)
+            val length = input.readInt()
+            if (length !in 1..MAX_BYTES) return null
+            val bytes = ByteArray(length).also(input::readFully)
+            return bytes.takeIf { input.read() == -1 && MessageDigest.isEqual(digest, sha256(it)) }
+        }
+
+        fun open(context: Context, script: TrustedScript, engine: String): TrustedScriptCache? {
             // Leave room for both the compiler output and the rest of the UI.
             val runtime = Runtime.getRuntime()
             if (runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory() < MAX_BYTES * 2) return null

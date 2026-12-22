@@ -404,3 +404,20 @@ it('refuses one call when the scope of a run has changed and repeats the decisio
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it('reports the shell family as unavailable where the platform sandbox is missing', async () => {
+  const { hasShellSandbox, shellSandboxAvailability } =
+    await import('../packages/execution-plane/src/shell-sandbox.js');
+  const available = hasShellSandbox();
+  const expected = available
+    ? {}
+    : {
+        registered: false,
+        unavailableReason: expect.stringContaining('project.process.run')
+      };
+  for (const id of ['shell.run', 'shell.wait', 'shell.stop'])
+    expect(shellSandboxAvailability(id)).toEqual(expected);
+  // Non-shell capabilities are never marked by the sandbox gate.
+  expect(shellSandboxAvailability('project.process.run')).toEqual({});
+  expect(shellSandboxAvailability('project.process.review')).toEqual({});
+});

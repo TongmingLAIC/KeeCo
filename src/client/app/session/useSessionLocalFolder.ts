@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LocalFolderSelection } from '@keeco/plugins/projects/client/projectApi';
+import { getProject, type LocalFolderSelection } from '@keeco/plugins/projects/client/projectApi';
 import { apiCommand, apiGet } from '../../shared/api/client';
+import { useSharedSessionLayout } from './SessionLayoutContext';
 
 type Folder = { id: string; path: string };
 
 export function useSessionLocalFolder(
   ownerId: string | undefined,
   sessionId: string | undefined,
+  projectId: string | null,
   enabled: boolean
 ) {
   const client = useQueryClient();
@@ -24,10 +26,32 @@ export function useSessionLocalFolder(
     enabled: available && !!sessionId,
     retry: false
   });
+  const catalog = useSharedSessionLayout()?.recentHistory?.home?.catalog;
+  // A session binding takes precedence over both the project root and its auxiliary folders.
+  const activeProjectId =
+    available && (!sessionId || (!binding.error && binding.data?.folder === null))
+      ? projectId
+      : null;
+  const listed = activeProjectId
+    ? catalog?.projects.find((project) => project.id === activeProjectId)
+    : undefined;
+  const detail = useQuery({
+    queryKey: ['session-folder-project', ownerId, activeProjectId, catalog?.revision],
+    queryFn: () => getProject(activeProjectId!),
+    enabled: !!activeProjectId && !listed && !catalog?.loading,
+    retry: false
+  });
+  const project = listed ?? (detail.error ? undefined : detail.data?.project);
+  const projectFolder = project?.lifecycle === 'active' ? project.localFolder : undefined;
   return {
-    folder: available ? binding.data?.folder : undefined,
+    folder: available && !binding.error ? (binding.data?.folder ?? projectFolder) : undefined,
+    auxiliaryFolders: projectFolder ? (project?.auxiliaryFolders ?? []) : [],
     canChoose: available && (!sessionId || binding.data?.folder === null),
-    error: enabled ? (availability.error ?? (available ? binding.error : null)) : null,
+    error: enabled
+      ? (availability.error ??
+        (available ? binding.error : null) ??
+        (activeProjectId && !listed ? detail.error : null))
+      : null,
     choose: () =>
       apiCommand<{ selection: LocalFolderSelection | null }>('/api/v1/session-folders/choose', {}),
     async bind(target: string, selectionToken: string) {

@@ -141,7 +141,8 @@ function contract(make: () => Promise<AgentPlatformStore>) {
     const other = await h.author.createAgent({
       tenantId: actor.tenantId,
       name: 'Other',
-      spec,
+      // Display-name uniqueness: the second agent needs its own draft name.
+      spec: { ...spec, metadata: { ...spec.metadata, name: 'Other' } },
       actor: actor.userId
     });
     await expect(
@@ -205,7 +206,7 @@ describePg('native construction (isolated PostgreSQL)', () => {
       if (/^\d{4}_.*\.sql$/.test(name) && name < '0102')
         await cp(join('migrations', name), join(directory, name));
     const { pool, config } = await database(directory);
-    const h = await seed(historicalAgentStore(pool));
+    const h = await seed(await historicalAgentStore(pool));
     const first = await h.builder.construct(actor, h.input);
     const before = (await pool.query('SELECT * FROM agent_candidate_sources')).rows;
     // This test owns a disposable schema and intentionally rehearses a data-rewriting upgrade.

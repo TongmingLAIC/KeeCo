@@ -5,6 +5,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "dependencies": {
+    "@fastify/compress": "9.3.1",
     "@fastify/helmet": "13.1.1",
     "@fastify/static": "10.1.10",
     "@fastify/websocket": "11.3.0",
@@ -34,10 +35,10 @@
     "@keeco/document": "0.1.0",
     "@keeco/evaluation": "0.1.0",
     "@keeco/execution-plane": "0.1.0",
+    "@keeco/files": "0.1.0",
     "@keeco/genui": "0.1.0",
     "@keeco/harness": "0.1.0",
     "@keeco/highlights": "0.1.0",
-    "@keeco/files": "0.1.0",
     "@keeco/identity": "0.1.0",
     "@keeco/ids": "0.1.0",
     "@keeco/imports": "0.1.0",
@@ -56,6 +57,7 @@
     "@keeco/office": "0.1.0",
     "@keeco/optimization-runtime": "0.1.0",
     "@keeco/plugin-metadata": "0.1.0",
+    "@keeco/plugin-permissions": "0.1.0",
     "@keeco/plugin-platform": "0.1.0",
     "@keeco/plugins": "0.1.0",
     "@keeco/protocol-a2a": "0.1.0",
@@ -63,6 +65,7 @@
     "@keeco/protocol-mcp": "0.1.0",
     "@keeco/quota": "0.1.0",
     "@keeco/redis": "0.1.0",
+    "@keeco/repository-hosting": "0.1.0",
     "@keeco/secrets": "0.1.0",
     "@keeco/session": "0.1.0",
     "@keeco/skill-creator": "0.1.0",
@@ -83,8 +86,6 @@
     "semver": "7.8.5",
     "smol-toml": "1.9.1",
     "ws": "8.21.3",
-    "zod": "4.6.6",
-    "@keeco/repository-hosting": "0.1.0",
-    "@keeco/plugin-permissions": "0.1.0"
+    "zod": "4.6.6"
   }
 }

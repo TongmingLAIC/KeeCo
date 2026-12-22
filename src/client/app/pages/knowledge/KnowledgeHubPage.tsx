@@ -175,14 +175,24 @@ export default function KnowledgeHubPage() {
       meta: [
         interfaceCopy(scope === 'tenant' ? '团队知识库' : '个人知识库'),
         base.updatedAt ? formatMaterialTime(base.updatedAt) : '',
-        interfaceCopy('{{v0}} 份', { v0: base.itemCount })
+        interfaceCopy('{{v0}} 份', { v0: base.itemCount }),
+        base.enabled ? '' : interfaceCopy('已停用')
       ]
         .filter(Boolean)
         .join(' · '),
       type: interfaceCopy(scope === 'tenant' ? '团队知识库' : '个人知识库'),
       source: interfaceCopy(scope === 'tenant' ? '团队知识库' : '我的知识库'),
       modified: base.updatedAt ? formatMaterialTime(base.updatedAt) : undefined,
-      cells: { content: interfaceCopy('{{v0}} 份', { v0: base.itemCount }) }
+      cells: {
+        // The detail and the compact preview mark a disabled base with 已停用;
+        // the desktop listing's content cell must not omit the state either.
+        content: [
+          interfaceCopy('{{v0}} 份', { v0: base.itemCount }),
+          base.enabled ? '' : interfaceCopy('已停用')
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      }
     }));
 
   const emptyCatalog = !activeId && !search && !loading && !failures.length && !listed.length;

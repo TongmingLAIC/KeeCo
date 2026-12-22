@@ -22,6 +22,9 @@ type DirectoryEntry = Pick<
 /** Read the reviewed releases shipped with this host. The native provider key is a protocol alias. */
 export const externalAgentPlugins = Object.values(hostBundles)
   .flatMap(({ supply, entries }) => {
+    const index = supply.manifestIndex;
+    if (index && index.members.find((member) => member.key === index.root)?.kind !== 'Agent')
+      return [];
     const file = supply.files.find((file) => file.path === 'keeco.yaml');
     if (!file) return [];
     const bytes =

@@ -1,3 +1,4 @@
+import { RouteReturnProvider } from '@keeco/shared/hooks/useRouteReturn';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider } from 'antd';
@@ -97,7 +98,7 @@ function AgentDirectory({
       directory={directory}
       agents={agents}
       context={(pluginFocus) => ({ pluginFocus, pluginScroll: 0 })}
-      management={management}
+      management={management || location.pathname === '/settings/capabilities/agents'}
     />
   );
 }
@@ -113,8 +114,10 @@ function mount({
     >
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter initialEntries={[path]}>
-          <AgentDirectory search={search} installedOnly={installedOnly} management={management} />
-          <Location />
+          <RouteReturnProvider>
+            <AgentDirectory search={search} installedOnly={installedOnly} management={management} />
+            <Location />
+          </RouteReturnProvider>
         </MemoryRouter>
       </ConfigProvider>
     </QueryClientProvider>
@@ -137,8 +140,13 @@ beforeEach(() => {
     state: 'ready',
     projects: [{ path: '/native', name: 'Native project' }],
     sessions: [
-      { externalRef: 'first', title: 'Original session', projectPath: '/native' },
-      { externalRef: 'second', title: 'Other session', projectPath: null }
+      {
+        externalRef: 'first',
+        title: 'Original session',
+        projectPath: '/native',
+        updatedAt: '2026-07-01T10:00:00.000Z'
+      },
+      { externalRef: 'second', title: 'Other session', projectPath: null, updatedAt: null }
     ],
     resumeSupported: false,
     truncated: false
@@ -165,14 +173,35 @@ it('browses without management controls, opens a detail, and uses the shared ses
   expect(mocks.library).not.toHaveBeenCalled();
   expect(mocks.setSwitch).not.toHaveBeenCalled();
 });
+it('labels catalog states with the external agent vocabulary and per-state tags', () => {
+  mocks.execution.data = undefined;
+  mocks.inventory.data = {
+    agents: [
+      { ...codex, provider: 'zcode', name: 'ZCode', state: 'disabled' as const },
+      {
+        ...codex,
+        provider: 'workbuddy',
+        name: 'WorkBuddy',
+        installed: false,
+        state: 'not-installed' as const
+      }
+    ]
+  };
+  mount();
+  expect(screen.getByText('未启动').getAttribute('data-state')).toBe('disabled');
+  expect(screen.getByText('未安装').getAttribute('data-state')).toBe('not-installed');
+});
 it('links to specific agent settings and preserves the detail return path', () => {
   mount({ path: '/market/agents?section=installed&search=Codex&external=codex' });
   expect(screen.getByRole('heading', { name: 'Codex' })).toBeTruthy();
+  const detail = screen.getByLabelText('navigation').textContent;
   fireEvent.click(screen.getByRole('button', { name: '管理' }));
   const location = JSON.parse(screen.getByLabelText('navigation').textContent!);
   expect(location.pathname).toBe('/settings/capabilities/agents');
   expect(new URLSearchParams(location.search).get('external')).toBe('codex');
   expect(new URLSearchParams(location.search).get('returnTo')).toContain('search=Codex');
+  fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+  expect(screen.getByLabelText('navigation').textContent).toBe(detail);
   expect(mocks.setSwitch).not.toHaveBeenCalled();
 });
 it('keeps native-only history on the selected agent page and loads it without writing', async () => {
@@ -205,6 +234,15 @@ it('keeps native-only history on the selected agent page and loads it without wr
   fireEvent.click(screen.getByRole('button', { name: '返回' }));
   expect(await screen.findByRole('link', { name: /Kimi Work/ })).toBeTruthy();
   expect(screen.getByLabelText('navigation').textContent).not.toContain('tab=history');
+});
+it('shows when each native session was last updated', async () => {
+  mount();
+  fireEvent.click(within(await menu()).getByRole('menuitem', { name: '查看项目与会话' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Native project，1 个会话' }));
+  await screen.findByText('Original session');
+  // The library session carries updatedAt from the source app; the row would
+  // otherwise show only the title and look undated.
+  expect(document.querySelector('time[datetime="2026-07-01T10:00:00.000Z"]')).not.toBeNull();
 });
 it('keeps a failed history load actionable on the agent page', async () => {
   mocks.library.mockRejectedValue(new Error('offline'));

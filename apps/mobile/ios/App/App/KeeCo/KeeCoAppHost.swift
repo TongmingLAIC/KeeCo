@@ -87,7 +87,12 @@ public final class KeeCoAppHost: KeeCoHostLifecycle {
   }
 
   private init(container: KeeCoContainer? = KeeCoContainer.standard()) {
+    #if KEECO_ISOLATED_ACCEPTANCE
+    let store = KeeKeychainStore(service: "co.keeco.mobile.native-tests.device")
+    runtime = Self.assembleRuntime(container: container, keychainStore: store)
+    #else
     runtime = Self.assembleRuntime(container: container, keychainStore: KeeKeychainStore())
+    #endif
     runtime.admission.onTransition = { state in
       NotificationCenter.default.post(
         name: KeeCoAppHost.admissionDidChangeNotification,

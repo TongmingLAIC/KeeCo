@@ -2,11 +2,51 @@ import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { InMemorySkillStore, SkillService } from '@keeco/skills';
 import { newEntityId } from '@keeco/ids';
+import { lookupInstalledSkill } from '@keeco/contracts';
+import { installedSkillCatalog } from '../apps/api/src/installed-skill-catalog.js';
+import { installedSessionSkillProvider } from '../apps/api/src/session-skill-providers.js';
 import {
   createCodingPlugin,
   codingSkillDefinitions,
   CODING_SKILL_ACTOR
 } from '../packages/plugins/src/modules/coding/index.js';
+
+it('offers the shipped revision by name only while published, readable and current', async () => {
+  const service = new SkillService(new InMemorySkillStore());
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const ctx = new Context();
+  const fiber = ctx.plugin(createCodingPlugin(service));
+  await fiber;
+  try {
+    await ctx.codingSkills.ensure(actor.tenantId);
+    const read = (allowed = true) => installedSkillCatalog({ service }, actor, null, allowed);
+    expect((await read(false)).data).toHaveLength(0);
+    const session = installedSessionSkillProvider(
+      () => read(),
+      () => service
+    );
+    const initial = await session(actor);
+    const item = lookupInstalledSkill(initial, 'coding-development', 'model')!;
+    expect(lookupInstalledSkill(initial, '代码开发与验证', 'user')).toBe(item);
+    const pin = item.versions[0]!.selections[0]!;
+    const instruction = await service.readInstruction(actor.tenantId, pin.revisionId);
+    expect(instruction.text).toBe(
+      codingSkillDefinitions.find((s) => s.key.endsWith('coding-development'))!.instruction
+    );
+    await service.revokeRevision({
+      tenantId: actor.tenantId,
+      revisionId: pin.revisionId,
+      actor: actor.userId,
+      reasonCode: 'withdrawn'
+    });
+    expect(
+      lookupInstalledSkill(await session(actor), 'coding-development', 'model')
+    ).toBeUndefined();
+  } finally {
+    await fiber.dispose();
+  }
+});
+
 it('publishes the shipped skill bytes once and retains old revisions after an application update', async () => {
   const service = new SkillService(new InMemorySkillStore()),
     tenantId = newEntityId();
@@ -31,7 +71,7 @@ it('publishes the shipped skill bytes once and retains old revisions after an ap
         codingSkillDefinitions.map((skill, i) =>
           i
             ? skill
-            : { ...skill, version: '1.0.1', instruction: skill.instruction + '\n核验新增边界。' }
+            : { ...skill, version: '1.2.0', instruction: skill.instruction + '\n核验新增边界。' }
         )
       )
     );
@@ -41,6 +81,13 @@ it('publishes the shipped skill bytes once and retains old revisions after an ap
     const next = await service.getSkill(tenantId, { id: original.id });
     expect(next.latestRevisionNumber).toBe(2);
     expect(next.latestRevisionId).not.toBe(original.latestRevisionId);
+    const visible = await installedSkillCatalog(
+      { service },
+      { tenantId, userId: newEntityId() },
+      null,
+      true
+    );
+    expect(visible.data.some((entry) => entry.skillId === original.id)).toBe(false);
     expect((await service.readInstruction(tenantId, original.latestRevisionId!)).text).toBe(bytes);
     await ctx.codingSkills.ensure(tenantId);
     expect((await service.getSkill(tenantId, { id: original.id })).latestRevisionId).toBe(

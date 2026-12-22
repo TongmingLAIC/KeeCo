@@ -7,6 +7,7 @@ import {
   sheetColumnName,
   sheetDiagonalBorderImage,
   sheetFillPatternImage,
+  sheetFormulaTitle,
   sheetReferenceRange,
   sheetShrinkStyle
 } from './officeSheetEditing';
@@ -21,7 +22,18 @@ type PrintCell = {
   formula?: string;
   calculation?: '' | 'calculated' | 'deferred';
   hyperlink?: string;
+  /** The engine could not load the full cell text; the preview flags it. */
+  truncated?: boolean;
   format?: XlsxCellFormat;
+};
+
+/** Usable paper dimensions in points, keyed by the engine's paper name. */
+const PAPER_SIZES_PT: Record<string, { width: number; height: number }> = {
+  A4: { width: 595.3, height: 841.9 },
+  A3: { width: 841.9, height: 1190.6 },
+  A5: { width: 419.5, height: 595.3 },
+  Letter: { width: 612, height: 792 },
+  Legal: { width: 612, height: 1008 }
 };
 
 /** Excel error literals an error cell holds; pageSetup@errors replaces these
@@ -36,6 +48,44 @@ const ERROR_VALUES = new Set([
   '#N/A',
   '#GETTING_DATA'
 ]);
+
+/**
+ * A worksheet header/footer string as printable text. Excel codes select an
+ * alignment (`&L`/`&C`/`&R`), the sheet name (`&A`), the page number (`&P`),
+ * the page count (`&N`) and the file name (`&F`). The preview is one continuous
+ * browser page, so the page-number codes have no value and are dropped; the
+ * sheet name expands and the rest of the text prints. The remaining formatting
+ * codes (font name/style, size, bold/italic/underline/strike, colour, date and
+ * time) carry no printable text and are stripped so they never leak as `&…`.
+ */
+function printedHeaderFooter(text: string | undefined, sheetName: string): string {
+  if (!text) return '';
+  return (
+    text
+      // `&&` is an escaped ampersand; guard it first so the other codes below
+      // never match it.
+      .replace(/&&/g, '\u0000')
+      // `&"Font,Style"` names the header font; the quoted name carries no text.
+      .replace(/&"[^"]*"/g, '')
+      // `&nn` sets the size (Excel limits it to 8–72); `&nn` may also be the
+      // 8–72 form, so consume a two-digit run after the ampersand.
+      .replace(/&\d{1,2}/g, '')
+      .replace(/&[LCR]/g, '')
+      .replace(/&A/g, sheetName)
+      .replace(/&[PNF]/g, '')
+      // Bold, italic, underline (single/double), strike, superscript and
+      // subscript toggle styles only; &D stays for the date strip below.
+      .replace(/&[BIUSEXY]/g, '')
+      // `&KRRGGBB` is the text colour.
+      .replace(/&K[0-9A-Fa-f]{6}/g, '')
+      // `&G` inserts an embedded image, which a text preview cannot draw.
+      .replace(/&G/g, '')
+      // Date and time fields have no value in a single-page preview.
+      .replace(/&[DTZ]/g, '')
+      .replace(/\u0000/g, '&')
+      .trim()
+  );
+}
 
 /**
  * The text a cell prints, matching what the grid shows: a deferred formula
@@ -126,10 +176,40 @@ export function OfficeSheetPrintPreview({
     { length: printedRows.count },
     (_, index) => printedRows.start + index
   ).filter((row) => !hiddenRows.has(row));
-  const columns = Array.from(
+  // The loaded window's visible rows, before the print area narrows them: a
+  // print title row may sit above the print area and still repeats.
+  const windowRows = Array.from({ length: rowCount }, (_, index) => rowStart + index).filter(
+    (row) => !hiddenRows.has(row)
+  );
+  const areaColumns = Array.from(
     { length: printedColumns.count },
     (_, index) => printedColumns.start + index
   ).filter((column) => !hiddenColumns.has(sheetColumnName(column)));
+  // Print titles repeat their columns at the left of every printed page. The
+  // preview is one continuous table, so a title column sits left of the print
+  // area's own columns rather than repeating per browser page; a title column
+  // already inside the print area prints once, matching Excel.
+  const titleColumnBounds = (() => {
+    const match = /^([A-Za-z]{1,3}):([A-Za-z]{1,3})$/.exec(sheet.printTitles?.columns ?? '');
+    if (!match) return undefined;
+    const index = (letters: string) =>
+      [...letters.toUpperCase()].reduce(
+        (value, letter) => value * 26 + letter.charCodeAt(0) - 64,
+        0
+      );
+    const left = index(match[1]!);
+    const right = index(match[2]!);
+    return left <= right ? { left, right } : undefined;
+  })();
+  const titleColumns = titleColumnBounds
+    ? Array.from(
+        { length: titleColumnBounds.right - titleColumnBounds.left + 1 },
+        (_, offset) => titleColumnBounds.left + offset
+      ).filter(
+        (column) => !areaColumns.includes(column) && !hiddenColumns.has(sheetColumnName(column))
+      )
+    : [];
+  const columns = [...titleColumns, ...areaColumns];
   // A manual row page break at id=N starts a new page after row N, and a manual
   // column page break at id=N starts a new page before column N.
   const rowBreakAfter = new Set(sheet.rowPageBreaks ?? []);
@@ -148,9 +228,15 @@ export function OfficeSheetPrintPreview({
     return top <= bottom ? { top, bottom } : undefined;
   })();
   const titleRows = titleRowBounds
-    ? rows.filter((row) => row >= titleRowBounds.top && row <= titleRowBounds.bottom)
+    ? windowRows.filter((row) => row >= titleRowBounds.top && row <= titleRowBounds.bottom)
     : [];
+  // The body keeps the print area's rows; a title row inside it moves to the
+  // repeating header instead of printing twice.
   const bodyRows = titleRows.length ? rows.filter((row) => !titleRows.includes(row)) : rows;
+  // Every row the page prints, in order: the repeating title rows then the
+  // body. Sizing the fit-to-page zoom needs this union, not the print area
+  // alone, because a title row can sit above it.
+  const printedRowsAll = [...titleRows, ...bodyRows];
   // Merged areas collapse into one spanning cell; the covered cells are skipped
   // so the printed table keeps the same spans as the sheet.
   const merges = (sheet.mergedCells ?? [])
@@ -160,6 +246,34 @@ export function OfficeSheetPrintPreview({
     merges.find(
       (area) => column >= area.left && column <= area.right && row >= area.top && row <= area.bottom
     );
+  // A merged area spans only the printed columns inside it: a hidden column or
+  // one outside the print area never renders, so the span must skip it or the
+  // row misaligns against the columns that do print.
+  const printedColumnSet = new Set(columns);
+  const mergeColumnSpan = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let count = 0;
+    for (let column = area.left; column <= area.right; column++)
+      if (printedColumnSet.has(column)) count++;
+    return Math.max(1, count);
+  };
+  // The row span likewise counts only the printed rows: a hidden row or one
+  // outside the print area leaves the page, so a merge across it must shrink.
+  const printedRowSet = new Set(printedRowsAll);
+  const mergeRowSpan = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let count = 0;
+    for (let row = area.top; row <= area.bottom; row++) if (printedRowSet.has(row)) count++;
+    return Math.max(1, count);
+  };
+  // A merge's anchor can fall outside the print area or on a hidden row/column;
+  // its value lives at the stored top-left, but the printed anchor is the first
+  // printed cell inside the merge, or the whole merge disappears.
+  const mergeAnchor = (area: NonNullable<ReturnType<typeof mergeAt>>) => {
+    let column = area.left;
+    while (column <= area.right && !printedColumnSet.has(column)) column++;
+    let row = area.top;
+    while (row <= area.bottom && !printedRowSet.has(row)) row++;
+    return { column, row };
+  };
   // Page setup drives the browser's print page: paper size and orientation from
   // pageSetup, margins from pageMargins (inches). Absent keeps the browser
   // default, so a sheet without page setup prints exactly as before.
@@ -175,6 +289,65 @@ export function OfficeSheetPrintPreview({
   // printOptions@horizontalCentered centers the printed area on the page;
   // absent keeps Excel's default of aligning it to the left margin.
   const horizontalCentered = sheet.printOptions?.horizontalCentered === true;
+  // printOptions@verticalCentered centers it between the top and bottom margins;
+  // absent keeps Excel's default of aligning it to the top margin.
+  const verticalCentered = sheet.printOptions?.verticalCentered === true;
+  // headerFooter@scaleWithDoc scales the header/footer with pageSetup@scale
+  // (absent follows Excel's default of scaling); headerFooter@alignWithMargins
+  // aligns it to the page margins (absent follows the default of aligning).
+  // Without margin alignment the text sits at the page edge, so the preview
+  // drops the margin padding to match.
+  // pageFit (调整为 N 页宽 × M 页高) shrinks the sheet to fit the requested
+  // page count. The browser paginates the preview itself, so the fit is applied
+  // as a zoom computed from the printed content size and the paper's usable
+  // area; a 0 dimension means automatic and is left to the browser. Excel turns
+  // fitToPage on instead of a manual scale, and the engine emits pageFit only
+  // then, so the fit wins even if a stale pageSetup@scale is present.
+  const fitZoom = (() => {
+    const fit = sheet.pageFit;
+    if (!fit) return undefined;
+    const paper = PAPER_SIZES_PT[sheet.paperSize ?? 'A4'] ?? PAPER_SIZES_PT.A4!;
+    const landscape = sheet.pageOrientation === 'landscape';
+    const pageWidth = (landscape ? paper.height : paper.width) * (96 / 72);
+    const pageHeight = (landscape ? paper.width : paper.height) * (96 / 72);
+    const margins = sheet.pageMargins;
+    const usableWidth = pageWidth - ((margins?.left ?? 0.7) + (margins?.right ?? 0.7)) * 96;
+    const usableHeight = pageHeight - ((margins?.top ?? 0.75) + (margins?.bottom ?? 0.75)) * 96;
+    const contentWidth =
+      columns.reduce(
+        (sum, column) =>
+          sum +
+          (sheet.columnWidths?.[sheetColumnName(column)] ?? sheet.defaultColumnWidth ?? 8.43) * 7 +
+          5,
+        0
+      ) + (showHeadings ? 44 : 0);
+    const contentHeight =
+      printedRowsAll.reduce(
+        (sum, row) => sum + (sheet.rowHeights?.[row] ?? sheet.defaultRowHeight ?? 15) * (4 / 3),
+        0
+      ) + (showHeadings ? 24 : 0);
+    const widthZoom =
+      fit.width > 0 && contentWidth > 0 ? (usableWidth * fit.width) / contentWidth : Infinity;
+    const heightZoom =
+      fit.height > 0 && contentHeight > 0 ? (usableHeight * fit.height) / contentHeight : Infinity;
+    const zoom = Math.min(widthZoom, heightZoom);
+    // Excel's scale range is 10–400%; clamp so a huge sheet never disappears.
+    return Number.isFinite(zoom) ? Math.min(4, Math.max(0.1, zoom)) : undefined;
+  })();
+  // headerFooter@scaleWithDoc scales the header/footer with the document zoom:
+  // the fit-to-page zoom when the sheet fits to pages, else pageSetup@scale.
+  const documentZoom =
+    fitZoom !== undefined && fitZoom !== 1
+      ? fitZoom
+      : sheet.pageScale && sheet.pageScale !== 100
+        ? sheet.pageScale / 100
+        : undefined;
+  const headerFooterStyle: CSSProperties = {
+    ...(documentZoom !== undefined && sheet.printHeaderScalesWithDoc !== false
+      ? { zoom: documentZoom }
+      : {}),
+    ...(sheet.printHeaderAlignWithMargins === false ? { padding: 0 } : {})
+  };
 
   const renderRow = (row: number) => (
     <tr
@@ -189,16 +362,22 @@ export function OfficeSheetPrintPreview({
       {showHeadings ? <th scope="row">{row}</th> : null}
       {columns.map((column) => {
         const address = `${sheetColumnName(column)}${row}`;
-        const cell = cells.get(address);
+        const merge = mergeAt(column, row);
+        const anchor = merge ? mergeAnchor(merge) : undefined;
+        // Only the printed anchor renders the merge; the rest of its cells are
+        // skipped so the table keeps the span.
+        if (merge && (column !== anchor!.column || row !== anchor!.row)) return null;
+        // The merge's value and format live at its stored top-left cell, which
+        // may sit outside the print area or on a hidden row/column.
+        const source = merge ? `${sheetColumnName(merge.left)}${merge.top}` : address;
+        const cell = cells.get(source);
         // A table style paints banding, header and first/last column
         // emphasis as inherited display; the cell's own format
         // overrides it, matching the grid.
         const format: XlsxCellFormat = {
-          ...sheetTableCellFormat(sheet.tables, address),
-          ...cellFormat(address)
+          ...sheetTableCellFormat(sheet.tables, source),
+          ...cellFormat(source)
         };
-        const merge = mergeAt(column, row);
-        if (merge && (merge.left !== column || merge.top !== row)) return null;
         // Draft quality skips fills and graphics; text, borders and
         // gridlines still print.
         const fillPattern = sheet.printDraft
@@ -252,8 +431,9 @@ export function OfficeSheetPrintPreview({
         return (
           <td
             key={address}
-            rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
-            colSpan={merge ? merge.right - merge.left + 1 : undefined}
+            rowSpan={merge ? mergeRowSpan(merge) : undefined}
+            colSpan={merge ? mergeColumnSpan(merge) : undefined}
+            title={sheetFormulaTitle(cell)}
             style={{
               // A manual column page break at column N starts the following
               // content on a new page before column N.
@@ -304,6 +484,16 @@ export function OfficeSheetPrintPreview({
             ) : (
               <span style={textStyle}>{text}</span>
             )}
+            {cell?.truncated ? (
+              <StatusNotice
+                as="span"
+                tone="info"
+                role="status"
+                className="office-sheet-print-truncated"
+              >
+                {interfaceCopy('内容未完整载入')}
+              </StatusNotice>
+            ) : null}
           </td>
         );
       })}
@@ -318,18 +508,30 @@ export function OfficeSheetPrintPreview({
     >
       {pageRule ? <style>{pageRule}</style> : null}
       <div
-        className={`office-sheet-print-pages${horizontalCentered ? ' is-horizontal-centered' : ''}`}
+        className={`office-sheet-print-pages${horizontalCentered ? ' is-horizontal-centered' : ''}${verticalCentered ? ' is-vertical-centered' : ''}`}
       >
+        {/* headerFooter@oddHeader/oddFooter print above and below the sheet;
+            the alignment codes are already stripped by printedHeaderFooter. */}
+        {printedHeaderFooter(sheet.printHeaderFooter?.header, sheet.name) ? (
+          <div className="office-sheet-print-header" style={headerFooterStyle}>
+            {printedHeaderFooter(sheet.printHeaderFooter?.header, sheet.name)}
+          </div>
+        ) : null}
         <table
           className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}
           aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}
-          // pageSetup@scale shrinks or enlarges the printed sheet; absent keeps
-          // 100%. Zoom scales the whole table, columns and rows together.
+          // pageFit shrinks the sheet to its page count; absent falls back to
+          // pageSetup@scale, which shrinks or enlarges the printed sheet (absent
+          // keeps 100%). Zoom scales the whole table, columns and rows together.
           // pageSetup@blackAndWhite desaturates the print without changing the
           // saved colours. A right-to-left sheet prints right-to-left unless
           // printOptions@leftToRight overrides it, matching the grid.
           style={{
-            ...(sheet.pageScale && sheet.pageScale !== 100 ? { zoom: sheet.pageScale / 100 } : {}),
+            ...(fitZoom !== undefined && fitZoom !== 1
+              ? { zoom: fitZoom }
+              : sheet.pageScale && sheet.pageScale !== 100
+                ? { zoom: sheet.pageScale / 100 }
+                : {}),
             ...(sheet.printBlackAndWhite ? { filter: 'grayscale(1)' } : {}),
             ...(sheet.rightToLeft && sheet.printOptions?.leftToRight !== true
               ? { direction: 'rtl' as const }
@@ -337,7 +539,7 @@ export function OfficeSheetPrintPreview({
           }}
         >
           <colgroup>
-            <col />
+            {showHeadings ? <col /> : null}
             {columns.map((column) => {
               // A custom column width prints at its native size; absent falls
               // back to sheetFormatPr@defaultColWidth before the CSS min-width.
@@ -366,6 +568,11 @@ export function OfficeSheetPrintPreview({
           <tbody>{bodyRows.map(renderRow)}</tbody>
         </table>
         {/* Draft quality skips graphics, so a draft sheet prints no charts. */}
+        {printedHeaderFooter(sheet.printHeaderFooter?.footer, sheet.name) ? (
+          <div className="office-sheet-print-footer" style={headerFooterStyle}>
+            {printedHeaderFooter(sheet.printHeaderFooter?.footer, sheet.name)}
+          </div>
+        ) : null}
         {!sheet.printDraft && sheet.charts?.length ? (
           <div className="office-sheet-print-charts" aria-label={interfaceCopy('图表')}>
             {sheet.charts.map((chart) =>
@@ -374,7 +581,7 @@ export function OfficeSheetPrintPreview({
                   <img
                     alt={
                       chart.dataSourceDeleted?.length || chart.titleSourceDeleted
-                        ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}）`
+                        ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}：${[...(chart.titleSourceDeleted ? [interfaceCopy('标题')] : []), ...(chart.dataSourceDeleted ?? [])].join('、')}）`
                         : chart.title || chart.name
                     }
                     src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}

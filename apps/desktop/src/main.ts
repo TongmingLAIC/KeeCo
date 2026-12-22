@@ -38,12 +38,14 @@ import {
   powerSaveBlocker,
   safeStorage,
   session,
+  ShareMenu,
   shell,
   Tray,
   WebContentsView,
   type Event as ElectronEvent,
   type IpcMainInvokeEvent,
   type MessageBoxOptions,
+  type NativeImage,
   type OpenDialogOptions
 } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
@@ -102,7 +104,9 @@ import {
 import { OsKeyVault, VaultError } from './vault.js';
 import { confirmLocalFolder } from './local-folder-trust.js';
 import { NativeDialogPresenter } from './native-dialog-presenter.js';
-import { LocalFiles, openManagedDocument } from './local-files.js';
+import { LocalFiles } from './local-files.js';
+import { managedFileDelivery } from './managed-file-delivery.js';
+import { systemShare } from './system-share.js';
 import { registerLocalFiles } from './local-files-ipc.js';
 import { SecurityScopedFolders } from './security-scoped-folders.js';
 import {
@@ -127,7 +131,7 @@ import {
   type StartupTimes
 } from './startup-diagnostic.js';
 import { StartupLog, type StartupLogView } from './startup-log.js';
-import { readStartupPromotion } from './startup-promotion.js';
+import { startStartupPoster } from './startup-poster.js';
 import {
   darkStartupBackground,
   fatalPageUrl,
@@ -162,10 +166,49 @@ const MAX_BACKEND_RESTARTS = 3;
 const CACHE_MAINTENANCE_INTERVAL_MS = 30 * 60_000;
 const FILE_TOKEN_TTL_MS = 10 * 60 * 1000;
 const MAX_PICKED_FILES = 32;
-const TRAY_ICON_PNG =
-  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAUElEQVR42mNgGJSAvyyvBIhPA/FPKAaxS4jRqARV/B8HBskp4TMAn2a4Ific/Z9IXEKu7bhdAQ0sYg34SRMDKPYCZYFIcTRSJSFRnJQHBAAAq6jl/STrkOkAAAAASUVORK5CYII=';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
+
+// Tray icons ship as real assets (resources/icons/, see
+// scripts/generate-tray-icons.mjs): a multi-size ICO on Windows so the shell
+// picks the right frame per DPI, a PNG elsewhere. The previous icon was a
+// hard-coded 16x16 solid teal circle, which is what the tray showed instead
+// of the app icon.
+function trayIconFile(): string {
+  return process.platform === 'win32' ? 'keeco-tray.ico' : 'keeco-tray.png';
+}
+
+function loadTrayIcon(): NativeImage {
+  const file = trayIconFile();
+  const candidates = [
+    // Packaged: extraResources copies resources/icons next to the app bundle.
+    join(process.resourcesPath, 'icons', file),
+    // Development: apps/desktop/dist/main.js → apps/desktop/resources/icons.
+    join(HERE, '..', 'resources', 'icons', file),
+    // ICO decoding can vary; every platform can fall back to a PNG frame.
+    join(process.resourcesPath, 'icons', 'keeco-tray.png'),
+    join(HERE, '..', 'resources', 'icons', 'keeco-tray.png')
+  ];
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    const image = nativeImage.createFromPath(candidate);
+    if (!image.isEmpty()) return image;
+  }
+  return nativeImage.createEmpty();
+}
+
+// Window/taskbar icon, same single-source chain as the tray (all derived from
+// public/keeco.png — see scripts/generate-tray-icons.mjs). Packaged builds
+// read the byte-identical copy shipped under resources/icons; the npm dev
+// host reads the repo source directly. Without an explicit icon the dev
+// windows show Electron's default, and Windows groups taskbar windows by
+// their window icon before any shortcut/AppUserModelID branding applies.
+function windowIconPath(): string | undefined {
+  const candidate = app.isPackaged
+    ? join(process.resourcesPath, 'icons', 'keeco.png')
+    : fileURLToPath(new URL('../../../public/keeco.png', import.meta.url));
+  return existsSync(candidate) ? candidate : undefined;
+}
 
 const launchArgs = parseDesktopArgs(process.argv.slice(1));
 if (launchArgs.devBrowser && app.isPackaged)
@@ -234,6 +277,7 @@ class DesktopHost {
   private tray: Tray | null = null;
   private trayReason: string | null = null;
   private supervisor: BackendSupervisor | null = null;
+  private systemAudioSupported = false;
   private control: HostControlServer | null = null;
   private nativeBrowser = new NativeBrowserHost(() => this.window);
   private vault: OsKeyVault | null = null;
@@ -278,7 +322,8 @@ class DesktopHost {
   private readonly clientAssets = app.isPackaged
     ? join(process.resourcesPath, 'dist', 'client')
     : fileURLToPath(new URL('../../../public/', import.meta.url));
-  private startupPromotion: { candidate?: Promise<string | null>; id?: string } | null = null;
+  private startupDark = false;
+  private dismissStartupPoster?: () => void;
   private startupAssets: StartupAssets = { logo: '', controls: '', recoveryStyles: '' };
   private startupLog: StartupLog | null = null;
   private recoveryPage: {
@@ -317,6 +362,7 @@ class DesktopHost {
     const settings = await readDesktopSettings(this.settingsPath);
     // The system preference rather than app.getLocale(): only the Chinese and English
     // Chromium locales are packaged, so getLocale() reports en-US for every other language.
+    this.startupDark = settings.startupDark === true;
     this.language = settings.language ?? desktopLanguage(app.getPreferredSystemLanguages()[0]);
     // Packaged apps use their bundle icon; the npm development host otherwise
     // keeps Electron's default Dock icon. Leave its keychain identity untouched.
@@ -382,16 +428,25 @@ class DesktopHost {
     app.once('will-quit', () => {
       void this.nativeBrowser.dispose();
     });
+    const platform = process.platform;
+    this.systemAudioSupported = supportsSystemAudio(
+      platform,
+      platform === 'darwin' ? process.getSystemVersion() : '',
+      app.isPackaged
+    );
     const systemAudio = installSystemAudio(
       session.defaultSession,
       () => this.window?.webContents,
       () => this.origin,
-      () =>
-        supportsSystemAudio(
-          process.platform,
-          process.platform === 'darwin' ? process.getSystemVersion() : '',
-          app.isPackaged
-        )
+      () => this.systemAudioAvailable(),
+      async () => {
+        const supervisor = this.supervisor;
+        return (
+          !!supervisor &&
+          (await supervisor.authorizeSystemAudio()) &&
+          this.supervisor === supervisor
+        );
+      }
     );
     installSessionGuards(session.defaultSession, () => this.origin, systemAudio);
     this.registerIpc();
@@ -421,12 +476,13 @@ class DesktopHost {
             started: this.startupTimes
           });
         } else {
-          const [logo, silk, styles] = await Promise.all([
+          const [logo, brush, silk, styles] = await Promise.all([
             readFile(join(this.clientAssets, 'logo.svg'), 'base64').catch(() => ''),
+            readFile(join(this.clientAssets, 'startup/brush.svg'), 'base64').catch(() => ''),
             readFile(join(this.clientAssets, 'startup/silk.webp'), 'base64').catch(() => ''),
             readFile(join(this.clientAssets, 'keeco-startup.css'), 'utf8').catch(() => '')
           ]);
-          url = startupPageUrl(this.language, { ...this.startupAssets, logo, silk }, styles);
+          url = startupPageUrl(this.language, { ...this.startupAssets, logo, brush, silk }, styles);
         }
         if (this.quitting || window.isDestroyed()) return;
         await window.loadURL(url);
@@ -566,19 +622,27 @@ class DesktopHost {
       this.startupAttempt === 1 &&
       this.window &&
       this.language === 'zh-CN' &&
+      !this.startupDark &&
       !nativeTheme.shouldUseDarkColors &&
       !this.pendingConnectionLink &&
       !this.pendingAgendaEvent &&
       lastRestart !== null &&
       Date.now() - lastRestart >= RENDERER_RESTART_COOLDOWN_MS
     ) {
-      this.startupPromotion = {
-        candidate: readStartupPromotion(this.clientAssets, platform, settings.startupPromotion, {
-          preview: !app.isPackaged
-        })
-      };
+      this.dismissStartupPoster = startStartupPoster(
+        this.window,
+        this.clientAssets,
+        platform,
+        settings.startupPromotion,
+        !app.isPackaged,
+        (id) => {
+          void this.saveSettings({ startupPromotion: { id, shownAt: Date.now() } }).catch(() =>
+            this.log('startup_promotion_save_failed')
+          );
+        }
+      );
     }
-    if (platform === 'darwin' || platform === 'win32') {
+    if (platform === 'darwin' || platform === 'win32' || platform === 'linux') {
       const trusted = new Set(settings.trustedLocalFolders ?? []);
       this.localFiles = new LocalFiles({
         remembered: (id) => trusted.has(id),
@@ -651,7 +715,7 @@ class DesktopHost {
         const window = this.window;
         if (!window || window.isDestroyed() || this.quitting || !this.origin) return;
         this.pendingAgendaEvent = eventId;
-        this.startupPromotion = null;
+        this.dismissStartupPoster?.();
         this.show();
         this.flushAgendaNavigation();
       }
@@ -681,6 +745,30 @@ class DesktopHost {
               .digest('hex')
           }
         : undefined;
+    const share = await systemShare({
+      platform,
+      systemEnvironment: () =>
+        buildBackendEnvironment({
+          platform,
+          homeDir: this.homeDir,
+          tmpDir: app.getPath('temp'),
+          ...(platform === 'win32' ? { systemRoot: this.windowsSystemRoot() } : {})
+        }),
+      sampleFile: windowIconPath,
+      hasMailHandler: () => Boolean(app.getApplicationNameForProtocol('mailto:')),
+      showMenu: (path) =>
+        this.showNativeDialog(
+          (owner) =>
+            new Promise<void>((resolve) => {
+              const menu = new ShareMenu({ filePaths: [path] });
+              menu.popup({ ...(owner ? { window: owner } : {}), callback: resolve });
+            })
+        )
+    }).catch(() => undefined);
+    const fileHost = {
+      openDocument: (path: string) => shell.openPath(path),
+      reveal: (path: string) => shell.showItemInFolder(path)
+    };
     const control = await HostControlServer.start({
       ...(!this.args.devBrowser || this.args.withDesktopWindow
         ? { nativeBrowser: this.nativeBrowser }
@@ -703,11 +791,49 @@ class DesktopHost {
         this.scheduleReminderExpiry();
         return receipt;
       },
-      openManagedDocument: (parts, reveal) =>
-        openManagedDocument(this.requireLayout().artifacts, parts, reveal, {
-          openDocument: (path) => shell.openPath(path),
-          reveal: (path) => shell.showItemInFolder(path)
-        }),
+      managedFiles: managedFileDelivery({
+        ...fileHost,
+        root: this.layout.root,
+        artifacts: this.layout.artifacts,
+        ...(share ? { share } : {}),
+        chooseDestination: async (name) => {
+          if (this.quitting) return null;
+          const options = {
+            title: desktopText('导出副本，请选择新的文件名', this.language),
+            defaultPath: name
+          };
+          const saved = await this.showNativeDialog((owner) =>
+            owner ? dialog.showSaveDialog(owner, options) : dialog.showSaveDialog(options)
+          );
+          return this.quitting || saved.canceled ? null : saved.filePath;
+        },
+        confirm: async (action, name) => {
+          if (this.quitting) return false;
+          const message =
+            action === 'reveal'
+              ? '在系统文件管理器中定位这份文件？'
+              : action === 'open'
+                ? '使用默认应用打开这份文件？'
+                : platform === 'linux'
+                  ? '将这份文件作为附件交给邮件应用起草邮件？'
+                  : '将这份文件交给系统分享菜单？';
+          const impact =
+            action === 'open'
+              ? '其他应用中的编辑可能会改变原文件。'
+              : action === 'share'
+                ? '请在系统界面选择接收方并完成发送。'
+                : 'KeeCo 将在本机显示原文件的位置。';
+          const result = await this.showNativeMessageBox({
+            type: 'question',
+            message: desktopText(message, this.language),
+            detail: isAbsolute(name) ? name + '\n\n' + desktopText(impact, this.language) : name,
+            buttons: [desktopText('取消', this.language), desktopText('继续', this.language)],
+            defaultId: 0,
+            cancelId: 0
+          });
+          return !this.quitting && result.response === 1;
+        }
+      }),
       chooseProject: async () => {
         const options: OpenDialogOptions = {
           title: desktopText('选择本地项目文件夹', this.language),
@@ -725,6 +851,7 @@ class DesktopHost {
       },
       hostInfo: {
         ...(nativeComputer ? { nativeComputer } : {}),
+        systemAudioCapture: this.systemAudioSupported,
         userTerminals: platform === 'darwin' || platform === 'win32',
         appVersion: app.getVersion(),
         platform,
@@ -801,7 +928,7 @@ class DesktopHost {
     if (!this.startupAssets.recoveryStyles) {
       const resources = join(app.getAppPath(), 'resources');
       const [logo, controls, recoveryStyles] = await Promise.all([
-        readFile(join(this.clientAssets, 'logo-mark.svg'), 'base64').catch(() => ''),
+        readFile(join(this.clientAssets, 'logo.svg'), 'base64').catch(() => ''),
         readFile(join(resources, 'startup-controls.svg'), 'utf8').catch(() => ''),
         readFile(join(resources, 'startup-recovery.css'), 'utf8').catch(() => '')
       ]);
@@ -952,12 +1079,14 @@ class DesktopHost {
   });
 
   private createWindow(): BrowserWindow {
+    const icon = windowIconPath();
     const window = new BrowserWindow({
       width: 1280,
       height: 860,
       minWidth: 960,
       minHeight: 640,
       show: false,
+      ...(icon ? { icon } : {}),
       backgroundColor: nativeTheme.shouldUseDarkColors
         ? darkStartupBackground
         : lightStartupBackground,
@@ -998,7 +1127,7 @@ class DesktopHost {
     window.webContents.on('render-process-gone', () => this.nativeBrowser.hideAll());
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
       if (mainFrame && !inPlace) {
-        if (this.startupComplete) this.startupPromotion = null;
+        if (this.startupComplete) this.dismissStartupPoster?.();
         this.nativeBrowser.hideAll();
         navigation++;
         this.localFiles?.close();
@@ -1011,7 +1140,7 @@ class DesktopHost {
       this.windowActivityTracker.reset();
     });
     window.webContents.on('render-process-gone', () => {
-      this.startupPromotion = null;
+      this.dismissStartupPoster?.();
       this.windowActivityTracker.reset();
       this.localFiles?.close();
       this.setMenuReady(false);
@@ -1032,7 +1161,7 @@ class DesktopHost {
       this.cancelRendererExitConfirmation?.();
       this.cancelRendererExitConfirmation = null;
       this.window = null;
-      this.startupPromotion = null;
+      this.dismissStartupPoster?.();
       if (!this.quitting) this.requestQuit('main-window-closed');
     });
     window.webContents.on('render-process-gone', (_event, details) => {
@@ -1148,7 +1277,8 @@ class DesktopHost {
       return;
     }
     try {
-      const icon = nativeImage.createFromBuffer(Buffer.from(TRAY_ICON_PNG, 'base64'));
+      const icon = loadTrayIcon();
+      if (icon.isEmpty()) this.log('tray_icon_missing');
       const tray = new Tray(icon);
       tray.setToolTip(APP_NAME);
       tray.on('click', () => {
@@ -1182,6 +1312,7 @@ class DesktopHost {
           navigate: (path) => {
             const window = this.window;
             if (!window || window.isDestroyed() || this.quitting) return;
+            this.dismissStartupPoster?.();
             this.show();
             window.webContents.send(HOST_IPC.navigate, path);
           },
@@ -1418,7 +1549,7 @@ class DesktopHost {
 
   private async reportFatal(error: unknown, settings: DesktopSettings): Promise<void> {
     if (this.quitting) return;
-    this.startupPromotion = null;
+    this.dismissStartupPoster?.();
     this.startupComplete = false;
     const code =
       error instanceof DesktopBootstrapError
@@ -1755,23 +1886,13 @@ class DesktopHost {
       return this.nativeBrowser.present(input);
     });
 
-    ipcMain.handle(HOST_IPC.getStartupPromotion, async (event) => {
+    ipcMain.handle(HOST_IPC.setStartupDark, async (event, dark: unknown) => {
       this.assertSender(guard(event) && event.senderFrame === event.sender.mainFrame);
-      const offer = this.startupPromotion;
-      if (!offer?.candidate || this.quitting) return null;
-      const candidate = offer.candidate;
-      delete offer.candidate;
-      const id = await candidate;
-      if (!id || this.startupPromotion !== offer) return null;
-      offer.id = id;
-      return id;
-    });
-    ipcMain.handle(HOST_IPC.startupPromotionShown, async (event) => {
-      this.assertSender(guard(event) && event.senderFrame === event.sender.mainFrame);
-      const id = this.startupPromotion?.id;
-      if (!id || this.quitting) return;
-      this.startupPromotion = null;
-      await this.saveSettings({ startupPromotion: { id, shownAt: Date.now() } });
+      if (typeof dark !== 'boolean') throw new Error('invalid_theme');
+      if (dark === this.startupDark) return;
+      this.startupDark = dark;
+      if (dark) this.dismissStartupPoster?.();
+      await this.saveSettings({ startupDark: dark });
     });
 
     ipcMain.handle(HOST_IPC.getLanguage, (event: IpcMainInvokeEvent) => {
@@ -1953,6 +2074,10 @@ class DesktopHost {
   /* Status                                                                  */
   /* ---------------------------------------------------------------------- */
 
+  private systemAudioAvailable(): boolean {
+    return this.systemAudioSupported && this.supervisor?.systemAudioAvailable === true;
+  }
+
   private buildStatus(): DesktopHostStatus {
     const backend: BackendSnapshot =
       this.fatalError !== null
@@ -1991,11 +2116,7 @@ class DesktopHost {
       tray: { enabled: this.tray !== null, reason: this.trayReason },
       capabilities: {
         localBackend: backend.phase === 'ready',
-        systemAudioCapture: supportsSystemAudio(
-          process.platform,
-          process.platform === 'darwin' ? process.getSystemVersion() : '',
-          app.isPackaged
-        ),
+        systemAudioCapture: this.systemAudioAvailable(),
         osKeychain: this.vaultSnapshot.state === 'available',
         arbitraryFileSystem: false,
         shellExecution: false,
@@ -2066,7 +2187,7 @@ class DesktopHost {
       const service = readDesktopConnectionLink(arg);
       if (!service) continue;
       this.pendingConnectionLink = desktopConnectionLink(service);
-      this.startupPromotion = null;
+      this.dismissStartupPoster?.();
       this.flushConnectionLink();
       break;
     }
@@ -2114,6 +2235,7 @@ class DesktopHost {
   }
 
   private async closeRenderersForQuit(): Promise<void> {
+    this.dismissStartupPoster?.();
     const main = this.window;
     const closed = Promise.all(
       [main].map(async (window) => {

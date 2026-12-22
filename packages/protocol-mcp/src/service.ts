@@ -16,6 +16,7 @@ import { CallToolResultSchema, ElicitResultSchema } from '@modelcontextprotocol/
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv';
 import type { McpIntent, McpIntentStore } from './store.js';
 import { McpPinnedHttp, McpStdioTransport } from './transport.js';
+import { boundedMcpLabel } from './mcp-label.js';
 import {
   DEFAULT_MCP_LIMITS,
   McpBoundaryError,
@@ -622,8 +623,8 @@ export class McpClientRuntime {
       await this.deps.onConnection?.({
         protocolVersion,
         server: {
-          name: String(redact(server.name, [...secrets])).slice(0, 160),
-          version: String(redact(server.version, [...secrets])).slice(0, 64)
+          name: boundedMcpLabel(String(redact(server.name, [...secrets])), 160),
+          version: boundedMcpLabel(String(redact(server.version, [...secrets])), 64)
         },
         connectedAt: new Date().toISOString()
       });

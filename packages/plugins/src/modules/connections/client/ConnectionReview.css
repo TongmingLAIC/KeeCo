@@ -1,0 +1,151 @@
+.connection-review-dialog {
+  --keeco-overlay-mask: color-mix(in srgb, var(--keeco-color-media-backdrop) 6%, transparent);
+}
+.connection-review-mask {
+  backdrop-filter: blur(4px);
+}
+.connection-review {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  overflow-wrap: anywhere;
+  padding-block: var(--keeco-space-6) var(--keeco-space-1);
+}
+.connection-review h2 {
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+  font-weight: var(--keeco-catalog-bold);
+  color: var(--keeco-color-text-heading);
+  text-align: center;
+  margin: var(--keeco-space-4) 0 var(--keeco-space-3);
+}
+.connection-review-logos,
+.connection-review-hint,
+.connection-review-lines li,
+.connection-review footer,
+.connection-review footer > span {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+}
+.connection-review-logos {
+  justify-content: center;
+  gap: var(--keeco-space-4);
+  color: color-mix(in srgb, var(--keeco-color-text-secondary) 58%, transparent);
+}
+.connection-review-logos > img,
+.connection-review-logos > span {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  border-radius: var(--keeco-radius-lg);
+  color: var(--keeco-color-text-heading);
+}
+.connection-review-logos > span {
+  border: 1px solid var(--keeco-color-border);
+}
+.connection-review-logos > span > :is(img, svg) {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+.connection-review .connection-review-hint {
+  min-height: 32px;
+  justify-content: center;
+  gap: var(--keeco-space-1);
+  margin: 0;
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-text-body);
+}
+.connection-review .connection-review-hint:has(button) {
+  padding-block: 0;
+}
+.connection-review-hint .status-notice-content {
+  flex: 0 1 auto;
+  text-align: center;
+}
+.connection-review[data-phase='waiting'] :is(.connection-review-hint, .connection-review-logos) {
+  color: var(--keeco-color-primary);
+}
+.connection-review[data-phase='waiting'] .connection-review-hint {
+  background: var(--keeco-color-primary-soft);
+}
+.connection-review[data-phase='connected'] :is(.connection-review-hint, .connection-review-logos) {
+  color: var(--keeco-color-success-on-soft);
+}
+.connection-review[data-phase='connected'] .connection-review-hint {
+  background: var(--keeco-color-success-soft);
+}
+.connection-review[data-phase='failed'] :is(.connection-review-hint, .connection-review-logos) {
+  color: var(--keeco-color-warning-on-soft);
+}
+.connection-review[data-phase='failed'] .connection-review-hint {
+  background: var(--keeco-color-warning-soft);
+}
+.connection-review-lines {
+  list-style: none;
+  padding: 0;
+  margin: var(--keeco-space-4) 0 var(--keeco-space-5);
+}
+.connection-review-lines li {
+  min-height: 64px;
+  padding-block: var(--keeco-space-2);
+}
+.connection-review-lines li > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-pill);
+}
+.connection-review-lines strong {
+  display: block;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-medium);
+  margin-block-end: var(--keeco-space-1);
+}
+.connection-review footer {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--keeco-space-2);
+  margin-block-start: var(--keeco-space-8);
+}
+.connection-review footer .keeco-button:not([data-button-type='link'], [data-button-type='text']) {
+  min-inline-size: 62px;
+  padding-inline: var(--keeco-space-3);
+}
+.connection-review footer .keeco-button[data-button-type='default']:enabled:not([data-danger]) {
+  color: var(--keeco-color-primary);
+  border-color: var(--keeco-color-border);
+}
+.connection-review footer > span {
+  gap: var(--keeco-space-1);
+  margin-inline-end: auto;
+}
+.connection-review :is(footer, .connection-review-hint) svg {
+  flex: none;
+}
+
+.connection-review-logos > span {
+  font-size: calc(var(--keeco-font-display) * 4 / 3);
+}
+body:has(.capabilities-workspace) .connection-review-dialog {
+  --keeco-color-primary-soft: var(--keeco-catalog-tint);
+  --keeco-color-success-on-soft: var(--keeco-catalog-success);
+  --keeco-color-success-soft: var(--keeco-catalog-mint);
+  --keeco-color-text-heading: var(--keeco-catalog-heading);
+  --keeco-color-text-body: var(--keeco-catalog-body);
+  --keeco-color-text-secondary: var(--keeco-catalog-secondary);
+  --keeco-color-bg-fill: var(--keeco-catalog-canvas);
+  --keeco-color-border: var(--keeco-catalog-border);
+}

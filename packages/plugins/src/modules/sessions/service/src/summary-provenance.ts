@@ -13,10 +13,15 @@ const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
 const codingTools = new Set([
+  'os.files.inspect',
+  'os.files.open',
+  'os.files.reveal',
+  'os.share.file',
   'workspace.files.read',
   'workspace.files.list',
   'workspace.files.glob',
   'workspace.files.search',
+  'workspace.files.definition',
   'workspace.files.write',
   'workspace.files.edit',
   'workspace.files.mkdir',

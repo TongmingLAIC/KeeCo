@@ -79,6 +79,7 @@ src/modules/
   office/             # Office 工具、client/ 界面、service/、kernel/ 与计算线程
   browser/            # 浏览器插件、service/、playwright/、mcp/
   computer/           # 电脑插件、service/、cua/
+  system/<os>/<plugin>/ # 操作系统集成，例如 ios/calendar、android/calendar、macos/files
   github/             # GitHub 应用：账号、仓库协议、操作和界面
   gitee/              # Gitee 应用：账号、仓库协议、操作和界面
   tencent-meeting/    # 腾讯会议应用：网页授权、日历同步和会议操作

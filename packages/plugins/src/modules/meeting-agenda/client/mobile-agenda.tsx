@@ -25,6 +25,8 @@ import {
   monthDay,
   validAgendaDay
 } from './schedule-format';
+import { agendaHasEnded } from './card';
+import { AgendaSourceStatus } from './source-status';
 import './mobile-agenda.css';
 
 export function useCalendarActions(enabled: boolean) {
@@ -214,6 +216,7 @@ export function MobileAgendaList({
       {!loading && groups.length === 0 && <p>{copy('暂无日程')}</p>}
       {groups.map(([key, items]) =>
         items.map(({ event }) => {
+          const source = sources.find((item) => item.id === event.sourceId);
           const prefix =
             key === day || key === 'undated'
               ? ''
@@ -223,7 +226,11 @@ export function MobileAgendaList({
           const label = event.allDay
             ? copy('全天')
             : event.startsAt
-              ? clock(event.startsAt, zone)
+              ? // The desktop agenda row shows the start and end time; the phone
+                // row must keep the end time too.
+                event.endsAt
+                ? `${clock(event.startsAt, zone)}–${clock(event.endsAt, zone)}`
+                : clock(event.startsAt, zone)
               : copy('待定');
           return (
             <ListItemButton
@@ -236,7 +243,31 @@ export function MobileAgendaList({
               <span className="mobile-agenda-item">
                 <CalendarDays size={17} aria-hidden />
                 <strong>{[prefix, label].filter(Boolean).join(' ')}</strong>
-                <span>{event.title}</span>
+                <span>
+                  {event.title}
+                  {agendaHasEnded(event) && (
+                    <small className="mobile-agenda-ended">{copy('已结束')}</small>
+                  )}
+                  {event.location?.name && (
+                    <small className="mobile-agenda-location">{event.location.name}</small>
+                  )}
+                  {event.participants?.length ? (
+                    // The home card and the schedule detail both surface the
+                    // participants; the mobile row must not drop them.
+                    <small className="mobile-agenda-participants">
+                      {copy('{{count}} 位参与人', { count: event.participants.length })}
+                    </small>
+                  ) : null}
+                  {source && (
+                    <small className="mobile-agenda-source">{agendaSourceName(source)}</small>
+                  )}
+                  {source &&
+                    (source.connection === 'disconnected' || source.connection === 'error') && (
+                      <small className="mobile-agenda-source">
+                        <AgendaSourceStatus source={source} />
+                      </small>
+                    )}
+                </span>
                 <ChevronRight size={15} aria-hidden />
               </span>
             </ListItemButton>

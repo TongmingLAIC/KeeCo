@@ -1,3 +1,5 @@
+import { desktopSystemProfile, mobileSystemProfile } from '../system-profiles.generated.js';
+
 /**
  * Cordis Loader entry lists. `name` is the package specifier an ecosystem row
  * will use; `id` identifies an instance, independently of the plugin's name.
@@ -213,7 +215,7 @@ export const personalLocalProfile = [
   { id: 'keeco-websearch', name: '@keeco/websearch' },
   { id: 'keeco-knowledge', name: '@keeco/plugins/knowledge' },
   { id: 'keeco-tags', name: '@keeco/tags' },
-  { id: 'keeco-system-calendar', name: '@keeco/plugins/calendar', disabled: true },
+  ...desktopSystemProfile,
   { id: 'keeco-data-chat', name: '@keeco/plugins/data', disabled: true },
   { id: 'keeco-personal-contacts', name: '@keeco/plugins/directory', disabled: true },
   { id: 'keeco-automation', name: '@keeco/plugins/automation' },
@@ -280,42 +282,20 @@ export const personalLocalBundle = {
 
 /** Native hosts select the same business entries; host facilities remain separate adapters. */
 export const mobileProfile = [
-  ...[
-    'photos',
-    'contacts',
-    'sms',
-    'device-actions',
-    'location',
-    'reminders',
-    'alarms',
-    'calls',
-    'notification-access',
-    'phone-settings',
-    'app-usage',
-    'bluetooth',
-    'motion',
-    'music',
-    'folders',
-    'weather',
-    'home'
-  ].map((name) => ({
-    id: 'keeco-system-' + name,
-    name: '@keeco/plugins/' + name,
-    disabled: true
-  })),
+  ...mobileSystemProfile,
   { id: 'keeco-system-one', name: '@keeco/plugins/system-one', disabled: true },
   { id: 'keeco-device-execution', name: '@keeco/plugins/computer', disabled: true },
   ...personalLocalProfile
     .filter((entry) =>
       [
         'keeco-starmap',
+        'keeco-feishu',
         'KeeCoMem',
         'keeco-meeting',
         'keeco-personal-todos',
         'keeco-personal-contacts',
         'keeco-meeting-agenda',
         'keeco-notifications',
-        'keeco-system-calendar',
         'keeco-sessions',
         'keeco-projects'
       ].includes(entry.id)

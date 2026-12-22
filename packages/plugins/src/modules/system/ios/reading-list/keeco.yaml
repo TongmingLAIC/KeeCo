@@ -1,0 +1,45 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-reading-list
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 阅读列表
+  description: 经你确认后将指定的 HTTPS 网页加入 Safari 阅读列表。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Reading List
+      description: Add an HTTPS page to Safari Reading List after you confirm.
+  tags:
+    zh-CN:
+      - iOS
+      - 阅读列表
+      - Safari
+    en:
+      - iOS
+      - Reading List
+      - Safari
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-reading-list
+        name: '@keeco/plugins/ios-reading-list'
+  platforms: [ios]
+  operations:
+    readingList.add:
+      kind: application
+      entry: keeco-system-ios-reading-list
+      version: 1.0.0
+      title: 添加到阅读列表
+      description: 确认后将指定的 HTTPS 网页加入 Safari 阅读列表。
+      operation: readingList.add
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/readingList.add
+      permissions:
+        device:
+          resourceType: device
+          action: readingList.add

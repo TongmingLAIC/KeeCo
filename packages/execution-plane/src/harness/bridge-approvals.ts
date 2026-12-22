@@ -94,19 +94,26 @@ export class BridgeApprovalService implements ApprovalService {
           info: { name: 'AutomationInputError', code: 'AUTOMATION_INPUT_INVALID' }
         };
     }
-    if (exec.name === 'automation.create' && exec.agent) {
-      const prior = automationOutcomeSinceUserInput(
+    const device = exec.name.startsWith('device.') && facts.executionPin?.capability === exec.name;
+    if ((exec.name === 'automation.create' || device) && exec.agent) {
+      const prior = matchingOutcomeSinceUserInput(
         exec.agent,
         exec.name,
         exec.callId,
         args,
-        'succeeded'
+        device ? 'device-cancelled' : 'succeeded'
       );
-      if (prior) {
+      if (prior === 'match' || (!device && prior === 'unreadable')) {
         const existing = await this.approvals.port.listApprovals(hold.ownership.runId);
         if (exec.signal.aborted || hold.abort.signal.aborted || hold.lost)
           return { kind: 'cancel' };
         if (!existing.some((record) => record.callId === String(exec.callId))) {
+          if (device)
+            return {
+              kind: 'deny',
+              reason: '本次请求中这项手机操作已取消或未获批准。请勿重复申请，等待用户重新提出。',
+              info: { name: 'DeviceOperationError', code: 'DEVICE_ACTION_CANCELLED' }
+            };
           return prior === 'match'
             ? {
                 kind: 'deny',
@@ -324,7 +331,7 @@ export class BridgeApprovalService implements ApprovalService {
     // user message arrives. Existing call IDs still replay their own durable
     // decision, including the crash-recovery and stale-digest paths below.
     if (
-      automationOutcomeSinceUserInput(
+      matchingOutcomeSinceUserInput(
         input.agent,
         input.toolName,
         input.callId,
@@ -473,14 +480,18 @@ function automationApprovalIdentity(tool: string, args: unknown): string | null 
   }
 }
 
-function automationOutcomeSinceUserInput(
+function matchingOutcomeSinceUserInput(
   agent: Agent,
   tool: string,
   currentCallId: string,
   args: unknown,
-  outcome: 'rejected' | 'succeeded'
+  outcome: 'rejected' | 'succeeded' | 'device-cancelled'
 ): 'match' | 'unreadable' | null {
-  const identity = automationApprovalIdentity(tool, args);
+  const identify = (input: unknown) =>
+    outcome === 'device-cancelled'
+      ? sealModelDispatchInput({ tool, arguments: input }).requestDigest
+      : automationApprovalIdentity(tool, input);
+  const identity = identify(args);
   if (!identity || !agent.session) return null;
   const events = agent.session.workingEvents();
   const lastUser = events.findLastIndex(
@@ -490,25 +501,34 @@ function automationOutcomeSinceUserInput(
   for (const event of events.slice(lastUser + 1)) {
     if (event.type === 'tool/call' && event.data.name === tool) {
       try {
-        calls.set(
-          String(event.data.callId),
-          automationApprovalIdentity(tool, JSON.parse(event.data.arguments))
-        );
+        calls.set(String(event.data.callId), identify(JSON.parse(event.data.arguments)));
       } catch {
         // An unreadable declaration cannot establish whether the action differs.
         calls.set(String(event.data.callId), null);
       }
     } else if (
       event.type === 'tool/result' &&
-      (outcome === 'rejected'
-        ? event.data.error?.code === 'TOOL_APPROVAL_REJECTED'
-        : event.data.message.isError !== true) &&
       String(event.data.message.toolCallId) !== String(currentCallId) &&
-      calls.has(String(event.data.message.toolCallId)) &&
-      (calls.get(String(event.data.message.toolCallId)) === null ||
-        calls.get(String(event.data.message.toolCallId)) === identity)
+      calls.has(String(event.data.message.toolCallId))
     ) {
-      return calls.get(String(event.data.message.toolCallId)) === null ? 'unreadable' : 'match';
+      const prior = calls.get(String(event.data.message.toolCallId));
+      const rejected = event.data.error?.code === 'TOOL_APPROVAL_REJECTED';
+      if (outcome === 'device-cancelled') {
+        const meta = event.data.meta;
+        if (
+          prior === identity &&
+          (rejected ||
+            (!event.data.message.isError &&
+              meta &&
+              typeof meta === 'object' &&
+              'deviceCancelled' in meta &&
+              meta.deviceCancelled === true))
+        )
+          return 'match';
+      } else if (outcome === 'rejected' ? rejected : !event.data.message.isError) {
+        if (prior === null) return 'unreadable';
+        if (prior === identity) return 'match';
+      }
     }
   }
   return null;

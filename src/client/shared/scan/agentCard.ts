@@ -1,6 +1,7 @@
 import { agentCardPath, readAgentCardLink } from '@keeco/contracts';
 import { z } from 'zod';
 import { entityIdSchema } from '@keeco/contracts/interaction/identity';
+import { apiRequest } from '../api/client';
 
 const cardSchema = z.object({
   name: z.string().min(1),
@@ -37,13 +38,14 @@ export async function loadAgentCard(agentId: string, signal: AbortSignal) {
 
 export async function invokeAgentCard(agentId: string, prompt: string, messageId: string) {
   agentCardPath(agentId);
-  const response = await fetch('/a2a/' + agentId + '/jsonrpc', {
+  const response = await apiRequest('/a2a/' + agentId + '/jsonrpc', {
     method: 'POST',
     credentials: 'same-origin',
     redirect: 'error',
+    inheritTenantScope: false,
     signal: AbortSignal.timeout(45000),
-    headers: { 'content-type': 'application/json', 'A2A-Version': '1.0' },
-    body: JSON.stringify({
+    headers: { 'A2A-Version': '1.0' },
+    body: {
       jsonrpc: '2.0',
       id: messageId,
       method: 'SendMessage',
@@ -52,10 +54,8 @@ export async function invokeAgentCard(agentId: string, prompt: string, messageId
         message: { role: 'ROLE_USER', messageId, parts: [{ text: prompt }] },
         configuration: { returnImmediately: true }
       }
-    })
+    }
   });
-  if (response.status === 401 || response.status === 403) throw new Error(String(response.status));
-  if (!response.ok) throw new Error('agent_unavailable');
   const envelope = z
     .object({
       id: z.literal(messageId),
@@ -65,6 +65,6 @@ export async function invokeAgentCard(agentId: string, prompt: string, messageId
         })
       })
     })
-    .parse(await response.json());
+    .parse(response);
   return envelope.result.task.metadata['keeco.sessionId'];
 }

@@ -1,4 +1,3 @@
-import { SqliteDocumentStore } from '@keeco/document';
 import type { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { codingDocumentApprovalAllowed } from './coding-operation-approvals.js';
 import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
@@ -213,7 +212,7 @@ export async function runCodingSessionPrelude(options: {
       );
   }
   check('Office created a persisted document', Boolean(document && document.version >= 2));
-  const saved = await new SqliteDocumentStore(host.runtime.context.sqliteDatabase).readDocument(
+  const saved = await host.runtime.context.document.store.readDocument(
     options.actor,
     document!.documentId,
     document!.version

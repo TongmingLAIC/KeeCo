@@ -1,5 +1,4 @@
 import { useId, type ReactNode } from 'react';
-import { ArrowRight } from 'lucide-react';
 import { Button } from './Controls';
 import './ActionCard.css';
 
@@ -44,10 +43,7 @@ export function ActionCard({
           {description}
         </span>
       </span>
-      <span className="keeco-action-card-action">
-        {action}
-        <ArrowRight size={16} aria-hidden />
-      </span>
+      <span className="keeco-action-card-action">{action}</span>
     </Button>
   );
 }

@@ -43,15 +43,16 @@ it('retains whiteboard policy while the original native model validator awaits i
     undefined,
     true
   );
-  const original = f.store.getRun.bind(f.store);
+  const original = f.store.getRunInput.bind(f.store);
   let reads = 0,
     release = () => {};
-  const spy = vi.spyOn(f.store, 'getRun').mockImplementation(async (...args) => {
+  const spy = vi.spyOn(f.store, 'getRunInput').mockImplementation(async (...args) => {
     reads++;
     return original(...args);
   });
   try {
     await f.validate(f.owner, f.invocation);
+    expect(reads).toBeGreaterThan(0);
     const last = reads;
     reads = 0;
     let arrived!: () => void;

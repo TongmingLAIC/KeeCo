@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Copy, KeyRound, Plus, Search } from 'lucide-react';
 import {
   App,
@@ -8,6 +8,7 @@ import {
   Modal,
   Select,
   Alert,
+  copyDeferredTextToClipboard,
   copyTextToClipboard
 } from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
@@ -109,6 +110,7 @@ export function GatewayKeys({
   models,
   entries,
   header,
+  renderTransfer,
   create,
   copy,
   rotate,
@@ -119,6 +121,7 @@ export function GatewayKeys({
   models: Model[];
   entries: Entry[];
   header?: (action: ReactNode) => ReactNode;
+  renderTransfer?: (entry: Entry, compact: boolean) => ReactNode;
   create: (input: CreateGatewayAPIKeyRequest) => Promise<Entry>;
   copy: (id: string) => Promise<{ token: string }>;
   rotate: (id: string) => Promise<Entry>;
@@ -137,9 +140,18 @@ export function GatewayKeys({
   const [error, setError] = useState('');
   const [details, setDetails] = useState<Entry | null>(null);
   const [copying, setCopying] = useState('');
-  const busy = useRef(false);
-  const baseUrl = window.location.origin + '/api/gateway/v1';
+  const pendingCopy = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingCopy.current?.abort(), []);
+  const baseUrl = window.location.origin + '/api/llm/v1';
   const byId = new Map(models.map((m) => [m.id, m]));
+  const selectedModels = selected.flatMap((id) => byId.get(id)?.modelId ?? []);
+  const duplicateModel = new Set(selectedModels).size !== selectedModels.length;
+  const canCreate =
+    !disabled &&
+    !!name.trim() &&
+    selected.length > 0 &&
+    selectedModels.length === selected.length &&
+    !duplicateModel;
   const unavailable = t('模型已不可用');
   const isExpired = (entry: Entry) =>
     [entry.expiresAt, entry.rotationDueAt].some((v) => v && Date.parse(v) <= Date.now());
@@ -155,24 +167,40 @@ export function GatewayKeys({
     return [t('有效'), 'active'];
   }
 
-  async function copyValue(value: string, entry?: Entry) {
-    if (busy.current) return;
-    busy.current = true;
-    if (entry) setCopying(entry.id);
+  async function copyKey(id: string, signal: AbortSignal) {
+    // Start writing during the click, without storing plaintext in state or the query cache.
+    const content = copy(id).then(({ token }) => {
+      if (!token?.trim()) throw new Error();
+      return token;
+    });
+    const writing = copyDeferredTextToClipboard(content, signal);
+    const token = await content;
+    if (await writing) return true;
+    signal.throwIfAborted();
+    return copyTextToClipboard(token);
+  }
+  async function copyValue(value: string | Entry) {
+    if (pendingCopy.current) return;
+    const controller = new AbortController();
+    pendingCopy.current = controller;
+    const isKey = typeof value !== 'string';
+    if (isKey) setCopying(value.id);
     try {
-      // Never keep the decrypted token in component state or the query cache.
-      const copied = await copyTextToClipboard(entry ? (await copy(entry.id)).token : value);
+      const copied = isKey
+        ? await copyKey(value.id, controller.signal)
+        : await copyTextToClipboard(value);
       if (!copied) throw new Error();
-      void message.success(entry ? t('API Key 已复制') : t('已复制'));
+      void message.success(isKey ? t('API Key 已复制') : t('已复制'));
     } catch {
-      void message.error(t('复制失败，请检查密钥状态和浏览器剪贴板权限。'));
+      if (!controller.signal.aborted)
+        void message.error(t('复制失败，请检查密钥状态和浏览器剪贴板权限。'));
     } finally {
-      busy.current = false;
+      pendingCopy.current = null;
       setCopying('');
     }
   }
   async function submit() {
-    if (submitting.current || !name.trim() || !selected.length || disabled) return;
+    if (submitting.current || !canCreate) return;
     submitting.current = true;
     setCreating(true);
     setError('');
@@ -207,7 +235,7 @@ export function GatewayKeys({
       icon={<Copy size={15} aria-hidden />}
       loading={copying === entry.id}
       disabled={!canCopy(entry)}
-      onClick={() => void copyValue('', entry)}
+      onClick={() => void copyValue(entry)}
     />
   );
   const field = (label: string, value: string, entry?: Entry) => (
@@ -305,6 +333,7 @@ export function GatewayKeys({
                         <div className="gateway-key-preview">
                           <code>{entry.tokenPreview}</code>
                           {canCopy(entry) && copyButton(entry)}
+                          {!service && canCopy(entry) && renderTransfer?.(entry, true)}
                         </div>
                       </div>
                     </div>
@@ -368,10 +397,7 @@ export function GatewayKeys({
           cancelText={t('取消')}
           okText={t('创建密钥')}
           confirmLoading={creating}
-          okButtonProps={{
-            disabled:
-              !name.trim() || !selected.length || disabled || selected.some((id) => !byId.has(id))
-          }}
+          okButtonProps={{ disabled: !canCreate }}
           onCancel={() => {
             if (!creating) setAdding(false);
           }}
@@ -391,6 +417,9 @@ export function GatewayKeys({
               />
             </label>
             <ModelGrantPicker models={models} selected={selected} onChange={setSelected} />
+            {duplicateModel && (
+              <Alert type="error" title={t('模型调用标识重复，请将这些模型分配给不同的密钥。')} />
+            )}
             <label>
               {t('有效期')}
               <Select
@@ -430,6 +459,7 @@ export function GatewayKeys({
                   {t('轮换密钥')}
                 </ConfirmActionButton>
               )}
+              {!service && canCopy(details) && renderTransfer?.(details, false)}
               <Button type="primary" onClick={() => setDetails(null)}>
                 {t('完成')}
               </Button>
@@ -450,16 +480,7 @@ export function GatewayKeys({
               return (
                 <div key={id}>
                   {model ? (
-                    field(
-                      t('模型调用标识') + ' · ' + model.provider,
-                      models.some(
-                        (m) =>
-                          details.modelScope.includes(m.id) &&
-                          ((m.id !== id && m.modelId === model.modelId) || m.id === model.modelId)
-                      )
-                        ? model.id
-                        : model.modelId
-                    )
+                    field(t('模型调用标识') + ' · ' + model.provider, model.modelId)
                   ) : (
                     <small>
                       {unavailable} · {id}

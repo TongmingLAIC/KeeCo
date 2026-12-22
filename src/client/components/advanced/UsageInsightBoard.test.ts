@@ -181,4 +181,30 @@ describe('UsageInsightBoard', () => {
       ['失败', '0 次']
     ]);
   });
+
+  it('shows request latency percentiles when the bucket reports them', () => {
+    const point = {
+      bucket: '2026-07-02',
+      requestCount: 4,
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      cachedTokens: 0,
+      implicitCacheHitTokens: 0,
+      explicitCacheReadTokens: 0,
+      explicitCacheCreateTokens: 0,
+      costCents: 0,
+      successCount: 3,
+      failureCount: 1,
+      latencyP50Ms: 250,
+      latencyP95Ms: 1200
+    };
+    expect(buildTrendTooltipRows(point, 'requests')).toEqual([
+      ['请求', '4 次'],
+      ['成功', '3 次'],
+      ['失败', '1 次'],
+      ['P50 延迟', '0.25 s'],
+      ['P95 延迟', '1.2 s']
+    ]);
+  });
 });

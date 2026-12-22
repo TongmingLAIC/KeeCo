@@ -81,6 +81,30 @@ it('keeps a deployment client out of a tenant route', () => {
   );
 });
 
+it.each([
+  ['/console', 'tenant-console', 'team', '/console?tid=team'],
+  ['/platform', 'platform-console', '', '/platform']
+])('offers the correct home for unknown pages under %s', async (prefix, key, tenantId, home) => {
+  const clientModule = { moduleId: '@keeco/plugins/' + key } as PluginClientModule;
+  vi.mocked(loadConsoleClient).mockResolvedValue({
+    dispose: vi.fn(),
+    createRoutes: () => ({
+      paths: [prefix],
+      element: <Outlet />,
+      pages: [{ index: true, element: <p>首页</p> }]
+    })
+  });
+  render(
+    <MemoryRouter initialEntries={[prefix + '/unknown']}>
+      <ManagementScopeContext.Provider value={{ tenantId, clientModule }}>
+        <Router />
+      </ManagementScopeContext.Provider>
+    </MemoryRouter>
+  );
+  const link = await screen.findByRole('link', { name: '返回控制台首页' });
+  expect(link.getAttribute('href')).toBe(home);
+});
+
 it('preserves the current plugin destination when a page permission is denied', async () => {
   render(
     <MemoryRouter initialEntries={['/forbidden']}>

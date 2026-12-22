@@ -1,11 +1,64 @@
 import { historyContentDigest, type RunToolEvidence } from '@keeco/agent-runtime';
-import { currentCapabilityId } from '@keeco/contracts';
+import { ATTACHMENT_TURN_BYTES } from '@keeco/agent-runtime/portable';
+import {
+  catalogDiscoveryTools,
+  currentCapabilityId,
+  SESSION_GOAL_CRITERION_CALL_LIMIT
+} from '@keeco/contracts';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type {
   SessionGoalCompletionReport,
   SessionGoalCompletionEvidence,
   SessionToolRole
 } from '@keeco/contracts';
 import { sessionAttachmentReader } from './attachment-tool.js';
+
+function attachmentTextSpans(reads: Record<string, unknown>[]) {
+  return reads.flatMap(
+    ({ offset, text, totalCharacters, sourceCoverage, format, verifiedPreviewEnd }) =>
+      sourceCoverage === 'complete' &&
+      typeof format === 'string' &&
+      typeof text === 'string' &&
+      typeof offset === 'number' &&
+      Number.isSafeInteger(offset) &&
+      offset >= 0 &&
+      typeof totalCharacters === 'number' &&
+      Number.isSafeInteger(totalCharacters) &&
+      text.length > 0 &&
+      offset + text.length <= totalCharacters
+        ? [
+            {
+              offset: verifiedPreviewEnd === offset ? 0 : offset,
+              end: offset + text.length,
+              bytes: utf8ByteLength(text),
+              totalCharacters,
+              format
+            }
+          ]
+        : []
+  );
+}
+
+function coversAttachmentText(spans: ReturnType<typeof attachmentTextSpans>, grouped = false) {
+  if (
+    grouped &&
+    (spans.length <= SESSION_GOAL_CRITERION_CALL_LIMIT ||
+      spans.reduce((total, span) => total + span.bytes, 0) <= ATTACHMENT_TURN_BYTES)
+  )
+    return false;
+  let end = 0;
+  for (const span of spans.sort((a, b) => a.offset - b.offset)) {
+    if (
+      span.offset > end ||
+      (grouped && span.offset !== end) ||
+      span.format !== spans[0]!.format ||
+      span.totalCharacters !== spans[0]!.totalCharacters
+    )
+      return false;
+    end = Math.max(end, span.end);
+  }
+  return end === spans[0]?.totalCharacters;
+}
 
 /** Verify provenance, not whether the model's interpretation proves a requirement. */
 export async function goalCompletionEvidence(
@@ -20,7 +73,7 @@ export async function goalCompletionEvidence(
     'agent.plan',
     'agent.finish',
     'tools.load',
-    'catalog.search',
+    ...catalogDiscoveryTools,
     'agent.result',
     'session.evidence.read'
   ]);
@@ -150,6 +203,11 @@ export async function goalCompletionEvidence(
       ...(observation ? { purpose: 'observation' as const } : {})
     });
   }
+  const incomplete = () =>
+    new Error(
+      'goal_attachment_coverage_incomplete: Cite receipts covering every text range starting at offset 0 or every page of the requested attachment version, or report the readable scope.'
+    );
+  const groups = new Map<string, ReturnType<typeof attachmentTextSpans>>();
   for (const criterion of report.criteria) {
     if (!criterion.wholeAttachment) continue;
     const { attachmentId, contentDigest } = criterion.wholeAttachment;
@@ -160,6 +218,8 @@ export async function goalCompletionEvidence(
         : [];
     });
     if (reads.some((read) => read.coverage === 'complete')) continue;
+    const spans = attachmentTextSpans(reads);
+    if (coversAttachmentText(spans)) continue;
     const pages = new Set<number>();
     let pageCount: number | undefined;
     for (const read of reads) {
@@ -190,10 +250,13 @@ export async function goalCompletionEvidence(
         if (typeof page === 'number' && Number.isSafeInteger(page) && page >= 1 && page <= count)
           pages.add(page);
     }
-    if (pageCount === undefined || pages.size !== pageCount)
-      throw new Error(
-        'goal_attachment_coverage_incomplete: Cite receipts covering the requested attachment version and its missing pages, or report the scope that could be read.'
-      );
+    if (pageCount !== undefined && pages.size === pageCount) continue;
+    if (!spans.length) throw incomplete();
+    const key = JSON.stringify([attachmentId, contentDigest, criterion.purpose ?? 'verification']);
+    const group = groups.get(key);
+    if (group) group.push(...spans);
+    else groups.set(key, spans);
   }
+  for (const spans of groups.values()) if (!coversAttachmentText(spans, true)) throw incomplete();
   return result;
 }

@@ -4,8 +4,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
+import {
+  feishuMcpModules,
+  feishuMcpTools
+} from '../packages/plugins/src/modules/feishu/provider/mcp-tools.js';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
+import { feishuMcpCatalog } from '@keeco/plugins/feishu';
 import { shippedDeclaration } from '@keeco/plugins/composition';
 import { SqlConnectionCoreStore } from '@keeco/connections';
 import { credentialKey } from '@keeco/credentials';
@@ -50,6 +55,30 @@ it(
       const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
       const { ownerId, tenantId, userId, deviceId } = (await host.owners.current())!;
       const installation = await hostPluginBinding(host, 'feishu');
+      const skills = await host.app.inject({
+        url: '/api/v1/skill/installed',
+        headers: {
+          host: '127.0.0.1',
+          origin: 'http://127.0.0.1',
+          cookie: 'isolated_permissions=' + boot.token
+        }
+      });
+      expect(skills.statusCode, skills.body).toBe(200);
+      const installed = skills
+        .json()
+        .data.filter(
+          (entry: { source: { installationId?: string } }) =>
+            entry.source.installationId === installation.installationId
+        );
+      expect(
+        installed.map((entry: { source: { slug: string } }) => entry.source.slug).sort()
+      ).toEqual([
+        'feishu-inbox-review',
+        'feishu-knowledge-review',
+        'feishu-minutes-follow-up',
+        'feishu-todo-sync'
+      ]);
+      for (const entry of installed) expect(entry.versions).toHaveLength(1);
       const registry = host.runtime.context.connections.registry;
       const declared: string[] = [];
       for (const cap of shippedDeclaration('feishu').capabilities) {
@@ -59,7 +88,8 @@ it(
           .connectorOf(cap.connector!)
           ?.operations.find((op) => op.id === cap.operation);
         if (!operation) throw new Error('Missing Feishu operation ' + cap.id);
-        const alternatives = operation.requiredScopeAlternatives ?? [[]];
+        const alternatives =
+          operation.requiredScopeAlternatives ?? (operation.requiredScopes.length ? [[]] : []);
         expect(
           cap.permissions.flatMap((p) => p.scopeAlternatives ?? []),
           cap.id
@@ -174,15 +204,50 @@ it(
           ['documents', 'drive'].map((module) => change(user.connectionId, module, false))
         );
         for (const update of updates) expect(update.statusCode, update.body).toBe(204);
+        const mcpModules = [
+          'mcp-auto',
+          ...feishuMcpModules,
+          ...feishuMcpCatalog.map((tool) => tool.id)
+        ].sort();
         const accountView = url + '&view=account';
         expect((await get(accountView)).json().account).toMatchObject({
           scopes: ['docx:document'],
-          disabledModules: ['document-writing', 'documents', 'drive']
+          disabledModules: ['document-writing', 'documents', 'drive', ...mcpModules]
         });
         expect(
           (await get('?view=account&identity=' + otherUser.connectionId)).json().account
             .disabledModules
-        ).toEqual(['document-writing']);
+        ).toEqual(['document-writing', ...mcpModules]);
+        expect((await get(accountView)).json().mcpAuto).toBe(false);
+        const metadata = registry.connectorOf('feishu-mcp')!.publicCatalog!;
+        const catalogSend = vi.fn(async () => new Response(null, { status: 503 }));
+        const catalog = vi
+          .spyOn(metadata.transport, 'prepare')
+          .mockResolvedValue({ send: catalogSend });
+        try {
+          expect((await change(user.connectionId, 'mcp-auto', true)).statusCode).toBe(204);
+          const active = await get(accountView);
+          expect(active.statusCode, active.body).toBe(200);
+          expect(active.json()).toMatchObject({
+            mcpAuto: true,
+            mcpCatalogStatus: { source: 'builtin' },
+            account: {
+              disabledModules: [
+                'document-writing',
+                'documents',
+                'drive',
+                feishuMcpCatalog.find((tool) => tool.name === 'drive.files.get_subscribe')!.id
+              ]
+            }
+          });
+          expect(catalogSend).toHaveBeenCalledTimes(1);
+          expect(
+            (await get('?view=account&identity=' + otherUser.connectionId)).json().mcpAuto
+          ).toBe(false);
+          expect((await change(user.connectionId, 'mcp-auto', false)).statusCode).toBe(204);
+        } finally {
+          catalog.mockRestore();
+        }
         const scope = { tenantId, userId };
         const access = host.runtime.context.connections.invocation!;
         const connectorId = 'feishu-documents-personal';
@@ -248,8 +313,28 @@ it(
             operationId: 'get-wiki-node'
           })
         ).rejects.toMatchObject({ code: 'connection_forbidden' });
+        const prepareBot = (connectionId: string) =>
+          access.prepare({
+            principal,
+            connectionId,
+            connectorId: 'feishu-bot',
+            operationId: 'send-attachment'
+          });
+        await expect(prepareBot(user.connectionId)).rejects.toMatchObject({
+          code: 'connection_forbidden'
+        });
+        await expect(prepareBot(appConnection.connectionId)).resolves.toMatchObject({
+          kind: 'required',
+          requirement: {
+            reason: 'scope',
+            requestedScopes: ['im:resource:upload', 'im:message:send_as_bot']
+          }
+        });
 
-        expect((await get(accountView)).json().account.disabledModules).toEqual(['drive']);
+        expect((await get(accountView)).json().account.disabledModules).toEqual([
+          'drive',
+          ...mcpModules
+        ]);
         const summary = await get(url + '&view=account');
         expect(summary.statusCode, summary.body).toBe(200);
         expect(summary.json().identities).toContainEqual(
@@ -274,6 +359,11 @@ it(
             ]
           },
           features: expect.arrayContaining([
+            expect.objectContaining({
+              id: 'feishu-bot/send-attachment',
+              appAuthorization: true,
+              userAuthorization: false
+            }),
             expect.objectContaining({
               id: 'feishu-application-calendar-write/delete-event',
               title: '删除日程',
@@ -300,24 +390,29 @@ it(
             '查看知识空间',
             '解析知识库链接',
             '浏览知识库目录',
-            '浏览云盘文件夹',
-            '读取飞书电子表格范围',
-            '读取飞书电子表格单元格',
-            '列出飞书电子表格的子表',
-            '读取飞书多维表格记录',
-            '列出飞书多维表格的数据表',
-            '列出飞书多维表格的字段',
-            '按 GUID 读取飞书任务详情',
-            '列出分配给我的飞书任务',
-            '列出与我相关的飞书任务',
-            '搜索飞书任务',
-            '列出飞书任务清单',
+            '浏览文件夹',
+            '搜索云文档',
+            '读取单元格范围',
+            '查看单元格与公式',
+            '查看工作表列表',
+            '查看数据表记录',
+            '查看数据表列表',
+            '查看字段',
+            '查看任务详情',
+            '查看分配给我的任务',
+            '查看相关任务',
+            '搜索任务',
+            '查看任务清单',
+            '查看清单中的任务',
+            '查看子任务',
             '读取飞书妙记转写',
             '搜索飞书妙记',
             '读取飞书妙记基础信息',
             '读取飞书妙记产物',
-            '读取飞书画板节点',
-            '提取飞书画板图表源码'
+            '查看画板内容',
+            '提取图表源码',
+            '以飞书机器人身份发送附件',
+            ...feishuMcpTools.map((tool) => tool.title)
           ].sort()
         );
         expect(report.json().scopeTitles['docx:document:readonly']).toBe('读取文档');
@@ -522,6 +617,8 @@ it(
             code: 0,
             token_type: 'Bearer',
             access_token: 'private-renewed',
+            refresh_token: 'private-replacement',
+            refresh_token_expires_in: 86400,
             expires_in: 3600,
             scope: renewedScopes.join(' ')
           })

@@ -1,12 +1,22 @@
-import { WorkspacePluginSwitch } from '../plugins/WorkspacePluginSwitch';
+import {
+  useGuides,
+  GuideExample,
+  GuideContent,
+  catalogKey,
+  WorkflowFeatures
+} from './capabilities/PluginGuide';
+import { useWorkspacePluginShortcut } from '../plugins/useWorkspacePluginShortcut';
+import { PluginConnectionOverview } from '@keeco/components/advanced/market/PluginAccountRow';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PluginOnlineConfiguration } from '../plugins/catalog/PluginOnlineConfiguration';
 import { PluginMemberTags } from './PluginMemberTags';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import {
   CapabilityCardGrid,
+  CapabilityListSkeleton,
   CapabilityListItem
 } from '@keeco/components/advanced/market/CapabilityList';
-import { DeclaredPluginCapabilities } from './DeclaredPluginCapabilities';
+import { DeclaredPluginCapabilities, PluginFeatureOverview } from './DeclaredPluginCapabilities';
 import { DeclaredPluginAccessPanel, DeclaredPluginConnections } from './DeclaredPluginAccess';
 import { PluginMemberList } from './PluginMemberList';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
@@ -18,11 +28,20 @@ import { ManagedPluginServicePanel } from './ManagedPluginServicePanel';
 import { PluginMcpAccessSummary } from './PluginMcpAccessSummary';
 import { PluginMcpSharing } from './PluginMcpSharing';
 import { useAuth } from '@keeco/shared/auth';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { ScopedCatalogContext } from '@keeco/shared/pluginUI/scopedCatalog';
 import { useContext, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { MessageCircle, Settings2, Download, BookOpen } from 'lucide-react';
+import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
+import {
+  ChevronDown,
+  ChevronRight,
+  MessageCircle,
+  Settings2,
+  Download,
+  BookOpen
+} from 'lucide-react';
 import { Button, Modal } from '@keeco/components/basic';
 import {
   PluginDetailLayout,
@@ -33,6 +52,8 @@ import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/inter
 import { applicationCatalog, type ApplicationId } from '@keeco/shared/applications/catalog';
 import { PluginPreview } from '../plugins/catalog/PluginPreview';
 import { PluginScenarioShowcase } from '../plugins/catalog/PluginScenarioShowcase';
+import { ResourceInstallActions } from './plugin-resources/ResourceInstallActions';
+import { ResourceInstallationSettings } from './plugin-resources/ResourceInstallationSettings';
 import { PluginMarketActions } from './PluginMarketActions';
 import type { CatalogInstall } from './capabilityInventory';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
@@ -45,7 +66,7 @@ import { pluginUsageFiles } from '../plugins/catalog/pluginUsageDocumentation';
 import { StandardPluginManagement } from './StandardPluginManagement';
 import { PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginMark } from './PluginLibraryMark';
-import { isPluginReferenceUrl } from '@keeco/contracts';
+import { isPluginReferenceUrl, pluginPublicActions } from '@keeco/contracts';
 import type { PluginInstallControl } from './pluginEnablement';
 import { packagePurpose, pluginPurposes } from './pluginDirectory';
 import {
@@ -65,6 +86,7 @@ import { CapabilitySourceTag } from './CapabilitySourceTag';
 
 export function PluginLibraryRecord({
   pkg,
+  needsSessionGrant,
   updateAvailable = false,
   installations,
   pinnedInstallation,
@@ -80,6 +102,7 @@ export function PluginLibraryRecord({
   busy
 }: {
   pkg: PluginPackage;
+  needsSessionGrant: boolean;
   updateAvailable?: boolean;
   installations: CatalogInstall[];
   pinnedInstallation?: string;
@@ -106,8 +129,13 @@ export function PluginLibraryRecord({
   const factsRef = useRef<HTMLElement>(null);
   const matching = installations.filter((row) => row.revision.digest === pkg.digest);
   const active = activePackageInstall(pkg, installations);
+  const canTry = active && !needsSessionGrant;
   const launch = active && category === 'plugins' && (
-    <ApplicationSurface slot="plugin.launch" pluginPackage={pkg.packageKey} />
+    <ApplicationSurface
+      slot="plugin.launch"
+      pluginPackage={pkg.packageKey}
+      installationId={active.installation.id}
+    />
   );
   const enabled = matching.find((row) =>
     ['active', 'partially_active'].includes(row.installation.observedState)
@@ -118,6 +146,9 @@ export function PluginLibraryRecord({
   const host = pkg.hostKey ?? pkg.builtin;
   const display = category === 'plugins' && !management ? packageDisplay(pkg) : undefined;
   const preview = display?.preview;
+  const mobile = useMobileForm();
+  const overview = category === 'plugins' && !management && !mobile;
+  const previewInBody = !!preview && !overview;
   const application =
     preview &&
     host &&
@@ -140,7 +171,9 @@ export function PluginLibraryRecord({
   const servicePanel = pkg.builtin && pkg.servicePanel;
   const servers = componentMembers(pkg, ['mcp-server']);
   const accountManagement = management || category === 'plugins';
+  const isActive = pkg.runtimeControl?.active ?? (pkg.platformState === 'active' || !!active);
   const detail = bundledCatalogDetail({
+    search: new URLSearchParams(location.search),
     pkg,
     serverIds: servers.map((s) => s.key),
     matchingIds: matching.map((row) => row.installation.id),
@@ -148,27 +181,53 @@ export function PluginLibraryRecord({
       ? pkg.platformState !== 'not-installed'
       : !!pkg.runtimeControl || installations.length > 0,
     enabledId: enabled?.installation.id,
-    active: pkg.runtimeControl?.active ?? (pkg.platformState === 'active' || !!active),
+    active: isActive,
     localOwner: isLocalOwner(user),
     management,
     manageAccounts: accountManagement,
     onInstall,
     onManage,
     busy,
-    hostAccountConnection: <ProfileUnifiedConnection />
+    hostAccountConnection: <ProfileUnifiedConnection />,
+    resourceControls: { Actions: ResourceInstallActions, Settings: ResourceInstallationSettings },
+    renderCapabilities: (groups) => <DeclaredPluginCapabilities pkg={pkg} groupIds={groups} />
   });
+  const [connectionHeader, setConnectionHeader] = useState<HTMLDivElement | null>(null);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const scoped = useContext(ScopedCatalogContext)?.presentation.get(pkg.packageKey);
+  const guideKey =
+    overview && language.startsWith('zh')
+      ? scoped && pkg.platformState && detail.ownsLifecycle
+        ? pkg.builtin
+        : catalogKey(pkg)
+      : undefined;
+  const guides = useGuides(!!guideKey);
+  const guide = guideKey
+    ? guides.data?.find((entry) => !entry.parent && entry.key === guideKey)
+    : undefined;
+  const productOverview = overview ? detail.overview : undefined;
+  const guided = !!guide || !!productOverview;
   const accountPage =
     category === 'plugins' &&
     (!!pkg.declaredConnections?.length || !!servicePanel || !!detail.accountLayout);
+  const [expandedMembers, setExpandedMembers] = useState<string[]>([]);
   const [showDetails, setShowDetails] = useState(false);
   const source = localText(pkg.source, language);
-  const scoped = useContext(ScopedCatalogContext)?.presentation.get(pkg.packageKey);
-  const facts = [
-    { label: copy('分类'), value: categoryLabel },
-    ...((!accountPage || pkg.localizedTags) && keywords.length
+  const tags =
+    (!accountPage || pkg.localizedTags) && keywords.length
       ? [{ label: copy('标签'), value: keywords.join(' · ') }]
+      : [];
+  const version =
+    (!accountPage && !pkg.platformState) || pkg.originalVersion
+      ? [{ label: copy('版本'), value: pkg.originalVersion ?? copy('未声明版本') }]
+      : [];
+  const facts = [
+    { label: copy('分类'), value: guide?.category ?? categoryLabel },
+    ...(guide ? [{ label: copy('适用平台'), value: guide.platform }] : tags),
+    ...(pkg.publisher || guide?.publisher
+      ? [{ label: copy('发布者'), value: pkg.publisher ?? guide?.publisher }]
       : []),
-    ...(pkg.publisher ? [{ label: copy('发布者'), value: pkg.publisher }] : []),
+    ...(guide ? version : []),
     {
       label: copy('来源'),
       value: (
@@ -185,8 +244,9 @@ export function PluginLibraryRecord({
         </>
       )
     },
-    ...((!accountPage && !pkg.platformState) || pkg.originalVersion
-      ? [{ label: copy('版本'), value: pkg.originalVersion ?? copy('未声明版本') }]
+    ...(guide ? tags : version),
+    ...(guide && summary && summary !== guide.summary && summary !== guide.about
+      ? [{ label: copy('简介'), value: summary }]
       : [])
   ];
   const mark = <PluginMark pkg={pkg} />;
@@ -204,13 +264,15 @@ export function PluginLibraryRecord({
   const agents = pluginMembers(pkg, 'agents');
   const listedServers = servers.filter((s) => !detail.representedServers?.includes(s.key));
   const workflows = pluginMembers(pkg, 'workflows');
+  const memberCount = (count: number) =>
+    overview && <span className="plugin-member-count">{count}</span>;
   const sections: PluginDetailSection[] = [...(detail.leadingSections ?? [])];
   const exampleSection = examples.length
     ? {
         key: 'examples',
         label: copy('使用示例'),
         children: (
-          <PluginScenarioShowcase examples={examples} {...(active ? { onTry: draft } : {})} />
+          <PluginScenarioShowcase examples={examples} {...(canTry ? { onTry: draft } : {})} />
         )
       }
     : undefined;
@@ -230,8 +292,13 @@ export function PluginLibraryRecord({
       />
     ) : null);
   const capabilities = pkg.declaredCapabilities ?? [];
-  const hasPublicActions =
-    pkg.publicActions?.length ?? capabilities.some((cap) => cap.kind === 'tool');
+  const actionCount = (pkg.publicActions ?? pluginPublicActions(capabilities)).length;
+  const hasPublicActions = actionCount > 0;
+  const showFeatures =
+    overview &&
+    !!hasPublicActions &&
+    !detail.capabilitiesInDetails &&
+    (!accountPage || !!pkg.capabilityGroups?.length);
   const protectedTools = capabilities.filter(
     (cap) => cap.kind === 'tool' && cap.permissions.length
   );
@@ -263,7 +330,23 @@ export function PluginLibraryRecord({
       <PluginOperationList operations={permissionOperations} />
     </PluginAccessPanel>
   ) : null;
-  const connectionAndAccess = (accounts || access) && (
+  const accountOverview = !!(
+    guide &&
+    detail.accountLayout &&
+    detail.accounts &&
+    !detail.primaryAction
+  );
+  const accountContent =
+    accountOverview && guide ? (
+      <PluginConnectionOverview.Provider
+        value={{ header: connectionHeader, scope: guide.scope, permission: guide.permission }}
+      >
+        {accounts}
+      </PluginConnectionOverview.Provider>
+    ) : (
+      accounts
+    );
+  const connectionAndAccess = (accounts || (!guide && access)) && (
     <div
       className="plugin-access-section"
       key={JSON.stringify([
@@ -273,11 +356,12 @@ export function PluginLibraryRecord({
         pkg.digest
       ])}
     >
-      {accounts}
-      {access}
+      {accountContent}
+      {!guide && access}
     </div>
   );
-  const accessAfterEntry = !management && !accountPage && !!detail.leadingSections?.length;
+  const accessAfterEntry =
+    !management && !guide && !accountPage && !!detail.leadingSections?.length;
   if (accessAfterEntry && connectionAndAccess) {
     sections.push({ key: 'access', children: connectionAndAccess });
   }
@@ -285,7 +369,7 @@ export function PluginLibraryRecord({
     <p>{copy('请在具备此插件运行能力的 KeeCo 桌面端启用。')}</p>
   );
   if (setupNotice) sections.push({ key: 'host-setup', children: setupNotice });
-  const enablePrompt = detail.enablePrompt;
+  const enablePrompt = overview ? undefined : detail.enablePrompt;
   const headerEnablement =
     !management && !detail.ownsLifecycle && !enablePrompt && installations.length === 1
       ? enablement
@@ -323,7 +407,7 @@ export function PluginLibraryRecord({
     />
   );
   if (detail.accountLayout) sections.push(...(detail.sections ?? []));
-  if (hasPublicActions) {
+  if (hasPublicActions && !showFeatures && (!guide || detail.capabilitiesInDetails)) {
     sections.push({
       key: 'capabilities',
       label: copy('功能概览'),
@@ -335,7 +419,9 @@ export function PluginLibraryRecord({
       )
     });
   }
-  if (category === 'plugins' && !preview && exampleSection) sections.push(exampleSection);
+  const examplesAfterMembers = overview && !preview && !detail.leadingSections?.length;
+  if (category === 'plugins' && !preview && !examplesAfterMembers && exampleSection)
+    sections.push(exampleSection);
   if (listedServers.length)
     sections.push({
       key: 'mcp-access',
@@ -354,15 +440,43 @@ export function PluginLibraryRecord({
     ['agents', 'agent', agents],
     ['skills', 'skill', skills]
   ] as const) {
+    const listKey = JSON.stringify([pkg.packageKey, pkg.digest, key]);
+    const expandable = !!productOverview && rows.length > 2;
+    const expanded = expandedMembers.includes(listKey);
+    const label = copy(kind === 'agent' ? '智能体' : '技能');
     if (rows.length)
       sections.push({
         key,
-        label: copy(kind === 'agent' ? '智能体' : '技能'),
+        label,
+        action: expandable ? (
+          <>
+            {memberCount(rows.length)}
+            <Button
+              className="plugin-all-features"
+              type="link"
+              aria-expanded={expanded}
+              aria-label={
+                expanded ? copy('收起{{label}}', { label }) : copy('更多{{label}}', { label })
+              }
+              icon={expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+              iconPlacement="end"
+              onClick={() =>
+                setExpandedMembers((keys) =>
+                  expanded ? keys.filter((item) => item !== listKey) : [...keys, listKey]
+                )
+              }
+            >
+              {expanded ? copy('收起') : copy('更多')}
+            </Button>
+          </>
+        ) : (
+          memberCount(rows.length)
+        ),
         children: (
           <PluginMemberList
             pkg={pkg}
             kind={kind}
-            members={rows}
+            members={expandable && !expanded ? rows.slice(0, 2) : rows}
             installationId={matching.length === 1 ? matching[0]!.installation.id : undefined}
           />
         )
@@ -372,6 +486,7 @@ export function PluginLibraryRecord({
     sections.push({
       key: 'mcp',
       label: copy('MCP 服务'),
+      action: memberCount(listedServers.length),
       children: (
         <CapabilityCardGrid>
           {listedServers.map((item) => {
@@ -386,6 +501,7 @@ export function PluginLibraryRecord({
                   item.localizedTags ? <PluginMemberTags tags={item.localizedTags} /> : undefined
                 }
                 link={{
+                  state: marketDetailOrigin(location),
                   to:
                     matching.length === 1 && matching[0]!.standaloneMcp
                       ? registeredMcpHref(matching[0]!.installation.id, item.key)
@@ -405,6 +521,7 @@ export function PluginLibraryRecord({
     sections.push({
       key: 'workflows',
       label: copy('工作流'),
+      action: memberCount(workflows.length),
       children: (
         <PluginMemberList
           pkg={pkg}
@@ -420,6 +537,7 @@ export function PluginLibraryRecord({
       children: (
         <>
           <Link
+            state={marketDetailOrigin(location)}
             to={pluginMemberHref(pkg.packageKey, 'sharing', {
               installation: matching.length === 1 ? matching[0]!.installation.id : null,
               digest: pkg.digest
@@ -484,12 +602,16 @@ export function PluginLibraryRecord({
       )
     });
   }
-  if (category !== 'plugins' && exampleSection) sections.push(exampleSection);
+  if ((category !== 'plugins' || examplesAfterMembers) && exampleSection)
+    sections.push(exampleSection);
   const primaryKeys = new Set([
     'host-setup',
     'agents',
     'workflows',
     ...(detail.primarySections ?? []),
+    ...(overview && !detail.capabilitiesInDetails && !detail.primarySections
+      ? ['examples', 'skills', 'mcp', 'mcp-access']
+      : []),
     ...(servicePanel ? ['skills', 'mcp', 'shared-mcp'] : []),
     ...(!detail.capabilitiesInDetails && pkg.capabilityGroups?.length ? ['capabilities'] : [])
   ]);
@@ -518,70 +640,138 @@ export function PluginLibraryRecord({
   );
   const openDetails = () =>
     hasSupplementarySections ? setShowDetails(true) : factsRef.current?.focus();
-  const showMoreActions = accountPage || !!detail.menuLinks?.length;
+  const shortcut = useWorkspacePluginShortcut(pkg.packageKey);
+  const showShortcut =
+    !!shortcut &&
+    category === 'plugins' &&
+    (!management || !!detail.runtimeView) &&
+    canOpenPlugin(pkg, installations);
+  const detailName = productOverview?.title ?? name;
+  const showMoreActions = accountPage || !!detail.menuLinks?.length || showShortcut;
   const moreActions = (
     <PluginMarketActions
       triggerRef={moreButton}
-      name={name}
+      name={detailName}
       pkg={pkg}
       installations={installations}
       busy={busy}
       onDetail={openDetails}
       detailLabel={hasSupplementarySections ? supplementaryTitle : copy('关于插件')}
       menuLinks={detail.menuLinks}
+      shortcut={showShortcut ? shortcut : null}
+      needsSessionGrant={needsSessionGrant}
     />
   );
-  const description = detail.description ?? summary;
+  const description =
+    productOverview?.summary ??
+    guide?.summary ??
+    (preview ? copy(preview.summary) : (detail.description ?? summary));
+  const enableSwitch = headerEnablement && (
+    <PluginEnableSwitch
+      catalog={overview}
+      row={headerEnablement}
+      name={detailName}
+      busy={busy}
+      onChange={onSetEnabled}
+    />
+  );
+  const headerMenu =
+    (installations.length ? category === 'plugins' : showMoreActions) && moreActions;
+  const additional = guide
+    ? primarySections.filter(
+        (section) => !['host-setup', 'skills', 'agents', 'workflows', 'mcp'].includes(section.key)
+      )
+    : productOverview
+      ? primarySections.filter(
+          (section) =>
+            section.key === 'documentation' ||
+            (productOverview.workflow && section.key === 'skills')
+        )
+      : [];
+  const showUsage =
+    guide &&
+    isActive &&
+    !detail.primaryAction &&
+    !productOverview &&
+    !accountOverview &&
+    !application &&
+    !scoped;
+  const showcase = preview && (
+    <PluginPreview
+      preview={preview}
+      showSummary={previewInBody}
+      entries={display?.examples}
+      examples={examples}
+      expandedGuide={!!guide}
+      onTry={canTry ? draft : undefined}
+      onOpen={application ? openApplication : undefined}
+    />
+  );
   if (!management && detail.runtimeView)
     return <div className="catalog-runtime-view">{detail.runtimeView}</div>;
+  if (guideKey && guides.isPending) return <CapabilityListSkeleton label={copy('正在读取目录')} />;
   if (!management)
     return (
       <div
-        className="plugin-record"
-        data-preview={preview ? true : undefined}
+        className={guide ? 'plugin-record plugin-guide-record' : 'plugin-record'}
+        data-integration={guide?.section === 'integrations' || undefined}
+        data-overview={overview || undefined}
+        data-product-overview={guided || undefined}
         data-account-page={accountPage || undefined}
       >
         <PluginDetailLayout
-          name={name}
+          name={detailName}
+          catalogOverview={overview}
+          {...(guided && {
+            aboutDescription: guide?.about ?? productOverview?.workflow?.about ?? summary
+          })}
+          status={
+            needsSessionGrant && (
+              <StatusNotice tone="warning">
+                {copy('当前企业未授权此账号在会话中使用该插件，请联系管理员。')}
+              </StatusNotice>
+            )
+          }
           titleTags={
             <>
-              {!accountPage && !detail.hideActiveBadges && (
+              {!guided && !accountPage && !detail.hideActiveBadges && (
                 <>
                   {!scoped && <CapabilitySourceTag origin={packageOrigin(pkg)} />}
-                  {status}
+                  {!overview && status}
                 </>
               )}
               {updateStatus}
             </>
           }
           icon={mark}
-          publisher={accountPage ? undefined : pkg.publisher}
+          publisher={accountPage || overview ? undefined : pkg.publisher}
           onBack={onBack}
           backLabel={copy(labels.back)}
           backInlineLabel={copy(labels.name)}
-          description={!preview && description !== name ? description : undefined}
-          showcase={
-            preview && (
-              <PluginPreview
-                preview={preview}
-                entries={display?.examples}
-                examples={examples}
-                onTry={active ? draft : undefined}
-                onOpen={application ? openApplication : undefined}
-              />
-            )
-          }
-          metadataLead={preview && !accessAfterEntry && connectionAndAccess}
+          description={!previewInBody && description !== name ? description : undefined}
+          showcase={!guide && showcase}
+          metadataLead={previewInBody && !accessAfterEntry && connectionAndAccess}
           facts={facts}
           references={pkg.references}
           factsRef={factsRef}
           factsHeading={copy('关于')}
           actions={
             <>
-              {category === 'plugins' && canOpenPlugin(pkg, installations) && (
-                <WorkspacePluginSwitch packageKey={pkg.packageKey} disabled={busy} />
+              {overview && !detail.hideActiveBadges && status}
+              {accountOverview && isActive && (
+                <div className="plugin-header-connection-slot" ref={setConnectionHeader} />
               )}
-              {builtinEnablement}
+              {showUsage && (
+                <Button
+                  type="primary"
+                  className="plugin-guide-usage"
+                  aria-haspopup="dialog"
+                  onClick={() => setUsageOpen(true)}
+                >
+                  {copy('查看用法')}
+                </Button>
+              )}
+              {overview && isActive && detail.primaryAction}
               {application && preview && (
                 <Button type="primary" onClick={() => openApplication()}>
                   {copy(preview.openLabel)}
@@ -590,14 +780,6 @@ export function PluginLibraryRecord({
               {installations.length > 0 && (
                 <>
                   {launch}
-                  {headerEnablement && (
-                    <PluginEnableSwitch
-                      row={headerEnablement}
-                      name={name}
-                      busy={busy}
-                      onChange={onSetEnabled}
-                    />
-                  )}
                   <div className="plugin-header-install-slot" ref={setHeaderActions} />
                   {category !== 'plugins' && (
                     <Button variant="outlined" icon={<Settings2 size={16} />} onClick={onManage}>
@@ -606,6 +788,7 @@ export function PluginLibraryRecord({
                   )}
                 </>
               )}
+              {builtinEnablement || enableSwitch}
             </>
           }
           primaryAction={
@@ -623,15 +806,75 @@ export function PluginLibraryRecord({
                 )
               : !builtinEnablement && !detail.ownsLifecycle && !servicePanel && install
           }
-          more={(installations.length ? category === 'plugins' : showMoreActions) && moreActions}
-          sections={primarySections}
+          more={headerMenu}
+          sections={primarySections.filter(
+            (section) => !additional.includes(section) && !(guide && section.key === 'skills')
+          )}
         >
-          {!preview && !accessAfterEntry && connectionAndAccess}
+          {guide && guides.data && (
+            <GuideContent
+              key={guide.key}
+              entry={guide}
+              guides={guides.data}
+              usageOpen={usageOpen}
+              onCloseUsage={() => setUsageOpen(false)}
+              declaredCount={actionCount || undefined}
+              live={{
+                access: connectionAndAccess,
+                links: isActive && !needsSessionGrant ? productOverview?.featureLinks : undefined,
+                operations: hasPublicActions && <DeclaredPluginCapabilities pkg={pkg} />,
+                ...(!detail.hideSkills && {
+                  skills: skills.map((skill) => {
+                    const title = localText(skill.name, language);
+                    const guideSkill = guide.skills?.find((row) => row.title === title);
+                    return {
+                      title,
+                      ...(guideSkill?.preview && { preview: guideSkill.preview }),
+                      description:
+                        localText(skill.summary, language) || guideSkill?.description || title,
+                      href: pluginMemberHref(pkg.packageKey, 'skill', {
+                        installation:
+                          matching.length === 1 ? matching[0]!.installation.id : undefined,
+                        member: skill.key,
+                        digest: pkg.digest
+                      })
+                    };
+                  })
+                })
+              }}
+            />
+          )}
+          {!guide &&
+            showFeatures &&
+            (productOverview?.workflow ? (
+              <WorkflowFeatures workflow={productOverview.workflow} />
+            ) : (
+              <PluginFeatureOverview pkg={pkg} highlights={productOverview?.highlights} />
+            ))}
+          {!guide && !previewInBody && !accessAfterEntry && connectionAndAccess}
+          {productOverview?.workflow && <GuideExample example={productOverview.workflow.example} />}
           {showDetails && hasSupplementarySections && detailSections}
           {installControls}
-          {detail.body}
+          {!guided && detail.body}
           {managedService}
         </PluginDetailLayout>
+        {guided && (
+          <div className="plugin-overview-controls">
+            {guide && access}
+            {guide && showcase}
+            {additional.map((section) => (
+              <PluginDetailSectionView
+                section={
+                  guide && section.key === 'examples'
+                    ? { ...section, label: copy('更多使用示例'), collapsible: true }
+                    : section
+                }
+                key={section.key}
+              />
+            ))}
+            {detail.body}
+          </div>
+        )}
       </div>
     );
   return (
@@ -664,9 +907,6 @@ export function PluginLibraryRecord({
         )}
         actions={
           <>
-            {detail.runtimeView && category === 'plugins' && canOpenPlugin(pkg, installations) && (
-              <WorkspacePluginSwitch packageKey={pkg.packageKey} disabled={busy} />
-            )}
             {builtinEnablement}
             {launch}
             <div className="plugin-header-install-slot" ref={setHeaderActions} />

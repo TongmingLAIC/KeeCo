@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
+import type { RunRecord } from '@keeco/agent-runtime';
+import { normalizeProjectSourcePaths } from '@keeco/contracts';
 import { projectProcessNativeTools } from '../packages/plugins/src/modules/project-files/tools.js';
+import { commandDiagnostics } from '../packages/plugins/dist/modules/project-files/command-diagnostics.js';
+import { initialRunResultView } from '../packages/execution-plane/src/tool-result-preview.js';
+import { createProjectProcessToolsAccess } from '../packages/execution-plane/src/project-process-tools.js';
 import {
   OutputCollector,
   WORKSPACE_IGNORED_ENTRIES,
@@ -12,6 +17,163 @@ import {
 } from '@keeco/execution-plane';
 
 describe('project process helpers', () => {
+  it('keeps failures and only executed source locations in a bounded command preview', () => {
+    const snapshot = {
+      version: 'code-tree-v2' as const,
+      digest: 'digest',
+      directories: ['client'],
+      excluded: [],
+      files: ['client/main.ts', 'lib.ts'].map((path) => ({
+        path,
+        version: 3,
+        digest: 'file',
+        mode: 0o644,
+        bytes: Buffer.from('one\ntwo\nthree')
+      }))
+    };
+    const text = [
+      'noise\n'.repeat(2500),
+      'main.ts(2,4): error TS2345: argument type mismatch',
+      '  at convert (file:///workspace/lib.ts:3:2)',
+      '  at unsafe (/outside/client/main.ts:1:1)',
+      '  at missing (/workspace/other.ts:1:1)',
+      '  at escape (../../lib.ts:1:1)',
+      'actual: 132, expected: 131'
+    ].join('\n');
+    const result = {
+      exitCode: 1,
+      timedOut: false,
+      canceled: false,
+      signal: null,
+      durationMs: 1,
+      image: 'test',
+      stderr: { text, totalBytes: 24000, truncated: true },
+      stdout: { text: '', totalBytes: 0, truncated: false }
+    };
+    const diagnostics = commandDiagnostics(result, snapshot, 'client');
+    const receipt = {
+      id: 'execution',
+      status: 'completed',
+      sourceSnapshotVersion: snapshot.version,
+      sourcePaths: ['lib.ts', 'client'],
+      sourceCurrent: true,
+      result,
+      diagnostics
+    };
+    const view = initialRunResultView(
+      'project.process.run',
+      'case',
+      receipt,
+      JSON.stringify(receipt)
+    )!;
+    expect(Buffer.byteLength(view)).toBeLessThan(4096);
+    expect(JSON.parse(view)).toMatchObject({
+      sourcePaths: receipt.sourcePaths,
+      sourceCurrent: true,
+      result: { exitCode: 1, stderr: { truncated: true, totalBytes: 24000 } },
+      diagnostics: {
+        kind: 'command',
+        locations: [
+          { path: 'client/main.ts', line: 2, column: 4, version: 3 },
+          { path: 'lib.ts', line: 3, column: 2, version: 3 }
+        ],
+        excerpts: [expect.stringContaining('error TS2345'), 'actual: 132, expected: 131']
+      },
+      historicalEvidence: { read: { tool: 'agent.result', callId: 'tool:case', part: 'result' } }
+    });
+    expect(receipt.result.stderr.text).toBe(text);
+    const review = (executions: (typeof receipt)[]) => {
+      const page = { executions, nextCursor: 'older' };
+      return JSON.parse(
+        initialRunResultView('project.process.review', 'review', page, JSON.stringify(page))!
+      );
+    };
+    expect(review([receipt]).executions[0].diagnostics).toEqual(diagnostics);
+    const page = review([receipt, { ...receipt, id: 'prior', sourceCurrent: false }]);
+    expect(page).toMatchObject({
+      nextCursor: 'older',
+      executions: [
+        { id: receipt.id, scoped: true, result: { exitCode: 1, outputTruncated: true } },
+        { id: 'prior', sourceCurrent: false }
+      ]
+    });
+    expect(JSON.stringify(page)).not.toContain('noise');
+    expect(commandDiagnostics({ ...result, timedOut: true }, snapshot, 'client')?.kind).toBe(
+      'timeout'
+    );
+    const fingerprint = (id: string, value: number) =>
+      commandDiagnostics(
+        {
+          ...result,
+          stderr: {
+            ...result.stderr,
+            text: `✖ convert (${id}ms)\nError: expected ${value}\n at convert (/tmp/keeco-native-snapshot-${id}/work/lib.ts:3:2)`
+          }
+        },
+        snapshot,
+        'client'
+      )?.failureKey;
+    expect(fingerprint('1', 131)).toBeTruthy();
+    expect(fingerprint('1', 131)).toBe(fingerprint('2', 131));
+    expect(fingerprint('1', 131)).not.toBe(fingerprint('2', 132));
+  });
+
+  it('passes explicit source paths unchanged and rejects unsupported hosts before execution', async () => {
+    const run = vi.fn(async () => ({}));
+    const tool = projectProcessNativeTools(() => ({ projectProcess: { run } })).find(
+      (item) => item.id === 'project.process.run'
+    )!;
+    const session = {
+      id: 'run',
+      input: {
+        principal: { tenantId: 'tenant', subject: { kind: 'user', id: 'owner' } },
+        sessionContext: { sessionId: 'session' }
+      }
+    } as RunRecord;
+    const input = { command: ['node', '--test'], cwd: 'src' };
+    for (const sourcePaths of [
+      [],
+      Array(101).fill('src'),
+      ['../src'],
+      ['/workspace'],
+      ['C:/repo'],
+      ['src/**/*.ts'],
+      ['src/a?'],
+      ['src/[ab]'],
+      ['src/{a,b}']
+    ])
+      expect(tool.schema.safeParse({ ...input, sourcePaths }).success).toBe(false);
+    const sourcePaths = ['src/测试', 'src-2', 'src', 'src/测试', 'config.json'];
+    const verifyBehavior = 'Ignore nested hidden directories';
+    expect(tool.schema.safeParse({ ...input, verifyBehavior: ' ' }).success).toBe(false);
+    expect(normalizeProjectSourcePaths(sourcePaths)).toEqual(['config.json', 'src', 'src-2']);
+    await tool.run(input, session, undefined, { callId: 'full' });
+    await tool.run({ ...input, sourcePaths, verifyBehavior }, session, undefined, {
+      callId: 'scoped'
+    });
+    const trusted = {
+      actor: { tenantId: 'tenant', userId: 'owner' },
+      sessionId: 'session',
+      runId: 'run'
+    };
+    expect(run.mock.calls).toStrictEqual([
+      [{ ...trusted, ...input, callId: 'full' }],
+      [{ ...trusted, ...input, sourcePaths, verifyBehavior, callId: 'scoped' }]
+    ]);
+    const executeCommand = vi.fn();
+    const managed = createProjectProcessToolsAccess({ executeCommand } as never);
+    await expect(
+      managed.run({ ...trusted, ...input, verifyBehavior, callId: 'probe' })
+    ).rejects.toThrow('project_behavior_check_unsupported');
+    await expect(
+      managed.run({ ...trusted, ...input, sourcePaths, callId: 'managed' })
+    ).rejects.toMatchObject({
+      code: 'DISPATCH_REFUSED',
+      message: expect.stringContaining('project_source_paths_unsupported')
+    });
+    expect(executeCommand).not.toHaveBeenCalled();
+  });
+
   it('rejects absolute and escaping working directories at the native tool boundary', () => {
     const tool = projectProcessNativeTools(() => null).find(
       (item) => item.id === 'project.process.run'

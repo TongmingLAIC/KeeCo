@@ -8,6 +8,8 @@ export {
   boundModelToAgentOptions
 } from './harness/catalog-routes.js';
 export { defineNativeToolDefinitions } from './harness/native-tool-bridge.js';
+export { registerDiscoveryFilter, registerSessionInitialTools } from './harness/tool-visibility.js';
+export { taskModeAllowsTool } from './harness/task-mode.js';
 export { nativeSessionHistoryContext } from './harness/context.js';
 export { nativeCurrentRunContext } from './harness/current-context.js';
 export { callDecisionFrom, createRunToolApprovalPolicyCore } from './harness/approval-core.js';
@@ -48,3 +50,7 @@ export {
   applicationDomains,
   applicationPolicyCapability
 } from './application-permission-port.js';
+
+export { automaticCodingContextStrategy } from './coding-current-run-context.js';
+
+export { coreFilesPermissionScope } from './core-files-permission-scope.js';

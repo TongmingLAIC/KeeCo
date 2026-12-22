@@ -14,7 +14,13 @@ export async function setLocalPluginAvailability(
   operations: readonly string[],
   enabled = true
 ) {
-  expect((await host.owners.current())?.ownerId).toBe(ownerId);
+  const owner = (await host.owners.current())!;
+  expect(owner.ownerId).toBe(ownerId);
+  if (domain !== 'files')
+    await host.pluginPlatform!.prepareLocalBundle?.(
+      { tenantId: owner.tenantId, subjectKind: 'user', subjectId: owner.userId },
+      `@keeco/plugins/${domain}`
+    );
   const path = '/api/v1/standard-plugins/installations';
   const directory = await host.app.inject({ headers, url: path });
   expect(directory.statusCode, directory.body).toBe(200);

@@ -403,6 +403,7 @@
       "workbench": "Home",
       "aiResources": "Models & providers",
       "agentApps": "Agents & apps",
+      "monitoring": "Monitoring & diagnostics",
       "organization": "Organization & access",
       "devices": "Devices",
       "operations": "Operations",
@@ -448,8 +449,10 @@
       "usage": "Usage analysis",
       "quotas": "Budget & quotas",
       "exchangeRates": "Exchange rates",
-      "capabilityPolicies": "Capability policies",
+      "resourceGrants": "Resource access",
       "audit": "Audit log",
+      "enterpriseUsage": "Enterprise usage analysis",
+      "enterpriseAudit": "Enterprise audit log",
       "enterpriseIntegration": "Enterprise integration",
       "tags": "Tags"
     }
@@ -1197,6 +1200,7 @@
     "network_unavailable": "Network request failed. Check your connection and try again.",
     "authentication_required": "Please sign in first.",
     "terminal_unavailable": "Local terminals are unavailable in this environment.",
+    "terminal_plugin_unavailable": "The local terminal plugin is unavailable. Check that it is enabled.",
     "terminal_control_lost": "This window does not control terminal input. Take control again.",
     "terminal_request_conflict": "This creation request was used for another terminal.",
     "terminal_closed": "The terminal has ended. Create a new terminal.",

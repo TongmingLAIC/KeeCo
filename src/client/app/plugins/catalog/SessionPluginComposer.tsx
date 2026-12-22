@@ -143,8 +143,8 @@ export function SessionPluginComposer({
       title={interfaceCopy('会话插件组合')}
       overlaySize="wide"
       footer={
-        <footer className="session-plugin-composer__footer">
-          <Button type="text" onClick={onClose}>
+        <footer className="keeco-decision-actions">
+          <Button className="keeco-decision-cancel" onClick={onClose}>
             {interfaceCopy('取消')}
           </Button>
           <SaveButton

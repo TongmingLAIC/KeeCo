@@ -59,6 +59,13 @@ function renderHome(
 }
 
 describe('tenant home usage projection', () => {
+  it('identifies cost, request volume and active users with distinct metric icons', () => {
+    renderHome();
+    expect(metricCard('成本').querySelector('.lucide-coins')).toBeTruthy();
+    expect(metricCard('调用次数').querySelector('.lucide-activity')).toBeTruthy();
+    expect(metricCard('活跃用户').querySelector('.lucide-users-round')).toBeTruthy();
+  });
+
   it('distinguishes unavailable usage from a successful empty result', () => {
     const view = renderHome();
     expect(metricCard('调用次数').textContent).toContain('—');

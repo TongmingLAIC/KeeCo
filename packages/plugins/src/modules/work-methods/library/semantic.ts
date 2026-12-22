@@ -52,8 +52,19 @@ const concepts = [
   /幻灯片|投影片|演示文稿|图表|图例|图文|pptx?|slides?|chart|deck|legend/i
 ];
 
-function coordinates(text: string) {
-  return concepts.flatMap((pattern, i) => (pattern.test(text) ? [i] : []));
+// Pair the development task with a software subject. A quoted bug or a business requirement alone is insufficient.
+const engineering = [
+  /代码|编程|软件|程序|模块|接口|函数|调用方|调用链|组件|前端|后端|命令行|脚本|功能|这段逻辑|\b(?:code|software|programming|modules?|api|functions?|components?|codebase|cli|app|feature|bugs?)\b/i,
+  /需求|功能边界|用户故事|预期行为|requirements?|user stor(?:y|ies)|expected behaviou?r/i,
+  /职责|分层|哪一?层|哪个模块负责|放在(?:哪|谁)|接口契约|responsibilit|which layer|belongs? in|api contract/i,
+  /(?:新增|加).{0,16}(?:功能|支持|选项|参数)|从零|(?:写|开发|实现).{0,16}(?:功能|程序|命令行|脚本)|\b(?:add|implement|build)\b.{0,36}\b(?:feature|support|app|cli|option)\b|from scratch/i,
+  /选型|取舍|权衡|实现方案|哪种实现|方案对比|trade-?offs?|alternatives?|\bcompare\b.{0,28}\b(?:implementations|designs)/i,
+  /修复|修好|排查|调试|定位|缺陷|\b(?:fix|debug(?:ging)?|troubleshoot|regression)\b/i,
+  /重构|迁移旧|拆分|解耦|\b(?:refactor(?:ing)?|decouple|migrate)\b/i
+];
+
+function coordinates(text: string, space = concepts) {
+  return space.flatMap((pattern, i) => (pattern.test(text) ? [i] : []));
 }
 function cosine<T>(a: readonly T[], b: readonly T[]) {
   const common = a.filter((x) => b.includes(x)).length;
@@ -84,19 +95,23 @@ const profiles = definitions.map((method, index) => ({
     english[index]!.name.toLowerCase(),
     ...english[index]!.scenes
   ],
-  vectors: method.examples.map(coordinates)
+  coding: method.domain === 'coding',
+  vectors: method.examples.map((example) =>
+    coordinates(example, method.domain === 'coding' ? engineering : concepts)
+  )
 }));
 
 export function semanticMatcher(query: string) {
   const task = coordinates(query);
+  const development = coordinates(query.replace(/“[^”]*”|「[^」]*」|"[^"]*"/g, ''), engineering);
   const words = terms(query);
-  const scores = profiles.map(({ id, aliases, vectors }) => ({
+  const scores = profiles.map(({ id, aliases, vectors, coding }) => ({
     id,
     aliases,
     score:
       id === 'finance.decision'
         ? Number(economicChoice(query))
-        : Math.max(0, ...vectors.map((vector) => cosine(task, vector)))
+        : Math.max(0, ...vectors.map((vector) => cosine(coding ? development : task, vector)))
   }));
   return (candidate: WorkMethod & { id?: string; examples?: readonly string[] }) => {
     if (candidate.examples)

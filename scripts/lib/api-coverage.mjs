@@ -81,7 +81,7 @@ const EXCLUDED_LITERALS = new Set([
   '/api/center/v1',
   '/api/self/v1',
   '/api/runtime/v1',
-  '/api/gateway/v1'
+  '/api/llm/v1'
 ]);
 
 // Template marker sentinel, built at runtime so the source stays plain ASCII.
@@ -189,7 +189,7 @@ function surfaceOf(path) {
   if (path.startsWith('/api/center/v1/')) return 'center';
   if (path.startsWith('/api/self/v1/')) return 'self';
   if (path.startsWith('/api/runtime/v1/')) return 'runtime';
-  if (path.startsWith('/api/gateway/')) return 'gateway';
+  if (path.startsWith('/api/llm/')) return 'gateway';
   if (path.startsWith('/api/v1/')) return 'tenant';
   if (path.startsWith('/prometheus/')) return 'prometheus';
   if (path.startsWith('/api/')) return 'api-root';
@@ -202,7 +202,7 @@ function domainOf(path, surface) {
     center: '/api/center/v1/',
     self: '/api/self/v1/',
     runtime: '/api/runtime/v1/',
-    gateway: '/api/gateway/',
+    gateway: '/api/llm/',
     tenant: '/api/v1/',
     prometheus: '/prometheus/'
   }[surface];

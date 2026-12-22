@@ -5,20 +5,8 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { formatDateTime } from '@keeco/shared/dateTime';
 import next from '@keeco/shared/assets/mobile/chevronRight.svg';
 import more from '@keeco/shared/assets/mobile/session/more.svg';
+import type { OpenMobileSessionActions } from './SessionConversationPane';
 import './MobileSessionDetail.css';
-
-export function MobileSessionMore({ onOpen }: { onOpen: () => void }) {
-  return (
-    <IconButton
-      htmlType="button"
-      label={interfaceCopy('更多操作')}
-      shape="circle"
-      icon={<img src={more} alt="" />}
-      aria-haspopup="dialog"
-      onClick={onOpen}
-    />
-  );
-}
 
 export function MobileTurnHeading({
   profile,
@@ -27,7 +15,7 @@ export function MobileTurnHeading({
 }: {
   profile: { name: string; avatarUrl?: string };
   timestamp: number | undefined;
-  onOpen: () => void;
+  onOpen: OpenMobileSessionActions;
 }) {
   const date = timestamp !== undefined ? new Date(timestamp).toISOString() : undefined;
   return (
@@ -35,7 +23,14 @@ export function MobileTurnHeading({
       {profile.avatarUrl ? <img src={profile.avatarUrl} width={36} height={36} alt="" /> : null}
       <strong>{profile.name}</strong>
       {date && <time dateTime={date}>{formatDateTime(date).slice(11, 16)}</time>}
-      <MobileSessionMore onOpen={onOpen} />
+      <IconButton
+        htmlType="button"
+        label={interfaceCopy('更多操作')}
+        shape="circle"
+        icon={<img src={more} alt="" />}
+        aria-haspopup="dialog"
+        onClick={(event) => onOpen(event.currentTarget)}
+      />
     </header>
   );
 }

@@ -74,20 +74,23 @@ function numberLabel(type: string, value: number): string {
     }
     return out;
   };
-  switch (type) {
-    case 'alphaLcPeriod':
-    case 'alphaLcParenBoth':
-    case 'alphaLcParenR':
-      return `${String.fromCharCode(97 + ((value - 1) % 26))}.`;
-    case 'alphaUcPeriod':
-      return `${String.fromCharCode(65 + ((value - 1) % 26))}.`;
-    case 'romanLcPeriod':
-      return `${roman(value).toLowerCase()}.`;
-    case 'romanUcPeriod':
-      return `${roman(value)}.`;
-    default:
-      return `${value}.`;
-  }
+  const alpha = (letter: string): string =>
+    String.fromCharCode(letter.charCodeAt(0) + ((value - 1) % 26));
+  // OOXML ST_TextAutonumberScheme is <system><suffix>: the system picks the
+  // glyphs and the suffix its decoration (period, right paren, both parens,
+  // dash, minus). Split them so every scheme shares one decoration path.
+  let body: string;
+  if (type.startsWith('alphaLc')) body = alpha('a');
+  else if (type.startsWith('alphaUc')) body = alpha('A');
+  else if (type.startsWith('romanLc')) body = roman(value).toLowerCase();
+  else if (type.startsWith('romanUc')) body = roman(value);
+  else body = String(value); // arabic / circleNum / Chinese / Japanese numerals
+  if (type.endsWith('ParenBoth')) return `(${body})`;
+  if (type.endsWith('ParenR')) return `${body})`;
+  if (type.endsWith('Paren')) return `(${body})`;
+  if (type.endsWith('Dash2') || type.endsWith('Dash')) return `- ${body} -`;
+  if (type.endsWith('Plain')) return body;
+  return `${body}.`;
 }
 
 export interface PositionedTextSpan {

@@ -26,7 +26,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.keeco-mobile-top-bar > .keeco-icon-button {
+.keeco-mobile-top-bar-leading {
+  display: flex;
+  align-items: center;
   grid-column: 1;
   grid-row: 1;
   justify-self: start;

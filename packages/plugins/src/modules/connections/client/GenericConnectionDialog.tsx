@@ -72,7 +72,9 @@ export function GenericConnectionDialog({
   onAppMissing,
   autoOpenAuthorization = false,
   authorizationWindow,
-  renderBrowserStep
+  renderBrowserStep,
+  renderBrowserAlternative,
+  renderBrowserFailure
 }: {
   open: boolean;
   onClose(): void;
@@ -104,7 +106,10 @@ export function GenericConnectionDialog({
   /** Open the provider page once, retaining a manual link for blocked popups. */
   autoOpenAuthorization?: boolean;
   authorizationWindow?: ReturnType<typeof reserveAuthorizationWindow> | null;
-  renderBrowserStep?: (url: string | null, userCode?: string) => ReactNode;
+  renderBrowserAlternative?: (url: string) => ReactNode;
+  renderBrowserStep?: (url: string | null, userCode?: string, check?: () => void) => ReactNode;
+  renderBrowserFailure?:
+    ((message: string, retry: () => void, busy: boolean) => ReactNode) | undefined;
 }) {
   useInterfaceLanguage();
   const fieldId = useId();
@@ -202,7 +207,7 @@ export function GenericConnectionDialog({
   );
 
   const schedulePoll = useCallback(
-    (attemptId: string, intervalSec: number) => {
+    (attemptId: string, intervalSec: number, immediate = false) => {
       stopPolling();
       timerRef.current = setTimeout(
         async () => {
@@ -228,7 +233,7 @@ export function GenericConnectionDialog({
             if (attemptRef.current === attemptId) schedulePoll(attemptId, intervalSec);
           }
         },
-        Math.max(1, intervalSec) * 1000
+        immediate ? 0 : Math.max(1, intervalSec) * 1000
       );
     },
     [finishFromPoll, stopPolling]
@@ -489,7 +494,18 @@ export function GenericConnectionDialog({
     open && appRecovery === null && !completedFacts && !error && (!attempt || authorizationUrl)
       ? renderBrowserStep?.(
           authorizationUrl,
-          step?.kind === 'show-code' ? step.userCode : undefined
+          step?.kind === 'show-code' ? step.userCode : undefined,
+          attempt?.status === 'pending'
+            ? () => {
+                // Advance the existing timer without creating a second poll in parallel.
+                if (timerRef.current !== null && attemptRef.current === attempt.attemptId)
+                  schedulePoll(
+                    attempt.attemptId,
+                    step?.kind === 'show-code' ? step.intervalSec : 3,
+                    true
+                  );
+              }
+            : undefined
         )
       : null;
   const failureCopy: Record<string, string> = {
@@ -497,6 +513,17 @@ export function GenericConnectionDialog({
     cancelled: interfaceCopy('已取消连接'),
     expired: interfaceCopy('授权已过期')
   };
+
+  const terminal = attempt && ['failed', 'cancelled', 'expired'].includes(attempt.status);
+  const failure = terminal
+    ? (failureCopy[attempt.status] ?? interfaceCopy('连接未完成'))
+    : !attempt
+      ? error
+      : null;
+  const browserFailure =
+    open && appRecovery === null && !completedFacts && failure
+      ? renderBrowserFailure?.(failure, () => void retry(), busy)
+      : null;
 
   const content = (
     <div className="generic-connection-content">
@@ -547,10 +574,10 @@ export function GenericConnectionDialog({
               {interfaceCopy('有效期至')} {new Date(completedFacts.expiresAt).toLocaleString()}
             </p>
           ) : null}
-          <div className="generic-connection-dialog-actions">
+          <div className="keeco-decision-actions">
             {completionPending ? (
               <>
-                <Button type="text" onClick={onClose}>
+                <Button className="keeco-decision-cancel" onClick={onClose}>
                   {interfaceCopy('关闭')}
                 </Button>
                 <PrimaryActionButton
@@ -574,10 +601,9 @@ export function GenericConnectionDialog({
             )}
           </div>
         </div>
-      ) : attempt &&
-        (attempt.status === 'failed' ||
-          attempt.status === 'cancelled' ||
-          attempt.status === 'expired') ? (
+      ) : browserFailure ? (
+        browserFailure
+      ) : terminal ? (
         <div className="generic-connection-dialog">
           <Alert type="error" title={failureCopy[attempt.status] ?? interfaceCopy('连接未完成')} />
           {attempt.failureCode ? (
@@ -585,8 +611,8 @@ export function GenericConnectionDialog({
               {attempt.failureCode}
             </StatusNotice>
           ) : null}
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('关闭')}
             </Button>
             <PrimaryActionButton disabled={busy} onClick={() => void retry()}>
@@ -597,8 +623,8 @@ export function GenericConnectionDialog({
       ) : error && !attempt ? (
         <div className="generic-connection-dialog">
           <Alert type="error" title={error} />
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('关闭')}
             </Button>
             <PrimaryActionButton disabled={busy} onClick={() => void begin()}>
@@ -614,8 +640,8 @@ export function GenericConnectionDialog({
             {busy ? interfaceCopy('正在发起授权…') : interfaceCopy('正在等待…')}
           </StatusNotice>
           {error ? <Alert type="error" title={error} /> : null}
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
           </div>
@@ -625,8 +651,8 @@ export function GenericConnectionDialog({
           <strong>{step.title}</strong>
           <p>{step.description}</p>
           {error ? <Alert type="error" title={error} /> : null}
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
             <PrimaryActionButton
@@ -649,11 +675,12 @@ export function GenericConnectionDialog({
                 : '在打开的页面中输入以下验证码完成授权。'
             )}
           </p>
+          {renderBrowserAlternative?.(step.verificationUri)}
           <Typography.Text copyable={{ text: step.userCode }}>
             <span className="generic-connection-code">{step.userCode}</span>
           </Typography.Text>
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
             <PrimaryActionButton
@@ -668,8 +695,9 @@ export function GenericConnectionDialog({
       ) : step.kind === 'open-url' ? (
         <div className="generic-connection-dialog">
           <p>{interfaceCopy('在打开的页面中完成授权后返回这里。')}</p>
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          {renderBrowserAlternative?.(step.url)}
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
             <PrimaryActionButton
@@ -718,8 +746,8 @@ export function GenericConnectionDialog({
             </label>
           ))}
           {error ? <Alert type="error" title={error} /> : null}
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
             <PrimaryActionButton
@@ -743,8 +771,8 @@ export function GenericConnectionDialog({
               : interfaceCopy('等待命令执行')}
           </StatusNotice>
           {error ? <Alert type="error" title={error} /> : null}
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
             <PrimaryActionButton
@@ -763,8 +791,8 @@ export function GenericConnectionDialog({
             {interfaceCopy('正在等待提供方响应…')}
           </StatusNotice>
           {error ? <Alert type="error" title={error} /> : null}
-          <div className="generic-connection-dialog-actions">
-            <Button type="text" onClick={onClose}>
+          <div className="keeco-decision-actions">
+            <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('取消')}
             </Button>
           </div>

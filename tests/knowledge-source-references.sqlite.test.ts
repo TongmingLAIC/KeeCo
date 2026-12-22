@@ -56,7 +56,9 @@ it.each(
     const plan = await plans.save(actor, {
       name: 'Saved plan',
       sources: [name, 'Builtin'],
-      focus: ''
+      focus: '',
+      days: 14,
+      orientation: 'portrait'
     });
     if (operation === 'rename') await plans.updateSource(actor, { sourceId, name: 'Renamed' });
     else if (operation === 'remove') await plans.removeSource(actor, { sourceId });
@@ -86,7 +88,10 @@ it.each(
       }
     }
     const row = (
-      await db.query('SELECT sources FROM knowledge_subscription_plans WHERE id=?', [plan.id])
+      await db.query(
+        'SELECT sources,days,orientation FROM knowledge_subscription_plans WHERE id=?',
+        [plan.id]
+      )
     ).rows[0]!;
     const finalName = (
       await db.query('SELECT name FROM knowledge_subscription_sources WHERE id=?', [sourceId])
@@ -94,6 +99,90 @@ it.each(
     expect(JSON.parse(String(row.sources))).toEqual(
       operation === 'remove' ? ['Builtin'] : [String(finalName), 'Builtin']
     );
+    // A source change rewrites only the source list; the plan's own window and
+    // canvas are not its to touch.
+    expect(row.days).toBe(14);
+    expect(row.orientation).toBe('portrait');
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// A plan saved before the look-back window and the video canvas existed must
+// still load, and read as the defaults: five days, following the host.
+it('gives plans saved before the window and canvas existed their defaults', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-plan-upgrade-'));
+  const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  try {
+    const sources = JSON.stringify([{ name: 'Builtin', listing: 'https://builtin.example/news' }]);
+    const sourcesPath = join(root, 'sources.json');
+    await writeFile(sourcesPath, sources);
+    // The plans table as an older build left it: no days, no orientation.
+    await db.migrate('knowledge-subscription-plans', 1, [
+      {
+        sql: `CREATE TABLE knowledge_subscription_plans (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, name TEXT NOT NULL, sources TEXT NOT NULL,
+        focus TEXT NOT NULL, version INTEGER NOT NULL, UNIQUE(owner_id,name)
+      )`
+      }
+    ]);
+    const ownerId = newEntityId();
+    const old = newEntityId();
+    await db.query(
+      'INSERT INTO knowledge_subscription_plans(id,owner_id,name,sources,focus,version) VALUES(?,?,?,?,?,?)',
+      [old, ownerId, '旧方案', JSON.stringify(['Builtin']), '', 3]
+    );
+    await db.migrate('knowledge-subscription-host-settings', 1, [
+      {
+        sql: 'CREATE TABLE knowledge_subscription_host_settings (key TEXT PRIMARY KEY,value TEXT NOT NULL)'
+      }
+    ]);
+    await initializeCdnSettings(db);
+    const plans = new KnowledgeSubscriptionPlans(
+      db,
+      {
+        configuration: {
+          sourcesPath,
+          sourcesSha256: createHash('sha256').update(sources).digest('hex')
+        }
+      },
+      {
+        resolve: vi.fn().mockResolvedValue({}),
+        assert: async () => {},
+        withCommit: async (_actor, _binding, task) => task()
+      },
+      async () => ({ listing: 'https://source.example/news', articles: [] }),
+      async () => {}
+    );
+    await plans.initialize();
+    const actor = { tenantId: newEntityId(), userId: newEntityId(), ownerId };
+    const listed = await plans.list(actor);
+    expect(listed.plans).toEqual([
+      {
+        id: old,
+        name: '旧方案',
+        sources: ['Builtin'],
+        focus: '',
+        days: 5,
+        orientation: 'follow',
+        version: 3
+      }
+    ]);
+    // The version is untouched: reading an old plan is not an edit of it.
+    const saved = await plans.save(
+      actor,
+      {
+        name: '旧方案',
+        sources: ['Builtin'],
+        focus: '',
+        days: 30,
+        orientation: 'landscape',
+        version: 3
+      },
+      old
+    );
+    expect(saved).toMatchObject({ id: old, version: 4, days: 30, orientation: 'landscape' });
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

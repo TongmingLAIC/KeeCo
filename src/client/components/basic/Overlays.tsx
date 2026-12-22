@@ -65,7 +65,13 @@ export function overlayClass(kind: 'modal' | 'drawer', className?: string) {
 export function overlayButtonProps(props?: ButtonProps, primary = false): ButtonProps {
   return {
     ...props,
-    className: ['keeco-button', props?.className].filter(Boolean).join(' '),
+    className: [
+      'keeco-button',
+      !primary && !props?.danger && 'keeco-decision-cancel',
+      props?.className
+    ]
+      .filter(Boolean)
+      .join(' '),
     autoInsertSpace: false,
     type: 'text',
     color: props?.danger ? 'danger' : (props?.color ?? (primary ? 'primary' : 'default')),
@@ -143,6 +149,7 @@ export interface ModalProps extends Omit<AntModalProps, 'width' | 'style' | 'sty
    * Set this to decide the form explicitly.
    */
   mobileFullscreen?: boolean;
+  mobileCentered?: boolean;
   headerHidden?: boolean;
 }
 
@@ -157,6 +164,7 @@ function ResponsiveModal({
   overlaySize = 'compact',
   confirmationTone,
   mobileFullscreen,
+  mobileCentered,
   bodyLayout = 'scroll',
   headerHidden = false,
   className,
@@ -204,7 +212,20 @@ function ResponsiveModal({
     mobileFullscreen ??
     (overlaySize === 'form' ||
       (mobile && (overlaySize === 'wide' || overlaySize === 'full' || crowded)));
-  const sheet = mobile && !fullPage && overlaySize !== 'screen' && overlaySize !== 'square';
+  const mobileDialog = mobile && !fullPage && overlaySize !== 'screen' && overlaySize !== 'square';
+  const sheet = mobileDialog && !mobileCentered;
+  const floating = mobileDialog && mobileCentered;
+  useEffect(() => {
+    if (!open || !floating) return;
+    const body = surface?.querySelector('.ant-modal-body');
+    if (!body) return;
+    // The visual viewport can shrink after the browser has already scrolled to the input.
+    const observer = new ResizeObserver(() => {
+      body.querySelector('input:focus')?.scrollIntoView({ block: 'nearest' });
+    });
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [open, floating, surface]);
   // Swiping down is the sheet's equivalent of its mask and close button.
   const swipe = useSwipeDownToClose(
     sheet &&
@@ -283,6 +304,7 @@ function ResponsiveModal({
         [
           className,
           fullPage && 'keeco-overlay-form',
+          floating && 'keeco-overlay-floating',
           sheet && 'keeco-overlay-sheet',
           overlaySize === 'picker' && 'keeco-overlay-picker',
           (overlaySize === 'prompt' || confirmationTone) && 'keeco-overlay-prompt',

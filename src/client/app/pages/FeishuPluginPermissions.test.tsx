@@ -5,9 +5,16 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiCommand, apiGet, apiRequest, apiResponse } from '@keeco/shared/api/client';
 import * as dialogs from '@keeco/plugins/connections/client/GenericConnectionDialog';
-import { pluginPublicActions, releasePluginDeclaration } from '@keeco/contracts';
+import {
+  pluginPublicActions,
+  releasePluginDeclaration,
+  type FeishuPermissionReport
+} from '@keeco/contracts';
 import { readHostBundle } from '@keeco/plugins/composition/portable';
-import { FeishuPluginPermissions } from '@keeco/plugins/feishu/client/catalogDetail';
+import {
+  feishuCatalogDetail,
+  FeishuPluginPermissions
+} from '@keeco/plugins/feishu/client/catalogDetail';
 
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({
@@ -79,16 +86,32 @@ const pkg = {
   declaredCapabilities: declaration.capabilities,
   capabilityGroups: declaration.capabilityGroups
 };
-function show() {
+function show(withSources = false, withCapabilities = false) {
   return render(
     <ConfigProvider theme={{ token: { motion: false } }}>
       <MemoryRouter>
         <QueryClientProvider client={new QueryClient()}>
-          <FeishuPluginPermissions installationId="installed" pkg={pkg} />
+          <FeishuPluginPermissions
+            installationId="installed"
+            pkg={pkg}
+            renderCapabilities={withCapabilities ? (groups) => groups?.join(' ') : undefined}
+            resourceControls={
+              withSources
+                ? { Actions: () => <span>选择来源</span>, Settings: () => null }
+                : undefined
+            }
+          />
         </QueryClientProvider>
       </MemoryRouter>
     </ConfigProvider>
   );
+}
+async function showManagement() {
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: /^(管理连接|查看权限)$/ }));
+}
+async function confirmReview() {
+  fireEvent.click(await screen.findByRole('button', { name: '前往授权' }));
 }
 function mockDesktopFocus() {
   const focusWindow = vi.fn().mockResolvedValue(undefined);
@@ -108,6 +131,513 @@ const base = {
     grantedScopes: ['calendar:calendar:read']
   }
 };
+const mcpGroups = pkg.capabilityGroups?.filter((group) => group.id.startsWith('mcp-')) ?? [];
+function mcpTitle(id: string) {
+  return mcpGroups.find((group) => group.id === id)!.title;
+}
+function mcpReport(scopes: string[], disabledModules = mcpGroups.map((group) => group.id)) {
+  return {
+    ...base,
+    account: { ...base.account, scopes, disabledModules },
+    userBinding: { ...base.userBinding, grantedScopes: scopes }
+  };
+}
+
+it('shows the Feishu MCP actions together without requesting credentials or contacting Feishu', async () => {
+  const renderCapabilities = vi.fn((groups?: readonly string[]) => groups?.join(' '));
+  const detail = feishuCatalogDetail({
+    pkg: { ...pkg, hostKey: 'feishu' },
+    serverIds: [],
+    matchingIds: [],
+    installed: false,
+    enabledId: undefined,
+    active: false,
+    localOwner: true,
+    management: false,
+    manageAccounts: false,
+    busy: false,
+    onInstall: vi.fn(),
+    onManage: vi.fn(),
+    hostAccountConnection: null,
+    renderCapabilities
+  });
+  render(<QueryClientProvider client={new QueryClient()}>{detail?.accounts}</QueryClientProvider>);
+  fireEvent.click(screen.getByRole('button', { name: /飞书 MCP/ }));
+  const modal = await screen.findByRole('dialog', { name: '飞书 MCP' });
+  expect(modal.textContent).toContain('使用前会核对账号授权和可用工具。');
+  expect(renderCapabilities).toHaveBeenCalledWith(mcpGroups.map((group) => group.id));
+  expect(apiGet).not.toHaveBeenCalled();
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('requires personal account consent before offering MCP operations', async () => {
+  vi.mocked(apiGet).mockResolvedValue({ identities: [app], selectedId: app.id, account: null });
+  await showManagement();
+  const name = mcpTitle('mcp-people');
+  expect(screen.getByRole('switch', { name }).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '查看' + name + '详情' }));
+  const details = within(await screen.findByRole('dialog', { name }));
+  expect(details.queryByRole('button', { name: /授权「/ })).toBeNull();
+  expect(
+    details
+      .getAllByRole('definition')
+      .map((node) => node.textContent)
+      .join(' ')
+  ).not.toMatch(/inputSchema|arguments/);
+  fireEvent.click(details.getByRole('button', { name: '连接账号' }));
+  await confirmReview();
+  expect((await screen.findByRole('status')).textContent?.trim()).toBe('offline_access');
+  expect(apiRequest).not.toHaveBeenCalled();
+});
+
+it('opens just the MCP permissions from the feature card and returns to the full list', async () => {
+  vi.mocked(apiGet).mockResolvedValue(mcpReport([]));
+  show(false, true);
+  await screen.findByRole('button', { name: '管理连接' });
+  fireEvent.click(screen.getByRole('button', { name: /飞书 MCP/ }));
+  const feature = await screen.findByRole('dialog', { name: '飞书 MCP' });
+  fireEvent.click(within(feature).getByRole('button', { name: '管理 MCP 权限' }));
+  const permissions = within(await screen.findByRole('region', { name: 'MCP 权限' }));
+  expect(screen.queryByRole('region', { name: '功能' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '连接另一个账号' })).toBeNull();
+  expect(permissions.queryByRole('tab', { name: /开放工具/ })).toBeNull();
+  expect(permissions.getAllByRole('switch')).toHaveLength(mcpGroups.length);
+  expect(permissions.queryByRole('switch', { name: '日历访问权限' })).toBeNull();
+  fireEvent.click(permissions.getByRole('button', { name: '全部权限' }));
+  expect(screen.getByRole('switch', { name: '日历访问权限' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '连接另一个账号' })).toBeTruthy();
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['mcp-people', '搜索同事', 'contact:user:search'],
+  ['mcp-chats', '搜索群聊', 'im:chat:read'],
+  ['mcp-calendar-writing', '创建日程', 'calendar:calendar.event:create'],
+  ['mcp-documents', '搜索云文档与知识库', 'wiki:wiki:readonly'],
+  ['mcp-messages', '读取单聊消息', 'im:message.p2p_msg:get_as_user im:message:readonly'],
+  ['mcp-messages', '读取群聊消息', 'im:message.group_msg:get_as_user im:message:readonly'],
+  ['mcp-messages-writing', '发送飞书文本消息', 'im:message im:message.send_as_user'],
+  ['mcp-writing', '添加文档评论', 'docs:document.comment:create']
+])(
+  'requests only the missing scopes for one %s operation, then enables that module',
+  async (module, title, scope) => {
+    const existing = ['search:docs:read', 'docx:document:readonly'];
+    vi.mocked(apiGet).mockResolvedValue(mcpReport(existing));
+    await showManagement();
+    const name = mcpTitle(module);
+    const toggle = screen.getByRole('switch', { name });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(toggle);
+    const details = within(await screen.findByRole('dialog', { name }));
+    const action = '授权「' + title + '」';
+    fireEvent.click(details.getByRole('button', { name: action }));
+    const review = await screen.findByRole('dialog', { name: action });
+    expect(review.textContent).toContain(identity.label);
+    expect(review.textContent).toContain('一并启用');
+    if (module === 'mcp-messages-writing')
+      expect(review.textContent).toContain('以当前飞书账号向指定收件人或群聊发送消息');
+    else if (module.endsWith('-writing')) expect(review.textContent).toContain('创建或修改内容');
+    expect(apiRequest).not.toHaveBeenCalled();
+    expect(window.open).not.toHaveBeenCalled();
+    fireEvent.click(within(review).getByRole('button', { name: '前往授权' }));
+    const request = await screen.findByRole('status');
+    expect(request.textContent?.trim().split(/\s+/).sort()).toEqual(
+      ['user-1', ...scope.split(' '), 'offline_access'].sort()
+    );
+    expect(request.getAttribute('data-retain')).toBe('true');
+    expect(apiRequest).not.toHaveBeenCalled();
+    vi.mocked(apiGet).mockResolvedValue(mcpReport([...existing, ...scope.split(' ')]));
+    fireEvent.click(screen.getByRole('button', { name: '模拟飞书确认' }));
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith(expect.stringContaining('/feishu-permissions'), {
+        method: 'PATCH',
+        body: { connectionId: identity.id, module, enabled: true }
+      })
+    );
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+  }
+);
+
+const catalogTool = {
+  id: 'mcp-catalog-calendar-event-patch',
+  serviceTitle: '日历',
+  service: 'calendar',
+  name: 'calendar.v4.calendarEvent.patch',
+  title: '调整会议时间',
+  scopes: [['calendar:calendar.event:update'], ['calendar:calendar']],
+  risk: 'write'
+};
+async function showMcpCatalog(
+  report: ReturnType<typeof mcpReport> &
+    Pick<FeishuPermissionReport, 'mcpAuto' | 'mcpCatalogStatus'> & {
+      mcpCatalog: (typeof catalogTool)[];
+    }
+) {
+  vi.mocked(apiGet).mockResolvedValue(report);
+  show(false, true);
+  await screen.findByRole('button', { name: '管理连接' });
+  const card = screen.getByRole('button', { name: /飞书 MCP/ });
+  expect(card.textContent).toContain(`/ ${report.mcpCatalog.length} 项可调用`);
+  fireEvent.click(screen.getByRole('button', { name: '管理 MCP 权限' }));
+  return within(await screen.findByRole('region', { name: 'MCP 权限' }));
+}
+
+it('reviews automatic access once for the active account and follows the returned grants and exceptions', async () => {
+  const blocked = {
+    ...catalogTool,
+    id: 'mcp-catalog-delete',
+    name: 'calendar.event.delete',
+    title: '删除日程',
+    risk: 'high-risk-write'
+  };
+  const scopes = ['calendar:calendar', 'contact:user:search'];
+  const catalog = [catalogTool, blocked];
+  const initial = {
+    ...mcpReport(scopes, [catalogTool.id, blocked.id]),
+    mcpCatalog: catalog,
+    mcpAuto: false,
+    mcpCatalogStatus: { source: 'builtin' as const }
+  };
+  const list = await showMcpCatalog(initial);
+  const name = '按飞书授权自动使用';
+  expect(list.getByText(/内置目录/)).toBeTruthy();
+  fireEvent.click(list.getByRole('switch', { name, checked: false }));
+  const review = await screen.findByRole('dialog', { name: '为「张明」开启自动使用？' });
+  expect(review.textContent).toContain('高风险写入');
+  expect(review.textContent).toContain('手动停用的工具保持停用');
+  expect(review.textContent).toContain('不会申请新的飞书权限');
+  expect(review.textContent).toContain('定期匿名检查 GitHub');
+  expect(apiRequest).not.toHaveBeenCalled();
+  vi.mocked(apiRequest).mockImplementationOnce(async () => {
+    vi.mocked(apiGet).mockResolvedValue({
+      ...mcpReport(scopes, [blocked.id]),
+      mcpCatalog: catalog,
+      mcpAuto: true,
+      mcpCatalogStatus: { source: 'online', checkedAt: '2026-12-16T09:00:00Z' }
+    });
+  });
+  fireEvent.click(within(review).getByRole('button', { name: '开启自动使用' }));
+  const toggle = await list.findByRole('switch', { name, checked: true });
+  expect(apiRequest).toHaveBeenCalledWith(expect.stringContaining('/feishu-permissions'), {
+    method: 'PATCH',
+    body: { connectionId: identity.id, module: 'mcp-auto', enabled: true }
+  });
+  expect(list.getByText(/目录已同步/)).toBeTruthy();
+  expect(list.getByTitle(/上次同步 .*2026/).getAttribute('datetime')).toBe('2026-12-16T09:00:00Z');
+  expect(list.getByText(catalogTool.title).closest('li')?.textContent).toContain('可调用');
+  expect(list.getByText(blocked.title).closest('li')?.textContent).toContain('已停用');
+  vi.mocked(apiRequest).mockImplementationOnce(async () => {
+    vi.mocked(apiGet).mockResolvedValue({ ...initial, mcpCatalogStatus: { source: 'cached' } });
+  });
+  fireEvent.click(toggle);
+  fireEvent.click(await screen.findByRole('button', { name: '关闭自动使用' }));
+  await list.findByRole('switch', { name, checked: false });
+  expect(list.getByText(/缓存目录/)).toBeTruthy();
+  expect(list.getByText(catalogTool.title).closest('li')?.textContent).toContain('已停用');
+  fireEvent.click(list.getByRole('tab', { name: /常用分组/ }));
+  expect(list.getByRole('switch', { name: mcpTitle('mcp-people'), checked: true })).toBeTruthy();
+  expect(apiRequest).toHaveBeenLastCalledWith(expect.stringContaining('/feishu-permissions'), {
+    method: 'PATCH',
+    body: { connectionId: identity.id, module: 'mcp-auto', enabled: false }
+  });
+  expect(apiRequest).toHaveBeenCalledTimes(2);
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('requires a new review if the Feishu binding changes before automatic access is confirmed', async () => {
+  const initial = { ...mcpReport([]), mcpAuto: false, mcpCatalog: [catalogTool] };
+  const list = await showMcpCatalog(initial);
+  fireEvent.click(list.getByRole('switch', { name: '按飞书授权自动使用' }));
+  vi.mocked(apiGet).mockResolvedValue({
+    ...initial,
+    userBinding: { ...initial.userBinding, appId: 'other-app' }
+  });
+  fireEvent.click(await screen.findByRole('button', { name: '开启自动使用' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('授权状态已变化');
+  expect(apiRequest).not.toHaveBeenCalled();
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('asks for missing scopes in automatic mode without creating a separate opt-in', async () => {
+  const report = { ...mcpReport([], []), mcpAuto: true, mcpCatalog: [catalogTool] };
+  const list = await showMcpCatalog(report);
+  fireEvent.click(list.getByRole('button', { name: '查看调整会议时间详情' }));
+  const review = within(await screen.findByRole('dialog', { name: '授权「调整会议时间」' }));
+  expect(review.getByRole('button', { name: '从自动使用中排除「调整会议时间」' })).toBeTruthy();
+  expect(review.getByText(/使用相同权限的其他 MCP 工具也会自动可用/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '模拟飞书确认' })).toBeNull();
+  expect(apiRequest).not.toHaveBeenCalled();
+  expect(window.open).not.toHaveBeenCalled();
+  await confirmReview();
+  expect((await screen.findByRole('status')).textContent?.trim()).toBe(
+    'user-1 calendar:calendar.event:update offline_access'
+  );
+  vi.mocked(apiGet).mockResolvedValue({
+    ...report,
+    ...mcpReport(['calendar:calendar.event:update'], [])
+  });
+  fireEvent.click(screen.getByRole('button', { name: '模拟飞书确认' }));
+  await waitFor(() =>
+    expect(list.getByText(catalogTool.title).closest('li')?.textContent).toContain('可调用')
+  );
+  expect(apiRequest).not.toHaveBeenCalled();
+});
+
+it('keeps the current catalog page and search when switching to common groups and back', async () => {
+  const extra = Array.from({ length: 8 }, (_, index) => ({
+    ...catalogTool,
+    id: 'mcp-catalog-read-' + index,
+    title: '云盘工具 ' + index,
+    serviceTitle: '云空间',
+    service: 'drive',
+    name: 'drive.action' + index,
+    risk: 'read',
+    scopes: [['drive:drive:readonly']]
+  }));
+  const list = await showMcpCatalog({
+    ...mcpReport(['drive:drive:readonly'], [catalogTool.id, extra[1]!.id]),
+    mcpCatalog: [...extra, catalogTool]
+  });
+  expect(list.getByRole('tab', { name: /开放工具/, selected: true })).toBeTruthy();
+  expect(list.getByText(/7 \/ 9 项可调用/)).toBeTruthy();
+  expect(list.queryByRole('switch', { name: mcpTitle('mcp-people') })).toBeNull();
+  expect(list.getByText('云盘工具 0').closest('li')?.textContent).toContain('可调用');
+  expect(list.getByText('云盘工具 1').closest('li')?.textContent).toContain('已停用');
+  expect(list.queryByText(catalogTool.title)).toBeNull();
+  fireEvent.click(list.getByRole('button', { name: '下一页' }));
+  fireEvent.click(list.getByRole('tab', { name: /常用分组/ }));
+  expect(list.getByRole('switch', { name: mcpTitle('mcp-people') })).toBeTruthy();
+  fireEvent.click(list.getByRole('tab', { name: /开放工具/ }));
+  expect(list.getByText(catalogTool.title).closest('li')?.textContent).toContain('待授权');
+  const search = () => list.getByRole('textbox', { name: '搜索工具、业务领域或权限' });
+  fireEvent.change(search(), { target: { value: '云空间 drive action1' } });
+  fireEvent.click(list.getByRole('tab', { name: /常用分组/ }));
+  fireEvent.click(list.getByRole('tab', { name: /开放工具/ }));
+  expect(list.getByDisplayValue('云空间 drive action1')).toBe(search());
+  expect(list.getByText('云盘工具 1')).toBeTruthy();
+  expect(list.queryByText('云盘工具 0')).toBeNull();
+  fireEvent.change(search(), { target: { value: 'calendar:calendar.event:update' } });
+  expect(list.getByText(catalogTool.title)).toBeTruthy();
+  expect(list.queryByText('云盘工具 1')).toBeNull();
+  fireEvent.click(list.getByRole('button', { name: /收\s*起/ }));
+  expect(screen.queryByRole('region', { name: 'MCP 权限' })).toBeNull();
+  expect(screen.getByRole('button', { name: /飞书 MCP/ })).toBeTruthy();
+  expect(apiRequest).not.toHaveBeenCalled();
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('requests the missing scope for one catalog tool and enables just that operation', async () => {
+  const tool = {
+    ...catalogTool,
+    scopes: [['calendar:calendar:read', 'calendar:calendar.event:update'], ['calendar:calendar']]
+  };
+  const granted = ['calendar:calendar:read'];
+  const list = await showMcpCatalog({ ...mcpReport(granted, [tool.id]), mcpCatalog: [tool] });
+  fireEvent.click(list.getByRole('button', { name: '查看调整会议时间详情' }));
+  const review = await screen.findByRole('dialog', { name: '授权「调整会议时间」' });
+  expect(review.textContent).toContain('仅为「张明」启用此工具');
+  expect(review.textContent).toContain('创建或修改');
+  expect(review.textContent).toContain('calendar:calendar.event:update');
+  expect(review.textContent).not.toContain('一并启用');
+  expect(apiRequest).not.toHaveBeenCalled();
+  await confirmReview();
+  expect((await screen.findByRole('status')).textContent?.trim()).toBe(
+    'user-1 calendar:calendar.event:update offline_access'
+  );
+  vi.mocked(apiGet).mockResolvedValue({
+    ...mcpReport([...granted, 'calendar:calendar.event:update'], [tool.id]),
+    mcpCatalog: [tool]
+  });
+  fireEvent.click(screen.getByRole('button', { name: '模拟飞书确认' }));
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith(expect.stringContaining('/feishu-permissions'), {
+      method: 'PATCH',
+      body: { connectionId: 'user-1', module: tool.id, enabled: true }
+    })
+  );
+  expect(apiRequest).toHaveBeenCalledTimes(1);
+});
+
+it('separately reviews high-risk tools even with a prior Feishu grant, then supports revocation for this account', async () => {
+  const tool = {
+    ...catalogTool,
+    id: 'mcp-catalog-file-delete',
+    title: '删除文件',
+    name: 'drive.v1.file.delete',
+    service: 'drive',
+    risk: 'high-risk-write',
+    scopes: [['drive:drive']]
+  };
+  const list = await showMcpCatalog({
+    ...mcpReport(['drive:drive'], [tool.id]),
+    mcpCatalog: [tool]
+  });
+  const row = list.getByText(tool.title).closest('li')!;
+  expect(row.textContent).toContain('高风险写入');
+  expect(row.textContent).not.toContain(tool.name);
+  expect(within(row).getAllByRole('button')).toHaveLength(1);
+  fireEvent.click(list.getByRole('button', { name: '查看删除文件详情' }));
+  const review = await screen.findByRole('dialog', { name: '启用「删除文件」' });
+  expect(review.textContent).toContain('高风险写入');
+  expect(review.textContent).toContain('删除数据');
+  expect(review.textContent).toContain(tool.name);
+  expect(apiRequest).not.toHaveBeenCalled();
+  vi.mocked(apiRequest).mockImplementationOnce(async () => {
+    vi.mocked(apiGet).mockResolvedValue({ ...mcpReport(['drive:drive'], []), mcpCatalog: [tool] });
+  });
+  fireEvent.click(within(review).getByRole('button', { name: '在 KeeCo 启用' }));
+  await waitFor(() =>
+    expect(list.getByText(tool.title).closest('li')?.textContent).toContain('可调用')
+  );
+  fireEvent.click(list.getByRole('button', { name: '查看删除文件详情' }));
+  const detail = await screen.findByRole('dialog', { name: tool.title });
+  expect(detail.textContent).toContain(tool.name);
+  expect(detail.textContent).toContain('drive:drive');
+  expect(apiRequest).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(detail).getByRole('button', { name: '停用「删除文件」' }));
+  const revoke = await screen.findByRole('dialog', { name: '在 KeeCo 中停用删除文件？' });
+  expect(revoke.textContent).toContain('其他工具的设置不变');
+  expect(apiRequest).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(revoke).getByRole('button', { name: '仅在 KeeCo 停用' }));
+  await waitFor(() => expect(apiRequest).toHaveBeenCalledTimes(2));
+  expect(apiRequest).toHaveBeenLastCalledWith(expect.stringContaining('/feishu-permissions'), {
+    method: 'PATCH',
+    body: { connectionId: 'user-1', module: tool.id, enabled: false }
+  });
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('never applies a stale tool review to a changed catalog', async () => {
+  const initial = mcpReport(['calendar:calendar'], [catalogTool.id]);
+  const list = await showMcpCatalog({ ...initial, mcpCatalog: [catalogTool] });
+  fireEvent.click(list.getByRole('button', { name: '查看调整会议时间详情' }));
+  vi.mocked(apiGet).mockResolvedValue({
+    ...initial,
+    mcpCatalog: [{ ...catalogTool, risk: 'high-risk-write' }]
+  });
+  fireEvent.click(await screen.findByRole('button', { name: '在 KeeCo 启用' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('授权状态已变化');
+  expect(apiRequest).not.toHaveBeenCalled();
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('checks the catalog again after consent and never restores a tool that has disappeared', async () => {
+  const list = await showMcpCatalog({
+    ...mcpReport([], [catalogTool.id]),
+    mcpCatalog: [catalogTool]
+  });
+  fireEvent.click(list.getByRole('button', { name: '查看调整会议时间详情' }));
+  await confirmReview();
+  const complete = await screen.findByRole('button', { name: '模拟飞书确认' });
+  vi.mocked(apiGet).mockResolvedValue({
+    ...mcpReport(['calendar:calendar.event:update'], [catalogTool.id]),
+    mcpCatalog: []
+  });
+  fireEvent.click(complete);
+  expect((await screen.findByRole('alert')).textContent).toContain('授权状态已变化');
+  expect(apiRequest).not.toHaveBeenCalled();
+});
+
+it('can locally disable a previously enabled operation even after Feishu revokes its scope', async () => {
+  const list = await showMcpCatalog({ ...mcpReport([], []), mcpCatalog: [catalogTool] });
+  expect(list.getByText(catalogTool.title).closest('li')?.textContent).toContain('待授权');
+  fireEvent.click(list.getByRole('button', { name: '查看调整会议时间详情' }));
+  const review = await screen.findByRole('dialog', { name: '授权「调整会议时间」' });
+  fireEvent.click(within(review).getByRole('button', { name: '停用「调整会议时间」' }));
+  const revoke = await screen.findByRole('dialog', { name: '在 KeeCo 中停用调整会议时间？' });
+  fireEvent.click(within(revoke).getByRole('button', { name: '仅在 KeeCo 停用' }));
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith(expect.stringContaining('/feishu-permissions'), {
+      method: 'PATCH',
+      body: { connectionId: 'user-1', module: catalogTool.id, enabled: false }
+    })
+  );
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('allows a direct-message reader to add group history without requesting direct messages again', async () => {
+  vi.mocked(apiGet).mockResolvedValue(
+    mcpReport(['im:message:readonly', 'im:message.p2p_msg:get_as_user'], [])
+  );
+  await showManagement();
+  const name = mcpTitle('mcp-messages');
+  fireEvent.click(screen.getByRole('button', { name: '查看' + name + '详情' }));
+  const details = within(await screen.findByRole('dialog', { name }));
+  expect(details.getByText(/已授权 1\/2 项/)).toBeTruthy();
+  expect(details.getByText('读取单聊消息').closest('dt')?.textContent).toContain('已授权');
+  fireEvent.click(details.getByRole('button', { name: '授权「读取群聊消息」' }));
+  await confirmReview();
+  expect((await screen.findByRole('status')).textContent?.trim()).toBe(
+    'user-1 im:message.group_msg:get_as_user offline_access'
+  );
+  expect(apiRequest).not.toHaveBeenCalled();
+});
+
+it('does not infer MCP consent from existing Feishu grants and previews shared operations on re-enable', async () => {
+  const scopes = ['search:docs:read', 'wiki:wiki:readonly'];
+  vi.mocked(apiGet).mockResolvedValue(mcpReport(scopes));
+  await showManagement();
+  const name = mcpTitle('mcp-documents');
+  const toggle = screen.getByRole('switch', { name });
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(toggle);
+  const details = within(await screen.findByRole('dialog', { name }));
+  expect(details.queryByText('已授权')).toBeNull();
+  const label = '启用「列出知识库文档」';
+  fireEvent.click(details.getByRole('button', { name: label }));
+  const review = await screen.findByRole('dialog', { name: label });
+  expect(review.textContent).toContain('搜索云文档与知识库');
+  expect(review.textContent).not.toContain('下载文档素材');
+  expect(apiRequest).not.toHaveBeenCalled();
+  vi.mocked(apiRequest).mockImplementationOnce(async () => {
+    vi.mocked(apiGet).mockResolvedValue(mcpReport(scopes, ['mcp-people', 'mcp-writing']));
+  });
+  fireEvent.click(within(review).getByRole('button', { name: '在 KeeCo 启用' }));
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  expect(toggle.closest('li')?.textContent).toContain('已授权 2/5 项');
+  expect(window.open).not.toHaveBeenCalled();
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('keeps MCP writing off if the selected permission was not granted', async () => {
+  vi.mocked(apiGet).mockResolvedValue(
+    mcpReport(['docx:document:create', 'docx:document:write_only'])
+  );
+  await showManagement();
+  const name = mcpTitle('mcp-writing');
+  fireEvent.click(screen.getByRole('switch', { name }));
+  const details = within(await screen.findByRole('dialog', { name }));
+  const action = '授权「更新云文档」';
+  fireEvent.click(details.getByRole('button', { name: action }));
+  const review = await screen.findByRole('dialog', { name: action });
+  expect(review.textContent).toContain('创建云文档');
+  expect(review.textContent).not.toContain('添加文档评论');
+  fireEvent.click(within(review).getByRole('button', { name: '前往授权' }));
+  fireEvent.click(await screen.findByRole('button', { name: '模拟飞书确认' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: '模拟飞书确认' })).toBeNull());
+  expect((await screen.findByRole('alert')).textContent).toContain('请重新授权');
+  expect(apiRequest).not.toHaveBeenCalled();
+});
+
+it('requires a new review if the Feishu binding changes before enabling a covered MCP operation', async () => {
+  const initial = mcpReport(['contact:user:search']);
+  vi.mocked(apiGet).mockResolvedValue(initial);
+  await showManagement();
+  const name = mcpTitle('mcp-people');
+  fireEvent.click(screen.getByRole('switch', { name }));
+  const details = within(await screen.findByRole('dialog', { name }));
+  fireEvent.click(details.getByRole('button', { name: '启用「搜索同事」' }));
+  vi.mocked(apiGet).mockResolvedValue({
+    ...initial,
+    userBinding: { ...initial.userBinding, connectionId: 'different-person' }
+  });
+  fireEvent.click(await screen.findByRole('button', { name: '在 KeeCo 启用' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('授权状态已变化');
+  expect(screen.getByRole('switch', { name }).hasAttribute('disabled')).toBe(true);
+  expect(apiRequest).not.toHaveBeenCalled();
+  expect(window.open).not.toHaveBeenCalled();
+});
+
 it('shows an active load, then offers a retry when reading the account fails while offline', async () => {
   onlineManager.setOnline(false);
   let rejectRead!: (reason: Error) => void;
@@ -123,39 +653,40 @@ it('shows an active load, then offers a retry when reading the account fails whi
   const status = screen.getByRole('status');
   expect(status.getAttribute('aria-busy')).toBe('true');
   expect(status.querySelector('.lucide-refresh-cw')).not.toBeNull();
-  const calendar = screen.getByRole('switch', { name: '日历访问权限' });
-  expect(calendar.hasAttribute('disabled')).toBe(true);
+  expect(screen.queryByRole('switch')).toBeNull();
 
   rejectRead(new Error('Network connection unavailable'));
   expect((await screen.findByRole('alert')).textContent).toContain('无法读取账号状态');
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  await screen.findByRole('button', { name: '去认证' });
+  await screen.findByRole('button', { name: '连接账号' });
   expect(screen.queryByRole('alert')).toBeNull();
   expect(apiGet).toHaveBeenCalledTimes(2);
 });
 
 it('shows a single personal connection action and lets an unconnected user inspect published operations', async () => {
   vi.mocked(apiGet).mockResolvedValue({ identities: [app], selectedId: app.id, account: null });
-  show();
+  await showManagement();
   const connect = await screen.findByRole('button', { name: '去认证' });
   expect(screen.queryByText(app.label)).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.getAllByRole('switch')).toHaveLength(10);
+  expect(screen.getAllByRole('switch')).toHaveLength(10 + mcpGroups.length);
   expect(screen.getByRole('switch', { name: '日历访问权限' }).getAttribute('aria-checked')).toBe(
     'false'
   );
   expect(screen.getByText(/查看日历列表.*查看日程.*修改日程.*删除日程/)).toBeTruthy();
   fireEvent.click(connect);
+  await confirmReview();
   expect((await screen.findByRole('status')).textContent?.trim()).toBe('offline_access');
 });
 it('requests only missing calendar permissions on the original account when the module switch is opened', async () => {
   vi.mocked(apiGet).mockResolvedValue(base);
-  show();
+  await showManagement();
   await screen.findByRole('button', { name: '连接另一个账号' });
   const calendar = screen.getByRole('switch', { name: '日历访问权限' });
   expect(calendar.getAttribute('aria-checked')).toBe('false');
   expect(screen.getByText(/已授权 1\/4 项/)).toBeTruthy();
   fireEvent.click(calendar);
+  await confirmReview();
   expect((await screen.findByRole('status')).textContent?.trim()).toBe(
     'user-1 calendar:calendar.event:read calendar:calendar.event:update calendar:calendar.event:delete offline_access'
   );
@@ -168,19 +699,30 @@ it('requests only missing calendar permissions on the original account when the 
 });
 it('lets users inspect all published modules before connecting, without opening authorization', async () => {
   vi.mocked(apiGet).mockResolvedValue({ identities: [], selectedId: null, account: null });
-  show();
+  await showManagement();
   await screen.findByRole('button', { name: '去认证' });
   const modules = [
     ['日历', ['查看日历列表', '查看日程', '修改日程', '删除日程']],
     ['文档', ['阅读文档', '查看文档段落']],
     ['文档写入', ['新建文档', '追加文档段落', '替换文档段落']],
     ['知识库', ['查看知识空间', '解析知识库链接', '浏览知识库目录']],
-    ['云盘', ['浏览文件夹']],
-    ['电子表格', ['读取单元格']],
-    ['多维表格', ['查看数据表记录']],
-    ['任务', ['查看任务详情']],
+    ['云盘', ['浏览文件夹', '搜索云文档']],
+    ['电子表格', ['读取单元格范围', '查看单元格与公式', '查看工作表列表']],
+    ['多维表格', ['查看数据表记录', '查看数据表列表', '查看字段']],
+    [
+      '任务',
+      [
+        '查看任务详情',
+        '查看分配给我的任务',
+        '查看相关任务',
+        '搜索任务',
+        '查看任务清单',
+        '查看清单中的任务',
+        '查看子任务'
+      ]
+    ],
     ['妙记', ['读取飞书妙记转写', '搜索飞书妙记', '读取飞书妙记基础信息', '读取飞书妙记产物']],
-    ['画板', ['查看画板内容']]
+    ['画板', ['查看画板内容', '提取图表源码']]
   ] as const;
   for (const [module, operations] of modules) {
     const name = module === '文档写入' ? '文档写入权限' : module + '访问权限';
@@ -191,7 +733,7 @@ it('lets users inspect all published modules before connecting, without opening 
     expect(
       within(drawer)
         .getAllByRole('term')
-        .map((term) => term.textContent)
+        .map((term) => term.querySelector('span')?.textContent)
     ).toEqual(operations);
     const descriptions = within(drawer).getAllByRole('definition');
     expect(descriptions).toHaveLength(operations.length);
@@ -212,7 +754,7 @@ it('requires choosing the account before offering scoped consent when two people
   const identities = [identity, second, app];
   const summary = { ...base, identities, selectedId: null, account: null };
   vi.mocked(apiGet).mockResolvedValue(summary);
-  show();
+  await showManagement();
   await screen.findByText('李敏');
   expect(screen.getByRole('switch', { name: '日历访问权限' }).hasAttribute('disabled')).toBe(true);
   expect(screen.getByRole('combobox', { name: '选择飞书账号' })).toBeTruthy();
@@ -230,6 +772,7 @@ it('requires choosing the account before offering scoped consent when two people
   const calendar = screen.getByRole('switch', { name: '日历访问权限' });
   await waitFor(() => expect(calendar.hasAttribute('disabled')).toBe(false));
   fireEvent.click(calendar);
+  await confirmReview();
   expect((await screen.findByRole('status')).textContent).toContain(
     'user-2 calendar:calendar.event:read'
   );
@@ -244,10 +787,10 @@ it.each([
   ['文档', '阅读文档', 'docx:document:readonly'],
   ['文档写入', '新建文档', 'docx:document:create docx:document:write_only docx:document:readonly'],
   ['知识库', '查看知识空间', 'wiki:space:retrieve wiki:node:read wiki:node:retrieve'],
-  ['云盘', '浏览文件夹', 'space:document:retrieve'],
+  ['云盘', '浏览文件夹', 'space:document:retrieve search:docs:read'],
   ['电子表格', '读取单元格', 'sheets:spreadsheet:readonly'],
-  ['多维表格', '查看数据表记录', 'base:record:retrieve'],
-  ['任务', '查看任务详情', 'task:task:read'],
+  ['多维表格', '查看数据表记录', 'base:record:read base:table:read base:field:read'],
+  ['任务', '查看任务详情', 'task:task:read task:tasklist:read'],
   [
     '妙记',
     '读取飞书妙记转写',
@@ -263,13 +806,14 @@ it.each([
       account: { ...base.account, scopes: existing },
       userBinding: { ...base.userBinding, grantedScopes: existing }
     });
-    show();
+    await showManagement();
     const group = module === '文档写入' ? '文档写入权限' : module + '访问权限';
     await screen.findByRole('button', { name: '连接另一个账号' });
     const toggle = screen.getByRole('switch', { name: group });
     expect(toggle.closest('li')?.textContent).toContain(title);
     expect(screen.queryByRole('switch', { name: /审批访问权限/ })).toBeNull();
     fireEvent.click(toggle);
+    if (['日历', '文档', '文档写入'].includes(module)) await confirmReview();
     const request = await screen.findByRole('status');
     expect(request.textContent?.trim().split(/\s+/).sort()).toEqual(
       ('user-1 ' + scope + ' offline_access').split(' ').sort()
@@ -282,12 +826,16 @@ it('confirms before disabling one account module in KeeCo and restores an existi
   let disabledModules: string[] = [];
   vi.mocked(apiGet).mockImplementation(async () => ({
     ...base,
-    account: { ...base.account, scopes: ['docx:document', 'task:task:read'], disabledModules }
+    account: {
+      ...base.account,
+      scopes: ['docx:document', 'task:task:read', 'task:tasklist:read'],
+      disabledModules
+    }
   }));
   vi.mocked(apiRequest).mockImplementation(async (_path, options) => {
     disabledModules = (options?.body as { enabled: boolean }).enabled ? [] : ['documents'];
   });
-  show();
+  await showManagement();
   await screen.findByRole('button', { name: '连接另一个账号' });
   const toggle = () => screen.getByRole('switch', { name: '文档访问权限' });
   expect(toggle().getAttribute('aria-checked')).toBe('true');
@@ -336,10 +884,11 @@ it.each([true, false])(
     const disabled = { ...base, account: { ...base.account, disabledModules: ['documents'] } };
     vi.mocked(apiGet).mockResolvedValue(disabled);
     vi.mocked(apiRequest).mockResolvedValue(undefined);
-    show();
+    await showManagement();
     await screen.findByRole('button', { name: '连接另一个账号' });
     const toggle = screen.getByRole('switch', { name: '文档访问权限' });
     fireEvent.click(toggle);
+    await confirmReview();
     const confirmed = await screen.findByRole('button', { name: '模拟飞书确认' });
     expect(apiRequest).not.toHaveBeenCalled();
     if (granted)
@@ -359,10 +908,11 @@ it.each([true, false])(
 );
 it('updates only the confirmed module after the account grant report is refreshed', async () => {
   vi.mocked(apiGet).mockResolvedValue(base);
-  show();
+  await showManagement();
   await screen.findByRole('button', { name: '连接另一个账号' });
   const toggle = screen.getByRole('switch', { name: '文档访问权限' });
   fireEvent.click(toggle);
+  await confirmReview();
   const confirmed = await screen.findByRole('button', { name: '模拟飞书确认' });
   expect(toggle.getAttribute('aria-checked')).toBe('false');
   vi.mocked(apiGet).mockResolvedValue({
@@ -383,7 +933,7 @@ it('starts web authorization on the original legacy connection directly from its
     legacyConnectionId: identity.id
   });
   vi.mocked(apiCommand).mockResolvedValue({ authorizeUrl: url });
-  show();
+  await showManagement();
   await screen.findByRole('button', { name: '连接另一个账号' });
   fireEvent.click(screen.getByRole('switch', { name: '任务访问权限' }));
   await waitFor(() =>
@@ -410,11 +960,11 @@ it('opens the browser from the first switch click and leaves the module off afte
   vi.mocked(apiCommand).mockResolvedValue({
     attemptId: 'new-consent',
     status: 'pending',
-    requestedScopes: ['task:task:read', 'offline_access'],
+    requestedScopes: ['task:task:read', 'task:tasklist:read', 'offline_access'],
     step: { kind: 'show-code', verificationUri: url, userCode: 'from-feishu', intervalSec: 60 }
   });
   vi.mocked(apiRequest).mockResolvedValue({ canceled: true });
-  show();
+  await showManagement();
   await screen.findByRole('button', { name: '去认证' });
   const toggle = screen.getByRole('switch', { name: '任务访问权限' });
   fireEvent.click(toggle);
@@ -424,7 +974,7 @@ it('opens the browser from the first switch click and leaves the module off afte
   expect(apiCommand).toHaveBeenCalledWith('/api/v1/connections/attempts', {
     providerId: 'feishu',
     authMethod: 'device-code',
-    requestedScopes: ['task:task:read', 'offline_access'],
+    requestedScopes: ['task:task:read', 'task:tasklist:read', 'offline_access'],
     returnTo: { kind: 'plugin-detail' }
   });
   expect(toggle.getAttribute('aria-checked')).toBe('false');
@@ -440,7 +990,7 @@ it.each([true, false])(
       account: { ...base.account, status: 'expired' },
       ...(legacy ? { userBinding: undefined, legacyConnectionId: identity.id } : {})
     });
-    show();
+    await showManagement();
     fireEvent.click(await screen.findByRole('button', { name: '重新连接' }));
     const dialog = legacy
       ? await screen.findByRole('dialog')
@@ -466,7 +1016,7 @@ it('keeps a failed browser request compact and retries the same operation on the
     .mockRejectedValueOnce(new Error('飞书暂时无法连接'))
     .mockRejectedValueOnce(new Error('飞书暂时无法连接'));
   try {
-    show();
+    await showManagement();
     await screen.findByRole('button', { name: '连接另一个账号' });
     fireEvent.click(screen.getByRole('switch', { name: '电子表格访问权限' }));
     const card = within(await screen.findByRole('region', { name: '飞书账号' }));
@@ -497,10 +1047,11 @@ it('opens official registration for a first-time user and continues account cons
         Response.json({ phase: 'waiting', attemptId: 'attempt', url, intervalMs: 40 })
       )
       .mockResolvedValueOnce(Response.json({ phase: 'ready', appId: 'registered' }));
-    show();
+    await showManagement();
     const connect = await screen.findByRole('button', { name: '去认证' });
     expect(apiResponse).not.toHaveBeenCalled();
     fireEvent.click(connect);
+    await confirmReview();
     fireEvent.click(await screen.findByRole('button', { name: '模拟缺少应用登记' }));
     expect(
       (await screen.findByRole('link', { name: '打开飞书授权网页' })).getAttribute('href')
@@ -525,18 +1076,19 @@ it('opens official registration for a first-time user and continues account cons
 it('replaces the centered authentication action with the verified account only after confirmation', async () => {
   const focusWindow = mockDesktopFocus();
   vi.mocked(apiGet).mockResolvedValue({ identities: [], selectedId: null, account: null });
-  show();
+  await showManagement();
   const region = within(await screen.findByRole('region', { name: '飞书账号' }));
   const start = await region.findByRole('button', { name: '去认证' });
   expect(region.getAllByRole('button')).toHaveLength(1);
   fireEvent.click(start);
+  await confirmReview();
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(region.queryByText('已认证 · 网页授权')).toBeNull();
+  expect(region.queryByText('已认证 · 飞书授权')).toBeNull();
   expect(focusWindow).not.toHaveBeenCalled();
   vi.mocked(apiGet).mockResolvedValue(base);
   fireEvent.click(await region.findByRole('button', { name: '模拟飞书确认' }));
   await region.findByText('张明');
-  await region.findByText('已认证 · 网页授权');
+  await region.findByText('已认证 · 飞书授权');
   await region.findByRole('button', { name: '连接另一个账号' });
   expect(region.queryByRole('button', { name: '去认证' })).toBeNull();
   expect(focusWindow).toHaveBeenCalledOnce();
@@ -567,9 +1119,10 @@ it.each(['open-url', 'show-code'] as const)(
     });
     vi.mocked(apiRequest).mockResolvedValue({ canceled: true });
     try {
-      show();
+      await showManagement();
       const card = within(await screen.findByRole('region', { name: '飞书账号' }));
       fireEvent.click(await card.findByRole('button', { name: '去认证' }));
+      await confirmReview();
       const link = await card.findByRole('link', { name: '打开飞书授权网页' });
       expect(link.getAttribute('href')).toBe(url);
       expect(card.getByRole('status').textContent?.includes(userCode)).toBe(kind === 'show-code');
@@ -597,13 +1150,303 @@ it('cancels an in-flight registration from the card without publishing an accoun
         finish = resolve;
       })
   );
-  show();
+  await showManagement();
   const card = within(await screen.findByRole('region', { name: '飞书账号' }));
   fireEvent.click(await card.findByRole('button', { name: '去认证' }));
+  await confirmReview();
   fireEvent.click(await card.findByRole('button', { name: '模拟缺少应用登记' }));
   fireEvent.click(await card.findByRole('button', { name: '取消' }));
   finish(Response.json({ phase: 'ready', appId: 'late-app' }));
   expect(await card.findByRole('button', { name: '去认证' })).toBeTruthy();
-  expect(card.queryByText('已认证 · 网页授权')).toBeNull();
+  expect(card.queryByText('已认证 · 飞书授权')).toBeNull();
   expect(card.queryByRole('status')).toBeNull();
+});
+
+it('reviews the identity and document grants separately before opening Feishu', async () => {
+  vi.mocked(apiGet).mockResolvedValue(base);
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: '授权文档' }));
+  const review = within(await screen.findByRole('dialog', { name: '访问飞书云文档' }));
+  expect(review.getByText('本次仅申请读取文档')).toBeTruthy();
+  expect(review.getByText('张明')).toBeTruthy();
+  expect(window.open).not.toHaveBeenCalled();
+  fireEvent.click(review.getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(apiGet).toHaveBeenCalledTimes(1);
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+it('lets a reader authorize just the event scope without accepting updates or deletion', async () => {
+  vi.mocked(apiGet).mockResolvedValue(base);
+  await showManagement();
+  await screen.findByText('张明');
+  fireEvent.click(screen.getByRole('switch', { name: '日历访问权限' }));
+  fireEvent.click(await screen.findByRole('button', { name: '按操作选择权限' }));
+  const details = within(await screen.findByRole('dialog', { name: '日历访问权限' }));
+  expect(details.getByText('已授权')).toBeTruthy();
+  fireEvent.click(details.getByRole('button', { name: '授权「查看日程」' }));
+  expect((await screen.findByRole('status')).textContent?.trim()).toBe(
+    'user-1 calendar:calendar.event:read offline_access'
+  );
+  expect(apiRequest).not.toHaveBeenCalled();
+});
+it('can disable partial task access without first granting the remaining actions', async () => {
+  vi.mocked(apiGet).mockResolvedValue({
+    ...base,
+    account: { ...base.account, scopes: ['task:task:read'] }
+  });
+  await showManagement();
+  await screen.findByText('张明');
+  fireEvent.click(screen.getByRole('button', { name: '查看任务访问权限详情' }));
+  const details = within(await screen.findByRole('dialog', { name: '任务访问权限' }));
+  expect(details.getByText(/已授权 5\/7 项/)).toBeTruthy();
+  fireEvent.click(details.getByRole('button', { name: '仅在 KeeCo 停用' }));
+  const confirmation = within(
+    await screen.findByRole('dialog', { name: '在 KeeCo 中停用任务访问权限？' })
+  );
+  fireEvent.click(confirmation.getByRole('button', { name: '仅在 KeeCo 停用' }));
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith(expect.stringContaining('/feishu-permissions'), {
+      method: 'PATCH',
+      body: { connectionId: 'user-1', module: 'tasks', enabled: false }
+    })
+  );
+  expect(window.open).not.toHaveBeenCalled();
+});
+
+it('offers calendar sync without requesting write access or reading calendar sources before consent', async () => {
+  vi.mocked(apiGet).mockResolvedValue(base);
+  show(true);
+  fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
+  fireEvent.click(await screen.findByRole('button', { name: '授权读取日历和日程' }));
+  expect((await screen.findByRole('status')).textContent?.trim()).toBe(
+    'user-1 calendar:calendar.event:read offline_access'
+  );
+  expect(apiGet).not.toHaveBeenCalledWith(
+    expect.stringContaining('/feishu-calendar/'),
+    expect.anything()
+  );
+});
+it('binds calendar selection to an active, readable account and hides it while locally disabled', async () => {
+  const get = vi.mocked(apiGet);
+  get.mockImplementation(async (path) => {
+    if (path.endsWith('/feishu-permissions'))
+      return {
+        ...base,
+        account: {
+          ...base.account,
+          scopes: [...base.account.scopes, 'calendar:calendar.event:read']
+        }
+      };
+    if (path.endsWith('/items/calendar-source')) return { item: { id: 'calendar-source' } };
+    if (path.endsWith('/feishu-calendar/installations')) return [];
+    throw Error(path);
+  });
+  show(true);
+  expect(await screen.findByRole('button', { name: '管理连接' })).toBeTruthy();
+  expect(get).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: '管理连接' }));
+  expect(await screen.findByText('选择来源')).toBeTruthy();
+  cleanup();
+  get
+    .mockReset()
+    .mockResolvedValue({ ...base, account: { ...base.account, disabledModules: ['calendar'] } });
+  show(true);
+  fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
+  expect(await screen.findByText('日历已停用，请先检查日历访问权限。')).toBeTruthy();
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it('checks an outstanding Feishu browser grant and retries only after an explicit request', async () => {
+  const actual = await vi.importActual<typeof dialogs>(
+    '@keeco/plugins/connections/client/GenericConnectionDialog'
+  );
+  const dialog = vi
+    .spyOn(dialogs, 'GenericConnectionDialog')
+    .mockImplementation(actual.GenericConnectionDialog);
+  const url = 'https://accounts.feishu.cn/oauth/v1/device/verify';
+  const pending = {
+    attemptId: 'grant',
+    status: 'pending',
+    requestedScopes: ['offline_access'],
+    step: {
+      kind: 'show-code',
+      verificationUri: url,
+      userCode: 'code-from-response',
+      intervalSec: 60
+    }
+  };
+  vi.mocked(apiGet)
+    .mockResolvedValueOnce({ identities: [], selectedId: null, account: null })
+    .mockResolvedValue({ ...pending, step: null, status: 'expired' });
+  vi.mocked(apiCommand)
+    .mockResolvedValueOnce(pending)
+    .mockResolvedValue({ ...pending, attemptId: 'retry-grant' });
+  vi.mocked(apiRequest).mockResolvedValue({ canceled: true });
+  try {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
+    await confirmReview();
+    const waiting = within(await screen.findByRole('dialog', { name: '正在连接飞书' }));
+    expect(
+      (await waiting.findByRole('link', { name: '打开飞书授权网页' })).getAttribute('href')
+    ).toBe(url);
+    expect(waiting.getByRole('status').textContent).toContain('code-from-response');
+    fireEvent.click(waiting.getByRole('button', { name: '检查状态' }));
+    const expired = within(await screen.findByRole('dialog', { name: '飞书授权未完成' }));
+    expect(expired.getByRole('alert').textContent).toContain('授权已过期');
+    expect(apiGet).toHaveBeenCalledWith('/api/v1/connections/attempts/grant');
+    expect(apiCommand).toHaveBeenCalledTimes(1);
+    fireEvent.click(expired.getByRole('button', { name: '重新授权' }));
+    const retried = within(await screen.findByRole('dialog', { name: '正在连接飞书' }));
+    await retried.findByRole('button', { name: '检查状态' });
+    expect(apiCommand).toHaveBeenCalledTimes(2);
+    fireEvent.click(retried.getByRole('button', { name: '取消' }));
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith('/api/v1/connections/attempts/retry-grant', {
+        method: 'DELETE'
+      })
+    );
+  } finally {
+    dialog.mockRestore();
+  }
+});
+
+it('reviews a single account in the plugin detail before opening permissions or disconnecting', async () => {
+  vi.mocked(apiGet).mockResolvedValue(base);
+  show(false, true);
+  fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
+  const review = within(await screen.findByRole('dialog', { name: '管理连接 · 飞书' }));
+  expect(review.getByText('张明')).toBeTruthy();
+  fireEvent.click(review.getByRole('button', { name: '断开连接' }));
+  const disconnect = within(await screen.findByRole('dialog', { name: '断开「张明」的连接？' }));
+  fireEvent.click(disconnect.getByRole('button', { name: '取消' }));
+  fireEvent.click(await screen.findByRole('button', { name: '管理权限' }));
+  expect(await screen.findByRole('switch', { name: '文档访问权限' })).toBeTruthy();
+  expect(apiCommand).not.toHaveBeenCalled();
+  expect(apiRequest).not.toHaveBeenCalled();
+});
+
+it('reviews document access on the current Feishu account, supports cancellation and retries the same local setting', async () => {
+  let disabledModules: string[] = [];
+  vi.mocked(apiGet).mockImplementation(async () => ({
+    ...base,
+    account: { ...base.account, scopes: ['docx:document'], disabledModules }
+  }));
+  vi.mocked(apiRequest)
+    .mockRejectedValueOnce(new Error('暂时无法保存'))
+    .mockImplementation(async () => {
+      disabledModules = ['documents'];
+    });
+  show(false, true);
+  fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
+  const open = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: '关闭文档访问' }));
+    return within(await screen.findByRole('dialog', { name: '关闭文档访问？' }));
+  };
+  const first = await open();
+  expect(first.getByRole('status').textContent).toContain('张明');
+  expect(first.getByText('飞书端的原授权和其他模块保持不变。')).toBeTruthy();
+  fireEvent.click(first.getByRole('button', { name: '取消' }));
+  expect(apiRequest).not.toHaveBeenCalled();
+  const second = await open();
+  fireEvent.click(second.getByRole('button', { name: '关闭访问' }));
+  expect((await second.findByRole('alert')).textContent).toContain('暂时无法保存');
+  fireEvent.click(second.getByRole('button', { name: '关闭访问' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(apiRequest).toHaveBeenCalledTimes(2);
+  expect(apiRequest).toHaveBeenLastCalledWith(
+    '/api/v1/standard-plugins/installations/installed/feishu-permissions',
+    { method: 'PATCH', body: { connectionId: identity.id, module: 'documents', enabled: false } }
+  );
+  expect(window.open).not.toHaveBeenCalled();
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  'keeps one pending attempt when using the phone (same device=%s)',
+  async (mobile) => {
+    const form = await import('@keeco/shared/hooks/useMobileForm');
+    vi.spyOn(form, 'useMobileForm').mockReturnValue(mobile);
+    const actual = await vi.importActual<typeof dialogs>(
+      '@keeco/plugins/connections/client/GenericConnectionDialog'
+    );
+    vi.spyOn(dialogs, 'GenericConnectionDialog').mockImplementation(actual.GenericConnectionDialog);
+    const url = 'https://accounts.feishu.cn/oauth/v1/device/verify?user_code=ABC-123';
+    const pending = {
+      attemptId: 'phone-attempt',
+      status: 'pending',
+      requestedScopes: ['offline_access'],
+      step: { kind: 'show-code', verificationUri: url, userCode: 'ABC-123', intervalSec: 60 }
+    };
+    vi.mocked(apiGet)
+      .mockResolvedValueOnce({ identities: [], selectedId: null, account: null })
+      .mockResolvedValue({ ...pending, step: null, status: 'expired' });
+    vi.mocked(apiCommand).mockResolvedValue(pending);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: '连接账号' }));
+    const review = within(await screen.findByRole('dialog', { name: '连接飞书' }));
+    if (mobile) expect(review.queryByRole('button', { name: '用手机飞书扫码' })).toBeNull();
+    fireEvent.click(review.getByRole('button', { name: mobile ? '前往授权' : '用手机飞书扫码' }));
+    const dialog = await screen.findByRole('dialog', { name: '正在连接飞书' });
+    const waiting = within(dialog);
+    expect(
+      (await waiting.findByRole('link', { name: '打开飞书授权网页' })).getAttribute('href')
+    ).toBe(url);
+    expect(window.open).not.toHaveBeenCalled();
+    expect(waiting.getByRole('status').textContent).toContain('ABC-123');
+    if (mobile) {
+      const launch = waiting.getByRole('link', { name: '打开飞书 App' });
+      const link = new URL(launch.getAttribute('href')!);
+      expect(link.origin + link.pathname).toBe('https://applink.feishu.cn/client/web_url/open');
+      expect(Object.fromEntries(link.searchParams)).toEqual({ mode: 'window', url });
+      expect(launch.getAttribute('rel')).toContain('noreferrer');
+      expect(dialog.querySelector('.keeco-qr')).toBeNull();
+      vi.spyOn(document, 'visibilityState', 'get')
+        .mockReturnValueOnce('hidden')
+        .mockReturnValue('visible');
+      fireEvent(document, new Event('visibilitychange'));
+      expect(apiGet).not.toHaveBeenCalledWith('/api/v1/connections/attempts/phone-attempt');
+      fireEvent(document, new Event('visibilitychange'));
+    } else {
+      expect(waiting.getByText('用手机飞书扫码')).toBeTruthy();
+      expect(dialog.querySelector('.keeco-qr svg')).toBeTruthy();
+      fireEvent.click(waiting.getByRole('button', { name: '检查状态' }));
+    }
+    await screen.findByRole('dialog', { name: '飞书授权未完成' });
+    expect(apiGet).toHaveBeenCalledWith('/api/v1/connections/attempts/phone-attempt');
+    expect(apiCommand).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('link', { name: '打开飞书 App' })).toBeNull();
+    expect(document.querySelector('.keeco-qr')).toBeNull();
+  }
+);
+
+it('does not launch another tab between mobile app registration and user consent', async () => {
+  const form = await import('@keeco/shared/hooks/useMobileForm');
+  vi.spyOn(form, 'useMobileForm').mockReturnValue(true);
+  const url = 'https://open.feishu.cn/page/cli?user_code=registration';
+  vi.mocked(apiGet).mockResolvedValue({ identities: [], selectedId: null, account: null });
+  vi.mocked(apiResponse)
+    .mockResolvedValueOnce(
+      Response.json({ phase: 'waiting', attemptId: 'app', url, intervalMs: 60_000 })
+    )
+    .mockResolvedValueOnce(Response.json({ phase: 'ready', appId: 'registered' }));
+  await showManagement();
+  fireEvent.click(await screen.findByRole('button', { name: '去认证' }));
+  await confirmReview();
+  fireEvent.click(await screen.findByRole('button', { name: '模拟缺少应用登记' }));
+  const launch = await screen.findByRole('link', { name: '打开飞书 App' });
+  expect(new URL(launch.getAttribute('href')!).searchParams.get('url')).toBe(url);
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  fireEvent(document, new Event('visibilitychange'));
+  fireEvent(document, new Event('visibilitychange'));
+  expect(apiResponse).toHaveBeenCalledTimes(2);
+  expect(apiResponse).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.objectContaining({ body: { action: 'poll', attemptId: 'app' } })
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('status').getAttribute('data-app')).toBe('registered')
+  );
+  expect(screen.getByRole('status').getAttribute('data-web')).toBe('false');
+  expect(window.open).not.toHaveBeenCalled();
 });

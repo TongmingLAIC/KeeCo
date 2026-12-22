@@ -1,7 +1,13 @@
 import { constants } from 'node:fs';
 import { access, open, realpath, stat } from 'node:fs/promises';
-import { dirname, join, delimiter } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { userInfo } from 'node:os';
+import {
+  enumerateCandidates,
+  nodeDiscoveryIo,
+  nodeDiscoverySystem,
+  parsePathDirectories
+} from './executable-discovery.js';
 import type { DesktopAgentConnectionConfig } from './desktop-connection.js';
 
 export const nativeAcpProviders = [
@@ -59,16 +65,19 @@ export interface NativeAcpLaunch {
 export async function discoverNativeAcp(provider: NativeAcpProvider, root: string, path: string) {
   const definition = nativeAcpCommands[provider];
   const home = userInfo().homedir;
-  for (const directory of [...new Set([...path.split(delimiter), join(home, '.local/bin')])]) {
-    if (!directory.startsWith('/')) continue;
-    const candidate = join(directory, definition.command);
-    if (
-      !(await access(candidate, constants.X_OK).then(
-        () => true,
-        () => false
-      ))
-    )
-      continue;
+  const system = nodeDiscoverySystem();
+  const io = nodeDiscoveryIo();
+  const candidates = enumerateCandidates(
+    definition.command,
+    [...parsePathDirectories(path, system), join(home, '.local/bin')],
+    system.platform,
+    system.env.PATHEXT
+  );
+  for (const candidate of candidates) {
+    if (!isAbsolute(candidate)) continue;
+    // Detection reports any platform's installation; delegation support is a
+    // separate gate (darwin ACP) evaluated by the caller's supported check.
+    if (!(await io.isExecutableFile(candidate))) continue;
     let entrypoint: string;
     const buffer = Buffer.alloc(512);
     try {
@@ -88,6 +97,11 @@ export async function discoverNativeAcp(provider: NativeAcpProvider, root: strin
     const shebang = buffer.toString('utf8').split('\n')[0] ?? '';
     let executable = entrypoint;
     let args: string[] = [...definition.args];
+    if (system.platform === 'win32' && /\.(cmd|bat)$/i.test(candidate) && !/^#!/.test(shebang)) {
+      // A Windows .cmd/.bat launcher is an arbitrary shell script; the shim is
+      // installation evidence, but its interpretation stays out of scope here.
+      return { installed: true, config: null };
+    }
     if (provider === 'cursor' && /^#!.*\bbash\s*$/.test(shebang)) {
       // The official distribution ships a shell launcher, Node and index.js
       // together. Launch that fixed entrypoint directly, never interpret an
@@ -157,7 +171,10 @@ export async function discoverNativeAcp(provider: NativeAcpProvider, root: strin
     }
     const interpreterRoot = dirname(dirname(await realpath(executable)));
     const modules = entrypoint.indexOf('/node_modules/');
+    const windowsModules = entrypoint.indexOf('\\node_modules\\');
     if (modules >= 0) packageRoot = entrypoint.slice(0, modules + '/node_modules'.length);
+    else if (windowsModules >= 0)
+      packageRoot = entrypoint.slice(0, windowsModules + '\\node_modules'.length);
     const config: DesktopAgentConnectionConfig = {
       provider,
       executable,

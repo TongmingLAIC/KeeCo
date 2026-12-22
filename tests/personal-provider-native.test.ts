@@ -102,7 +102,7 @@ async function fixture(scheduler?: FairScheduler) {
   const request = (model = 'zai/glm-5.3', token = key.token) =>
     app.inject({
       method: 'POST',
-      url: '/api/gateway/anthropic/v1/messages',
+      url: '/api/llm/anthropic/v1/messages',
       headers: { 'x-api-key': token },
       payload: {
         model,

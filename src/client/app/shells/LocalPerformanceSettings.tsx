@@ -12,6 +12,7 @@ import { Activity, Eraser, HardDrive } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { readHostBridge } from '../../shared/host/hostBridge';
+import { formatBytes } from './local-performance-bytes';
 import './LocalPerformanceSettings.css';
 
 interface Measurements {
@@ -21,11 +22,6 @@ interface Measurements {
   sampledAt: string;
   storage?: { bytes: number | null; measuredAt: string; incomplete: boolean };
   disk: { freeBytes: number; totalBytes: number; warned: boolean } | null;
-}
-function formatBytes(value: number | null | undefined) {
-  if (value === null || value === undefined) return null;
-  const unit = value >= 1024 ** 3 ? 'GB' : 'MB';
-  return `${(value / (unit === 'GB' ? 1024 ** 3 : 1024 ** 2)).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${unit}`;
 }
 function bytesText(value: number | null | undefined) {
   return formatBytes(value) ?? interfaceCopy('暂不可用');

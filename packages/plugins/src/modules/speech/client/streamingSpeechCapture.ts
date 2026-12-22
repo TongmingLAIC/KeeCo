@@ -190,7 +190,7 @@ export class StreamingSpeechCapture {
       const prepared =
         this.options.preparedAudio ??
         (await acquireSpeechAudio(this.inputRequest.signal, 'microphone'));
-      const { stream, tracks, context: mixer } = prepared;
+      const { stream, tracks, context: mixer, revoked } = prepared;
       if (!this.active) {
         prepared.dispose();
         return;
@@ -199,19 +199,26 @@ export class StreamingSpeechCapture {
       const deviceEnded = () => {
         if (this.active) this.fail('音频设备已断开，录音已停止；请检查设备后继续。', 'device');
       };
+      const revoke = () => {
+        if (this.active)
+          this.fail('系统声音已停用，录音已停止。可选择仅录制麦克风后继续。', 'device');
+      };
       const mixerChanged = () => {
         if (mixer && mixer.state !== 'running') deviceEnded();
       };
       if (
+        revoked?.aborted ||
         tracks.some((track) => track.readyState !== 'live') ||
         (mixer && mixer.state !== 'running')
       )
         throw new Error('音频采集已中断，请重新开始录制');
       mixer?.addEventListener('statechange', mixerChanged);
+      revoked?.addEventListener('abort', revoke);
       for (const track of tracks) track.addEventListener('ended', deviceEnded);
       this.releaseDeviceListeners = () => {
         for (const track of tracks) track.removeEventListener('ended', deviceEnded);
         mixer?.removeEventListener('statechange', mixerChanged);
+        revoked?.removeEventListener('abort', revoke);
       };
       const origin = performance.now();
       if (this.options.recordAudio || this.options.requireAudio) this.startRecorder(stream, origin);

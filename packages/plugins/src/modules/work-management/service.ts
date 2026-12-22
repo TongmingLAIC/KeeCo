@@ -25,6 +25,7 @@ import {
 } from '@keeco/session';
 import { permissionSource, type CapabilityPermissionPort } from '@keeco/plugin-permissions';
 import { postgresEngine } from '@keeco/storage';
+import { boundedWorkContent } from './work-content.js';
 import { workManagementSpecs } from './specs.js';
 import { SqlWorkManagementReader } from './reader.js';
 
@@ -198,7 +199,7 @@ export class WorkManagement {
       const ids = offer.scope.contextIds;
       const current = await permissions.contexts(source, operation);
       const actors = current.contexts
-        .filter((c) => ids.includes(c.id) && c.canRemember)
+        .filter((c) => ids.includes(c.id))
         .map((c) => ({ tenantId: c.tenantId, userId: c.id, kind: c.kind }));
       const sourceSession = await this.sessions.getSession(
         { tenantId: principal.tenantId },
@@ -492,7 +493,7 @@ export class WorkManagement {
                 itemId: i.itemId,
                 kind: i.kind,
                 throughCursor: i.throughCursor,
-                content: text.slice(0, 16000),
+                content: boundedWorkContent(text),
                 truncated: text.length > 16000
               };
             }),

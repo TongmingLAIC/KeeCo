@@ -60,13 +60,16 @@ try {
     ]
   );
   globalThis.fetch = async (url, init) => {
-    const target = String(url);
-    if (!target.startsWith('https://open.feishu.cn/')) return realFetch(url, init);
-    if (target.endsWith('/token')) {
-      const body = JSON.parse(init.body);
+    const target = url instanceof globalThis.Request ? url.url : String(url);
+    if (target === 'https://accounts.feishu.cn/oauth/v3/token') {
+      const body = Object.fromEntries(new globalThis.URLSearchParams(init.body));
       assert.equal(body.client_secret, 'isolated-client-secret');
       if (!profiles.has(body.code)) return Response.json({ code: 1 }, { status: 400 });
       return Response.json({ code: 0, access_token: body.code });
+    }
+    if (target !== 'https://open.feishu.cn/open-apis/authen/v1/user_info') {
+      assert.ok(!new URL(target).hostname.endsWith('.feishu.cn'));
+      return realFetch(url, init);
     }
     const key = new Headers(init.headers).get('authorization')?.replace('Bearer ', '');
     return Response.json({ code: 0, data: profiles.get(key) });

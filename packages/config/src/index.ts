@@ -203,11 +203,14 @@ export const configSchema = z.strictObject({
    * Only deployment configuration can set this path. */
   pluginConfigurationFile: z.string().refine(isAbsolute).optional(),
   consolePlugins: z
-    .strictObject({
-      directory: z.string().refine(isAbsolute),
-      publicKey: z.string().refine(isAbsolute),
-      operators: z.array(z.string().trim().min(1).max(200)).max(256).default([])
-    })
+    .union([
+      z.strictObject({ builtin: z.boolean() }),
+      z.strictObject({
+        directory: z.string().refine(isAbsolute),
+        publicKey: z.string().refine(isAbsolute),
+        operators: z.array(z.string().trim().min(1).max(200)).max(256).default([])
+      })
+    ])
     .optional(),
   modelGateway: z
     .strictObject({
@@ -1300,6 +1303,31 @@ export const configSchema = z.strictObject({
         .max(1024)
         .refine(isAbsolute, 'personal.dataRoot must be an absolute path'),
       /**
+       * Default project workspace root (feat/project-default-workspace).
+       * When set, every auto-created project workspace is placed directly
+       * inside this directory and the drive ladder never runs — the user's
+       * own decision always wins. Must be absolute for the same reason as
+       * dataRoot above.
+       */
+      workspaceRoot: z
+        .string()
+        .trim()
+        .min(1)
+        .max(1024)
+        .refine(isAbsolute, 'personal.workspaceRoot must be an absolute path')
+        .optional(),
+      /**
+       * L1 threshold (D: preference) for the workspace root ladder, in bytes.
+       * Defaults to 8 GiB (@keeco/storage WORKSPACE_MIN_FREE_DEFAULT_BYTES);
+       * values below the 1 GiB floor are clamped by resolveWorkspaceMinFreeBytes,
+       * never admitted silently.
+       */
+      workspacePolicy: z
+        .strictObject({
+          minFreeBytes: z.number().int().positive().optional()
+        })
+        .optional(),
+      /**
        * A2 admission for the product entry (A05 Finding F channel, 2026-10-18):
        * `true` opts this host into the run ledger + delegation + initiator
        * compositions (local-entry's main() reads it; the argv stays frozen).
@@ -1307,6 +1335,27 @@ export const configSchema = z.strictObject({
        * startPersonalLocal option as their own authority and never read this.
        */
       admissionRuns: z.boolean().optional(),
+      /**
+       * Disk headroom policy (feat/disk-policy): the personal-local preflight
+       * derives its minimum free-space requirement from the dataRoot's own
+       * occupancy — clamp(2 × dataRootBytes, floor, ceiling). Both bounds are
+       * optional; defaults live in @keeco/storage (1 GiB floor, 32 GiB
+       * ceiling). A floor above the ceiling is a configuration error and is
+       * rejected here, never clamped silently.
+       */
+      diskPolicy: z
+        .strictObject({
+          minFreeFloorBytes: z.number().int().positive().optional(),
+          minFreeCeilingBytes: z.number().int().positive().optional()
+        })
+        .refine(
+          (policy) =>
+            policy.minFreeFloorBytes === undefined ||
+            policy.minFreeCeilingBytes === undefined ||
+            policy.minFreeFloorBytes <= policy.minFreeCeilingBytes,
+          'personal.diskPolicy.minFreeFloorBytes must not exceed minFreeCeilingBytes'
+        )
+        .optional(),
       /** Optional user profile for native Codex skill discovery (equivalent to CODEX_HOME). */
       codexSkillProfile: nativeAcpPath.optional(),
       /** Desktop-only official runtime connection. A dedicated profile is

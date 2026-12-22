@@ -205,8 +205,9 @@ export class SqlWorkflowExecutionStore implements WorkflowExecutionStore {
     const now = (input.now ?? new Date()).toISOString();
     const stale = new Date(Date.parse(now) - input.staleClaimMs).toISOString();
     const owns = this.owns();
-    return this.engine.coordinate('workflow-executions:claim', async () => {
-      const result = await this.engine.query(
+    return this.engine.transact(async (tx) => {
+      await tx.lock('workflow-executions:claim');
+      const result = await tx.query(
         `UPDATE workflow_executions SET status='running',claimed_at=?,claimed_by=?,version=version+1,updated_at=?
          WHERE id IN (SELECT id FROM workflow_executions WHERE ${owns.sql} AND ${CLAIMABLE}
            ORDER BY created_at,id LIMIT ?)

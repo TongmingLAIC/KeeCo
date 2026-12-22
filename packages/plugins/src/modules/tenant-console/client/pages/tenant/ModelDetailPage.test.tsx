@@ -1,9 +1,9 @@
 import { renderWithQueryClient } from '@keeco/shared/test/renderWithQueryClient';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { App as AntdApp, Form } from 'antd';
+import { App as AntdApp, ConfigProvider, Form } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import ModelDetailPage from './ModelDetailPage';
+import ModelDetailPage, { modalityText } from './ModelDetailPage';
 import type { ProtocolRouteGraphVerifyResult } from '@keeco/shared/api';
 import { ModelNativeCapabilitiesFields } from '@keeco/components/advanced/ModelNativeCapabilitiesFields';
 
@@ -66,6 +66,7 @@ it('saves a ModelHub parameter DSL as structured protocol capability data', asyn
 });
 
 const checkSavedChatModel = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const updateCatalog = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const {
   catalogRows,
   providerRows,
@@ -162,7 +163,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     refetch
   }),
   useProviders: () => ({ data: providerRows, isLoading: false, error: null, refetch }),
-  useUpdateCatalog: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useUpdateCatalog: () => ({ isPending: false, mutateAsync: updateCatalog }),
   useUpdateProtocolRouteGraph: () => ({ isPending: false, mutateAsync: saveGraph }),
   useVerifyProtocolRouteGraph: () => ({ isPending: false, mutateAsync: verifyGraph })
 }));
@@ -170,6 +171,7 @@ vi.mock('@keeco/shared/hooks', () => ({
 vi.mock('@keeco/shared/modelReadiness', () => ({ checkSavedChatModel }));
 describe('ModelDetailPage', () => {
   beforeEach(() => {
+    updateCatalog.mockClear();
     saveGraph.mockClear();
     checkSavedChatModel.mockClear();
     verifyGraph.mockClear();
@@ -240,6 +242,31 @@ describe('ModelDetailPage', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it.each([1_048_576, null])('preserves context %s when renaming a channel', async (tokens) => {
+    catalogRows[0]!.contextLength = tokens;
+    renderWithQueryClient(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntdApp>
+          <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1']}>
+            <Routes>
+              <Route path="/tenant/models" element={<ModelDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AntdApp>
+      </ConfigProvider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '编辑渠道' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const name = await dialog.findByDisplayValue('GPT Test');
+    fireEvent.change(name, { target: { value: 'Renamed' } });
+    fireEvent.click(dialog.getByRole('button', { name: /保\s*存/ }));
+    await waitFor(() => expect(updateCatalog).toHaveBeenCalledOnce());
+    expect(updateCatalog.mock.calls[0]![0].body).toMatchObject({
+      upstreamModelName: 'Renamed',
+      contextLength: tokens ?? undefined
+    });
   });
 
   it('renders a confirmation before disabling the selected model', async () => {
@@ -504,5 +531,11 @@ describe('ModelDetailPage', () => {
       </AntdApp>
     );
     expect(screen.queryByText('候选路由')).toBeNull();
+  });
+});
+
+describe('modalityText', () => {
+  it('names the document modality instead of its raw code', () => {
+    expect(modalityText(['text', 'image', 'document'])).toBe('文本、图像、文档');
   });
 });

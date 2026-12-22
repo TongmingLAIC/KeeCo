@@ -262,7 +262,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
     };
     hostRuns = {
       runs: runs.store,
-      catalog: (actor) => d.readLocalCordisCatalog(actor, false, true),
+      catalog: (actor) => d.readLocalCordisCatalog(actor, true),
       targets: () => [
         ...(d.localTools ? [d.localTools] : []),
         ...(d.localConnectorTarget ? [d.localConnectorTarget] : []),
@@ -337,6 +337,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
                   ...ownerItemSessionOwnedTools
                 ],
                 permissions: () => d.localPermissions,
+                policy: d.permissionPolicy,
                 admit: async (input) => {
                   await delegation.peer?.assertRun(input.runId, input.tenantId);
                   return {

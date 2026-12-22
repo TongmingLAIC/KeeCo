@@ -1,7 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { SessionGoalCompletionEvidence } from '@keeco/contracts';
-import { historyContentDigest } from '@keeco/agent-runtime';
+import {
+  AgentRunService,
+  buildExecutionBinding,
+  historyContentDigest,
+  InMemoryRunStore
+} from '@keeco/agent-runtime';
+import { createAgentRunSessionExecutionPort } from '../packages/execution-plane/src/session-run-port.js';
 import type { RunFacts } from '@keeco/execution-plane';
 import {
   createMemorySessionCore,
@@ -277,6 +283,162 @@ async function fixture() {
 }
 
 describe('a natural goal', () => {
+  it.each(['same', 'twice', 'another goal', 'another session', 'another failure'] as const)(
+    'recovers the visible plan only after truncation of the previous goal round (%s)',
+    async (source) => {
+      const f = await fixture();
+      const { scope, store, admission } = f;
+      const { sessionId, goalId } = await f.launch(OBJECTIVE);
+      const failure = {
+        code: source === 'another failure' ? 'provider_timeout' : 'provider_truncated',
+        message: 'private provider detail'
+      };
+      const first = await f.woke(sessionId, goalId, {
+        facts: { status: 'failed', failure },
+        finish: false
+      });
+      await f.finish(first);
+      const runId = first.run.runId;
+      let prior = first;
+      if (source === 'twice') {
+        f.advance(15000);
+        prior = await f.woke(sessionId, goalId, {
+          facts: { status: 'failed', failure },
+          finish: false
+        });
+        await f.finish(prior);
+      }
+      const callId = newEntityId();
+      await store.appendEvents(scope, sessionId, [
+        {
+          eventId: callId,
+          itemId: callId,
+          type: 'call.updated',
+          source: { kind: 'run', id: runId, eventId: callId },
+          actor: { type: 'service', id: 'run-projection' },
+          payload: {
+            runId,
+            callId,
+            kind: 'tool',
+            tool: 'agent.plan',
+            sourceInputSeq: first.input.inputSeq
+          },
+          occurredAt: f.clock.now
+        }
+      ]);
+      const binding = buildExecutionBinding({
+        principal: {
+          ...scope,
+          subject: { kind: 'user', id: f.actor.id },
+          source: 'automation',
+          delegatedBy: null
+        },
+        agent: null,
+        model: null,
+        tools: [],
+        skills: [],
+        budget: { maxCalls: 5, maxAttemptsPerCall: 1, runDeadlineMs: 60000 },
+        targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
+        compilerVersion: 'execution-binding-compiler/v1'
+      });
+      const runStore = new InMemoryRunStore();
+      const sections =
+        source === 'twice'
+          ? [
+              {
+                role: 'notice' as const,
+                inputId: null,
+                runId,
+                text: JSON.stringify({ historicalPlan: { runId } })
+              }
+            ]
+          : [];
+      vi.spyOn(runStore, 'getRun').mockResolvedValue({
+        ...scope,
+        id: prior.run.runId,
+        authority: 'test',
+        idempotencyKey: prior.input.id,
+        idempotencyDigest: historyContentDigest(OBJECTIVE),
+        binding,
+        budget: binding.budget,
+        output: null,
+        usage: { callsCreated: 1, attemptsCreated: 1 },
+        leaseGeneration: 1,
+        barrier: { active: false, reason: null, targetCheckpointId: null },
+        driverState: null,
+        driverVersion: 1,
+        createdAt: f.clock.now,
+        updatedAt: f.clock.now,
+        status: 'failed',
+        failure,
+        input: {
+          prompt: OBJECTIVE,
+          tools: [],
+          principal: binding.principal,
+          sessionContext: {
+            digest: historyContentDigest(JSON.stringify(sections)),
+            sessionId: source === 'another session' ? newEntityId() : sessionId,
+            policyRevision: (await store.getSession(scope, sessionId))!.policyRevision,
+            sourceInputSeq: 1,
+            answeringInputSeq: prior.input.inputSeq,
+            sections,
+            goalContinuation: {
+              goalId: source === 'another goal' ? newEntityId() : goalId,
+              wake: source === 'twice' ? 2 : 1
+            }
+          }
+        }
+      });
+      const runs = new AgentRunService({
+        store: runStore,
+        targets: [],
+        authority: 'test',
+        scope,
+        workerId: 'test'
+      });
+      const submit = vi.spyOn(runs, 'submit').mockResolvedValue({
+        outcome: 'refused',
+        reason: 'model_unavailable',
+        message: 'capture only'
+      });
+      const execution = createAgentRunSessionExecutionPort({
+        runs,
+        runStore,
+        workspaceId: scope.workspaceId,
+        nativeTools: [],
+        session: { store, admission },
+        messages: {
+          reconcile: async () => {},
+          getMessage: async () => null,
+          getCall: async () => ({
+            tool: 'agent.plan',
+            outcome: 'succeeded',
+            result: { value: { steps: [{ text: PLAN, status: 'in_progress' }] } }
+          })
+        }
+      });
+      const now = () => f.clock.now;
+      const sessions = new SessionService({
+        store,
+        admission,
+        now,
+        execution: {
+          ...execution,
+          preflight: async () => ({ ok: true, executionBinding: binding })
+        }
+      });
+      f.advance(source === 'twice' ? 60_000 : 15_000);
+      await new SessionGoalContinuation({ store, goals: store, sessions, now }).wakeDue();
+      const snapshot = submit.mock.calls[0]?.[1]?.sessionContext;
+      expect(snapshot?.goalContinuation).toEqual({ goalId, wake: source === 'twice' ? 3 : 2 });
+      expect(snapshot?.continuationRunId).toBeUndefined();
+      const text = snapshot!.sections.map((s) => s.text).join('\n');
+      const recovered = source === 'same' || source === 'twice';
+      expect(text.includes(PLAN)).toBe(recovered);
+      expect(text.includes('上一轮输出达到长度上限')).toBe(recovered);
+      expect(text).not.toContain(failure.message);
+    }
+  );
   it.each(['ask', 'plan'] as const)(
     'runs in execute mode while the person works in %s mode, and budgets nothing',
     async (mode) => {

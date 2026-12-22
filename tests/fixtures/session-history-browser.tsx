@@ -1,9 +1,12 @@
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import SessionTimeline from '../../src/client/app/session/SessionTimeline';
+import { SessionConversationPane } from '../../src/client/app/session/SessionConversationPane';
 import { useSessionView } from '../../src/client/app/session/useSessionView';
+import { useMobileForm } from '../../src/client/shared/hooks/useMobileForm';
 import { AuthContext, type AuthContextValue } from '../../src/client/shared/auth/AuthContext';
 import { setupI18n } from '../../src/client/shared/i18n';
+import '../../src/client/components/basic/foundations.css';
 import '../../src/client/app/session/session.css';
 
 const actor: AuthContextValue = {
@@ -22,9 +25,10 @@ const actor: AuthContextValue = {
 
 function History() {
   const session = useSessionView('history');
+  const mobile = useMobileForm();
   return (
     <div className="sess-root" style={{ height: '100vh' }}>
-      <main className="sess-conversation">
+      <SessionConversationPane desktop={false} onMobileActions={mobile ? () => {} : undefined}>
         <SessionTimeline
           state={session.state}
           draft={false}
@@ -34,7 +38,7 @@ function History() {
           onLoadOlder={session.loadOlder}
           onSurfaceApplied={session.refresh}
         />
-      </main>
+      </SessionConversationPane>
     </div>
   );
 }

@@ -7,7 +7,22 @@ const OPEN_TAG = '<think>';
 const CLOSE_TAG = '</think>';
 
 function indexOfTag(value: string, tag: string) {
-  return value.toLowerCase().indexOf(tag);
+  const lowered = value.toLowerCase();
+  const at = lowered.indexOf(tag);
+  if (at < 0 || lowered.length === value.length) return at;
+  return originalIndex(value, at);
+}
+
+function originalIndex(text: string, foldedIndex: number): number {
+  let foldedAt = 0;
+  for (let index = 0; index < text.length;) {
+    const size = text.codePointAt(index)! > 0xffff ? 2 : 1;
+    const lower = text.slice(index, index + size).toLowerCase();
+    if (foldedIndex < foldedAt + lower.length) return index;
+    foldedAt += lower.length;
+    index += size;
+  }
+  return text.length;
 }
 
 function partialTagSuffixLength(value: string, tag: string) {

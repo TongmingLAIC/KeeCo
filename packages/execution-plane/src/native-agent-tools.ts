@@ -1,5 +1,13 @@
 import { permissionSource } from '@keeco/plugin-permissions';
+import { localPathSearchId } from '@keeco/plugins/system-shared/desktop-file-copy';
 import {
+  desktopFileToolIds,
+  isDesktopFileTool,
+  localWorkspaceSession,
+  localFileDefinition
+} from '@keeco/plugins/workspace-files';
+import {
+  registerCatalogSource,
   registerDiscoveryFilter,
   registerSessionInitialTools,
   registerRuntimeCatalog,
@@ -7,6 +15,7 @@ import {
 } from './harness/tool-visibility.js';
 import {
   isBoundResourceRead,
+  supportsFolderWriteRecovery,
   supportsPeerProjectFileCall,
   workspaceProjectPermission
 } from './application-permission-port.js';
@@ -26,7 +35,13 @@ import { callBuiltinMcp } from './builtin-mcp.js';
 import type { IntentRouterService } from '@keeco/intent-router';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
-import type { ExecutionCommand, ExecutionReceipt, McpRegistryEntry } from '@keeco/contracts';
+import {
+  catalogDiscoveryTools,
+  sessionCatalogProducts,
+  type ExecutionCommand,
+  type ExecutionReceipt,
+  type McpRegistryEntry
+} from '@keeco/contracts';
 import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/plugins/sessions';
 import { assertSessionToolNamespace, evidenceInputSchema } from '@keeco/plugins/sessions';
 
@@ -34,7 +49,10 @@ import type { GenuiService } from '@keeco/plugins/interactions';
 
 export interface NativeSessionCapabilities {
   planRuntime?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['planRuntime']>;
-  beforeCodingFinish?(run: RunRecord): Promise<void>;
+  beforeCodingFinish?(
+    run: RunRecord,
+    checks: import('@keeco/plugins/sessions').SessionFinishChecks
+  ): Promise<void>;
   goalCompletionPreflight?: ReturnType<
     typeof import('./goal-completion-preflight.js').createGoalCompletionPreflight
   >;
@@ -86,15 +104,23 @@ import type { SkillsAdmin } from '@keeco/plugins/skills';
 import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/memory';
 import type { MemoryCommands } from '@keeco/plugins/memory';
 
-const projectSourceTools = [
+const initialProjectSourceTools = [
   'workspace.files.list',
   'workspace.files.glob',
   'workspace.files.search',
   'workspace.files.read'
 ];
+const localWorkspaceTools = [localFileDefinition.id, ...desktopFileToolIds];
+const projectSourceTools = [...initialProjectSourceTools, ...localWorkspaceTools];
 
 export interface NativeAgentToolOptions {
+  localSourceRoot?(
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ): Promise<string | null>;
   canSearchLocalPaths?: ((run: RunRecord) => Promise<boolean>) | undefined;
+  canUseDesktopFileTool?: ((id: string) => boolean) | undefined;
+  canUseDesktopTool?: (id: string) => boolean;
   sourceToolDeferral?(run: RunRecord): Promise<string | undefined>;
   sessionFileScope?(
     actor: { tenantId: string; userId: string },
@@ -111,7 +137,8 @@ export interface NativeAgentToolOptions {
   ): Promise<ReadonlySet<string>>;
   runtimeCatalog?(
     principal: NonNullable<RunRecord['input']['principal']>,
-    model: NonNullable<RunRecord['binding']>['model']
+    model: NonNullable<RunRecord['binding']>['model'],
+    kind?: SessionCatalogSummary['kind']
   ): Promise<SessionCatalogSummary[]>;
   searchAssets?(
     actor: {
@@ -119,7 +146,8 @@ export interface NativeAgentToolOptions {
       userId: string;
       authentication?: import('@keeco/agent-runtime').ExecutionPrincipal['accountAuthentication'];
     },
-    query: import('@keeco/contracts').SessionCatalogQuery
+    query: import('@keeco/contracts').SessionCatalogQuery,
+    purpose?: 'context'
   ): Promise<import('@keeco/contracts').SessionCatalogResult>;
   /** Original binding authority, resolved by the trusted host at each use. */
   withBindingCommitGuard?: AgentBindingUseGuard;
@@ -189,6 +217,7 @@ export class NativeAgentTools implements ExecutionTarget {
     ((run: RunRecord) => Promise<SessionCatalogSummary[]>) | undefined;
   private tools: readonly Tool[];
   private readonly toolIndex = new Map<string, Tool>();
+  private readonly discoveryOwners = new WeakSet<Tool>();
   private readonly inputSchemas = new Map<Tool, Record<string, unknown>>();
   private readonly capabilityCache = new Map<string, { tool: Tool; capability: ToolCapability }>();
   private contributionsBound = false;
@@ -212,6 +241,13 @@ export class NativeAgentTools implements ExecutionTarget {
     this.ownerContext = context;
     const mounted = await mountBuiltinToolOwners(context, this.tools);
     this.ownerReleases.add(mounted.close);
+    // Cordis wraps the owner functions. Transfer identity only to the matching
+    // wrapper, never to a later contribution which reuses the same name.
+    mounted.tools.forEach((tool, index) => {
+      const original = this.tools[index];
+      if (original?.id === tool.id && this.discoveryOwners.has(original))
+        this.discoveryOwners.add(tool);
+    });
     this.tools = mounted.tools;
     this.indexTools();
     this.watchOwners(this.tools);
@@ -243,8 +279,8 @@ export class NativeAgentTools implements ExecutionTarget {
         runtime: {
           store,
           catalog: this,
-          beforeFinish: async (run) => {
-            await this.sessionOwners?.()?.beforeCodingFinish?.(run);
+          beforeFinish: async (run, checks) => {
+            await this.sessionOwners?.()?.beforeCodingFinish?.(run, checks);
           },
           goalCompletionPreflight: async (run, report, signal) => {
             const validate = this.sessionOwners?.()?.goalCompletionPreflight;
@@ -292,6 +328,12 @@ export class NativeAgentTools implements ExecutionTarget {
     ];
     if (new Set(this.tools.map((tool) => tool.id)).size !== this.tools.length)
       throw new Error('native_tool_contribution_conflict');
+    for (const tool of this.tools)
+      if (
+        (tool.id === 'tools.load' || catalogDiscoveryTools.includes(tool.id)) &&
+        !options.contributions?.includes(tool)
+      )
+        this.discoveryOwners.add(tool);
     this.indexTools();
     this.watchOwners(this.tools);
   }
@@ -419,9 +461,13 @@ export class NativeAgentTools implements ExecutionTarget {
     this.sessionOwners = resolve;
   }
   canExecute(id: string): boolean {
-    return !this.closed && this.toolIndex.has(id);
+    return !this.closed && this.toolIndex.has(id) && this.options.canUseDesktopTool?.(id) !== false;
   }
-  async searchAssets(run: RunRecord, query: import('@keeco/contracts').SessionCatalogQuery) {
+  async searchAssets(
+    run: RunRecord,
+    query: import('@keeco/contracts').SessionCatalogQuery,
+    purpose?: 'context'
+  ) {
     const principal = run.input.principal;
     if (
       !this.options.searchAssets ||
@@ -447,22 +493,24 @@ export class NativeAgentTools implements ExecutionTarget {
         userId: principal.subject.id,
         authentication: principal.accountAuthentication
       },
-      query
+      query,
+      purpose
     );
   }
-  async liveSessionAssets(run: RunRecord) {
-    return this.options.runtimeCatalog ? this.liveCatalog(run) : undefined;
+  async liveSessionAssets(run: RunRecord, kind?: SessionCatalogSummary['kind']) {
+    return this.options.runtimeCatalog ? this.liveCatalog(run, kind !== 'agent', kind) : undefined;
   }
   private async liveCatalog(
     run: RunRecord,
-    includeWorkspace = true
+    includeWorkspace = true,
+    kind?: SessionCatalogSummary['kind']
   ): Promise<SessionCatalogSummary[]> {
     const binding = run.binding;
+    const candidates = binding?.catalogCandidates?.filter((pin) => !kind || pin.kind === kind);
     if (
       this.closed ||
       !binding ||
-      (!(includeWorkspace && binding.workspaceSkillDiscovery) &&
-        !binding.catalogCandidates?.length) ||
+      (!(includeWorkspace && binding.workspaceSkillDiscovery) && !candidates?.length) ||
       run.status !== 'running' ||
       run.barrier.active ||
       !run.input.sessionContext ||
@@ -477,13 +525,15 @@ export class NativeAgentTools implements ExecutionTarget {
     )
       return [];
     const [installed, workspace] = await Promise.all([
-      this.options.runtimeCatalog?.(binding.principal, binding.model).catch(() => []) ?? [],
+      candidates?.length && this.options.runtimeCatalog
+        ? this.options.runtimeCatalog(binding.principal, binding.model, kind).catch(() => [])
+        : [],
       includeWorkspace && binding.workspaceSkillDiscovery
         ? (this.workspaceSkills?.(run).catch(() => []) ?? [])
         : []
     ]);
     const pins = new Map(
-      binding.catalogCandidates?.map((pin) => [JSON.stringify([pin.kind, pin.id]), pin.digest])
+      candidates?.map((pin) => [JSON.stringify([pin.kind, pin.id]), pin.digest])
     );
     return [
       ...installed.filter((row) => pins.get(JSON.stringify([row.kind, row.id])) === row.digest),
@@ -491,11 +541,31 @@ export class NativeAgentTools implements ExecutionTarget {
     ];
   }
 
+  private async hasLocalWorkspace(run: RunRecord) {
+    const principal = run.input.principal;
+    const session = run.input.sessionContext;
+    if (
+      !this.permissions ||
+      principal?.subject.kind !== 'user' ||
+      !session ||
+      !localWorkspaceSession(run)
+    )
+      return false;
+    return Boolean(
+      await this.options
+        .localSourceRoot?.(
+          { tenantId: principal.tenantId, userId: principal.subject.id },
+          session.sessionId
+        )
+        .catch(() => null)
+    );
+  }
+
   async filterDiscoverable(
     run: RunRecord,
     ids: readonly string[],
     deferred?: Map<string, string>,
-    currentCatalog?: readonly SessionCatalogSummary[]
+    currentCatalog?: readonly Omit<SessionCatalogSummary, 'digest'>[]
   ): Promise<ReadonlySet<string>> {
     const principal = run.input.principal;
     const visible = new Set(
@@ -503,13 +573,26 @@ export class NativeAgentTools implements ExecutionTarget {
         ? await this.permissions.discoverable(run, ids)
         : ids
     );
+    if (this.options.canUseDesktopTool)
+      for (const id of visible) if (!this.options.canUseDesktopTool(id)) visible.delete(id);
     if (
-      visible.has('local.paths.search') &&
+      visible.has(localPathSearchId) &&
       !(await this.options.canSearchLocalPaths?.(run).catch(() => false))
     )
-      visible.delete('local.paths.search');
-    if (!this.permissions || principal?.subject.kind !== 'user') return visible;
+      visible.delete(localPathSearchId);
     const session = run.input.sessionContext;
+    const local = localWorkspaceTools.filter((id) => visible.has(id));
+    if (local.length) {
+      const available = await this.hasLocalWorkspace(run);
+      for (const id of local) {
+        if (
+          !available ||
+          (isDesktopFileTool(id) && this.options.canUseDesktopFileTool?.(id) === false)
+        )
+          visible.delete(id);
+      }
+    }
+    if (!this.permissions || principal?.subject.kind !== 'user') return visible;
     const peer = Boolean(principal.peerAccess);
     const workspaceScopes = new Map<
       NonNullable<ReturnType<typeof workspaceProjectPermission>>,
@@ -582,7 +665,7 @@ export class NativeAgentTools implements ExecutionTarget {
       : undefined;
   }
   describeCapability(id: string): ToolCapability | null {
-    const tool = this.closed ? undefined : this.toolIndex.get(id);
+    const tool = this.canExecute(id) ? this.toolIndex.get(id) : undefined;
     if (!tool) return null;
     let cached = this.capabilityCache.get(id);
     if (cached?.tool !== tool) {
@@ -673,6 +756,7 @@ export class NativeAgentTools implements ExecutionTarget {
           specs: [
             {
               ...this.toolSpec(tool),
+              ...(tool.presentationMeta ? { presentationMeta: tool.presentationMeta } : {}),
               ...(tool.activity ? { activity: tool.activity } : {}),
               ...(tool.taskReadScope ? { taskReadScope: tool.taskReadScope } : {}),
               ...(tool.streamingRead ? { streamingRead: true } : {})
@@ -684,7 +768,9 @@ export class NativeAgentTools implements ExecutionTarget {
           ...(input.childWaitOf ? { childWaitOf: input.childWaitOf } : {}),
           ...(input.dispatchOf ? { dispatchOf: input.dispatchOf } : {})
         });
-        if (tool.id === 'tools.load') {
+        if (this.discoveryOwners.has(tool) && catalogDiscoveryTools.includes(tool.id))
+          registerCatalogSource(definitions[0]!);
+        if (tool.id === 'tools.load' && this.discoveryOwners.has(tool)) {
           // A fresh composer is admitted before its Session row exists. Resolve the
           // file surface during assembly against the persisted owner and folder.
           const fileScope = this.options.sessionFileScope;
@@ -712,7 +798,7 @@ export class NativeAgentTools implements ExecutionTarget {
                 return [];
               if (run.binding.agent)
                 return (await this.options.canSearchLocalPaths?.(run).catch(() => false))
-                  ? ['local.paths.search']
+                  ? [localPathSearchId]
                   : [];
               const scope = await fileScope(
                 { tenantId: principal.tenantId, userId: principal.subject.id },
@@ -721,26 +807,38 @@ export class NativeAgentTools implements ExecutionTarget {
                 Boolean(principal.peerAccess)
               ).catch(() => null);
               if (scope === 'workspace')
-                return (await this.options.sourceToolDeferral?.(run)) ? [] : projectSourceTools;
+                return (await this.options.sourceToolDeferral?.(run))
+                  ? []
+                  : initialProjectSourceTools;
               return scope === 'desktop' &&
                 principal.localOwnerAuthentication &&
                 !principal.peerAccess
-                ? ['local.paths.search']
+                ? [localPathSearchId]
                 : [];
             });
           registerRuntimeCatalog(definitions[0]!, async (runId, onDemand) => {
             const run = await this.options.store.getRun(runId);
             if (!run) return { catalog: [] };
             if (!onDemand) return { catalog: await this.liveCatalog(run) };
-            const [catalog, ...products] = await Promise.all([
+            const [catalog, products] = await Promise.all([
               this.liveCatalog(run, false).catch(() => []),
-              ...(['mcp', 'plugin'] as const).map((kind) =>
-                this.searchAssets(run, { kind, source: 'host', limit: 50 }).catch(() => undefined)
-              )
+              this.searchAssets(
+                run,
+                {
+                  kinds: ['mcp', 'plugin'],
+                  source: 'host',
+                  limit: 50,
+                  [sessionCatalogProducts]: true
+                },
+                'context'
+              ).catch(() => undefined)
             ]);
+            const items = products?.[sessionCatalogProducts] ?? products?.items ?? [];
             return {
               catalog,
-              products: products.flatMap((result) => result?.items ?? []),
+              products: ['mcp', 'plugin'].flatMap((kind) =>
+                items.filter((row) => row.kind === kind)
+              ),
               query: run.input.prompt
             };
           });
@@ -800,7 +898,7 @@ export class NativeAgentTools implements ExecutionTarget {
     parallelRead?: true;
     effects?: NonNullable<Tool['effects']>;
   }[] {
-    return (this.closed ? [] : this.tools).map((tool) => this.toolSpec(tool));
+    return this.tools.filter((tool) => this.canExecute(tool.id)).map((tool) => this.toolSpec(tool));
   }
 
   private toolSpec(tool: Tool) {
@@ -838,7 +936,7 @@ export class NativeAgentTools implements ExecutionTarget {
   ): Promise<Record<string, unknown>> {
     if (this.closed) throw new Error('native_tool_owner_closed');
     this.dispatchStarted = true;
-    const tool = this.toolIndex.get(id);
+    const tool = this.canExecute(id) ? this.toolIndex.get(id) : undefined;
     if (!tool) throw new Error(`native_tool_not_found:${id}`);
     const current = await this.options.store.getRun(run.id);
     if (
@@ -856,6 +954,12 @@ export class NativeAgentTools implements ExecutionTarget {
       const grant = await this.options.store.revalidateSessionRun?.(current.id);
       if (!grant?.ok) throw new Error('session_authorization_revoked');
     }
+    if (
+      isDesktopFileTool(id) &&
+      (!(await this.hasLocalWorkspace(current)) ||
+        this.options.canUseDesktopFileTool?.(id) === false)
+    )
+      throw new Error('desktop_file_unavailable');
     // The harness passes plain schema arguments, not a legacy call envelope.
     // Business fields such as name must survive; the strict schema rejects
     // undeclared metadata. Legacy dispatch strips its own envelope below.
@@ -878,9 +982,9 @@ export class NativeAgentTools implements ExecutionTarget {
     const guardedDispatch =
       current.executionKind === 'harness' &&
       (id.startsWith('computer.') ||
+        isDesktopFileTool(id) ||
         isBoundResourceRead(id) ||
-        id === 'workspace.files.write' ||
-        id === 'project.files.write' ||
+        supportsFolderWriteRecovery(id) ||
         id === 'memory.write');
     const checkResourceDispatch = async () => {
       const invalid = isBoundResourceRead(id)
@@ -982,7 +1086,9 @@ export class NativeAgentTools implements ExecutionTarget {
     const base = { attemptId: command.attemptId, leaseGeneration: command.leaseGeneration };
     try {
       runtime?.signal?.throwIfAborted();
-      const tool = this.closed ? undefined : this.toolIndex.get(command.capabilityId);
+      const tool = this.canExecute(command.capabilityId)
+        ? this.toolIndex.get(command.capabilityId)
+        : undefined;
       if (!tool || command.capabilityVersion !== '1.0.0')
         throw new Error('native_tool_unavailable');
       const { run, call } = await resolveBoundToolCall(this.options.store, command);

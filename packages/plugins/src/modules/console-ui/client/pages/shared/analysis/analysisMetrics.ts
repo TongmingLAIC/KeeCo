@@ -1,3 +1,5 @@
+import { consoleGlyphs } from '@keeco/shared/menu/consoleNavigation';
+import { consoleIconNames } from '../../../iconNames';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import type {
   ObservabilityCapacity,
@@ -7,11 +9,18 @@ import type {
   UsageTrendPoint
 } from '@keeco/shared/api';
 import { asYuan, formatTokens, formatYuan } from '@keeco/shared/domain';
+import { compactCountAxis, compactYuanAxis } from './axis-units';
 import dayjs from 'dayjs';
 import type { AnalysisRangeValue, AnalysisTrendInterval } from './analysisTimeRange';
 
 export type AnalysisScope = 'platform' | 'tenant';
 export type AnalysisTrendMetric = 'requests' | 'tokens' | 'cost';
+export const usageMetricIcons = {
+  requests: consoleGlyphs[consoleIconNames.metric.requests],
+  tokens: consoleGlyphs[consoleIconNames.metric.tokens],
+  cost: consoleGlyphs[consoleIconNames.metric.cost]
+} satisfies Record<AnalysisTrendMetric, unknown>;
+
 export type TrendChartType = 'column' | 'area';
 export type TrendChartMode = 'column' | 'area' | 'both';
 
@@ -181,30 +190,12 @@ export function formatMetricValue(value: number, metric: AnalysisTrendMetric): s
 export function formatAxisValue(value: number, metric: AnalysisTrendMetric): string {
   switch (metric) {
     case 'cost':
-      return formatCompactYuanAxis(value);
+      return compactYuanAxis(asYuan(value));
     case 'tokens':
     case 'requests':
     default:
-      return formatCompactCountAxis(value);
+      return compactCountAxis(value);
   }
-}
-
-function formatCompactYuanAxis(yuan: number): string {
-  const value = asYuan(yuan);
-  const absolute = Math.abs(value);
-  if (absolute >= 10_000) return `￥${(value / 10_000).toFixed(1)}万`;
-  if (absolute >= 1_000) return `￥${(value / 1_000).toFixed(1)}K`;
-  return `￥${value.toLocaleString(interfaceLocale(), {
-    minimumFractionDigits: absolute > 0 && absolute < 10 ? 2 : 0,
-    maximumFractionDigits: absolute > 0 && absolute < 10 ? 2 : 0
-  })}`;
-}
-
-function formatCompactCountAxis(value: number): string {
-  const absolute = Math.abs(value);
-  if (absolute >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (absolute >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-  return Math.round(value).toLocaleString(interfaceLocale());
 }
 
 export function formatBreakdownValue(item: UsageBreakdown, metric: AnalysisTrendMetric): string {

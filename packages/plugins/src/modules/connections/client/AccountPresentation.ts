@@ -12,10 +12,12 @@ export interface AccountConnectionDialogProps {
 export interface AccountPresentation {
   title: string;
   icon?: ReactNode;
+  domain?: string;
   connectorIds: readonly string[];
   primaryConnectorId?: string;
   secondaryConnectorId?: string;
   accessTitle?: string;
+  connectedDescription?: string;
   defaultAuthentication?: string;
   accountName?(label: string, connector: string): string;
   disconnect?(connection: ManagedConnection): Promise<unknown>;

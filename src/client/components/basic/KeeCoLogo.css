@@ -1,0 +1,9 @@
+.keeco-logo {
+  display: block;
+  flex: none;
+  object-fit: contain;
+}
+
+.theme-dark .keeco-logo {
+  filter: invert(1);
+}

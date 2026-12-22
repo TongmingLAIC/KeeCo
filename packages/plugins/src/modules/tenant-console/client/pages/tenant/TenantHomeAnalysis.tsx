@@ -2,7 +2,7 @@ import './TenantHomeAnalysis.css';
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import dayjs from 'dayjs';
-import { Bot, ChartColumn, UsersRound } from 'lucide-react';
+import { Bot, UsersRound } from 'lucide-react';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
 import { hasPermission, useAuth } from '@keeco/shared/auth';
 import type { UsageSummary } from '@keeco/shared/api';
@@ -112,7 +112,7 @@ export function TenantHomeAnalysis({
         <HomeRequestsMetric figures={figures} to={usageHref({ metric: 'requests' })} />
         <MetricCard
           label="活跃用户"
-          icon={ChartColumn}
+          icon={UsersRound}
           loading={figures.firstRead}
           unavailable={activeUsers == null}
           value={activeUsers?.toLocaleString()}

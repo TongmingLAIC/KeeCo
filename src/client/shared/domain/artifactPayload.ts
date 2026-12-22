@@ -146,6 +146,13 @@ export function artifactImageType(name?: string, mediaType?: string): string {
 export function formatByteSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '';
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024) {
+    const text = (bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0);
+    if (Number(text) < 1024) return `${text} KB`;
+  }
+  const megabytes = (bytes / 1024 / 1024).toFixed(1);
+  // Without this unit a multi-gigabyte volume (workspace free space) reads as
+  // a raw megabyte count like "327680.0 MB".
+  if (Number(megabytes) < 1024) return `${megabytes} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }

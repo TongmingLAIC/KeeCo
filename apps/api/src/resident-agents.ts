@@ -71,13 +71,6 @@ export class ResidentAgents {
     return { agentId: resident.agentId, agentInstallationId: resident.installationId };
   }
 
-  async initialize(owner: ResidentAgentOwner) {
-    for (const pkg of this.options.packages) {
-      const resident = await this.ensure(owner, pkg.key);
-      if (resident) await this.provisionTasks(resident, pkg);
-    }
-  }
-
   async installedSkills(actor: {
     tenantId: string;
     userId: string;

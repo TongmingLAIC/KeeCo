@@ -2,6 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { IconButton } from '../../basic';
 import { ChevronLeft, Undo2 } from 'lucide-react';
 import { useLocation, useNavigate, type Location } from 'react-router-dom';
+import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import './MarketDetailBack.css';
 import { WindowToolbar } from '../WindowToolbar';
 
@@ -24,7 +25,8 @@ export function useMarketDetailBack(onBack: (() => void) | undefined, label?: st
   useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
-  const returnTo = location.state?.marketReturnTo;
+  const { previous, back } = useRouteReturn();
+  const returnTo = previous ?? location.state?.marketReturnTo;
   const path = typeof returnTo?.pathname === 'string' ? returnTo.pathname : '';
   const fromSession = /^\/session\/[\w-]+$/.test(path);
   const fromSettings = /^\/settings\/(capabilities\/(plugins|skills|mcp|agents)|device-data)$/.test(
@@ -34,13 +36,20 @@ export function useMarketDetailBack(onBack: (() => void) | undefined, label?: st
     (/^\/market(?:\/[\w-]+)*\/?$/.test(path) || fromSettings || fromSession) &&
     (returnTo.search == null ||
       (typeof returnTo.search === 'string' && /^(?:\?[^#]*)?$/.test(returnTo.search)));
-  const title = hasOrigin
-    ? originLabel(path, returnTo.search)
-    : (label ?? interfaceCopy('返回目录'));
+  const title =
+    hasOrigin && (location.state?.marketReturnTo || fromSettings || fromSession)
+      ? originLabel(path, returnTo.search)
+      : (label ?? interfaceCopy('返回目录'));
   const goBack = () => {
+    if (back()) return;
     if (hasOrigin)
       navigate(
-        { pathname: returnTo.pathname, search: returnTo.search },
+        {
+          pathname: returnTo.pathname,
+          search: returnTo.search,
+          hash:
+            typeof returnTo.hash === 'string' && returnTo.hash.startsWith('#') ? returnTo.hash : ''
+        },
         {
           replace: true,
           state: returnTo.state
@@ -75,6 +84,11 @@ export function MarketDetailBack({
 
 export function marketDetailOrigin(location: Location) {
   return {
-    marketReturnTo: { pathname: location.pathname, search: location.search, state: location.state }
+    marketReturnTo: {
+      pathname: location.pathname,
+      search: location.search,
+      ...(location.hash && { hash: location.hash }),
+      state: location.state
+    }
   };
 }

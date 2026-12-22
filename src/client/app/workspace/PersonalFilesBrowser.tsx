@@ -27,7 +27,7 @@ import type { ComponentProps } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiQuery } from '@keeco/shared/api';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
-import { readHostBridge } from '@keeco/shared/host/hostBridge';
+import { useNativeFileActions } from '@keeco/plugins/system-shared/desktop-files/client';
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
 import { useFileCatalogSync } from './useFileCatalogSync';
 import { DocumentNavigationGuard } from '@keeco/plugins/documents/client/DocumentNavigationGuard';
@@ -37,7 +37,6 @@ import { downloadFileEntry } from '@keeco/plugins/documents/client/FileDownloadB
 import {
   FileEntryArtwork,
   fileAccessFailure,
-  nativeFileMenu,
   readFileDirectory,
   type FileEntry,
   type FileList
@@ -441,7 +440,7 @@ export function PersonalFilesBrowser({
   const hasMoreDeliveries =
     deliveries.isEnabled && deliveries.hasNextPage && !deliveries.isFetching && !deliveries.isError;
   const title = interfaceCopy(type === 'document' ? '文档' : '产物');
-  const nativeOpen = directory?.nativeOpen === true && Boolean(readHostBridge());
+  const native = useNativeFileActions(directory);
   const canCreate = !readOnly && Boolean(directory?.access?.manage) && type !== 'attachment';
   const canManage = directory?.directoriesReady && directory.access?.manage !== false;
   const operationsLoading = !readOnly && !directory && loading;
@@ -717,7 +716,7 @@ export function PersonalFilesBrowser({
           : undefined
       }
       onDownload={(item) => item.entry && downloadFileEntry(item.entry)}
-      itemMenu={nativeOpen ? (item) => nativeFileMenu(item?.entry, setError) : undefined}
+      itemMenu={native.enabled ? (item) => native.menu(item?.entry) : undefined}
       layout={layout}
       onLayoutChange={(value) => {
         const next = new URLSearchParams(params);
@@ -756,6 +755,7 @@ export function PersonalFilesBrowser({
       directorySearch={directorySearch}
       footer={
         <>
+          {native.feedback}
           {drag?.notice && (
             <StatusNotice
               as="span"
@@ -795,6 +795,7 @@ export function PersonalFilesBrowser({
         </div>
       )}
       {explorer}
+      {native.dialog}
       {opened && (
         <FilePreviewDialog
           key={`${opened.kind}:${opened.id}`}

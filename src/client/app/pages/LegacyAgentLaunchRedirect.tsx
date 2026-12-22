@@ -1,20 +1,21 @@
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
-import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { marketAgentsPath } from '@keeco/shared/menu/marketRoutes';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
 
 export default function LegacyAgentLaunchRedirect() {
-  useInterfaceLanguage();
+  const { t } = useTranslation();
   const [params] = useSearchParams();
   const { agentId: routeId } = useParams<'agentId'>();
   const agentId = params.get('id')?.trim() || routeId?.trim() || '';
   const signedIn = useSignedIn();
   const agents = useAgentCatalog(undefined, { enabled: signedIn && Boolean(agentId) });
   if (!agentId) return <Navigate to={marketAgentsPath} replace />;
-  if (!signedIn) return <Navigate to="/" replace />;
+  if (!signedIn) return <GuestAccessEmpty description={t('auth.launchAfterLogin')} />;
   if (agents.isLoading) return null;
   const agent = agents.data?.find((item) => item.id === agentId || item.tenantAgentId === agentId);
   if (!agent) return <Navigate to={marketAgentsPath} replace />;

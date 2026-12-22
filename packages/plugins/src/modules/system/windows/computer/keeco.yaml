@@ -1,0 +1,122 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: windows-computer
+  version: 1.0.0
+  icon: icon.svg
+  title: Windows 电脑操作
+  description: 由你连接当前 Windows 桌面并交给智能体。你可以随时中断控制。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Windows computer control
+      description: Connect your current Windows desktop and hand control to the agent. You can interrupt control at any time.
+  tags:
+    zh-CN:
+      - Windows
+      - 电脑操作
+      - 窗口
+      - 桌面
+    en:
+      - Windows
+      - Computer control
+      - Windows
+      - Desktop
+spec:
+  patches:
+    insert:
+      - id: keeco-system-windows-computer
+        name: '@keeco/plugins/windows-computer'
+  platforms:
+    - windows
+  operations:
+    computer.open:
+      kind: application
+      entry: keeco-system-windows-computer
+      version: 1.0.0
+      title: 连接电脑
+      description: 由你手动连接当前桌面，智能体无法自行启动应用。
+      operation: computer.open
+      availability: host
+      effect: external-unknown
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.open
+    computer.observe:
+      kind: application
+      entry: keeco-system-windows-computer
+      version: 1.0.0
+      title: 查看窗口
+      description: 在已授权的控制会话内观察窗口状态。
+      operation: computer.observe
+      availability: host
+      effect: none
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.observe
+    computer.act:
+      kind: application
+      entry: keeco-system-windows-computer
+      version: 1.0.0
+      title: 操作窗口
+      description: 在已授权的窗口内执行输入或交互，用户可中断。
+      operation: computer.act
+      availability: host
+      effect: external-unknown
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.act
+    computer.close:
+      kind: application
+      entry: keeco-system-windows-computer
+      version: 1.0.0
+      title: 结束控制
+      description: 释放电脑操作会话和关联资源。
+      operation: computer.close
+      availability: host
+      effect: external-unknown
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.close
+  publicActions:
+    computer.open:
+      order: 1
+      requirements: 需要本机控制驱动，由你连接并授权当前桌面。
+      metadata:
+        i18n:
+          en:
+            title: Connect computer
+            description: Connect the current desktop manually. The agent cannot launch applications.
+            requirements: Requires the local driver and your permission to connect this desktop.
+    computer.observe:
+      order: 2
+      requirements: 需要本机控制驱动，由你连接并授权当前桌面。
+      metadata:
+        i18n:
+          en:
+            title: Inspect window
+            description: Observe window state within an authorized control session.
+            requirements: Requires the local driver and your permission to connect this desktop.
+    computer.act:
+      order: 3
+      requirements: 需要本机控制驱动，由你连接并授权当前桌面。
+      metadata:
+        i18n:
+          en:
+            title: Interact with a window
+            description: Perform input and interactions in an authorized window. You can interrupt.
+            requirements: Requires the local driver and your permission to connect this desktop.
+    computer.close:
+      order: 4
+      requirements: 需要本机控制驱动，由你连接并授权当前桌面。
+      metadata:
+        i18n:
+          en:
+            title: End control
+            description: Release a control session and its resources.
+            requirements: Requires the local driver and your permission to connect this desktop.

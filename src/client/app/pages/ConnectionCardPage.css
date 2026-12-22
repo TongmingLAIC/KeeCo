@@ -284,12 +284,6 @@
   font-size: var(--keeco-font-body);
   color: var(--keeco-color-text-secondary);
 }
-.connection-card-tools {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-2);
-}
 @container profile-overview (max-width: 680px) {
   .profile-overview-grid {
     grid-template-columns: minmax(0, 1fr);

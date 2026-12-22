@@ -15,15 +15,11 @@ import {
   prepareProjectEnvironment
 } from '@keeco/plugins/projects/client/projectApi';
 import './ProjectEnvironment.css';
+import { formatEnvironmentBytes as bytes } from './environment-bytes';
+import { formatDateTime } from '@keeco/shared/dateTime';
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : interfaceCopy('操作失败，请重试。');
-const bytes = (value: number) =>
-  value < 1024
-    ? `${value} B`
-    : value < 1024 * 1024
-      ? `${(value / 1024).toFixed(1)} KB`
-      : `${(value / 1024 / 1024).toFixed(1)} MB`;
 function state(review?: ProjectEnvironmentReview) {
   if (!review?.record || review.record.status === 'cleared') return interfaceCopy('未准备');
   if (review.record.status === 'preparing') return interfaceCopy('准备中');
@@ -194,6 +190,36 @@ function EnvironmentView({ projectId }: { projectId: string }) {
               npm · {review.packageCount} {interfaceCopy(' 个软件包')}
             </span>
           </div>
+          {preparingCurrentRoot && review.record?.status === 'preparing' && (
+            <p className="project-environment-prepared">
+              {interfaceCopy('开始于 ')}
+              <time dateTime={review.record.startedAt}>
+                {formatDateTime(review.record.startedAt)}
+              </time>
+            </p>
+          )}
+          {review.record?.completedAt && review.record.totalBytes > 0 && (
+            <p className="project-environment-prepared">
+              {interfaceCopy('已于 ')}
+              <time dateTime={review.record.completedAt}>
+                {formatDateTime(review.record.completedAt)}
+              </time>
+              {interfaceCopy(' 准备 · ')}
+              {bytes(review.record.totalBytes)}
+            </p>
+          )}
+          {review.record?.completedAt &&
+            (review.record.status === 'failed' || review.record.status === 'interrupted') && (
+              // A failed run caches no bytes, so it never reaches the prepared
+              // line; its end time would otherwise be missing entirely.
+              <p className="project-environment-prepared">
+                {interfaceCopy('已于 ')}
+                <time dateTime={review.record.completedAt}>
+                  {formatDateTime(review.record.completedAt)}
+                </time>
+                {interfaceCopy(' 结束')}
+              </p>
+            )}
           <p>
             {ready
               ? interfaceCopy('当前锁文件对应的依赖已缓存，可在项目会话中运行构建和测试。')

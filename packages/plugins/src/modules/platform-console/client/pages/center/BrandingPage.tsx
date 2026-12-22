@@ -19,7 +19,7 @@ import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { LoginHostPreview } from './LoginHostPreview';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, CircleCheck, Image as ImageIcon, Info } from 'lucide-react';
+import { ChevronRight, CircleCheck, Palette, Info } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBlocker, useLocation, useSearchParams } from 'react-router-dom';
@@ -292,7 +292,11 @@ function HostBrandingEditor({ host, hostSelector }: { host: LoginHost; hostSelec
       appearance="pills"
       label={t('brandingPage.title')}
       value={tab === 'saved' || tab === 'summary' ? 'basic' : tab}
-      onChange={setTab}
+      onChange={(next) => {
+        setTab(next);
+        if (tab === 'summary')
+          requestAnimationFrame(() => document.getElementById(`${tabId}-${next}-tab`)?.focus());
+      }}
       items={tabItems}
     />
   );
@@ -373,10 +377,10 @@ function HostBrandingEditor({ host, hostSelector }: { host: LoginHost; hostSelec
                   <LoginHostPreview host={host} profile={profile} hostSelector={hostSelector} />
                 </div>
               ) : (
-                <div className="platform-related">
+                <div className="platform-related branding-editor-layout">
                   <PagePanel className="branding-editor" flush>
                     <div className="branding-editor-heading platform-detail-heading">
-                      <ImageIcon size={22} aria-hidden />
+                      <Palette size={22} aria-hidden />
                       <div>
                         <strong>{host.displayName}</strong>
                         <small>
@@ -506,7 +510,7 @@ function HostBrandingEditor({ host, hostSelector }: { host: LoginHost; hostSelec
                       <span role="status">
                         {t(dirty ? 'brandingPage.dirty' : 'brandingPage.clean')}
                       </span>
-                      <Button disabled={busy} onClick={leave}>
+                      <Button color="primary" variant="filled" disabled={busy} onClick={leave}>
                         {tab === 'assets' ? interfaceCopy('返回') : t('brandingPage.cancel')}
                       </Button>
                       {tab === 'assets' && !dirty ? (
@@ -519,6 +523,8 @@ function HostBrandingEditor({ host, hostSelector }: { host: LoginHost; hostSelec
                     </footer>
                   </PagePanel>
                   <PagePanel
+                    className="branding-site"
+                    flush
                     title={interfaceCopy('当前站点')}
                     extra={<Info size={16} aria-hidden />}
                   >
@@ -561,10 +567,15 @@ function HostBrandingEditor({ host, hostSelector }: { host: LoginHost; hostSelec
                     </dl>
                     {tab !== 'assets' && (
                       <>
-                        {dirty && <small>{t('brandingPage.draftPreview')}</small>}
+                        {dirty && (
+                          <small className="keeco-visually-hidden">
+                            {t('brandingPage.draftPreview')}
+                          </small>
+                        )}
                         <Button
                           type="text"
-                          className="platform-related-action"
+                          block
+                          className="branding-restore"
                           disabled={!dirty || busy}
                           onClick={restoreSaved}
                         >
@@ -686,7 +697,7 @@ function BrandingSummary({
     {
       title: interfaceCopy('设置项'),
       key: 'name',
-      width: screens.md ? '25%' : '32%',
+      width: screens.md ? '27%' : '32%',
       render: (_, name) => (
         <Button type={name === selected ? 'link' : 'text'} inline onClick={() => onEdit(name)}>
           {t(`brandingPage.${name}`)}
@@ -696,7 +707,7 @@ function BrandingSummary({
     {
       title: interfaceCopy('当前内容'),
       key: 'value',
-      width: screens.md ? '29%' : '45%',
+      width: screens.md ? '28%' : '45%',
       render: (_, name) =>
         name === 'defaultLocale'
           ? languageName(profile[name])
@@ -708,7 +719,7 @@ function BrandingSummary({
       title: interfaceCopy('状态'),
       key: 'state',
       responsive: ['md'],
-      width: '21%',
+      width: '20%',
       render: (_, name) =>
         name === 'themeColor' && themeColor !== profile.themeColor ? (
           <Tag color="warning" variant="filled">
@@ -731,7 +742,7 @@ function BrandingSummary({
             onChange={onColor}
             aria-label={interfaceCopy('选色')}
           >
-            {interfaceCopy('选色')}
+            <span className="branding-pick-color">{interfaceCopy('选色')}</span>
           </ColorInput>
         ) : (
           <Button type="link" inline onClick={() => onEdit(name)}>
@@ -807,18 +818,19 @@ function BrandingLinksModal({
       overlaySize="prompt"
       title={
         <div className="platform-detail-heading">
-          <ImageIcon size={20} aria-hidden />
+          <Palette size={20} aria-hidden />
           <strong>{interfaceCopy('帮助与条款链接')}</strong>
         </div>
       }
       okText={interfaceCopy('完成')}
       cancelText={t('brandingPage.cancel')}
-      cancelButtonProps={{ variant: 'outlined' }}
+      cancelButtonProps={{ color: 'primary', variant: 'filled' }}
       okButtonProps={{ htmlType: 'submit', form: id }}
       onCancel={onClose}
     >
       <p>{interfaceCopy('使用包含协议的完整网页地址。')}</p>
       <Form<BrandingLinks>
+        className="branding-links-form"
         form={form}
         id={id}
         initialValues={links}
@@ -829,6 +841,7 @@ function BrandingLinksModal({
       >
         {(['supportUrl', 'privacyUrl', 'termsUrl'] as const).map((name) => (
           <Form.Item
+            className="branding-link-field"
             key={name}
             name={name}
             label={t(`brandingPage.${name}`)}
@@ -868,7 +881,7 @@ function DiscardBrandingModal({
       onCancel={onCancel}
     >
       <p>{interfaceCopy('离开后，尚未保存的网站外观更改将丢失。')}</p>
-      <dl className="platform-fields">
+      <dl className="platform-fields branding-confirm-meta">
         <div>
           <dt>{t('loginHostsPage.listTitle')}</dt>
           <dd>{host.hostname}</dd>

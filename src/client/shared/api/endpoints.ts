@@ -255,7 +255,7 @@ export const authApi = {
   logout: () => apiCommand<void>('/api/center/v1/auth/logout', undefined),
   /** `tolerate401` keeps an expired token alive long enough for the app to react. */
   meCenter: (options?: { tolerate401?: boolean; clientApp?: ClientApp }) =>
-    apiQuery<MeResponse>('/api/center/v1/me', options),
+    apiQuery<MeResponse>('/api/center/v1/me', { ...options, inheritTenantScope: false }),
   /** Session identity used by login processing and bootstrap. */
   me: (options?: { tolerate401?: boolean; clientApp?: ClientApp }) => authApi.meCenter(options),
   meTenant: () => apiQuery<MeResponse>('/api/v1/me'),
@@ -887,6 +887,18 @@ export const gatewayAPIKeysApi = {
   models: () => apiQuery<ListResponse<GatewayKeyModel>>('/api/self/v1/gateway/api-keys/models'),
   copy: (id: string) =>
     apiCommand<{ token: string }>('/api/self/v1/gateway/api-keys/copy', {}, { query: { id } }),
+  transfer: (id: string) =>
+    apiCommand<{ ticket: string; expiresAt: string }>(
+      '/api/self/v1/gateway/api-keys/transfer',
+      {},
+      { query: { id } }
+    ),
+  cancelTransfer: (id: string, ticket: string) =>
+    apiCommand<{ cancelled: boolean }>(
+      '/api/self/v1/gateway/api-keys/transfer/cancel',
+      { ticket },
+      { query: { id }, keepalive: true }
+    ),
   rotate: (id: string) =>
     apiCommand<GatewayAPIKeyView>('/api/self/v1/gateway/api-keys/rotate', {}, { query: { id } }),
   create: (body: CreateGatewayAPIKeyRequest) =>

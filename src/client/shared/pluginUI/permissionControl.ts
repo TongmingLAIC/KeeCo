@@ -1,5 +1,31 @@
+import type { MobileDeviceAction, MobilePermission } from '@keeco/contracts/mobile-device';
 import type { ToolApprovalMode } from '@keeco/contracts';
 import type { ReactNode } from 'react';
+
+export const approvalFieldLabels: Record<string, string> = {
+  path: '文件',
+  title: '标题',
+  method: '方法',
+  branch: '分支',
+  head: '来源分支',
+  base: '目标分支',
+  repo: '代码仓库',
+  repository: '代码仓库',
+  filePath: '文件',
+  url: '网址',
+  query: '搜索',
+  request: '任务内容',
+  command: '命令',
+  cmd: '命令',
+  cwd: '目录',
+  content: '内容',
+  text: '内容',
+  message: '内容',
+  expectedVersion: '文件版本',
+  oldString: '查找文字',
+  newString: '替换为',
+  replaceAll: '替换全部匹配内容'
+};
 
 export interface ApprovalRequest {
   itemId: string;
@@ -7,6 +33,8 @@ export interface ApprovalRequest {
   callId: string;
   requestDigest: string;
   action: string;
+  provider?: string;
+  fields?: { label: string; value: string }[];
   unavailable?: boolean;
   executor?: string;
   target?: string;
@@ -14,10 +42,18 @@ export interface ApprovalRequest {
   mode?: ToolApprovalMode;
   reason: string;
   changes: string[];
+  reviewIdentifiers?: { label: string; value: string }[];
   device?: {
+    operation?: MobileDeviceAction;
+    readAccess?: { capability: string; pageSize?: number };
+    clock?: { time: string; caption: string; handoff?: boolean };
+    settingsPermission?: MobilePermission;
+    captureKind?: 'photo' | 'video';
+    reviewNote?: string;
     icon: 'chat' | 'profile' | 'calendar' | 'mobile';
+    confirmLabel?: string;
     message?: string;
-    fields: { label: string; value: string; masked?: string }[];
+    fields: { label: string; value: string; masked?: string; clock?: true; returnedData?: true }[];
     hint: string;
   };
   fileChange?: { before: string | null; after: string };

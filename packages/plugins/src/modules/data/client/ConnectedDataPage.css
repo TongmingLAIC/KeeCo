@@ -137,3 +137,20 @@
 .connected-data-removal p[role='alert'] {
   color: var(--keeco-color-error);
 }
+.plugin-session-workspace .connected-data-page {
+  padding: 0;
+  min-height: 18rem;
+  gap: var(--keeco-space-4);
+  > .application-search {
+    max-width: 24rem;
+  }
+  .material-preview-layout {
+    min-height: 16rem;
+  }
+  .plugin-workspace-grid {
+    min-width: 34rem;
+  }
+  .material-list {
+    overflow: auto;
+  }
+}

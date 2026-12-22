@@ -537,6 +537,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
       candidate = pinned;
     }
     return {
+      resource: { kind: 'debug' },
       graph: {
         plan: compileSealedPlan(parsed),
         artifactRevisionDigest: runtime.revisionDigest,
@@ -664,6 +665,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
         'Published workflow canonical content differs from its sealed digest'
       );
     return {
+      resource: { kind: 'Workflow', id: runtime.workflowId },
       graph: {
         plan: compileSealedPlan(parsed),
         artifactRevisionDigest: runtime.runtimeRevisionDigest,

@@ -1,5 +1,6 @@
 import {
   CatalogError,
+  modelParameterCapabilities,
   ProviderCredentialResolver,
   resolveAuthorizedModelById,
   resolveDefaultModelIdentifier,
@@ -30,7 +31,13 @@ export function modelAuthorityOf(
   credentials: ProviderCredentialResolver | null
 ): ModelAuthority {
   return {
-    async resolveAuthorized(principal, identifier, catalogId, ingressProtocol) {
+    async resolveAuthorized(
+      principal,
+      identifier,
+      catalogId,
+      ingressProtocol,
+      useOptionalParameters
+    ) {
       if (!credentials)
         throw new ModelAuthorityError(
           'model_unavailable',
@@ -78,7 +85,11 @@ export function modelAuthorityOf(
           routeProtocol: resolved.route.protocol,
           upstreamModelId: resolved.route.upstreamModelId,
           providerBaseUrl: resolved.provider.baseUrl,
-          protocolCapabilities: resolved.model.protocolCapabilities
+          protocolCapabilities: modelParameterCapabilities(
+            resolved,
+            ingressProtocol,
+            useOptionalParameters
+          )
         };
       } catch (error) {
         if (error instanceof CatalogError) {

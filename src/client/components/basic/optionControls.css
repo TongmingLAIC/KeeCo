@@ -65,6 +65,7 @@
     :active
   ) {
   background: var(--keeco-color-primary-soft);
+  border-color: var(--keeco-color-primary);
   color: var(--keeco-color-primary-on-soft);
   font-weight: var(--keeco-weight-medium);
 }

@@ -14,7 +14,10 @@ import type { AppWeaveHost } from '@keeco/plugins/appweave/host/generated-plugin
 import { pluginFilesSchema } from '@keeco/plugins/composition/plugin-upload';
 import type { KleinPluginHost } from '@keeco/plugins/klein/host/generated-plugins';
 import type { KnowledgeSubscriptionPlans } from '@keeco/plugins/knowledge-subscription/host/plans';
-import type { KnowledgeSubscriptionHost } from '@keeco/plugins/knowledge-subscription/host/service';
+import {
+  knowledgePlanOf,
+  type KnowledgeSubscriptionHost
+} from '@keeco/plugins/knowledge-subscription/host/service';
 import type { SecretsAccess } from '@keeco/secrets';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import type { SafeWebTransport } from '@keeco/websearch';
@@ -48,10 +51,38 @@ import type { createLocalPlatformRuntime } from './runtime.js';
 
 function renderHostVideoInput(value: unknown): HostVideoRenderInput {
   const parsed = value as Partial<HostVideoRenderInput>;
+  const images = Array.isArray(parsed?.images) ? parsed.images : [];
+  const stories = Array.isArray(parsed?.stories) ? parsed.stories : undefined;
   return {
-    images: Array.isArray(parsed?.images) ? parsed.images : [],
+    orientation: parsed?.orientation === 'portrait' ? 'portrait' : 'landscape',
+    images,
     audio: typeof parsed?.audio === 'string' ? parsed.audio : '',
-    subtitles: typeof parsed?.subtitles === 'string' ? parsed.subtitles : ''
+    subtitles: typeof parsed?.subtitles === 'string' ? parsed.subtitles : '',
+    ...(typeof parsed?.title === 'string' ? { title: parsed.title } : {}),
+    ...(Array.isArray(parsed?.sources) ? { sources: parsed.sources } : {}),
+    // A story whose picture indexes do not all point at a picture is dropped
+    // rather than trusted: the renderer indexes `images` with them.
+    ...(stories?.length
+      ? {
+          stories: stories
+            .filter(
+              (story) =>
+                typeof story?.title === 'string' &&
+                Array.isArray(story.imageIndexes) &&
+                story.imageIndexes.every(
+                  (index) => Number.isInteger(index) && index >= 0 && index < images.length
+                ) &&
+                Number.isFinite(story.start) &&
+                Number.isFinite(story.end)
+            )
+            .map((story) => ({
+              title: story.title,
+              imageIndexes: story.imageIndexes,
+              start: story.start,
+              end: story.end
+            }))
+        }
+      : {})
   };
 }
 
@@ -559,6 +590,14 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
             const run = await runtime.context.personalLocalRuns?.store.getRun(invocation.runId);
             if (!run || !invocation.sessionId || run.sessionId !== invocation.sessionId)
               throw new Error('app_host_delivery_scope_denied');
+            // Bind navigation to the plan sealed for this run, never to a title or model output.
+            const subscriptionPlanId =
+              pluginSource.packageKey === 'knowledge-subscription' &&
+              pluginSource.operation === 'knowledge.brief' &&
+              !partial &&
+              document?.kind === 'brief'
+                ? knowledgePlanOf(run.binding?.pluginComposition)?.id
+                : undefined;
             const eventId = newEntityId();
             const now = new Date();
             await sessions.store.appendEvents(actor, invocation.sessionId, [
@@ -578,6 +617,7 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
                   ...(document ? { document } : {}),
                   pluginDelivery: {
                     ...pluginSource,
+                    ...(subscriptionPlanId ? { subscriptionPlanId } : {}),
                     name: registration.displayName ?? input.executableId,
                     artifactId,
                     evidenceId,

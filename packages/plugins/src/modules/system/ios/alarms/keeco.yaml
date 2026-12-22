@@ -1,0 +1,62 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-alarms
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS KeeCo 闹钟管理
+  description: 仅在 iOS 26 及以上版本查看或取消当前账户已有的 KeeCo 闹钟和计时器。无法新建，也不能管理系统时钟里的闹钟。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: Manage existing KeeCo alarms on iOS
+      description: On iOS 26 or later, review or cancel existing KeeCo alarms and timers for your current account. This plugin cannot create new ones or manage alarms in Clock.
+  tags:
+    zh-CN:
+      - iOS
+      - 闹钟
+      - 计时器
+      - AlarmKit
+    en:
+      - iOS
+      - Alarms
+      - Timers
+      - AlarmKit
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-alarms
+        name: '@keeco/plugins/ios-alarms'
+  platforms: [ios]
+  operations:
+    appAlarms.read:
+      kind: application
+      entry: keeco-system-ios-alarms
+      version: 1.0.0
+      title: 查看已有的 KeeCo 闹钟与计时器
+      description: 仅列出当前账户在这台设备上由 KeeCo 通过 AlarmKit 设置的已有闹钟与计时器。
+      operation: appAlarms.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/appAlarms.read
+      permissions:
+        device:
+          resourceType: device
+          action: appAlarms.read
+    appAlarm.cancel:
+      kind: application
+      entry: keeco-system-ios-alarms
+      version: 1.0.0
+      title: 取消已有的 KeeCo 闹钟或计时器
+      description: 核对后，按引用取消当前账户已有的一个 KeeCo 闹钟或计时器。
+      operation: appAlarm.cancel
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/appAlarm.cancel
+      permissions:
+        device:
+          resourceType: device
+          action: appAlarm.cancel

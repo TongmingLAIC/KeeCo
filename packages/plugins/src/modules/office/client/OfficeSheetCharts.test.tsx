@@ -76,6 +76,90 @@ it.each([
   }
 );
 
+it('places a chart using the sheet default column and row sizes', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  );
+  render(
+    <OfficeSheetCharts
+      sheet={{
+        sheetId: 's1',
+        name: '汇总',
+        rowCount: 1,
+        cells: [],
+        // Column A and row 1 have no explicit size; the sheet's defaults size
+        // them, so the chart anchored at B2 sits past A and row 1.
+        defaultColumnWidth: 20,
+        defaultRowHeight: 30,
+        charts: [
+          {
+            chartId: 'rIdChart1',
+            name: 'Chart 1',
+            title: '',
+            row: 2,
+            column: 2,
+            offsetX: 0,
+            offsetY: 0,
+            svg: '<svg/>'
+          }
+        ]
+      }}
+      rowStart={1}
+      columnStart={1}
+    />
+  );
+  const chart = screen.getByRole('img');
+  // 44px gutter + column A (20 units × 7 + 5) = 189px.
+  expect(chart.style.left).toBe('189px');
+  // 27px header + row 1 (30pt × 4/3) = 67px.
+  expect(chart.style.top).toBe('67px');
+});
+
+it('skips a hidden column when placing a chart from the stored sizes', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  );
+  render(
+    <OfficeSheetCharts
+      sheet={{
+        sheetId: 's1',
+        name: '汇总',
+        rowCount: 1,
+        cells: [],
+        defaultColumnWidth: 15,
+        // Column B is hidden, so the grid never renders it; a chart anchored at
+        // C1 sits right after column A, not past A and B.
+        hiddenColumns: ['B'],
+        charts: [
+          {
+            chartId: 'rIdChart1',
+            name: 'Chart 1',
+            title: '',
+            row: 1,
+            column: 3,
+            offsetX: 0,
+            offsetY: 0,
+            svg: '<svg/>'
+          }
+        ]
+      }}
+      rowStart={1}
+      columnStart={1}
+    />
+  );
+  const chart = screen.getByRole('img');
+  // 44px gutter + column A (15 units × 7 + 5) = 154px; column B is hidden.
+  expect(chart.style.left).toBe('154px');
+});
+
 it.each([false, true])('names deleted sources in the chart label (title only: %s)', (titleOnly) => {
   vi.stubGlobal(
     'ResizeObserver',

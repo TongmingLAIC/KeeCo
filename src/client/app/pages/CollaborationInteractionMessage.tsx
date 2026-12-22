@@ -214,6 +214,13 @@ function InputHistoryCard({
           </>
         )}
       </div>
+      {history.answeredBy ? (
+        <footer>
+          <span>
+            {interfaceCopy('回答人')} · {history.answeredBy}
+          </span>
+        </footer>
+      ) : null}
     </section>
   );
 }
@@ -340,7 +347,22 @@ function ApprovalHistoryCard({ decision }: { decision: CollaborationApprovalHist
             {decision.review.target ? ` · ${decision.review.target}` : ''}
           </p>
           {decision.review.preview ? <pre>{decision.review.preview}</pre> : null}
+          {decision.review.previewTruncated ? (
+            // The pending card notes a clipped preview; the settled history must
+            // not present it as complete.
+            <p className="collaboration-interaction-review-truncated">
+              {interfaceCopy('预览已截断。')}
+            </p>
+          ) : null}
         </Disclosure>
+      ) : null}
+      {decision.risk ? (
+        // The pending card names 操作影响 from request.risk; the settled history
+        // must keep the same impact instead of dropping it.
+        <p className="collaboration-interaction-history-risk">
+          <span>{interfaceCopy('操作影响')}</span>
+          {decision.risk}
+        </p>
       ) : null}
       {details.length ? (
         <dl className="collaboration-interaction-history-facts">
@@ -353,6 +375,11 @@ function ApprovalHistoryCard({ decision }: { decision: CollaborationApprovalHist
         </dl>
       ) : null}
       <footer>
+        {decision.decidedBy?.trim() ? (
+          <span>
+            {interfaceCopy('决定人')} · {decision.decidedBy}
+          </span>
+        ) : null}
         {decision.decidedAt ? (
           <time dateTime={decision.decidedAt}>
             {new Date(decision.decidedAt).toLocaleString(interfaceLocale(), { hour12: false })}

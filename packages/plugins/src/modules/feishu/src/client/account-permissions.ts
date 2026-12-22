@@ -13,9 +13,47 @@ type AccountPermission = {
   scopes: string[][];
 };
 
-// These readers can request account consent. The owning application still checks
-// the selected resource and its own grants before invoking a reader.
-const readers = [
+export function isMcpModule(id: string) {
+  return id.startsWith('mcp-');
+}
+
+// Both message tools accept either grant. Consent must still let a user add the other chat type.
+export function messagePermissionChoices(
+  group: ReturnType<typeof feishuAccountPermissionGroups>[number]
+) {
+  if (group.id !== 'mcp-messages') return group;
+  const choices = [
+    {
+      id: 'im:message.p2p_msg:get_as_user',
+      title: copy('读取单聊消息'),
+      description: copy('按消息 ID 或时间范围读取你有权查看的单聊消息。')
+    },
+    {
+      id: 'im:message.group_msg:get_as_user',
+      title: copy('读取群聊消息'),
+      description: copy('按消息 ID 或时间范围读取你有权查看的群聊和话题消息。')
+    }
+  ];
+  const entries = choices.flatMap((choice) => {
+    const scopes = group.entries[0]?.scopes.filter(
+      (grant) =>
+        grant.includes(choice.id) &&
+        !choices.some((other) => other !== choice && grant.includes(other.id)) &&
+        group.entries.every((entry) =>
+          entry.scopes.some(
+            (alternative) =>
+              alternative.length === grant.length &&
+              grant.every((scope) => alternative.includes(scope))
+          )
+        )
+    );
+    return scopes?.length ? [{ ...choice, scopes }] : [];
+  });
+  return { ...group, entries };
+}
+
+// The legacy calendar route accepts only the original application reader scopes.
+const legacyReaders = [
   [
     'feishu-documents-personal.read-document',
     '文档访问权限',
@@ -86,7 +124,23 @@ export function feishuAccountPermissionGroups(
     ['documents', copy('文档访问权限')],
     ['document-writing', copy('文档写入权限')],
     ['wiki', copy('知识库访问权限')],
-    ['minutes', copy('妙记访问权限')]
+    ['drive', copy('云盘访问权限')],
+    ['sheets', copy('电子表格访问权限')],
+    ['base', copy('多维表格访问权限')],
+    ['tasks', copy('任务访问权限')],
+    ['minutes', copy('妙记访问权限')],
+    ['whiteboard', copy('画板访问权限')],
+    ...(pkg.capabilityGroups ?? [])
+      .filter((group) => isMcpModule(group.id))
+      .map(
+        (group) =>
+          [
+            group.id,
+            group.translations?.[language]?.title ??
+              group.translations?.[language.split('-')[0]!]?.title ??
+              group.title
+          ] as const
+      )
   ] as const) {
     if (legacyCalendarAccount && id !== 'calendar') continue;
     const group = pkg.capabilityGroups?.find((item) => item.id === id);
@@ -103,14 +157,19 @@ export function feishuAccountPermissionGroups(
           description: display.description,
           scopes: [action.id, ...(action.implementations ?? [])].flatMap(userScopes)
         };
-      });
+      })
+      .filter((entry) => !isMcpModule(id) || entry.scopes.length);
     if (entries.length) groups.push({ id, title, entries });
   }
-  for (const [id, title, operation, description] of readers) {
+  if (!legacyCalendarAccount) return groups;
+  for (const [id, title, operation, description] of legacyReaders) {
     const scopes = userScopes(id);
     const cap = capabilities.get(id);
     const module =
-      cap?.kind === 'connector' && cap.operation && feishuModuleOfOperation(cap.operation);
+      cap?.kind === 'connector' &&
+      cap.operation &&
+      cap.connector &&
+      feishuModuleOfOperation(cap.operation, cap.connector);
     if (module && scopes.length && !groups.some((group) => group.id === module)) {
       groups.push({
         id: module,

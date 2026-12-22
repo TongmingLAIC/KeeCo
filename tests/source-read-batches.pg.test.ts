@@ -1,10 +1,11 @@
-import { migrateTestSchema, dropTestSchema, queryText } from './helpers/bounded-test-database.js';
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 import { testDocumentContent } from './helpers/document-content.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
+import { newEntityId } from '@keeco/ids';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { pgSessionStore } from '@keeco/session';
 import { SqlDocumentStore, documentDigest } from '@keeco/document';
@@ -126,31 +127,42 @@ it.skipIf(!existsSync(configPath))(
       ).toBeNull();
       query.mockRestore();
 
-      const documents = new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool)),
-        actor = { tenantId: 'tenant', userId: 'owner' };
-      for (const version of [1, 2]) {
-        const content = Buffer.from(`body ${version}`);
-        await documents.commitBatch(actor, 'doc', {
+      const engine = postgresEngine(pool);
+      const documents = new SqlDocumentStore(engine, testDocumentContent(pool));
+      const actor = { tenantId: 'tenant', userId: 'owner' };
+      async function commit(documentId: string, version: number) {
+        const content = Buffer.from(`body ${documentId} ${version}`);
+        await documents.commitBatch(actor, documentId, {
           expectedVersion: version - 1,
           revision: {
-            id: 'doc',
+            id: documentId,
             version,
             content,
             digest: documentDigest(content),
             format: 'docx',
-            sourceName: 'doc'
+            sourceName: documentId
           },
           proposals: [],
-          receipt: { key: `write-${version}`, digest: 'a'.repeat(64), response: {} }
+          receipt: { key: `write-${documentId}-${version}`, digest: 'a'.repeat(64), response: {} }
         });
       }
+      await commit('doc', 1);
+      await commit('doc', 2);
+      const documentIds = ['doc', ...Array.from({ length: 256 }, () => newEntityId())];
+      for (const id of documentIds.slice(1)) await commit(id, 1);
       const refs = Array.from({ length: 257 }, (_, i) => ({
         documentId: 'doc',
         version: (i % 2) + 1
       }));
-      const documentQueries = vi.spyOn(pool, 'query');
+      const documentQueries = vi.spyOn(engine, 'query');
+      const batchSizes = (paramsPerReference: number) =>
+        documentQueries.mock.calls.map(([statement, values = []]) => {
+          expect(statement).not.toMatch(/(^|[\s,])(r\.)?content(\s*,|\s+FROM)/);
+          expect(values.slice(0, 2)).toEqual([actor.tenantId, actor.userId]);
+          return (values.length - 2) / paramsPerReference;
+        });
       const revisions = await documents.readRevisionMetadataMany(actor, refs);
-      expect(documentQueries).toHaveBeenCalledTimes(2);
+      expect(batchSizes(2)).toEqual([2]);
       expect(revisions.map(({ version }) => version)).toEqual(refs.map(({ version }) => version));
       expect(revisions[0]).toEqual(await documents.readRevisionMetadata(actor, 'doc', 1));
       expect(revisions[1]).toEqual(await documents.readRevisionMetadata(actor, 'doc', 2));
@@ -169,11 +181,19 @@ it.skipIf(!existsSync(configPath))(
         actor,
         refs.map((ref) => ref.documentId)
       );
-      expect(documentQueries).toHaveBeenCalledTimes(2);
+      expect(batchSizes(1)).toEqual([1]);
       expect(heads).toHaveLength(257);
       expect(heads.every((head) => head.version === 2)).toBe(true);
       expect(heads[0]).toEqual(revisions[1]);
-      expect(queryText(documentQueries.mock.calls[0]![0])).not.toMatch(/\bcontent\b/);
+      const distinct = documentIds.map((documentId) => ({ documentId, version: 1 }));
+      documentQueries.mockClear();
+      const history = await documents.readRevisionMetadataMany(actor, distinct);
+      expect(batchSizes(2)).toEqual([256, 1]);
+      expect(history.map(({ documentId, version }) => ({ documentId, version }))).toEqual(distinct);
+      documentQueries.mockClear();
+      const current = await documents.readCurrentMetadataMany(actor, documentIds);
+      expect(batchSizes(1)).toEqual([256, 1]);
+      expect(current).toEqual([revisions[1], ...history.slice(1)]);
       for (const denied of [
         { tenantId: 'other', userId: 'owner' },
         { tenantId: 'tenant', userId: 'other' }

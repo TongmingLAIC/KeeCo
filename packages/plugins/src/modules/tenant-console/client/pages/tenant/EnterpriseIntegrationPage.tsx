@@ -1,8 +1,11 @@
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
+import { resolveCommunicationLogo } from '@keeco/shared/brandLogos';
+import { FeishuChannelPermissions } from '@keeco/plugins/feishu/client';
 import { EnterpriseResult } from './EnterpriseResult';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { CircleCheck, X, ChevronRight, Copy, Globe, Send, Zap, MessageSquare } from 'lucide-react';
+import { useContext, useEffect, useState } from 'react';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { CircleCheck, X, ChevronRight, Copy, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
@@ -32,17 +35,14 @@ import {
   useUpdateEnterpriseAuthSettings
 } from '@keeco/shared/hooks';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
-import EnterpriseAccessSettings from './EnterpriseAccessSettings';
 import {
   integrationConfirmation,
-  IntegrationPanel,
   IntegrationView,
   useIntegrationNavigation
 } from './EnterpriseIntegrationLayout';
 
 const providers = ['feishu', 'dingtalk', 'wecom'] as const;
 type Provider = (typeof providers)[number];
-const providerIcons = { feishu: Send, dingtalk: Zap, wecom: MessageSquare };
 const providerNames = { feishu: '飞书', dingtalk: '钉钉', wecom: '企业微信' };
 /** Enterprise login and directory reads are composed only for Feishu; the others answer 503. */
 const unavailableReason: Partial<Record<Provider, string>> = {
@@ -51,9 +51,13 @@ const unavailableReason: Partial<Record<Provider, string>> = {
 };
 const isBound = (setting?: EnterpriseAuthSettings) =>
   Boolean(setting?.enabled && setting.corpId?.trim());
+function canSync(provider: Provider, setting?: EnterpriseAuthSettings) {
+  return provider === 'feishu' && isBound(setting) && setting?.orgSyncProvider === provider;
+}
 function syncStatus(provider: Provider, setting?: EnterpriseAuthSettings) {
   if (unavailableReason[provider]) return '暂不可用';
-  return isBound(setting) ? '可发起同步' : '绑定后可用';
+  if (!isBound(setting)) return '绑定后可用';
+  return canSync(provider, setting) ? '可发起同步' : '暂不可用';
 }
 function BindingStatusTag({ provider, bound }: { provider: Provider; bound: boolean }) {
   if (unavailableReason[provider])
@@ -73,17 +77,18 @@ export default function EnterpriseIntegrationPage() {
   const { t } = useTranslation();
   const { tid: tenantId, section } = useAdminRouteQuery();
   const canManage = useCan('user.create');
-  const canGrant = useCan('model.grant');
-  const previousSection = useRef(section);
-  useLayoutEffect(() => {
-    if (previousSection.current === section) return;
-    previousSection.current = section;
-    document
-      .querySelector<HTMLElement>(
-        '.enterprise-integration-toolbar [role="tab"][aria-selected="true"]'
-      )
-      ?.focus();
-  }, [section]);
+  const [params] = useSearchParams();
+  const { pathname } = useLocation();
+  if (section === 'access' || params.get('view') === 'assign' || params.has('grant'))
+    return (
+      <Navigate
+        replace
+        to={rebaseAdminHref(
+          tenantRoute(tenantId, 'resource-grants', { kind: 'Model', grant: params.get('grant') }),
+          pathname
+        )}
+      />
+    );
   return (
     <ProPageContainer surface="admin">
       {!tenantId ? (
@@ -92,10 +97,8 @@ export default function EnterpriseIntegrationPage() {
             <ContentState title={t('settings.tenantScopeRequired')} />
           </PagePanel>
         </IntegrationView>
-      ) : section === 'identity' ? (
-        <IdentitySettings key={tenantId} tenantId={tenantId} canManage={canManage} />
       ) : (
-        <EnterpriseAccessSettings key={tenantId} tenantId={tenantId} canManage={canGrant} />
+        <IdentitySettings key={tenantId} tenantId={tenantId} canManage={canManage} />
       )}
     </ProPageContainer>
   );
@@ -103,6 +106,7 @@ export default function EnterpriseIntegrationPage() {
 
 function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage: boolean }) {
   const { params, navigate } = useIntegrationNavigation();
+  const { pathname } = useLocation();
   const { message } = App.useApp();
   const [feedback, setFeedback] = useState<{ text: string }>();
   useEffect(() => {
@@ -123,8 +127,10 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
       loading={settings.isFetching || domains.isFetching}
       onClick={async () => {
         const [binding, rules] = await Promise.all([settings.refetch(), domains.refetch()]);
-        if (!binding.error && !rules.error) {
-          if (editingProvider || editingDomains) void message.success('企业绑定与邮箱域规则已刷新');
+        if (editingDomains) {
+          if (!rules.error) void message.success('邮箱域规则已刷新');
+        } else if (!binding.error) {
+          if (editingProvider) void message.success('企业绑定已刷新');
           else setFeedback({ text: '登录地址和企业绑定已刷新' });
         }
       }}
@@ -142,7 +148,12 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
         <EnterpriseResult
           title="当前账号无法访问此页面"
           description="请切换到有权限的企业，或请企业管理员核对你的访问权限。"
-          actions={<Button onClick={back}>返回登录与企业绑定</Button>}
+          actions={
+            <>
+              <Button onClick={back}>返回登录与企业绑定</Button>
+              <Link to={rebaseAdminHref(tenantRoute(tenantId), pathname)}>返回企业首页</Link>
+            </>
+          }
         />
       </IntegrationView>
     );
@@ -203,7 +214,7 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
           />
         </div>
       )}
-      <IntegrationPanel tab="identity">
+      <PagePanel className="enterprise-login-panel" title="登录与企业绑定" flush>
         <div className="org-actions enterprise-login-url">
           <span>企业登录地址</span>
           <code className="enterprise-integration-origin">{window.location.origin}</code>
@@ -218,7 +229,7 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
             }}
           />
         </div>
-      </IntegrationPanel>
+      </PagePanel>
       <PagePanel
         className="enterprise-bindings-panel"
         title="企业绑定"
@@ -244,7 +255,6 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
               {providers.map((provider) => {
                 const setting = byProvider(provider);
                 const bound = isBound(setting);
-                const ProviderIcon = providerIcons[provider];
                 const reason = unavailableReason[provider];
                 const openable = canManage && (!reason || bound);
                 return (
@@ -259,9 +269,11 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
                       data-provider={provider}
                       title={reason}
                     >
-                      <span className="enterprise-binding-icon">
-                        <ProviderIcon size={18} aria-hidden />
-                      </span>
+                      <BrandLogoAvatar
+                        logo={resolveCommunicationLogo(provider)}
+                        className="enterprise-binding-icon"
+                        size={28}
+                      />
                       {openable ? (
                         <ListItemButton
                           variant="cell"
@@ -290,7 +302,20 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
                     </span>
                     <span data-wide>
                       <span className="org-list-label">在线组织同步：</span>
-                      {syncStatus(provider, setting)}
+                      {canManage && canSync(provider, setting) ? (
+                        <Link
+                          className="org-text-link"
+                          to={rebaseAdminHref(
+                            tenantRoute(tenantId, 'teams', { section: 'sync' }),
+                            pathname
+                          )}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          同步组织
+                        </Link>
+                      ) : (
+                        syncStatus(provider, setting)
+                      )}
                     </span>
                     <span className="enterprise-binding-action" aria-hidden>
                       <span>{openable ? (bound ? '管理绑定' : '新建绑定') : '暂不可用'}</span>
@@ -412,6 +437,7 @@ function BindingEditor({
     return (
       <IntegrationView
         title={name + '企业绑定'}
+        provider={provider}
         meta={<BindingStatusTag provider={provider} bound={false} />}
         back={{ onBack, label: '返回登录与企业绑定' }}
       >
@@ -421,6 +447,7 @@ function BindingEditor({
   return (
     <IntegrationView
       title={name}
+      provider={provider}
       meta={<BindingStatusTag provider={provider} bound={bound} />}
       description={reason || `绑定企业标识后，成员可使用${name}登录。`}
       aside={
@@ -519,26 +546,28 @@ function BindingEditor({
                 {
                   key: 'sync',
                   label: '同步入口',
-                  value:
-                    !reason && bound ? (
-                      <Link
-                        className="org-text-link"
-                        to={rebaseAdminHref(
-                          tenantRoute(tenantId, 'teams', { section: 'sync' }),
-                          pathname
-                        )}
-                      >
-                        在团队与成员中同步组织
-                        <ChevronRight size={14} aria-hidden />
-                      </Link>
-                    ) : (
-                      '—'
-                    )
+                  value: canSync(provider, setting) ? (
+                    <Link
+                      className="org-text-link"
+                      to={rebaseAdminHref(
+                        tenantRoute(tenantId, 'teams', { section: 'sync' }),
+                        pathname
+                      )}
+                    >
+                      在团队与成员中同步组织
+                      <ChevronRight size={14} aria-hidden />
+                    </Link>
+                  ) : (
+                    '—'
+                  )
                 }
               ]
             : [])
         ]}
       />
+      {provider === 'feishu' && !readFailed && corpId.trim() === originalId.trim() && (
+        <FeishuChannelPermissions key={originalId} tenantId={tenantId} />
+      )}
       {!reason && (
         <Alert
           showIcon

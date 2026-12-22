@@ -83,6 +83,51 @@ it('shows a single retry for a failed directory across paired devices and supers
   }
 });
 
+it('names the specific reason a blocked connection carries', async () => {
+  api.mockImplementation(async (url: string) => {
+    if (url.endsWith('/status'))
+      return {
+        available: true,
+        listener: 'listening',
+        device: { label: '本机' },
+        pairs: [
+          {
+            id: 'a',
+            peerDeviceId: 'a',
+            label: '电脑',
+            state: 'paired',
+            acknowledged: true,
+            connection: {
+              state: 'blocked',
+              path: 'lan',
+              observedAt: '2026-12-18T10:00:00.000Z',
+              error: 'peer_not_authorized'
+            },
+            grants: []
+          }
+        ]
+      };
+    return {};
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <LocalPeerConnections />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  try {
+    const device = await screen.findByRole('article', { name: '电脑' });
+    // connection.error carries the exact peer code; the generic blocked
+    // sentence alone hides which identity/authorization step failed.
+    expect(within(device).getByText(/设备未配对或已撤销/)).toBeTruthy();
+  } finally {
+    view.unmount();
+    client.clear();
+  }
+});
+
 it('keeps inbound/outbound sharing separate and scopes connection checks to their device', async () => {
   let fail!: (error: Error) => void;
   api.mockImplementation((url: string, options?: { body?: { pairingId?: string } }) => {
@@ -434,9 +479,18 @@ it('shows actual session rights in a client-only pairing and requires confirmati
     expect(detail.getByText('只读 · 响应审批')).toBeTruthy();
     expect(detail.queryByText('发送消息')).toBeNull();
     fireEvent.click(detail.getByRole('button', { name: '断开设备' }));
-    const confirm = await screen.findByRole('button', { name: '确认撤销' });
+    const confirmation = within(await screen.findByRole('dialog', { name: '断开设备' }));
+    const cancel = confirmation.getByRole('button', { name: '取消' });
+    expect(cancel.nextElementSibling).toBe(confirmation.getByRole('button', { name: '确认撤销' }));
+    fireEvent.click(cancel);
+    await waitFor(() => {
+      const dialog = screen.queryByRole('dialog', { name: '断开设备' });
+      if (dialog) fireEvent.transitionEnd(dialog);
+      expect(dialog).toBeNull();
+    });
     expect(api.mock.calls.some(([url]) => url.endsWith('/revoke'))).toBe(false);
-    fireEvent.click(confirm);
+    fireEvent.click(detail.getByRole('button', { name: '断开设备' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认撤销' }));
     await waitFor(() =>
       expect(api).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/revoke', {
         method: 'POST',

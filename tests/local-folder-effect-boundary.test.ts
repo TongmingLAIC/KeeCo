@@ -1,11 +1,21 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  truncate,
+  writeFile
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { createProjectFileToolsAccess } from '@keeco/execution-plane';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
+import { projectSourceLimits } from '@keeco/contracts';
 import {
   ProjectEffectUnconfirmedError,
   ProjectError,
@@ -60,7 +70,8 @@ async function localStore() {
       expect(id).toBe('project');
       return work();
     },
-    access: async () => ({ path: root, validate: async () => {} })
+    access: async () => ({ path: root, revision: 1, validate: async () => {} }),
+    ignoredPaths: async () => new Set(['private'])
   };
   const files = new LocalCodeFiles(db as never, folders as never);
   const actor = { tenantId: 'tenant', userId: 'owner' } as never;
@@ -71,6 +82,169 @@ async function localStore() {
   };
   return { root, files, actor, projectId, state, put };
 }
+
+it('preserves the sandbox tree order and empty directories without reading unrelated archives', async () => {
+  const h = await localStore();
+  const snapshot = (paths?: string[]) => h.files.snapshot(h.actor, h.projectId, paths);
+  await h.put('packages/api/src/index.ts', 'import { x } from "../../shared/x.js"');
+  await h.put('packages/shared/x.ts', 'export const x = 1');
+  await h.put('tsconfig.json', '{}');
+  await mkdir(join(h.root, 'packages/api/cache'));
+  const full = await snapshot();
+  await h.put('packages/shared/y.ts', 'unrelated');
+  await h.put('archive', '');
+  await truncate(join(h.root, 'archive'), projectSourceLimits.fileBytes + 1);
+  await expect(snapshot()).rejects.toMatchObject({ code: 'project_file_too_large' });
+  const paths = ['tsconfig.json', 'packages/shared/x.ts', 'packages/api'];
+  expect(await snapshot([...paths, 'packages/api', 'packages/api/src'])).toEqual(full);
+  expect(await h.files.sourceInputs(h.actor, h.projectId, ['packages/api', 'missing'])).toEqual([]);
+  await h.put('packages/api/src/new.ts', 'added');
+  expect((await snapshot(paths)).digest).not.toBe(full.digest);
+});
+
+it('refuses missing, ignored or linked inputs even alongside a selected parent', async () => {
+  const h = await localStore();
+  await mkdir(join(h.root, '.git'));
+  await h.put('private/ignored.js', 'ignored');
+  await h.put('src/.env', 'hidden');
+  await h.put('src/open.js', 'open');
+  await symlink('open.js', join(h.root, 'src/link.js'));
+  const snapshot = (paths: string[]) => h.files.snapshot(h.actor, h.projectId, paths);
+  expect((await snapshot(['src'])).files.map((f) => f.path)).toEqual(['src/open.js']);
+  await expect(snapshot(['src', 'src/missing.js'])).rejects.toMatchObject({
+    code: 'project_file_not_found',
+    message: expect.stringContaining('src/missing.js')
+  });
+  for (const paths of [
+    [],
+    ['../src'],
+    ['src/*'],
+    ['private/ignored.js'],
+    ['src', 'src/.env'],
+    ['src', 'src/link.js']
+  ])
+    await expect(snapshot(paths)).rejects.toMatchObject({ code: 'project_file_invalid_path' });
+});
+
+it('resolves a versioned TSX call across configs and re-exports without returning source', async () => {
+  const h = await localStore();
+  const path = 'plugins/ui/page.tsx';
+  const line = 'const field = ["😀", display(10)];';
+  await h.put(path, "import {format as display} from '@shared';\n" + line);
+  await h.put('plugins/tsconfig.json', '{"include":["**/*.ts"]}');
+  await h.put('tsconfig.base.json', '{"compilerOptions":{"strict":true}}');
+  const config = JSON.stringify({
+    extends: '../tsconfig.base.json',
+    include: ['../plugins/**/page.tsx'],
+    compilerOptions: { paths: { '@shared': ['./index.ts'] } }
+  });
+  await h.put('client/tsconfig.json', config);
+  await h.put('client/index.ts', "export * from './format.js'");
+  await h.put('client/format.ts', 'export function format(n: number) { return "source only"; }');
+  const query = { path, expectedVersion: 1, line: 2, column: line.indexOf('display') + 1 };
+  const lookup = () => h.files.definition(h.actor, h.projectId, query);
+  const result = await lookup();
+  expect(result).toMatchObject({
+    status: 'resolved',
+    name: 'display',
+    locations: [
+      { path: 'client/format.ts', line: 1, column: 17, kind: 'FunctionDeclaration', version: 1 }
+    ],
+    via: [
+      { path, line: 1 },
+      { path: 'client/index.ts', line: 1 }
+    ]
+  });
+  expect(JSON.stringify(result)).not.toContain('source only');
+  await h.put('other/tsconfig.json', config);
+  await h.put('other/index.ts', 'export function format() {}');
+  expect(await lookup()).toMatchObject({
+    status: 'ambiguous',
+    locations: [{ path: 'client/format.ts' }, { path: 'other/index.ts' }]
+  });
+  await h.put('other/tsconfig.json', '{}');
+  await h.put('client/tsconfig.json', '{}');
+  expect(await lookup()).toMatchObject({ status: 'alias', locations: [{ path, line: 1 }] });
+  await h.put(path, 'const changed = true;');
+  await expect(lookup()).rejects.toMatchObject({ code: 'project_file_version_conflict' });
+});
+
+it('discards a result if a dependency changes before disclosure', async () => {
+  const h = await localStore();
+  await h.put('.git/HEAD', '');
+  await h.put('app.js', "import {run} from './lib.js';\nrun()");
+  await h.put('lib.js', 'export function run() {}');
+  let checks = 0;
+  h.files.folders.ignoredPaths = async () => {
+    if (++checks === 2) await h.put('lib.js', 'export function other() {}');
+    return new Set<string>();
+  };
+  await expect(
+    h.files.definition(h.actor, h.projectId, {
+      path: 'app.js',
+      expectedVersion: 1,
+      line: 2,
+      column: 1
+    })
+  ).rejects.toMatchObject({ code: 'project_file_version_conflict' });
+});
+
+it('reports competing exports, declaration-only targets and ignored imports separately', async () => {
+  const h = await localStore();
+  const path = 'app.ts';
+  await h.put(path, "import { run } from './index';\nrun()");
+  const lookup = () =>
+    h.files.definition(h.actor, h.projectId, { path, expectedVersion: 1, line: 2, column: 1 });
+  await h.put('index.ts', "export * from './one'; export * from './two'");
+  await h.put('one.ts', 'export function run() {}');
+  await h.put('two.ts', 'export function run() {}');
+  expect(await lookup()).toMatchObject({
+    status: 'ambiguous',
+    locations: [{ path: 'one.ts' }, { path: 'two.ts' }]
+  });
+  await h.put('index.ts', "export {run} from './types'");
+  await h.put('types.d.ts', 'export function run(): void;');
+  expect(await lookup()).toMatchObject({
+    status: 'declaration',
+    locations: [{ path: 'types.d.ts' }]
+  });
+  await h.put('.git/HEAD', '');
+  await h.put('index.ts', "export {run} from './private/run'");
+  await h.put('private/run.ts', 'export function run() {}');
+  const result = await lookup();
+  expect(result.status).toBe('alias');
+  expect(JSON.stringify(result)).not.toContain('private');
+});
+
+it('rejects overlapping anchors and edits only the unique text in the saved version', async () => {
+  const h = await localStore();
+  const path = 'src/label.ts';
+  const before = '\uFEFFconst name = "aaa";\r\n// 用户未提交的内容😀\r\n';
+  await h.put(path, before);
+  const read = await h.files.read(h.actor, h.projectId, path, 0, undefined, { start: 1, count: 1 });
+  const input = {
+    path,
+    expectedVersion: read.file.version,
+    oldString: 'aa',
+    newString: '$&',
+    replaceAll: false
+  };
+  await expect(h.files.edit(h.actor, h.projectId, input)).rejects.toMatchObject({
+    code: 'project_file_edit_ambiguous'
+  });
+  for (const newString of ['a\0b', '\uD800']) {
+    await expect(
+      h.files.edit(h.actor, h.projectId, { ...input, oldString: 'aaa', newString })
+    ).rejects.toBeInstanceOf(ProjectFilePreconditionError);
+  }
+  expect(await readFile(join(h.root, path))).toEqual(Buffer.from(before));
+  const edited = await h.files.edit(h.actor, h.projectId, { ...input, oldString: 'aaa' });
+  expect(edited.replacements).toBe(1);
+  expect(edited.file.version).toBe(read.file.version + 1);
+  expect(await readFile(join(h.root, path))).toEqual(
+    Buffer.from(before.replace('aaa', () => '$&'))
+  );
+});
 
 it('a local mutation refused before it changes anything stays a known refusal', async () => {
   const h = await localStore();
@@ -172,7 +346,7 @@ it.each([
   expect((error as Error).message).toMatch(/^project_file_version_conflict: /);
 });
 
-it('never leaves a begun local write without a receipt: a reported failure is kept as an unknown effect', async () => {
+async function journaledMutation(operation: 'write' | 'edit') {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-write-ledger-'));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(directory, 'authority.db'));
@@ -242,17 +416,21 @@ it('never leaves a begun local write without a receipt: a reported failure is ke
     ).claimed
   ).toBe(true);
   const ownership = (await ledger.resolveRunForSession(runtimeSessionId))!;
+  const capability = 'workspace.files.' + operation;
   const record = {
     runId,
-    callId: 'tool:write',
-    attemptId: 'tool:write',
-    providerOrTool: 'workspace.files.write',
+    callId: 'tool:' + operation,
+    attemptId: 'tool:' + operation,
+    providerOrTool: capability,
     kind: 'tool' as const,
     intent: {
-      arguments: { path: 'a.txt' },
+      arguments:
+        operation === 'edit'
+          ? { path: 'a.txt', expectedVersion: 1, oldString: 'one', newString: 'two' }
+          : { path: 'a.txt', expectedVersion: 1, content: 'two' },
       schemaDigest: `sha256:${'b'.repeat(64)}`,
       sideEffect: 'external-unknown' as const,
-      executionPin: { capability: 'workspace.files.write' }
+      executionPin: { capability }
     },
     writerFence: ownership.writerFence
   };
@@ -272,6 +450,9 @@ it('never leaves a begun local write without a receipt: a reported failure is ke
       ownership.writerFence,
       1,
       JSON.stringify({
+        ...(operation === 'edit'
+          ? { edit: { beforeDigest: 'a'.repeat(64), replacements: 1 } }
+          : {}),
         scope: 'fixture',
         prepared: false,
         mode: 0o600,
@@ -290,14 +471,60 @@ it('never leaves a begun local write without a receipt: a reported failure is ke
       })
     ]
   );
-  await ledger.recordReceipt(record, {
-    outcome: 'failed',
-    toolResultVersion: 'native-tool-result-v1',
-    result: { isError: true, error: { message: 'project_archived' }, content: [] },
-    reason: 'project_archived'
+  return { db, ledger, record, runId };
+}
+
+it.each(['write', 'edit'] as const)(
+  'keeps an unconfirmed local %s refusal as an unknown effect',
+  async (operation) => {
+    const { ledger, record, runId } = await journaledMutation(operation);
+    await ledger.recordReceipt(record, {
+      outcome: 'failed',
+      toolResultVersion: 'native-tool-result-v1',
+      result: {
+        isError: true,
+        error: { message: 'project_archived', info: { code: 'DISPATCH_REFUSED' } },
+        content: []
+      },
+      reason: 'project_archived'
+    });
+    expect((await ledger.loadCorrelations(runId, [record.callId]))[0]).toMatchObject({
+      dispatchState: 'external-unknown',
+      receipt: { outcome: 'external-unknown' }
+    });
+  }
+);
+
+it('settles an edit only for its original declaration, saved file and actual replacement count', async () => {
+  const { db, ledger, record, runId } = await journaledMutation('edit');
+  const file = { path: 'a.txt', version: 2, digest: 'b'.repeat(64) };
+  await db.query(
+    'UPDATE local_folder_write_evidence SET file_result=? WHERE run_id=? AND call_id=?',
+    [JSON.stringify(file), runId, record.callId]
+  );
+  const success = (replacements: number, saved = file) => ({
+    outcome: 'succeeded' as const,
+    toolResultVersion: 'native-tool-result-v1' as const,
+    result: { isError: false, value: { file: saved, replacements }, content: [] }
   });
-  expect((await ledger.loadCorrelations(runId, [record.callId]))[0]).toMatchObject({
-    dispatchState: 'external-unknown',
-    receipt: { outcome: 'external-unknown' }
-  });
+  await expect(
+    ledger.recordReceipt({ ...record, providerOrTool: 'workspace.files.write' }, success(1))
+  ).rejects.toThrow('dispatch_identity_conflict');
+  await expect(
+    ledger.recordReceipt(
+      {
+        ...record,
+        intent: { ...record.intent, arguments: { ...record.intent.arguments, replaceAll: false } }
+      },
+      success(1)
+    )
+  ).rejects.toThrow('dispatch_identity_conflict');
+  await expect(ledger.recordReceipt(record, success(2))).rejects.toThrow(
+    'project_write_outcome_unconfirmed'
+  );
+  await expect(ledger.recordReceipt(record, success(1, { ...file, version: 3 }))).rejects.toThrow(
+    'project_write_outcome_unconfirmed'
+  );
+  await ledger.recordReceipt(record, success(1));
+  expect((await ledger.loadCorrelations(runId, [record.callId]))[0]?.receipt).toEqual(success(1));
 });

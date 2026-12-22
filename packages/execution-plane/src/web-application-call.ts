@@ -2,6 +2,7 @@ import {
   isBindingIntact,
   nativeToolPreparationQuery,
   PgRunStore,
+  revalidateSessionRun,
   runDeadlineAt,
   toolUserArguments,
   type RunRecord
@@ -9,7 +10,12 @@ import {
 import type { NativeToolDispatchReference, NativeToolPreparationReference } from '@keeco/contracts';
 import { permissionDigest } from '@keeco/plugin-permissions';
 import { workManagementSpecs } from '@keeco/plugins/work-management';
-import { projectFileDeclaration, workspaceFileDeclaration } from '@keeco/plugins/workspace-files';
+import {
+  isDesktopFileTool,
+  localFileDefinition,
+  projectFileDeclaration,
+  workspaceFileDeclaration
+} from '@keeco/plugins/workspace-files';
 import { sessionAttachmentReader } from '@keeco/plugins/sessions';
 import { gitToolDeclaration } from '@keeco/plugins/git';
 import { readResourceIdentity } from '@keeco/identity';
@@ -28,6 +34,7 @@ const isFileWrite = (id: string) => id === 'workspace.files.write' || id === 'pr
 const fileDeclaration = (id: string) => workspaceFileDeclaration(id) ?? projectFileDeclaration(id);
 
 function webToolSchema(capability: string) {
+  if (capability === localFileDefinition.id || isDesktopFileTool(capability)) return;
   const file = fileDeclaration(capability);
   // The web mutation adapter currently implements only the fenced single-file write.
   if (file?.resourcePermission === 'projects.files.read' || isFileWrite(capability))
@@ -116,7 +123,8 @@ export async function webApplicationCall(pool: Pool, check: Check): Promise<bool
     !((runDeadlineAt(live) ?? Infinity) > Date.now()) ||
     (workspace && !live.input.sessionContext?.sessionId) ||
     !(
-      await runs.revalidateSessionRun(
+      await revalidateSessionRun(
+        pool,
         run.id,
         workspace ? live.input.sessionContext?.sessionId : undefined
       )

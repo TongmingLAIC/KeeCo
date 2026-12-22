@@ -7,6 +7,7 @@ import {
   Globe,
   Network,
   Pencil,
+  Plus,
   ScanSearch,
   Store,
   Terminal,
@@ -14,6 +15,9 @@ import {
 } from 'lucide-react';
 import { Button, Modal } from '@keeco/components/basic';
 import { useAuth } from '@keeco/shared/auth';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { defaultThemePackageId } from '@keeco/shared/theme';
+import { useAppSitePreferences } from '../../sitePreferences';
 import { hasPermission } from '@keeco/shared/auth/rbac';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -24,20 +28,31 @@ import { SessionSkillInstall } from '@keeco/plugins/skills/client/SessionSkillIn
 import type { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { CapabilityChoiceMenu, type CapabilityChoice } from './CapabilityChoiceMenu';
 import { AgentProtocolDialog } from './ProtocolAgents';
+import chevron from './plugin-add/chevron.svg';
+import close from './plugin-add/close.svg';
+import fileText from './plugin-add/file-text.svg';
+import puzzle from './plugin-add/puzzle.svg';
+import linkee from './plugin-add/linkee.svg';
+import './plugin-add/PluginAdd.css';
 
 type AgentProtocol = 'A2A' | 'ACP';
 type Directory = ReturnType<typeof useProtocolAgents>;
 function menuItem(
   key: string,
   label: string,
-  Icon: LucideIcon,
+  Icon: LucideIcon | string,
   note: string,
   onClick?: () => void
 ): CapabilityChoice {
   return {
     key,
     label: copy(label),
-    icon: <Icon size={16} aria-hidden />,
+    icon:
+      typeof Icon === 'string' ? (
+        <img src={Icon} alt="" className={Icon === linkee ? 'plugin-add-linkee' : undefined} />
+      ) : (
+        <Icon size={16} aria-hidden />
+      ),
     note: copy(note),
     onClick
   };
@@ -71,6 +86,9 @@ export function CapabilityAddMenu({
   communityAction?: { label: string; run: () => void };
 }) {
   const { user } = useAuth();
+  const mobile = useMobileForm();
+  const { themePackageId } = useAppSitePreferences();
+  const pluginPicker = !mobile && category === 'plugins';
   const navigate = useNavigate();
   // The editor's back arrow returns to the page whose add menu opened it.
   const origin = marketDetailOrigin(useLocation());
@@ -96,13 +114,19 @@ export function CapabilityAddMenu({
     ? menuItem(
         'import',
         '本地导入',
-        FolderInput,
+        pluginPicker ? fileText : FolderInput,
         category === 'skills' ? '选择技能文件' : '选择插件目录',
         () => launch(onImport)
       )
     : null;
   const community = communityAction
-    ? menuItem('community', communityAction.label, Globe, '连接灵玑社区', communityAction.run)
+    ? menuItem(
+        'community',
+        communityAction.label,
+        pluginPicker ? linkee : Globe,
+        '连接灵玑社区',
+        communityAction.run
+      )
     : null;
   let items: (CapabilityChoice | null)[];
   switch (category) {
@@ -155,7 +179,15 @@ export function CapabilityAddMenu({
     case 'plugins':
       items = [
         localImport,
-        canImport ? menuItem('market', 'DSH 插件市场', Store, '浏览可用插件', onMarket) : null,
+        canImport
+          ? menuItem(
+              'market',
+              'DSH 插件市场',
+              pluginPicker ? puzzle : Store,
+              '浏览可用插件',
+              onMarket
+            )
+          : null,
         community
       ];
       break;
@@ -191,11 +223,13 @@ export function CapabilityAddMenu({
       <Button
         ref={trigger}
         type="primary"
+        icon={pluginPicker && <Plus size={16} aria-hidden />}
         disabled={busy}
         aria-haspopup="dialog"
         onClick={() => setChoosing(true)}
       >
-        {copy(labels[category])} <ChevronDown size={14} aria-hidden />
+        {copy(labels[category])}
+        {!pluginPicker && <ChevronDown size={14} aria-hidden />}
       </Button>
       {choosing && (
         <Modal
@@ -203,6 +237,17 @@ export function CapabilityAddMenu({
           title={copy(labels[category])}
           overlaySize="picker"
           className="capability-add-picker"
+          {...(pluginPicker && {
+            rootClassName: 'plugin-add-picker',
+            'data-default-theme': themePackageId === defaultThemePackageId || undefined,
+            closeIcon: <img src={close} alt="" />,
+            classNames: {
+              container: 'plugin-add-surface',
+              title: 'plugin-add-title',
+              footer: 'plugin-add-footer',
+              close: 'plugin-add-close'
+            }
+          })}
           onCancel={() => setChoosing(false)}
           footer={
             <Button
@@ -216,6 +261,7 @@ export function CapabilityAddMenu({
         >
           <CapabilityChoiceMenu
             title={copy(labels[category])}
+            trailingIcon={pluginPicker ? <img src={chevron} alt="" /> : undefined}
             busy={busy}
             choices={choices}
             onChoose={choose}

@@ -158,6 +158,28 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
     expect(screen.getByTitle('resource.reaped')).toBeDefined();
   });
 
+  it('dates the last reap and names the resources it skipped', async () => {
+    statusApi.status.mockResolvedValue(healthyStatus);
+    openPage();
+    await screen.findByText('已授权');
+    // The scan block dates lastScanAt; the reap block must keep its own time and
+    // the resources it deliberately skipped, not just the reaped counts.
+    fireEvent.click(screen.getByText('最近一次清扫结果'));
+    expect(screen.getByText(/r-3/)).toBeDefined();
+    expect(document.querySelector('time[datetime="2026-10-16T04:00:00Z"]')).not.toBeNull();
+  });
+
+  it('dates each live resource by creation and update in the table, as the drawer does', async () => {
+    statusApi.status.mockResolvedValue(healthyStatus);
+    openPage();
+    const table = await screen.findByRole('table', { name: '存活资源' });
+    // The resource drawer shows both 创建时间 and 更新时间; the leak-detection
+    // table must not drop the creation time, which tells how long a resource
+    // has outlived its task.
+    expect(table.querySelector('time[datetime="2026-10-16T03:00:00Z"]')).not.toBeNull();
+    expect(table.querySelector('time[datetime="2026-10-16T04:00:00Z"]')).not.toBeNull();
+  });
+
   it('opens a live resource with its owner name and ids as copy fields', async () => {
     statusApi.status.mockResolvedValue(healthyStatus);
     openPage();
@@ -198,6 +220,19 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     await screen.findByText('无法加载浏览器与桌面');
     expect(screen.queryByText('浏览器资源')).toBeNull();
+  });
+
+  it('names a requested resource in the summary instead of its raw status', async () => {
+    statusApi.status.mockResolvedValue({
+      ...healthyStatus,
+      resources: {
+        ...healthyStatus.resources,
+        counts: [...healthyStatus.resources.counts, { status: 'requested', count: 1 }]
+      }
+    });
+    openPage();
+    await waitFor(() => expect(screen.getByText(/已请求 1/)).toBeDefined());
+    expect(screen.queryByText(/requested 1/)).toBeNull();
   });
 
   it('renders the honest not-yet-swept zero state', async () => {

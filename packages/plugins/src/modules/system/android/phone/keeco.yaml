@@ -1,0 +1,90 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-phone
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 默认电话
+  description: 设为默认电话后，在系统来电时接听或拒接，也可从拨号盘发起通话。系统电话独立运行。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android default phone
+      description: Choose KeeCo as your phone app to answer, decline and place calls using Android Telecom.
+  tags:
+    zh-CN:
+      - Android
+      - 电话
+      - 通话控制
+    en:
+      - Android
+      - Phone
+      - In-call controls
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-phone
+        name: '@keeco/plugins/android-phone'
+  platforms: [android]
+  operations:
+    phoneApp.status:
+      kind: application
+      entry: keeco-system-android-phone
+      version: 1.0.0
+      title: 核对默认电话状态
+      description: 核对 Android 默认电话、拨号权限、来电通知和全屏提醒状态。
+      operation: phoneApp.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/phoneApp.status
+      permissions:
+        device:
+          resourceType: device
+          action: phoneApp.status
+    phoneApp.request:
+      kind: application
+      entry: keeco-system-android-phone
+      version: 1.0.0
+      title: 设为默认电话
+      description: Android 10 或更高版本。由本人选择默认电话应用，返回后核对角色和当前实际权限。Android 可能同时授予通讯录、短信等权限。
+      operation: phoneApp.request
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/phoneApp.request
+      permissions:
+        device:
+          resourceType: device
+          action: phoneApp.request
+    phoneApp.settings:
+      kind: application
+      entry: keeco-system-android-phone
+      version: 1.0.0
+      title: 管理默认电话应用
+      description: 打开 Android 默认应用设置，只有本人能更改默认电话。
+      operation: phoneApp.settings
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/phoneApp.settings
+      permissions:
+        device:
+          resourceType: device
+          action: phoneApp.settings
+    phoneApp.open:
+      kind: application
+      entry: keeco-system-android-phone
+      version: 1.0.0
+      title: 打开电话拨号盘
+      description: 仅打开本机原生电话界面，不传号码，不自动拨打。
+      operation: phoneApp.open
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/phoneApp.open
+      permissions:
+        device:
+          resourceType: device
+          action: phoneApp.open

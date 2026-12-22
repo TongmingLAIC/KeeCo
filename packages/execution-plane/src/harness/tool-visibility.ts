@@ -1,8 +1,12 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { PreToolDecision, ToolDefinition } from '@keeco/harness/runtime/tools';
-import type { ExecutionBinding } from '@keeco/agent-runtime';
+import { nativeDiscoveryNames, type ExecutionBinding } from '@keeco/agent-runtime';
 import type { ToolSchema } from '@keeco/harness/runtime/types';
-import type { SessionCatalogItem, SessionTaskMode } from '@keeco/contracts';
+import {
+  catalogDetailTools,
+  type SessionCatalogItem,
+  type SessionTaskMode
+} from '@keeco/contracts';
 import { taskModeAllowsTool } from './task-mode.js';
 
 type DiscoveryFilter = (
@@ -23,6 +27,19 @@ export async function initialToolsForSession(tool: ToolDefinition | undefined, r
   return read ? read(runId).catch(() => []) : [];
 }
 const discoveryFilters = new WeakMap<ToolDefinition['execute'], DiscoveryFilter>();
+const catalogSources = new WeakMap<ToolDefinition['execute'], string>();
+export function registerCatalogSource(tool: ToolDefinition) {
+  catalogSources.set(tool.execute, tool.name);
+}
+export function isCatalogSource(tool: ToolDefinition | undefined, name: string) {
+  return (
+    tool?.name === name &&
+    tool.sideEffect === 'none' &&
+    tool.executionPin?.capability === name &&
+    tool.executionPin.operation === undefined &&
+    catalogSources.get(tool.execute) === name
+  );
+}
 export function hasDiscoveryFilter(tool: ToolDefinition | undefined): boolean {
   return !!tool && discoveryFilters.has(tool.execute);
 }
@@ -88,7 +105,9 @@ export async function discoverContinuedTools(
   const filter = discovery && discoveryFilters.get(discovery.execute);
   if (!filter || !names.length) return new Set();
   const candidates = names.filter((name) => {
-    const pin = lookup(name)?.executionPin;
+    const definition = lookup(name);
+    if (catalogDetailTools.includes(name) && !isCatalogSource(definition, name)) return false;
+    const pin = definition?.executionPin;
     return (
       pin &&
       binding.tools.some(
@@ -119,6 +138,7 @@ export async function discoverContinuedTools(
  */
 export class NativeToolVisibility {
   private readonly names = new Set<string>();
+  private readonly automatic = new Set<string>();
   private presented?: Set<string>;
   private readonly order = new Map<string, number>();
   private readonly core = new Set([
@@ -130,12 +150,19 @@ export class NativeToolVisibility {
     'agent.finish'
   ]);
 
-  constructor(initialTools: readonly string[] = []) {
+  constructor(
+    initialTools: readonly string[] = [],
+    private readonly lookup?: (name: string) => ToolDefinition | undefined
+  ) {
     for (const name of initialTools) this.names.add(name);
   }
 
   loadedTools() {
     return this.names.values();
+  }
+
+  automaticTools() {
+    return this.automatic.values();
   }
 
   includes(name: string) {
@@ -147,20 +174,23 @@ export class NativeToolVisibility {
   }
 
   observe(capability: string | undefined, operation: string | undefined, result: unknown) {
-    if (
-      capability !== 'tools.load' ||
-      operation !== undefined ||
-      !result ||
-      typeof result !== 'object'
-    )
-      return;
-    const value = result as { toolDiscovery?: unknown; loadedTools?: unknown };
-    if (value.toolDiscovery !== 'catalog-v2' || !Array.isArray(value.loadedTools)) return;
-    for (const name of value.loadedTools) {
-      if (typeof name === 'string' && name.length <= 256) {
-        this.names.add(name);
-        this.presented?.add(name);
-      }
+    if (capability !== 'tools.load' || operation !== undefined) return;
+    this.observeDiscovery(capability, { executionPin: { capability } }, result);
+  }
+
+  observeDiscovery(
+    source: string,
+    intent: Parameters<typeof nativeDiscoveryNames>[1],
+    result: unknown
+  ) {
+    const automatic = source !== 'tools.load';
+    if (automatic && !isCatalogSource(this.lookup?.(source), source)) return;
+    for (const name of nativeDiscoveryNames(source, intent, result)) {
+      // An automatic load cannot authorize a sibling call in the same model
+      // response. Publish it only after the next surface's live policy check.
+      if (automatic && !this.names.has(name)) this.automatic.add(name);
+      this.names.add(name);
+      if (!automatic) this.presented?.add(name);
     }
   }
 
@@ -196,24 +226,23 @@ export class NativeToolVisibility {
       if (
         call.kind !== 'tool' ||
         call.intent?.notDispatched ||
+        (call.dispatchState !== undefined && call.dispatchState !== 'completed') ||
         call.receipt?.outcome !== 'succeeded' ||
         call.receipt.toolResultVersion !== 'native-tool-result-v1'
       )
         continue;
       const result = call.receipt.result as { isError?: unknown; value?: unknown } | undefined;
       if (result?.isError !== false) continue;
-      this.observe(
-        call.intent?.executionPin?.capability,
-        call.intent?.executionPin?.operation,
-        result.value
-      );
+      this.observeDiscovery(call.providerOrTool, call.intent, result.value);
     }
   }
 
   project(schemas: ToolSchema[], continued?: ReadonlySet<string>, record = true) {
     const visible = schemas.filter(
       (schema) =>
-        this.core.has(schema.name) || this.names.has(schema.name) || continued?.has(schema.name)
+        this.core.has(schema.name) ||
+        (this.names.has(schema.name) && !this.automatic.has(schema.name)) ||
+        continued?.has(schema.name)
     );
     const position = (schema: ToolSchema) => this.order.get(schema.name) ?? this.order.size;
     visible.sort((a, b) => position(a) - position(b));

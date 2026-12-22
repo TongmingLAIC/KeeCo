@@ -31,15 +31,15 @@ it('does not expose retired collaboration data to either account', async () => {
     });
     tokens.push(registered.login.token);
   }
-  expect((await app.inject({ url: '/api/v1/collaborations' })).statusCode).toBe(401);
-  for (const token of tokens)
+  for (const token of [undefined, ...tokens])
     for (const url of ['/api/v1/collaborations', '/api/v1/collaborations/missing']) {
       const response = await app.inject({
         url,
-        headers: { cookie: `${config.identity.cookieName}=${token}` }
+        headers: token ? { cookie: `${config.identity.cookieName}=${token}` } : {}
       });
       expect(response.statusCode).toBe(404);
       expect(response.json().error.code).toBe('NOT_FOUND');
+      expect(response.headers['set-cookie']).toBeUndefined();
     }
 });
 

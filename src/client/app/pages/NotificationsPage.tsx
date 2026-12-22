@@ -1,4 +1,5 @@
 import { StateIcon } from '@keeco/components/basic/StatusNotice';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -71,6 +72,7 @@ function NotificationsPage() {
       <NotificationList
         signedIn={signedIn}
         items={items}
+        unreadCount={notifications.data?.unreadCount ?? 0}
         loading={notifications.isLoading || notifications.isFetching}
         error={Boolean(notifications.error)}
         onRetry={() => void notifications.refetch()}
@@ -85,6 +87,7 @@ function NotificationsPage() {
 function NotificationList({
   signedIn,
   items,
+  unreadCount,
   loading,
   error,
   onRetry,
@@ -94,6 +97,7 @@ function NotificationList({
 }: {
   signedIn: boolean;
   items: AppNotificationView[];
+  unreadCount: number;
   loading: boolean;
   error: boolean;
   onRetry: () => void;
@@ -101,14 +105,7 @@ function NotificationList({
   canMarkRead: boolean;
   onMarkRead: (id: string) => Promise<AppNotificationReadReceipt>;
 }) {
-  if (!signedIn)
-    return (
-      <ContentState
-        layout="fill"
-        title={interfaceCopy('登录后查看通知')}
-        actions={<Link to="/login">{interfaceCopy('前往登录')}</Link>}
-      />
-    );
+  if (!signedIn) return <GuestAccessEmpty description={interfaceCopy('登录后查看通知')} />;
   if (loading && items.length === 0)
     return <ContentState layout="fill" busy title={interfaceCopy('正在加载通知')} />;
   if (error && items.length === 0)
@@ -134,6 +131,11 @@ function NotificationList({
     );
   return (
     <div className="app-notifications-results" aria-busy={loading}>
+      {unreadCount > 0 && (
+        <p className="app-notifications-unread-summary" role="status">
+          {interfaceCopy('共 {{v0}} 条未读', { v0: String(unreadCount) })}
+        </p>
+      )}
       {error ? (
         <Alert
           type="error"

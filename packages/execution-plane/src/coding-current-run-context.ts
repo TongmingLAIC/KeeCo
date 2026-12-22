@@ -1,4 +1,8 @@
-import { budgetedRunResultView, hasToolResultFailure } from './tool-result-preview.js';
+import {
+  budgetedRunResultView,
+  hasToolResultFailure,
+  workspaceSearchPreview
+} from './tool-result-preview.js';
 import { toolEvidenceOwner } from '@keeco/plugins/sessions';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { currentCapabilityId } from '@keeco/contracts';
@@ -89,7 +93,11 @@ export function codingResultView(evidence: RunToolEvidence): string | null {
   if (tool === 'workspace.files.read') shrink(receipt, 'text');
   if (tool === 'workspace.files.list') shrink(receipt, 'entries');
   if (tool === 'workspace.files.glob') shrink(receipt, 'paths');
-  if (tool === 'workspace.files.search') shrink(receipt, 'hits');
+  if (tool === 'workspace.files.search') {
+    shrink(receipt, 'hits');
+    if (omitted.includes('hits') && !hasToolResultFailure(value))
+      receipt.searchPreview = workspaceSearchPreview(value.hits);
+  }
   if (tool === 'git.diff') shrink(receipt, 'patch');
   if (['git.log', 'git.status'].includes(tool)) shrink(receipt, 'entries');
   const shrinkOutput = (result: Record<string, unknown>, prefix = '') => {
@@ -128,7 +136,10 @@ export function codingResultView(evidence: RunToolEvidence): string | null {
 }
 
 /** Exact source receipts stay in the run ledger. No summary can grant permission or assert success. */
-export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
+export function codingCurrentRunStrategy(
+  runs: Runs,
+  readable?: ReadonlySet<string>
+): AgentContextStrategy {
   const current = async (request: AgentReferenceRequest) => {
     request.signal?.throwIfAborted();
     const run = await runs.getRun(request.runId);
@@ -184,6 +195,7 @@ export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
         const name = calls.get(result.toolCallId!)?.name;
         return (
           name !== undefined &&
+          (!readable || readable.has(name)) &&
           (TOOLS.has(currentCapabilityId(name)) ||
             (request.toolResultBudget && canPreviewRunResult(name))) &&
           utf8ByteLength(result.content) >= 2048 &&
@@ -255,6 +267,7 @@ export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
         const evidence = await runs.readToolEvidence?.(run.id, entry.reference);
         if (
           !evidence ||
+          (readable && !readable.has(evidence.tool)) ||
           entry.reference !== evidence.callId ||
           digest(evidence) !== entry.sourceDigest ||
           historyContentDigest(evidence.result.content) !== entry.digest ||
@@ -280,6 +293,9 @@ export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
 
 export const automaticCodingContextStrategy = (
   runs: Runs,
-  domains: readonly AgentContextStrategy[] = []
+  domains: readonly AgentContextStrategy[] = [],
+  readable?: ReadonlySet<string>
 ): AgentContextStrategy =>
-  workingSetStrategy([codingCurrentRunStrategy(runs), ...domains], { id: 'automatic-history-v1' });
+  workingSetStrategy([codingCurrentRunStrategy(runs, readable), ...domains], {
+    id: 'automatic-history-v1'
+  });

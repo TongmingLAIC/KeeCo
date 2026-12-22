@@ -56,6 +56,7 @@ export interface BridgedRunRouterOptions {
    * cannot, a bridge-sealed run waits for an owner that can.
    */
   readonly sessionPersistence?: () => boolean;
+  readonly localTimeAtStart?: (startedAt: Date) => string;
   /** Null means an invalid seal. Undefined leaves work for a ready host. */
   readonly agentOptionsOf: (
     binding: ExecutionBinding
@@ -98,6 +99,8 @@ export interface BridgedRunRouterOptions {
    * API's `api:`/`api-` convention so mapping rows stay namespaced per host.
    */
   readonly prefix?: string;
+  /** Wake the session scheduler after the terminal run fact commits. */
+  readonly onSettled?: () => void;
   /** Honest observability (this package owns no monitor): every routing
    *  decision and refusal is reported; the hook must not throw. */
   readonly onRoute?: (runId: string, outcome: BridgedRunRoute | 'refused', note?: string) => void;
@@ -119,6 +122,13 @@ export interface BridgedRunRouter {
 
 export function createBridgedRunRouter(options: BridgedRunRouterOptions): BridgedRunRouter {
   const prefix = options.prefix ?? 'personal-local';
+  const settled = (): void => {
+    try {
+      options.onSettled?.();
+    } catch {
+      // A missed wake is recovered by the scheduler, never by retrying the committed settlement.
+    }
+  };
   const note = (runId: string, outcome: BridgedRunRoute | 'refused', text?: string): void => {
     try {
       options.onRoute?.(runId, outcome, text);
@@ -162,6 +172,7 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
         }
       }
     }
+    if (refused) settled();
     note(
       run.id,
       refused ? 'refused' : 'unrouted',
@@ -192,6 +203,7 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
         { code: verdict.blocked }
       );
     }
+    settled();
   };
 
   return {
@@ -332,6 +344,9 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
       try {
         const input: AgentRunStartInput = {
           agentOptions,
+          ...(options.localTimeAtStart && run.input.sessionContext
+            ? { localTimeAtStart: options.localTimeAtStart(run.createdAt) }
+            : {}),
           executionGeneration: run.leaseGeneration,
           ...(run.binding ? { executionBinding: run.binding } : {}),
           ...(run.input.sessionContext

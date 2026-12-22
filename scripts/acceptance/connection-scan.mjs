@@ -28,6 +28,7 @@ try {
     entry,
     `
 import React from 'react'; import {createRoot} from 'react-dom/client';
+import {MemoryRouter} from 'react-router-dom';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {ComponentsProvider, theme} from '@keeco/components/basic';
 import {applyThemeToDocument} from '@keeco/shared/theme';
@@ -35,13 +36,15 @@ import {appSiteStyle,appDarkSiteStyle} from '${client}/app/siteConfig.ts';
 import {setupI18n} from '${client}/shared/i18n.ts'; await setupI18n('zh-CN');
 import {SystemScanDialog} from '@keeco/plugins/connections/client/SystemScanDialog';
 import {MobileHomeActions} from '${client}/app/desktop/MobileHomeActions.tsx';
-import '${client}/app/workspace/MobileNavigation.css';
-import {AccountConnectionCode} from '${client}/app/pages/AccountConnectionCode.tsx';
+import {MobileTopBar} from '@keeco/components/mobile/MobileTopBar';
+import '${client}/app/desktop/MobileHome.css';
+import {AccountConnectionCode} from '@keeco/plugins/connections/client/AccountConnectionCode';
 import DeviceAuthorizationPage from '@keeco/plugins/connections/client/DeviceAuthorizationPage';
 const view=new URLSearchParams(location.search).get('view');
 const dark=matchMedia('(prefers-color-scheme: dark)').matches;
 applyThemeToDocument(dark?appDarkSiteStyle:appSiteStyle,dark?'dark':'light');
-createRoot(document.getElementById('root')).render(<ComponentsProvider theme={{algorithm:dark?theme.darkAlgorithm:theme.defaultAlgorithm}}><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{view==='cloud'?<AccountConnectionCode/>:view==='enterprise'?<DeviceAuthorizationPage/>:view==='menu'?<div className="mobile-session-home"><header className="home-mobile-header"><span/><h1 className="home-mobile-header-title">KeeCo</h1><MobileHomeActions/></header></div>:<SystemScanDialog open startCamera={false} onClose={()=>{window.__closed=true}}/>}</QueryClientProvider></ComponentsProvider>);
+const home = <MemoryRouter><div className="mobile-session-home"><MobileTopBar className="home-mobile-header" title="KeeCo" actions={<MobileHomeActions/>}/></div></MemoryRouter>;
+createRoot(document.getElementById('root')).render(<ComponentsProvider theme={{algorithm:dark?theme.darkAlgorithm:theme.defaultAlgorithm}}><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{view==='cloud'?<AccountConnectionCode/>:view==='enterprise'?<DeviceAuthorizationPage/>:view==='menu'?home:<SystemScanDialog open startCamera={false} onClose={()=>{window.__closed=true}}/>}</QueryClientProvider></ComponentsProvider>);
 `
   );
   const html = `<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui}*{box-sizing:border-box}</style></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`;
@@ -171,9 +174,17 @@ createRoot(document.getElementById('root')).render(<ComponentsProvider theme={{a
     page.on('pageerror', (error) => report.pageErrors.push(error.message));
     await page.goto(`${origin}/__scan?view=menu`);
     await page.getByRole('button', { name: '添加', exact: true }).click();
-    assert.equal(await page.getByRole('menuitem').count(), 1);
-    await page.screenshot({ path: join(output, `menu-${width}.png`) });
-    await page.getByRole('menuitem', { name: '扫一扫' }).click();
+    const menu = page.getByRole('menu');
+    const scan = menu.getByRole('menuitem', { name: '扫一扫' });
+    await scan.click({ trial: true });
+    assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), [
+      '扫一扫',
+      '新建项目',
+      '新建会话',
+      '搜索'
+    ]);
+    await page.screenshot({ path: join(output, `menu-${width}.png`), animations: 'disabled' });
+    await scan.click();
     const confirmation = page.getByRole('dialog', { name: '连接账号' });
     await confirmation.getByText('本人账号', { exact: true }).waitFor();
     assert.deepEqual(await confirmation.locator('dl dt').allTextContents(), [

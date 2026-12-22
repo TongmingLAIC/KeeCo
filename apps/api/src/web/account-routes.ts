@@ -1,7 +1,6 @@
 import { keyAccess, keyCatalog } from '../gateway-key-models.js';
 import { messagingApplications } from '@keeco/plugins/composition/messaging-applications';
-import { starmapPackage } from '@keeco/plugins/starmap';
-import { monitorPackage } from '@keeco/plugins/monitor';
+import { personalOnlyBundle } from '../session-product-catalog.js';
 import type { Principal } from '@keeco/contracts';
 import { localizedAsset } from '@keeco/contracts';
 import { enterpriseAgentGraphCheck } from '../enterprise-member-agents.js';
@@ -16,7 +15,13 @@ import { PluginUnavailableError } from '../plugin-errors.js';
 import { feishuDirectoryAuthority } from '../web-feishu-installation.js';
 import { ExecutionPublicationService, SqlExecutionPublicationStore } from '@keeco/agent-runtime';
 import { EnterpriseCodeService, OrgSyncService } from '@keeco/identity';
-import { GatewaySecurityPolicyService, type CatalogActor } from '@keeco/model-gateway';
+import {
+  GatewaySecurityPolicyService,
+  resolveAuthorizedModelById,
+  resolveDefaultModelIdentifier,
+  type CatalogActor,
+  type ModelPrincipal
+} from '@keeco/model-gateway';
 import { pgPluginPlatformStore, type StandardActor } from '@keeco/plugin-platform';
 import { SkillImportService } from '@keeco/plugins/skills';
 import { postgresEngine } from '@keeco/storage';
@@ -27,6 +32,7 @@ import { shippedSkillOffers } from '@keeco/plugins/composition/skill-offers';
 import type { FastifyRequest } from 'fastify';
 import { registerAccountQuotaRoutes } from '../account-quotas.js';
 import { registerAgentConvRoutes } from '../agent-conversations.js';
+import { registerAgentAuthoringAssistRoutes } from '../agent-authoring-assist.js';
 import {
   AgentRuntimeSessionStore,
   AgentRuntimeTrigger,
@@ -367,6 +373,45 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
             pool,
             resolveActor: host.actor
           });
+          // Agent authoring assist (create-studio ✦ AI 自动创建): suggestions only —
+          // no persistence on this surface, save/publish stays behind the ordinary
+          // manual-creation gates. Same RBAC verb as manual creation, re-checked at
+          // every model dispatch.
+          if (agentPlatform && catalogStore && modelPolicy) {
+            registerAgentAuthoringAssistRoutes(app, {
+              ...(d.sessionModelCall ? { modelCall: d.sessionModelCall } : {}),
+              resolveActor: async (request) => {
+                const principal = request.sessionPrincipal;
+                return principal
+                  ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+                  : null;
+              },
+              authorize: (actor, permission) =>
+                hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+              resolveDefaultModel: async (actor) => {
+                const principal: ModelPrincipal = {
+                  tenantId: actor.tenantId,
+                  userId: actor.userId
+                };
+                const identifier = await resolveDefaultModelIdentifier(
+                  catalogStore,
+                  modelPolicy,
+                  principal
+                );
+                if (!identifier) return null;
+                const binding = await resolveAuthorizedModelById(
+                  catalogStore,
+                  modelPolicy,
+                  principal,
+                  identifier
+                );
+                return {
+                  modelIdentifier: binding.model.id,
+                  ingressProtocol: binding.route.protocol
+                };
+              }
+            });
+          }
           // Enterprise codes (D8 ToB entry): issue/revoke/list for
           // organization admins, public resolve, authenticated redeem.
           if (pool) {
@@ -431,7 +476,6 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
     }
   }
   registerAuthRoutes(app, {
-    initializeAccount: async (owner) => d.residentAgents?.initialize(owner),
     unavailableFeatures: () => unavailableHostFeatures(app),
     // §6 GET /api/v1/me 附带统一主体视图（PrincipalView）。
     unifiedPrincipalView: async (request: FastifyRequest) => {
@@ -617,10 +661,22 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
             : null;
         }
       );
-    d.resolveCommunity = async (request) => {
+    d.resolveCommunity = async (request, mode) => {
       const actor = await pluginActor(request);
       if (!actor) throw new CommunityError(401, '请先登录 KeeCo。');
       try {
+        const proof = request.sessionPrincipal?.accountAuthentication;
+        if (
+          mode !== 'installed' &&
+          proof?.kind === 'account-session' &&
+          request.headers['x-keeco-credential-audience'] !== 'management' &&
+          !managementRequestContext.getStore()?.scope &&
+          d.nativePluginAdmission
+        ) {
+          const owner = await pgAccountPluginContext(pool!, proof.accountId);
+          if (owner?.tenantId === actor.tenantId && owner.userId === actor.subjectId)
+            await d.nativePluginAdmission.resolve(proof, 'linkee-community');
+        }
         await captureAccountPlugin('linkee-community', {
           tenantId: actor.tenantId,
           userId: actor.subjectId
@@ -691,16 +747,8 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
       builtins: [
         linkeeMemOffer,
         ...shippedSkillOffers,
-        ...[
-          ...accountBundles,
-          ...nativeBundles.filter(
-            (bundle) =>
-              bundle.supply.packageKey === starmapPackage ||
-              bundle.supply.packageKey === monitorPackage ||
-              bundle.supply.packageKey === '@keeco/plugins/permission-control' ||
-              bundle.supply.packageKey === '@keeco/plugins/model-routing'
-          )
-        ].map((bundle) => ({
+        ...[...accountBundles, ...nativeBundles].map((bundle) => ({
+          personalOnly: personalOnlyBundle(bundle, nativeBundles),
           key: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
           bundle,
           presentation: async (actor: StandardActor) =>

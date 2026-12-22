@@ -20,7 +20,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   window.sessionStorage.clear();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 function persist(key: string, text: string, extra: Record<string, unknown> = {}) {
   window.sessionStorage.setItem(
@@ -86,6 +86,65 @@ describe('submission recovery after reload', () => {
     await act(() => vi.advanceTimersByTimeAsync(15_000));
     expect(screen.getByRole('button', { name: '打开会话' })).toBeTruthy();
     expect(mocks.status).toHaveBeenCalledTimes(2);
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+  it('recovers the original mobile receipt through temporary 503s and pending reads', async () => {
+    vi.useFakeTimers();
+    persist('mobile-transient:new', '原请求');
+    mocks.status
+      .mockRejectedValueOnce(new ApiError(503, 'unavailable'))
+      .mockResolvedValueOnce({ status: 'pending' })
+      .mockRejectedValueOnce(new ApiError(503, 'unavailable'))
+      .mockResolvedValueOnce({ status: 'accepted', sessionId: 'received' });
+    const confirmed = vi.fn();
+    render(
+      <SubmissionRecovery
+        mobile
+        submissionKey="mobile-transient:new"
+        busy={false}
+        onConfirmed={confirmed}
+        onAccepted={vi.fn()}
+      />
+    );
+    await act(() => vi.advanceTimersByTimeAsync(9999));
+    expect(confirmed).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: '打开会话' })).toBeTruthy();
+    expect(mocks.status.mock.calls).toEqual(Array(4).fill(['server-issued-submission-token']));
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(mocks.draft).not.toHaveBeenCalled();
+  });
+  it.each([
+    [503, 4],
+    [403, 1]
+  ])('bounds mobile receipt checks on status %i', async (status, reads) => {
+    vi.useFakeTimers();
+    const submissionKey = `mobile-error-${status}:new`;
+    persist(submissionKey, '原请求');
+    mocks.status.mockRejectedValue(new ApiError(status, 'unavailable'));
+    render(
+      <SubmissionRecovery mobile submissionKey={submissionKey} busy={false} onAccepted={vi.fn()} />
+    );
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(mocks.status).toHaveBeenCalledTimes(reads);
+    expect(screen.getByText('暂未确认送达')).toBeTruthy();
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(mocks.draft).not.toHaveBeenCalled();
+  });
+  it('cancels a delayed mobile receipt check when the submission changes', async () => {
+    vi.useFakeTimers();
+    persist('mobile-abort:new', '原请求');
+    mocks.status.mockRejectedValueOnce(new ApiError(503, 'unavailable'));
+    const view = (key: string) => (
+      <SubmissionRecovery mobile submissionKey={key} busy={false} onAccepted={vi.fn()} />
+    );
+    const { rerender } = render(view('mobile-abort:new'));
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    rerender(view('another:new'));
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(mocks.status).toHaveBeenCalledOnce();
+    expect(screen.queryByText('暂未确认送达')).toBeNull();
     expect(mocks.submit).not.toHaveBeenCalled();
   });
   it('does not turn a confirmed delivery back into a retry on reload', () => {

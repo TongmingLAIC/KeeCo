@@ -38,6 +38,9 @@ describe('formatAxisValue', () => {
     expect(formatAxisValue(13_000, 'cost')).toBe('￥1.3万');
     expect(formatAxisValue(1_250, 'cost')).toBe('￥1.3K');
     expect(formatAxisValue(5_000, 'requests')).toBe('5.0K');
+    expect(formatAxisValue(9_951, 'cost')).toBe('￥1.0万');
+    expect(formatAxisValue(99_999_500, 'cost')).toBe('￥1.0亿');
+    expect(formatAxisValue(999_950, 'requests')).toBe('1.0M');
   });
 });
 

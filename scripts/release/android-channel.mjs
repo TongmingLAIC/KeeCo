@@ -160,11 +160,13 @@ async function verifyMenuQr(origin, apkUrl, work) {
     }
 
     await menuTrigger.click();
-    await page.getByRole('menuitem', { name: /^(?:应用程序|Applications)$/ }).hover();
-    await page.getByRole('menuitem', { name: 'Android', exact: true }).hover();
+    // Loading the catalogs repositions the flyout under a stationary pointer.
+    await page.getByRole('menuitem', { name: /^(?:应用程序|Applications)$/ }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'Android', exact: true }).press('ArrowRight');
     const link = page
       .getByRole('menu', { name: 'Android', exact: true })
       .getByRole('menuitem', { name });
+    await link.hover({ trial: true });
     if ((await link.getAttribute('href')) !== apkUrl) {
       throw new Error(`The Applications menu must link to ${apkUrl}.`);
     }

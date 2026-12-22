@@ -9,6 +9,7 @@ const docsSectionByGroup: Record<AdminNavigationGroupKey, string> = {
   workbench: 'workbench',
   'ai-resources': 'ai-resources',
   'agent-apps': 'agent-apps',
+  monitoring: 'agent-apps',
   organization: 'organization',
   devices: 'operations',
   operations: 'operations',
@@ -22,6 +23,7 @@ const docsSectionByGroup: Record<AdminNavigationGroupKey, string> = {
 const docsSectionOverrides: Record<AdminNavigationView, Record<string, string>> = {
   center: {},
   tenant: {
+    traces: 'ai-resources',
     'interaction-endpoints': 'organization',
     'interaction-devices': 'organization',
     'node-pairing': 'organization',

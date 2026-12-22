@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -99,6 +100,16 @@ export function RepositoryCloneRecovery({
       >
         <p>
           {job.repository} · {job.destination}
+        </p>
+        <p>
+          {interfaceCopy('创建于：')}
+          <time dateTime={job.createdAt}>{formatDateTime(job.createdAt)}</time>
+          {job.updatedAt !== job.createdAt && (
+            <>
+              {interfaceCopy(' · 最近进展：')}
+              <time dateTime={job.updatedAt}>{formatDateTime(job.updatedAt)}</time>
+            </>
+          )}
         </p>
         <p>
           {interfaceCopy(

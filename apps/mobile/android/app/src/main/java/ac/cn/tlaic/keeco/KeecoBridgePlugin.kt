@@ -182,8 +182,9 @@ class KeecoBridgePlugin : Plugin() {
          * any pending back intent as UNKNOWN (its consulted document is
          * going away).
          */
-        private fun onMainFrameNavigationStarted() {
+        private fun onMainFrameNavigationStarted(view: WebView) {
             synchronized(frameStateLock) {
+                if (channelWebView !== view) return
                 frameGeneration += 1
                 mainFrameLoadState = MainFrameLoadState.LOADING
                 mainFrameReplyProxy = null
@@ -193,8 +194,10 @@ class KeecoBridgePlugin : Plugin() {
         }
 
         /** Called when the (main-frame) document finished committing. */
-        private fun onMainFrameLoadFinished() {
-            synchronized(frameStateLock) { mainFrameLoadState = MainFrameLoadState.LOADED }
+        private fun onMainFrameLoadFinished(view: WebView) {
+            synchronized(frameStateLock) {
+                if (channelWebView === view) mainFrameLoadState = MainFrameLoadState.LOADED
+            }
         }
 
         /** Called from onPostMessage AFTER the exact origin/main-frame checks. */
@@ -294,6 +297,38 @@ class KeecoBridgePlugin : Plugin() {
         }
 
         private fun pushImeVisibility(open: Boolean) {
+            pushEvent(org.json.JSONObject().put("kind", "ime.visibility").put("open", open))
+        }
+
+        internal fun pushSessionChange(preview: Boolean) {
+            pushEvent(org.json.JSONObject().put("kind", if (preview) "session.preview" else "session.changed"))
+        }
+
+        internal fun pushTodoOpened() {
+            pushEvent(org.json.JSONObject().put("kind", "todo.opened"))
+        }
+
+        internal fun pushShareAvailable() {
+            pushEvent(org.json.JSONObject().put("kind", "share.available"))
+        }
+
+        internal fun pushAssistantAvailable() {
+            pushEvent(org.json.JSONObject().put("kind", "assistant.available"))
+        }
+
+        internal fun pushSystemEntry(view: WebView?, detail: String, remaining: Long): Boolean {
+            // The relay runs on the main thread. Only deliver to the already verified, loaded document.
+            val proxy = synchronized(frameStateLock) {
+                if (view == null || channelWebView !== view || mainFrameLoadState != MainFrameLoadState.LOADED)
+                    return false
+                mainFrameReplyProxy ?: return false
+            }
+            val event = org.json.JSONObject().put("kind", "launcher.entry").put("detail", detail)
+                .put("until", System.currentTimeMillis() + remaining)
+            return runCatching { proxy.postMessage(org.json.JSONObject().put("__keecoEvent", event).toString()) }.isSuccess
+        }
+
+        private fun pushEvent(event: org.json.JSONObject) {
             val proxy: JavaScriptReplyProxy?
             val generation: Long
             synchronized(frameStateLock) {
@@ -301,9 +336,6 @@ class KeecoBridgePlugin : Plugin() {
                 generation = frameGeneration
             }
             if (proxy == null) return
-            val event = org.json.JSONObject()
-                .put("kind", "ime.visibility")
-                .put("open", open)
             postPush(org.json.JSONObject().put("__keecoEvent", event).toString(), generation, proxy)
         }
 
@@ -318,7 +350,28 @@ class KeecoBridgePlugin : Plugin() {
               var pending = {};
               var listeners = [];
               var cleanupSequence = 0;
+              var pendingEntry;
+              function systemEntry(entry) {
+                if (['draftPhoto', 'draftPhotos', 'draftFile'].indexOf(entry.detail) < 0) return;
+                pendingEntry = entry;
+                var tries = 0;
+                function deliver() {
+                  if (pendingEntry !== entry || Date.now() >= entry.until || ++tries > 100) return;
+                  if (!document.hidden && !window.dispatchEvent(new CustomEvent('keeco:system-entry', {
+                    cancelable: true, detail: entry.detail
+                  }))) {
+                    pendingEntry = null;
+                    return;
+                  }
+                  setTimeout(deliver, 200);
+                }
+                deliver();
+              }
+              document.addEventListener('visibilitychange', function () {
+                if (document.hidden) pendingEntry = null;
+              });
               window.__keecoNativeBridge = {
+                changeHints: true,
                 request: function (envelope) {
                   return new Promise(function (resolve, reject) {
                     try {
@@ -355,7 +408,21 @@ class KeecoBridgePlugin : Plugin() {
                 var parsed;
                 try { parsed = JSON.parse(raw); } catch (e) { return; }
                 if (parsed && parsed.__keecoEvent) {
-                  for (var i = 0; i < listeners.length; i++) listeners[i](parsed.__keecoEvent);
+                  if (parsed.__keecoEvent.kind === 'launcher.entry') {
+                    systemEntry(parsed.__keecoEvent);
+                    return;
+                  }
+                  if (parsed.__keecoEvent.kind === 'share.available') {
+                    window.dispatchEvent(new Event('keeco:share-available'));
+                    return;
+                  }
+                  if (parsed.__keecoEvent.kind === 'assistant.available') {
+                    window.dispatchEvent(new Event('keeco:assistant-available'));
+                    return;
+                  }
+                  listeners.slice().forEach(function (listener) {
+                    try { listener(parsed.__keecoEvent); } catch (error) {}
+                  });
                   return;
                 }
                 if (parsed && parsed.key && pending[parsed.key]) {
@@ -568,13 +635,13 @@ class KeecoBridgePlugin : Plugin() {
          */
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             super.onPageStarted(view, url, favicon)
-            onMainFrameNavigationStarted()
+            onMainFrameNavigationStarted(view)
         }
 
         /** The document committed; from here a loaded page exists to consult. */
         override fun onPageFinished(view: WebView, url: String) {
             super.onPageFinished(view, url)
-            onMainFrameLoadFinished()
+            onMainFrameLoadFinished(view)
         }
 
         override fun shouldOverrideUrlLoading(

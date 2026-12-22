@@ -4,12 +4,15 @@ import {
   apiGet,
   apiQuery,
   apiRemove,
+  apiRequest,
   apiUpdate,
   apiUpsert
 } from '@keeco/shared/api/client';
 import {
   type WorkflowSecurityMaterial,
   type Agent,
+  type AgentDeletionCounts,
+  type AgentDeletionSummary,
   type AgentDraft,
   type AuthorizationGroup,
   type EditorDocument,
@@ -53,8 +56,28 @@ export const agentLifecycleApi = {
     boundWorkflowId?: string | null;
     avatarRef?: string | null;
   }) => apiCommand<Agent>('/api/v1/agents', body),
+  /** ✦ AI 自动创建: suggestions only — the caller backfills the form, never persists. */
+  authoringAssist: (
+    body: import('@keeco/contracts').AgentAuthoringAssistRequest,
+    options?: { signal?: AbortSignal | null }
+  ) =>
+    apiCommand<import('@keeco/contracts').AgentAuthoringAssistResponse>(
+      '/api/v1/agents/authoring-assist',
+      body,
+      options
+    ),
   getAgent: (agentId: string) =>
     apiQuery<Agent>('/api/v1/agents/detail', { query: { agentId: agentId } }),
+  getDeletionPreview: (agentId: string) =>
+    apiQuery<AgentDeletionCounts>('/api/v1/agents/deletion-preview', {
+      query: { agentId: agentId }
+    }),
+  /** Server requires confirm=true; without it the route answers 409 with the preview counts. */
+  deleteAgent: (agentId: string) =>
+    apiRequest<AgentDeletionSummary>('/api/v1/agents', {
+      method: 'DELETE',
+      query: { agentId: agentId, confirm: 'true' }
+    }),
   bindWorkflow: (agentId: string, workflowId: string) =>
     apiUpsert<Agent>(
       '/api/v1/agents/bound-workflow/upsert',
@@ -257,6 +280,8 @@ function normalizeEditorDocument(editor: DraftEditorDocument): DraftEditorDocume
 export type {
   WorkflowSecurityMaterial,
   Agent,
+  AgentDeletionCounts,
+  AgentDeletionSummary,
   AgentDraft,
   EditorNodeView,
   EditorViewport,

@@ -265,12 +265,22 @@ export class LocalProjectEnvironments {
       throw unavailable('依赖环境记录无效。');
     return join(this.directory, id);
   }
-  private inputs(snapshot: CodeSnapshot, root: string): DependencyInputs {
-    const at = (name: string) =>
-      snapshot.files.find((file) => file.path === (root ? `${root}/${name}` : name));
-    if (at('npm-shrinkwrap.json')) throw invalid('当前依赖准备尚不支持 npm-shrinkwrap.json。');
-    const packageJson = at('package.json')?.bytes,
-      lockfile = at('package-lock.json')?.bytes;
+  private manifestPaths(root: string) {
+    return ['package.json', 'package-lock.json', 'npm-shrinkwrap.json'].map((name) =>
+      root ? `${root}/${name}` : name
+    );
+  }
+  private async readInputs(actor: ProjectActor, projectId: string, root: string) {
+    return this.inputs(
+      await this.files.sourceInputs(actor, projectId, this.manifestPaths(root)),
+      root
+    );
+  }
+  private inputs(files: CodeSnapshot['files'], root: string): DependencyInputs {
+    const [packageJson, lockfile, shrinkwrap] = this.manifestPaths(root).map(
+      (path) => files.find((file) => file.path === path)?.bytes
+    );
+    if (shrinkwrap) throw invalid('当前依赖准备尚不支持 npm-shrinkwrap.json。');
     if (!packageJson || !lockfile)
       throw invalid('请先在项目中保存 package.json 和 package-lock.json。');
     return { root, packageJson, lockfile };
@@ -330,8 +340,7 @@ export class LocalProjectEnvironments {
     query: { root?: string | undefined } = {}
   ): Promise<ProjectEnvironmentReview> {
     const root = projectEnvironmentQuerySchema.parse(query).root ?? '';
-    const snapshot = await this.files.snapshot(actor, projectId);
-    const plan = this.inspect(this.inputs(snapshot, root));
+    const plan = this.inspect(await this.readInputs(actor, projectId, root));
     const stored = (await this.records(actor, projectId, { root }))[0];
     return {
       root,
@@ -393,10 +402,9 @@ export class LocalProjectEnvironments {
     return this.db.coordinate(`project-environment:${input.projectId}`, async () => {
       signal.throwIfAborted();
       await input.validate();
-      const snapshot = await this.files.snapshot(input.actor, input.projectId);
+      const inputs = await this.readInputs(input.actor, input.projectId, root);
       const ownerId = await this.files.ownerId(input.actor, input.projectId);
-      const inputs = this.inputs(snapshot, root),
-        plan = this.inspect(inputs);
+      const plan = this.inspect(inputs);
       if (plan.digest !== parsed.expectedDigest) throw stale();
       const prior = (
         await this.db.query(
@@ -518,9 +526,7 @@ export class LocalProjectEnvironments {
           });
         }
         await validate();
-        const current = this.inspect(
-          this.inputs(await this.files.snapshot(input.actor, input.projectId), root)
-        );
+        const current = this.inspect(await this.readInputs(input.actor, input.projectId, root));
         if (current.digest !== plan.digest) throw stale();
         signal.throwIfAborted();
         record.totalBytes = archives.reduce((sum, archive) => sum + archive.bytes.length, 0);
@@ -565,7 +571,7 @@ export class LocalProjectEnvironments {
       if (!selected) return undefined;
       if (selected.record.status !== 'prepared')
         throw unavailable('项目依赖尚未准备完成，请先检查依赖环境状态。');
-      const inputs = this.inputs(snapshot, selected.record.root),
+      const inputs = this.inputs(snapshot.files, selected.record.root),
         plan = this.inspect(inputs);
       if (plan.digest !== selected.record.digest) throw stale();
       return this.load(selected, inputs);

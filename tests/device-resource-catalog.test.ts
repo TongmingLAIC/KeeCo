@@ -27,20 +27,31 @@ function deviceCatalog(kind: 'organization' | 'team' = 'organization') {
   let allowed = true;
   let groupsUnavailable = false;
   let releaseGranted = true;
+  let resourceGranted = true;
   let revokeReleaseWhileReading = false;
   const query = vi.fn(async (sql: string, parameters: string[]) => {
     if (sql.includes('identity_device_credential_generations'))
       return { rows: proved ? [{ account_id: accountId }] : [] };
+    if (sql.includes('JOIN enterprise_resource_grants'))
+      return {
+        rows: [
+          { kind: 'Skill', id: skillId, grant_id: newEntityId() },
+          { kind: 'Mcp', id: mcpId, grant_id: newEntityId() },
+          ...(resourceGranted ? [{ kind: 'Agent', id: grantedAgent, grant_id: newEntityId() }] : [])
+        ]
+      };
+    if (sql.includes('FROM identity_accounts a')) return { rows: [{ account_id: accountId }] };
     if (sql.includes('FROM identity_account_memberships')) return { rows: members };
     if (sql.includes('JOIN agent_center_grants'))
       return {
-        rowCount: Number(
+        rows:
           releaseGranted &&
-            parameters[0] === tenantId &&
-            parameters[1] === releaseId &&
-            parameters[2] === memberId &&
-            parameters[3] === grantedAgent
-        )
+          parameters[0] === tenantId &&
+          parameters[1]?.includes(releaseId) &&
+          parameters[2] === memberId &&
+          parameters[3]?.includes(grantedAgent)
+            ? [{ id: releaseId }]
+            : []
       };
     throw Error('Unexpected catalog query');
   });
@@ -67,7 +78,12 @@ function deviceCatalog(kind: 'organization' | 'team' = 'organization') {
         canonicalSpec: {
           metadata: { name: agentId === grantedAgent ? 'Granted agent' : 'Private agent' }
         },
-        release: { id: releaseId, agentId, audience: 'store' }
+        release: {
+          id: agentId === grantedAgent ? releaseId : newEntityId(),
+          tenantId,
+          agentId,
+          audience: 'store'
+        }
       })
     } as unknown as DeviceResourceOptions['lifecycle'],
     agents: {
@@ -109,6 +125,9 @@ function deviceCatalog(kind: 'organization' | 'team' = 'organization') {
   return {
     request,
     groupId,
+    revokeResource: () => {
+      resourceGranted = false;
+    },
     revokeReleaseDuringGroupRead: () => {
       revokeReleaseWhileReading = true;
     },
@@ -194,6 +213,24 @@ it('returns only granted agents and reports denied and failed capability reads s
   });
   expect(world.plugins).toHaveBeenCalledTimes(1);
 });
+
+it.each(['team', 'organization'] as const)(
+  'requires current Agent resource access in a %s',
+  async (kind) => {
+    const world = deviceCatalog(kind);
+    world.revokeResource();
+    const response = await world.request('catalog', {});
+    expect(response.statusCode).toBe(200);
+    expect(response.json().agents).toEqual([]);
+    const denied = await world.request('agent', {
+      tenantId: world.tenantId,
+      resourceId: world.grantedAgent,
+      prompt: 'No longer granted'
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(world.createSession).not.toHaveBeenCalled();
+  }
+);
 
 it('includes visible groups from a team hosted on the same KeeCo service', async () => {
   const world = deviceCatalog('team');

@@ -1,6 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
+import { ApiError } from '@keeco/shared/api';
 import { waitForRetry } from '@keeco/shared/api/readRecovery';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState } from 'react';
@@ -65,25 +66,34 @@ export default function SubmissionRecovery({
     }
     let received = false;
     const check = async (signal: AbortSignal) => {
-      if (received || retryLock.current) return;
-      try {
-        let status = await recoverSessionSubmission(submissionKey);
-        // Admission can still be writing the receipt when the bridge times out.
-        for (const delay of [1000, 3000, 6000]) {
-          if (!mobile || status?.status !== 'pending' || retryLock.current) break;
-          await waitForRetry(delay, signal);
-          if (document.visibilityState === 'hidden' || retryLock.current) return;
-          status = await recoverSessionSubmission(submissionKey);
+      if (received) return;
+      // A recovering mobile host and a pending receipt share one read-only retry budget.
+      for (const delay of [0, 1000, 3000, 6000]) {
+        try {
+          if (delay) await waitForRetry(delay, signal);
+          if (
+            signal.aborted ||
+            retryLock.current ||
+            (mobile && document.visibilityState === 'hidden')
+          )
+            return;
+          const status = await recoverSessionSubmission(submissionKey);
+          if (signal.aborted || retryLock.current) return;
+          if (mobile && status?.status === 'pending') continue;
+          if (status?.status === 'accepted' && status.sessionId) {
+            received = true;
+            confirmed.current?.();
+            setRecovery({ ...pending, sessionId: status.sessionId });
+          }
+        } catch (error) {
+          if (mobile && error instanceof ApiError && error.status === 503) continue;
+          if (!signal.aborted && !mobile && !retryLock.current)
+            setRecovery({
+              ...pending,
+              error: interfaceCopy('暂时无法确认发送结果，可重试原请求。')
+            });
         }
-        if (signal.aborted || retryLock.current) return;
-        if (status?.status === 'accepted' && status.sessionId) {
-          received = true;
-          confirmed.current?.();
-          setRecovery({ ...pending, sessionId: status.sessionId });
-        }
-      } catch {
-        if (!signal.aborted && !mobile && !retryLock.current)
-          setRecovery({ ...pending, error: interfaceCopy('暂时无法确认发送结果，可重试原请求。') });
+        return;
       }
     };
     if (mobile) return pollWhileVisible(check, undefined, true);

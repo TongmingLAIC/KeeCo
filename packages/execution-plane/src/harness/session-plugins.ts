@@ -211,7 +211,7 @@ export async function sessionPluginComposition(
                     withBindingCommitGuard
                   )) {
                     const fiber = owner.plugin(adapter);
-                    // It mounts on a tools.load request: that request is the confirmation.
+                    // Discovery already checked the live installation before mounting it.
                     lifecycle?.adapter(fiber, String(adapter.name ?? ''), true);
                     await fiber;
                   }

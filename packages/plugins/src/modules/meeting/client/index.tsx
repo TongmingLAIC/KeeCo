@@ -93,7 +93,7 @@ export function meetingWorkspaceContribution(
 
 export function useMeetingComposerContribution(
   meeting?: UnifiedMeeting,
-  options?: { beforeControls?: ReactNode }
+  options?: { beforeControls?: ReactNode; onOpen?: () => void }
 ): SessionComposerContribution {
   useInterfaceLanguage();
   const binding = useMeetingUIBinding();
@@ -105,7 +105,7 @@ export function useMeetingComposerContribution(
       menuLabel: interfaceCopy('语音与录制'),
       icon: AudioLines,
       newSession: { title: interfaceCopy('会议记录'), query: { meeting: '1' } },
-      onOpen: meeting ? () => meeting.setOpen(true) : undefined
+      onOpen: meeting ? () => meeting.setOpen(true) : options?.onOpen
     },
     controls: meeting ? (
       <>

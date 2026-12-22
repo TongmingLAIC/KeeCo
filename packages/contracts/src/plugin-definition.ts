@@ -12,10 +12,22 @@ export const pluginEntityIdSchema = z
   .string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 
+/**
+ * The bootstrap tenant seeded by the config default (runtime.tenantId,
+ * literal 'local') predates the UUIDv7 entity rule and is shared by the
+ * personal-local desktop host and fresh web installs. Renaming it would have
+ * to sweep every tenant_id column in the PostgreSQL ledger (300+ tables) and
+ * the SQLite domain stores at once, so this one reserved literal stays the
+ * only sanctioned non-UUID tenant owner id. Every other tenant, space,
+ * account and binding id keeps the UUIDv7 invariant without exception.
+ */
+const reservedBootstrapTenantIdSchema = z.literal('local');
+const enterpriseOwnerIdSchema = z.union([pluginEntityIdSchema, reservedBootstrapTenantIdSchema]);
+
 /** Ownership is supplied by the authenticated host, never by a package. */
 export const pluginOwnerSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('local-owner'), id: pluginEntityIdSchema }),
-  z.strictObject({ kind: z.literal('enterprise'), id: pluginEntityIdSchema }),
+  z.strictObject({ kind: z.literal('enterprise'), id: enterpriseOwnerIdSchema }),
   z.strictObject({ kind: z.literal('team'), id: pluginEntityIdSchema }),
   z.strictObject({ kind: z.literal('platform'), id: pluginEntityIdSchema }),
   z.strictObject({
@@ -39,7 +51,9 @@ export const pluginComponentBindingSchema = z.strictObject({
   packageDigest: pluginDigestSchema,
   controlVersion: z.number().int().positive(),
   componentId: z.string().min(1).max(214),
-  resourceId: pluginEntityIdSchema
+  resourceId: pluginEntityIdSchema,
+  /** A host-managed account grant may change independently of the installation. */
+  connectionId: pluginEntityIdSchema.optional()
 });
 export type PluginComponentBinding = z.infer<typeof pluginComponentBindingSchema>;
 
@@ -89,6 +103,8 @@ export function isWithdrawnBuiltinPackage(name: string): boolean {
     name === 'keeco-h2h' ||
     /^@keeco\/(?:plugins\/|bundle-)?lingji-community$/.test(name) ||
     [
+      '@keeco/plugins/ios-wallet',
+      '@keeco/plugins/folders',
       '@keeco/plugins/http-request',
       '@keeco/plugins/device-link',
       '@keeco/plugins/enterprise-link'

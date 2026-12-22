@@ -1,12 +1,14 @@
 import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { tmpdir } from 'node:os';
+import { newEntityId } from '@keeco/ids';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * P19 batch 31 contract: the four endpoints that had no test locator —
  * browser RUM ingress, the legacy ASR stream channel, the automation-task
- * detail read boundary, and the v1 tenant unconfigured model-specs boundary. The ASR
+ * detail read boundary, and the v1 tenant unavailable model-specs boundary. The ASR
  * websocket route only matches upgrade requests (plain GET is a route
  * miss, 404); the upgrade handshake itself is live-verified by
  * 873f8bd83:scripts/acceptance/p19-live-batch31-remaining-faces.mjs.
@@ -14,6 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
@@ -23,8 +26,15 @@ const databaseConfig = resolve(
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('batch 31 gap-endpoint contracts (PostgreSQL + identity)', () => {
-  it('serves rum ingress, automation detail boundary, unconfigured model-specs boundary, and the asr-stream route miss', async () => {
-    const { app, identity, accounts, config } = await accountWorld(cleanup, 'api_contract');
+  it('serves rum ingress, automation detail boundary, unavailable model-specs boundary, and the asr-stream route miss', async () => {
+    const upstream = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Hub unavailable'));
+    const { app, identity, accounts, config } = await accountWorld(cleanup, 'api_contract', {
+      modelHub: {
+        origin: 'https://community.test',
+        publicUrl: 'https://community.test/hub/models',
+        cacheFile: resolve(tmpdir(), `keeco-hub-${newEntityId()}.json`)
+      }
+    });
     const built = { app };
     await identity.createUser({
       email: 'member@example.com',
@@ -106,14 +116,14 @@ describePg('batch 31 gap-endpoint contracts (PostgreSQL + identity)', () => {
     expect((await app.inject({ url: '/api/v1/model-specs', headers: authed })).statusCode).toBe(
       403
     );
+    expect(upstream).not.toHaveBeenCalled();
     const specs = await built.app.inject({
       method: 'GET',
       url: '/api/v1/model-specs',
       headers: { cookie: admin, 'x-keeco-credential-audience': 'management' }
     });
-    // This isolated app has no community catalog configured. Its read must
-    // fail explicitly instead of manufacturing an empty successful catalog.
-    expect(specs.statusCode).toBe(503);
+    expect(specs.statusCode, specs.body).toBe(503);
+    expect(upstream).toHaveBeenCalledOnce();
     expect(specs.json().error.code).toBe('community_model_hub_unavailable');
 
     // The ASR stream is a websocket-only route: a plain GET is a route miss

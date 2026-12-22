@@ -134,11 +134,11 @@ it.skipIf(!workflowRoot)(
         selectionToken: chosen.selection.token,
         commandKey: 'source'
       });
+      const { installationId } = await hostPluginBinding(runtime, 'klein');
       expect((await api('/api/v1/ui-plugins')).bindings).toContainEqual(
         expect.objectContaining({ pluginKey: 'keeco.klein', active: true })
       );
       const { selection: author } = await plugin('klein');
-      const { installationId } = await hostPluginBinding(runtime, 'klein');
       let sessionId: string | undefined;
       let lastRun = '';
       const invoke = (name: string, args: object) =>
@@ -410,6 +410,20 @@ it.skipIf(!workflowRoot)(
         ])
       });
 
+      const badReference = structuredClone(workflow);
+      badReference.nodes[0]!.verify.arguments.id.from = 'step_output';
+      await save('workflow.json', badReference);
+      expect(await validate()).toMatchObject({
+        status: 'invalid',
+        errors: [
+          {
+            stage: 'graph',
+            code: 'UNRESOLVED_REFERENCE',
+            detail: 'step_output',
+            hint: expect.stringContaining('"from":"receipt"')
+          }
+        ]
+      });
       await save('workflow.json', workflow);
       expect(await validate()).toMatchObject({ status: 'awaiting_proposal' });
       const unobserved = JSON.parse(JSON.stringify(proposal)) as typeof proposal;

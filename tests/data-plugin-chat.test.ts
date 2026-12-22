@@ -1,4 +1,4 @@
-import { setHostPluginEnabled } from './helpers/host-plugin.js';
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, readFile, writeFile, realpath } from 'node:fs/promises';
@@ -402,6 +402,7 @@ beforeAll(async () => {
   tenantId = login.owner.tenantId;
   userId = login.owner.userId;
   ownerId = login.owner.ownerId;
+  await hostPluginBinding(runtime, 'data');
   const installed = (await get('/api/v1/standard-plugins/installations'))
     .json()
     .find(
@@ -416,10 +417,12 @@ beforeAll(async () => {
   const initial = await applicationPermissions(dataItemId);
   expect(initial.map((item) => item.id).sort()).toEqual([...DATA_APPLICATION_PERMISSIONS].sort());
   expect(initial.every((item) => !item.enabled)).toBe(true);
+  const dependencies = ['documents', 'sessions', 'projects'];
+  for (const key of dependencies) await hostPluginBinding(runtime, key);
   const pluginRows = (await get('/api/v1/standard-plugins/installations')).json();
   // File access belongs to the host; only account-managed bundles have installations.
   expect((await get('/api/v1/files')).statusCode).toBe(200);
-  for (const key of ['documents', 'sessions', 'projects']) {
+  for (const key of dependencies) {
     const row = pluginRows.find(
       (row: { revision: { packageKey: string } }) =>
         row.revision.packageKey === `@keeco/plugins/${key}`

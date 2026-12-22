@@ -7,6 +7,8 @@ import {
   type SessionItemView,
   type ReadRecordedToolActivity
 } from '@keeco/contracts';
+import { mobileDeviceActions } from '@keeco/contracts/mobile-device';
+import { activityText as text } from './activity-text.js';
 const object = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -21,22 +23,22 @@ function decode(value: unknown): unknown {
   }
   return value;
 }
-function text(value: unknown, limit = 300): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const clean = value
-    // Control bytes are intentionally removed from the single-line activity summary.
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f]/gu, ' ')
-    .replace(/\s+/gu, ' ')
-    .trim();
-  return clean ? (clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean) : undefined;
-}
 /** The command a command call ran: one script, or an argv joined with spaces. */
 function commandLine(value: unknown): string | undefined {
   if (Array.isArray(value))
     return value.every((part) => typeof part === 'string') ? value.join(' ') : undefined;
   return typeof value === 'string' ? value : undefined;
 }
+function activityArguments(
+  identity: string,
+  args: Record<string, unknown>
+): Record<string, unknown> {
+  if (identity !== 'device.downloads.start') return args;
+  // Download paths can carry private identifiers. Only the phone reviews the full address.
+  const download = mobileDeviceActions['downloads.start'].safeParse(args);
+  return download.success ? { url: new URL(download.data.url).origin } : {};
+}
+
 /** Calls recorded before a tool declared its own activity. Never add an id here: a tool
  * states its `activity` where it is defined, and that is recorded on each of its calls. */
 const recordedActivities: Readonly<Record<string, SessionActivity['action']>> = {
@@ -79,8 +81,11 @@ export function deriveSessionActivity(
   const p = object(value) ?? {};
   const receipt = object(decode(p.receipt ?? p.detail)) ?? {};
   const envelope = object(decode(receipt.parameters)) ?? {};
-  const args = object(decode(envelope.operation ? envelope.arguments : envelope)) ?? {};
   const identity = text(envelope.operation ?? p.tool ?? p.title, 500) ?? 'unknown';
+  const args = activityArguments(
+    p.tool === 'device.downloads.start' ? p.tool : identity,
+    object(decode(envelope.operation ? envelope.arguments : envelope)) ?? {}
+  );
   const title = text(p.title, 200);
   const output = decode(receipt.output);
   // Only actual settled success may produce a result summary. Never interpret free text as status.

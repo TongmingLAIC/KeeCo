@@ -25,6 +25,11 @@ it('offers actual application authentication on the trusted local root and refus
       }),
       {
         userTerminalHome: join(root, 'home'),
+        repositoryHosting: {
+          github: {
+            transport: { get: async () => ({ status: 200, json: { id: 1, login: 'owner' } }) }
+          }
+        },
         hostKey: {
           state: async () => (locked ? 'locked' : 'available'),
           current: async () => ({ keyId: 'isolated', key }),
@@ -39,20 +44,39 @@ it('offers actual application authentication on the trusted local root and refus
       origin: 'http://127.0.0.1',
       cookie: `isolated_app_auth=${boot.token}`
     };
-    const saved = await host.app.inject({
-      method: 'POST',
-      url: '/api/v1/connections/apps',
-      headers,
-      payload: {
-        providerId: 'feishu',
-        appType: 'personal',
-        clientType: 'confidential',
-        clientId: 'cli_isolated_test',
-        clientSecret: 'isolated-app-secret',
-        redirectUris: []
-      }
-    });
+    const app = host.app;
+    const save = (appType: 'personal' | 'product') =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/connections/apps',
+        headers,
+        payload: {
+          providerId: 'feishu',
+          appType,
+          clientType: 'confidential',
+          clientId: 'cli_isolated_test',
+          clientSecret: 'isolated-app-secret',
+          redirectUris: []
+        }
+      });
+    const installations = async () => {
+      const response = await app.inject({ url: '/api/v1/standard-plugins/installations', headers });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<
+        {
+          revision: { packageKey: string };
+          installation: { id: string; controlVersion: number };
+        }[]
+      >();
+    };
+    for (const url of ['/api/v1/connections/providers', '/api/v1/connections/apps'])
+      expect((await app.inject({ url, headers })).statusCode).toBe(200);
+    expect((await save('product')).statusCode).toBe(403);
+    expect(await installations()).toEqual([]);
+    const saved = await save('personal');
     expect(saved.statusCode, saved.body).toBe(200);
+    const rows = await installations();
+    expect(rows.map((row) => row.revision.packageKey)).toEqual(['@keeco/plugins/feishu']);
     const appId = saved.json().app.appId;
     expect(typeof appId, saved.body).toBe('string');
     const url = `/api/v1/connections/apps/${appId}/auth-methods`;
@@ -106,6 +130,29 @@ it('offers actual application authentication on the trusted local root and refus
         reason: null
       })
     );
+    const { id, controlVersion } = rows[0]!.installation;
+    const disabled = await app.inject({
+      method: 'POST',
+      url: `/api/v1/standard-plugins/installations/${id}/disable`,
+      headers,
+      payload: { expectedControlVersion: controlVersion }
+    });
+    expect(disabled.statusCode, disabled.body).toBe(200);
+    expect((await save('personal')).statusCode).toBe(503);
+    const connected = await app.inject({
+      method: 'POST',
+      url: '/api/v1/connections',
+      headers,
+      payload: {
+        connectorId: 'github',
+        account: { accessToken: 'fixture-token', operations: ['repository'] }
+      }
+    });
+    expect(connected.statusCode, connected.body).toBe(201);
+    expect((await installations()).map((row) => row.revision.packageKey).sort()).toEqual([
+      '@keeco/plugins/feishu',
+      '@keeco/plugins/github'
+    ]);
   } finally {
     locked = false;
     await host?.close();

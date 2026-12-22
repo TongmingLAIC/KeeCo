@@ -5,7 +5,9 @@ const channelName = 'keeco-ui-plugins-changed';
 const listeners = new WeakMap<QueryClient, BroadcastChannel>();
 
 async function invalidatePluginState(client: QueryClient) {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(channelName));
   await Promise.all([
+    client.invalidateQueries({ queryKey: ['mobile-device'] }),
     client.invalidateQueries({ queryKey: ['ui-plugin-state'] }),
     client.invalidateQueries({ queryKey: ['plugin-installations'] }),
     client.invalidateQueries({ queryKey: queryKeys.selfMaas.modelServices }),

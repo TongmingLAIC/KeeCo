@@ -102,14 +102,14 @@ export function registerWebSearchRoutes(
   });
   app.route({
     method: 'POST',
-    url: '/api/gateway/v1/websearch/search',
+    url: '/api/llm/v1/websearch/search',
     ...routeOptions('gateway', (actor, body, signal) =>
       service.search(actor, body as Parameters<WebSearchService['search']>[1], signal)
     )
   });
   app.route({
     method: 'POST',
-    url: '/api/gateway/v1/websearch/fetch',
+    url: '/api/llm/v1/websearch/fetch',
     ...routeOptions('gateway', (actor, body, signal) =>
       service.fetch(actor, body as Parameters<WebSearchService['fetch']>[1], signal)
     )

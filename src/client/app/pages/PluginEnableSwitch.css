@@ -1,0 +1,46 @@
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  body:has(.capabilities-workspace[data-category='plugins'])
+    .keeco-overlay-modal.keeco-compact-confirm {
+    --capability-text: var(--keeco-catalog-body);
+    --keeco-color-text-body: var(--capability-text);
+    .compact-confirm-surface {
+      color: var(--capability-text);
+      border-color: var(--keeco-catalog-border);
+      padding-block: 23px 22px;
+      padding-inline: var(--keeco-space-6) calc(var(--keeco-space-6) - 2px);
+    }
+    .compact-confirm-title {
+      font-weight: var(--keeco-catalog-bold);
+      color: var(--keeco-catalog-heading);
+    }
+    .compact-confirm-close {
+      inset-block-start: 22px;
+      inset-inline-end: calc(var(--keeco-space-6) - 2px);
+      width: 32px;
+      height: 32px;
+      color: var(--keeco-catalog-secondary);
+    }
+    .compact-confirm-actions {
+      margin-top: 37px;
+      .keeco-button:enabled {
+        font-weight: var(--keeco-weight-medium);
+        border-radius: var(--keeco-radius-md);
+      }
+      .keeco-button:first-child:enabled {
+        color: var(--keeco-color-primary);
+        border-color: var(--keeco-catalog-border);
+        &:hover {
+          background: var(--keeco-color-primary-soft);
+        }
+      }
+      .keeco-button:last-child:enabled {
+        color: var(--keeco-color-on-media);
+        background: var(--keeco-catalog-danger);
+        border-color: transparent;
+        &:hover {
+          filter: brightness(1.08);
+        }
+      }
+    }
+  }
+}

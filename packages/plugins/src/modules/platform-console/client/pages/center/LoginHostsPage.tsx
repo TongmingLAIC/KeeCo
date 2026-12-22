@@ -18,7 +18,7 @@ import {
 } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
-import { Copy, Globe, Plus, RefreshCw } from 'lucide-react';
+import { Copy, Earth, Plus, RefreshCw } from 'lucide-react';
 import { tableShowSizeChanger } from '@keeco/components/advanced/DataTable';
 import { ApiError, type LoginHost } from '@keeco/shared/api';
 import { useCreateLoginHost, useLoginHosts } from '@keeco/shared/hooks';
@@ -148,7 +148,7 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
   };
   const emptyState = (
     <ContentState
-      icon={<Globe size={32} aria-hidden />}
+      icon={<Earth size={32} aria-hidden />}
       title={t('loginHostsPage.emptyTitle')}
       description={t('loginHostsPage.emptyDescription')}
       actions={
@@ -255,21 +255,28 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
     );
   }
   function actions(host: LoginHost) {
+    const oauthFirst = host.feishuEnabled && (!host.passwordEnabled || !host.feishuOAuthReady);
+    const basic = (
+      <Button type="link" inline onClick={() => editHost(host)}>
+        {t('loginHostsPage.basicInfoAction')}
+      </Button>
+    );
+    const oauth = (
+      <Button
+        type="link"
+        inline
+        onClick={() => {
+          selectHost(host);
+          setOAuthHost(host);
+        }}
+      >
+        {t('loginHostsPage.oauthAction')}
+      </Button>
+    );
     return (
-      <div className="login-hosts-cell">
-        <Button type="link" inline onClick={() => editHost(host)}>
-          {t('loginHostsPage.basicInfoAction')}
-        </Button>
-        <Button
-          type="link"
-          inline
-          onClick={() => {
-            selectHost(host);
-            setOAuthHost(host);
-          }}
-        >
-          {t('loginHostsPage.oauthAction')}
-        </Button>
+      <div className="login-hosts-cell login-hosts-actions">
+        {oauthFirst ? oauth : basic}
+        {oauthFirst ? basic : oauth}
       </div>
     );
   }
@@ -278,16 +285,16 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
     {
       title: t('loginHostsPage.displayName'),
       key: 'name',
-      width: '25%',
+      width: '27%',
       render: (_, host) => hostName(host)
     },
     {
       title: t('loginHostsPage.hostname'),
       key: 'hostname',
-      width: '29%',
+      width: '28%',
       render: (_, host) => domain(host)
     },
-    { title: methodTitle, key: 'methods', width: '21%', render: (_, host) => methods(host) },
+    { title: methodTitle, key: 'methods', width: '20%', render: (_, host) => methods(host) },
     { title: interfaceCopy('操作'), key: 'actions', render: (_, host) => actions(host) }
   ];
 
@@ -304,6 +311,7 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
             extra={
               <>
                 <Button
+                  className="login-hosts-refresh"
                   type="text"
                   aria-label={interfaceCopy('刷新域名列表')}
                   title={interfaceCopy('刷新')}
@@ -367,7 +375,11 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
                 ) : (
                   <Spin spinning={query.isLoading}>
                     {visibleHosts.map((host) => (
-                      <article key={host.id} className="login-hosts-mobile-row">
+                      <article
+                        key={host.id}
+                        className="login-hosts-mobile-row"
+                        data-selected={host.id === selected?.id}
+                      >
                         {hostName(host)}
                         {domain(host)}
                         <div>{methods(host)}</div>
@@ -406,17 +418,24 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
       </div>
       <Modal
         title={
-          <span className="platform-detail-heading">
-            <Globe size={20} aria-hidden />
-            <strong>{t('loginHostsPage.create')}</strong>
-          </span>
+          <div className="platform-detail-heading">
+            <Earth size={20} aria-hidden />
+            <div>
+              <strong>{t('loginHostsPage.create')}</strong>
+              {duplicate && (
+                <small>
+                  {interfaceCopy('平台管理')} · {t('nav.center.loginHosts')}
+                </small>
+              )}
+            </div>
+          </div>
         }
         open={createOpen}
         overlaySize="prompt"
         destroyOnHidden
         okText={t('loginHostsPage.createContinue')}
         cancelText={t('loginHostDetailPage.cancel')}
-        cancelButtonProps={{ variant: 'outlined' }}
+        cancelButtonProps={{ color: 'primary', variant: 'filled' }}
         confirmLoading={create.isPending}
         okButtonProps={{ form: createFormId, htmlType: 'submit', disabled: duplicate }}
         onCancel={() => {
@@ -430,8 +449,8 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
           }}
           id={createFormId}
           form={createForm}
-          layout="horizontal"
-          labelCol={{ sm: 7 }}
+          layout={duplicate ? 'vertical' : 'horizontal'}
+          labelCol={duplicate ? undefined : { sm: 7 }}
           labelAlign="left"
           colon={false}
           requiredMark={false}
@@ -439,17 +458,21 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
           disabled={create.isPending}
           onFinish={createHost}
         >
-          <p className="login-hosts-hint">{hostHint}</p>
+          {!duplicate && <p className="login-hosts-hint">{hostHint}</p>}
           <Form.Item
             name="hostname"
             label={t('loginHostsPage.hostname')}
-            extra={
-              duplicate && (
-                <Button inline type="link" onClick={() => void viewExisting()}>
-                  {interfaceCopy('查看已有配置')}
-                </Button>
-              )
+            help={
+              duplicate ? (
+                <div className="login-hosts-conflict">
+                  <span aria-live="polite">{duplicateMessage}</span>
+                  <Button inline type="link" onClick={() => void viewExisting()}>
+                    {interfaceCopy('查看已有配置')}
+                  </Button>
+                </div>
+              ) : undefined
             }
+            extra={duplicate && <div className="login-hosts-conflict-hint">{hostHint}</div>}
             rules={[
               { required: true, whitespace: true, message: t('loginHostsPage.hostnameRequired') },
               {
@@ -492,7 +515,11 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
         onOpenOAuth={setOAuthHost}
         onClose={() => setBasicHost(null)}
       />
-      <LoginHostOAuthDrawer host={oauthHost} onClose={() => setOAuthHost(null)} />
+      <LoginHostOAuthDrawer
+        host={sortedHosts.find((item) => item.id === oauthHost?.id) ?? oauthHost}
+        nested={Boolean(basicHost)}
+        onClose={() => setOAuthHost(null)}
+      />
     </ProPageContainer>
   );
 }

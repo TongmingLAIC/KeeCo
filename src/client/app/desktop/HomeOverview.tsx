@@ -1,4 +1,5 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -15,6 +16,7 @@ import {
 } from '@keeco/contracts';
 import { Button, Drawer } from '@keeco/components/basic';
 import { apiGet, ApiError } from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/format';
 import { useAuth } from '@keeco/shared/auth';
 import { Plus, ChevronRight } from 'lucide-react';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -66,7 +68,12 @@ export function HomeOverview({
           />
         </div>
         {composer && (
-          <div className="workspace-home-composer" hidden={todoPage}>
+          <div
+            className="workspace-home-composer"
+            hidden={todoPage}
+            inert={todoPage}
+            aria-hidden={todoPage || undefined}
+          >
             {composer}
           </div>
         )}
@@ -272,7 +279,7 @@ function HomeDashboard({
         }
       >
         {sessionId && organizedSessions.has(sessionId) && (
-          <Link to={`/session/${encodeURIComponent(sessionId)}?meeting=1`}>
+          <Link to={`/session/${encodeURIComponent(sessionId)}?meeting=1&agenda=1`}>
             {interfaceCopy('会议纪要')}
           </Link>
         )}
@@ -346,7 +353,9 @@ function HomeDashboard({
               className="home-section-status"
             />
           )}
-          {!enabled && <p className="home-section-status">{interfaceCopy('登录后查看日程')}</p>}
+          {!enabled && (
+            <GuestAccessEmpty variant="rail" description={interfaceCopy('登录后查看日程')} />
+          )}
           {dated.map((group) => (
             <section className="home-day-group" aria-label={group.day} key={group.day}>
               {focusDays.length > 1 && (
@@ -482,6 +491,13 @@ function HomeDashboard({
             {!running.isError && (
               <span>{interfaceCopy('{{count}} 项任务正在运行', { count: taskCount })}</span>
             )}
+            {running.data && (
+              <time dateTime={running.data.observedAt}>
+                {interfaceCopy('更新于 {{time}}', {
+                  time: formatFullDateTime(running.data.observedAt)
+                })}
+              </time>
+            )}
             <Button
               ref={recordsTrigger}
               color="primary"
@@ -597,6 +613,13 @@ function HomeDashboard({
         }}
       >
         <HomeRunningAgentScope originalApps={running.data?.originalApps ?? []} />
+        {running.data && (
+          <time className="home-running-observed" dateTime={running.data.observedAt}>
+            {interfaceCopy('更新于 {{time}}', {
+              time: formatFullDateTime(running.data.observedAt)
+            })}
+          </time>
+        )}
         {error(running, '执行状态读取失败')}
         {!running.isError && <HomeRunningAgents agents={activeAgents} inline />}
       </Drawer>

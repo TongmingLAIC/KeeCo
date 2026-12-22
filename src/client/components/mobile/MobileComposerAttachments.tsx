@@ -35,11 +35,13 @@ function fileLabel(item: AgentInputComposerAttachment) {
 export function MobileAttachmentError({
   item,
   message,
+  resumeImport,
   onRetry,
   onRemove
 }: {
   item?: AgentInputComposerAttachment;
   message: string;
+  resumeImport?: boolean;
   onRetry: (() => void) | undefined;
   onRemove?: (() => void) | undefined;
 }) {
@@ -60,7 +62,7 @@ export function MobileAttachmentError({
       <span>{message}</span>
       {onRetry && (
         <button type="button" onClick={onRetry}>
-          {interfaceCopy('重新选择文件')}
+          {interfaceCopy(resumeImport ? '重试' : '重新选择文件')}
         </button>
       )}
       {onRemove && (

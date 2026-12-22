@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { describe } from 'vitest';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './bounded-test-database.js';
 
 /** Each suite owns a temporary schema with the published branding migration. */
 const P21A_TEST_DATABASE = resolve('.local/test-database.yaml');
@@ -27,22 +27,16 @@ export async function openP21aDatabase(): Promise<P21aDatabase> {
   const fileConfig = await loadConfig(P21A_TEST_DATABASE);
   if (!fileConfig.database) throw new Error('Integration database is not configured');
   const schema = `p21a_${randomBytes(5).toString('hex')}`;
-  const scoped: DatabaseConfig = { ...fileConfig.database, schema, maxConnections: 5 };
+  const scoped: DatabaseConfig = boundedTestDatabase(
+    { ...fileConfig.database, maxConnections: 5 },
+    schema
+  );
   const pools: Pool[] = [];
-  // The admin pool only issues schema-qualified DDL on one checked-out client.
-  const admin = createPool({ ...scoped, maxConnections: 2 }, () => {});
+  const admin = createPool(scoped, () => {});
   try {
-    const client = await admin.connect();
-    try {
-      await client.query(`CREATE SCHEMA "${schema}"`);
-      await client.query(`SET search_path TO "${schema}"`);
-      await client.query(await readFile(resolve('migrations/0038_branding_tags.sql'), 'utf8'));
-    } finally {
-      client.release();
-    }
+    await migrateTestSchema(admin, schema);
   } catch (error) {
-    await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
-    await admin.end().catch(() => undefined);
+    await dropTestSchema(admin, schema).finally(() => admin.end());
     throw error;
   }
   const pool = createPool(scoped, () => {});
@@ -56,9 +50,12 @@ export async function openP21aDatabase(): Promise<P21aDatabase> {
       return reopened;
     },
     close: async () => {
-      await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
-      for (const opened of pools) await opened.end().catch(() => undefined);
-      await admin.end().catch(() => undefined);
+      try {
+        await dropTestSchema(admin, schema);
+      } finally {
+        await Promise.all(pools.map((opened) => opened.end().catch(() => undefined)));
+        await admin.end();
+      }
     }
   };
 }

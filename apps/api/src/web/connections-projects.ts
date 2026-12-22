@@ -23,6 +23,8 @@ import {
   assembleConnectorProviders
 } from '../composition/web/connections-assembly.js';
 import type { NativeToolsScope } from './native-tools.js';
+import { feishuAttachments } from '../feishu-attachments.js';
+import { PgSessionAdmission } from '@keeco/plugins/sessions';
 
 /** @internal */
 export async function composeConnectionsAndProjects(d: NativeToolsScope) {
@@ -114,6 +116,38 @@ export async function composeConnectionsAndProjects(d: NativeToolsScope) {
     connectionInteractions,
     connectorTarget
   } = await assembleConnectorProviders({
+    ...(pool && d.documentAttachments && d.applicationPolicy
+      ? {
+          attachmentsFor: feishuAttachments({
+            store: runStore,
+            inputs: new PgSessionAdmission(pool),
+            files: d.documentAttachments,
+            async guard(run, actor, capability, validate, task) {
+              const proof = run.input.principal?.accountAuthentication;
+              if (proof?.kind !== 'account-session') throw new Error('account_required');
+              return d.applicationPolicy!.withResourceAccess(
+                proof,
+                actor,
+                'files',
+                [capability],
+                async () => {
+                  await validate();
+                  if (capability === 'files.read')
+                    return d.applicationPolicy!.withResourceAccess(
+                      proof,
+                      actor,
+                      'documents',
+                      ['documents.read'],
+                      task
+                    );
+                  return task();
+                },
+                capability === 'files.import'
+              );
+            }
+          })
+        }
+      : {}),
     pool,
     runtime,
     config,

@@ -114,6 +114,15 @@ export interface AuthorityAccountView {
 }
 
 export interface AccountAuthority {
+  resourcesAvailable?(
+    principal: ExecutionPrincipal,
+    resources: readonly (
+      | { kind: 'Agent'; id: string; releaseId: string }
+      | { kind: 'Workflow'; id: string }
+      | { kind: 'Skill'; id: string; revisionId: string; installationId?: string }
+    )[]
+  ): Promise<boolean>;
+  toolAvailable?(principal: ExecutionPrincipal, tool: BoundTool): Promise<boolean>;
   /** Account row or null; throws when the authority itself fails. */
   userById(userId: string): Promise<AuthorityAccountView | null>;
   /** Live transport authority for device-origin runs, including tool-only steps. */
@@ -239,6 +248,8 @@ export interface ReleaseConfigurationView {
 }
 
 export interface InstalledReleaseView {
+  /** A workflow shares this resolver, but its runtime revision is not an Agent grant. */
+  readonly resource?: { kind: 'Workflow'; id: string } | { kind: 'debug' | 'personal' };
   readonly storeInstallation?: BoundAgent['storeInstallation'];
   /** Exact Skill components admitted in the same installation graph. */
   readonly installedSkills?: readonly BoundSkill[];
@@ -365,7 +376,8 @@ export interface ModelAuthority {
     identifier: string,
     /** When sealed, select this exact catalog row; never retry by name. */
     catalogId?: string | null,
-    ingressProtocol?: string
+    ingressProtocol?: string,
+    useOptionalParameters?: boolean
   ): Promise<ResolvedModelView>;
   /** The principal's default model identifier, or null when none resolves. */
   defaultIdentifier(principal: {
@@ -555,6 +567,11 @@ export interface ExecutionBindingAuthorityDeps {
       tools: readonly BoundTool[]
     ): Promise<ReadonlyMap<string, BoundTool['component'] | null>>;
     resolve(principal: ExecutionPrincipal, tool: BoundTool): Promise<BoundTool['component'] | null>;
+    /** Same live checks as resolve, in tool order, for a single admission. */
+    resolveAll?(
+      principal: ExecutionPrincipal,
+      tools: readonly BoundTool[]
+    ): Promise<readonly (BoundTool['component'] | null)[]>;
     revalidate(principal: ExecutionPrincipal, tool: BoundTool): Promise<void>;
     withCommitGuard<T>(
       principal: ExecutionPrincipal,
@@ -1355,11 +1372,25 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   ): Promise<BoundTool[]> {
     const result: BoundTool[] = [];
     const context = onDemand ? await this.deps.components?.context?.(principal, tools) : undefined;
-    for (let tool of tools) {
+    // Optional tools can fail individually. Keep those resolutions independent.
+    const components = this.deps.components;
+    const resolved =
+      !context &&
+      components?.resolveAll &&
+      tools.length > 1 &&
+      !tools.some((tool) => tool.automaticSessionPlugin)
+        ? await components.resolveAll(structuredClone(principal), structuredClone(tools))
+        : undefined;
+    if (resolved && resolved.length !== tools.length)
+      throw new Error('plugin_component_unavailable');
+    for (const [index, original] of tools.entries()) {
+      let tool = original;
       try {
         const component = context
           ? context.get(tool.capability)
-          : await this.deps.components?.resolve(structuredClone(principal), structuredClone(tool));
+          : resolved
+            ? resolved[index]
+            : await components?.resolve(structuredClone(principal), structuredClone(tool));
         if (component === null) continue;
         if (component) tool = { ...tool, component: structuredClone(component) };
         else if (tool.component) throw new Error('plugin_component_owner_unavailable');
@@ -1493,6 +1524,15 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (account) return account;
     try {
       for (const tool of binding.tools) {
+        if (
+          tool.capability === capabilityId &&
+          this.deps.account?.toolAvailable &&
+          !(await this.deps.account.toolAvailable(binding.principal, tool))
+        )
+          return refuse(
+            'plugin_operation_revoked',
+            'This resource is no longer available to this account.'
+          );
         if (binding.onDemandPluginContext && tool.capability !== capabilityId) continue;
         if (tool.automaticSessionPlugin && tool.capability !== capabilityId) continue;
         if (tool.component && (capabilityId === null || tool.capability === capabilityId)) {
@@ -1765,6 +1805,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     } catch (error) {
       return this.mapLifecycleRefusal(error);
     }
+    const access = await this.releaseAccess(principal, agent.agentId, release);
+    if (access) return access;
     if (release.installation.id !== agent.installationId)
       return refuse(
         'agent_pin_drift',
@@ -2593,6 +2635,36 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     };
   }
 
+  private async releaseAccess(
+    principal: ExecutionPrincipal,
+    agentId: string,
+    release: InstalledReleaseView
+  ) {
+    if (!this.deps.account?.resourcesAvailable) return null;
+    try {
+      const root = release.resource ?? {
+        kind: 'Agent' as const,
+        id: agentId,
+        releaseId: release.release.id
+      };
+      const resources = [
+        ...('id' in root ? [root] : []),
+        ...(release.configuration?.workflows ?? []).map((pin) => ({
+          kind: 'Workflow' as const,
+          id: pin.workflowId
+        }))
+      ];
+      if (!resources.length || (await this.deps.account.resourcesAvailable(principal, resources)))
+        return null;
+    } catch {
+      return refuse('missing_service', 'Resource authority unavailable.');
+    }
+    return refuse(
+      'agent_selection_unauthorized',
+      'Agent or workflow is unavailable to this account.'
+    );
+  }
+
   /** Typed lifecycle failures → lean refusal reasons; anything else fails closed. */
   private mapLifecycleRefusal(error: unknown): FactRefusal {
     const code = (error as { code?: unknown }).code;
@@ -2656,6 +2728,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     } catch (error) {
       return { refusal: this.mapLifecycleRefusal(error), release: null };
     }
+    const access = await this.releaseAccess(binding.principal, pinned.agentId, release);
+    if (access) return { refusal: access, release: null };
     const mismatches: string[] = [];
     if (release.installation.id !== pinned.installationId) mismatches.push('installation');
     if (
@@ -2818,7 +2892,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         pinned.identifier,
         pinned.modelCatalogId,
         undefined,
-        undefined,
+        pinned.parameterProfileRevision,
         pinned.routing?.protocol ?? pinned.routeProtocol
       );
       if (!resolved.ok) return resolved;
@@ -2851,7 +2925,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {
     let view: ResolvedModelView;
     try {
-      view = await authority.resolveAuthorized(subject, identifier, catalogId, ingressProtocol);
+      view = await authority.resolveAuthorized(
+        subject,
+        identifier,
+        catalogId,
+        ingressProtocol,
+        expectedRevision !== undefined || Object.keys(parameters ?? {}).length > 0
+      );
     } catch (error) {
       if (error instanceof ModelAuthorityError) {
         if (error.code === 'model_not_authorized')
@@ -2973,6 +3053,25 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     revisionId: string,
     pin?: BoundSkill
   ): Promise<FactRefusal | null> {
+    if (this.deps.account?.resourcesAvailable) {
+      try {
+        if (
+          !(await this.deps.account.resourcesAvailable(principal, [
+            {
+              kind: 'Skill',
+              id: view.skillId,
+              revisionId,
+              ...(pin?.storeInstallation
+                ? { installationId: pin.storeInstallation.installationId }
+                : {})
+            }
+          ]))
+        )
+          return refuse('skill_selection_unauthorized', 'Skill is unavailable to this account.');
+      } catch {
+        return refuse('missing_service', 'Resource authority unavailable.');
+      }
+    }
     if (view.standardPlugin) {
       if (view.sourceTrust !== 'external' || pin?.storeInstallation || view.storePublication)
         return refuse(

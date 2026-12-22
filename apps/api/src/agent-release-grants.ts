@@ -1,11 +1,23 @@
 import { assetLocalization } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import type { AgentSpec, ReleaseChannel } from '@keeco/plugins/agents';
+import {
+  agentCardReleaseSql,
+  allowedEnterpriseResources,
+  enterpriseResourceKey,
+  readResourceIdentity,
+  type ResourceAuthentication,
+  visibleAgentCardReleaseIds
+} from '@keeco/identity';
+import type { AgentReleaseRecord, AgentSpec, ReleaseChannel } from '@keeco/plugins/agents';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
-type Actor = { tenantId: string; userId: string };
+type Actor = {
+  tenantId: string;
+  userId: string;
+  authentication?: ResourceAuthentication | undefined;
+};
 type Gate = (
   request: FastifyRequest,
   reply: FastifyReply,
@@ -27,15 +39,7 @@ const changes = settings.partial().extend({
   status: z.enum(['enabled', 'disabled']).optional(),
   releaseId: z.string().min(1).optional()
 });
-const releaseJoin = `FROM agent_releases r
-  JOIN agent_revisions v ON v.tenant_id=r.tenant_id AND v.agent_id=r.agent_id AND v.id=r.revision_id
-  LEFT JOIN agent_release_revocations x ON x.tenant_id=r.tenant_id AND x.release_id=r.id`;
-// Catalog availability ends when either the release or its approving decision is revoked.
-const available = `(x.id IS NULL AND v.revision_digest=r.revision_digest
-  AND EXISTS (SELECT 1 FROM agent_admission_decisions d WHERE d.tenant_id=v.tenant_id
-    AND d.id=v.decision_id AND d.agent_id=v.agent_id AND d.candidate_id=v.candidate_id AND d.outcome='approved')
-  AND NOT EXISTS (SELECT 1 FROM agent_admission_decisions d WHERE d.tenant_id=v.tenant_id
-    AND d.supersedes_decision_id=v.decision_id AND d.outcome='revoked'))`;
+const { releaseJoin, available, visibleToMember } = agentCardReleaseSql;
 const releaseFields = `r.id AS "releaseId", r.agent_id AS "agentId", r.revision_id AS "revisionId",
   r.revision_digest AS "revisionDigest", r.channel, r.created_at AS "publishedAt", NOT ${available} AS revoked,
   v.canonical_spec->'metadata' AS metadata, v.canonical_spec->'experience'->'surfaces' AS surfaces,
@@ -75,9 +79,74 @@ const grantFields = `jsonb_build_object('grantId',g.id,'tenantId',g.tenant_id,'a
   'installationId',(SELECT i.id FROM agent_installations i WHERE i.tenant_id=g.tenant_id AND i.agent_id=g.grant_key AND i.release_id=g.config->>'releaseId' AND i.status='installed'),
   'visibility',g.config->'visibility','pinned',g.config->'pinned','grantedAt',g.created_at,
   'createdAt',g.created_at,'updatedAt',g.updated_at) AS grant`;
-const visibleToMember = `(g.config->'visibility'->>'scope'='tenant' OR
-  (g.config->'visibility'->>'scope'='private' AND g.config->>'ownerUserId'=$3) OR
-  (g.config->'visibility'->>'scope'='users' AND g.config->'visibility'->'userIds' ? $3))`;
+
+async function agentAccess(pool: Pool, actor: Actor, agentIds: string[]) {
+  const identity = await readResourceIdentity(pool, {
+    user: { tenantId: actor.tenantId, id: actor.userId },
+    ...(actor.authentication ? { account: actor.authentication } : {})
+  });
+  const member = identity?.members.find(
+    (m) => m.tenant_id === actor.tenantId && m.id === actor.userId
+  );
+  if (!member || !identity?.accountId) return null;
+  const shared = member.kind === 'organization' || member.kind === 'team';
+  const refs = agentIds.map((id) => ({ kind: 'Agent' as const, id }));
+  const granted = shared
+    ? await allowedEnterpriseResources(pool, identity.accountId, actor.tenantId, refs)
+    : null;
+  return {
+    organization: member.kind === 'organization',
+    has: (id: string) => !granted || granted.has(enterpriseResourceKey({ kind: 'Agent', id }))
+  };
+}
+
+/** A missing execution grant can be disclosed only on a separately visible, live card. */
+export async function ungrantedAgentCardReleaseIds(
+  pool: Pool,
+  actor: Actor,
+  releases: readonly AgentReleaseRecord[]
+) {
+  const store = releases.filter((r) => r.tenantId === actor.tenantId && r.audience === 'store');
+  if (!store.length) return new Set<string>();
+  const access = await agentAccess(
+    pool,
+    actor,
+    store.map((r) => r.agentId)
+  );
+  if (!access?.organization) return new Set<string>();
+  return visibleAgentCardReleaseIds(
+    pool,
+    actor,
+    store.filter((r) => !access.has(r.agentId))
+  );
+}
+
+export async function grantedAgentReleaseIds(
+  pool: Pool,
+  actor: Actor,
+  releases: readonly AgentReleaseRecord[]
+) {
+  if (!releases.length) return new Set<string>();
+  const store = releases.filter((r) => r.tenantId === actor.tenantId && r.audience === 'store');
+  const access = await agentAccess(
+    pool,
+    actor,
+    store.map((r) => r.agentId)
+  );
+  if (!access) return new Set<string>();
+  const shared = store.filter((r) => access.has(r.agentId));
+  const result = access.organization
+    ? await visibleAgentCardReleaseIds(pool, actor, shared)
+    : new Set(shared.map((r) => r.id));
+  for (const release of releases)
+    if (
+      release.tenantId === actor.tenantId &&
+      release.audience === 'personal' &&
+      release.createdBy === actor.userId
+    )
+      result.add(release.id);
+  return result;
+}
 
 export async function mayUseAgentCardRelease(
   pool: Pool,
@@ -85,16 +154,13 @@ export async function mayUseAgentCardRelease(
   agentId: string,
   releaseId: string
 ) {
-  const result = await pool.query(
-    `SELECT 1 ${releaseJoin}
-     JOIN agent_center_grants g ON g.tenant_id=r.tenant_id AND g.grant_key=r.agent_id AND g.config->>'releaseId'=r.id
-     JOIN agent_installations i ON i.tenant_id=r.tenant_id AND i.agent_id=r.agent_id AND i.release_id=r.id
-     WHERE r.tenant_id=$1 AND r.id=$2 AND r.agent_id=$4 AND r.audience='store' AND i.status='installed'
-       AND g.provider='native-agent' AND g.enabled AND ${available} AND ${visibleToMember} LIMIT 1`,
-    [actor.tenantId, releaseId, actor.userId, agentId]
+  const access = await agentAccess(pool, actor, [agentId]);
+  if (!access?.has(agentId)) return false;
+  return (await visibleAgentCardReleaseIds(pool, actor, [{ id: releaseId, agentId }])).has(
+    releaseId
   );
-  return result.rowCount === 1;
 }
+
 export async function readAgentGrants(pool: Pool, actor: Actor, self: boolean) {
   const rows = await pool.query<ReleaseRow & { grant: Record<string, unknown> }>(
     `SELECT ${releaseFields}, ${grantFields} ${releaseJoin}
@@ -105,7 +171,17 @@ export async function readAgentGrants(pool: Pool, actor: Actor, self: boolean) {
      ORDER BY g.display_name,g.id`,
     [actor.tenantId, self, actor.userId]
   );
-  return rows.rows.map(({ grant, ...release }) => ({ grant, release: releaseView(release) }));
+  const access =
+    self && rows.rows.length
+      ? await agentAccess(
+          pool,
+          actor,
+          rows.rows.map((r) => r.agentId)
+        )
+      : null;
+  return rows.rows
+    .filter((row) => !self || access?.has(row.agentId))
+    .map(({ grant, ...release }) => ({ grant, release: releaseView(release) }));
 }
 
 export async function readAgentPublicationStatuses(

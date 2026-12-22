@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { formatFullDateTime } from '@keeco/shared/format';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { HomeRunningAgents, HomeRunningAgentScope } from './HomeRunningAgents';
 import type { useRunningAgents } from './useRunningAgents';
@@ -23,6 +24,13 @@ export default function KeeRunningTasks({
         <span className="kee-running-tasks-summary" role="status">
           {count > 0 && copy('{{count}} 项任务正在运行', { count })}
         </span>
+        {snapshot && (
+          // The panel refreshes every few seconds; the snapshot's read time is the
+          // only anchor for how current "正在运行" is.
+          <time className="kee-running-tasks-observed" dateTime={snapshot.observedAt}>
+            {copy('更新于 {{time}}', { time: formatFullDateTime(snapshot.observedAt) })}
+          </time>
+        )}
         {snapshot && <HomeRunningAgentScope originalApps={snapshot.originalApps} />}
       </div>
       {running.isError ? (

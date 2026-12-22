@@ -25,3 +25,10 @@
 .login-oauth-tabs {
   margin-bottom: var(--keeco-space-6);
 }
+.feishu-setup-flow label {
+  color: var(--keeco-color-text-secondary);
+}
+.login-oauth-tabs .tm-option-pills > .keeco-button {
+  min-height: calc(var(--keeco-space-8) + var(--keeco-space-1));
+  height: auto;
+}

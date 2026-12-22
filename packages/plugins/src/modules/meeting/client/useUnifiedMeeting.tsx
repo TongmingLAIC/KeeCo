@@ -7,7 +7,7 @@ import {
   acquireMeetingAudio,
   type SpeechAudioSource
 } from '../../speech/client/meetingAudioSource';
-import { readHostBridge, type HostStatusSnapshot } from '@keeco/shared/host/hostBridge';
+import { useSystemAudioAvailable } from '@keeco/shared/host/useHostStatus';
 import { useMeetingUIBinding } from './runtime';
 import type { MeetingUIBinding } from './registry';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -38,6 +38,16 @@ import { exportMeetingFile } from './meetingExport';
 import { type SpeechModelChoice } from '@keeco/shared/api/types/asrStream';
 import { MeetingTranscriptionController, type MeetingRecordingResult } from './transcription';
 import { MeetingAudioJournal, openMeetingAudioStore, lockMeetingAudio } from './audioJournal';
+
+export function unfinishedMeeting(value?: SessionMeeting | null) {
+  return (
+    !!value &&
+    (value.status !== 'ended' ||
+      value.analysis === 'running' ||
+      value.research?.status === 'running' ||
+      value.research?.status === 'queued')
+  );
+}
 
 function meetingAudioName(blob: Blob): string {
   const extension = blob.type.startsWith('audio/mp4')
@@ -76,7 +86,7 @@ export function useUnifiedMeeting(
   const [record, setRecord] = useState<SessionMeeting | null>(null);
   const [localOpen, setOpenState] = useState(initiallyOpen);
   const open = pane?.open ?? localOpen;
-  const needsSpeechModels = open || !!record;
+  const needsSpeechModels = open;
   const paneRef = useRef(pane);
   paneRef.current = pane;
   const savedPaneScope = useRef<string | undefined>(undefined);
@@ -116,7 +126,7 @@ export function useUnifiedMeeting(
     refresh();
     return subscribeSpeechModel(speechDefaultKey, refresh);
   }, [speechKey, speechDefaultKey, recording, starting]);
-  const [systemAudioAvailable, setSystemAudioAvailable] = useState(false);
+  const systemAudioAvailable = useSystemAudioAvailable(!!sessionId && !!subjectId) === true;
   const [audioSource, setAudioSourceState] = useState<'microphone' | 'system-and-microphone'>(
     'microphone'
   );
@@ -124,27 +134,10 @@ export function useUnifiedMeeting(
   const audioDefaultKey = `keeco.meeting.audio-default.${subjectId}`;
   const preparingAudio = useRef<{ owner: object; abort: AbortController } | null>(null);
   useEffect(() => {
-    const host = readHostBridge();
-    if (!host) return;
-    let stopped = false;
-    const update = (status: HostStatusSnapshot) => {
-      if (stopped) return;
-      const available =
-        status.capabilities.systemAudioCapture === true &&
-        typeof navigator.mediaDevices?.getDisplayMedia === 'function';
-      setSystemAudioAvailable(available);
-    };
-    void host
-      .getStatus()
-      .then(update)
-      .catch(() => undefined);
-    const unsubscribe = host.onStatus(update);
-    return () => {
-      stopped = true;
-      unsubscribe();
-    };
-  }, []);
-  useEffect(() => {
+    if (!systemAudioAvailable) {
+      setAudioSourceState('microphone');
+      return;
+    }
     if (working.current || live.current) return;
     let saved: string | null = null;
     try {
@@ -152,9 +145,7 @@ export function useUnifiedMeeting(
     } catch {
       setSettingsError('无法读取已保存的会议设置，请重新选择。');
     }
-    setAudioSourceState(
-      saved === 'microphone' || !systemAudioAvailable ? 'microphone' : 'system-and-microphone'
-    );
+    setAudioSourceState(saved === 'microphone' ? 'microphone' : 'system-and-microphone');
   }, [audioSourceKey, audioDefaultKey, systemAudioAvailable]);
   const liveKey = `keeco.meeting.live.${subjectId}`;
   const gateSilenceKey = `keeco.meeting.gate-silence.${subjectId}`;
@@ -278,7 +269,7 @@ export function useUnifiedMeeting(
   const working = useRef(false);
   const live = useRef(false);
   // Object identity distinguishes A -> B -> A and is a UI lifetime, not an entity ID.
-  const operation = useMemo(() => ({}), [subjectId, sessionId]);
+  const operation = useMemo(() => ({ refresh: new AbortController() }), [subjectId, sessionId]);
   const settling = useMemo(
     () => ({
       finish: undefined as Promise<void> | undefined,
@@ -324,6 +315,12 @@ export function useUnifiedMeeting(
   async function audioStatus(owner: MeetingAudioJournal) {
     const { count, blocked } = await owner.status();
     if (current()) {
+      try {
+        if (count || blocked.length) localStorage.setItem(cacheKey + '.journal', '1');
+        else localStorage.removeItem(cacheKey + '.journal');
+      } catch {
+        // Opening the meeting explicitly always rechecks the journal itself.
+      }
       setAudioPending(count);
       setUnsavedAudio(blocked);
     }
@@ -352,15 +349,33 @@ export function useUnifiedMeeting(
         (value.updatedAt >= ref.current.updatedAt &&
           (value.id !== ref.current.id || value.sources.length >= ref.current.sources.length)))
     ) {
+      if (subjectId && sessionId && (!value || value.sessionId === sessionId)) {
+        try {
+          const key = `keeco.meeting.recorded.${subjectId}.${sessionId}`;
+          if (unfinishedMeeting(value)) localStorage.setItem(key, 'unfinished');
+          else localStorage.removeItem(key);
+        } catch {
+          /* The meeting remains accessible from its recording entry. */
+        }
+      }
       ref.current = value;
       setRecord(value);
     }
   };
   const incrementalQuery = () =>
     ref.current ? { afterSource: ref.current.sources.length, meetingId: ref.current.id } : {};
+  const onRefusal = (cause: unknown): never => {
+    if (current() && [401, 403].includes(Number((cause as { status?: number })?.status))) {
+      operation.refresh.abort();
+      setReadError(cause instanceof Error ? cause.message : '无权访问该会议。');
+    }
+    throw cause;
+  };
   const command = async (body: unknown) => {
     if (!current()) throw new Error('会议上下文已变化，请返回原会议重试。');
-    const result = await apiCommand<MeetingSnapshot>(path, body, { query: incrementalQuery() });
+    const result = await apiCommand<MeetingSnapshot>(path, body, {
+      query: incrementalQuery()
+    }).catch(onRefusal);
     if (!current()) throw new Error('会议上下文已变化，请返回原会议重试。');
     const meeting = mergeMeetingSnapshot(ref.current, result);
     if (!meeting) throw new Error('会议记录不存在。');
@@ -517,11 +532,23 @@ export function useUnifiedMeeting(
   const actions = useRef({ analyze, flush, heartbeat });
   actions.current = { analyze, flush, heartbeat };
   useEffect(() => {
+    const { signal } = operation.refresh;
+    if (
+      signal.aborted ||
+      !activeCaptureId.current ||
+      !['recording', 'paused'].includes(record?.status ?? '')
+    )
+      return;
     const timer = setInterval(() => {
       void actions.current.heartbeat().catch(() => undefined);
     }, 20_000);
-    return () => clearInterval(timer);
-  }, [operation]);
+    const cancel = () => clearInterval(timer);
+    signal.addEventListener('abort', cancel);
+    return () => {
+      signal.removeEventListener('abort', cancel);
+      cancel();
+    };
+  }, [operation, record?.status, recording]);
   useEffect(() => {
     // The first durable transcript starts one ordinary task immediately. Later
     // transcript is consumed by that task; failures require an explicit retry.
@@ -621,22 +648,26 @@ export function useUnifiedMeeting(
     let stopped = false;
     let reading = false;
     let loaded = false;
+    const { signal } = operation.refresh;
     async function read() {
-      if (reading) return;
+      if (reading || stopped || signal.aborted) return;
       reading = true;
       try {
         const value = await apiQuery<MeetingSnapshot>(path, {
           query: loaded ? incrementalQuery() : {}
         });
-        if (stopped || !current()) return;
+        if (stopped || !current() || signal.aborted) return;
         const meeting = mergeMeetingSnapshot(ref.current, value);
         accept(meeting);
         loaded = true;
         setReadError('');
         if (!live.current) setElapsed(meeting?.durationMs ?? 0);
       } catch (cause) {
+        if (stopped || !current()) return;
         loaded = false;
-        if (!stopped) setReadError(cause instanceof Error ? cause.message : '读取会议失败');
+        if ([401, 403, 404, 410].includes(Number((cause as { status?: number })?.status)))
+          operation.refresh.abort();
+        setReadError(cause instanceof Error ? cause.message : '读取会议失败');
       } finally {
         reading = false;
       }
@@ -668,7 +699,6 @@ export function useUnifiedMeeting(
     } catch {
       setError('待保存转写恢复失败，请检查本地存储。');
     }
-    void read();
     const poll = window.setInterval(() => {
       const meeting = ref.current;
       if (
@@ -684,13 +714,19 @@ export function useUnifiedMeeting(
     const onFocus = () => {
       void read();
     };
+    const cancel = () => {
+      clearInterval(poll);
+      window.removeEventListener('focus', onFocus);
+    };
     window.addEventListener('focus', onFocus);
+    signal.addEventListener('abort', cancel);
+    void read();
     return () => {
       stopped = true;
       recoveryRequest.current?.abort();
       recoveryRequest.current = undefined;
-      clearInterval(poll);
-      window.removeEventListener('focus', onFocus);
+      signal.removeEventListener('abort', cancel);
+      cancel();
       if (preparingAudio.current?.owner === operation) preparingAudio.current.abort.abort();
       const owner = capture.current;
       const lease = audioLease.current?.owner === operation ? audioLease.current : null;
@@ -940,7 +976,7 @@ export function useUnifiedMeeting(
       await flush();
       // The browser lock excludes a live owner in this origin. After a crash or
       // refresh, reconcile the old capture before requesting a new server ID.
-      const latest = await apiQuery<{ meeting: SessionMeeting | null }>(path);
+      const latest = await apiQuery<{ meeting: SessionMeeting | null }>(path).catch(onRefusal);
       if (!current()) return;
       accept(latest.meeting);
       if (latest.meeting?.status === 'recording') {

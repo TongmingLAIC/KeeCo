@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Eye, KeyRound, PencilLine, ShieldCheck } from 'lucide-react';
 import { Button, ContentState, UnifiedSearchInput } from '@keeco/components/basic';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { DeclaredPluginCapabilities } from '../DeclaredPluginCapabilities';
@@ -135,36 +136,43 @@ export function PluginVersion({ pkg }: { pkg: PluginPackage }) {
   const source = localText(pkg.source, language);
   const publisher = localText(pkg.developer, language) || pkg.publisher;
   return (
-    <dl className="mobile-plugin-version">
-      {publisher && (
-        <div>
-          <dt>{copy('开发者')}</dt>
-          <dd>{publisher}</dd>
-        </div>
-      )}
-      {source && source !== publisher && (
-        <div>
-          <dt>{copy('来源')}</dt>
-          <dd>{source}</dd>
-        </div>
-      )}
-      <div>
-        <dt>{copy('插件标识')}</dt>
-        <dd>{pkg.packageKey}</dd>
-      </div>
-      {pkg.originalVersion && (
-        <div>
-          <dt>{copy('版本')}</dt>
-          <dd>{pkg.originalVersion}</dd>
-        </div>
-      )}
-      <div>
-        <dt>{copy('版本摘要')}</dt>
-        <dd>
-          <code>{pkg.digest}</code>
-        </dd>
-      </div>
-    </dl>
+    <>
+      <dl className="mobile-plugin-version">
+        {publisher && (
+          <div>
+            <dt>{copy('开发者')}</dt>
+            <dd>{publisher}</dd>
+          </div>
+        )}
+        {source && source !== publisher && (
+          <div>
+            <dt>{copy('来源')}</dt>
+            <dd>{source}</dd>
+          </div>
+        )}
+        {pkg.originalVersion && (
+          <div>
+            <dt>{copy('版本')}</dt>
+            <dd>{pkg.originalVersion}</dd>
+          </div>
+        )}
+      </dl>
+      <Disclosure key={pkg.digest}>
+        <Disclosure.Summary>{copy('版本摘要')}</Disclosure.Summary>
+        <dl className="mobile-plugin-version">
+          <div>
+            <dt>{copy('插件标识')}</dt>
+            <dd>{pkg.packageKey}</dd>
+          </div>
+          <div>
+            <dt>{copy('版本摘要')}</dt>
+            <dd>
+              <code>{pkg.digest}</code>
+            </dd>
+          </div>
+        </dl>
+      </Disclosure>
+    </>
   );
 }
 

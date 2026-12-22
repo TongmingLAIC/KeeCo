@@ -69,6 +69,7 @@ it('only offers models tagged by the model service for realtime transcription', 
       { modelId: 'untagged', name: 'Other', source: 'Models' }
     ]
   });
-  expect(await fetchSpeechModels()).toEqual([realtime]);
-  expect(apiQuery).toHaveBeenCalledWith('/api/self/v1/asr-models');
+  const { signal } = new AbortController();
+  expect(await fetchSpeechModels(signal)).toEqual([realtime]);
+  expect(apiQuery).toHaveBeenCalledWith('/api/self/v1/asr-models', { signal });
 });

@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { readResourceIdentity } from '@keeco/identity';
-import { keyModelIds, keyExpiration, auditKeyCopy, type KeyCatalog } from './gateway-key-models.js';
+import { gatewayKeyTransferSchema } from '@keeco/contracts';
+import {
+  keyModelIds,
+  keyExpiration,
+  auditKeyCopy,
+  validKeyModelScope,
+  type KeyCatalog
+} from './gateway-key-models.js';
 import {
   nativeGatewayInference,
   registerNativeMediaRoutes,
@@ -145,9 +152,9 @@ export function registerSelfGatewayRoutes(
       });
     const { name, modelScope, expiresAt } = parsed.data;
     const available = await ctx.models(ctx.actor, false, modelScope);
-    if (!modelScope.every((id) => available.some((m) => m.id === id)))
+    if (!validKeyModelScope(modelScope, available))
       return reply.code(403).send({
-        error: { code: 'gateway_scope_denied', message: '模型授权已变化，请刷新后重试。' }
+        error: { code: 'gateway_scope_denied', message: '请选择可用且调用标识不重复的模型。' }
       });
     if (!ctx.keys.canSeal)
       return reply
@@ -163,7 +170,8 @@ export function registerSelfGatewayRoutes(
     });
     return reply.code(201).send(view(key));
   });
-  for (const action of ['copy', 'rotate', 'delete'] as const) {
+  const transferInput = gatewayKeyTransferSchema.pick({ ticket: true });
+  for (const action of ['copy', 'rotate', 'delete', 'transfer', 'transfer/cancel'] as const) {
     app.post('/api/self/v1/gateway/api-keys/' + action, async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const ctx = await owner(request, reply);
@@ -175,6 +183,32 @@ export function registerSelfGatewayRoutes(
           .code(400)
           .send({ error: { code: 'invalid_request', message: '无效的密钥标识。' } });
       try {
+        if (action === 'transfer' || action === 'transfer/cancel') {
+          const origin = gatewayKeyTransferSchema.shape.origin.safeParse(request.headers.origin);
+          if (!origin.success || new URL(origin.data).host !== request.host)
+            return reply.code(403).send({
+              error: { code: 'origin_mismatch', message: '请在当前 KeeCo 网页操作。' }
+            });
+          if (action === 'transfer') {
+            if (!z.strictObject({}).safeParse(request.body).success)
+              return reply
+                .code(400)
+                .send({ error: { code: 'invalid_request', message: '请求无效。' } });
+            return await ctx.keys.issueTransfer(tenantId, id.data, ctx.accountId);
+          }
+          const input = transferInput.safeParse(request.body);
+          if (!input.success)
+            return reply
+              .code(400)
+              .send({ error: { code: 'invalid_request', message: '二维码无效。' } });
+          const cancelled = await ctx.keys.cancelTransfer(
+            tenantId,
+            id.data,
+            ctx.accountId,
+            input.data.ticket
+          );
+          return { cancelled };
+        }
         if (action === 'copy') {
           const token = await ctx.keys.copy(tenantId, id.data, { accountId: ctx.accountId });
           await (options.auditCopy ?? auditKeyCopy)(pool, ctx.actor, id.data);
@@ -197,6 +231,30 @@ export function registerSelfGatewayRoutes(
       }
     });
   }
+
+  app.post('/api/llm/v1/key-transfer/redeem', { bodyLimit: 1024 }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const unavailable = () =>
+      reply.code(410).send({
+        error: {
+          code: 'gateway_key_transfer_unavailable',
+          message: '二维码已失效，请在 Web 重新生成。'
+        }
+      });
+    const parsed = transferInput.safeParse(request.body);
+    if (!parsed.success || !keys) return unavailable();
+    try {
+      const { token, id, tenantId, userId } = await keys.redeemTransfer(
+        parsed.data.ticket,
+        async (user) => (await readResourceIdentity(pool, { user }))?.accountId ?? null
+      );
+      await (options.auditCopy ?? auditKeyCopy)(pool, { tenantId, userId }, id);
+      return { token };
+    } catch (error) {
+      if (error instanceof GatewayKeyError) return unavailable();
+      throw error;
+    }
+  });
 
   // ---- model listing (OpenAI-compatible shape) ----
   app.get('/api/self/v1/gateway/models', async (request, reply) => {
@@ -371,9 +429,6 @@ export function registerSelfGatewayRoutes(
     });
   });
 
-  // Gemini generateContent template (`models/{model}:generateContent`): one
-  // path segment after /models/ carries both the model id and the action —
-  // same fold as the /api/gateway/v1 surface.
   app.get('/api/self/v1/gateway/models/:model', async (_request, reply) => {
     return reply.code(405).send({
       error: {

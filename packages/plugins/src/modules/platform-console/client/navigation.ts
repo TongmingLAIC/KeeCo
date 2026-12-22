@@ -1,23 +1,19 @@
 import {
-  Building2,
-  ChartColumn,
-  Globe,
-  HardDrive,
-  History,
-  House,
-  Image,
-  Layers,
-  SquareTerminal
-} from 'lucide-react';
-import type { AdminNavigationItemDefinition } from '@keeco/shared/menu/consoleNavigation';
+  consoleGlyphs,
+  type AdminNavigationItemDefinition
+} from '@keeco/shared/menu/consoleNavigation';
+import { consoleIconNames } from '../../console-ui/client/iconNames';
+
+type CenterItem = Omit<AdminNavigationItemDefinition, 'icon' | 'key'> & {
+  key: keyof typeof consoleIconNames.page;
+};
 
 export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
-  return [
+  const items: CenterItem[] = [
     {
       key: 'overview',
       view: 'center',
       group: 'workbench',
-      icon: House,
       i18nKey: 'nav.center.overview',
       fallbackLabel: '首页',
       to: '/center',
@@ -27,7 +23,6 @@ export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
       key: 'tenants',
       view: 'center',
       group: 'workbench',
-      icon: Building2,
       i18nKey: 'nav.center.tenants',
       fallbackLabel: '企业',
       to: '/center/workspaces',
@@ -37,7 +32,6 @@ export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
       key: 'model-specs',
       view: 'center',
       group: 'ai-resources',
-      icon: Layers,
       i18nKey: 'nav.center.modelSpecs',
       fallbackLabel: '模型规格',
       to: '/center/model-specs',
@@ -47,7 +41,6 @@ export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
       key: 'instances',
       view: 'center',
       group: 'operations',
-      icon: HardDrive,
       i18nKey: 'nav.center.instances',
       fallbackLabel: '服务实例',
       to: '/center/instances',
@@ -57,7 +50,6 @@ export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
       key: 'sandboxes',
       view: 'center',
       group: 'operations',
-      icon: SquareTerminal,
       i18nKey: 'nav.center.sandboxes',
       fallbackLabel: '隔离环境',
       to: '/center/sandboxes',
@@ -67,7 +59,6 @@ export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
       key: 'usage',
       view: 'center',
       group: 'cost-governance',
-      icon: ChartColumn,
       i18nKey: 'nav.center.usage',
       fallbackLabel: '用量分析',
       to: '/center/usage',
@@ -77,7 +68,6 @@ export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
       key: 'audit',
       view: 'center',
       group: 'security-audit',
-      icon: History,
       i18nKey: 'nav.center.audit',
       fallbackLabel: '审计日志',
       to: '/center/audit',
@@ -87,7 +77,6 @@ export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
       key: 'login-hosts',
       view: 'center',
       group: 'platform-settings',
-      icon: Globe,
       i18nKey: 'nav.center.loginHosts',
       fallbackLabel: '域名与登录',
       to: '/center/login-hosts',
@@ -97,11 +86,11 @@ export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
       key: 'branding',
       view: 'center',
       group: 'platform-settings',
-      icon: Image,
       i18nKey: 'nav.center.branding',
       fallbackLabel: '网站外观',
       to: '/center/branding',
       requiredAnyPermissions: ['tenant.manage']
     }
   ];
+  return items.map((item) => ({ ...item, icon: consoleGlyphs[consoleIconNames.page[item.key]] }));
 }

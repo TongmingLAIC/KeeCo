@@ -44,6 +44,7 @@ export function ConnectionTopologyDetails({
   now,
   resources,
   select,
+  onManage,
   onClose
 }: {
   edge: TopologyEdge;
@@ -56,6 +57,7 @@ export function ConnectionTopologyDetails({
   now: number;
   resources?: ReactNode;
   select(id: string): void;
+  onManage?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
 }) {
   const Arrow = edge.kind === 'peer' ? ArrowLeftRight : ArrowRight;
@@ -121,7 +123,13 @@ export function ConnectionTopologyDetails({
                 )}
               </Button>
             )}
-            <Link to={starmapConnectionHref('devices')}>{copy('管理设备连接')}</Link>
+            {onManage ? (
+              <Button type="link" onClick={onManage}>
+                {copy('管理设备连接')}
+              </Button>
+            ) : (
+              <Link to={starmapConnectionHref('devices')}>{copy('管理设备连接')}</Link>
+            )}
           </div>
         )}
       </div>

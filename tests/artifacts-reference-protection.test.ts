@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ArtifactService,
   InMemoryArtifactMetaStore,
@@ -67,6 +67,14 @@ beforeEach(() => {
 });
 
 describe('artifact GC versus references', () => {
+  it('skips external scans for files still claimed by published records', async () => {
+    const record = await upload('published');
+    const retained = vi.spyOn(references, 'retained');
+    expect((await service.collectGarbage()).blobsDeleted).toBe(0);
+    expect(retained).not.toHaveBeenCalled();
+    expect(await readable(record.blobKey!)).toBe(true);
+  });
+
   it('isolates the retained expiry and metadata from input and returned references', async () => {
     const artifact = await upload('isolated reference');
     const expiresAt = new Date('2099-01-01T00:00:00Z');

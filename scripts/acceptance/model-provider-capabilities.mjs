@@ -111,7 +111,7 @@ function inferenceBody(protocol, model, image) {
   const text = 'Name the main color of this image in one English word. Do not explain.';
   if (protocol === 'anthropic.messages')
     return {
-      url: '/api/gateway/anthropic/v1/messages',
+      url: '/api/llm/anthropic/v1/messages',
       body: {
         model,
         max_tokens: 128,
@@ -128,7 +128,7 @@ function inferenceBody(protocol, model, image) {
     };
   if (protocol === 'openai.responses')
     return {
-      url: '/api/gateway/v1/responses',
+      url: '/api/llm/v1/responses',
       body: {
         model,
         store: false,
@@ -147,7 +147,7 @@ function inferenceBody(protocol, model, image) {
     };
   if (protocol === 'openai.chat')
     return {
-      url: '/api/gateway/v1/chat/completions',
+      url: '/api/llm/v1/chat/completions',
       body: {
         model,
         max_tokens: 128,
@@ -450,7 +450,7 @@ try {
               return { tested: false };
             const response = await app.inject({
               method: 'POST',
-              url: '/api/gateway/v1/chat/completions',
+              url: '/api/llm/v1/chat/completions',
               headers: { authorization: `Bearer ${token}` },
               payload: {
                 model,

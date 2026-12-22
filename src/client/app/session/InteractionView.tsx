@@ -22,6 +22,7 @@ import {
   BrowserNativeDialog,
   BrowserPageSwitcher
 } from './BrowserPageControls';
+import { formatInteractionBytes as formatBytes } from './interaction-bytes';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import type { BrowserPageTab, HumanDragAction } from '@keeco/contracts/interaction';
 import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
@@ -44,6 +45,7 @@ import {
 import { ApiError, apiProblemCode } from '@keeco/shared/api';
 import type { SessionTargetAnnotationMark } from './types';
 import { InteractionSteps, interactionStatusLabel } from './InteractionSteps';
+import { notifyBrowserPagesChanged } from './BrowserActivityIndicator';
 import { InteractionTargetPicker, type PendingImagePoint } from './InteractionTargetPicker';
 import './InteractionView.css';
 import {
@@ -934,6 +936,19 @@ export function InteractionView({
   }, [active, controllerToken, leaseKeepalive, resourceId]);
 
   const canReadPage = browserWorkspace && !!facts && !inactive && !denied && !stopped;
+  const pageActivity =
+    active &&
+    canReadPage &&
+    pageTabs.some(
+      (page) =>
+        page.media?.audio ||
+        page.media?.video ||
+        (facts.controlMode === 'agent' && page.activity?.fence === facts.fence)
+    );
+  useEffect(() => {
+    if (pageActivity) notifyBrowserPagesChanged();
+  }, [pageActivity, resourceId]);
+
   useEffect(() => {
     if (!active || !canReadPage) return;
     let cancelled = false;
@@ -3222,10 +3237,4 @@ function laneStatusText(status: LaneStatus): string {
     default:
       return '画面未连接';
   }
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${bytes} B`;
 }

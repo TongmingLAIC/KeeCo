@@ -120,6 +120,7 @@ it('formats byte sizes', () => {
   expect(formatBytes(12)).toBe('12 B');
   expect(formatBytes(2048)).toBe('2.0 KB');
   expect(formatBytes(3 * 1024 * 1024)).toBe('3.0 MB');
+  expect(formatBytes(1_048_525)).toBe('1.0 MB');
 });
 
 it('does not present meeting notes or memory arguments as a file write', () => {
@@ -132,7 +133,6 @@ it('does not present meeting notes or memory arguments as a file write', () => {
   expect(describeToolDraft('meeting.notes.update', '{"text":"讨论预算').headline).toContain(
     '更新会议记录'
   );
-  expect(
-    describeToolDraft('capabilities.search', '{"query":"PPT presentation create').target
-  ).toBeUndefined();
+  for (const tool of ['tools.load', 'capabilities.search', 'catalog.search'])
+    expect(describeToolDraft(tool, '{"query":"PPT presentation create').target).toBeUndefined();
 });

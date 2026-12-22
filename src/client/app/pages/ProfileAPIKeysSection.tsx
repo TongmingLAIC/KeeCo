@@ -9,6 +9,7 @@ import {
 } from '@keeco/shared/hooks';
 import { interfaceCopy as t, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProfilePageHeader } from './ProfilePageHeader';
+import { GatewayKeyTransferButton } from './GatewayKeyTransferButton';
 
 export default function ProfileAPIKeysSection() {
   useInterfaceLanguage();
@@ -43,6 +44,13 @@ export default function ProfileAPIKeysSection() {
           create={(input) => create.mutateAsync(input)}
           revoke={(id) => revoke.mutateAsync(id)}
           copy={gatewayAPIKeysApi.copy}
+          renderTransfer={(key, compact) => (
+            <GatewayKeyTransferButton
+              key={key.id + key.tokenPreview}
+              entry={key}
+              compact={compact}
+            />
+          )}
           rotate={async (id) => {
             const next = await gatewayAPIKeysApi.rotate(id);
             await keys.refetch();

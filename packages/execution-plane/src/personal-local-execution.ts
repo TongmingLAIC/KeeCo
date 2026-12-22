@@ -5,7 +5,6 @@ import {
   type RunStore,
   type ToolCapability
 } from '@keeco/agent-runtime';
-import type { SessionPreviewFrame } from '@keeco/contracts';
 import {
   createDispatchModelClient,
   withModelInputValidation,
@@ -21,6 +20,7 @@ import {
   type ModelPrincipal
 } from '@keeco/model-gateway';
 import type { SessionPreviewPort } from './harness/runs.js';
+import { createSessionPreviewPort, type SessionPreviewOptions } from './session-preview.js';
 // Type-only (phase 5d, 2026-10-23): `model-governance.ts` closes over the
 // Node-only @keeco/quota and @keeco/usage barrels, so its VALUE must not ride
 // this module — a portable trusted runtime (the mobile bundle) loads this file
@@ -199,7 +199,12 @@ export interface PersonalLocalExecutionPumpOptions {
    * fault-isolated like the others: durable facts stay queued for the next
    * pass. Absent = no session lane (a delegation-only host).
    */
-  readonly schedule?: () => Promise<unknown>;
+  readonly schedule?: () => Promise<{ readonly scanned: number } | void>;
+  readonly idle?: {
+    readonly maxIntervalMs: number;
+    hasRunWork(): Promise<boolean>;
+    nextWakeInMs(): Promise<number | null>;
+  };
   /** Tick interval (default 5000ms — the API floor; derive from the lease TTL). */
   readonly intervalMs?: number;
   /**
@@ -239,7 +244,9 @@ export function createPersonalLocalExecutionPump(
   let again = false;
   let closed = false;
   let paused = false;
+  let started = false;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let idleDelay = 0;
   let settled: Promise<void> = Promise.resolve();
   const report = (error: unknown, phase: 'schedule' | 'recover' | 'dispatch'): void => {
     try {
@@ -249,13 +256,17 @@ export function createPersonalLocalExecutionPump(
       // must not turn the pass into an unhandled rejection or kill the loop.
     }
   };
-  const runPass = async (): Promise<void> => {
+  const runPass = async (): Promise<boolean> => {
     // Fault isolation per phase: a schedule failure must not hide a
     // dispatchable outbox behind it, a recover failure must not hide one
     // either, and none of them may kill the loop.
     if (options.schedule) {
       try {
-        await options.schedule();
+        const result = await options.schedule();
+        // Recovery counts only expired attempts. Zero cannot prove that a live
+        // run, lease or pending outbox is absent.
+        if (options.idle && result?.scanned === 0 && !(await options.idle.hasRunWork()))
+          return true;
       } catch (error) {
         report(error, 'schedule');
       }
@@ -270,38 +281,80 @@ export function createPersonalLocalExecutionPump(
     } catch (error) {
       report(error, 'dispatch');
     }
+    return false;
   };
-  const kick = (): void => {
+  const clearTimer = () => {
+    if (timer === null) return;
+    if (options.idle) clearTimeout(timer);
+    else clearInterval(timer);
+    timer = null;
+  };
+  const arm = (delay: number) => {
+    if (!started || closed || paused) return;
+    timer = options.idle
+      ? setTimeout(() => {
+          timer = null;
+          tick();
+        }, delay)
+      : setInterval(tick, intervalMs);
+    if (options.unref !== false) timer.unref();
+  };
+  const tick = (): void => {
     if (closed || paused) return;
     if (ticking) {
       again = true;
       return;
     }
+    if (options.idle) clearTimer();
     ticking = true;
     settled = (async () => {
+      let delay = intervalMs;
       try {
         do {
           again = false;
-          await runPass();
+          const passStarted = options.idle ? Date.now() : 0;
+          const idle = await runPass();
+          if (options.idle && started && !again) {
+            try {
+              const wake = await options.idle.nextWakeInMs();
+              if (!started || again) continue;
+              const elapsed = Math.max(0, Date.now() - passStarted);
+              idleDelay =
+                idle && (wake === null || wake > 0)
+                  ? Math.min(options.idle.maxIntervalMs, idleDelay * 2 || intervalMs)
+                  : 0;
+              delay = idleDelay || Math.max(1, intervalMs - elapsed);
+              // A deadline crossed during this pass needs a prompt follow-up.
+              // A goal already due at its start may be blocked by authorization.
+              if (wake !== null && wake > -elapsed) delay = Math.max(1, Math.min(delay, wake));
+            } catch (error) {
+              report(error, 'schedule');
+              idleDelay = 0;
+              delay = intervalMs;
+            }
+          }
         } while (again && !closed && !paused);
       } finally {
         ticking = false;
+        if (options.idle) arm(delay);
       }
     })();
   };
   return {
-    kick,
+    kick() {
+      idleDelay = 0;
+      tick();
+    },
     start() {
-      if (closed || paused || timer) return;
-      timer = setInterval(kick, intervalMs);
-      if (options.unref !== false) timer.unref();
+      if (closed || paused || started) return;
+      started = true;
+      if (!options.idle || !ticking) arm(intervalMs);
     },
     async pause() {
       paused = true;
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
+      started = false;
+      idleDelay = 0;
+      clearTimer();
       await settled;
     },
     resume() {
@@ -309,81 +362,26 @@ export function createPersonalLocalExecutionPump(
     },
     async stop() {
       closed = true;
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
+      started = false;
+      clearTimer();
       await settled;
     }
   };
 }
 
-/**
- * 3. `createPersonalLocalSessionPreviewPort` — US06 transient preview
- *    publication for the personal-local lane, mirrored decision-for-decision
- *    from the API's inline adapter (app.ts sessionPreviewPort): the port
- *    resolves each run's Product Session binding from the run row (cached —
- *    a binding is immutable) and DROPS frames for unbound runs, because
- *    preview is opt-in by binding, never fabricated. Everything is
- *    fire-and-forget with a total catch: frames are droppable by contract,
- *    the publisher must never fail a dispatch, and the durable assistant
- *    item the run ledger writes at settlement is what corrects the tail.
- *
- *    The hub itself stays composition-owned: a personal-local host is single
- *    process, so the plain `SessionPreviewHub` from
- *    `@keeco/plugins/sessions` is enough (the API's
- *    SharedSessionPreviewHub subclass only adds cross-process Redis relay).
- *    The composition hands the hub to BOTH this port (publish side) and the
- *    host's session read route (subscribe side) — one hub, one channel.
- */
-export interface PersonalLocalSessionPreviewOptions {
-  /** The publish side of the host's preview hub. */
-  readonly hub: { publish(frame: SessionPreviewFrame): void };
-  /** Run facts (SqliteRunStore satisfies this structurally). */
+export interface PersonalLocalSessionPreviewOptions extends Omit<
+  SessionPreviewOptions,
+  'readSessionId'
+> {
   readonly runs: Pick<RunStore, 'getRun'>;
-  /**
-   * Binding-cache capacity (default 8192, the API adapter's bound). Exceeding
-   * it clears the whole cache — a cleared entry just re-resolves on its next
-   * frame; bindings are immutable, so there is nothing to invalidate.
-   */
-  readonly cacheCapacity?: number;
 }
 
-export function createPersonalLocalSessionPreviewPort(
-  options: PersonalLocalSessionPreviewOptions
-): SessionPreviewPort {
-  const capacity = options.cacheCapacity ?? 8192;
-  const bindings = new Map<string, string | null>();
-  return {
-    publish(frame) {
-      void (async () => {
-        try {
-          let sessionId = bindings.get(frame.runId);
-          if (sessionId === undefined) {
-            const run = await options.runs.getRun(frame.runId);
-            sessionId = run?.sessionId ?? null;
-            if (bindings.size > capacity) bindings.clear();
-            bindings.set(frame.runId, sessionId);
-          }
-          if (sessionId === null) return;
-          options.hub.publish({
-            sessionId,
-            runId: frame.runId,
-            itemId: frame.itemId,
-            ...(frame.anchorItemId ? { anchorItemId: frame.anchorItemId } : {}),
-            attemptId: frame.attemptId,
-            streamEpoch: frame.streamEpoch,
-            chunkIndex: frame.chunkIndex,
-            ...(frame.contentKind !== undefined ? { contentKind: frame.contentKind } : {}),
-            ...(frame.toolName ? { toolName: frame.toolName.slice(0, 200) } : {}),
-            ...(frame.modelRetry !== undefined ? { modelRetry: frame.modelRetry } : {}),
-            delta: frame.delta
-          });
-        } catch {
-          // Preview is droppable by contract — a lookup failure costs at
-          // most one transient frame, never a dispatch.
-        }
-      })();
-    }
-  };
+export function createPersonalLocalSessionPreviewPort({
+  runs,
+  ...options
+}: PersonalLocalSessionPreviewOptions): SessionPreviewPort {
+  return createSessionPreviewPort({
+    ...options,
+    readSessionId: async (runId) => (await runs.getRun(runId))?.sessionId ?? null
+  });
 }

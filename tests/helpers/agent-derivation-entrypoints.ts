@@ -159,12 +159,18 @@ export async function nativeDerivationContract(
     ).rejects.toThrow('agent_creation_execution_unverifiable:schema');
   }
   const beforeCancellation = await agents.listAgents(h.scope.tenantId);
+  // Display-name uniqueness: the cancelled dispatch must pass the name gate
+  // to reach the cancel fence, so it carries fresh names of its own.
+  const cancelledSpec = {
+    ...h.input.spec,
+    metadata: { ...h.input.spec.metadata, name: 'Cancelled derivative' }
+  };
   const cancelled = await seedToolCreationDispatch(runs, ledger, {
     capability: 'agent-authoring.create',
     schema: agentCreationArgumentsSchema,
     legacy,
     principal: account,
-    args: f.args
+    args: { ...f.args, displayName: 'Cancelled derivative', spec: cancelledSpec }
   });
   let checks = 0;
   const cancelDuringAuthorization = new AgentAuthoringService(
@@ -361,7 +367,9 @@ export async function creatorDerivationContract(jobs: CreatorStore, agents: Agen
       creator.create(
         actor,
         'agent-creator',
-        input,
+        // Display-name uniqueness: this attempt reaches the store, so it
+        // needs a name of its own.
+        { ...input, name: 'Interrupted derived creator' },
         'interrupted-derived',
         undefined,
         undefined,
@@ -404,7 +412,17 @@ export async function creatorDerivationContract(jobs: CreatorStore, agents: Agen
   current = h.principal;
   changeDuringAuthorization = true;
   await expect(
-    creator.create(actor, 'agent-creator', input, 'identity-drift', undefined, undefined, creation)
+    // Display-name uniqueness: the gate runs before the drift check, so this
+    // attempt carries its own name.
+    creator.create(
+      actor,
+      'agent-creator',
+      { ...input, name: 'Drifted derived creator' },
+      'identity-drift',
+      undefined,
+      undefined,
+      creation
+    )
   ).rejects.toThrow('Current source identity changed during authorization');
   expect(await agents.listAgents(h.scope.tenantId)).toEqual(before);
   return { actor, jobId: job.id, agentId: draft.entityId, source: h.input.sourceCandidate };

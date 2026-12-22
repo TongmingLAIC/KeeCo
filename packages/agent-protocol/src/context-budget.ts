@@ -45,6 +45,8 @@ export interface ContextBudgetAssessment {
   readonly counting?: { readonly execution: 'local' | 'provider'; readonly durationMs: number };
   /** Planning reservation, never a provider generation-length override. */
   readonly reservedOutputTokens: number | null;
+  /** Default chosen for a session call before the final route applies its own ceiling. */
+  readonly generationOutputTokens?: number;
   readonly availableInputTokens: number | null;
   readonly decision: 'fits' | 'exceeded' | 'unknown';
   readonly reason:

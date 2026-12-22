@@ -54,6 +54,11 @@ const stateLabels: Partial<Record<OwnerItem['state'], string>> = {
   dismissed: '没有记下',
   expired: '没有确认'
 };
+const nextActorLabels: Record<OwnerItem['nextActor'], string> = {
+  owner: '轮到你',
+  keebot: '等待 Kee',
+  other: '等待对方'
+};
 const eventLabels: Record<OwnerItemDetail['events'][number]['kind'], string> = {
   proposed: '提出',
   reminded: '提醒',
@@ -376,6 +381,9 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
                         {formatAttentionSourceText(item.remindReason)}
                       </p>
                     )}
+                    {/* What actually happened is durable: a run proposes it and
+                        the owner can edit it. Show it rather than dropping it. */}
+                    {item.outcome && <p className="kee-item-outcome">{item.outcome}</p>}
                     <div className="kee-card-meta">
                       <KeeBadge tone={item.state === 'candidate' ? 'info' : 'neutral'}>
                         {copy(
@@ -388,6 +396,14 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
                         <KeeBadge tone="warning">
                           {copy(item.trust === 'member' ? '同事写的' : '外部内容')}
                         </KeeBadge>
+                      )}
+                      {live.includes(item.state) && (
+                        <KeeBadge tone={item.nextActor === 'owner' ? 'info' : 'neutral'}>
+                          {copy(nextActorLabels[item.nextActor])}
+                        </KeeBadge>
+                      )}
+                      {live.includes(item.state) && item.remindedAt && (
+                        <KeeBadge tone="warning">{copy('待回应提醒')}</KeeBadge>
                       )}
                       {live.includes(item.state) && item.ignored >= ownerItemQuietAfter && (
                         <KeeBadge tone="neutral">{copy('不再提醒')}</KeeBadge>
@@ -407,6 +423,26 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
                           })}
                         </time>
                       )}
+                      {/* A closed item's own end time; updatedAt changes on every
+                          edit, so it cannot stand in for when the item ended. */}
+                      {!live.includes(item.state) && item.closedAt && (
+                        <time dateTime={item.closedAt}>
+                          {copy('结束于 {{time}}', {
+                            time: time.format(new Date(item.closedAt))
+                          })}
+                        </time>
+                      )}
+                      {/* Without a follow-up, due or end time a row would be
+                          undated; surface when it was captured instead. */}
+                      {!item.dueAt &&
+                        !(item.reviewAt && Date.parse(item.reviewAt) > now) &&
+                        !(!live.includes(item.state) && item.closedAt) && (
+                          <time dateTime={item.createdAt}>
+                            {copy('记下于 {{time}}', {
+                              time: time.format(new Date(item.createdAt))
+                            })}
+                          </time>
+                        )}
                     </div>
                   </div>
                   <OwnerItemActions item={item} change={change} />

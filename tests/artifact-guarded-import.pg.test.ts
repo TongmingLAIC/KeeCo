@@ -58,10 +58,11 @@ it.each(['artifact', 'deployment'] as const)(
       );
       void second.catch(() => {});
       await vi.waitFor(async () => {
-        const wait = await other.query('SELECT wait_event FROM pg_stat_activity WHERE pid=$1', [
-          pid
-        ]);
-        expect(wait.rows[0]?.wait_event).toBe('advisory');
+        const wait = await other.query(
+          "SELECT query FROM pg_stat_activity WHERE pid=$1 AND query LIKE 'SELECT pg_try_advisory_lock(%'",
+          [pid]
+        );
+        expect(wait.rowCount).toBe(1);
       });
       await expect(
         new SqlArtifactMetaStore(postgresEngine(other), postgresIsolatedEngine(other)).coordinate(

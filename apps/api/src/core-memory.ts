@@ -8,6 +8,7 @@ import {
   memoryOrganizationPlugin,
   memoryRoutes,
   memoryUnavailable,
+  saveMemoryDocumentRoute,
   type MemoryRouteContext
 } from '@keeco/plugins/memory';
 import type { Context } from '@keeco/cordis';
@@ -18,6 +19,8 @@ import {
   personalMemoryEntryCommandSchema,
   saveProjectMemorySchema
 } from '@keeco/contracts';
+
+const memoryBodyLimit = 4_100_000;
 
 type MemoryRouteService = Pick<
   CoreMemory<ScopedMemoryActor>,
@@ -137,7 +140,7 @@ export function registerCoreMemoryRoutes(
   );
   app.post(
     '/api/v1/memory/records',
-    { bodyLimit: 4_100_000 },
+    { bodyLimit: memoryBodyLimit },
     use((source, request) => {
       const input = saveScopedMemorySchema.parse(request.body);
       if (input.scope.kind === 'project') throw new CoreMemoryError('memory_invalid');
@@ -165,6 +168,7 @@ export function registerCoreMemoryRoutes(
       })
     );
   mountHostRoutes(app, memoryRoutes, {
+    bodyLimit: (route) => (route === saveMemoryDocumentRoute ? memoryBodyLimit : undefined),
     context(request): MemoryRouteContext {
       const source = actor(request);
       if (!source) throw new RouteError(401, 'authentication_required', '请先登录。');
@@ -205,7 +209,7 @@ export function registerCoreMemoryRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/memory',
-    { bodyLimit: 4_100_000 },
+    { bodyLimit: memoryBodyLimit },
     use(async (source, request) => {
       const input = saveProjectMemorySchema.parse(request.body);
       const receipt = await service.save(source, {

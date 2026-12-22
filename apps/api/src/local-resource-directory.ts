@@ -576,10 +576,13 @@ export async function mountResourceDirectory(
     )
       watcher.refresh();
   });
-  return async (actor: { tenantId: string; userId: string }) => {
+  return async (actor: { tenantId: string; userId: string }, snapshotOnly = false) => {
     const owner = await currentOwner();
-    if (owner?.tenantId !== actor.tenantId || owner.userId !== actor.userId)
+    if (owner?.tenantId !== actor.tenantId || owner.userId !== actor.userId) {
+      if (snapshotOnly) throw new Error('local_resource_owner_changed');
       return new Map<string, ResourceBinding>();
+    }
+    if (snapshotOnly) return directory.entries(owner);
     try {
       return await directory.refresh(owner, false, onError);
     } catch (error) {

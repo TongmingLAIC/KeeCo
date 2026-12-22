@@ -7,6 +7,8 @@ import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeCont
 import { ManagementDraftContext, ManagementTabContext } from '@keeco/shared/auth/managementDrafts';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { ModelInfoPanel } from './ModelInfoPanel';
+import { formatActivityDateTime } from '@keeco/shared/domain';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { localizedAssetField } from '@keeco/contracts';
 import { useActiveTenantScope } from '@keeco/shared/api/tenantScope';
@@ -64,6 +66,16 @@ function SpeechSettings({ tenantId }: { tenantId: string }) {
   const settings = asr.error ? undefined : asr.data;
   const binding = model.isError ? undefined : model.data;
   const selected = binding?.options.find((option) => option.modelId === binding.modelId);
+  const selectedName = selected && localizedAssetField(selected, 'name', i18n.language);
+  const bindingStatus = model.isPending
+    ? '读取中'
+    : model.isError
+      ? '读取失败'
+      : selected
+        ? '已绑定'
+        : binding?.modelId
+          ? '不可用'
+          : '未绑定';
   const configured = (enabled: boolean) => ({ enabled, status: enabled ? '已配置' : '未配置' });
   const edit = (id: string) => () => setField(id);
   const back = async () => {
@@ -72,29 +84,34 @@ function SpeechSettings({ tenantId }: { tenantId: string }) {
     setField(undefined);
   };
   useEffect(() => {
-    if (field && field !== 'toggle') editor.current?.querySelector<HTMLElement>(field)?.focus();
+    if (field?.startsWith('#') || field?.startsWith('['))
+      editor.current?.querySelector<HTMLElement>(field)?.focus();
   }, [field]);
   const provider = settings?.provider;
   const config = settings?.providerConfig;
   const key = config?.apiKey;
+  const hasKey = typeof key === 'string' ? Boolean(key) : Boolean(key?.configured);
   const language = typeof config?.language === 'string' ? config.language : '';
   const action = (name: string) => (canManage ? name : '查看');
+  const disabling = field === 'disable' && settings?.enabled === true && canManage;
+  const showList = !field || disabling;
   return (
     <div className="speech-recognition-body">
-      <PageHeader
-        title={field ? '识别服务配置' : '语音识别'}
-        description="配置企业流式语音识别服务，并指定成员录音使用的模型。"
-        back={
-          field
-            ? { label: '返回语音识别', onBack: () => void back() }
-            : compact
-              ? { label: '返回', onBack: () => navigate(-1) }
-              : undefined
-        }
-      />
-      {!field && asr.isPending ? (
-        <ContentState busy title="正在读取配置" />
-      ) : !field && settings ? (
+      {(showList || compact || !settings) && (
+        <PageHeader
+          title={showList ? '语音识别' : '识别服务配置'}
+          description="配置企业流式语音识别服务，并指定成员录音使用的模型。"
+          back={
+            !showList
+              ? { label: '返回语音识别', onBack: () => void back() }
+              : compact
+                ? { label: '返回', onBack: () => navigate(-1) }
+                : undefined
+          }
+        />
+      )}
+      {showList && asr.isPending && <ContentState busy title="正在读取配置" />}
+      {showList && settings && (
         <ModelSettingsTable
           title="企业流式识别"
           icon={Mic}
@@ -108,19 +125,20 @@ function SpeechSettings({ tenantId }: { tenantId: string }) {
               name: '流式识别',
               description: '实时转写会议语音',
               enabled: settings.enabled,
-              status: settings.enabled ? '已启用' : '已停用',
+              status: settings.enabled ? '启用' : '停用',
               action: action('设置'),
               control: canManage ? (
                 <Switch
                   aria-label="企业流式识别"
                   checked={settings.enabled}
-                  onChange={edit('toggle')}
+                  onChange={edit(settings.enabled ? 'disable' : 'enable')}
                 />
               ) : undefined,
               onClick: edit('[role="switch"]')
             },
             {
               name: '识别服务商',
+              featured: true,
               description: provider ? t(`settings.asr.providers.${provider}.name`) : '请选择服务商',
               ...configured(!!provider),
               action: action('选择'),
@@ -140,7 +158,8 @@ function SpeechSettings({ tenantId }: { tenantId: string }) {
             {
               name: '服务密钥',
               description: '仅显示配置状态',
-              ...configured(typeof key === 'string' ? !!key : !!key?.configured),
+              enabled: hasKey,
+              status: hasKey ? '已保存' : '未配置',
               action: action('更新'),
               onClick: edit(provider ? `#asr-${provider}-apiKey` : '#asr-provider')
             },
@@ -150,7 +169,7 @@ function SpeechSettings({ tenantId }: { tenantId: string }) {
                     name: '识别语言',
                     description: languageName(language, i18n.language),
                     enabled: !!language,
-                    status: language ? '已配置' : '默认',
+                    status: language ? '已设置' : '默认',
                     action: action('编辑'),
                     onClick: edit('#asr-openai_compatible-language')
                   }
@@ -158,40 +177,50 @@ function SpeechSettings({ tenantId }: { tenantId: string }) {
               : []),
             {
               name: '成员录音模型',
-              description: selected
-                ? localizedAssetField(selected, 'name', i18n.language)
-                : '成员录音使用的企业实时转写模型',
+              description: selectedName || '成员录音使用的企业实时转写模型',
               enabled: !!selected,
-              status: model.isPending
-                ? '读取中'
-                : model.isError
-                  ? '读取失败'
-                  : selected
-                    ? '已绑定'
-                    : binding?.modelId
-                      ? '不可用'
-                      : '未绑定',
+              status: bindingStatus,
               action: action('选择'),
               onClick: edit('#enterprise-speech-model')
             }
           ]}
         />
-      ) : (
-        <div className="enterprise-detail-grid" ref={editor}>
-          <AsrPanel
-            tenantId={tenantId}
-            canManage={canManage}
-            tenantName={toolbar?.name}
-            toggleOnOpen={field === 'toggle'}
-            onSaved={() => {
-              if (!bindingDraft.current) setField(undefined);
-            }}
-          />
-          <EnterpriseSpeechModel
-            tenantId={tenantId}
-            canManage={canManage}
-            onDraftChange={trackBinding}
-          />
+      )}
+      {(field || (!asr.isPending && !settings)) && (
+        <div hidden={disabling}>
+          <div className="enterprise-detail-grid" ref={editor}>
+            <AsrPanel
+              tenantId={tenantId}
+              canManage={canManage}
+              tenantName={toolbar?.name}
+              toggleOnOpen={disabling || (field === 'enable' && settings?.enabled === false)}
+              onBack={!compact && field && settings ? () => void back() : undefined}
+              onDisableDismissed={
+                disabling
+                  ? (reason) => setField(reason === 'invalid' ? 'invalid' : undefined)
+                  : undefined
+              }
+              onSaved={() => {
+                if (!bindingDraft.current) setField(undefined);
+              }}
+            />
+            <aside className="asr-stack">
+              {settings && (
+                <ModelInfoPanel
+                  items={[
+                    { label: '服务状态', value: settings.enabled ? '已启用' : '已停用' },
+                    { label: '成员录音', value: selectedName || bindingStatus },
+                    { label: '最近更新', value: formatActivityDateTime(settings.updatedAt) }
+                  ]}
+                />
+              )}
+              <EnterpriseSpeechModel
+                tenantId={tenantId}
+                canManage={canManage}
+                onDraftChange={trackBinding}
+              />
+            </aside>
+          </div>
         </div>
       )}
     </div>

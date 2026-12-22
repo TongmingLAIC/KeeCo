@@ -65,6 +65,11 @@ import { applyNotificationsSchema, applyResidentAgentsSchema } from '@keeco/loca
 import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
 import { createLocalProjectFoldersPlugin } from '@keeco/plugins/projects';
 import { openSqliteProjects } from '@keeco/plugins/sessions';
+import {
+  nodeStatFs,
+  resolveWorkspaceMinFreeBytes,
+  selectWorkspaceRoot
+} from '@keeco/storage/local';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { createSpeechPlugin } from '@keeco/plugins/speech';
 import type { FastifyRequest } from 'fastify';
@@ -254,6 +259,29 @@ export async function composeHostServices(d: IdentityScope) {
       const bundle = feishuPlugin;
       d.product.feishuPermissions({
         principalOf: keecoPrincipalOf,
+        ...(options.hostProfile !== 'mobile'
+          ? {
+              backgroundTodos: async () => {
+                const owner = await d.owners.current();
+                if (!owner || owner.ownerId !== todoOwner.ownerId) return null;
+                const binding = await bundle.context({
+                  tenantId: owner.tenantId,
+                  subjectKind: 'user',
+                  subjectId: owner.userId
+                });
+                if (!binding) return null;
+                const proof = await localExecutionPrincipal(owner);
+                return {
+                  principal: {
+                    ...proof.localOwnerAuthentication,
+                    scope: { tenantId: owner.tenantId, userId: owner.userId }
+                  },
+                  installationId: binding.installationId,
+                  service: todoService
+                };
+              }
+            }
+          : {}),
         connections: d.runtime.context.connections,
         core: connectionCoreStore,
         credentials: credentialStore,
@@ -274,6 +302,7 @@ export async function composeHostServices(d: IdentityScope) {
     d.product.connections({
       connections: d.runtime.context.connections,
       principalOf: keecoPrincipalOf,
+      prepareConnection: (_, actor, provider) => d.prepareConnectionProvider(actor, provider),
       legacyList: async (scope) => {
         const rows = await connections.listServices(scope.tenantId, scope.userId);
         return rows as unknown as Record<string, unknown>[];
@@ -324,10 +353,17 @@ export async function composeHostServices(d: IdentityScope) {
             ? () => options.hostKey!.chooseProjectDirectory!()
             : undefined,
           () => d.localSkills?.service,
-          (bundle, tenantId) =>
-            bundle === 'documents'
-              ? d.runtime.context.officeSkills.ensure(tenantId)
-              : d.runtime.context.meetingSkills.ensure(tenantId)
+          async (bundle, actor, packageId) => {
+            const authority = bundle === 'documents' ? d.documentsPlugin : d.meetingPlugin;
+            const binding = await authority.resolve(actor, undefined, 'installed');
+            if (!binding || binding.packageId !== packageId)
+              throw new IntegrationFailure('请先启用对应版本的插件。', 409);
+            const catalog = d.runtime.context.get(
+              bundle === 'documents' ? 'officeSkills' : 'meetingSkills'
+            );
+            if (!catalog) throw new IntegrationFailure('技能服务暂不可用。', 503);
+            await authority.withCommit(actor, binding, () => catalog.ensure(actor.tenantId));
+          }
         );
   await frameworkSkills?.initialize();
   registerFrameworkSkillRoutes(app, frameworkSkills);
@@ -797,7 +833,8 @@ export async function composeHostServices(d: IdentityScope) {
         knowledgeTools(
           opts,
           () => [...knowledge.networkHosts],
-          () => d.knowledgePlans!
+          () => d.knowledgePlans!,
+          (plan) => Promise.resolve(knowledge.videoOrientationFor(plan))
         ),
       createKnowledgeSubscriptionPlugin,
       'skills/knowledge-subscription-plans/SKILL.md',
@@ -1054,13 +1091,37 @@ export async function composeHostServices(d: IdentityScope) {
   const nativeLibrary = d.runtime.context.nativeAgentCatalog?.library;
   const nativeCatalogLinks = d.runtime.context.nativeAgentCatalog?.links;
   if (options.hostKey?.chooseProjectDirectory) {
+    // Default workspace ladder (feat/project-default-workspace): configured
+    // root → D: with headroom → largest other volume → dataRoot/workspaces.
+    const resolveWorkspaceRoot = async () => {
+      const resolution = await selectWorkspaceRoot({
+        dataRoot: layout.root,
+        configuredRoot: config.personal?.workspaceRoot,
+        platform: process.platform,
+        statfs: nodeStatFs,
+        thresholdBytes: resolveWorkspaceMinFreeBytes(config.personal?.workspacePolicy?.minFreeBytes)
+      });
+      return resolution.freeBytes === null
+        ? {
+            root: resolution.root,
+            source: resolution.source,
+            thresholdBytes: resolution.thresholdBytes
+          }
+        : {
+            root: resolution.root,
+            source: resolution.source,
+            freeBytes: resolution.freeBytes,
+            thresholdBytes: resolution.thresholdBytes
+          };
+    };
     const folderFiber = d.runtime.context.plugin(
       createLocalProjectFoldersPlugin({
         db: d.database,
         projects,
         dataRoot: layout.root,
         ...(options.localPathSearchHome ? { searchHome: options.localPathSearchHome } : {}),
-        pick: () => options.hostKey!.chooseProjectDirectory!()
+        pick: () => options.hostKey!.chooseProjectDirectory!(),
+        resolveWorkspaceRoot
       })
     );
     await folderFiber;

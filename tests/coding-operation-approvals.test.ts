@@ -54,6 +54,16 @@ it('confirms the specified test command and only the mutable project path', () =
     codingApprovalAllowed(
       'project.process.run',
       {
+        command: scope.testCommand,
+        verifyBehavior: 'Merge overlapping ranges'
+      },
+      scope
+    )
+  ).toBe(true);
+  expect(
+    codingApprovalAllowed(
+      'project.process.run',
+      {
         command: ['node', '--test', 'ranges.test.mjs'],
         timeoutMs: 10000
       },
@@ -74,7 +84,28 @@ it('confirms the specified test command and only the mutable project path', () =
   ).toBe(true);
 });
 
+it('limits the optional runtime probe to the bare Node version check', () => {
+  const allowed = { ...scope, allowNodeVersion: true };
+  const probe = { command: ['node', '--version'] };
+  expect(codingApprovalAllowed('project.process.run', probe, allowed)).toBe(true);
+  expect(codingApprovalAllowed('project.process.run', probe, scope)).toBe(false);
+  expect(
+    codingApprovalAllowed('project.process.run', { ...probe, verifyBehavior: 'verified' }, allowed)
+  ).toBe(false);
+  expect(
+    codingApprovalAllowed(
+      'project.process.run',
+      { command: [...probe.command, '-e', '0'] },
+      allowed
+    )
+  ).toBe(false);
+});
+
 it.each([
+  [
+    'project.process.run',
+    { command: ['node', '-e', 'process.exit(0)'], verifyBehavior: 'Check ranges' }
+  ],
   ['project.process.run', { command: ['sh', '-c', 'node --test ranges.test.mjs'] }],
   ['project.process.run', { command: ['git', 'commit', '-am', 'change'] }],
   ['project.process.run', { command: ['node', '--test', 'ranges.test.mjs'], cwd: '../other' }],

@@ -3706,6 +3706,45 @@ it('renames a worksheet from the tab menu while unrelated objects only lock dele
   expect(screen.queryByRole('textbox', { name: '工作表名称' })).toBeNull();
 });
 
+it('announces slicer and timeline shapes a sheet delete cascaded off surviving sheets', async () => {
+  const sheetWindow = { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 };
+  const sheets = [
+    { sheetId: 's1', name: '透视', rowCount: 1, columnCount: 1, cells: [], window: sheetWindow },
+    { sheetId: 's2', name: '汇总', rowCount: 1, columnCount: 1, cells: [], window: sheetWindow }
+  ];
+  const inspect = (next: typeof sheets) => ({ kind: 'xlsx' as const, sheets: next });
+  view = { ...view, format: 'xlsx', result: { inspect: inspect(sheets) } };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['deleteSheet'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  let deleted = false;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      deleted = true;
+      return {
+        ...view,
+        version: 2,
+        digest: 'deleted',
+        result: {
+          ...view.result,
+          sheetDeletionCascade: [{ sheet: '汇总', kind: 'slicer', name: '项目' }]
+        }
+      };
+    }
+    if (operation === 'inspect' && deleted) {
+      return { ...view, version: 2, digest: 'deleted', result: { inspect: inspect([sheets[1]!]) } };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '透视' }));
+  const menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByText('删除工作表'));
+  expect(
+    await screen.findByText('已同时删除「汇总」上的切片器「项目」（其数据源透视表随工作表删除）')
+  ).toBeTruthy();
+});
+
 /** A workbook whose 数据 tab is referenced by a legacy control the engine does
  * not maintain: the blocker is per sheet, so 汇总 stays renamable and delete —
  * an independent capability — stays available on both tabs. */
@@ -5543,6 +5582,48 @@ it('renders fill across merged spreadsheet cells with vertical alignment', async
   expect(cell.querySelector('[data-cell]')?.getAttribute('style')).not.toContain('background');
   expect(cell.getAttribute('rowspan')).toBe('2');
   expect(cell.getAttribute('colspan')).toBe('1');
+});
+
+it('spans a merged cell only over the visible rows', async () => {
+  // Row 2 is hidden, so the grid never renders it; a merge down A1:A3 must
+  // span the two visible rows, not the three in the stored range.
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 3;
+  sheet.columnCount = 1;
+  sheet.mergedCells = ['A1:A3'];
+  sheet.hiddenRows = [2];
+  sheet.cells = [{ cell: 'A1', value: '合并内容' }];
+  render(<OfficeDocumentEditor documentId="word" name="合并单元格.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect(cell.getAttribute('rowspan')).toBe('2');
+});
+
+it('flags a partially loaded grid cell with a title so the editor explains why it is locked', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [{ cell: 'A1', value: '长文本', truncated: true }];
+  render(<OfficeDocumentEditor documentId="word" name="截断.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  // The disabled input cannot show a tooltip, so the cell carries the reason.
+  expect(cell.getAttribute('title')).toBe('内容未完整载入');
+});
+
+it('anchors a merged cell on the first visible row when its top row is hidden', async () => {
+  // The merge's stored top-left (A1) sits on a hidden row, so the value must
+  // render on the first visible row (A2) instead of vanishing.
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 3;
+  sheet.columnCount = 1;
+  sheet.mergedCells = ['A1:A3'];
+  sheet.hiddenRows = [1];
+  sheet.cells = [{ cell: 'A1', value: '合并内容' }];
+  render(<OfficeDocumentEditor documentId="word" name="合并单元格.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A2 单元格' });
+  expect(cell.getAttribute('rowspan')).toBe('2');
 });
 
 it('strikes through a cell whose font carries the strike style', async () => {

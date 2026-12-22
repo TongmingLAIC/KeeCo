@@ -68,7 +68,7 @@ Closing the app does not opt into installing. Development hosts and ordinary
 one manual installation. Settings → About and KeeCo → 检查更新… offer manual checks
 with explicit results.
 
-Direct builds without a signed feed use `https://platform.tlaic.ac.cn` by default.
+Direct builds without a signed feed use `https://keeco.tlaic.ac.cn` by default.
 Override it with `KEECO_UPDATE_ORIGIN` or `--manual-publisher-origin`. Prerelease
 versions select beta, other versions select stable. Checks run at startup and
 every 30 minutes. **下载更新** downloads the matching installer, checks its size
@@ -632,6 +632,27 @@ verified on a platform stays unverified in that platform's acceptance results.
 
 - Windows/macOS signing certificates and notarization credentials.
 - Windows and Linux real-machine runs (including tray/keychain backends).
+
+## 本机文件与系统分享
+
+在桌面端的个人会话中，从「＋」选择「访问本地文件夹」，或使用已关联本机目录的项目。可以对 KeeCo 说「在文件管理器里显示 本周/报价.pdf」或「把 本周/报价.pdf 交给系统分享」。路径相对于所选目录，KeeCo 直接操作本机原件，无需先上传或导入。
+
+| 会话工具           | 操作与回执                                                                   |
+| ------------------ | ---------------------------------------------------------------------------- |
+| `os.files.inspect` | 返回原件的大小、修改时间和版本。后续操作可指定该版本，文件变动后需重新核对。 |
+| `os.files.reveal`  | 在访达、资源管理器或桌面文件管理器中定位文件。                               |
+| `os.files.open`    | 用系统默认应用打开支持的文档。应用中的编辑可能改变原件。                     |
+| `os.share.file`    | 调起本机分享菜单或带附件的邮件草稿。由你选择接收方并完成发送。               |
+
+会话需有文件读取权限，项目还需授权读取项目文件。文件上限为 32 MiB。定位、打开和分享前，桌面端会显示原件的完整路径供你确认，默认取消。拒绝、取消或文件被替换后不会继续交接。可用同一任务 ID 和调用 ID 核对会话工具回执及插件审计记录。插件审计只保留目标摘要，不保存文件正文或路径。
+
+### KeeCo 内的文件
+
+在桌面端的产物或资料库中右键单个文件，可定位、用本机应用打开、另存副本，或交给系统分享。文件夹只支持定位。另存时请选择 KeeCo 数据目录以外的新文件名，现有文件不会被覆盖。打开不受支持的文件类型时只会定位文件。
+
+每个系统有两个可独立停用的插件。文件插件（`macos-files`、`windows-files`、`linux-files`）只按当前选择读取文件或列出目录。分享插件（`macos-share`、`windows-share`、`linux-share`）只读取一个获准的文件。macOS 打开分享菜单，Windows 需能识别唯一的系统共享命令，Linux 需桌面邮件处理程序和 `/usr/bin/xdg-email`，会打开带附件的邮件草稿。由用户选择收件方并发送。
+
+在同一菜单中选择「本机操作记录」可查看此文件最近 20 次操作，展开后核对权限、插件版本、安装和调用 ID。停用插件后仍可查看有权访问的文件记录。系统接收分享请求时无法证明已发送。遇到结果待核对，请先检查本机应用，避免重复发送。
 
 ### 工作区系统日历
 

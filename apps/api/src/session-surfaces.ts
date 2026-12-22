@@ -351,7 +351,9 @@ export function registerSessionSurfaceRoutes(
     }
   });
 
-  app.get('/api/v1/sessions/:sessionId/resource-content', async (request, reply) => {
+  // Binary attachment download: bytes stay untouched by the response
+  // compression registered in app-core.
+  app.get('/api/v1/sessions/:sessionId/resource-content', { compress: false }, async (request, reply) => {
     const actor = requireActor(request, reply);
     if ('status' in actor) return reply;
     const { sessionId } = request.params as { sessionId: string };
@@ -647,41 +649,47 @@ export function registerSessionSurfaceRoutes(
       return reply.send({ manifest: result.manifest });
     });
 
-    app.get('/api/v1/delivery-manifests/:manifestId/content', async (request, reply) => {
-      const actor = requireActor(request, reply);
-      if ('status' in actor) return reply;
-      const { manifestId } = request.params as { manifestId: string };
-      const query = request.query as Record<string, string | undefined>;
-      if (typeof query['resourceId'] !== 'string') {
-        return sendError(request, reply, {
-          status: 400,
-          code: 'invalid_request',
-          message: '缺少资源标识。'
-        });
+    // Binary content download: bytes stay untouched by the response
+    // compression registered in app-core.
+    app.get(
+      '/api/v1/delivery-manifests/:manifestId/content',
+      { compress: false },
+      async (request, reply) => {
+        const actor = requireActor(request, reply);
+        if ('status' in actor) return reply;
+        const { manifestId } = request.params as { manifestId: string };
+        const query = request.query as Record<string, string | undefined>;
+        if (typeof query['resourceId'] !== 'string') {
+          return sendError(request, reply, {
+            status: 400,
+            code: 'invalid_request',
+            message: '缺少资源标识。'
+          });
+        }
+        const result = await delivery.download(
+          { tenantId: tenantOf(actor) },
+          actor,
+          manifestId,
+          query['resourceId']
+        );
+        if (result.outcome === 'not_found') {
+          return sendError(request, reply, {
+            status: 404,
+            code: 'manifest_not_found',
+            message: '交付清单或条目不存在。'
+          });
+        }
+        if (result.outcome === 'refused') {
+          return sendError(request, reply, {
+            status: 403,
+            code: result.code,
+            message: result.message
+          });
+        }
+        reply.header('content-type', 'application/octet-stream');
+        reply.header('x-content-digest', result.digest);
+        return reply.send(Buffer.from(result.bytes));
       }
-      const result = await delivery.download(
-        { tenantId: tenantOf(actor) },
-        actor,
-        manifestId,
-        query['resourceId']
-      );
-      if (result.outcome === 'not_found') {
-        return sendError(request, reply, {
-          status: 404,
-          code: 'manifest_not_found',
-          message: '交付清单或条目不存在。'
-        });
-      }
-      if (result.outcome === 'refused') {
-        return sendError(request, reply, {
-          status: 403,
-          code: result.code,
-          message: result.message
-        });
-      }
-      reply.header('content-type', 'application/octet-stream');
-      reply.header('x-content-digest', result.digest);
-      return reply.send(Buffer.from(result.bytes));
-    });
+    );
   }
 }

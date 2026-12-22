@@ -2,7 +2,7 @@ import { openSqliteInteractionStore } from '@keeco/interaction-runtime';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { saveScopedMemorySchema } from '@keeco/contracts';
 import { openSqliteAsrStore } from '@keeco/asr';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -11,7 +11,7 @@ import { openSqliteProjects, openSqliteSessionStore } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import { registerLocalHostAuth, LocalBootstrapProofs } from '../apps/api/src/local-host-auth.js';
 import { createLocalHttpApp } from '../apps/api/src/app-core.js';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   openSqliteAccountIdentityStore,
@@ -322,6 +322,17 @@ describe('local owner authority (isolated SQLite)', () => {
     expect((await db.query('SELECT * FROM host_owners')).rows).toHaveLength(1);
   });
 
+  it('revalidates the live owner and device key on each session read', async () => {
+    const store = await openSqliteLocalOwnerStore(db, options());
+    const login = await store.bootstrap({ ip: null, userAgent: null });
+    expect((await store.resolve(login.token))?.owner).toEqual(login.owner);
+    await db.query("UPDATE identity_users SET status='suspended'");
+    await expect(store.resolve(login.token)).rejects.toThrow('local_owner_inactive');
+    await db.query("UPDATE identity_users SET status='active'");
+    await db.query('DELETE FROM host_device_keys');
+    await expect(store.resolve(login.token)).rejects.toThrow('local_owner_device_key_unavailable');
+  });
+
   it('refuses a copied database without its device key, without changing owner or session', async () => {
     const store = await openSqliteLocalOwnerStore(db, options());
     const login = await store.bootstrap({ ip: null, userAgent: null });
@@ -428,11 +439,60 @@ describe('local owner authority (isolated SQLite)', () => {
     }
   });
 
+  it.each(['bundled', 'vite'])(
+    'loads %s UI modules without resolving the owner cookie',
+    async (ui) => {
+      const owners = await openSqliteLocalOwnerStore(db, options());
+      const { token } = await owners.bootstrap({ ip: null, userAgent: null });
+      const resolve = vi.spyOn(owners, 'resolve');
+      const host = '127.0.0.1';
+      const headers = { host, cookie: `isolated_ui=${token}` };
+      const staticRoot = await mkdtemp(join(directory, 'client-'));
+      await writeFile(join(staticRoot, 'index.html'), 'KeeCo');
+      await writeFile(join(staticRoot, 'main.js'), 'export {}');
+      const app = await createLocalHttpApp({
+        loggingLevel: 'silent',
+        host,
+        origin: `http://${host}`,
+        cookie: { name: 'isolated_ui', secure: false },
+        owners,
+        resolveActor: () => owners.current(),
+        status: () => ({ mode: 'personal-local', stage: 'data', capabilities: [] }),
+        ...(ui === 'vite'
+          ? { devUi: { upstream: 'http://127.0.0.1:5173', additionalOrigins: [] } }
+          : { staticRoot })
+      });
+      const url = ui === 'vite' ? '/app/main.tsx?v=1' : '/main.js';
+      if (ui === 'vite') {
+        // Stop at the proxy boundary, after host and session hooks, without contacting a dev server.
+        app.addHook('preHandler', async (request, reply) => {
+          if (request.url === url) return reply.send('export {}');
+        });
+      }
+      try {
+        for (const method of ['GET', 'HEAD'] as const) {
+          expect((await app.inject({ method, url, headers })).statusCode).toBe(200);
+        }
+        const foreign = await app.inject({
+          url,
+          headers: { ...headers, origin: 'https://other.example' }
+        });
+        expect(foreign.statusCode).toBe(403);
+        expect(resolve).not.toHaveBeenCalled();
+        const service = await app.inject({ url: '/api/v1/unknown.js', headers });
+        expect(service.statusCode).toBe(404);
+        expect(resolve).toHaveBeenCalledWith(token);
+      } finally {
+        await app.close();
+      }
+    }
+  );
+
   it('authenticates business requests with a host cookie and never supplies an account principal', async () => {
     const owners = await openSqliteLocalOwnerStore(db, options());
     await owners.ensure();
     const bootstrapProofs = new LocalBootstrapProofs();
-    const app = createLocalHttpApp({
+    const app = await createLocalHttpApp({
       bootstrapProofs,
       loggingLevel: 'silent',
       host: '127.0.0.1',

@@ -1,4 +1,5 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { canRetainQueryData } from '@keeco/components/basic/QueryState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -445,7 +446,7 @@ function HomeTodosInner({
         </StatusNotice>
       )}
       {!enabled ? (
-        <p className="home-section-status">{interfaceCopy('登录后查看待办')}</p>
+        <GuestAccessEmpty variant="rail" description={interfaceCopy('登录后查看待办')} />
       ) : mobile && query.isError ? (
         <LoadFailure
           title={query.error.message || interfaceCopy('待办读取失败')}

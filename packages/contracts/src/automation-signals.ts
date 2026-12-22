@@ -4,6 +4,7 @@ export const automationSignalSourceLabels = {
   'sessions.goal-state@1': '会话目标进展',
   'sessions.shared-activity@1': '共享会话动态',
   'todos.due@1': '到期待办',
+  'todos.feishu-changes@1': '关联飞书的待办',
   'calendar.changes@1': '日程变动',
   'highlights.decision-change@1': '决定变更',
   'items.due@1': '到期跟进事项'

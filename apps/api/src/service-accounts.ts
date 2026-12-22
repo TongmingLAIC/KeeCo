@@ -1,4 +1,9 @@
-import { keyModelIds, keyExpiration, type KeyCatalog } from './gateway-key-models.js';
+import {
+  keyModelIds,
+  keyExpiration,
+  validKeyModelScope,
+  type KeyCatalog
+} from './gateway-key-models.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -377,8 +382,14 @@ export function registerServiceAccountRoutes(
       if (!options.keys.canSeal)
         return problem(reply, request, 503, 'gateway_unavailable', '密钥加密服务不可用。');
       const available = await options.catalog(actor, true);
-      if (!parsed.data.modelScope.every((id) => available.some((m) => m.id === id)))
-        return problem(reply, request, 403, 'invalid_model_scope', '请选择可用的企业模型。');
+      if (!validKeyModelScope(parsed.data.modelScope, available))
+        return problem(
+          reply,
+          request,
+          403,
+          'invalid_model_scope',
+          '请选择可用且调用标识不重复的企业模型。'
+        );
       const created = await options.governed.create(actor, { serviceAccountId, ...parsed.data });
       return reply.code(201).send({ key: apiKeyView(created.key) });
     } catch (error) {

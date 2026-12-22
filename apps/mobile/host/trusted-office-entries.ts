@@ -165,6 +165,18 @@ export async function openTrustedOffice(input: {
     entries,
     tools: [tool],
     documents,
+    async understandAttachment(current: DocumentActor, id: string) {
+      await revalidate(current);
+      const controller = new AbortController();
+      reads.add(controller);
+      try {
+        const result = await host.understandAttachment(current, id, undefined, controller.signal);
+        await revalidate(current);
+        return result;
+      } finally {
+        reads.delete(controller);
+      }
+    },
     async authorizeResultTransfer(entry: string, raw: unknown) {
       if (entry !== 'office.read') return null;
       mobileOfficePayloads['office.read'].parse(raw);

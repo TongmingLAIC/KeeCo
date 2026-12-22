@@ -232,6 +232,10 @@ function stringValue(value: unknown, path: string, allowEmpty = false): string {
   return value;
 }
 
+// A duration is added to a timestamp in milliseconds. Past this, the sum
+// overflows the ECMAScript date range and the runtime treats the limit as absent.
+const MAX_DURATION_SECONDS = 8_640_000_000;
+
 function integerValue(
   value: unknown,
   path: string,
@@ -469,7 +473,12 @@ function validateExecutionRequirements(value: unknown): void {
     ],
     ['maxWallTimeSeconds', 'maxNodeRuns', 'networkPolicy']
   );
-  integerValue(object.maxWallTimeSeconds, '/executionRequirements/maxWallTimeSeconds', 1);
+  integerValue(
+    object.maxWallTimeSeconds,
+    '/executionRequirements/maxWallTimeSeconds',
+    1,
+    MAX_DURATION_SECONDS
+  );
   integerValue(object.maxNodeRuns, '/executionRequirements/maxNodeRuns', 0);
   enumValue(object.networkPolicy, '/executionRequirements/networkPolicy', ['denied', 'declared']);
   if (object.sandbox !== undefined) {
@@ -653,7 +662,12 @@ function validateGraph(
   }
   const limits = closedObject(graph.limits, '/graph/limits', ['maxNodeRuns', 'maxWallTimeSeconds']);
   integerValue(limits.maxNodeRuns, '/graph/limits/maxNodeRuns', 0);
-  integerValue(limits.maxWallTimeSeconds, '/graph/limits/maxWallTimeSeconds', 1);
+  integerValue(
+    limits.maxWallTimeSeconds,
+    '/graph/limits/maxWallTimeSeconds',
+    1,
+    MAX_DURATION_SECONDS
+  );
 }
 
 function validateEndpoint(value: unknown, path: string): void {
@@ -743,7 +757,12 @@ function validateNode(value: unknown, path: string, agentGraph: boolean): void {
     }
   }
   if (failure.timeoutSeconds !== undefined) {
-    integerValue(failure.timeoutSeconds, `${path}/failurePolicy/timeoutSeconds`);
+    integerValue(
+      failure.timeoutSeconds,
+      `${path}/failurePolicy/timeoutSeconds`,
+      0,
+      MAX_DURATION_SECONDS
+    );
   }
   const defaults =
     failure.defaults === undefined
@@ -1519,7 +1538,12 @@ function validateNodeConfig(value: unknown, kind: NativeNodeKind, path: string):
       if (object.approvalMode !== undefined) {
         enumValue(object.approvalMode, `${path}/humanApproval/approvalMode`, ['any', 'all']);
       }
-      integerValue(object.timeoutSeconds, `${path}/humanApproval/timeoutSeconds`, 1);
+      integerValue(
+        object.timeoutSeconds,
+        `${path}/humanApproval/timeoutSeconds`,
+        1,
+        MAX_DURATION_SECONDS
+      );
       return;
     }
     case 'Wait': {
@@ -1532,8 +1556,18 @@ function validateNodeConfig(value: unknown, kind: NativeNodeKind, path: string):
       const duration =
         object.durationSeconds === undefined
           ? 0
-          : integerValue(object.durationSeconds, `${path}/wait/durationSeconds`);
-      const timeout = integerValue(object.timeoutSeconds, `${path}/wait/timeoutSeconds`, 1);
+          : integerValue(
+              object.durationSeconds,
+              `${path}/wait/durationSeconds`,
+              0,
+              MAX_DURATION_SECONDS
+            );
+      const timeout = integerValue(
+        object.timeoutSeconds,
+        `${path}/wait/timeoutSeconds`,
+        1,
+        MAX_DURATION_SECONDS
+      );
       if (duration > timeout) {
         fail(`${path}/wait/durationSeconds`, 'cannot exceed timeoutSeconds');
       }
@@ -1548,7 +1582,12 @@ function validateNodeConfig(value: unknown, kind: NativeNodeKind, path: string):
     case 'EventReceive': {
       const object = closedObject(payload, `${path}/eventReceive`, ['eventType', 'timeoutSeconds']);
       identifier(object.eventType, `${path}/eventReceive/eventType`);
-      integerValue(object.timeoutSeconds, `${path}/eventReceive/timeoutSeconds`, 1);
+      integerValue(
+        object.timeoutSeconds,
+        `${path}/eventReceive/timeoutSeconds`,
+        1,
+        MAX_DURATION_SECONDS
+      );
       return;
     }
     case 'Checkpoint':

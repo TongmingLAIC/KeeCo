@@ -318,13 +318,18 @@ export function extractMobileRoutes(sf, file) {
           ts.isCallExpression(parent) &&
           ts.isPropertyAccessExpression(parent.expression) &&
           parent.expression.name.text === 'startsWith'
-        )
-          served.push({
-            kind: 'prefix',
-            methods: methodContext(parent),
-            prefix: text,
-            ...at(node)
-          });
+        ) {
+          // A query delimiter ends the pathname, even in a startsWith check.
+          const query = text.indexOf('?');
+          if (query !== -1) route(node, methodContext(parent), text.slice(0, query));
+          else
+            served.push({
+              kind: 'prefix',
+              methods: methodContext(parent),
+              prefix: text,
+              ...at(node)
+            });
+        }
         // `'/api/…'.length` only strips a prefix that is matched elsewhere.
         else if (!(ts.isPropertyAccessExpression(parent) && parent.name.text === 'length'))
           unrecognized.push({ ...at(node), text });

@@ -71,12 +71,6 @@
   flex: 1;
   min-width: 0;
 }
-.session-plugin-composer__footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  flex-wrap: wrap;
-}
 @media (max-width: 767px) {
   .session-plugin-composer {
     grid-template-columns: 1fr;

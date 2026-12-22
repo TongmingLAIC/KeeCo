@@ -1,15 +1,16 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
+import { SidebarItemButton, SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Badge } from '@keeco/components/basic';
 import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
-import { Bot, Layers, Plug, Puzzle, Sparkles, SquarePen, Workflow } from 'lucide-react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { defaultThemePackageId } from '@keeco/shared/theme';
+import { useAppSitePreferences } from '../sitePreferences';
 import { capabilitySection, capabilitySections } from './capabilitySections';
 import { useMobileCapabilitySections } from './useMobileCapabilitySections';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
-import { marketRootPath } from '@keeco/shared/menu/marketRoutes';
+import { marketPluginsPath, marketRootPath } from '@keeco/shared/menu/marketRoutes';
 import { CatalogRuntimeSidebar } from '@keeco/shared/pluginUI/catalogDetail';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { MobileChromeScope, useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
@@ -17,18 +18,30 @@ import type { MobileBack } from '@keeco/components/mobile/MobileTopBar';
 import { CatalogMobileNavigation } from './CatalogMobileNavigation';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
+import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import { useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import './CapabilitiesWorkspace.css';
+import './CapabilityTheme.css';
 
-const categoryIcons = {
-  agents: Bot,
-  workflows: Workflow,
-  plugins: Puzzle,
-  skills: Sparkles,
-  mcp: Plug,
-  models: Layers,
-  creator: SquarePen
-};
+const icons = import.meta.glob<string>('./capability-icons/*.svg', {
+  eager: true,
+  import: 'default',
+  query: '?url&inline'
+});
+
+function CapabilityIcon({
+  name
+}: {
+  name: (typeof capabilitySections)[number]['key'] | 'settings';
+}) {
+  return (
+    <span
+      aria-hidden
+      className="capability-nav-icon"
+      style={{ maskImage: `url("${icons[`./capability-icons/${name}.svg`]}")` }}
+    />
+  );
+}
 
 const HeadingSlot = createContext<HTMLDivElement | null>(null);
 
@@ -62,9 +75,40 @@ export function CapabilityCatalogHeader({
 }
 
 const SidebarSlot = createContext<HTMLDivElement | null>(null);
+function ManageInstalledLabel() {
+  return (
+    <>
+      <CapabilityIcon name="settings" />
+      <span>{interfaceCopy('管理已安装能力')}</span>
+    </>
+  );
+}
+
 export function CapabilitySidebarContent({ children }: { children: ReactNode }) {
   const slot = useContext(SidebarSlot);
-  return slot ? createPortal(children, slot) : null;
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  useLayoutEffect(() => {
+    if (expanded) slot?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [expanded, slot]);
+  if (!slot || !children) return null;
+  return createPortal(
+    <>
+      <SidebarItemButton
+        kind="disclosure"
+        className="capability-manage"
+        aria-expanded={expanded}
+        aria-controls={id}
+        onClick={() => setExpanded((open) => !open)}
+      >
+        <ManageInstalledLabel />
+      </SidebarItemButton>
+      <div id={id} hidden={!expanded} className="capability-shortcuts">
+        {children}
+      </div>
+    </>,
+    slot
+  );
 }
 export function CapabilitiesWorkspace({
   children,
@@ -77,8 +121,10 @@ export function CapabilitiesWorkspace({
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [runtimeSlot, setRuntimeSlot] = useState<HTMLDivElement | null>(null);
   useInterfaceLanguage();
+  const { themePackageId } = useAppSitePreferences();
   const location = useLocation();
   const navigate = useNavigate();
+  const { back } = useRouteReturn();
   const compact = useMobileForm();
   const mobileSections = useMobileCapabilitySections();
   const sidebarSections = hostCapability('mobileRuntime') ? mobileSections : capabilitySections;
@@ -93,7 +139,13 @@ export function CapabilitiesWorkspace({
   const { hoisted, chrome } = useMobilePageChrome(
     {
       title: interfaceCopy(selected?.label ?? '能力中心'),
-      back: editor ? undefined : { onBack: () => navigate(marketRootPath) }
+      back: editor
+        ? undefined
+        : {
+            onBack: () => {
+              if (!back()) navigate(marketRootPath, { replace: true });
+            }
+          }
     },
     compact
   );
@@ -109,6 +161,7 @@ export function CapabilitiesWorkspace({
   return (
     <div
       className="capabilities-workspace"
+      data-default-theme={themePackageId === defaultThemePackageId || undefined}
       data-category={selected?.key}
       data-editor={editor}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
@@ -135,25 +188,25 @@ export function CapabilitiesWorkspace({
       ) : (
         <aside className="capabilities-sidebar" id={sidebar?.id} hidden={sidebarCollapsed}>
           <div className="catalog-runtime-sidebar" ref={setRuntimeSlot} />
-          <h2>{interfaceCopy('能力')}</h2>
+          <h2>{interfaceCopy('能力中心')}</h2>
           <nav aria-label={interfaceCopy('能力分类')}>
-            {sidebarSections.map(({ key, label }) => {
-              const Icon = categoryIcons[key];
-              return (
-                <SidebarLink
-                  key={key}
-                  to={!editor && key === selected?.key ? location : `/market/${key}`}
-                  aria-current={key === selected?.key ? 'page' : undefined}
-                  aria-description={key === 'plugins' ? updateLabel : undefined}
-                >
-                  <Icon size={17} aria-hidden />
-                  <span>{interfaceCopy(label)}</span>
-                  {key === 'plugins' && updateBadge}
-                </SidebarLink>
-              );
-            })}
+            {sidebarSections.map(({ key, label }) => (
+              <SidebarLink
+                key={key}
+                to={!editor && key === selected?.key ? location : `/market/${key}`}
+                aria-current={key === selected?.key ? 'page' : undefined}
+                aria-description={key === 'plugins' ? updateLabel : undefined}
+              >
+                <CapabilityIcon name={key} />
+                <span>{interfaceCopy(label)}</span>
+                {key === 'plugins' && updateBadge}
+              </SidebarLink>
+            ))}
           </nav>
-          <div ref={setSlot} />
+          <div className="capability-installed" ref={setSlot} />
+          <SidebarLink className="capability-manage" to={marketPluginsPath + '?view=installed'}>
+            <ManageInstalledLabel />
+          </SidebarLink>
         </aside>
       )}
       <div className="capabilities-main">

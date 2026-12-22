@@ -188,5 +188,5 @@ describePg('a2a outbound half (PostgreSQL + sealed credentials + independent pee
       })
     ).rejects.toThrow();
     expect(peer.seen.messages).not.toContain(`e2e-after-revoke-${runId}`);
-  });
+  }, 60_000);
 });

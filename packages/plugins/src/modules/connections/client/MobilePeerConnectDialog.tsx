@@ -201,17 +201,15 @@ export function MobilePeerConnectDialog({
     );
   }
   const choice = (icon: SpectrumIconName, title: string, hint: string, run: () => void) => (
-    <ListItemButton variant="row" onClick={run} disabled={busy}>
-      <span className="peer-mobile-row">
-        <span className="peer-mobile-icon">
-          <SpectrumIcon name={icon} size={30} fitArtwork />
-        </span>
-        <span>
-          {copy(title)}
-          <small>{copy(hint)}</small>
-        </span>
-        <img src={next} alt="" />
+    <ListItemButton variant="row" className="peer-mobile-row" onClick={run} disabled={busy}>
+      <span className="peer-mobile-icon">
+        <SpectrumIcon name={icon} size={30} fitArtwork />
       </span>
+      <span>
+        {copy(title)}
+        <small>{copy(hint)}</small>
+      </span>
+      <img src={next} alt="" />
     </ListItemButton>
   );
   const exit = () => (mode === 'choose' ? onClose() : choose('choose'));
@@ -247,7 +245,7 @@ export function MobilePeerConnectDialog({
             </div>
             <p>{copy('只连接你认识的设备。请在对方设备上核对配对数字并确认。')}</p>
             <div className="peer-mobile-actions">
-              <Button mobileAction="secondary" onClick={onClose}>
+              <Button className="keeco-decision-cancel" mobileAction="secondary" onClick={onClose}>
                 {copy('取消')}
               </Button>
               <Button
@@ -299,7 +297,7 @@ export function MobilePeerConnectDialog({
             </label>
             <p>{copy('只接受来自可信设备的邀请。收到邀请文件后，可直接导入。')}</p>
             <div className="peer-mobile-actions">
-              <Button mobileAction="secondary" onClick={exit}>
+              <Button className="keeco-decision-cancel" mobileAction="secondary" onClick={exit}>
                 {copy('取消')}
               </Button>
               <Button

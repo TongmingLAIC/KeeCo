@@ -3,11 +3,12 @@ import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { RepositoryAuthorization } from './RepositoryAuthorization';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { RepositoryFetchControls } from './RepositoryFetchControls';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api';
-import { Modal, Select, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
+import { CopyableText, Modal, Select, Tabs, UnifiedSearchInput } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import { ArrowLeft, BookMarked, ChevronRight, GitBranch, LockKeyhole, Plus } from 'lucide-react';
 import {
@@ -429,6 +430,12 @@ function RepositoryBrowser({
               <span className="repository-browser-entry">
                 <strong>{repo.fullName}</strong>
                 {repo.description && <small>{repo.description}</small>}
+                {repo.updatedAt && (
+                  <small>
+                    {interfaceCopy('最近更新：')}
+                    <time dateTime={repo.updatedAt}>{formatDateTime(repo.updatedAt)}</time>
+                  </small>
+                )}
               </span>
               {repo.private && <LockKeyhole aria-label={interfaceCopy('私有仓库')} size={14} />}
               {repo.archived && <small>{interfaceCopy('已归档')}</small>}
@@ -526,11 +533,23 @@ function RepositoryDetail({
         {interfaceCopy(' · 默认分支：')}
         {repository.defaultBranch ?? interfaceCopy('尚无默认分支')}
       </p>
+      {repository.updatedAt && (
+        <p>
+          {interfaceCopy('最近更新：')}
+          <time dateTime={repository.updatedAt}>{formatDateTime(repository.updatedAt)}</time>
+        </p>
+      )}
       <a href={repository.webUrl} target="_blank" rel="noreferrer">
         {interfaceCopy('在 ')}
         {providerTitle}
         {interfaceCopy(' 打开仓库')}
       </a>
+      {repository.cloneUrl && (
+        <p>
+          {interfaceCopy('克隆地址：')}
+          <CopyableText code ellipsis value={repository.cloneUrl} />
+        </p>
+      )}
       {project && (
         <ProjectRepositoryControls
           projectId={project.id}

@@ -1,9 +1,16 @@
-import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
-import { loadAuthoringSkill } from '@keeco/authoring-guidance';
+import {
+  assetLocalization,
+  documentAssetLocalization,
+  localizedAsset,
+  type AssetLocalization,
+  type InstalledSkillEntry
+} from '@keeco/contracts';
+import { loadAuthoringSkillDocument } from '@keeco/authoring-guidance';
 import {
   SkillError,
-  instructionSkillDisplay,
+  instructionSkillManifest,
   upsertInstructionSkill,
+  type SkillRecord,
   type SkillService
 } from '@keeco/skills';
 import type { Context, Plugin } from '@keeco/cordis';
@@ -17,57 +24,77 @@ export interface CodingSkillDefinition extends Omit<AssetLocalization, 'name' | 
   version: string;
   instruction: string;
 }
-const english: Record<string, readonly [string, string]> = {
-  'coding-requirements': [
-    'Coding requirements',
-    'Clarify goals, scope, implementation steps and acceptance criteria from project files and user requirements.'
-  ],
-  'coding-development': [
-    'Code development and verification',
-    'Implement and repair versioned project files, then verify with real tests and execution receipts.'
-  ],
-  'coding-git': [
-    'Git version control',
-    'Check branches, changes and staging scope before authorized version control operations.'
-  ],
-  'coding-review': [
-    'Code review',
-    'Review changes without editing, tracing calls and tests to verify actionable defects.'
-  ]
-};
-const definitions = [
-  [
-    'coding-requirements',
-    '编程需求分析',
-    '从项目文件和用户目标整理需求、边界、实施步骤与验收条件。'
-  ],
-  [
-    'coding-development',
-    '代码开发与验证',
-    '按文件版本实现和修复代码，使用真实测试及执行回执验证结果。'
-  ],
-  ['coding-git', 'Git 版本管理', '核对分支、变更和暂存范围，在当前授权下执行版本管理。'],
-  ['coding-review', '代码审查', '只读审查指定变更，沿调用链和测试验证可定位的缺陷。']
-] as const;
-/** Source assets are shipped with this package; source and dist use the same verified documents. */
-export const codingSkillDefinitions: readonly CodingSkillDefinition[] = definitions.map(
-  ([key, name, description]) => {
-    const skill = loadAuthoringSkill(
-      new URL(`../../../src/modules/coding/skills/${key}/SKILL.md`, import.meta.url),
-      key
-    );
-    return {
-      key: `builtin.coding.${key}`,
-      ...instructionSkillDisplay({
-        name: [name, english[key]![0]],
-        description: [description, english[key]![1]],
-        tags: [['开发', 'Development']]
-      }),
-      version: skill.version,
-      instruction: skill.instruction
-    };
-  }
+function loadCodingSkill(slug: string) {
+  const { skill, frontmatter } = loadAuthoringSkillDocument(
+    new URL(`../../../src/modules/coding/skills/${slug}/SKILL.md`, import.meta.url),
+    slug
+  );
+  const display = documentAssetLocalization(frontmatter);
+  const { name, description } = localizedAsset(display, 'zh-CN');
+  const definition: CodingSkillDefinition = {
+    ...display,
+    name,
+    description,
+    key: `builtin.coding.${slug}`,
+    version: skill.version,
+    instruction: skill.instruction
+  };
+  return { slug, definition, digest: instructionSkillManifest(definition).digest };
+}
+
+const shipped = ['coding-requirements', 'coding-development', 'coding-git', 'coding-review'].map(
+  loadCodingSkill
 );
+export const codingSkillDefinitions: readonly CodingSkillDefinition[] = shipped.map(
+  (offer) => offer.definition
+);
+const byKey = new Map(shipped.map((offer) => [offer.definition.key, offer]));
+
+/** Only the current publisher-owned revision can be offered under a built-in name. */
+export function installedCodingSkills(
+  tenantId: string,
+  rows: readonly SkillRecord[]
+): InstalledSkillEntry[] {
+  const entries: InstalledSkillEntry[] = [];
+  for (const row of rows) {
+    const offer = byKey.get(row.key);
+    if (
+      !offer ||
+      row.tenantId !== tenantId ||
+      row.createdBy !== CODING_SKILL_ACTOR ||
+      row.status !== 'active' ||
+      !row.latestRevisionId ||
+      row.latestRevisionStatus !== 'ready' ||
+      row.latestRevisionRevoked ||
+      row.latestRevisionDigest !== offer.digest
+    )
+      continue;
+    const { slug, definition: skill } = offer;
+    entries.push({
+      ...assetLocalization(skill),
+      name: skill.name,
+      origin: 'builtin',
+      state: 'active',
+      skillId: row.id,
+      invocationName: slug,
+      source: {
+        kind: 'builtin',
+        packageKey: 'coding',
+        memberKey: 'skill:' + slug,
+        slug,
+        publisher: { name: 'KeeCo' }
+      },
+      versions: [
+        {
+          label: skill.version,
+          selections: [{ skillId: row.id, revisionId: row.latestRevisionId }]
+        }
+      ]
+    });
+  }
+  return entries;
+}
+
 export interface CodingSkillsCatalog {
   ensure(tenantId: string): Promise<void>;
 }
@@ -105,14 +132,8 @@ export function createCodingPlugin(
                   actor: CODING_SKILL_ACTOR,
                   key: definition.key,
                   ...assetLocalization(definition),
-                  name:
-                    assetLocalization(definition).name ??
-                    assetLocalization({ name: definition.name }).name ??
-                    '',
-                  description:
-                    assetLocalization(definition).description ??
-                    assetLocalization({ description: definition.description }).description ??
-                    '',
+                  name: definition.name,
+                  description: definition.description,
                   instruction: definition.instruction
                 });
               } catch (error) {

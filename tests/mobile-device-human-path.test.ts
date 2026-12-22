@@ -15,17 +15,14 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { CapabilityPermissions } from '../packages/execution-plane/src/capability-permissions-core.js';
 import { SqliteCapabilityPermissionStorage } from '../packages/execution-plane/src/capability-permissions-sqlite.js';
 import { SystemCapabilityCatalog } from '../packages/execution-plane/src/system-capability-catalog.js';
-import {
-  openTrustedDeviceExecution,
-  deviceCapabilityDefinitions
-} from '../apps/mobile/host/trusted-device-execution-entries.js';
+import { openTrustedDeviceExecution } from '../apps/mobile/host/trusted-device-execution-entries.js';
 import { openTrustedDevicePlugin } from '../apps/mobile/host/trusted-device-plugin.js';
 import {
   deviceExecutionRequestSchema,
   type DeviceExecutionRequest
 } from '../apps/mobile/src/trusted-device-execution.js';
 
-async function fixture(readOnly = false) {
+async function fixture(readOnly = false, initiallyReady = true) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-device-human-'));
   const db = await SqliteDatabase.open(join(root, 'owner.sqlite'));
   const local = await ensureTestLocalOwner(db);
@@ -36,7 +33,6 @@ async function fixture(readOnly = false) {
   };
   const runs = await SqliteRunStore.open(db);
   const catalog = new SystemCapabilityCatalog();
-  catalog.register(deviceCapabilityDefinitions);
   const permissions = new CapabilityPermissions(
     await SqliteCapabilityPermissionStorage.open(db, runs),
     catalog.list
@@ -56,7 +52,8 @@ async function fixture(readOnly = false) {
     incarnation = 'protocol-fixture-1';
   const requests: DeviceExecutionRequest[] = [];
   const queryRequests: unknown[] = [];
-  let osReady = true;
+  let osReady = initiallyReady;
+  const controls: string[] = [];
   let corruptOpen = false;
   let beforeReply: (() => Promise<void>) | undefined;
   const options: Parameters<typeof openTrustedDeviceExecution>[0] = {
@@ -77,6 +74,7 @@ async function fixture(readOnly = false) {
     active: () => true,
     randomToken: () => randomBytes(32).toString('base64url'),
     validateObservation: async () => {},
+    registerDeviceCapabilities: (definitions) => catalog.register(definitions),
     facility: {
       describe: () =>
         JSON.stringify({
@@ -90,7 +88,7 @@ async function fixture(readOnly = false) {
             providerVersion: '1.0.0',
             surfaceKinds: ['mobile-screen'],
             observationModes: ['image'],
-            actions: ['activate'],
+            actions: [],
             executionModes: ['foreground'],
             backgroundActions: [],
             viewTransports: ['native-frame'],
@@ -101,13 +99,16 @@ async function fixture(readOnly = false) {
             available: !readOnly
           }
         }),
-      control: () =>
-        JSON.stringify({
+      control: (operation) => {
+        controls.push(operation);
+        if (operation === 'request-permission') osReady = true;
+        return JSON.stringify({
           state: osReady ? 'ready' : 'revoked',
           incarnation,
           readQueries: osReady,
           stopConfirmed: false
-        }),
+        });
+      },
       subscribe: (listener) => {
         sink = listener;
         return () => {};
@@ -156,14 +157,6 @@ async function fixture(readOnly = false) {
               cleanedUp: true,
               leftovers: []
             };
-          else if (request.operation === 'human-act')
-            value = {
-              operationId: request.envelope.operationId,
-              execution: 'completed',
-              effect: 'possible',
-              verification: 'not_checked',
-              attachmentIds: []
-            };
           else if (request.operation === 'human-observe')
             value = {
               observationId: newEntityId(),
@@ -210,6 +203,7 @@ async function fixture(readOnly = false) {
     permissions,
     requests,
     queryRequests,
+    controls,
     revokeOs: () => {
       osReady = false;
     },
@@ -244,6 +238,7 @@ async function fixture(readOnly = false) {
       return openTrustedDevicePlugin({
         plugins,
         facility: options.facility,
+        registerDeviceCapabilities: options.registerDeviceCapabilities,
         active: options.active
       });
     },
@@ -269,7 +264,7 @@ async function fixture(readOnly = false) {
   };
 }
 
-it('prepares the original installed Bundle and runs a direct human action without creating a Run', async () => {
+it('allows the native observation fixture without publishing device input or creating a Run', async () => {
   const f = await fixture();
   try {
     const opened = (await f.call('open', { appRef: 'org.example.test' })) as { resourceId: string };
@@ -278,18 +273,12 @@ it('prepares the original installed Bundle and runs a direct human action withou
       resourceId: opened.resourceId,
       request: { modes: ['image'] }
     })) as { observationId: string };
-    const action = {
-      kind: 'activate',
-      target: { observationId: observation.observationId, targetRef: 'screen', revision: 1 }
-    };
-    const args = { resourceId: opened.resourceId, requestKey: 'tap-one', action };
-    expect(await f.call('act', args)).toMatchObject({
-      receipt: { execution: 'completed', effect: 'possible', verification: 'not_checked' }
-    });
-    await expect(f.call('act', args)).rejects.toThrow('already_submitted');
+    expect(observation.observationId).toBeTruthy();
+    expect(f.host.entries.has('device.execution.act')).toBe(false);
+    await expect(f.host.plugin.current('computer.act')).rejects.toThrow('plugin_host_unavailable');
     expect((await f.db.query('SELECT id FROM agent_runs')).rows).toHaveLength(0);
     expect((await f.db.query('SELECT id FROM plugin_installations')).rows).toHaveLength(1);
-    expect(f.requests.find((r) => r.operation === 'human-act')).not.toHaveProperty(
+    expect(f.requests.find((r) => r.operation === 'human-observe')).not.toHaveProperty(
       'envelope.runId'
     );
     expect(await f.call('close', { resourceId: opened.resourceId })).toMatchObject({
@@ -337,7 +326,7 @@ it('rejects injected authority fields, native restarts and changed owners', asyn
 });
 
 it('binds mobile application declarations to the real native-call writer and installed revision', async () => {
-  const f = await fixture();
+  const f = await fixture(true);
   try {
     await f.call('describe');
     const { openSqliteAuthorityCeilingSource } = await import('@keeco/identity');
@@ -359,7 +348,7 @@ it('binds mobile application declarations to the real native-call writer and ins
       localOwnerAuthentication: proof.facts.localOwnerAuthentication!
     };
     const budget = { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 60_000 };
-    const capability = 'computer.open';
+    const capability = 'computer.query';
     const binding = buildExecutionBinding({
       principal,
       agent: null,
@@ -413,12 +402,12 @@ it('binds mobile application declarations to the real native-call writer and ins
       runId,
       runtimeSessionId,
       writerFence: ownership.writerFence,
-      callId: 'tool:device-open',
+      callId: 'tool:device-query',
       generation: run.leaseGeneration,
       bindingDigest: binding.closureDigest
     };
     const definition = f.catalog.list().find((entry) => entry.id === capability)!;
-    const args = { appRef: 'org.example.test' },
+    const args = { kind: 'package-info', packages: ['org.example.test'] },
       offer = (await f.permissions.offer(run, capability, args))!;
     const declarations = f.host.plugin.declarations;
     await expect(
@@ -430,7 +419,7 @@ it('binds mobile application declarations to the real native-call writer and ins
       await declarations.matches(
         run,
         capability,
-        { appRef: 'org.other.app' },
+        { kind: 'package-info', packages: ['org.other.app'] },
         offer,
         reference.callId
       )
@@ -572,6 +561,24 @@ it('rejects unknown Bundle capabilities and preserves an explicit stop on recrea
     const reopened = await f.reopenPlugin();
     await expect(reopened.current('computer.query')).rejects.toThrow();
     expect(f.queryRequests).toHaveLength(0);
+  } finally {
+    await f.close();
+  }
+});
+
+it('mounts setup before native authorization, then blocks a reconnect on a stopped installation', async () => {
+  const f = await fixture(true, false);
+  try {
+    expect(await f.call('status')).toMatchObject({ readQueries: false });
+    expect(f.catalog.list().map(({ id }) => id)).toEqual(['computer.query']);
+    await expect(f.call('query', { kind: 'system-info' })).rejects.toThrow();
+    expect(await f.call('permission.request')).toMatchObject({ readQueries: true });
+    expect(await f.call('query', { kind: 'system-info' })).toMatchObject({ sdk: 36 });
+    await f.disableDevicePlugin();
+    expect(f.controls).toContain('disconnect');
+    expect(f.catalog.list()).toEqual([]);
+    await expect(f.call('permission.request')).rejects.toMatchObject({ code: 'conflict' });
+    expect(f.controls.filter((op) => op === 'request-permission')).toHaveLength(1);
   } finally {
     await f.close();
   }

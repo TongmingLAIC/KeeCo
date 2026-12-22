@@ -102,12 +102,14 @@ export * from './session-evidence.js';
 export * from './session-exit-facts.js';
 export * from './session-maintenance-evidence.js';
 export * from './session-messages.js';
+export * from './session-preview.js';
 export * from './session-resource-authority.js';
 export * from './session-resource-context.js';
 export * from './session-result-history.js';
 export * from './session-run-port.js';
 export * from './session-scheduler.js';
 export * from './session-title-generation.js';
+export * from './session-title-source.js';
 
 // Unified DSH harness bridges: governed LLM adapter, native tool
 // definitions, trusted invocation binding, prompt contributors, agent loop.
@@ -202,6 +204,7 @@ export {
   applicationDomains,
   workspaceProjectPermission,
   applicationPolicyCapability,
+  supportsFolderWriteRecovery,
   supportsPeerProjectFileCall,
   type ApplicationDependencyParent,
   type ApplicationDependencyResolution,

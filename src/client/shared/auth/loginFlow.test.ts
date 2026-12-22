@@ -141,6 +141,14 @@ describe('login landing contract', () => {
 });
 
 describe('unauthenticated login redirect', () => {
+  it('reopens sign-in on the original page after a failed login', () => {
+    expect(loginIntentPath('/files?folder=abc&login=1#recent')).toBe(
+      '/files?folder=abc&login=1#recent'
+    );
+    expect(loginIntentPath('//example.test')).toBe('/?login=1');
+    expect(loginIntentPath('/login/continue')).toBe('/?login=1');
+  });
+
   it('opens the employee home login dialog instead of a standalone login page', () => {
     setClientApp('app');
     expect(loginIntentPath()).toBe('/?login=1');

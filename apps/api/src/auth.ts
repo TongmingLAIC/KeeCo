@@ -41,11 +41,6 @@ export interface AuthRouteOptions {
   accounts?: AccountIdentityService;
   resolveSession?: SessionGuard['resolve'];
   publicLoginConfig?: (request: FastifyRequest) => Promise<PublicLoginConfig>;
-  initializeAccount?: (owner: {
-    tenantId: string;
-    userId: string;
-    ownerId: string;
-  }) => Promise<void>;
   unavailableFeatures?: () => readonly string[];
   /**
    * 统一主体视图（2026-10-30 设计 §6 GET /api/v1/me）：由组合根从
@@ -526,7 +521,9 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   const logout = async (request: FastifyRequest, reply: FastifyReply) => {
     const token = readToken(request);
     if (token) await options.accounts?.logout(token);
-    clearSessionCookie(reply);
+    // An unordered logout response could delete another tab's newer session cookie.
+    if (request.headers['x-keeco-logout'] !== 'revoke-only' || (token && !options.accounts))
+      clearSessionCookie(reply);
     return {};
   };
   app.post('/api/v1/auth/logout', logout);
@@ -538,16 +535,6 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     const accountId = principal.accountId;
     if (options.accounts && !accountId)
       return flatError(reply, 403, 'account_unavailable', 'Account identity is unavailable');
-    if (accountId && options.initializeAccount)
-      await options
-        .initializeAccount({
-          tenantId: principal.user.tenantId,
-          userId: principal.user.id,
-          ownerId: accountId
-        })
-        .catch((error: unknown) =>
-          request.log.error({ err: error }, 'Account workspace initialization failed')
-        );
     const unified = options.unifiedPrincipalView
       ? await options.unifiedPrincipalView(request).catch(() => null)
       : null;

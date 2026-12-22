@@ -233,9 +233,50 @@ it('opens the validated web invitation and hands off microphone recording in web
   expect(popup.location.replace).toHaveBeenCalledWith(url);
 });
 
+it('uses live system audio availability while the dialog is open and ignores a stale snapshot', async () => {
+  const status = (enabled: boolean) => ({ capabilities: { systemAudioCapture: enabled } });
+  let notify!: (value: ReturnType<typeof status>) => void;
+  let snapshot!: (value: ReturnType<typeof status>) => void;
+  const pending = new Promise((resolve) => {
+    snapshot = resolve;
+  });
+  const unsubscribe = vi.fn();
+  media.host.mockReturnValue({
+    getStatus: () => pending,
+    onStatus(listener: typeof notify) {
+      notify = listener;
+      return unsubscribe;
+    }
+  });
+  vi.stubGlobal('navigator', { mediaDevices: { getDisplayMedia: vi.fn() } });
+  try {
+    const view = render(
+      <OpenMeetingButton
+        eventId="event"
+        disabled={false}
+        assertActive={() => {}}
+        onRecord={vi.fn()}
+        dialogOnly
+      />
+    );
+    await act(async () => {
+      notify(status(false));
+      snapshot(status(true));
+    });
+    expect(screen.getByText('仅记录麦克风，不含系统音频')).toBeTruthy();
+    act(() => notify(status(true)));
+    expect(screen.getByText('记录系统声音和麦克风')).toBeTruthy();
+    view.unmount();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('acquires system audio in the click before preparation and releases it if preparation fails', async () => {
   vi.stubGlobal('navigator', { mediaDevices: { getDisplayMedia: vi.fn() } });
   media.host.mockReturnValue({
+    onStatus: () => () => {},
     getStatus: async () => ({ capabilities: { systemAudioCapture: true } })
   });
   const dispose = vi.fn();
@@ -268,6 +309,7 @@ it('acquires system audio in the click before preparation and releases it if pre
 it('transfers audio ownership before navigation unmounts the dialog', async () => {
   vi.stubGlobal('navigator', { mediaDevices: { getDisplayMedia: vi.fn() } });
   media.host.mockReturnValue({
+    onStatus: () => () => {},
     getStatus: async () => ({ capabilities: { systemAudioCapture: true } })
   });
   const dispose = vi.fn();

@@ -6,6 +6,7 @@ import { parseAgentSkill } from '@keeco/imports';
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
 import type { FrameworkSkill, SkillFramework } from '@keeco/plugins/external-agents';
 import type { SkillService } from '@keeco/plugins/skills';
+import { directoryLinkType, linkSetupGuidance } from '@keeco/plugins/platform-links';
 import {
   fingerprint,
   IntegrationFailure,
@@ -42,7 +43,8 @@ export class FrameworkSkills {
     private readonly skills?: () => SkillService | undefined,
     private readonly ensureBuiltin?: (
       bundle: 'documents' | 'meeting',
-      tenantId: string
+      actor: StandardActor,
+      packageId: string
     ) => Promise<void>
   ) {}
   async initialize() {
@@ -433,7 +435,9 @@ export class FrameworkSkills {
         {
           skills,
           artifacts: artifactsSkillAccess(this.artifacts),
-          ensure: (bundle) => this.ensureBuiltin!(bundle, owner.tenantId)
+          ...(action === 'install'
+            ? { ensure: (bundle) => this.ensureBuiltin!(bundle, actor, packageId) }
+            : {})
         },
         owner,
         release,
@@ -454,6 +458,7 @@ export class FrameworkSkills {
             scopeKind: 'user',
             scopeId: owner.userId
           });
+          if (!source.files) throw new IntegrationFailure('技能版本不可用。', 404);
           return source.files();
         }
       );
@@ -548,7 +553,7 @@ export class FrameworkSkills {
     projectId: string | undefined,
     action: 'status' | 'install' | 'remove',
     sourceKey: string,
-    revisionId: string,
+    revisionId: string | null,
     name: string,
     readFiles: () => Promise<{ path: string; base64: string }[]>
   ) {
@@ -616,6 +621,7 @@ export class FrameworkSkills {
         );
         return { state: 'available' };
       }
+      if (!revisionId) throw new IntegrationFailure('技能版本不可用。', 404);
       if (state === 'conflict' || state === 'other-version' || state === 'previous')
         throw new IntegrationFailure('同名技能已存在，请先检查或移除已有链接。');
       if (actual === null) await this.discover(adapter, project);
@@ -636,8 +642,10 @@ export class FrameworkSkills {
           [owner.ownerId, framework, path, target, sourceKey, revisionId]
         );
         try {
-          await symlink(target, path, 'dir');
+          await symlink(target, path, directoryLinkType());
         } catch (e) {
+          const guidance = linkSetupGuidance(e, directoryLinkType());
+          if (guidance) throw new IntegrationFailure(guidance);
           if (
             (e as NodeJS.ErrnoException).code !== 'EEXIST' ||
             (await readlink(path).catch(() => null)) !== target

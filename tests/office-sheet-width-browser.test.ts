@@ -224,7 +224,8 @@ test.each(['', '?wide=1', '?wide=1&styled=1'])(
       expect(Math.abs(inputBounds.width - bounds.width)).toBeLessThan(2);
       expect(await input.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       // The widened portion must contain painted glyphs, not just an expanded empty cell.
-      const png = await cell.screenshot();
+      await page.locator('[role="menu"]:visible').first().waitFor({ state: 'hidden' });
+      const png = await cell.screenshot({ animations: 'disabled' });
       const tailInk = await page.evaluate(
         async ({ base64, clippedAt }) => {
           const image = new Image();

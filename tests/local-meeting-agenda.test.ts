@@ -57,10 +57,10 @@ it('keeps the builtin agenda project and manual event in native ownership across
   const command = (payload: object) => post('/api/v1/meeting-agenda', payload);
   try {
     await boot();
-    // Full strict Cordis composition must resolve both peer dependencies before agenda starts.
-    expect(runtime!.runtime.context.peerConnections.service).toBeDefined();
-    expect(runtime!.runtime.context.deviceDiscovery.service).toBeDefined();
+    expect(runtime!.runtime.context.get('peerConnections')).toBeUndefined();
     await expect.poll(async () => (await get('/api/v1/meeting-agenda')).statusCode).toBe(200);
+    expect(runtime!.runtime.context.get('peerConnections')).toBeUndefined();
+    expect(runtime!.runtime.context.get('feishuConnection')).toBeUndefined();
     expect((await command({ action: 'discover-calendars' })).statusCode).toBe(503);
     expect(
       (await command({ action: 'create-source', provider: 'feishu', label: '日历' })).statusCode

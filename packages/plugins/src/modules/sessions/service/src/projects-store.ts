@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   StorageEngineError,
   defineTable,
+  utcTimestampCursor,
   type CommitFence,
   type EngineStatement,
   type EngineValue,
@@ -13,11 +14,13 @@ import {
 import {
   projectAppearanceSchema,
   projectSessionBatchSchema,
+  workspaceRootSourceSchema,
   type ProjectAuxiliaryFolder,
   type ProjectCatalogView,
   type ProjectRepositoryLink,
   type ProjectSessionQuery,
-  type ProjectView
+  type ProjectView,
+  type WorkspaceRootSource
 } from '@keeco/contracts';
 import { requireDefaultSessionsHash } from './platform-hash.js';
 import { listedSessionSql } from './catalog-listing-sqlite.js';
@@ -27,7 +30,11 @@ import {
   type ProjectSessionBatchRow
 } from './project-session-pages.js';
 import { ProjectError } from './project-errors.js';
-import type { ProjectActor, ProjectRepository } from './project-store.js';
+import type {
+  ProjectActor,
+  ProjectDeletePreview,
+  ProjectRepository
+} from './project-store.js';
 import type {
   SessionProjectAdmission,
   SessionProjectCommit,
@@ -46,6 +53,13 @@ export interface SqlProjectsOptions {
   readonly fence?: CommitFence;
   /** Session reassignment commits through this engine, which may enforce the request's session policy. */
   readonly sessions?: StorageEngine;
+  /**
+   * Lets this composition hard-delete projects. Only the host that owns the
+   * workspace folders on disk may answer deletion — the cascade's session
+   * census is the personal-local one, so a Web deployment keeps deletion
+   * unavailable until its own composition ships.
+   */
+  readonly deletion?: boolean;
 }
 
 /** A resolved owner and the identity rows its authority rests on. */
@@ -159,6 +173,9 @@ const view = (r: Row): ProjectView => ({
     ? {
         auxiliaryFolders: auxiliaryFolders(r).map(({ id, path, access }) => ({ id, path, access }))
       }
+    : {}),
+  ...(r['workspace_source']
+    ? { workspaceSource: workspaceRootSourceSchema.parse(text(r['workspace_source'])) }
     : {}),
   ...(r['local_path'] ? { localFolder: { path: text(r['local_path']) } } : {})
 });
@@ -390,7 +407,9 @@ export class SqlProjects implements ProjectRepository {
     /** Trusted host binding only; never parsed from the normal create request. */
     folder?: ProjectFolder & { auxiliaryFolders?: readonly AuxiliarySelection[] },
     /** Trusted clone owner: publish the project, link and receipt in one transaction. */
-    publication?: ProjectPublication
+    publication?: ProjectPublication,
+    /** Why the folder above was chosen (feat/project-default-workspace); absent keeps the row NULL. */
+    workspaceSource?: WorkspaceRootSource
   ): Promise<ProjectView> {
     await this.requireAvailable();
     return this.engine.coordinate(`project-create:${actor.tenantId}:${actor.userId}`, async () => {
@@ -410,6 +429,7 @@ export class SqlProjects implements ProjectRepository {
           input.description,
           ...(folderReceipt ? [folderReceipt] : []),
           ...(publication ? [publication.repository] : []),
+          ...(workspaceSource ? [workspaceSource] : []),
           ...(input.appearance ? [projectAppearanceSchema.parse(input.appearance)] : [])
         ])
       );
@@ -467,8 +487,8 @@ export class SqlProjects implements ProjectRepository {
         await tx.guard(owner.guards);
         await tx.transaction([
           {
-            sql: `INSERT INTO projects(id,tenant_id,${owner.column},owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link,appearance,auxiliary_folders)
-              VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?,?)`,
+            sql: `INSERT INTO projects(id,tenant_id,${owner.column},owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link,appearance,auxiliary_folders,workspace_source)
+              VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?)`,
             params: [
               id,
               actor.tenantId,
@@ -483,7 +503,8 @@ export class SqlProjects implements ProjectRepository {
               folder?.inode ?? null,
               publication ? JSON.stringify(publication.repository) : null,
               appearance,
-              encodeAuxiliaryFolders(folder?.auxiliaryFolders ?? [])
+              encodeAuxiliaryFolders(folder?.auxiliaryFolders ?? []),
+              workspaceSource ?? null
             ]
           },
           {
@@ -586,7 +607,9 @@ export class SqlProjects implements ProjectRepository {
     id: string,
     expectedRevision: number,
     folder: ProjectFolder | null,
-    validate: () => Promise<void>
+    validate: () => Promise<void>,
+    /** Chooser updates record 'user-selected'; the default ladder records its rung. */
+    workspaceSource: WorkspaceRootSource = 'user-selected'
   ) {
     return this.engine.coordinate(`local-code:${id}`, () =>
       this.engine.coordinate(`project-create:${actor.tenantId}:${actor.userId}`, async () => {
@@ -620,12 +643,13 @@ export class SqlProjects implements ProjectRepository {
             await tx.guard(owner.guards);
             await tx.transaction([
               {
-                sql: `UPDATE projects SET local_path=?,local_device=?,local_inode=?,${folder ? '' : 'auxiliary_folders=NULL,'}folder_revision=folder_revision+1,revision=revision+1,updated_at=?
+                sql: `UPDATE projects SET local_path=?,local_device=?,local_inode=?,workspace_source=?,${folder ? '' : 'auxiliary_folders=NULL,'}folder_revision=folder_revision+1,revision=revision+1,updated_at=?
                   WHERE id=? AND tenant_id=? AND owner_user_id=? AND ${owner.column}=? AND revision=? AND lifecycle='active' RETURNING id`,
                 params: [
                   folder?.path ?? null,
                   folder?.device ?? null,
                   folder?.inode ?? null,
+                  folder ? workspaceSource : null,
                   new Date().toISOString(),
                   id,
                   actor.tenantId,
@@ -706,6 +730,199 @@ export class SqlProjects implements ProjectRepository {
         return this.get(actor, id);
       })
     );
+  }
+
+  /** Workspace folders the trusted host created through the default ladder (feat/project-default-workspace). */
+  private static readonly ladderWorkspaceSources = new Set<WorkspaceRootSource>([
+    'configured-root',
+    'd-drive',
+    'largest-drive',
+    'data-root-fallback'
+  ]);
+
+  /** A folder is host-created only for ladder sources; 'user-selected' and legacy NULL rows keep their disk folder. */
+  private deletableWorkspaceFolder(row: Row): string | null {
+    if (!row['local_path'] || !row['workspace_source']) return null;
+    const source = workspaceRootSourceSchema.safeParse(text(row['workspace_source']));
+    if (!source.success || !SqlProjects.ladderWorkspaceSources.has(source.data)) return null;
+    return text(row['local_path']);
+  }
+
+  private requireDeletion() {
+    if (!this.options.deletion)
+      throw new ProjectError('project_unavailable', '此部署暂不支持项目删除。');
+  }
+
+  async deletePreview(actor: ProjectActor, id: string): Promise<ProjectDeletePreview> {
+    this.requireDeletion();
+    // Existence and authorization gate; the preview builds from the row below.
+    await this.get(actor, id);
+    const owner = await this.requireOwner(actor);
+    const row = (await this.rows(this.engine, actor, owner, id))[0]!;
+    const sessions = Number(
+      (
+        await this.engine.query(
+          `SELECT count(*) AS total FROM project_sessions ps JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
+        WHERE ps.project_id=? AND ps.tenant_id=? AND s.lifecycle<>'tombstoned'`,
+          [id, actor.tenantId]
+        )
+      ).rows[0]?.['total'] ?? 0
+    );
+    // Portable over both engines: attachment counts come from the stored JSON,
+    // so no engine-specific array function sits in the preview path.
+    let attachments = 0;
+    for (const record of (
+      await this.engine.query(
+        `SELECT i.attachment_version_ids AS attachments FROM session_inputs i
+        WHERE i.tenant_id=? AND i.session_id IN
+          (SELECT ps.session_id FROM project_sessions ps WHERE ps.project_id=? AND ps.tenant_id=?)`,
+        [actor.tenantId, id, actor.tenantId]
+      )
+    ).rows) {
+      try {
+        const parsed: unknown = JSON.parse(text(record['attachments']) || '[]');
+        if (Array.isArray(parsed)) attachments += parsed.length;
+      } catch {
+        // An unreadable payload claims zero attachments rather than blocking the preview.
+      }
+    }
+    return { sessions, attachments, workspaceFolder: this.deletableWorkspaceFolder(row) };
+  }
+
+  async remove(
+    actor: ProjectActor,
+    id: string,
+    input: { expectedRevision: number }
+  ): Promise<{ workspaceFolder: string | null }> {
+    this.requireDeletion();
+    const project = await this.get(actor, id);
+    if (project.revision !== input.expectedRevision)
+      throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+    const owner = await this.requireOwner(actor);
+    const row = (await this.rows(this.engine, actor, owner, id))[0]!;
+    const workspaceFolder = this.deletableWorkspaceFolder(row);
+    const present = async (table: string) => (await this.engine.describe(table)).length > 0;
+    const linkedParams = [id, actor.tenantId];
+    // Session-scoped facts of the project's conversations. session_events and
+    // session_projection_offsets predate the tenant column; every other table carries it.
+    const sessionTables: [string, boolean][] = [
+      ['session_items', true],
+      ['session_events', false],
+      ['session_inputs', true],
+      ['session_memberships', true],
+      ['session_controls', true],
+      ['session_aliases', true],
+      ['session_goals', true],
+      ['session_questions', true],
+      ['session_delegations', true],
+      ['session_delegation_resources', true],
+      ['session_submissions', true],
+      ['session_management_creations', true],
+      ['session_memory', true],
+      ['session_projection_offsets', false]
+    ];
+    const projectTables: [string, boolean][] = [
+      ['project_commands', true],
+      ['project_files', true],
+      ['project_directories', true],
+      ['project_file_path_revisions', true],
+      ['project_materials', true],
+      // Local file stores key by project only; they predate the tenant column.
+      ['local_code_files', false],
+      ['local_code_executions', false],
+      ['local_project_environments', true],
+      ['local_project_environments_next', true],
+      // Legacy local projects keep their storage key here without a tenant column.
+      ['local_coding_roots', false]
+    ];
+    const existing = new Set<string>();
+    for (const [table] of [...sessionTables, ...projectTables, ['session_coding_folders'] as [string]])
+      if (await present(table)) existing.add(table);
+    try {
+      await this.engine.transact(async (tx) => {
+        await tx.guard(owner.guards);
+        // The session ids are captured before any delete: project_sessions rows
+        // go first (both engines check foreign keys per statement), so the
+        // sessions delete cannot resolve them through the link table afterwards.
+        const linkedIds = (
+          await tx.query(
+            'SELECT session_id,tenant_id FROM project_sessions WHERE project_id=?',
+            [id]
+          )
+        ).rows;
+        const ids = linkedIds.map((session) => text(session['session_id']));
+        const idList = ids.length ? ids.map(() => '?').join(',') : null;
+        // Same still-busy fence as setLocalFolder: no active run, queued input,
+        // goal, question or delegation may survive into the deleted sessions.
+        for (const session of linkedIds)
+          if (
+            (
+              await tx.query(
+                sessionBusySql,
+                sessionBusyParams(text(session['session_id']), text(session['tenant_id']))
+              )
+            ).rows.length
+          )
+            throw busy();
+        // Children before parents, in foreign-key order.
+        await tx.transaction([
+          ...(idList
+            ? sessionTables
+                .filter(([table]) => existing.has(table))
+                .map(([table, tenant]) => ({
+                  sql: tenant
+                    ? `DELETE FROM ${table} WHERE tenant_id=? AND session_id IN (${idList})`
+                    : `DELETE FROM ${table} WHERE session_id IN (${idList})`,
+                  params: tenant ? [actor.tenantId, ...ids] : ids
+                }))
+            : []),
+          // Rows bound to the project's legacy storage root, if any session folders point at it.
+          ...(existing.has('local_coding_roots') && existing.has('session_coding_folders')
+            ? [
+                {
+                  sql: `DELETE FROM session_coding_folders WHERE root_id IN (SELECT r.id FROM local_coding_roots r WHERE r.project_id=?)`,
+                  params: [id]
+                }
+              ]
+            : []),
+          {
+            sql: 'DELETE FROM project_sessions WHERE project_id=? AND tenant_id=?',
+            params: [...linkedParams]
+          },
+          ...(idList
+            ? [{ sql: `DELETE FROM sessions WHERE id IN (${idList})`, params: ids }]
+            : []),
+          // Material commands reference the project's material rows, not the project.
+          ...(existing.has('project_material_commands')
+            ? [
+                {
+                  sql: `DELETE FROM project_material_commands WHERE material_id IN
+                  (SELECT m.id FROM project_materials m WHERE m.project_id=? AND m.tenant_id=?)`,
+                  params: [id, actor.tenantId]
+                }
+              ]
+            : []),
+          ...projectTables
+            .filter(([table]) => existing.has(table))
+            .map(([table, tenant]) => ({
+              sql: tenant
+                ? `DELETE FROM ${table} WHERE tenant_id=? AND project_id=?`
+                : `DELETE FROM ${table} WHERE project_id=?`,
+              params: tenant ? [actor.tenantId, id] : [id]
+            })),
+          {
+            sql: 'DELETE FROM projects WHERE id=? AND tenant_id=? AND revision=? RETURNING id',
+            params: [id, actor.tenantId, input.expectedRevision],
+            expectRows: 1
+          }
+        ]);
+      });
+    } catch (error) {
+      if (!isExpectationFailure(error)) throw error;
+      await this.get(actor, id).catch(() => undefined);
+      throw busy();
+    }
+    return { workspaceFolder };
   }
 
   /** Called only after resolving the remote identity through the connection owner. */
@@ -831,10 +1048,11 @@ export class SqlProjects implements ProjectRepository {
     const rows: ProjectSessionBatchRow[] = [];
     for (const [index, query] of request.queries.entries()) {
       if (!query.projectIds.every((id) => owned.has(id))) continue;
-      const before = query.before ? new Date(query.before.updatedAt).toISOString() : null;
+      const before = query.before ? utcTimestampCursor(query.before.updatedAt) : null;
       const sessions = (
         await this.engine.query(
-          `SELECT ps.project_id,s.id,s.title,s.lifecycle,s.revision,s.updated_at FROM project_sessions ps
+          `SELECT ps.project_id,s.id,s.title,s.lifecycle,s.revision,s.updated_at,
+                  CAST(s.updated_at AS TEXT) AS cursor_at FROM project_sessions ps
            JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
            JOIN session_memberships m ON m.session_id=s.id AND m.tenant_id=s.tenant_id
              AND m.principal_type='human' AND m.principal_id=? AND m.status='active'
@@ -874,7 +1092,8 @@ export class SqlProjects implements ProjectRepository {
           title: text(session['title']),
           lifecycle: text(session['lifecycle']),
           revision: Number(session['revision']),
-          updated_at: text(session['updated_at'])
+          updated_at: text(session['updated_at']),
+          cursor_at: utcTimestampCursor(text(session['updated_at']), text(session['cursor_at']))
         });
     }
     return projectSessionPages(rows, request.queries.length);
@@ -1084,7 +1303,9 @@ export const projectsTable = defineTable({
     local_inode: { type: 'text', nullable: true },
     auxiliary_folders: { type: 'json', nullable: true },
     folder_revision: { type: 'integer' },
-    external_history: { type: 'boolean' }
+    external_history: { type: 'boolean' },
+    /** Provenance of the desktop working folder; deployments without it stay NULL. */
+    workspace_source: { type: 'text', nullable: true }
   }
 });
 

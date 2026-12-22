@@ -111,6 +111,7 @@ export interface SqlSessionAdmissionOptions {
   runLedger?: boolean;
   /** A human submission may move an idle session onto this host. */
   adopt?: boolean;
+  ignoreAttachedNotes?: boolean;
 }
 
 type Row = Record<string, EngineValue>;
@@ -202,6 +203,10 @@ const recordColumns = (of = '') =>
   `${inputColumns(of)},${of}queue_position,CAST(${of}authority_ceiling AS TEXT) AS authority_ceiling`;
 const INPUT_COLUMNS = inputColumns();
 const RECORD_COLUMNS = recordColumns();
+const DELIVERY_KEYS = ['continuationRunId', 'questionResponseMode', 'trigger', 'modelRoute'];
+const DELIVERY_COLUMNS = DELIVERY_KEYS.map(
+  (key) => `CAST(authority_ceiling -> '${key}' AS TEXT) AS "${key}"`
+).join(', ');
 const ITEM_CEILING_KEYS = [
   'peerAccess',
   'localOwnerAuthentication',
@@ -326,6 +331,7 @@ export class SqlSessionAdmission implements SessionAdmissionStore {
   private readonly dialect: 'pg' | 'sqlite';
   private readonly ledger: boolean;
   private readonly adopt: boolean;
+  private readonly ignoreAttachedNotes: boolean;
   private draftBindingKnown = false;
   private delegationsKnown = false;
 
@@ -339,6 +345,7 @@ export class SqlSessionAdmission implements SessionAdmissionStore {
     this.dialect = options.discussionDialect;
     this.ledger = options.runLedger ?? options.runs instanceof SqlAdmissionRunPort;
     this.adopt = options.adopt ?? false;
+    this.ignoreAttachedNotes = options.ignoreAttachedNotes ?? false;
   }
 
   private async decide<T>(key: string, attempt: () => Promise<T>): Promise<T> {
@@ -1515,6 +1522,28 @@ export class SqlSessionAdmission implements SessionAdmissionStore {
     return row ? mapInput(row) : null;
   }
 
+  async getDeliveryInput(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string
+  ): Promise<SessionInputRecord | null> {
+    const row = (
+      await this.engine.query(
+        `SELECT ${INPUT_COLUMNS},queue_position,${DELIVERY_COLUMNS}
+         FROM session_inputs WHERE id=? AND session_id=? AND tenant_id=?`,
+        [inputId, sessionId, scope.tenantId],
+        'session.deliveryInput'
+      )
+    ).rows[0];
+    if (!row) return null;
+    return {
+      ...mapInput(row, 'none'),
+      authorityCeiling: Object.fromEntries(
+        DELIVERY_KEYS.filter((key) => row[key] != null).map((key) => [key, json(row[key])])
+      )
+    };
+  }
+
   /** Timeline display only. Admission and execution require the complete stored ceiling. */
   async getSessionItemInput(
     scope: { tenantId: string },
@@ -1907,6 +1936,7 @@ export class SqlSessionAdmission implements SessionAdmissionStore {
          }
          ${live.length ? `OR scan.id IN (${marks(live)})` : ''}
          OR EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=scan.id AND i.tenant_id=scan.tenant_id
+           ${this.ignoreAttachedNotes ? "AND NOT (i.status='attached' AND i.kind='context')" : ''}
            AND (i.status IN ('runtime_received','applied')
              OR (i.status='accepted' AND i.claim IS NULL)
              OR ((NOT scan.dispatch_paused OR i.queue_position < 0)

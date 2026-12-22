@@ -1,4 +1,5 @@
 import type { AssetLocalization } from '@keeco/contracts';
+import { planOutputRecovery } from '@keeco/contracts/language-protocol';
 import { modelFacingToolSchema } from './execution/tool-schema.js';
 import { resolveSealedToolAlias } from './execution/tool-alias.js';
 import { discoveredModelTools } from './execution/tool-discovery.js';
@@ -44,6 +45,7 @@ import {
   toolUserArguments,
   validateToolArguments
 } from './domain/toolInput.js';
+import { runDeadlineExceeded } from './domain/state.js';
 import type { CallRecord, RunFailureCode, RunRecord } from './domain/state.js';
 import { RunCompositionAdmissionError } from './store/port.js';
 import type { DispatchClaim, RunScope, RunStore, SubmitOutcome } from './store/port.js';
@@ -91,14 +93,10 @@ import {
   type ExecutionTarget,
   type ToolCapability
 } from './execution/target.js';
-import {
-  canIssueRoutineLookup,
-  lookupPreviewTurn,
-  SessionLookupPreview
-} from './session-lookup.js';
 import type { ModelStreamDelta, ModelToolSpec } from './execution/model.js';
 import { measureModelInputSize } from './model-input-size.js';
 import { sessionToolEvidence } from './context-evidence.js';
+import { attachmentReadGuidance, legacyToolEvidence } from './tool-evidence.js';
 import {
   passthroughAgentContextComposer,
   sessionContextTranscript,
@@ -133,10 +131,42 @@ export interface SessionModelDelta {
   attemptId: string;
   streamEpoch?: string;
   chunkIndex: number;
+  modelThinking?: boolean;
   contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
   /** `tool` deltas: the tool call's position in this response and its name. */
   toolCall?: { index: number; name?: string };
   delta: string;
+}
+
+/** A separate status sequence keeps a dropped indicator from breaking the reply stream. */
+export function sessionThinkingPreview(
+  send: (frame: { modelThinking: boolean; chunkIndex: number; delta: '' }) => void
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let active = false;
+  let output = false;
+  let chunkIndex = 0;
+  const publish = (modelThinking: boolean) => {
+    active = modelThinking;
+    try {
+      send({ modelThinking, chunkIndex: chunkIndex++, delta: '' });
+    } catch {
+      // Preview delivery cannot fail a dispatch.
+    }
+  };
+  return (phase: 'reasoning' | 'output' | 'reset') => {
+    if (phase === 'reasoning') {
+      if (output || active || timer) return;
+      // The same provider delta can also publish a summary. Give that row precedence.
+      timer = setTimeout(() => publish(true), 100);
+      timer.unref?.();
+      return;
+    }
+    output = phase === 'output';
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    if (active) publish(false);
+  };
 }
 
 export interface ServiceObservation {
@@ -320,10 +350,17 @@ export function runDeclaredToolsAdmissionPolicy(): ToolAdmissionPolicy {
 }
 
 /**
- * Unspecified budgets are unbounded. No hidden call, retry, or duration ceiling.
- * Exported so
- * the production SubmissionResolver seals the SAME merged budget into the
- * binding that the run ledger will enforce (E01) — the two must never diverge.
+ * Unspecified budgets are unbounded, and that is a product decision, not an
+ * oversight: personal-local runs burn the user's own tokens, visible in the
+ * usage panel — the platform does not manage the user's budget on their own
+ * machine. Lanes that need a bound declare it explicitly through
+ * submission.budget (schema ceilings: maxCalls ≤ 1000, runDeadlineMs ≤ 24h;
+ * explicit nulls are a deliberate unbounded declaration); the A2A and goal
+ * lanes declare their own budgets and are unaffected. maxAttemptsPerCall
+ * stays unbounded here: per-call retry counts are owned by retryDecision.
+ * Exported so the production SubmissionResolver seals the SAME merged budget
+ * into the binding that the run ledger will enforce (E01) — the two must
+ * never diverge.
  */
 export const DEFAULT_RUN_BUDGET: RunBudget = {
   maxCalls: null,
@@ -1321,7 +1358,7 @@ export class AgentRunService {
           // crash, continue from the settled call instead of waiting forever.
           // 'run-not-active' / 'barrier-active': concurrent state change wins.
           if (created.reason === 'budget') {
-            await this.failRun(run, 'budget_exhausted', 'Call budget exhausted');
+            await this.failRun(run, 'budget_exhausted', this.budgetExhaustedMessage(run));
             return;
           }
           if (created.reason === 'run-missing') return;
@@ -1439,11 +1476,7 @@ export class AgentRunService {
           });
           if (committed.outcome === 'rejected') {
             if (committed.reason === 'budget') {
-              await this.failRun(
-                run,
-                'budget_exhausted',
-                'Call budget exhausted while dispatching tools'
-              );
+              await this.failRun(run, 'budget_exhausted', this.budgetExhaustedMessage(run));
               return;
             }
             // duplicate: the intent already stands (maybe from a crashed
@@ -1673,16 +1706,25 @@ export class AgentRunService {
     round: number
   ): Record<string, unknown> {
     const { assembled, tools, projectionId, appliedSkills } = prepared;
+    const recovery = isDriverState(run.driverState) ? run.driverState.outputRecovery : undefined;
     const instructions = [
       ...(run.input.sessionContext
         ? [
             sessionExecutionInstructions(run.binding),
+            ...attachmentReadGuidance(assembled.transcript),
             `Current server time (UTC): ${this.now().toISOString()}. Use this current time rather than timestamps in older conversation messages.`
           ]
         : []),
       ...assembled.instructions
     ];
     return {
+      ...(run.input.sessionContext ? { acceptTruncatedOutput: true } : {}),
+      ...(recovery?.round === round && recovery.afterCallId
+        ? { continuedFromCallId: recovery.afterCallId }
+        : {}),
+      ...(recovery?.round === round && recovery.previousOutputTokens
+        ? { previousOutputTokens: recovery.previousOutputTokens }
+        : {}),
       transcript: assembled.transcript,
       context: {
         pack: createContextPackManifest(
@@ -2075,6 +2117,18 @@ export class AgentRunService {
   }
 
   /** A failure belongs to the exact driver decision, never a later rewind/round. */
+  /**
+   * A budget-exhausted failure must be actionable, not a bare code: name the
+   * line that stopped the run, the progress reached, and how a lane raises it
+   * (explicitly, via submission.budget — never by widening the default).
+   */
+  private budgetExhaustedMessage(run: RunRecord): string {
+    const used = run.usage.callsCreated + (run.usage.childCallsReserved ?? 0);
+    if (runDeadlineExceeded(run, this.now()))
+      return `Run deadline exceeded after ${used} call(s); declare a larger submission.budget.runDeadlineMs for this lane to continue longer`;
+    return `Call budget exhausted at ${used}/${run.budget.maxCalls ?? 'unbounded'} calls; declare a larger submission.budget.maxCalls (and runDeadlineMs if the lane needs more time) to continue longer`;
+  }
+
   private async failRun(
     run: RunRecord,
     code: RunFailureCode,
@@ -2870,19 +2924,10 @@ export class AgentRunService {
     const sessionId =
       claim.call.kind === 'model' ? claim.run.input.sessionContext?.sessionId : undefined;
     const sessionPublish = sessionId ? this.onSessionModelDelta : undefined;
-    const offered = claim.call.input['tools'];
-    const deferLookupText =
-      sessionPublish &&
-      Array.isArray(offered) &&
-      offered.some((tool) => typeof tool?.id === 'string' && canIssueRoutineLookup(tool.id));
     if ((!publish || !contextId) && !sessionPublish) return { signal, beforeModelDispatch };
-    const lookupTurn = deferLookupText
-      ? lookupPreviewTurn((claim.call.input['transcript'] ?? []) as DriverTranscriptEntry[])
-      : null;
     const previewState = (streamEpoch: string) => ({
       streamEpoch,
-      chunkIndex: 0,
-      lookup: lookupTurn === null ? undefined : new SessionLookupPreview(lookupTurn)
+      chunkIndex: 0
     });
     let preview = previewState(claim.attempt.id);
     let resets = 0;
@@ -2936,7 +2981,6 @@ export class AgentRunService {
         try {
           if (sessionPublish && sessionId && channel !== 'reasoning') {
             const contentKind = channel === 'answer' ? 'text' : 'reasoning_summary';
-            if (channel === 'answer') text = epoch.lookup?.text(text) ?? text;
             const index = epoch.chunkIndex;
             const chunks = [...splitSessionPreviewText(text)];
             epoch.chunkIndex += chunks.length;
@@ -2966,12 +3010,25 @@ export class AgentRunService {
         timer.unref?.();
       }
     };
+    const thinking =
+      sessionPublish && sessionId
+        ? sessionThinkingPreview((frame) => {
+            enqueue(`thinking:${frame.chunkIndex}`, '', async () => {
+              try {
+                await sessionPublish({ ...dispatch, sessionId, ...frame });
+              } catch {
+                // The model receipt still settles the activity.
+              }
+            });
+          })
+        : undefined;
     const announcedTools = new Set<number>();
     return {
       signal,
       beforeModelDispatch,
       onModelDelta: (delta: ModelStreamDelta) => {
         if (delta.reset && sessionPublish && sessionId) {
+          thinking?.('reset');
           flushPending();
           const previous = preview;
           const epoch = previewState(`${claim.attempt.id}:retry:${++resets}`);
@@ -2994,7 +3051,9 @@ export class AgentRunService {
             }
           });
         }
-        if (typeof delta.reasoning === 'string') append('reasoning', delta.reasoning);
+        if (delta.reasoningSummary || delta.text || delta.toolCall) thinking?.('output');
+        else if (delta.reasoning) thinking?.('reasoning');
+        if (delta.reasoning && publish && contextId) append('reasoning', delta.reasoning);
         if (delta.reasoningSummary && sessionPublish)
           append('reasoning_summary', delta.reasoningSummary);
         if (typeof delta.text === 'string') append('answer', delta.text);
@@ -3020,6 +3079,7 @@ export class AgentRunService {
         }
       },
       flushModelDeltas: async () => {
+        thinking?.('output');
         flushPending();
         await chain;
       }
@@ -3333,6 +3393,47 @@ export class AgentRunService {
       const action = this.driver.next(structuredClone(state));
       if (action.action !== 'create-model-call' || settled.input.round !== action.iteration) return;
       if (settled.status !== 'succeeded') {
+        if (
+          run.input.sessionContext &&
+          settled.status === 'failed' &&
+          settled.error?.code === 'provider_truncated' &&
+          settled.result?.termination === 'max-tokens' &&
+          !state.pendingSteers?.length &&
+          !runDeadlineExceeded(run, this.now())
+        ) {
+          const partial = typeof settled.result?.content === 'string' ? settled.result.content : '';
+          const usage = settled.result?.usage as { completionTokens?: number } | undefined;
+          const recovery = planOutputRecovery({
+            attempted: !!state.outputRecovery,
+            partialText: partial,
+            hasToolCall: settled.result?.truncatedToolCall === true,
+            priorToolResult: state.transcript.some((entry) => entry.role === 'tool'),
+            completionTokens: usage?.completionTokens
+          });
+          if (recovery) {
+            const round = action.iteration + 1;
+            await this.applyDriverTransition(state, run.driverVersion, runId, (current) => {
+              if (partial.trim()) current.transcript.push({ role: 'assistant', content: partial });
+              current.transcript.push({ role: 'user', content: recovery.instruction });
+              return {
+                ...current,
+                phase: 'model',
+                iteration: round,
+                outputRecovery: {
+                  round,
+                  ...(partial.trim() && !settled.result?.truncatedToolCall
+                    ? { afterCallId: settled.id }
+                    : {}),
+                  ...(recovery.previousOutputTokens
+                    ? { previousOutputTokens: recovery.previousOutputTokens }
+                    : {})
+                }
+              };
+            });
+            await this.step(runId);
+            return;
+          }
+        }
         const retryCount = state.modelRetryCount ?? 0;
         const transient =
           settled.status === 'failed' &&
@@ -3356,7 +3457,11 @@ export class AgentRunService {
           return;
         }
         const code: RunFailureCode =
-          settled.status === 'unknown' ? 'unknown_side_effect' : 'model_unavailable';
+          settled.status === 'unknown'
+            ? 'unknown_side_effect'
+            : settled.result?.termination === 'max-tokens'
+              ? 'provider_truncated'
+              : 'model_unavailable';
         await this.failRun(run, code, settled.error?.message ?? 'Model call failed');
         return;
       }
@@ -3493,8 +3598,7 @@ export class AgentRunService {
   }
 
   private toolOutputText(call: CallRecord): string {
-    const text = call.result?.['text'];
-    return typeof text === 'string' ? text : JSON.stringify(call.result ?? {});
+    return legacyToolEvidence(call).result.content;
   }
 
   /**

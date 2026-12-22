@@ -1,43 +1,32 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
+import { AuthChallengeContext } from '@keeco/shared/auth/authChallengeContext';
 
-vi.mock('@keeco/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
-  return { ...actual, useAuth: () => ({ status: 'unauthenticated', user: null }) };
+const useAuth = vi.hoisted(() => vi.fn(() => ({ status: 'unauthenticated' })));
+vi.mock('@keeco/shared/auth', () => ({ useAuth }));
+
+it.each([
+  ['page', '登录后查看项目', '登录 KeeCo'],
+  ['rail', '登录后查看待办', '登录']
+] as const)('opens sign-in in place from a guest %s on demand', (variant, description, label) => {
+  const requestLogin = vi.fn();
+  render(
+    <AuthChallengeContext.Provider value={{ loginOpen: false, requestLogin, closeLogin: vi.fn() }}>
+      <GuestAccessEmpty variant={variant} description={description} />
+    </AuthChallengeContext.Provider>
+  );
+
+  expect(screen.getByText(description)).toBeTruthy();
+  expect(requestLogin).not.toHaveBeenCalled();
+  const action = screen.getByRole('button', { name: label });
+  expect(action.getAttribute('aria-haspopup')).toBe('dialog');
+  fireEvent.click(action);
+  expect(requestLogin).toHaveBeenCalledExactlyOnceWith('manual');
 });
-vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
-  return {
-    ...actual,
-    useAuthChallenge: () => ({
-      loginOpen: false,
-      requestLogin: vi.fn(),
-      closeLogin: vi.fn()
-    })
-  };
-});
 
-describe('GuestAccessEmpty', () => {
-  afterEach(() => {
-    cleanup();
-  });
-
-  it('renders the page empty state without a sign-in action', () => {
-    render(<GuestAccessEmpty description="登录后查看智能体" />);
-
-    expect(document.querySelector('.guest-access-empty-page')).toBeTruthy();
-    expect(screen.getByText('登录后查看智能体')).toBeTruthy();
-    expect(screen.queryByText('同步会话、目录和个人能力')).toBeNull();
-    expect(screen.queryByRole('button', { name: '去登录' })).toBeNull();
-  });
-
-  it('renders a compact rail empty state without the page hint', () => {
-    render(<GuestAccessEmpty variant="rail" description="登录后查看历史会话" />);
-
-    expect(document.querySelector('.guest-access-empty-rail')).toBeTruthy();
-    expect(screen.getByText('登录后查看历史会话')).toBeTruthy();
-    expect(screen.queryByText('同步会话、目录和个人能力')).toBeNull();
-    expect(screen.queryByRole('button', { name: '去登录' })).toBeNull();
-  });
+it.each(['loading', 'authenticated'])('hides guest actions while %s', (status) => {
+  useAuth.mockReturnValueOnce({ status });
+  render(<GuestAccessEmpty description="登录后查看项目" />);
+  expect(screen.queryByRole('button')).toBeNull();
 });

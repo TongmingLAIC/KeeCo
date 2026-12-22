@@ -13,4 +13,76 @@
   display: grid;
   min-height: calc(100dvh - var(--keeco-space-12) * 4);
   place-items: center;
+  box-sizing: border-box;
+}
+.platform-lane-state .content-state-symbol {
+  border-radius: var(--keeco-radius-xl);
+  padding: var(--keeco-space-5);
+  min-height: 0;
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
+}
+.platform-lane-state .content-state--error .content-state-symbol {
+  background: var(--keeco-color-error-soft);
+  color: var(--keeco-color-error);
+}
+.platform-lane-state .content-state--warning .content-state-symbol {
+  background: var(--keeco-color-warning-soft);
+  color: var(--keeco-color-warning-on-soft);
+}
+.platform-lane-state .content-state-heading h2 {
+  font-size: var(--keeco-font-display);
+}
+.platform-lane-state .content-state-actions {
+  margin-block-start: var(--keeco-space-5);
+}
+.platform-lane-state .content-state-actions > :only-child {
+  min-width: calc(4 * var(--keeco-space-12));
+}
+.platform-lane-facts {
+  margin-block-start: var(--keeco-space-6);
+  padding-inline: var(--keeco-space-5);
+  width: min(100%, 31rem);
+  box-sizing: border-box;
+  background: var(--keeco-color-bg-fill);
+  text-align: start;
+  border-radius: var(--keeco-radius-lg);
+}
+.platform-lane-facts > div {
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-3));
+}
+.platform-lane-drawer .platform-fields > div:last-child,
+.platform-lane-facts > div:last-child {
+  border-bottom: none;
+}
+.platform-lane-drawer .platform-lane-link {
+  width: 100%;
+  justify-content: space-between;
+}
+.platform-lane-drawer .enterprise-drawer-body p {
+  margin: 0 var(--keeco-space-1) var(--keeco-space-3) 0;
+  color: var(--keeco-color-text-secondary);
+}
+.platform-lane-drawer .enterprise-drawer-body .status-notice {
+  margin-top: var(--keeco-space-4);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-text-body);
+}
+.platform-lane-drawer .enterprise-drawer-body .status-notice--success {
+  background: var(--keeco-color-success-soft);
+  color: var(--keeco-color-success-on-soft);
+}
+.platform-lane-list .keeco-panel-extra > :last-child {
+  min-width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-4));
+}
+@container admin-content (min-width: 801px) {
+  .platform-lane-state .keeco-panel-body {
+    align-items: start;
+    padding-block-start: clamp(var(--keeco-space-8), 15vh, 10rem);
+  }
+  .platform-lane-facts {
+    min-width: 30rem;
+  }
 }

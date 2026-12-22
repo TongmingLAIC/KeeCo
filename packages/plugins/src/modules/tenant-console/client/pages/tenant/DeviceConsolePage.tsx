@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Network, RefreshCw } from 'lucide-react';
-import { Button, InlineTabs } from '@keeco/components/basic';
+import { RefreshCw } from 'lucide-react';
+import { Button, IconButton, InlineTabs, Tag } from '@keeco/components/basic';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
@@ -9,6 +9,7 @@ import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContex
 import { isLocalOwner } from '@keeco/shared/auth/subject';
 import { hasPermission } from '@keeco/shared/auth/rbac';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '@keeco/shared/menu/consoleRoutes';
+import './TenantListToolbar.css';
 import './DeviceConsolePage.css';
 
 const pages = [
@@ -19,6 +20,19 @@ const pages = [
   { key: 'computer', label: '电脑操作', route: 'computer-use-guide', protected: true },
   { key: 'starmap', label: '织星', route: 'starmap' }
 ] as const;
+
+export function DeviceStatusTag({ color, children }: { color?: string; children: ReactNode }) {
+  return (
+    <Tag
+      className="tenant-list-badge"
+      data-tone={color ?? 'default'}
+      variant="filled"
+      color={color}
+    >
+      {children}
+    </Tag>
+  );
+}
 
 export function DeviceConsolePage({
   title,
@@ -32,8 +46,8 @@ export function DeviceConsolePage({
   title: string;
   description: string;
   active: (typeof pages)[number]['key'];
-  onRefresh: () => void;
-  loading: boolean;
+  onRefresh?: () => void;
+  loading?: boolean;
   primaryAction?: ReactNode;
   children: ReactNode;
 }) {
@@ -61,26 +75,34 @@ export function DeviceConsolePage({
           title={title}
           description={description}
           actions={
-            <>
-              {active === 'devices' && showStarmap && (
-                <Button
-                  className="device-console-starmap"
-                  icon={<Network size={16} aria-hidden />}
-                  onClick={() =>
-                    navigate(rebaseAdminHref(tenantRoute(tid, 'starmap'), location.pathname))
-                  }
-                >
-                  织星
-                </Button>
-              )}
-              <Button
-                icon={<RefreshCw size={16} aria-hidden />}
-                loading={loading}
-                onClick={onRefresh}
-              >
-                刷新
-              </Button>
-            </>
+            onRefresh && (
+              <>
+                {active === 'computer' ? (
+                  <Button type="primary" loading={loading} onClick={onRefresh}>
+                    刷新复检
+                  </Button>
+                ) : (
+                  <IconButton
+                    label={active === 'starmap' ? '刷新智能体群' : '刷新'}
+                    icon={<RefreshCw size={16} aria-hidden />}
+                    loading={loading}
+                    onClick={onRefresh}
+                  />
+                )}
+                {active === 'devices' && showStarmap && (
+                  <Button
+                    className="device-console-starmap"
+                    color="primary"
+                    variant="filled"
+                    onClick={() =>
+                      navigate(rebaseAdminHref(tenantRoute(tid, 'starmap'), location.pathname))
+                    }
+                  >
+                    织星
+                  </Button>
+                )}
+              </>
+            )
           }
           primaryAction={primaryAction}
         />

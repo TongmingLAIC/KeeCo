@@ -5,7 +5,7 @@ export { sessionFinishView, sessionProgressTools } from './progress-tools.js';
 export * from './failure-readback.js';
 export * from './evidence-page.js';
 export { capabilityDiscoveryTool, sessionCatalogOwnsTool } from './capability-discovery.js';
-export { publicWebLookup } from './discovery.js';
+export { publicWebLookup, selectToolNames } from './discovery.js';
 export { sessionAttachmentReader } from './attachment-tool.js';
 export { sessionHumanInputTool } from '../interactions/human-input-tool.js';
 

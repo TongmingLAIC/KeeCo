@@ -1,0 +1,9 @@
+.mobile-history-more {
+  display: grid;
+  place-items: center;
+  min-height: 1px;
+  flex: none;
+}
+.mobile-history-more:not(:empty) {
+  min-height: 44px;
+}

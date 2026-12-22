@@ -1,0 +1,56 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: macos-system-audio
+  version: 1.0.0
+  icon: icon.svg
+  title: macOS 系统音频
+  description: 开会时，你可以选择同时录入电脑播放的声音。关闭插件会停止采集系统音频，麦克风可继续使用。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: macOS system audio
+      description: Optionally include audio playing on this computer in a meeting. Turning off this plugin ends system audio capture and leaves the microphone available.
+  tags:
+    zh-CN:
+      - macOS
+      - 音频
+      - 会议
+      - 录音
+    en:
+      - macOS
+      - Audio
+      - Meetings
+      - Recording
+spec:
+  patches:
+    insert:
+      - id: keeco-system-macos-system-audio
+        name: '@keeco/plugins/macos-system-audio'
+  platforms:
+    - macos
+  operations:
+    system.audio.capture:
+      kind: application
+      entry: keeco-system-macos-system-audio
+      version: 1.0.0
+      title: 采集系统音频
+      description: 将本机播放的声音加入当前会议录音。
+      operation: system.audio.capture
+      availability: host
+      effect: external-unknown
+      permissions:
+        audio:
+          resourceType: audio
+          action: system.audio.capture
+  publicActions:
+    system.audio.capture:
+      order: 1
+      requirements: 需要 macOS 14.2 或更高版本，并由你在桌面应用中开启和授权。
+      metadata:
+        i18n:
+          en:
+            title: Capture system audio
+            description: Include audio playing on this computer in the current meeting recording.
+            requirements: Requires macOS 14.2 or later and your approval in the desktop app.

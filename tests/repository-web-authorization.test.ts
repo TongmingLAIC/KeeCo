@@ -119,6 +119,7 @@ async function fixture(
   const exchange = vi.fn(
     async (): Promise<string | RepositoryOAuthTokens> => 'isolated-provider-token'
   );
+  const prepareConnection = vi.fn(async () => {});
   const app = Fastify();
   registerRepositoryAuthorization(
     app,
@@ -127,6 +128,7 @@ async function fixture(
       request.headers['x-actor'] ? { tenantId, userId: String(request.headers['x-actor']) } : null,
     {
       configs,
+      prepareConnection,
       hosting: { github: { transport }, gitee: { transport } },
       ...(realExchange ? {} : { exchange }),
       now: () => clock
@@ -181,6 +183,7 @@ async function fixture(
     status,
     callback,
     exchange,
+    prepareConnection,
     get,
     install: () => {
       installed = true;
@@ -200,6 +203,11 @@ it.each(['github', 'gitee'] as const)(
     const f = await fixture();
     const started = await f.command(provider, { action: 'start' });
     expect(started.statusCode).toBe(200);
+    expect(f.prepareConnection).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      { tenantId: f.tenantId, userId: 'owner' },
+      provider
+    );
     const url = started.json().authorizeUrl;
     expect(new URL(url).origin).toBe(
       provider === 'github' ? 'https://github.com' : 'https://gitee.com'
@@ -230,6 +238,7 @@ it.each(['github', 'gitee'] as const)(
     expect(f.exchange).toHaveBeenCalledTimes(1);
     expect((await f.command(provider, { action: 'complete' })).json()).toEqual(completed.json());
     expect(await f.connections.listServices(f.tenantId, 'owner')).toHaveLength(1);
+    expect(f.prepareConnection).toHaveBeenCalledOnce();
   }
 );
 it('completes desktop repository consent against the local owner that started the attempt', async () => {
@@ -255,6 +264,7 @@ it('rejects missing app registration, cross-origin starts and anonymous actors',
   expect((await f.app.inject({ url: '/api/v1/connectors/github/authorization' })).statusCode).toBe(
     401
   );
+  expect(f.prepareConnection).not.toHaveBeenCalled();
 });
 it('binds callback state to provider and rejects expired, cancelled and denied consent', async () => {
   const f = await fixture();

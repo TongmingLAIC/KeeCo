@@ -1,0 +1,62 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-health
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 健康
+  description: 每次在手机上确认后，查看最多 7 天内的心率、睡眠、体重、锻炼或步数汇总。需要签名支持 HealthKit 的 iOS 应用及相应读取权限。无结果时无法判断授权状态。数据仅供参考，不用于诊断。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS health
+      description: Confirm each request on your phone to view up to 7 days of heart rate, sleep, weight, workouts or steps. Requires an iOS build signed for HealthKit and permission to read the selected data. Empty results do not indicate permission status. For informational use only.
+  tags:
+    zh-CN:
+      - iOS
+      - HealthKit
+      - 健康
+      - 步数
+    en:
+      - iOS
+      - HealthKit
+      - Health
+      - Steps
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-health
+        name: '@keeco/plugins/ios-health'
+  platforms: [ios]
+  operations:
+    health.summary:
+      kind: application
+      entry: keeco-system-ios-health
+      version: 1.0.0
+      title: 查询健康数据摘要
+      description: 本人在手机上确认后，从 HealthKit 查询指定时段内的心率、睡眠、体重或锻炼汇总。每次只查一项。时段为 1 毫秒至 7 天。仅明确要求来源且有结果时，最多列出 12 个可见来源，来源不全时会标明。
+      operation: health.summary
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/health.summary
+      permissions:
+        device:
+          resourceType: device
+          action: health.summary
+    health.steps:
+      kind: application
+      entry: keeco-system-ios-health
+      version: 1.0.0
+      title: 查询时段步数
+      description: 本人在手机上确认后，从 HealthKit 查询指定时段内的步数汇总。时段为 1 毫秒至 7 天。仅明确要求来源且有结果时，最多列出 12 个可见来源，来源不全时会标明。
+      operation: health.steps
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/health.steps
+      permissions:
+        device:
+          resourceType: device
+          action: health.steps

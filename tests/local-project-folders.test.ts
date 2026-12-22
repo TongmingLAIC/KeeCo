@@ -485,6 +485,63 @@ it('returns structured literal paths and versioned untracked diffs through the r
   }
 });
 
+it('returns a versioned patch beyond the first 500 status entries', async () => {
+  const folder = join(directory, 'overflow');
+  await mkdir(folder);
+  try {
+    for (let i = 0; i < 500; i++) await writeFile(join(folder, String(i)), '');
+    const path = 'overflow/z[1].txt';
+    await writeFile(join(directory, path), 'last entry\n');
+    const url = `/api/v1/projects/${projectId}/workspace`;
+    const status = (await get(url)).json().status;
+    expect(status.entriesTruncated).toBe(true);
+    expect(status.changes).not.toContainEqual(expect.objectContaining({ path }));
+    const diff = url + '/diff?path=' + encodeURIComponent(path);
+    expect((await get(diff)).json()).toMatchObject({
+      patch: expect.stringContaining('+last entry'),
+      source: { path, version: 1 },
+      truncated: false
+    });
+    expect((await get(diff + '&staged=true')).json().patch).toBe('');
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+it('allows fixed Git reads with worktreeConfig only while the worktree config is absent', async () => {
+  const config = join(directory, '.git', 'config.worktree');
+  const url = `/api/v1/projects/${projectId}`;
+  const folders = runtime.runtime.context.localProjectFolders;
+  await writeFile(config, '');
+  try {
+    expect((await get(url + '/workspace')).json().status.exitCode).toBe(0);
+    await git('config', 'extensions.worktreeConfig', 'true');
+    expect((await get(url + '/files/search?query=after')).statusCode).toBe(503);
+    await rm(config);
+    await writeFile(join(directory, '.gitignore'), 'ignored.txt\n');
+    await writeFile(join(directory, 'ignored.txt'), 'after\n');
+    expect((await get(url + '/files/search?query=after')).json().hits).toMatchObject([
+      { path: 'hello.txt' }
+    ]);
+    const snapshot = await runtime.runtime.context.workspaceFiles.snapshot(localOwner, projectId);
+    const paths = snapshot.files.map((file) => file.path);
+    expect(paths).toContain('hello.txt');
+    expect(paths).not.toContain('ignored.txt');
+    expect((await get(url + '/workspace')).json().status.exitCode).toBe(0);
+    expect((await get(url + '/workspace/diff?path=hello.txt')).json().patch).toContain('+after');
+    await expect(folders.withGit(localOwner, projectId, async () => true)).rejects.toMatchObject({
+      code: 'project_unavailable'
+    });
+    await symlink(join(root, 'missing-config'), config);
+    expect((await get(url + '/workspace')).statusCode).toBe(503);
+  } finally {
+    await rm(config, { force: true });
+    await git('config', '--unset', 'extensions.worktreeConfig');
+    await rm(join(directory, '.gitignore'), { force: true });
+    await rm(join(directory, 'ignored.txt'), { force: true });
+  }
+});
+
 it('does not invoke repository filters or follow included Git configuration', async () => {
   const marker = join(root, 'should-not-exist');
   await git('config', 'filter.unsafe.clean', `touch "${marker}"`);

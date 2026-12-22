@@ -30,6 +30,8 @@ const mocks = vi.hoisted(() => ({
   workspaceLog: vi.fn(),
   send: vi.fn(),
   navigate: vi.fn(),
+  deletePreview: vi.fn(),
+  remove: vi.fn(),
   location: { search: '?project=project-a' }
 }));
 vi.mock('@keeco/plugins/projects/client/api/projectMemory', () => ({
@@ -69,7 +71,9 @@ vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
   readProjectFile: mocks.fileRead,
   getProjectWorkspace: mocks.workspace,
   getProjectWorkspaceDiff: mocks.workspaceDiff,
-  getProjectWorkspaceLog: mocks.workspaceLog
+  getProjectWorkspaceLog: mocks.workspaceLog,
+  getProjectDeletePreview: mocks.deletePreview,
+  deleteProject: mocks.remove
 }));
 vi.mock('react-router-dom', async (original) => ({
   ...(await original<typeof import('react-router-dom')>()),
@@ -290,7 +294,10 @@ it('adds and removes pinned materials and surfaces revised sources honestly', as
   expect(
     await within(screen.getByRole('dialog', { name: '管理项目参考' })).findByText('需求说明.md')
   ).toBeTruthy();
-  expect(screen.getByText('markdown · 固定 v3 · 当前版本')).toBeTruthy();
+  expect(screen.getByText(/markdown · 固定 v3 · 当前版本/)).toBeTruthy();
+  // The pinned time is separate durable state; a reviewer needs to see when the
+  // reference was added, not only which version it pins.
+  expect(screen.getByText('加入于 2026/10/9')).toBeTruthy();
   // A revised source keeps the pinned version and says so — no silent swap.
   mocks.materials.mockResolvedValue({
     materials: [{ ...material, source: 'revised', currentVersion: 4 }]
@@ -299,7 +306,11 @@ it('adds and removes pinned materials and surfaces revised sources honestly', as
   expect(mocks.removeMaterial).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: /确\s*认/ }));
   await waitFor(() => expect(mocks.removeMaterial).toHaveBeenCalledWith(project.id, 'material-1'));
-  await screen.findByText('markdown · 固定 v3 · 已有新版本');
+  await screen.findByText(/markdown · 固定 v3 · 已有新版本/);
+  // "revised" alone does not say what the newer version is; the host returns
+  // currentVersion, so the label must name it instead of leaving the reader to
+  // hunt for the head revision elsewhere.
+  expect(screen.getByText(/已有新版本 v4/)).toBeTruthy();
   // Adding opens the real file workspace picker and pins the chosen document.
   mocks.materials.mockResolvedValue({ materials: [] });
   fireEvent.click(screen.getByRole('button', { name: '引用文档' }));
@@ -467,6 +478,9 @@ it('shows workspace branch, dirty count and last command, with diff and history 
     </MemoryRouter>
   );
   expect(await screen.findByText(/最近命令 npm test（exit 0）/)).toBeTruthy();
+  // The recorded command carries the time it ran; without it the panel only
+  // says which command last ran, not when.
+  expect(document.querySelector('time[datetime="2026-10-09T00:00:00Z"]')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '查看差异' }));
   expect(await screen.findByText('+export const value = 2;')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /提交历史/ }));
@@ -773,6 +787,37 @@ it('shows the authoritative folder and opens its files, ignoring external source
   );
 });
 
+it('shows the project session count and last update in its detail header', async () => {
+  mocks.get.mockResolvedValue({ project: { ...project, sessionCount: 7 } });
+  render(
+    <MemoryRouter>
+      <ProjectDetails projectId={project.id} onAvailability={() => {}} />
+    </MemoryRouter>
+  );
+  const heading = (await screen.findByRole('heading', { name: project.name })).closest('header')!;
+  expect(within(heading).getByText('7 个会话')).toBeTruthy();
+  expect(within(heading).getByText(/更新于/)).toBeTruthy();
+});
+
+it('dates when the project was created, not only when it last changed', async () => {
+  mocks.location.search = '?project=project-a&tab=settings';
+  mocks.get.mockResolvedValue({
+    project: {
+      ...project,
+      createdAt: '2026-10-01T00:00:00Z',
+      updatedAt: '2026-10-09T00:00:00Z'
+    }
+  });
+  render(
+    <MemoryRouter>
+      <ProjectDetails projectId={project.id} onAvailability={() => {}} />
+    </MemoryRouter>
+  );
+  // The header dates only the last update; the project read also returns
+  // createdAt, which the settings view must not drop.
+  expect(await screen.findByText(/创建于/)).toBeTruthy();
+});
+
 it('does not infer folder access from an imported agent path', async () => {
   mocks.get.mockResolvedValue({
     project: {
@@ -856,4 +901,92 @@ it('keeps legacy material links in Files and disables reference changes for arch
   ).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: '移除引用' }));
   expect(mocks.removeMaterial).not.toHaveBeenCalled();
+});
+
+it('deletes only after the typed project name matches and reports the removal scope', async () => {
+  mocks.location.search = '?project=project-a&tab=settings';
+  mocks.get.mockResolvedValue({ project });
+  mocks.deletePreview.mockResolvedValue({
+    sessions: 3,
+    attachments: 7,
+    workspaceFolder: null
+  });
+  mocks.remove.mockResolvedValue({ removed: true, workspaceDirectory: null });
+  render(
+    <MemoryRouter>
+      <ProjectDetails projectId={project.id} />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '删除' }));
+  const dialog = await screen.findByRole('dialog');
+  await within(dialog).findByText('将删除 3 个会话');
+  within(dialog).getByText('将清除 7 条附件记录');
+  expect(within(dialog).queryByText(/工作区目录将从磁盘删除/)).toBeNull();
+  const confirm = within(dialog).getByRole('button', {
+    name: '删除'
+  }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.change(within(dialog).getByLabelText('输入项目名称确认删除'), {
+    target: { value: '个人产' }
+  });
+  expect(confirm.disabled).toBe(true);
+  fireEvent.change(within(dialog).getByLabelText('输入项目名称确认删除'), {
+    target: { value: '个人产品' }
+  });
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith('project-a', 1));
+  await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/projects'));
+});
+
+it('deletes from the project menu only after preview and typed-name confirmation', async () => {
+  mocks.get.mockResolvedValue({ project });
+  mocks.deletePreview.mockResolvedValue({
+    sessions: 2,
+    attachments: 0,
+    workspaceFolder: 'D:/work/demo'
+  });
+  mocks.remove.mockResolvedValue({
+    removed: true,
+    workspaceDirectory: { path: 'D:/work/demo', removed: true }
+  });
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <MemoryRouter>
+        <ProjectActionsMenu
+          project={project}
+          pinned={false}
+          onPin={() => {}}
+          beforeNavigate={() => true}
+          onOpen={() => {}}
+        >
+          {(trigger) => <div>{trigger}</div>}
+        </ProjectActionsMenu>
+      </MemoryRouter>
+    </ConfigProvider>
+  );
+  const openDelete = async () => {
+    fireEvent.click(screen.getByRole('button', { name: '个人产品 的更多操作' }));
+    const item = await screen.findByRole('menuitem', { name: '删除项目' });
+    expect(item.classList.contains('ant-dropdown-menu-item-danger')).toBe(true);
+    fireEvent.click(item);
+  };
+  await openDelete();
+  const dialog = await screen.findByRole('dialog');
+  await within(dialog).findByText('将删除 2 个会话');
+  within(dialog).getByText('工作区目录将从磁盘删除：D:/work/demo');
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(mocks.remove).not.toHaveBeenCalled();
+  await openDelete();
+  const confirmDialog = await screen.findByRole('dialog');
+  const confirm = within(confirmDialog).getByRole('button', { name: '删除' }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.change(within(confirmDialog).getByLabelText('输入项目名称确认删除'), {
+    target: { value: '个人产品' }
+  });
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith('project-a', 1));
+  await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/projects'));
 });

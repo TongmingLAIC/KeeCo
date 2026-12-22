@@ -168,12 +168,13 @@ describe('StreamingSpeechCapture', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(['ended', 'suspended'])(
+  it.each(['ended', 'suspended', 'revoked'])(
     'uses one prepared mix for ASR and recording and detects source %s',
     async (failure) => {
       vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
       const input = Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() });
       const mixer = Object.assign(new EventTarget(), { state: 'running' });
+      const revocation = new AbortController();
       const stream = {
         getAudioTracks: () => [track],
         getTracks: () => [track]
@@ -188,6 +189,7 @@ describe('StreamingSpeechCapture', () => {
             stream,
             tracks: [input as unknown as MediaStreamTrack],
             context: mixer as unknown as AudioContext,
+            revoked: revocation.signal,
             dispose
           }
         }
@@ -198,11 +200,14 @@ describe('StreamingSpeechCapture', () => {
       expect(FakeMediaRecorder.instances[0]!.stream).toBe(stream);
       expect(FakeAudioContext.instances[0]!.input).toBe(stream);
       if (failure === 'ended') input.dispatchEvent(new Event('ended'));
+      else if (failure === 'revoked') revocation.abort();
       else {
         mixer.state = 'suspended';
         mixer.dispatchEvent(new Event('statechange'));
       }
-      expect(onError).toHaveBeenCalledWith(expect.stringContaining('音频设备已断开'));
+      expect(onError).toHaveBeenCalledWith(
+        expect.stringContaining(failure === 'revoked' ? '系统声音已停用' : '音频设备已断开')
+      );
       expect(dispose).toHaveBeenCalledOnce();
       expect((await capture.stop()).interruption).toBe('device');
     }

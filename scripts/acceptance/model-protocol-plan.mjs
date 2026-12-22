@@ -152,15 +152,15 @@ try {
           ? 'messages'
           : 'chat/completions';
     const payload = {
-      model: row.modelId,
+      model: `isolated/${row.modelId}`,
       ...(row.protocol === 'openai.responses'
         ? { input: 'hello', max_output_tokens: 32768 }
         : { messages: [{ role: 'user', content: 'hello' }], max_tokens: 32768 })
     };
     await post(
       row.protocol === 'anthropic.messages'
-        ? '/api/gateway/anthropic/v1/messages'
-        : `/api/gateway/v1/${endpoint}`,
+        ? '/api/llm/anthropic/v1/messages'
+        : `/api/llm/v1/${endpoint}`,
       payload,
       200,
       {
@@ -168,12 +168,12 @@ try {
       }
     );
     assert.equal(calls.at(-1).path, `/v1/${endpoint}`);
-    assert.deepEqual(calls.at(-1).body, payload);
+    assert.deepEqual(calls.at(-1).body, { ...payload, model: row.modelId });
   }
   for (const row of plan.disable)
     await post(
-      '/api/gateway/v1/chat/completions',
-      { model: row.modelId, messages: [{ role: 'user', content: 'hello' }] },
+      '/api/llm/v1/chat/completions',
+      { model: `isolated/${row.modelId}`, messages: [{ role: 'user', content: 'hello' }] },
       403,
       { authorization: `Bearer ${token}` }
     );

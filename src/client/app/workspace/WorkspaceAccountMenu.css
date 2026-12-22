@@ -77,7 +77,10 @@
   }
 }
 
-.workspace-download-brand,
+.workspace-download-brand {
+  width: calc(var(--keeco-space-12) + var(--keeco-space-8));
+  height: auto;
+}
 .workspace-download-details p,
 .workspace-download-details dt,
 .workspace-download-error p {

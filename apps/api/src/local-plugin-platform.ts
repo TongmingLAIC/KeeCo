@@ -63,9 +63,16 @@ export async function openLocalPluginHost(options: {
   owners?: ConstructorParameters<typeof StandardPluginService>[1]['owners'];
   browsableMemoryLibraries?: NonNullable<StandardPluginRoutesOptions['browsableMemoryLibraries']>;
   customMcpPrograms?(): readonly string[];
+  prepareLocalBundle?(actor: StandardActor, packageKey: string): Promise<void>;
+  onBuiltinInstalled?: StandardPluginRoutesOptions['onBuiltinInstalled'];
   onService?(service: StandardPluginService): void;
   feishuCalendarSource?(actor: StandardActor): Promise<string | undefined>;
-  hostBundles?: { bundles: readonly HostBundle[]; composition: Composition; platform: string };
+  hostBundles?: {
+    bundles: readonly HostBundle[];
+    composition: Composition;
+    platform: string;
+    offerProbe?(domain: string): (() => Promise<boolean>) | undefined;
+  };
   native?: {
     access?: Pick<
       BundleAccessHost,
@@ -223,28 +230,23 @@ export async function openLocalPluginHost(options: {
     ...(options.customMcpPrograms ? { customMcpPrograms: options.customMcpPrograms } : {}),
     hostBundles: options.hostBundles?.bundles,
     syncShippedRevisions: true,
+    ...(options.onBuiltinInstalled ? { onBuiltinInstalled: options.onBuiltinInstalled } : {}),
     builtins: [
       linkeeMemOffer,
       ...shippedSkillOffers,
       ...(options.managedOffers ?? []),
       ...(options.hostBundles?.bundles ?? [])
-        .filter((bundle) =>
-          [
-            'github',
-            'gitee',
-            'linkee-community',
-            'tencent-meeting',
-            'starmap',
-            'permission-control',
-            'monitor',
-            'model-routing'
-          ].some((key) => bundle.supply.packageKey === '@keeco/plugins/' + key)
-        )
-        .map((bundle) => ({
-          key: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
-          bundle,
-          scope: async () => 'user' as const
-        })),
+        .filter((bundle) => bundle !== feishu)
+        .map((bundle) => {
+          const key = bundle.supply.packageKey.slice('@keeco/plugins/'.length);
+          const available = options.hostBundles?.offerProbe?.(key);
+          return {
+            key,
+            bundle,
+            ...(available ? { available } : {}),
+            scope: async () => 'user' as const
+          };
+        }),
       ...(feishu
         ? [
             {
@@ -305,5 +307,14 @@ export async function openLocalPluginHost(options: {
     await owner.close();
   });
   if (bundleHost) options.app.addHook('onClose', () => bundleHost.close());
-  return { store, service, owner, clientAssets, bundleHost, hostBundles };
+  return {
+    store,
+    service,
+    owner,
+    clientAssets,
+    bundleHost,
+    hostBundles,
+    localFiles,
+    prepareLocalBundle: options.prepareLocalBundle
+  };
 }

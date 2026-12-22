@@ -5,18 +5,20 @@ import {
 } from '@keeco/components/advanced/market/CapabilityList';
 import { useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import { externalAgentProviderSchema, type ExternalAgentAvailability } from '@keeco/contracts';
 import { useExternalAgents } from '@keeco/plugins/external-agents/client/hooks/useExternalAgents';
 import { NativeAgentLibrary } from '@keeco/plugins/external-agents/client';
 import { Button, ContentState, Dropdown, IconButton } from '@keeco/components/basic';
 import { BookOpen, ExternalLink, MessageCircle, MoreHorizontal, Settings } from 'lucide-react';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
+import { externalAgentIcon } from '@keeco/shared/assets/logos/coding-agents';
 import { PluginCatalogStatus } from '../PluginCatalogStatus';
 import { ExternalAgentDetail, ExternalAgentListSwitch } from './ExternalAgentDetail';
 import { capabilityDetailHref, capabilitySettingsHref } from './capabilityNavigation';
 import {
   externalAgentDisplay,
+  externalAgentStatusLabel,
   agentStateLabels
 } from '../../permissions/externalAgentPresentation';
 import { agentMentionNavigationState } from '../../agentLaunchNavigation';
@@ -79,11 +81,19 @@ export function ExternalAgentsCatalog({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { previous, back: returnToParent } = useRouteReturn();
   const [params, setParams] = useSearchParams();
   const parsed = externalAgentProviderSchema.safeParse(params.get('external'));
   const selected = parsed.success ? parsed.data : undefined;
   const { catalog, records, checked, checkConnections, statusOf } = directory;
   const selectedAgent = records?.find((agent) => agent.provider === selected);
+  function switchPage(destination: string) {
+    if (previous && previous.pathname === destination.split('?')[0]) {
+      const query = new URLSearchParams(previous.search);
+      if (query.get('external') === selected && !query.has('tab') && returnToParent()) return;
+    }
+    navigate(destination, { state: location.state });
+  }
   function manageHref(agent: ExternalAgentAvailability) {
     const next = new URLSearchParams(params);
     next.set('external', agent.provider);
@@ -97,7 +107,7 @@ export function ExternalAgentsCatalog({
       state: agentMentionNavigationState({
         id: `external:${agent.provider}`,
         name: agent.name,
-        avatarUrl: agent.icon ?? externalAgentIcons[agent.provider]
+        avatarUrl: externalAgentIcon(agent)
       })
     });
   }
@@ -113,6 +123,7 @@ export function ExternalAgentsCatalog({
     });
   }
   function backFromHistory() {
+    if (returnToParent()) return;
     const next = new URLSearchParams(params);
     const { agentLibraryFromList, ...state } = location.state ?? {};
     next.delete('tab');
@@ -120,12 +131,13 @@ export function ExternalAgentsCatalog({
     setParams(next, { replace: true, state });
   }
   function back() {
+    if (returnToParent()) return;
     const next = new URLSearchParams(params);
     next.delete('external');
     next.delete('tab');
     next.delete('directoryProject');
     next.delete('directorySession');
-    setParams(next, { state: location.state });
+    setParams(next, { replace: true, state: location.state });
   }
   if (
     params.get('tab') === 'history' &&
@@ -153,19 +165,17 @@ export function ExternalAgentsCatalog({
             checking={catalog.loading || !catalog.settled}
             error={catalog.error}
             onManage={() =>
-              navigate(
+              switchPage(
                 capabilitySettingsHref(
                   'agents',
                   { external: selected },
-                  location.pathname + location.search
-                ),
-                { state: location.state }
+                  location.pathname + location.search + location.hash
+                )
               )
             }
             onDetails={() =>
-              navigate(
-                capabilityDetailHref('agents', { external: selected }, params.get('returnTo')),
-                { state: location.state }
+              switchPage(
+                capabilityDetailHref('agents', { external: selected }, params.get('returnTo'))
               )
             }
             onStart={() => start(selectedAgent)}
@@ -226,7 +236,7 @@ export function ExternalAgentsCatalog({
           <CapabilityListItem
             key={agent.provider}
             name={externalAgentDisplay(agent).name}
-            icon={<img src={agent.icon ?? externalAgentIcons[agent.provider]} alt="" />}
+            icon={<img src={externalAgentIcon(agent)} alt="" />}
             focusKey={'external:' + agent.provider}
             link={{
               to: manageHref(agent),
@@ -247,7 +257,11 @@ export function ExternalAgentsCatalog({
             status={
               <PluginCatalogStatus
                 state={status}
-                label={status.startsWith('local:') ? localAgentStatusLabel(status) : undefined}
+                label={
+                  status === 'local:unchecked'
+                    ? localAgentStatusLabel(status)
+                    : externalAgentStatusLabel(agent)
+                }
               />
             }
             description={externalAgentDisplay(agent).description}

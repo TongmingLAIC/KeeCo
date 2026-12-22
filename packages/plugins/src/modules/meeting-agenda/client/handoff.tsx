@@ -50,6 +50,7 @@ export default function AgendaHandoff({
   const linkedAgenda = useRef<object | null>(null);
   useEffect(() => {
     let stopped = false;
+    const requested = Boolean(peekAgendaRecording(subjectId, sessionId));
     active.current = scope;
     pending.current = false;
     setHandoff(undefined);
@@ -76,17 +77,24 @@ export default function AgendaHandoff({
         if (stopped || !current()) return;
         // An ordinary recording does not depend on the agenda plugin. Keep failures
         // visible only for an explicit or previously resolved agenda handoff.
-        if (agendaPluginUnavailable(cause) && !pendingAgenda && linkedAgenda.current !== scope)
-          return;
+        if (agendaPluginUnavailable(cause) && !requested && linkedAgenda.current !== scope) return;
         setLoadError(cause instanceof Error ? cause.message : '日程关联读取失败');
       });
     return () => {
       stopped = true;
       if (current()) active.current = null;
     };
-  }, [scope, attempt, pendingAgenda]);
+  }, [scope, attempt]);
   useEffect(() => {
-    if (!handoff || meeting.busy || meeting.recording || pending.current) return;
+    if (
+      !pendingAgenda ||
+      linkedAgenda.current !== scope ||
+      !handoff ||
+      meeting.busy ||
+      meeting.recording ||
+      pending.current
+    )
+      return;
     const request = takeAgendaRecording(subjectId, sessionId);
     if (!request) return;
     if (request.eventId !== handoff.event.id) {
@@ -95,7 +103,7 @@ export default function AgendaHandoff({
       return;
     }
     void join(request);
-  }, [handoff, meeting.busy, meeting.recording, subjectId, sessionId]);
+  }, [handoff, meeting.busy, meeting.recording, subjectId, sessionId, pendingAgenda, scope]);
   if (loadError)
     return (
       <StatusNotice as="section" tone="error" className="meeting-agenda-handoff" role="alert">

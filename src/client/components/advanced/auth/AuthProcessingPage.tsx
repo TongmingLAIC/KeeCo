@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { authApi, localizedApiErrorMessage, type LoginCandidate } from '@keeco/shared/api/index';
+import { requestLoginCredentials } from '@keeco/shared/api/session';
+import { FeishuLoginProgress } from './FeishuLoginProgress';
 import { BrandLoading } from '@keeco/components/basic/BrandLoading';
 import { useAuth } from '@keeco/shared/auth/useCurrentUser';
 import {
@@ -102,16 +104,17 @@ export function AuthProcessingPage() {
         throw new Error('oauth_state_invalid');
       }
       returnTo.current = attempt.returnTo;
-      const result =
+      const result = await requestLoginCredentials(() =>
         provider === 'feishu'
-          ? await authApi.feishuCallback({
+          ? authApi.feishuCallback({
               authCode,
               state: returnedState,
               rememberMe: attempt.remember
             })
           : provider === 'wecom'
-            ? await authApi.wecomCallback({ authCode, rememberMe: attempt.remember })
-            : await authApi.dingtalkCallback({ authCode, rememberMe: attempt.remember });
+            ? authApi.wecomCallback({ authCode, rememberMe: attempt.remember })
+            : authApi.dingtalkCallback({ authCode, rememberMe: attempt.remember })
+      );
       clearOAuthAttempt(provider);
       if (result.bindingRequired && result.flowToken) {
         setFlowToken(result.flowToken);
@@ -166,7 +169,7 @@ export function AuthProcessingPage() {
     t
   ]);
 
-  const backToLogin = () => navigate(loginIntentPath(), { replace: true });
+  const backToLogin = () => navigate(loginIntentPath(returnTo.current), { replace: true });
 
   if (flowToken)
     return (
@@ -179,6 +182,14 @@ export function AuthProcessingPage() {
         onBack={backToLogin}
       />
     );
+
+  if (provider === 'feishu' && !error) {
+    return (
+      <main className="tm-auth-processing-screen tm-feishu-login-page">
+        <FeishuLoginProgress step="callback" />
+      </main>
+    );
+  }
 
   return (
     <AuthProcessingStatus
@@ -210,7 +221,9 @@ export function FeishuAccountChoice({
     setBusy(true);
     setError(null);
     try {
-      const result = await authApi.feishuComplete({ action: 'bind', flowToken, ...credentials });
+      const result = await requestLoginCredentials(() =>
+        authApi.feishuComplete({ action: 'bind', flowToken, ...credentials })
+      );
       await onComplete(result);
     } catch (reason) {
       setError(

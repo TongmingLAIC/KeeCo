@@ -9,6 +9,7 @@
 /* Management consoles: white chrome (header, sidebar, tab strip) around a
    tinted canvas; page content is grouped into white panels on that canvas. */
 .console-frame {
+  container: enterprise / inline-size;
   --console-canvas: var(--keeco-color-bg-fill);
   --console-header-height: calc(var(--keeco-space-12) + var(--keeco-space-2));
   --console-sidebar-width: calc(var(--keeco-space-12) * 5);
@@ -51,7 +52,7 @@ html:has(.console-frame) {
   display: flex;
   align-items: center;
   gap: var(--keeco-space-4);
-  padding: 0 var(--keeco-space-4);
+  padding: 0 var(--keeco-page-padding) 0 var(--keeco-space-4);
   box-sizing: border-box;
   min-width: 0;
   border-bottom: 1px solid var(--keeco-color-split);
@@ -80,11 +81,23 @@ html:has(.console-frame) {
   color: var(--keeco-color-primary);
 }
 .console-brand img {
+  flex: none;
   width: calc(var(--keeco-space-6) + var(--keeco-space-1));
   height: calc(var(--keeco-space-6) + var(--keeco-space-1));
+  object-fit: contain;
+}
+.console-brand .console-brand-wordmark {
+  width: calc(2 * var(--keeco-space-12) + var(--keeco-space-3));
+  max-width: 100%;
 }
 .console-brand strong {
+  font-size: var(--keeco-font-display);
+  font-family: Inter, system-ui, sans-serif;
   font-weight: var(--keeco-weight-strong);
+  letter-spacing: -0.046em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .console-surface-name {
   display: inline-flex;
@@ -363,20 +376,95 @@ html:has(.console-frame) {
   padding: var(--keeco-space-4);
 }
 
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .console-brand {
-    width: auto;
-    gap: var(--keeco-space-2);
+@container enterprise (max-width: 1210px) {
+  .enterprise-search-trigger :is(kbd, span:not(:has(svg))),
+  .enterprise-tabs-menu > span {
+    display: none;
   }
   .console-breadcrumb {
+    flex: 0 1 auto;
+  }
+}
+@container enterprise (max-width: 980px) {
+  .console-frame[data-surface][data-sidebar] .console-global-header {
+    gap: var(--keeco-space-2);
+    padding-inline-end: var(--keeco-space-3);
+  }
+  .console-frame[data-surface][data-sidebar] .admin-page-tabs {
+    margin-inline-start: 0;
+  }
+  .console-frame[data-surface] .admin-page-tab-actions {
+    width: var(--keeco-touch-target);
+  }
+  .admin-page-tab-actions > span:has(.lucide-chevron-down) {
     display: none;
   }
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .console-frame[data-surface][data-sidebar='hidden'] {
+    --console-header-height: auto;
+  }
+  .console-frame[data-surface][data-sidebar='hidden'] .console-global-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: var(--keeco-mobile-bar-height) auto;
+    gap: 0 var(--keeco-space-1);
+    padding-inline: var(--keeco-space-2);
+    padding-block-start: var(--keeco-safe-top);
+  }
+  .console-frame[data-surface][data-sidebar='hidden'] .console-brand {
+    width: auto;
+    justify-content: start;
+    border: 0;
+    padding: 0;
+  }
+  .console-frame[data-surface][data-sidebar='hidden'] .console-surface-name {
+    padding-inline: var(--keeco-space-2);
+  }
+  .console-frame[data-surface][data-sidebar='hidden'] .admin-page-tabs {
+    grid-area: 2 / 1 / 3 / -1;
+    margin: 0 0 var(--keeco-space-2);
+  }
+  .console-frame[data-sidebar='hidden'] .admin-page-tabs .keeco-editor-tab:nth-child(2):last-child {
+    flex-shrink: 1;
+  }
+  .console-frame[data-sidebar='hidden']
+    .admin-page-tabs
+    .keeco-editor-tab-list:has(> :nth-child(3)) {
+    gap: 0;
+    scroll-snap-type: x mandatory;
+  }
+  .console-frame[data-sidebar='hidden']
+    .admin-page-tabs
+    .keeco-editor-tab-list:has(> :nth-child(3))
+    > .keeco-editor-tab {
+    flex: 0 0 100%;
+    max-width: 100%;
+    scroll-snap-align: center;
+  }
+  @container enterprise (max-width: 360px) {
+    .console-frame[data-sidebar='hidden'] .admin-page-tabs {
+      gap: 0;
+    }
+    .console-frame[data-sidebar='hidden']
+      .admin-page-tabs
+      .keeco-editor-tab:first-child:nth-last-child(2)
+      .keeco-editor-tab-label {
+      display: none;
+    }
+  }
+  @container tabstrip (max-width: 216px) {
+    .console-frame[data-sidebar='hidden'] .admin-page-tabs .keeco-editor-tab {
+      padding-inline-start: var(--keeco-space-1);
+    }
+  }
+  .console-frame[data-surface][data-sidebar='hidden'] [data-navigation-open] .admin-page-tabs {
+    display: none;
+  }
+  .console-breadcrumb,
   .console-brand strong {
     display: none;
-  }
-  .console-global-header {
-    padding-inline: var(--keeco-space-1) var(--keeco-space-3);
-    gap: var(--keeco-space-1);
   }
   .console-header-actions {
     margin-inline-start: auto;

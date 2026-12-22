@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { AppConfig } from '@keeco/config';
 import type {
   ConsoleInstallation,
@@ -45,7 +47,7 @@ function installedPin(row?: Record<string, unknown>) {
 
 function consolePolicy(
   engine: StorageEngine,
-  operators: readonly string[],
+  operators: readonly string[] | 'builtin',
   releases: ConsoleReleases,
   key: ConsoleReleaseKey,
   versions: readonly ConsoleRelease[]
@@ -69,7 +71,9 @@ function consolePolicy(
       return (
         applies(grant) &&
         (platform
-          ? operators.includes(subjectId) && grant.roles.includes('system_admin')
+          ? operators !== 'builtin' &&
+            operators.includes(subjectId) &&
+            grant.roles.includes('system_admin')
           : administers(grant))
       );
     },
@@ -119,12 +123,21 @@ function consolePolicy(
   };
   return {
     catalog: { ...product, ...(latest && { digest: latest.digest }) },
-    installer,
+    ...(operators !== 'builtin' && { installer }),
     async authorize(grants, subjectId) {
       const applicable = grants.filter(applies);
       const active = new Map<ManagementGrant, NonNullable<ManagementScope['console']>>();
       const installations = new Map<ManagementGrant, ConsoleInstallation>();
       if (!applicable.length) return { active, installations, state: 'not-installed' };
+      if (operators === 'builtin') {
+        // The signed image supplies the installation, never the user's management grants.
+        if (versions.length === 1 && latest && isEntityId(latest.installationId)) {
+          const { installationId, digest } = latest;
+          for (const grant of applicable)
+            active.set(grant, { key, installationId, digest, revision: 1 });
+        }
+        return { active, state: active.size ? 'active' : 'not-installed' };
+      }
       const keys = applicable.map((grant) => scopeKey(grant.tenantId));
       const { rows } = await engine.query(
         `SELECT scope_key,enabled,revision,phase,command_key FROM runtime_plugin_controls
@@ -165,14 +178,19 @@ function consolePolicy(
 }
 
 export function managementPlugins(engine: StorageEngine, config: AppConfig['consolePlugins']) {
-  const releases = openConsoleReleases(config);
+  const builtin = config && 'builtin' in config && config.builtin;
+  const external = config && 'directory' in config ? config : undefined;
+  const directory = fileURLToPath(new URL('../../../dist/console-plugins/', import.meta.url));
+  const releases = openConsoleReleases(
+    builtin ? { directory, publicKey: join(directory, 'publisher.pem') } : external
+  );
   const consoles: ManagementConsoles = async () => {
     const all = await releases.list();
     // Recovery must not require the removed or untrusted package to run.
     return consoleReleaseKey.options.map((key) =>
       consolePolicy(
         engine,
-        config?.operators ?? [],
+        builtin ? 'builtin' : (external?.operators ?? []),
         releases,
         key,
         all.filter((release) => release.key === key)

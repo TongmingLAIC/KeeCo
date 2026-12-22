@@ -81,7 +81,20 @@ export function openAiToolNameRestorer(
     wire.set(sanitized, name);
   };
   for (const tool of tools) register(tool.id);
-  for (const entry of transcript) for (const call of entry.toolCalls ?? []) register(call.name);
+  for (const [index, entry] of transcript.entries()) {
+    if (!entry.toolCalls?.length) continue;
+    const failed = new Set(
+      toolRunAfter(transcript, index)
+        .filter((result) => result.isError === true)
+        .map((result) => result.toolCallId)
+    );
+    for (const call of entry.toolCalls) {
+      // Rejected calls before discovery can contain literal wire names. Let the identity
+      // fallback handle them so they cannot shadow a later, successfully resolved call.
+      if (failed.has(call.id) && sanitizeOpenAiToolName(call.name) === call.name) continue;
+      register(call.name);
+    }
+  }
   return (wireName) => wire.get(wireName) ?? wireName;
 }
 

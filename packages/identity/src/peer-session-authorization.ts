@@ -217,7 +217,7 @@ export class CloudPeerSessionAuthorization {
     return this.engine.coordinate(pairingKey(pairingId), async () => {
       const time = await this.trustTime();
       return this.engine.transact(async (tx) => {
-        if (!(await holdSessionAccount(tx, proof, this.now().toISOString())))
+        if (!(await holdSessionAccount(tx, proof, this.now().toISOString(), 'read')))
           throw new PeerTrustError('peer_local_auth_required', 401);
         if ((await readPairing(tx, proof.accountId, input.deviceId, null, time)) !== pairingId)
           throw new PeerTrustError('peer_not_authorized');
@@ -297,7 +297,7 @@ export class CloudPeerSessionAuthorization {
     await this.engine.coordinate(pairingKey(String(grant['pairing_id'])), async () => {
       const time = await this.trustTime();
       await this.engine.transact(async (tx) => {
-        if (!(await holdSessionAccount(tx, proof, this.now().toISOString())))
+        if (!(await holdSessionAccount(tx, proof, this.now().toISOString(), 'read')))
           throw new PeerTrustError('peer_local_auth_required', 401);
         const revoked = await tx.query(
           `UPDATE identity_device_session_grants SET revoked_at=COALESCE(revoked_at,?),
@@ -349,51 +349,58 @@ export class CloudPeerSessionAuthorization {
     pairingId: string,
     work: (actor: { tenantId: string; userId: string }) => Promise<T>
   ): Promise<T> {
-    return this.engine.coordinate(pairingKey(pairingId), async () => {
-      if ((await this.connected(proof, instanceId)) !== pairingId)
-        throw new PeerTrustError('peer_resource_denied');
-      const actor = await this.sessionCreationOwner(proof);
-      if (!actor) throw new PeerTrustError('peer_resource_denied');
-      const rows = heldDeviceRows(
-        { ...proof, credentialGeneration: proof.generation, pairingId },
-        await this.trustTime()
-      );
-      rows.push(
-        {
-          sql: "SELECT id FROM identity_system_instances WHERE slot='local' AND id=?",
-          params: [instanceId],
-          expectRows: 1
-        },
-        {
-          sql: 'SELECT id FROM identity_accounts WHERE id=? AND owner_user_id=?',
-          params: [proof.accountId, actor.userId],
-          expectRows: 1
-        },
-        {
-          sql: "SELECT user_id FROM identity_account_memberships WHERE account_id=? AND user_id=? AND tenant_id=? AND status='linked'",
-          params: [proof.accountId, actor.userId, actor.tenantId],
-          expectRows: 1
-        },
-        {
-          sql: "SELECT id FROM identity_users WHERE id=? AND tenant_id=? AND status='active'",
-          params: [actor.userId, actor.tenantId],
-          expectRows: 1
-        }
-      );
-      if (actor.tenantId)
-        rows.push({
-          sql: "SELECT id FROM identity_tenants WHERE id=? AND status='active' AND NOT sso_required",
-          params: [actor.tenantId],
-          expectRows: 1
-        });
-      try {
-        return await this.engine.holdRows(rows, () => work(actor));
-      } catch (error) {
-        if (error instanceof StorageEngineError && error.code === 'engine_expectation_failed')
-          throw new PeerTrustError('peer_resource_denied');
-        throw error;
+    if ((await this.connected(proof, instanceId)) !== pairingId)
+      throw new PeerTrustError('peer_resource_denied');
+    const actor = await this.sessionCreationOwner(proof);
+    if (!actor) throw new PeerTrustError('peer_resource_denied');
+    const rows = heldDeviceRows(
+      { ...proof, credentialGeneration: proof.generation, pairingId },
+      await this.trustTime()
+    );
+    rows.push(
+      {
+        sql: "SELECT id FROM identity_system_instances WHERE slot='local' AND id=?",
+        params: [instanceId],
+        expectRows: 1
+      },
+      {
+        sql: 'SELECT id FROM identity_accounts WHERE id=? AND owner_user_id=?',
+        params: [proof.accountId, actor.userId],
+        expectRows: 1
+      },
+      {
+        sql: "SELECT user_id FROM identity_account_memberships WHERE account_id=? AND user_id=? AND tenant_id=? AND status='linked'",
+        params: [proof.accountId, actor.userId, actor.tenantId],
+        expectRows: 1
+      },
+      {
+        sql: "SELECT id FROM identity_users WHERE id=? AND tenant_id=? AND status='active'",
+        params: [actor.userId, actor.tenantId],
+        expectRows: 1
       }
-    });
+    );
+    if (actor.tenantId)
+      rows.push({
+        sql: "SELECT id FROM identity_tenants WHERE id=? AND status='active' AND NOT sso_required",
+        params: [actor.tenantId],
+        expectRows: 1
+      });
+    try {
+      return await this.engine.holdRows(
+        rows,
+        async () => {
+          // A queued pairing may expire before its rows are locked.
+          if ((await this.connected(proof, instanceId)) !== pairingId)
+            throw new PeerTrustError('peer_resource_denied');
+          return work(actor);
+        },
+        pairingKey(pairingId)
+      );
+    } catch (error) {
+      if (error instanceof StorageEngineError && error.code === 'engine_expectation_failed')
+        throw new PeerTrustError('peer_resource_denied');
+      throw error;
+    }
   }
 
   async visible(proof: DeviceResourceAuthentication, instanceId: string) {
@@ -465,12 +472,21 @@ export class CloudPeerSessionAuthorization {
     work: () => Promise<T>,
     actor?: { tenantId: string; userId: string }
   ): Promise<T> {
-    return this.engine.coordinate(pairingKey(binding.pairingId), async () => {
-      const at = await this.trustTime();
-      const verify = () => this.engine.transact((tx) => this.verify(tx, binding, action, at));
-      let started = false;
-      try {
-        return await this.engine.holdRows(heldRows(binding, at), async () => {
+    const at = await this.trustTime();
+    const verify = () =>
+      this.engine.transact(async (tx) =>
+        this.verify(
+          tx,
+          binding,
+          action,
+          (await effectiveTrustNow(this.engine, this.now, tx)).effective
+        )
+      );
+    let started = false;
+    try {
+      return await this.engine.holdRows(
+        heldRows(binding, at),
+        async () => {
           started = true;
           await verify();
           const value = await work();
@@ -493,17 +509,18 @@ export class CloudPeerSessionAuthorization {
               ]
             );
           return value;
-        });
-      } catch (error) {
-        if (
-          started ||
-          !(error instanceof StorageEngineError && error.code === 'engine_expectation_failed')
-        )
-          throw error;
-        await verify();
-        throw new PeerTrustError('peer_not_authorized');
-      }
-    });
+        },
+        pairingKey(binding.pairingId)
+      );
+    } catch (error) {
+      if (
+        started ||
+        !(error instanceof StorageEngineError && error.code === 'engine_expectation_failed')
+      )
+        throw error;
+      await verify();
+      throw new PeerTrustError('peer_not_authorized');
+    }
   }
 
   async guardInputCommit(tx: StorageTransaction, binding: CloudPeerSessionBinding) {

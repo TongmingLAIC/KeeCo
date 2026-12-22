@@ -47,6 +47,22 @@ describe('personal-local composition', () => {
       'keeco-knowledge',
       'keeco-tags',
       'keeco-system-calendar',
+      'keeco-system-macos-computer',
+      'keeco-system-macos-files',
+      'keeco-system-macos-notifications',
+      'keeco-system-macos-search',
+      'keeco-system-macos-share',
+      'keeco-system-macos-system-audio',
+      'keeco-system-macos-terminal',
+      'keeco-system-windows-computer',
+      'keeco-system-windows-files',
+      'keeco-system-windows-notifications',
+      'keeco-system-windows-search',
+      'keeco-system-windows-share',
+      'keeco-system-windows-system-audio',
+      'keeco-system-windows-terminal',
+      'keeco-system-linux-files',
+      'keeco-system-linux-share',
       'keeco-data-chat',
       'keeco-personal-contacts',
       'keeco-automation',
@@ -136,6 +152,7 @@ describe('personal-local boot composition (real entry)', () => {
     runtime: PersonalLocalRuntime;
     tenantId: string;
     cookie: () => NonNullable<InjectOptions['headers']>;
+    bindings: () => Promise<unknown[]>;
   }> => {
     while (runtimes.length) await runtimes.pop()!.close();
     const config = await loadConfig(join(directory, 'local.yaml'));
@@ -154,14 +171,16 @@ describe('personal-local boot composition (real entry)', () => {
       ip: '127.0.0.1',
       userAgent: 'composition-test'
     });
-    return {
-      runtime,
-      tenantId: bootstrap.owner.tenantId,
-      cookie: () => ({
-        host: '127.0.0.1',
-        cookie: `${config.identity.cookieName}=${bootstrap.token}`
-      })
+    const cookie = () => ({
+      host: '127.0.0.1',
+      cookie: `${config.identity.cookieName}=${bootstrap.token}`
+    });
+    const bindings = async () => {
+      const ui = await runtime.app.inject({ url: '/api/v1/ui-plugins', headers: cookie() });
+      expect(ui.statusCode, ui.body).toBe(200);
+      return ui.json().bindings;
     };
+    return { runtime, tenantId: bootstrap.owner.tenantId, cookie, bindings };
   };
 
   beforeAll(async () => {
@@ -186,17 +205,16 @@ describe('personal-local boot composition (real entry)', () => {
   });
 
   it('exposes the active Monitor panel and its private performance snapshot on the desktop', async () => {
-    const { runtime, cookie } = await boot({ admissionRuns: true });
+    const { runtime, cookie, bindings } = await boot({ admissionRuns: true });
     const url = '/api/v1/agent-activity/monitor';
     const app = runtime.app;
     const anonymous = await app.inject({ url, headers: { host: '127.0.0.1' } });
     expect(anonymous.statusCode).toBe(401);
-    const ui = await app.inject({ url: '/api/v1/ui-plugins', headers: cookie() });
-    expect(ui.json().bindings).toContainEqual(
-      expect.objectContaining({ pluginKey: 'keeco.monitor', active: true })
-    );
+    const activeMonitor = expect.objectContaining({ pluginKey: 'keeco.monitor', active: true });
+    expect(await bindings()).not.toContainEqual(activeMonitor);
     const response = await app.inject({ url, headers: cookie() });
     expect(response.statusCode, response.body).toBe(200);
+    expect(await bindings()).toContainEqual(activeMonitor);
     expect(response.headers['cache-control']).toContain('no-store');
     expect(response.json()).toMatchObject({
       limit: 50,
@@ -329,18 +347,12 @@ describe('personal-local boot composition (real entry)', () => {
   });
 
   it('composes MaterialTransfer from the three real owners and stays delegation-less by default', async () => {
-    const { runtime, cookie } = await boot();
+    const { runtime, cookie, bindings } = await boot();
     expect(runtime.materials).toBeInstanceOf(MaterialTransfer);
     expect(runtime.delegationTarget).toBeUndefined();
 
-    const uiPlugins = await runtime.app.inject({ url: '/api/v1/ui-plugins', headers: cookie() });
-    expect(uiPlugins.statusCode, uiPlugins.body).toBe(200);
-    expect(uiPlugins.json().bindings).toContainEqual(
-      expect.objectContaining({
-        pluginKey: 'keeco.starmap',
-        active: true,
-        generation: expect.any(String)
-      })
+    expect(await bindings()).not.toContainEqual(
+      expect.objectContaining({ pluginKey: 'keeco.starmap', active: true })
     );
 
     const discovery = await runtime.app.inject({
@@ -350,6 +362,13 @@ describe('personal-local boot composition (real entry)', () => {
     });
     expect(discovery.statusCode).toBe(200);
     expect(Array.isArray(discovery.json().addresses)).toBe(true);
+    expect(await bindings()).toContainEqual(
+      expect.objectContaining({
+        pluginKey: 'keeco.starmap',
+        active: true,
+        generation: expect.any(String)
+      })
+    );
 
     const unknownInterface = await runtime.app.inject({
       method: 'POST',

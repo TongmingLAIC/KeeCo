@@ -144,6 +144,21 @@ export const fixedDangerBase: Record<ResolvedThemeMode, string> = {
   dark: '#f87171'
 };
 
+/**
+ * Lifecycle state palette bases (product-wide functional colors, never
+ * page-private): blue-gray for 未启动/未授权, neutral for 未安装. Running
+ * reuses the shared success floor and degraded the shared warning floor, so
+ * every mode derives soft/border/on values through the same AA-checked scale.
+ */
+export const stateIdleBase: Record<ResolvedThemeMode, string> = {
+  light: '#64748b',
+  dark: '#8fa3bd'
+};
+export const stateAbsentBase: Record<ResolvedThemeMode, string> = {
+  light: '#71717a',
+  dark: '#a1a1aa'
+};
+
 /** @deprecated Use fixedErrorBase / fixedDangerBase; kept for older imports. */
 export const fixedDangerRed = fixedDangerBase;
 
@@ -744,6 +759,15 @@ export function enterpriseConsoleTheme(mode: ResolvedThemeMode, accent?: string)
   if (mode === 'light' && primary === '#1549ed') {
     cssVars['--keeco-color-primary-soft'] = '#eaf1ff';
     cssVars['--keeco-color-primary-on-soft'] = primary;
+    cssVars['--keeco-shadow-card'] = '0 4px 18px #0f1f4d0d';
+    Object.assign(cssVars, {
+      '--keeco-console-sidebar-end': '#edf3ff',
+      '--keeco-console-table-heading': '#f3f7ff',
+      '--keeco-console-metric-fill': 'linear-gradient(to right, #2043bb, #5089fb)',
+      '--keeco-console-action-fill': 'linear-gradient(100deg, #356dff, #344fe5)',
+      '--keeco-console-accent-blue': '#4a9cff',
+      '--keeco-console-accent-green': '#22c7a3'
+    });
   }
   return { palette, surfaces: chrome, cssVars };
 }
@@ -778,6 +802,13 @@ function buildCssVars(
     roles.map((role) => [role, deriveSemanticScale(lockedBases[role], resolvedMode, surfaces)])
   ) as Record<ThemeSemanticRole, ThemeSemanticScale>;
   const dangerScale = deriveSemanticScale(fixedDangerBase[resolvedMode], resolvedMode, surfaces);
+  const idleScale = deriveSemanticScale(stateIdleBase[resolvedMode], resolvedMode, surfaces);
+  const absentScale = deriveSemanticScale(stateAbsentBase[resolvedMode], resolvedMode, surfaces);
+  // Light-mode scale.onSoft (an 88% base mix) misses WCAG AA on the pale soft
+  // background for mid-luminance bases; state badge text uses a deeper mix.
+  // Dark onSoft already passes through the shared AA-tested derivation.
+  const stateOn = (scale: ThemeSemanticScale) =>
+    resolvedMode === 'dark' ? scale.onSoft : `color-mix(in srgb, ${scale.base} 52%, #000000)`;
   const tagScale = grayscaleHex.test(normalizeCustomThemeColor(scales.primary.base))
     ? deriveSemanticScale(monochromeTagBase[resolvedMode], resolvedMode, surfaces)
     : scales.primary;
@@ -790,6 +821,7 @@ function buildCssVars(
   const accentAlpha = resolvedMode === 'dark' ? 0.2 : 0.13;
 
   const keeco = {
+    '--keeco-color-decision': productPrimaryBase[resolvedMode],
     '--keeco-color-primary': scales.primary.base,
     '--keeco-color-on-primary': themeForeground(scales.primary.base),
     '--keeco-color-primary-hover': scales.primary.hover,
@@ -841,6 +873,24 @@ function buildCssVars(
     '--keeco-color-danger-border': dangerScale.border,
     '--keeco-color-danger-on-soft': dangerScale.onSoft,
     '--keeco-color-danger-muted': dangerScale.muted,
+    // Lifecycle state badges: one vocabulary for every surface
+    // (running=green, idle=blue-gray, absent=neutral, degraded=amber).
+    '--keeco-state-running': scales.success.base,
+    '--keeco-state-running-soft': scales.success.soft,
+    '--keeco-state-running-border': scales.success.border,
+    '--keeco-state-running-on': stateOn(scales.success),
+    '--keeco-state-idle': idleScale.base,
+    '--keeco-state-idle-soft': idleScale.soft,
+    '--keeco-state-idle-border': idleScale.border,
+    '--keeco-state-idle-on': stateOn(idleScale),
+    '--keeco-state-absent': absentScale.base,
+    '--keeco-state-absent-soft': absentScale.soft,
+    '--keeco-state-absent-border': absentScale.border,
+    '--keeco-state-absent-on': stateOn(absentScale),
+    '--keeco-state-degraded': scales.warning.base,
+    '--keeco-state-degraded-soft': scales.warning.soft,
+    '--keeco-state-degraded-border': scales.warning.border,
+    '--keeco-state-degraded-on': stateOn(scales.warning),
     '--keeco-color-model': scales.model.base,
     '--keeco-color-model-hover': scales.model.hover,
     '--keeco-color-model-active': scales.model.active,

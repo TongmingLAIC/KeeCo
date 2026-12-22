@@ -9,6 +9,7 @@ import { z } from 'zod';
 import {
   projectFilePathSchema,
   projectFileGlobSchema,
+  type NativeToolDispatchReference,
   type ProjectFileGlob,
   type ProjectFilePathIndex,
   type ProjectFileLineRange,
@@ -20,6 +21,18 @@ import {
 import type { RunRecord } from '@keeco/agent-runtime';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
+import {
+  desktopFileDeclaration,
+  isDesktopFileTool,
+  localWorkspaceSession
+} from '../system-shared/desktop-files.js';
+export {
+  desktopFileTools,
+  desktopFileToolIds,
+  isDesktopFileTool,
+  localWorkspaceSession,
+  type DesktopFileToolId
+} from '../system-shared/desktop-files.js';
 
 export interface ProjectFileCall {
   actor: { tenantId: string; userId: string };
@@ -27,7 +40,10 @@ export interface ProjectFileCall {
   signal?: AbortSignal;
 }
 
+export type FileEditArguments = Omit<FileEdit, 'replaceAll'> & { replaceAll?: boolean };
+
 export interface ProjectFileToolsPort {
+  definition?(input: ProjectFileCall & FileDefinitionQuery): Promise<Record<string, unknown>>;
   list(
     input: ProjectFileCall & { prefix?: string }
   ): Promise<Awaited<ReturnType<ProjectFileStore['list']>> & { projectId: string; note: string }>;
@@ -46,10 +62,11 @@ export interface ProjectFileToolsPort {
     input: ProjectFileCall & FileSearch & { limit: number }
   ): Promise<Awaited<ReturnType<ProjectFileStore['search']>> & { projectId: string; note: string }>;
   write(
-    input: ProjectFileCall &
-      FileWrite & { native?: import('@keeco/contracts').NativeToolDispatchReference }
+    input: ProjectFileCall & FileWrite & { native?: NativeToolDispatchReference }
   ): Promise<{ file: Awaited<ReturnType<ProjectFileStore['write']>>; note: string }>;
-  edit(input: ProjectFileCall & FileEdit): ReturnType<ProjectFileStore['edit']>;
+  edit(
+    input: ProjectFileCall & FileEditArguments & { native?: NativeToolDispatchReference }
+  ): ReturnType<ProjectFileStore['edit']>;
   remove(input: ProjectFileCall & FileRemove): ReturnType<ProjectFileStore['remove']>;
   observe(input: ProjectFileCall & { path: string }): ReturnType<ProjectFileStore['observeNode']>;
   mkdir(input: ProjectFileCall & { path: string }): ReturnType<ProjectFileStore['createDirectory']>;
@@ -95,6 +112,46 @@ export const projectFileReadSchema = z
 type ProjectFileTool = BuiltinToolContribution & {
   readonly sideEffect: 'none' | 'external-unknown';
 };
+
+export const localFileDefinition = {
+  id: 'workspace.files.definition',
+  resourcePermission: 'projects.files.read',
+  schema: z.strictObject({
+    path: projectFilePathSchema,
+    expectedVersion: z.number().int().positive(),
+    line: z.number().int().positive(),
+    column: z.number().int().positive()
+  })
+} as const;
+
+export type FileDefinitionQuery = z.infer<typeof localFileDefinition.schema>;
+
+export { localWorkspaceSession as localDefinitionSession };
+
+export function localFileDefinitionTool(
+  definition: NonNullable<ProjectFileToolsPort['definition']>
+): ProjectFileTool {
+  return {
+    id: localFileDefinition.id,
+    schema: localFileDefinition.schema,
+    sideEffect: 'none',
+    activity: 'fileFind',
+    taskReadScope: 'session-folder',
+    description:
+      'Find a JS/TS symbol definition at a local workspace path, 1-based line and UTF-16 column. Pass expectedVersion from workspace.files.read. Follow resolved locations with a focused read. Aliases, declarations and ambiguous candidates need further inspection.',
+    async run(input, run, signal, dispatch) {
+      if (!dispatch?.native || !localWorkspaceSession(run))
+        throw new Error('local_definition_session_required');
+      const ctx = sessionToolContext(run, dispatch);
+      return definition({
+        ...localFileDefinition.schema.parse(input),
+        actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+        sessionId: ctx.sessionId,
+        ...(signal ? { signal } : {})
+      });
+    }
+  };
+}
 
 export function projectFileNativeTools(
   resolve: () => ProjectFileToolHost | null,
@@ -185,7 +242,7 @@ export function projectFileNativeTools(
       activity: 'fileFind',
       taskReadScope: 'session-folder',
       description:
-        'Search the session workspace files for a phrase, case-insensitive, with 1-based line and column per hit. Optionally scope to a path prefix. Use it to locate code before reading or editing.',
+        'Search source code and other text in the current project or session workspace files. Match a phrase case-insensitively, optionally within a path prefix. Each hit includes a 1-based line and column.',
       schema: z.strictObject({
         query: z.string().trim().min(1).max(200),
         prefix: z.string().max(512).optional(),
@@ -208,7 +265,7 @@ export function projectFileNativeTools(
       sideEffect: 'external-unknown',
       activity: 'fileWrite',
       description:
-        "Create or overwrite a file in the current workspace directory with full text content, including Markdown (.md), plain text (.txt), source code, configuration and checklists. Use this for a requested workspace file; Office document creation saves to a separate document store and is not a substitute. expectedVersion 0 creates (and fails if the file exists); otherwise it must equal the file's current version, so concurrent edits return a conflict instead of overwriting. Verify the saved path with workspace.files.read. Keep files under 1 MiB.",
+        'Write a complete workspace text file (Markdown, plain text, code or configuration, up to 1 MiB). Office documents use a separate store. Use expectedVersion 0 to create, or the current version to overwrite. Local overwrites require the entire current file from workspace.files.read in this request. For partial changes use workspace.files.edit. Verify the saved path with workspace.files.read.',
       schema: projectFileWriteSchema,
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
@@ -229,7 +286,7 @@ export function projectFileNativeTools(
       sideEffect: 'external-unknown',
       activity: 'fileWrite',
       description:
-        'Apply a precise string replacement to a workspace file. oldString must occur exactly once unless replaceAll is true; include surrounding context to make it unique. expectedVersion must equal the version from your last read — a stale version is a conflict, never a silent overwrite.',
+        'Replace exact text at the expectedVersion from workspace.files.read. Include enough context for a unique oldString. Local edits require the matching text in this request. A partial read is enough for a single replacement. For replaceAll, read every match first.',
       schema: z.strictObject({
         path: z.string().min(1).max(512),
         oldString: z.string().min(1).max(262_144),
@@ -240,15 +297,20 @@ export function projectFileNativeTools(
       async run(input, run, signal, dispatch) {
         const { ctx, files } = port(run, dispatch);
         await beforeWrite?.(run);
+        // An omitted replaceAll and an explicit false have different authorization digests.
+        const args = dispatch?.declaredArguments ?? input;
         return {
           ...(await files.edit({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
-            path: input['path'] as string,
-            oldString: input['oldString'] as string,
-            newString: input['newString'] as string,
-            expectedVersion: input['expectedVersion'] as number,
-            replaceAll: (input['replaceAll'] as boolean | undefined) ?? false,
+            ...(dispatch?.native ? { native: dispatch.native } : {}),
+            path: args['path'] as string,
+            oldString: args['oldString'] as string,
+            newString: args['newString'] as string,
+            expectedVersion: args['expectedVersion'] as number,
+            ...(args['replaceAll'] !== undefined
+              ? { replaceAll: args['replaceAll'] as boolean }
+              : {}),
             ...(signal ? { signal } : {})
           }))
         };
@@ -389,10 +451,13 @@ const projectFileDeclarations = new Map(
     })
   ])
 );
-export const workspaceFileDeclaration = (id: string) => projectFileDeclarations.get(id);
+export const workspaceFileDeclaration = (id: string) => {
+  if (isDesktopFileTool(id)) return desktopFileDeclaration;
+  return id === localFileDefinition.id ? localFileDefinition : projectFileDeclarations.get(id);
+};
 
 // A recorded project operation retains its original Projects policy and schema.
 export const projectFileDeclaration = (id: string) =>
   id.startsWith('project.files.')
-    ? workspaceFileDeclaration('workspace.' + id.slice(8))
+    ? projectFileDeclarations.get('workspace.' + id.slice(8))
     : undefined;

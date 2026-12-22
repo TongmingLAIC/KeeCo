@@ -1,3 +1,4 @@
+import { registerLinkeeBriefings } from '../linkee-briefings.js';
 import { PeerSessionProjectFiles } from '../peer-session-project-files.js';
 import { ownerItemReviewTools } from '../owner-item-tools.js';
 import {
@@ -69,6 +70,7 @@ import {
 } from '@keeco/execution-plane';
 import { applyResidentBackgroundFence } from '@keeco/local-schema';
 import { openLocalAutomation } from '../local-automation.js';
+import { readFeishuInbox } from './feishu-inbox-review.js';
 import { isConnectedModel } from '../local-connected-models.js';
 import { createLocalDataHistoryRefresh } from '../local-data-history-refresh.js';
 import { localModelGovernance } from '../local-data-models.js';
@@ -135,6 +137,16 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     sessions,
     submissionWake
   } = d;
+  if (d.knowledgePlans && d.sessionApplicationGuard)
+    registerLinkeeBriefings(app, {
+      storage: sqliteEngine(d.database),
+      workspaceId: config.runtime.workspaceId,
+      resolveActor,
+      store: sessions.store,
+      plugin: d.knowledgePlugin,
+      application: d.sessionApplicationGuard,
+      community: config.pluginCommunity
+    });
   const senderDevice = localSessionSenderDevice(sqliteEngine(d.database));
   if (runsLedger) {
     const historyStrategy =
@@ -534,7 +546,6 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
                         tenantId: principal.tenantId,
                         userId: principal.subject.id
                       },
-                      false,
                       true
                     );
                     return [
@@ -1128,7 +1139,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
   }
   if (outboundSealer && peerSessionRoutes) {
     const routes = peerSessionRoutes;
-    await d.runtime.context.inject(['peerConnections'], async (ctx) => {
+    await d.runtime.context.inject(['peerConnections', 'sqliteDatabase'], async (ctx) => {
       const peer = ctx.peerConnections.service;
       const modelService = d.localModelService;
       const closePeerSessions = await localPeerSessions({
@@ -1156,7 +1167,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
           : {}),
         ...(projectFiles ? { projectFiles } : {}),
         ...(d.projectApplicationGuard ? { projectApplication: d.projectApplicationGuard } : {}),
-        db: d.database,
+        db: ctx.sqliteDatabase,
         routes,
         withFileRead: fileInput,
         ...(d.localSessionCapabilities
@@ -1202,6 +1213,9 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
       d.localAutomation = await openLocalAutomation({
         routes: d.product.automation,
         ...(residentAgentStore ? { signals: localAutomationSignals } : {}),
+        ...(residentAgentStore && d.options.hostProfile !== 'mobile'
+          ? { readFeishuInbox: (work) => readFeishuInbox(d, work) }
+          : {}),
         ...(ownerItems ? { reviewTools: ownerItemReviewTools } : {}),
         projects,
         composition: d.runtime.composition,

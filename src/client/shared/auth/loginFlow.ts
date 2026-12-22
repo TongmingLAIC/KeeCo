@@ -14,11 +14,10 @@ export const LOGIN_INTENT_QUERY = 'login';
 // The app home opens the existing small-window desktop.
 export const APP_HOME_PATH = '/';
 
-/** Open the employee home with the login dialog requested. */
-export function loginIntentPath(pathname = APP_HOME_PATH): string {
-  const [path] = pathname.split('?');
-  const next = path && path !== UNIFIED_LOGIN_PATH ? path : APP_HOME_PATH;
-  return `${next}?${LOGIN_INTENT_QUERY}=1`;
+export function loginIntentPath(returnTo?: string): string {
+  const url = new URL(safeLoginReturnPath(returnTo) ?? APP_HOME_PATH, 'https://keeco.invalid');
+  url.searchParams.set(LOGIN_INTENT_QUERY, '1');
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 const REMEMBERED_EMAIL_KEY = 'tlaic.rememberedLogin';

@@ -276,6 +276,14 @@ describe('Session event and item contracts', () => {
       delta: '片段'
     };
     expect(sessionStreamEnvelopeSchema.parse({ kind: 'preview', frame }).kind).toBe('preview');
+    const thinking = {
+      ...frame,
+      itemId: 'model-thinking:run-1:attempt-1',
+      anchorItemId: 'call:model',
+      modelThinking: true
+    };
+    expect(sessionPreviewFrameSchema.safeParse(thinking).success).toBe(false);
+    expect(sessionPreviewFrameSchema.safeParse({ ...thinking, delta: '' }).success).toBe(true);
     expect(sessionPreviewFrameSchema.safeParse({ ...frame, streamEpoch: '' }).success).toBe(false);
     expect(sessionPreviewFrameSchema.safeParse({ ...frame, chunkIndex: -1 }).success).toBe(false);
     expect(sessionPreviewFrameSchema.safeParse({ ...frame, delta: 'x'.repeat(8193) }).success).toBe(

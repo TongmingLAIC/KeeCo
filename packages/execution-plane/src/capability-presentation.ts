@@ -1,3 +1,4 @@
+import { desktopFileCopy } from '@keeco/plugins/system-shared/desktop-file-copy';
 import { localizedAssetField } from '@keeco/contracts';
 import { builtinCapabilityProvider } from './capability-plugins.js';
 import {
@@ -11,7 +12,7 @@ import { workManagementIds } from '@keeco/plugins/work-management';
  * their owners. Both personal authorization and enterprise policy use this copy. */
 const copy: Record<string, readonly [string, string]> = {
   'catalog.consult': ['委派任务', '将指定资料交给本任务已准入的技能或智能体。'],
-  'catalog.search': ['查找能力', '查看插件、技能、MCP 和智能体的可用状态和设置入口。'],
+  'catalog.search': ['查找能力', '查看智能体、技能、MCP 服务、工作流、模型和插件的可用状态。'],
   'tools.load': ['发现可用工具', '让智能体查找完成任务所需的工具，了解当前能使用哪些能力。'],
   'skill.list_installed': [
     '查看已安装技能和可用版本',
@@ -64,16 +65,17 @@ const copy: Record<string, readonly [string, string]> = {
     '浏览工作区文件',
     '列出当前工作区的文件列表与目录结构，逐层浏览目录，找到需要读取的文件。'
   ],
-  'local.paths.search': [
-    '查找本机路径',
-    '按名称查找当前桌面用户主目录内的文件和文件夹，返回匹配的路径。'
-  ],
+  ...desktopFileCopy.zh,
   'workspace.files.read': ['读取工作区文件', '读取当前工作区内有权访问的文件内容。'],
   'workspace.files.glob': [
     '按模式查找工作区文件',
     '按文件名或相对路径模式查找当前工作区中的文件。'
   ],
   'workspace.files.search': ['搜索工作区内容', '按关键词查找工作区中的文件和内容。'],
+  'workspace.files.definition': [
+    '查找代码定义',
+    '根据本机工作区中的文件、版本和行列定位符号定义。'
+  ],
   'workspace.files.observe': [
     '检查工作区目录版本',
     '读取文件或目录的当前版本，用于条件移动、复制和删除。'
@@ -168,7 +170,10 @@ const english: Record<string, readonly [string, string]> = {
     'Consult an installed capability',
     'Delegate the supplied material to the selected local executor.'
   ],
-  'catalog.search': ['Find products', 'Find visible plugins, skills, MCP services and agents.'],
+  'catalog.search': [
+    'Find resources',
+    'Find visible agents, skills, MCP services, workflows, models and plugins.'
+  ],
   'tools.load': ['Discover tools', 'Find authorized tools by purpose or exact name.'],
   'agent.finish': [
     'Deliver task results',
@@ -214,10 +219,7 @@ const english: Record<string, readonly [string, string]> = {
     'Browse workspace files',
     'List the current workspace files and directory structure before selecting files to read.'
   ],
-  'local.paths.search': [
-    'Find local paths',
-    'Find files and folders by name under the desktop user’s home.'
-  ],
+  ...desktopFileCopy.en,
   'workspace.files.read': [
     'Read a workspace file',
     'Read an authorized file in the current workspace.'
@@ -229,6 +231,10 @@ const english: Record<string, readonly [string, string]> = {
   'workspace.files.search': [
     'Search workspace content',
     'Find workspace files and content by keyword.'
+  ],
+  'workspace.files.definition': [
+    'Find a code definition',
+    'Locate a symbol definition at a position in a versioned local workspace file.'
   ],
   'workspace.files.observe': [
     'Inspect workspace path version',
@@ -732,6 +738,7 @@ export function capabilityDisplay(
     会话与任务协作: 'Sessions and tasks',
     会话管理: 'Sessions',
     工作区文件: 'Workspace files',
+    本机文件: 'Local files',
     项目文件: 'Project files',
     项目管理: 'Projects',
     命令执行: 'Command execution',

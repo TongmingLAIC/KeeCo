@@ -43,8 +43,7 @@ export interface HostStatusSnapshot {
 export interface HostBridge {
   readonly nativeBrowser?: import('@keeco/contracts').NativeBrowserDisplay;
   readonly localFiles?: DesktopLocalFiles;
-  getStartupPromotion?(): Promise<string | null>;
-  startupPromotionShown?(): Promise<void>;
+  setStartupDark?(dark: boolean): Promise<void>;
   acquireCaptureWakeLock?(): Promise<number>;
   releaseCaptureWakeLock?(id: number): Promise<void>;
   getCacheStorage?(): Promise<{

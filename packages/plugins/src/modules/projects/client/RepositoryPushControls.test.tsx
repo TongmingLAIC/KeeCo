@@ -171,6 +171,14 @@ it('does not resubmit the same uncertain commit after local recovery storage is 
   const verifyRecord = await screen.findByRole('button', { name: '核验 feature/editor aaaaaaaa' });
   expect(verifyRecord.classList.contains('ant-btn-variant-text')).toBe(true);
 });
+it('shows the recorded remote base of a push that was checked against a different commit', async () => {
+  records = [{ ...receipt('succeeded'), remoteCommit: 'd'.repeat(40) }];
+  show();
+  await load();
+  // The receipt stores the remote commit the push was compared with; the
+  // pre-push review shows it but the submission list otherwise drops it.
+  expect(await screen.findByText('dddddddddd')).toBeTruthy();
+});
 it('invalidates a review when the target branch is edited', async () => {
   show();
   await load();

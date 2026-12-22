@@ -422,7 +422,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
       await expect(service.resolve('old-one', 'old-two')).rejects.toMatchObject({
         code: 'context_unavailable'
       });
-      expect(await migrateTestSchema(pool, schema)).toEqual([]);
+      expect(await migrate(pool, resolve('migrations'), schema)).toEqual([]);
       // Historical billing binds this subject to its original account. An import
       // cannot delete and reuse its ID while that attribution exists.
       await expect(

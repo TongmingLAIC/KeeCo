@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -309,6 +310,10 @@ export function RepositoryPullCreate({
                   <strong>{record.title}</strong>
                   <small>
                     {record.head} → {record.base}
+                  </small>
+                  <small>
+                    {interfaceCopy('创建于：')}
+                    <time dateTime={record.createdAt}>{formatDateTime(record.createdAt)}</time>
                   </small>
                   {record.status === 'succeeded' && record.pull ? (
                     <Button onClick={() => onOpen(record.pull!.number)}>

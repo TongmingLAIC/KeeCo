@@ -7359,6 +7359,16 @@ export function OfficeSheetEditor({
           </TextButton>
         }
       />
+      {session.layoutNotice ? (
+        <StatusNotice
+          as="div"
+          tone="info"
+          className="office-grid-status office-grid-cascade-status"
+          role="status"
+        >
+          {session.layoutNotice}
+        </StatusNotice>
+      ) : null}
       {clipboard.state.kind !== 'idle' ? (
         <StatusNotice
           as="div"
@@ -7658,7 +7668,16 @@ export function OfficeSheetEditor({
                               columnStart + c + 1 <= merge.right
                           )
                         : [];
-                      if (fullMerge && (row !== merge.top || column !== mergeColumns[0]))
+                      // A hidden row never renders, so a merge across it spans
+                      // only the visible rows or the table misaligns.
+                      const mergeRows = fullMerge
+                        ? visibleRows.filter((r) => r >= merge.top && r <= merge.bottom)
+                        : [];
+                      // A hidden top row never renders, so the merge anchors on the
+                      // first visible row instead of vanishing, matching the column
+                      // anchor (mergeColumns[0]).
+                      const mergeRowCount = mergeRows.length;
+                      if (fullMerge && (row !== mergeRows[0] || column !== mergeColumns[0]))
                         return null;
                       const multiline = Boolean(
                         // shrinkToFit keeps the cell on one line; wrap is off.
@@ -7911,7 +7930,10 @@ export function OfficeSheetEditor({
                             }
                           }}
                           colSpan={fullMerge ? mergeColumns.length : undefined}
-                          rowSpan={fullMerge ? merge.bottom - merge.top + 1 : undefined}
+                          rowSpan={fullMerge ? mergeRowCount : undefined}
+                          // A disabled cell input cannot show a tooltip, so the
+                          // reason it is locked rides the cell itself.
+                          title={value?.truncated ? interfaceCopy('内容未完整载入') : undefined}
                           data-in-range={inRange(cell) || undefined}
                           className={`${activeCell === cell ? 'is-active' : ''}${
                             proposalKeys.includes(cellKey) ||

@@ -110,6 +110,19 @@ it('keeps original usage visible when the exchange rate and metering are missing
   expect(screen.getByText('缓存为独立细项，不将这些数字再次加到总 Tokens。')).toBeTruthy();
 });
 
+it('reports a complete ledger and preserves the selected metric when returning', async () => {
+  open('/', {
+    ...report,
+    summary: group({ missingCost: 0, missingRate: 0, missingTokens: 0, missingRateCurrencies: [] }),
+    byAgent: [group({ id: 'agent-1', label: '发布协调员' })]
+  });
+  fireEvent.click(await screen.findByRole('tab', { name: '请求数' }));
+  fireEvent.click(screen.getByRole('link', { name: '统计缺口' }));
+  expect(screen.getByText('当前范围内未发现统计缺口。')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回' }));
+  expect(screen.getByRole('tab', { name: '请求数' }).getAttribute('aria-selected')).toBe('true');
+});
+
 it('locates a model from the overview and allows clearing just this filter', async () => {
   open('/tenant/usage?distribution=model&model=second', {
     ...report,

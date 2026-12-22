@@ -39,6 +39,8 @@ export function registerNativeVideoRoutes(
             });
         }
         const gateway = options.videoGateway;
+        const view = (item: Awaited<ReturnType<typeof gateway.get>>) =>
+          actor.publicModelId ? { ...item, model: actor.publicModelId(item.model) } : item;
         if (action === 'create') {
           if (
             !request.body ||
@@ -50,20 +52,27 @@ export function registerNativeVideoRoutes(
           const body = request.body as Record<string, unknown>;
           if (typeof body['model'] !== 'string')
             throw new VideoJobError('invalid_video_request', 400);
-          await actor.authorizeModel?.(body['model'], 'video.generations');
-          if (actor.resolveModel) body['model'] = actor.resolveModel(body['model']);
+          const model = actor.resolveModel?.(body['model']) ?? body['model'];
+          await actor.authorizeModel?.(model, 'video.generations');
           const key = request.headers['idempotency-key'];
-          const result = await gateway.create(actor, body, typeof key === 'string' ? key : '');
-          return reply.code(202).send(result);
+          const result = await gateway.create(
+            actor,
+            { ...body, model },
+            typeof key === 'string' ? key : ''
+          );
+          return reply.code(202).send(view(result));
         }
         if (action === 'list') {
           const model = (request.query as { model?: string }).model;
-          const items = await gateway.list(actor, typeof model === 'string' ? model : undefined);
+          const items = await gateway.list(
+            actor,
+            typeof model === 'string' ? (actor.resolveModel?.(model) ?? model) : undefined
+          );
           const visible = [];
           for (const item of items) {
             try {
               await actor.authorizeModel?.(item.model, 'video.generations');
-              visible.push(item);
+              visible.push(view(item));
             } catch {
               /* Scope-filter the authenticated owner's listing. */
             }
@@ -82,7 +91,7 @@ export function registerNativeVideoRoutes(
             id,
             action === 'last-frame' ? action : 'video'
           );
-        return reply.send(action === 'cancel' ? await gateway.cancel(actor, id) : item);
+        return reply.send(view(action === 'cancel' ? await gateway.cancel(actor, id) : item));
       } catch (error) {
         const known = error as { httpStatus?: number; status?: number; code?: string };
         const status = known.httpStatus ?? known.status ?? 503;
@@ -98,7 +107,9 @@ export function registerNativeVideoRoutes(
   app.get(`${prefix}/videos`, handler('list'));
   app.get(`${prefix}/videos/:id`, handler('get'));
   app.post(`${prefix}/videos/:id/cancel`, handler('cancel'));
-  app.get(`${prefix}/videos/:id/content`, handler('content'));
+  // Video byte stream: keep the stream untouched by the response compression
+  // registered in app-core.
+  app.get(`${prefix}/videos/:id/content`, { compress: false }, handler('content'));
   app.get(`${prefix}/videos/:id/last-frame`, handler('last-frame'));
 }
 

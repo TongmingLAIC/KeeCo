@@ -15,7 +15,8 @@ export function installSystemAudio(
   session: Session,
   getContents: () => WebContents | undefined,
   origin: TrustedOriginProvider,
-  supported: () => boolean
+  supported: () => boolean,
+  authorize: () => Promise<boolean>
 ): (contents: WebContents | null) => boolean {
   const trusted = (contents: WebContents | null) =>
     !!contents &&
@@ -23,16 +24,12 @@ export function installSystemAudio(
     !contents.isDestroyed() &&
     supported() &&
     sameOrigin(contents.getURL(), origin());
-  session.setDisplayMediaRequestHandler((request, callback) => {
+  session.setDisplayMediaRequestHandler(async (request, callback) => {
     const contents = getContents();
+    const frame = request.frame;
     if (
       !contents ||
-      !trusted(contents) ||
-      !request.frame ||
-      request.frame !== contents.mainFrame ||
-      request.frame.parent !== null ||
-      !sameOrigin(request.frame.url, origin()) ||
-      !sameOrigin(request.securityOrigin, origin()) ||
+      !frame ||
       !request.userGesture ||
       !request.audioRequested ||
       !request.videoRequested
@@ -40,9 +37,21 @@ export function installSystemAudio(
       callback({});
       return;
     }
+    const current = () =>
+      trusted(contents) &&
+      frame === contents.mainFrame &&
+      frame.parent === null &&
+      sameOrigin(frame.url, origin()) &&
+      sameOrigin(request.securityOrigin, origin());
+    let granted = false;
+    try {
+      granted = current() && (await authorize()) && current();
+    } catch {
+      // The requesting frame can disappear during the backend admission check.
+    }
     // getDisplayMedia needs video. Only this application's own frame is granted;
     // the client immediately drops it and mixes the audio with its microphone.
-    callback({ video: request.frame, audio: 'loopback' });
+    callback(granted ? { video: frame, audio: 'loopback' } : {});
   });
   return trusted;
 }

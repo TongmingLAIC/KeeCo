@@ -3789,30 +3789,38 @@ describe('XLSX worksheet structure edits', () => {
       root: 'timelineCacheDefinition',
       child: 'state'
     }
-  ])('refuses to recycle a cache referenced by ID in $part', ({ part, namespace, root, child }) => {
-    const engine = new XlsxFormatEngine();
-    const base = pivotWorkbook({ owners: ['Pivot'], caches: [0], sources: ['Data'] });
-    const extension = (id: string): Uint8Array =>
-      bytes(
-        `<${root} xmlns="http://schemas.microsoft.com/office/spreadsheetml/${namespace}" name="Filter1" sourceName="项目"><${child} pivotCacheId="${id}"/></${root}>`
-      );
-    const source = new OoxmlPackage(base).replaceParts({ [part]: extension('1') });
-    const before = new Uint8Array(source);
-    const sheetId = sheetIdOf(source, 'Pivot');
-    const sheets = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
-    const sheet = sheets.find((entry) => entry.sheetId === sheetId)!;
-    expect(sheet.deleteBlocked).toBe(true);
-    expect(String(sheet.deleteReason)).toContain(part);
-    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId }])).toThrow();
-    expect(source).toEqual(before);
+  ])(
+    'recycles the extension cache that names a recycled cache by ID in $part',
+    ({ part, namespace, root, child }) => {
+      const engine = new XlsxFormatEngine();
+      const base = pivotWorkbook({ owners: ['Pivot'], caches: [0], sources: ['Data'] });
+      const extension = (id: string): Uint8Array =>
+        bytes(
+          `<${root} xmlns="http://schemas.microsoft.com/office/spreadsheetml/${namespace}" name="Filter1" sourceName="项目"><${child} pivotCacheId="${id}"/></${root}>`
+        );
+      const source = new OoxmlPackage(base).replaceParts({ [part]: extension('1') });
+      const sheetId = sheetIdOf(source, 'Pivot');
+      const sheets = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+      const sheet = sheets.find((entry) => entry.sheetId === sheetId)!;
+      // The cache names the workbook cache ID the deleted sheet's pivot table
+      // pivots from, so it follows the recycled definition: Excel removes a
+      // slicer with its pivot table (#378).
+      expect(sheet.deleteBlocked).toBeUndefined();
+      const result = engine.apply(source, [{ type: 'deleteSheet', sheetId }]);
+      const archive = new OoxmlPackage(result.document);
+      expect(archive.has(part)).toBe(false);
+      expect(archive.has('xl/pivotCache/pivotCacheDefinition1.xml')).toBe(false);
+      expectPackageConsistent(archive);
 
-    // An unrelated cache ID must not disable the deletion.
-    const unrelated = new OoxmlPackage(base).replaceParts({ [part]: extension('99') });
-    const result = engine.apply(unrelated, [{ type: 'deleteSheet', sheetId }]);
-    const archive = new OoxmlPackage(result.document);
-    expect(archive.part(part)).toEqual(extension('99'));
-    expectPackageConsistent(archive);
-  });
+      // An unrelated cache ID must not disable the deletion either: nothing in
+      // the cascade names that cache, so the extension part stays verbatim.
+      const unrelated = new OoxmlPackage(base).replaceParts({ [part]: extension('99') });
+      const kept = engine.apply(unrelated, [{ type: 'deleteSheet', sheetId }]);
+      const after = new OoxmlPackage(kept.document);
+      expect(after.part(part)).toEqual(extension('99'));
+      expectPackageConsistent(after);
+    }
+  );
 
   test.each([false, true])(
     'maintains cache records relationships with surviving user: %s',
@@ -4758,6 +4766,788 @@ describe('XLSX worksheet structure edits', () => {
     expect(after.part('xl/connections.xml')).toEqual(before.part('xl/connections.xml'));
     expectPackageConsistent(after);
   });
+
+  /** A two-sheet workbook whose Data tab is the sheet an XML map registers,
+   * wired the way Excel wires one: the map part hangs off the workbook's own
+   * relationships (`.../xmlMaps`) and `xl/workbook.xml` names the user through
+   * `<xmlMap sheetId="N" r:id="..."/>`. A map is workbook property, not a
+   * worksheet-owned object, so a sheet delete must leave the part, the
+   * registration and the relationship alone (#378). `calcPr` switches the
+   * recalculation-flag path: present, the delete patches it in place; absent,
+   * it must be inserted next to the registration it does not know about. */
+  function xmlMapsWorkbook(calcPr: boolean): Uint8Array {
+    const engine = new XlsxFormatEngine();
+    const base = new OoxmlPackage(
+      engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Keeper' }]).document
+    );
+    const decode = (part: string): string => new TextDecoder().decode(base.part(part));
+    return base.replaceParts({
+      'xl/workbook.xml': bytes(
+        decode('xl/workbook.xml').replace(
+          '</sheets>',
+          `</sheets><xmlMaps><xmlMap sheetId="5" r:id="rIdMap"/></xmlMaps>${
+            calcPr ? '<calcPr calcId="191029"/>' : ''
+          }`
+        )
+      ),
+      'xl/_rels/workbook.xml.rels': bytes(
+        decode('xl/_rels/workbook.xml.rels').replace(
+          '</Relationships>',
+          `<Relationship Id="rIdMap" Type="${REL}/xmlMaps" Target="maps/map1.xml"/></Relationships>`
+        )
+      ),
+      'xl/maps/map1.xml': bytes(
+        `<Map xmlns="urn:schemas-microsoft-com:office:excel"><Entry ID="1" ProductName="KeeCo">` +
+          '<Table ColumnCount="1" RowCount="1"><Row><Cell>Value</Cell></Row></Table>' +
+          '</Entry></Map>'
+      ),
+      '[Content_Types].xml': bytes(
+        decode('[Content_Types].xml').replace(
+          '</Types>',
+          '<Override PartName="/xl/maps/map1.xml" ContentType="text/xml"/></Types>'
+        )
+      )
+    });
+  }
+
+  test('keeps the workbook XML maps when the registered sheet is deleted', () => {
+    const engine = new XlsxFormatEngine();
+    // The registration names Data's sheetId, so deleting Data is the delete
+    // that would orphan the map if it were sheet property. It never is: the
+    // map's source relationship is the workbook, so the part, the
+    // registration and the relationship all stay (#378).
+    const source = xmlMapsWorkbook(true);
+    const inspected = engine.inspect(source).metadata;
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(result.metadata).toMatchObject({ sheets: [{ sheetId: 's6', name: 'Keeper' }] });
+    const after = new OoxmlPackage(result.document);
+    expect(after.part('xl/maps/map1.xml')).toEqual(
+      new OoxmlPackage(source).part('xl/maps/map1.xml')
+    );
+    const workbook = new TextDecoder().decode(after.part('xl/workbook.xml'));
+    expect(workbook).toContain('<xmlMaps><xmlMap sheetId="5" r:id="rIdMap"/></xmlMaps>');
+    const rels = new TextDecoder().decode(after.part('xl/_rels/workbook.xml.rels'));
+    expect(rels).toContain(`Type="${REL}/xmlMaps"`);
+    expect(rels).toContain('maps/map1.xml');
+    const types = new TextDecoder().decode(after.part('[Content_Types].xml'));
+    expect(types).toContain('/xl/maps/map1.xml');
+    expectPackageConsistent(after);
+  });
+
+  test('keeps the workbook XML maps when an unregistered sheet is deleted', () => {
+    const engine = new XlsxFormatEngine();
+    // Keeper is not the registered user, so deleting it must not touch the
+    // map any more than deleting the registered sheet does.
+    const source = xmlMapsWorkbook(true);
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }]);
+    const after = new OoxmlPackage(result.document);
+    expect(after.part('xl/maps/map1.xml')).toEqual(
+      new OoxmlPackage(source).part('xl/maps/map1.xml')
+    );
+    const workbook = new TextDecoder().decode(after.part('xl/workbook.xml'));
+    expect(workbook).toContain('<xmlMaps><xmlMap sheetId="5" r:id="rIdMap"/></xmlMaps>');
+    const rels = new TextDecoder().decode(after.part('xl/_rels/workbook.xml.rels'));
+    expect(rels).toContain(`Type="${REL}/xmlMaps"`);
+    expectPackageConsistent(after);
+  });
+
+  test('inserts the recalculation flag in schema order beside an XML map registration', () => {
+    const engine = new XlsxFormatEngine();
+    // A workbook without calcPr has to gain one on the delete, inserted in
+    // CT_Workbook order after the sheets and the xmlMaps registration it
+    // meets on the way. Before xmlMaps was a known child, this insert refused
+    // the whole delete with an unknown-direct-extension error.
+    const source = xmlMapsWorkbook(false);
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(result.metadata).toMatchObject({ sheets: [{ sheetId: 's6', name: 'Keeper' }] });
+    const workbook = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('xl/workbook.xml')
+    );
+    expect(workbook).toContain('<xmlMaps><xmlMap sheetId="5" r:id="rIdMap"/></xmlMaps>');
+    const sheets = workbook.indexOf('</sheets>');
+    const maps = workbook.indexOf('<xmlMaps>');
+    const calc = workbook.indexOf('<calcPr ');
+    expect(sheets).toBeGreaterThanOrEqual(0);
+    expect(maps).toBeGreaterThan(sheets);
+    expect(calc).toBeGreaterThan(maps);
+    expect(workbook).toContain('fullCalcOnLoad="1"');
+    expectPackageConsistent(new OoxmlPackage(result.document));
+  });
+
+  /** A three-sheet workbook hosting one slicer (or timeline) the way Excel
+   * writes one. Data is the pivot source, Pivot owns the only pivot table on
+   * workbook cache 1, Host anchors the shape inside its own drawing. The
+   * shape part (`xl/slicers/slicer1.xml`) is related from that drawing, while
+   * the cache part (`xl/slicerCaches/slicerCache1.xml`) is related from the
+   * workbook and addressed by the shape through `cache="Filter1"` - a NAME,
+   * not a relationship. `secondUser` adds a second host sheet whose shape
+   * names the same cache, `shapeWithPivot` puts the shape on the pivot-owner
+   * sheet instead, so each lifecycle case states exactly who uses what. */
+  function slicerWorkbook(options: {
+    kind: 'slicer' | 'timeline';
+    secondUser?: boolean;
+    shapeWithPivot?: boolean;
+  }): Uint8Array {
+    const { kind } = options;
+    const X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+    const X15 = 'http://schemas.microsoft.com/office/spreadsheetml/2010/11/main';
+    const extension = kind === 'slicer' ? X14 : X15;
+    const cachePart =
+      kind === 'slicer'
+        ? 'xl/slicerCaches/slicerCache1.xml'
+        : 'xl/timelineCaches/timelineCache1.xml';
+    const shapePart = kind === 'slicer' ? 'xl/slicers/slicer1.xml' : 'xl/timelines/timeline1.xml';
+    const shapeRoot = kind === 'slicer' ? 'slicers' : 'timelines';
+    const shapeElement = kind === 'slicer' ? 'slicer' : 'timeline';
+    const cacheRoot = kind === 'slicer' ? 'slicerCacheDefinition' : 'timelineCacheDefinition';
+    const cacheChild = kind === 'slicer' ? 'tabular' : 'state';
+    const cacheRelType = kind === 'slicer' ? 'slicerCache' : 'timelineCache';
+    const shapeRelType = kind === 'slicer' ? 'slicer' : 'timeline';
+    const override = (part: string): string =>
+      part.startsWith('xl/worksheets/')
+        ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml'
+        : part.startsWith('xl/pivotTables/')
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml'
+          : part.startsWith('xl/pivotCache/pivotCacheDefinition')
+            ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml'
+            : part.startsWith('xl/pivotCache/')
+              ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml'
+              : part.startsWith('xl/drawings/')
+                ? 'application/vnd.openxmlformats-officedocument.drawing+xml'
+                : part === cachePart
+                  ? kind === 'slicer'
+                    ? 'application/vnd.ms-excel.slicerCache+xml'
+                    : 'application/vnd.ms-excel.timelineCache+xml'
+                  : kind === 'slicer'
+                    ? 'application/vnd.ms-excel.slicer+xml'
+                    : 'application/vnd.ms-excel.timeline+xml';
+    const shapeContent = (): Uint8Array =>
+      bytes(
+        '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+          '<xdr:absoluteAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff>' +
+          '<xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="1828800" cy="1828800"/>' +
+          '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">' +
+          `<mc:Choice xmlns:sle="${extension}" Requires="sle15"><sle:${shapeElement} xmlns:sle="${extension}" xmlns:r="${REL}" r:id="rIdShape"/></mc:Choice>` +
+          '<mc:Fallback><xdr:sp macro="" textlink=""/></mc:Fallback></mc:AlternateContent>' +
+          '<xdr:clientData/></xdr:absoluteAnchor></xdr:wsDr>'
+      );
+    const shapeRels = (): Uint8Array =>
+      bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdShape" Type="${REL}/${shapeRelType}" Target="../${shapePart.replace('xl/', '')}"/></Relationships>`
+      );
+    const shape = (): Uint8Array =>
+      bytes(
+        `<${shapeRoot} xmlns="${extension}">` +
+          `<${shapeElement} name="项目" cache="Filter1" caption="项目" rowHeight="234949"/>` +
+          `</${shapeRoot}>`
+      );
+    const hostWorksheet = (): Uint8Array =>
+      bytes(
+        `<worksheet xmlns="${SHEET}" xmlns:r="${REL}"><sheetData/><drawing r:id="rIdDraw"/></worksheet>`
+      );
+    const hostRels = (): Uint8Array =>
+      bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdDraw" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`
+      );
+    const parts: Record<string, Uint8Array> = {
+      'xl/worksheets/sheet1.xml': bytes(`<worksheet xmlns="${SHEET}"><sheetData/></worksheet>`),
+      'xl/worksheets/sheet2.xml': bytes(
+        `<worksheet xmlns="${SHEET}" xmlns:r="${REL}"><sheetData/>${
+          options.shapeWithPivot ? '<drawing r:id="rIdDraw"/>' : ''
+        }</worksheet>`
+      ),
+      'xl/worksheets/_rels/sheet2.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}">` +
+          `<Relationship Id="rIdPivot" Type="${REL}/pivotTable" Target="../pivotTables/pivotTable1.xml"/>` +
+          `${
+            options.shapeWithPivot
+              ? `<Relationship Id="rIdDraw" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/>`
+              : ''
+          }</Relationships>`
+      ),
+      'xl/worksheets/sheet5.xml': hostWorksheet(),
+      'xl/worksheets/_rels/sheet5.xml.rels': hostRels(),
+
+      'xl/pivotTables/pivotTable1.xml': bytes(
+        `<pivotTableDefinition xmlns="${SHEET}" name="PivotTable1" cacheId="1" dataCaption="值" updatedVersion="3" createdVersion="3"><location ref="A1:B3" firstHeaderRow="1" firstDataRow="1" firstDataCol="1"/><pivotFields count="1"><pivotField showAll="0"/></pivotFields><rowItems count="1"><i/></rowItems><colItems count="1"><i/></colItems></pivotTableDefinition>`
+      ),
+      'xl/pivotTables/_rels/pivotTable1.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdCache" Type="${REL}/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition1.xml"/></Relationships>`
+      ),
+      'xl/pivotCache/pivotCacheDefinition1.xml': bytes(
+        `<pivotCacheDefinition xmlns="${SHEET}" xmlns:r="${REL}" r:id="rIdPCR" refreshedVersion="3" recordCount="1" createdVersion="3"><cacheSource type="worksheet"><worksheetSource ref="A1:B3" sheet="Data"/></cacheSource><cacheFields count="1"><cacheField name="项目" numFmtId="0"><sharedItems count="2"><s v="a"/><s v="b"/></sharedItems></cacheField></cacheFields></pivotCacheDefinition>`
+      ),
+      'xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdPCR" Type="${REL}/pivotCacheRecords" Target="pivotCacheRecords1.xml"/></Relationships>`
+      ),
+      'xl/pivotCache/pivotCacheRecords1.xml': bytes(
+        `<pivotCacheRecords xmlns="${SHEET}" count="2"><r><x v="0"/></r><r><x v="1"/></r></pivotCacheRecords>`
+      ),
+      [cachePart]: bytes(
+        `<${cacheRoot} xmlns="${extension}" name="Filter1" sourceName="项目">` +
+          `<${cacheChild} pivotCacheId="1" crossFilter="showItemsWithDataAtTop"/>` +
+          `<pivotTables><pivotTable tabId="6" name="PivotTable1"/></pivotTables>` +
+          `</${cacheRoot}>`
+      ),
+      [shapePart]: shape(),
+      'xl/drawings/drawing1.xml': shapeContent(),
+      'xl/drawings/_rels/drawing1.xml.rels': shapeRels(),
+      'xl/workbook.xml': bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets>` +
+          `<sheet name="Data" sheetId="5" r:id="rId1"/>` +
+          `<sheet name="Pivot" sheetId="6" r:id="rId2"/>` +
+          `<sheet name="Host" sheetId="7" r:id="rId3"/>` +
+          (options.secondUser ? `<sheet name="Second" sheetId="8" r:id="rId4"/>` : '') +
+          `</sheets><calcPr calcId="191029"/><pivotCaches><pivotCache cacheId="1" r:id="rIdCache1"/></pivotCaches></workbook>`
+      ),
+      'xl/_rels/workbook.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}">` +
+          `<Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/>` +
+          `<Relationship Id="rId2" Type="${REL}/worksheet" Target="worksheets/sheet2.xml"/>` +
+          `<Relationship Id="rId3" Type="${REL}/worksheet" Target="worksheets/sheet5.xml"/>` +
+          (options.secondUser
+            ? `<Relationship Id="rId4" Type="${REL}/worksheet" Target="worksheets/sheet4.xml"/>`
+            : '') +
+          `<Relationship Id="rIdCache1" Type="${REL}/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition1.xml"/>` +
+          `<Relationship Id="rIdExt" Type="${REL}/${cacheRelType}" Target="${cachePart.replace('xl/', '')}"/>` +
+          `</Relationships>`
+      ),
+      '[Content_Types].xml': bytes(
+        `<Types xmlns="${CONTENT_TYPES}"><Default Extension="xml" ContentType="application/xml"/>` +
+          [
+            'xl/worksheets/sheet1.xml',
+            'xl/worksheets/sheet2.xml',
+            'xl/worksheets/sheet5.xml',
+            'xl/pivotTables/pivotTable1.xml',
+            'xl/pivotCache/pivotCacheDefinition1.xml',
+            'xl/pivotCache/pivotCacheRecords1.xml',
+            cachePart,
+            shapePart,
+            'xl/drawings/drawing1.xml',
+            ...(options.secondUser
+              ? [
+                  'xl/worksheets/sheet4.xml',
+                  'xl/drawings/drawing2.xml',
+                  kind === 'slicer' ? 'xl/slicers/slicer2.xml' : 'xl/timelines/timeline2.xml'
+                ]
+              : [])
+          ]
+            .map((part) => `<Override PartName="/${part}" ContentType="${override(part)}"/>`)
+            .join('') +
+          '</Types>'
+      )
+    };
+    if (options.secondUser) {
+      parts['xl/worksheets/sheet4.xml'] = bytes(
+        `<worksheet xmlns="${SHEET}" xmlns:r="${REL}"><sheetData/><drawing r:id="rIdDraw2"/></worksheet>`
+      );
+      parts['xl/worksheets/_rels/sheet4.xml.rels'] = bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdDraw2" Type="${REL}/drawing" Target="../drawings/drawing2.xml"/></Relationships>`
+      );
+      parts['xl/drawings/drawing2.xml'] = shapeContent();
+      parts['xl/drawings/_rels/drawing2.xml.rels'] = bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdShape" Type="${REL}/${shapeRelType}" Target="../${kind === 'slicer' ? 'slicers/slicer2.xml' : 'timelines/timeline2.xml'}"/></Relationships>`
+      );
+      parts[kind === 'slicer' ? 'xl/slicers/slicer2.xml' : 'xl/timelines/timeline2.xml'] = bytes(
+        `<${shapeRoot} xmlns="${extension}"><${shapeElement} name="项目2" cache="Filter1" caption="项目2" rowHeight="234949"/></${shapeRoot}>`
+      );
+    }
+    return zipFromParts(parts);
+  }
+
+  test.each(['slicer', 'timeline'] as const)(
+    'deletes a worksheet-owned %s with the sheet and recycles its cache',
+    (kind) => {
+      const engine = new XlsxFormatEngine();
+      // Host anchors the only shape; deleting it leaves the cache part with
+      // no remaining user, so the whole chain goes: shape, drawing, cache,
+      // the workbook relationship and both content-type overrides (#378).
+      const source = slicerWorkbook({ kind });
+      const inspected = engine.inspect(source).metadata;
+      const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+      expect(inspectedSheets[2]).not.toHaveProperty('deleteBlocked');
+      const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's7' }]);
+      expect(result.metadata).toMatchObject({
+        sheets: [
+          { sheetId: 's5', name: 'Data' },
+          { sheetId: 's6', name: 'Pivot' }
+        ]
+      });
+      const after = new OoxmlPackage(result.document);
+      const before = new OoxmlPackage(source);
+      const cachePart =
+        kind === 'slicer'
+          ? 'xl/slicerCaches/slicerCache1.xml'
+          : 'xl/timelineCaches/timelineCache1.xml';
+      const shapePart = kind === 'slicer' ? 'xl/slicers/slicer1.xml' : 'xl/timelines/timeline1.xml';
+      for (const part of [
+        'xl/worksheets/sheet5.xml',
+        'xl/worksheets/_rels/sheet5.xml.rels',
+        'xl/drawings/drawing1.xml',
+        'xl/drawings/_rels/drawing1.xml.rels',
+        shapePart,
+        cachePart
+      ]) {
+        expect(after.has(part), `${part} survives the delete`).toBe(false);
+      }
+      const rels = new TextDecoder().decode(after.part('xl/_rels/workbook.xml.rels'));
+      expect(rels).not.toContain(cachePart.replace('xl/', ''));
+      const types = new TextDecoder().decode(after.part('[Content_Types].xml'));
+      expect(types).not.toContain(shapePart);
+      expect(types).not.toContain(cachePart);
+      // The pivot chain the cache addressed survives untouched.
+      for (const part of [
+        'xl/pivotTables/pivotTable1.xml',
+        'xl/pivotTables/_rels/pivotTable1.xml.rels',
+        'xl/pivotCache/pivotCacheDefinition1.xml',
+        'xl/pivotCache/pivotCacheRecords1.xml'
+      ]) {
+        expect(after.part(part), `${part} must stay byte-identical`).toEqual(before.part(part));
+      }
+      expectPackageConsistent(after);
+    }
+  );
+
+  test.each(['slicer', 'timeline'] as const)(
+    "keeps a %s cache another sheet's shape still names",
+    (kind) => {
+      const engine = new XlsxFormatEngine();
+      // Two hosts, two shapes, one cache name: deleting one host leaves the
+      // other shape as the cache's user, so the cache part, its workbook
+      // relationship and its content-type override stay (#378).
+      const source = slicerWorkbook({ kind, secondUser: true });
+      const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's7' }]);
+      const after = new OoxmlPackage(result.document);
+      const before = new OoxmlPackage(source);
+      const cachePart =
+        kind === 'slicer'
+          ? 'xl/slicerCaches/slicerCache1.xml'
+          : 'xl/timelineCaches/timelineCache1.xml';
+      const survivor = kind === 'slicer' ? 'xl/slicers/slicer2.xml' : 'xl/timelines/timeline2.xml';
+      expect(after.has(survivor)).toBe(true);
+      for (const part of [cachePart, survivor, 'xl/drawings/drawing2.xml']) {
+        expect(after.part(part), `${part} must stay byte-identical`).toEqual(before.part(part));
+      }
+      const rels = new TextDecoder().decode(after.part('xl/_rels/workbook.xml.rels'));
+      expect(rels).toContain(cachePart.replace('xl/', ''));
+      const types = new TextDecoder().decode(after.part('[Content_Types].xml'));
+      expect(types).toContain(cachePart);
+      expect(types).toContain(survivor);
+      expectPackageConsistent(after);
+    }
+  );
+
+  test.each(['slicer', 'timeline'] as const)(
+    'keeps the %s chain untouched through an unrelated sheet delete',
+    (kind) => {
+      const engine = new XlsxFormatEngine();
+      // Data is only the pivot cache's source; its delete must not touch a
+      // single byte of the slicer chain - the pivot snapshot semantics of
+      // #703 extend to the shape and its cache.
+      const source = slicerWorkbook({ kind });
+      const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+      const after = new OoxmlPackage(result.document);
+      const before = new OoxmlPackage(source);
+      for (const part of [
+        'xl/drawings/drawing1.xml',
+        'xl/drawings/_rels/drawing1.xml.rels',
+        'xl/worksheets/_rels/sheet5.xml.rels'
+      ]) {
+        expect(after.part(part), `${part} must stay byte-identical`).toEqual(before.part(part));
+      }
+      const cachePart =
+        kind === 'slicer'
+          ? 'xl/slicerCaches/slicerCache1.xml'
+          : 'xl/timelineCaches/timelineCache1.xml';
+      const shapePart = kind === 'slicer' ? 'xl/slicers/slicer1.xml' : 'xl/timelines/timeline1.xml';
+      expect(after.part(shapePart)).toEqual(before.part(shapePart));
+      expect(after.part(cachePart)).toEqual(before.part(cachePart));
+      // Only Data's worksheet relationship leaves; the cache's stays.
+      const rels = new TextDecoder().decode(after.part('xl/_rels/workbook.xml.rels'));
+      expect(rels).toContain(
+        kind === 'slicer' ? 'slicerCaches/slicerCache1.xml' : 'timelineCaches/timelineCache1.xml'
+      );
+      expect(rels).not.toContain('worksheets/sheet1.xml');
+      const types = new TextDecoder().decode(after.part('[Content_Types].xml'));
+      expect(types).toContain(
+        kind === 'slicer' ? 'xl/slicers/slicer1.xml' : 'xl/timelines/timeline1.xml'
+      );
+      expect(types).toContain(
+        kind === 'slicer'
+          ? 'xl/slicerCaches/slicerCache1.xml'
+          : 'xl/timelineCaches/timelineCache1.xml'
+      );
+      expectPackageConsistent(after);
+    }
+  );
+
+  test.each(['slicer', 'timeline'] as const)(
+    'reports cascaded %s shapes on surviving sheets in the deleteSheet metadata',
+    (kind) => {
+      const engine = new XlsxFormatEngine();
+      // Deleting Pivot recycles the pivot cache and cascades both shapes off
+      // Host and Second, which both survive; the UI needs that list (#1482).
+      const source = slicerWorkbook({ kind, secondUser: true });
+      const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }]);
+      expect(result.metadata.sheetDeletionCascade).toEqual([
+        { sheet: 'Host', kind, name: '项目' },
+        { sheet: 'Second', kind, name: '项目2' }
+      ]);
+      // A delete that cascades nothing keeps the metadata field absent.
+      const unrelated = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+      expect(unrelated.metadata).not.toHaveProperty('sheetDeletionCascade');
+    }
+  );
+
+  test.each(['slicer', 'timeline'] as const)(
+    'recycles the slicer or timeline cache with its pivot cache',
+    (kind) => {
+      const engine = new XlsxFormatEngine();
+      // The shape sits on the pivot-owner sheet itself: deleting it also
+      // recycles the cache definition, so the slicer or timeline cache that
+      // names its cacheId and the shape that names that cache leave with it.
+      const source = slicerWorkbook({ kind, shapeWithPivot: true });
+      const inspected = engine.inspect(source).metadata;
+      const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+      const sheet = inspectedSheets.find((entry) => entry.sheetId === 's6')!;
+      expect(sheet.deleteBlocked).toBeUndefined();
+      const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }]);
+      const after = new OoxmlPackage(result.document);
+      expect(after.has('xl/pivotCache/pivotCacheDefinition1.xml')).toBe(false);
+      expect(
+        after.has(
+          kind === 'slicer'
+            ? 'xl/slicerCaches/slicerCache1.xml'
+            : 'xl/timelineCaches/timelineCache1.xml'
+        )
+      ).toBe(false);
+      expect(
+        after.has(kind === 'slicer' ? 'xl/slicers/slicer1.xml' : 'xl/timelines/timeline1.xml')
+      ).toBe(false);
+      expectPackageConsistent(after);
+    }
+  );
+
+  /** A three-sheet workbook whose Pivot tab owns the only pivot table on
+   * workbook cache 1 (sourced from Data) and whose Keeper tab hosts a slicer
+   * (or timeline) the way Excel anchors one: the shape part is related from
+   * Keeper's own drawing, names its workbook-level cache part through
+   * `cache="Filter1"` (a NAME, not a relationship), and the cache part is
+   * related from the workbook while naming the pivot cache by workbook
+   * `cacheId` in XML. The drawing also carries a plain shape that shares
+   * nothing with the slicer, so a cascade test can prove the drawing itself
+   * survives. `survivingPivot` gives Keeper a second pivot table on the same
+   * cache, `withShape` drops the whole shape chain, `cacheWithName` removes
+   * the cache part's name attribute, and `shapeWithRels` gives the shape part
+   * relationships of its own. */
+  function slicerCascadeWorkbook(options: {
+    kind: 'slicer' | 'timeline';
+    survivingPivot?: boolean;
+    withShape?: boolean;
+    cacheWithName?: boolean;
+    shapeWithRels?: boolean;
+  }): Uint8Array {
+    const { kind } = options;
+    const withShape = options.withShape ?? true;
+    const X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+    const X15 = 'http://schemas.microsoft.com/office/spreadsheetml/2010/11/main';
+    const extension = kind === 'slicer' ? X14 : X15;
+    const cachePart =
+      kind === 'slicer'
+        ? 'xl/slicerCaches/slicerCache1.xml'
+        : 'xl/timelineCaches/timelineCache1.xml';
+    const shapePart = kind === 'slicer' ? 'xl/slicers/slicer1.xml' : 'xl/timelines/timeline1.xml';
+    const shapeRoot = kind === 'slicer' ? 'slicers' : 'timelines';
+    const shapeElement = kind === 'slicer' ? 'slicer' : 'timeline';
+    const cacheRoot = kind === 'slicer' ? 'slicerCacheDefinition' : 'timelineCacheDefinition';
+    const cacheChild = kind === 'slicer' ? 'tabular' : 'state';
+    const cacheRelType = kind === 'slicer' ? 'slicerCache' : 'timelineCache';
+    const shapeRelType = kind === 'slicer' ? 'slicer' : 'timeline';
+    const base = new OoxmlPackage(
+      pivotWorkbook({
+        owners: options.survivingPivot ? ['Pivot', 'Keeper'] : ['Pivot'],
+        caches: options.survivingPivot ? [0, 0] : [0],
+        sources: ['Data']
+      })
+    );
+    const workbookRoot = parseXml(base.part('xl/workbook.xml'));
+    const workbookRelations = parseXml(base.part('xl/_rels/workbook.xml.rels'));
+    const relationshipPart = new Map<string, string>();
+    for (const relationship of directChildren(workbookRelations, PACKAGE_REL, 'Relationship')) {
+      const id = attr(relationship, 'Id');
+      const target = attr(relationship, 'Target');
+      if (id && target) relationshipPart.set(id, relationTargetPart('xl', target));
+    }
+    const partOf = (name: string): string => {
+      for (const group of directChildren(workbookRoot, SHEET, 'sheets'))
+        for (const sheet of directChildren(group, SHEET, 'sheet'))
+          if (attr(sheet, 'name') === name) {
+            const id = attr(sheet, 'id', REL);
+            const part = id ? relationshipPart.get(id) : undefined;
+            if (part) return part;
+          }
+      throw new Error(`worksheet ${name} is missing from the fixture`);
+    };
+    const keeper = partOf('Keeper');
+    const keeperRels = `xl/worksheets/_rels/${keeper.slice('xl/worksheets/'.length)}.rels`;
+    const decode = (part: string): string => new TextDecoder().decode(base.part(part));
+    const patches: Record<string, Uint8Array> = {
+      [cachePart]: bytes(
+        `<${cacheRoot} xmlns="${extension}"${options.cacheWithName === false ? '' : ' name="Filter1"'} sourceName="项目">` +
+          `<${cacheChild} pivotCacheId="1"/>` +
+          `<pivotTables><pivotTable tabId="2" name="PivotTable1"/></pivotTables>` +
+          `</${cacheRoot}>`
+      ),
+      'xl/_rels/workbook.xml.rels': bytes(
+        decode('xl/_rels/workbook.xml.rels').replace(
+          '</Relationships>',
+          `<Relationship Id="rIdExt" Type="${REL}/${cacheRelType}" Target="${cachePart.replace('xl/', '')}"/></Relationships>`
+        )
+      ),
+      '[Content_Types].xml': bytes(
+        decode('[Content_Types].xml').replace(
+          '</Types>',
+          `<Override PartName="/${cachePart}" ContentType="${
+            kind === 'slicer'
+              ? 'application/vnd.ms-excel.slicerCache+xml'
+              : 'application/vnd.ms-excel.timelineCache+xml'
+          }"/></Types>`
+        )
+      )
+    };
+    if (withShape) {
+      patches[keeper] = bytes(
+        `<worksheet xmlns="${SHEET}" xmlns:r="${REL}"><sheetData/><drawing r:id="rIdDraw"/></worksheet>`
+      );
+      const existing = base.has(keeperRels)
+        ? decode(keeperRels)
+        : `<Relationships xmlns="${PACKAGE_REL}"></Relationships>`;
+      patches[keeperRels] = bytes(
+        existing.replace(
+          '</Relationships>',
+          `<Relationship Id="rIdDraw" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`
+        )
+      );
+      patches['xl/drawings/drawing1.xml'] = bytes(
+        `<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` +
+          '<xdr:absoluteAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff>' +
+          '<xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="1828800" cy="1828800"/>' +
+          `<mc:AlternateContent><mc:Choice Requires="sle15"><sle:${shapeElement} xmlns:sle="${extension}" xmlns:r="${REL}" r:id="rIdShape"/></mc:Choice>` +
+          '<mc:Fallback><xdr:sp macro="" textlink=""/></mc:Fallback></mc:AlternateContent>' +
+          '<xdr:clientData/></xdr:absoluteAnchor>' +
+          '<xdr:absoluteAnchor><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff>' +
+          '<xdr:row>3</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="914400" cy="914400"/>' +
+          '<xdr:sp macro="" textlink="Plain"/><xdr:clientData/></xdr:absoluteAnchor>' +
+          '</xdr:wsDr>'
+      );
+      patches['xl/drawings/_rels/drawing1.xml.rels'] = bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdShape" Type="${REL}/${shapeRelType}" Target="../${shapePart.replace('xl/', '')}"/></Relationships>`
+      );
+      patches[shapePart] = bytes(
+        `<${shapeRoot} xmlns="${extension}">` +
+          `<${shapeElement} name="项目" cache="Filter1" caption="项目" rowHeight="234949"/>` +
+          `</${shapeRoot}>`
+      );
+      if (options.shapeWithRels) {
+        const rels = `${shapePart.slice(0, shapePart.lastIndexOf('/'))}/_rels/${shapePart.split('/').pop()}.rels`;
+        patches[rels] = bytes(
+          `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdImage" Type="${REL}/image" Target="../media/image1.png"/></Relationships>`
+        );
+        patches['xl/media/image1.png'] = bytes('image');
+        patches['[Content_Types].xml'] = bytes(
+          new TextDecoder()
+            .decode(patches['[Content_Types].xml'] ?? bytes(''))
+            .replace('</Types>', '<Default Extension="png" ContentType="image/png"/></Types>')
+        );
+      }
+      const types = new TextDecoder().decode(patches['[Content_Types].xml'] ?? bytes(''));
+      patches['[Content_Types].xml'] = bytes(
+        types.replace(
+          '</Types>',
+          '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' +
+            `<Override PartName="/${shapePart}" ContentType="${
+              kind === 'slicer'
+                ? 'application/vnd.ms-excel.slicer+xml'
+                : 'application/vnd.ms-excel.timeline+xml'
+            }"/></Types>`
+        )
+      );
+    }
+    return base.replaceParts(patches);
+  }
+
+  test.each(['slicer', 'timeline'] as const)(
+    "drops a surviving sheet's %s with the pivot table it belongs to",
+    (kind) => {
+      const engine = new XlsxFormatEngine();
+      // The deleted sheet owns the cache's last pivot table while Keeper, a
+      // surviving sheet, hosts the slicer anchored on it. Excel removes a
+      // slicer with its pivot table, so the delete cascades across sheets:
+      // the cache part goes, Keeper's shape goes with its drawing entry and
+      // anchor, and Keeper itself stays intact (#378).
+      const source = slicerCascadeWorkbook({ kind });
+      const sheetId = sheetIdOf(source, 'Pivot');
+      const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+      expect(inspected.find((entry) => entry.sheetId === sheetId)).not.toHaveProperty(
+        'deleteBlocked'
+      );
+      const result = engine.apply(source, [{ type: 'deleteSheet', sheetId }]);
+      expect(
+        (result.metadata.sheets as Array<Record<string, unknown>>).map((sheet) => sheet.name)
+      ).toEqual(['Data', 'Keeper']);
+      const after = new OoxmlPackage(result.document);
+      const before = new OoxmlPackage(source);
+      const cachePart =
+        kind === 'slicer'
+          ? 'xl/slicerCaches/slicerCache1.xml'
+          : 'xl/timelineCaches/timelineCache1.xml';
+      const shapePart = kind === 'slicer' ? 'xl/slicers/slicer1.xml' : 'xl/timelines/timeline1.xml';
+      for (const part of [
+        'xl/pivotTables/pivotTable1.xml',
+        'xl/pivotTables/_rels/pivotTable1.xml.rels',
+        'xl/pivotCache/pivotCacheDefinition1.xml',
+        'xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels',
+        'xl/pivotCache/pivotCacheRecords1.xml',
+        cachePart,
+        shapePart
+      ]) {
+        expect(after.has(part), `${part} survives the delete`).toBe(false);
+      }
+      // Keeper keeps its sheet and its relationships byte-for-byte - only the
+      // slicer's entry and its anchored block leave the drawing.
+      const workbookRoot = parseXml(before.part('xl/workbook.xml'));
+      const workbookRelations = parseXml(before.part('xl/_rels/workbook.xml.rels'));
+      const relationshipPart = new Map<string, string>();
+      for (const relationship of directChildren(workbookRelations, PACKAGE_REL, 'Relationship')) {
+        const id = attr(relationship, 'Id');
+        const target = attr(relationship, 'Target');
+        if (id && target) relationshipPart.set(id, relationTargetPart('xl', target));
+      }
+      const keeper = (() => {
+        for (const group of directChildren(workbookRoot, SHEET, 'sheets'))
+          for (const sheet of directChildren(group, SHEET, 'sheet'))
+            if (attr(sheet, 'name') === 'Keeper') {
+              const id = attr(sheet, 'id', REL);
+              const part = id ? relationshipPart.get(id) : undefined;
+              if (part) return part;
+            }
+        throw new Error('Keeper is missing from the fixture');
+      })();
+      expect(after.part(keeper)).toEqual(before.part(keeper));
+      const keeperRels = `xl/worksheets/_rels/${keeper.slice('xl/worksheets/'.length)}.rels`;
+      expect(after.part(keeperRels)).toEqual(before.part(keeperRels));
+      const drawing = new TextDecoder().decode(after.part('xl/drawings/drawing1.xml'));
+      expect(drawing).toContain('textlink="Plain"');
+      expect(drawing).not.toContain('rIdShape');
+      const drawingRels = new TextDecoder().decode(
+        after.part('xl/drawings/_rels/drawing1.xml.rels')
+      );
+      expect(drawingRels).not.toContain('slicer1.xml');
+      expect(drawingRels).not.toContain('timeline1.xml');
+      const rels = new TextDecoder().decode(after.part('xl/_rels/workbook.xml.rels'));
+      expect(rels).not.toContain(cachePart.replace('xl/', ''));
+      expect(rels).not.toContain('pivotCache/pivotCacheDefinition1.xml');
+      const types = new TextDecoder().decode(after.part('[Content_Types].xml'));
+      expect(types).not.toContain(shapePart);
+      expect(types).not.toContain(cachePart);
+      expect(types).toContain('/xl/drawings/drawing1.xml');
+      const workbook = new TextDecoder().decode(after.part('xl/workbook.xml'));
+      expect(workbook).not.toContain('<pivotCaches>');
+      expectPackageConsistent(after);
+    }
+  );
+
+  test.each(['slicer', 'timeline'] as const)(
+    'keeps the %s chain when the pivot cache survives',
+    (kind) => {
+      const engine = new XlsxFormatEngine();
+      // Keeper's own pivot table still uses the cache, so deleting Pivot
+      // recycles nothing: the slicer cache, the shape and the drawing stay
+      // byte-for-byte, and nothing about the delete touches them (#378).
+      const source = slicerCascadeWorkbook({ kind, survivingPivot: true });
+      const sheetId = sheetIdOf(source, 'Pivot');
+      const result = engine.apply(source, [{ type: 'deleteSheet', sheetId }]);
+      const after = new OoxmlPackage(result.document);
+      const before = new OoxmlPackage(source);
+      for (const part of [
+        'xl/pivotCache/pivotCacheDefinition1.xml',
+        'xl/pivotCache/pivotCacheRecords1.xml',
+        'xl/pivotTables/pivotTable2.xml',
+        'xl/drawings/drawing1.xml',
+        'xl/drawings/_rels/drawing1.xml.rels'
+      ]) {
+        expect(after.part(part), `${part} must stay byte-identical`).toEqual(before.part(part));
+      }
+      if (kind === 'slicer') {
+        expect(after.part('xl/slicerCaches/slicerCache1.xml')).toEqual(
+          before.part('xl/slicerCaches/slicerCache1.xml')
+        );
+        expect(after.part('xl/slicers/slicer1.xml')).toEqual(before.part('xl/slicers/slicer1.xml'));
+      } else {
+        expect(after.part('xl/timelineCaches/timelineCache1.xml')).toEqual(
+          before.part('xl/timelineCaches/timelineCache1.xml')
+        );
+        expect(after.part('xl/timelines/timeline1.xml')).toEqual(
+          before.part('xl/timelines/timeline1.xml')
+        );
+      }
+      const rels = new TextDecoder().decode(after.part('xl/_rels/workbook.xml.rels'));
+      expect(rels).toContain(
+        kind === 'slicer' ? 'slicerCaches/slicerCache1.xml' : 'timelineCaches/timelineCache1.xml'
+      );
+      const types = new TextDecoder().decode(after.part('[Content_Types].xml'));
+      expect(types).toContain(
+        kind === 'slicer' ? 'xl/slicers/slicer1.xml' : 'xl/timelines/timeline1.xml'
+      );
+      expectPackageConsistent(after);
+    }
+  );
+
+  test.each(['slicer', 'timeline'] as const)(
+    'still refuses when the recycled %s cache cannot be traced',
+    (kind) => {
+      const engine = new XlsxFormatEngine();
+      // The cache names the recycled workbook cache ID but carries no name, so
+      // no shape can be traced to it: recycling it would leave its shapes
+      // pointing at nothing. The delete refuses and names the part (#378).
+      const source = slicerCascadeWorkbook({ kind, cacheWithName: false });
+      const sheetId = sheetIdOf(source, 'Pivot');
+      const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+      const sheet = inspected.find((entry) => entry.sheetId === sheetId)!;
+      expect(sheet.deleteBlocked).toBe(true);
+      expect(String(sheet.deleteReason)).toContain(
+        kind === 'slicer'
+          ? 'xl/slicerCaches/slicerCache1.xml'
+          : 'xl/timelineCaches/timelineCache1.xml'
+      );
+      expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId }])).toThrow(
+        /not removable yet/
+      );
+    }
+  );
+
+  test.each(['slicer', 'timeline'] as const)(
+    'still refuses a cascaded %s that carries relationships of its own',
+    (kind) => {
+      const engine = new XlsxFormatEngine();
+      // A shape part with relationships of its own - real slicers never carry
+      // any - takes unknown targets with it that the engine cannot classify.
+      // The delete refuses and names the shape, not the cache it names (#378).
+      const source = slicerCascadeWorkbook({ kind, shapeWithRels: true });
+      const sheetId = sheetIdOf(source, 'Pivot');
+      const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+      const sheet = inspected.find((entry) => entry.sheetId === sheetId)!;
+      expect(sheet.deleteBlocked).toBe(true);
+      expect(String(sheet.deleteReason)).toContain(
+        kind === 'slicer' ? 'xl/slicers/slicer1.xml' : 'xl/timelines/timeline1.xml'
+      );
+      expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId }])).toThrow(
+        /not removable yet/
+      );
+    }
+  );
 
   test('deleting a worksheet keeps the view and name indexes consistent', () => {
     const engine = new XlsxFormatEngine();

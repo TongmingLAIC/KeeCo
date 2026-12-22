@@ -53,17 +53,40 @@ const view = (props: Partial<AgentInputComposerProps> = {}) => (
   </App>
 );
 
-it('keeps the statistics control mounted when its dialog takes focus outside the toolbar', () => {
-  const meter = <button>上下文统计</button>;
-  const view = render(mobileSession({ usageMeter: meter }));
+it('expands the single-line homepage input for editing and keeps options visible with a draft', () => {
+  const home = (value: string) => (
+    <MobileHomeComposerContext value="home">{view({ value })}</MobileHomeComposerContext>
+  );
+  const result = render(home(''));
   const field = screen.getByRole('textbox', { name: '消息输入' });
+  const options = () => screen.queryByRole('button', { name: '配置模型与执行偏好' });
+  expect(options()).toBeNull();
   act(() => field.focus());
+  expect(options()).toBeTruthy();
+  act(() => field.blur());
+  expect(options()).toBeNull();
+  result.rerender(home('回头再写'));
+  expect(options()).toBeTruthy();
+});
+
+it('keeps the session toolbar available before editing and after focus leaves the draft', () => {
+  const meter = <button>上下文统计</button>;
+  const view = render(mobileSession({ usageMeter: meter, value: '保留草稿' }));
+  const field = screen.getByRole('textbox', { name: '消息输入' });
   const trigger = screen.getByRole('button', { name: '上下文统计' });
-  view.rerender(mobileSession({ usageMeter: meter, usageMeterOpen: true }));
-  fireEvent.blur(field, { relatedTarget: document.body });
+  const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
+  expect(model.textContent).toBe('');
+  expect(model.querySelector('.mobile-home-composer-model')).toBeTruthy();
+  const permission = screen.getByRole('button', { name: '选择执行权限' });
+  act(() => field.focus());
+  act(() => field.blur());
+  view.rerender(
+    mobileSession({ usageMeter: meter, execution: { busy: true, stop: { onAction: vi.fn() } } })
+  );
   expect(screen.getByRole('button', { name: '上下文统计' })).toBe(trigger);
-  view.rerender(mobileSession({ usageMeter: meter, usageMeterOpen: false }));
-  expect(screen.queryByRole('button', { name: '上下文统计' })).toBeNull();
+  expect(screen.getByRole('button', { name: '配置模型与执行偏好' })).toBe(model);
+  expect(screen.getByRole('button', { name: '选择执行权限' })).toBe(permission);
+  expect(screen.getByRole('button', { name: '停止生成' })).toBeTruthy();
 });
 
 it('opens the native file selection from the shared menu without changing the draft', () => {
@@ -87,6 +110,7 @@ it.each(['full', 'single'] as const)('expands %s controls only while editing', (
   act(() => input.focus());
   expect(composer.hasAttribute('data-mobile-expanded')).toBe(true);
   const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
+  expect(model.textContent).toBe('');
   // Mouse focus must not dismiss the keyboard before the synthesized tap click.
   expect(fireEvent.mouseDown(model)).toBe(false);
   fireEvent.click(model);
@@ -484,4 +508,70 @@ it('keeps the mobile field mounted while the inline action switches between inte
   rerender(mobileSession({ execution: { busy: true, stop: { onAction, visible: false } } }));
   expect(screen.queryByRole('button', { name: '停止生成' })).toBeNull();
   expect(screen.getByRole('textbox')).toBe(field);
+});
+
+it('routes captures through the current device plugins and never falls back to browser camera on revocation', () => {
+  const photo = vi.fn(),
+    video = vi.fn(),
+    audio = vi.fn(),
+    screenCapture = vi.fn(),
+    scan = vi.fn();
+  const props = {
+    onFilesSelected: vi.fn(),
+    nativeCapture: { photo, video, audio, screen: screenCapture, scan }
+  };
+  const { container, rerender } = render(view(props));
+  const open = () => fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  expect(container.querySelector('input[capture]')).toBeNull();
+  for (const [name, handler] of [
+    ['相机', photo],
+    ['录像', video],
+    ['录音', audio],
+    ['录屏', screenCapture],
+    ['扫描为 PDF', scan]
+  ] as const) {
+    open();
+    fireEvent.click(screen.getByRole('option', { name }));
+    expect(handler).toHaveBeenCalledOnce();
+  }
+  rerender(view({ ...props, nativeCapture: {}, onSelectPhotos: vi.fn() }));
+  open();
+  expect(screen.queryByRole('option', { name: '相机' })).toBeNull();
+  expect(screen.queryByRole('option', { name: '录像' })).toBeNull();
+  expect(container.querySelector('input[capture]')).toBeNull();
+  expect(props.onFilesSelected).not.toHaveBeenCalled();
+});
+
+it('offers batch export and sharing independently without sending the draft', () => {
+  const share = vi.fn();
+  const save = vi.fn();
+  const submit = vi.fn();
+  const props = {
+    onSubmit: submit,
+    onFilesSelected: vi.fn(),
+    attachments: [1, 2].map((n) => ({
+      localId: String(n),
+      name: n + '.txt',
+      sizeBytes: 23,
+      state: 'ready' as const,
+      mediaType: 'text/plain'
+    }))
+  };
+  const { rerender } = render(mobileSession({ ...props, onExportAttachments: save }));
+  const open = () => fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  open();
+  expect(screen.queryByRole('option', { name: /分享本轮附件/ })).toBeNull();
+  const exportAction = screen.getByRole('option', { name: '导出本轮附件（2）' });
+  expect(exportAction.closest('.keeco-composer-add-modes')).toBeTruthy();
+  fireEvent.click(exportAction);
+  expect(save).toHaveBeenCalledOnce();
+  rerender(mobileSession({ ...props, onShareAttachments: share }));
+  open();
+  expect(screen.queryByRole('option', { name: /导出本轮附件/ })).toBeNull();
+  fireEvent.click(screen.getByRole('option', { name: '分享本轮附件（2）' }));
+  expect(share).toHaveBeenCalledOnce();
+  expect(submit).not.toHaveBeenCalled();
+  rerender(mobileSession(props));
+  open();
+  expect(screen.queryByRole('option', { name: /分享本轮附件/ })).toBeNull();
 });

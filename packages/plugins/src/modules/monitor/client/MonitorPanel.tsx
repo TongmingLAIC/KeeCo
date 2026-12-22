@@ -1,13 +1,15 @@
+import { useAuth } from '@keeco/shared/auth';
+import { isLocalOwner } from '@keeco/shared/auth/subject';
+import { pluginDrawerSlots } from '@keeco/components/advanced/market/PluginWorkspaceDialog';
 import { DataViewButton } from '@keeco/components/advanced/DataViewButton';
 import type { MonitorRunMetrics } from '@keeco/contracts';
-import { Button, Dropdown, IconButton, QueryState, StatusNotice } from '@keeco/components/basic';
+import { Button, Drawer, IconButton, QueryState, StatusNotice } from '@keeco/components/basic';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   ArrowLeft,
   ArrowUpRight,
-  Bot,
-  CalendarDays,
+  Activity,
   ChartNoAxesCombined,
   ChevronDown,
   ChevronRight,
@@ -17,22 +19,22 @@ import {
   ScanSearch,
   Settings2
 } from 'lucide-react';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
-import { CatalogRuntimeSidebar } from '@keeco/shared/pluginUI/catalogDetail';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMonitorPerformance, useMonitorTimeline, type MonitorDays } from './monitorApi';
 import { agentKey, agentOptions, sessionHref, shortTime } from './monitorFormat';
 import { LoadMore } from './MonitorControls';
 import { Diagnostics, Trends } from './MonitorInsights';
 import { TimelineBody, isMonitorReply } from './MonitorTimeline';
-import { combineReports } from './monitorMetrics';
+import { combineReports, type Dimension } from './monitorMetrics';
 import { MonitorOverview } from './MonitorOverview';
 import { MonitorDetail } from './MonitorDetail';
+import { MonitorFilters, monitorPeriod } from './MonitorFilters';
 import './MonitorPanel.css';
+import './MonitorWorkspace.css';
 
 const views = {
   overview: [LayoutDashboard, '任务概览'],
@@ -56,6 +58,7 @@ const filters = [
 ] as const;
 type View = keyof typeof views;
 const home = {
+  calls: null,
   runId: null,
   sessionId: null,
   itemId: null,
@@ -82,15 +85,33 @@ export default function MonitorPanel({ scopeKey }: { scopeKey: string }) {
   return <MonitorContent key={scopeKey} scopeKey={scopeKey} />;
 }
 
-function MonitorNavigation({ sidebar }: { sidebar?: boolean }) {
+function MonitorNavigation({
+  filters,
+  polling,
+  history
+}: {
+  filters?: ReactNode;
+  polling?: boolean;
+  history?: boolean;
+}) {
+  const { user } = useAuth();
+  const [settings, showSettings] = useState(false);
+  const mobile = useMobileForm();
   const { link, view, state } = useMonitorRoute();
   return (
-    <div className={sidebar ? 'mon-side' : 'mon-tabs'}>
-      {sidebar && (
-        <h2>
-          <img alt="" src={new URL('../icon.svg', import.meta.url).href} width="28" height="28" />
+    <div className="mon-tabs">
+      {!mobile && (
+        <div className="mon-inline mon-brand">
+          <Link
+            aria-label={copy('返回插件')}
+            to={link({ ...home, monitorView: 'about' })}
+            state={state}
+          >
+            <ArrowLeft size={20} aria-hidden />
+          </Link>
+          <img alt="" src={new URL('../icon.svg', import.meta.url).href} width="36" height="36" />
           KeeCo Monitor
-        </h2>
+        </div>
       )}
       <nav aria-label={copy('监测视图')}>
         {(Object.keys(views) as View[]).map((key) => {
@@ -109,16 +130,62 @@ function MonitorNavigation({ sidebar }: { sidebar?: boolean }) {
         })}
       </nav>
       <nav aria-label={copy('插件设置')}>
-        <SidebarLink aria-label={copy('插件设置')} to={link({ panel: 'settings' })} state={state}>
+        {filters}
+        <Button type="text" aria-label={copy('插件设置')} onClick={() => showSettings(true)}>
           <Settings2 size={17} aria-hidden />
           <span>{copy('插件设置')}</span>
-        </SidebarLink>
-        {sidebar && (
-          <SidebarLink to="/market/plugins">
-            <ArrowLeft size={17} aria-hidden />
-            {copy('返回插件')}
-          </SidebarLink>
-        )}
+        </Button>
+        <Drawer
+          classNames={pluginDrawerSlots}
+          title={copy('插件设置')}
+          open={settings}
+          onClose={() => showSettings(false)}
+          destroyOnHidden
+          rootClassName="monitor-overlay"
+          overlaySize="standard"
+          footer={
+            <div className="mon-bar">
+              <Link to={link({ panel: 'settings' })} state={state}>
+                {copy('返回详情')}
+              </Link>
+              <Button type="primary" onClick={() => showSettings(false)}>
+                {copy('完成')}
+              </Button>
+            </div>
+          }
+        >
+          <div className="monitor-settings">
+            <p>KeeCo Monitor · {copy('当前账号')}</p>
+            <dl>
+              <dt>{copy('插件状态')}</dt>
+              <dd>{copy('已启用')}</dd>
+              {isLocalOwner(user) && (
+                <>
+                  <dt>{copy('工作区')}</dt>
+                  <dd>{copy('个人空间')}</dd>
+                </>
+              )}
+              <dt>{copy('统计范围')}</dt>
+              <dd>{copy('本人可见任务')}</dd>
+              {polling !== undefined && (
+                <>
+                  <dt>{copy('自动刷新')}</dt>
+                  <dd>
+                    {copy(polling ? '每 15 秒自动刷新' : history ? '加载历史任务时暂停' : '已暂停')}
+                  </dd>
+                </>
+              )}
+            </dl>
+            <StatusNotice tone="info">
+              {copy(
+                '任务概览仅统计你可读取的本人任务。完整记录不可用时，回复入口只展示会话中可见的事件。查看费用需要本人用量权限。'
+              )}
+            </StatusNotice>
+            <Link to={link({ panel: 'settings' })} state={state}>
+              {copy('管理插件')}
+            </Link>
+          </div>
+        </Drawer>
       </nav>
     </div>
   );
@@ -127,7 +194,6 @@ function MonitorNavigation({ sidebar }: { sidebar?: boolean }) {
 function MonitorContent({ scopeKey }: { scopeKey: string }) {
   const { params, go, view } = useMonitorRoute();
   const panel = useRef<HTMLElement>(null);
-  const sidebar = useContext(CatalogRuntimeSidebar);
   const runId = params.get('runId'),
     sessionId = params.get('sessionId'),
     itemId = params.get('itemId');
@@ -156,9 +222,14 @@ function MonitorContent({ scopeKey }: { scopeKey: string }) {
     go({ runId: run.runId, sessionId: run.sessionId, itemId: null, stage, signal: signal ?? null });
   }
   return (
-    <section ref={panel} className="keeco-monitor" aria-label={copy('任务执行监测')}>
+    <section
+      ref={panel}
+      className="keeco-monitor"
+      data-standalone={!mobile || undefined}
+      aria-label={copy('任务执行监测')}
+    >
       {chrome}
-      {sidebar && createPortal(<MonitorNavigation sidebar />, sidebar)}
+      {drill && !mobile && <MonitorNavigation />}
       {(!drill || fromDashboard) && (
         <div hidden={drill}>
           <Dashboard scopeKey={scopeKey} open={open} visible={!drill} hoisted={hoisted} />
@@ -194,7 +265,6 @@ function RunPage({
   itemId: string | null;
 }) {
   const { params, view, link, go, state } = useMonitorRoute();
-  const sidebar = useContext(CatalogRuntimeSidebar);
   const timeline = useMonitorTimeline(scopeKey, runId, true, sessionId, itemId);
   const limited = !!timeline.pages?.[0]?.conversationOnly;
   const detail = !limited && params.get('stage') === 'detail';
@@ -240,7 +310,7 @@ function RunPage({
           <Link
             to={link(home)}
             state={state}
-            aria-label={sidebar ? copy('返回{{view}}', { view: copy(views[view][1]) }) : undefined}
+            aria-label={copy('返回{{view}}', { view: copy(views[view][1]) })}
           >
             <ArrowLeft size={16} aria-hidden />
             {copy(views[view][1])}
@@ -329,11 +399,11 @@ function Dashboard({
   open: (run: MonitorRunMetrics, stage: 'detail' | 'trace', filter?: string) => void;
 }) {
   const { params, view, go } = useMonitorRoute();
-  const sidebar = useContext(CatalogRuntimeSidebar);
   const days: MonitorDays = params.get('days') === '1' ? 1 : params.get('days') === '30' ? 30 : 7;
   const [live, setLive] = useState(true);
   const report = useMonitorPerformance(scopeKey, days, live, visible);
   const agent = params.get('monitorAgent');
+  const calls = params.get('calls');
   const all = useMemo(() => combineReports(report.pages), [report.pages]);
   const agents = agentOptions(report.error ? [] : (all?.runs ?? []));
   const data = useMemo(
@@ -344,7 +414,20 @@ function Dashboard({
   const history = (report.pages?.length ?? 0) > 1 || report.more.failed;
   const polling = live && !history && !report.error;
   const onTrace = (run: MonitorRunMetrics, filter?: string) => open(run, 'trace', filter);
-  const periods = { 1: copy('近 1 天'), 7: copy('近 7 天'), 30: copy('近 30 天') };
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [dimension, setDimension] = useState<Dimension>('period');
+  const mobile = useMobileForm();
+  const filters = (
+    <Button
+      className="monitor-filter"
+      variant="outlined"
+      aria-haspopup="dialog"
+      aria-label={copy('筛选任务') + ' · ' + scopeLabel + ' · ' + monitorPeriod(days)}
+      onClick={() => setFilterOpen(true)}
+    >
+      <span>{scopeLabel}</span> · {monitorPeriod(days)} <ChevronDown size={14} aria-hidden />
+    </Button>
+  );
   const manage = view === 'overview' && (
     <Link
       className="mon-inline mon-manage"
@@ -360,20 +443,21 @@ function Dashboard({
   );
   return (
     <>
+      {!mobile && <MonitorNavigation filters={filters} polling={polling} history={history} />}
+      {filterOpen && (
+        <MonitorFilters
+          days={days}
+          close={() => setFilterOpen(false)}
+          range={{
+            agent,
+            agents,
+            apply: (value: string | null, period: MonitorDays) =>
+              go({ monitorAgent: value, days: String(period) }, true)
+          }}
+        />
+      )}
       <header className="mon-bar mon-head">
-        {!hoisted && (
-          <div className="mon-inline">
-            {!sidebar && (
-              <img
-                alt=""
-                src={new URL('../icon.svg', import.meta.url).href}
-                width="28"
-                height="28"
-              />
-            )}
-            <h1>{sidebar ? copy(views[view][1]) : 'KeeCo Monitor'}</h1>
-          </div>
-        )}
+        {!hoisted && <h1>{mobile ? 'KeeCo Monitor' : copy(views[view][1])}</h1>}
         <div className="mon-inline mon-refresh">
           {!hoisted && manage}
           <DataViewButton
@@ -402,60 +486,10 @@ function Dashboard({
             onClick={() => void report.refresh()}
             icon={<RefreshCw size={16} />}
           />
-          {(agent || agents.size > 0) && (
-            <Dropdown
-              trigger={['click']}
-              placement="bottomRight"
-              menu={{
-                selectable: true,
-                selectedKeys: [agent || 'all'],
-                style: { maxHeight: '55dvh', overflowY: 'auto', maxWidth: 'min(360px, 90vw)' },
-                items: [
-                  { key: 'all', label: copy('全部智能体') },
-                  ...Array.from(agents, ([key, { label, count }]) => ({
-                    key,
-                    label: (
-                      <span className="mon-agent-option">
-                        <span title={label}>{label}</span>
-                        <span>{count}</span>
-                      </span>
-                    )
-                  }))
-                ],
-                onClick: ({ key }) => go({ monitorAgent: key === 'all' ? null : key }, true)
-              }}
-            >
-              <DataViewButton
-                kind="picker"
-                className="mon-agent-filter"
-                aria-label={copy('筛选智能体') + ' · ' + scopeLabel}
-                icon={<Bot size={16} />}
-                title={scopeLabel}
-              >
-                <span title={scopeLabel}>{scopeLabel}</span>
-                <ChevronDown size={14} aria-hidden />
-              </DataViewButton>
-            </Dropdown>
-          )}
-          <Dropdown
-            trigger={['click']}
-            placement="bottomRight"
-            menu={{
-              selectable: true,
-              selectedKeys: [String(days)],
-              items: Object.entries(periods).map(([key, label]) => ({ key, label })),
-              onClick: ({ key }) => go({ days: key }, true)
-            }}
-          >
-            <DataViewButton kind="picker" className="mon-range" aria-label={copy('统计范围')}>
-              <CalendarDays size={15} aria-hidden />
-              {periods[days]}
-              <ChevronDown size={14} aria-hidden />
-            </DataViewButton>
-          </Dropdown>
+          {mobile && filters}
         </div>
       </header>
-      {!sidebar && <MonitorNavigation />}
+      {mobile && <MonitorNavigation />}
       <QueryState
         isLoading={report.pending}
         loadingLabel={copy('正在读取运行数据')}
@@ -464,27 +498,53 @@ function Dashboard({
         retainDataOnError={false}
         onRetry={() => void report.latest()}
         isEmpty={() => !all?.runs.length && !agent}
-        emptyDescription={copy('这段时间还没有任务记录')}
+        empty={
+          <div role="status" className="monitor-blank">
+            <Activity aria-hidden size={26} />
+            <h2>{copy('这段时间还没有任务记录')}</h2>
+            <p>{copy('切换智能体或扩大时间范围后再查看。')}</p>
+            {days < 30 ? (
+              <Button type="primary" onClick={() => go({ monitorAgent: null, days: '30' }, true)}>
+                {copy('查看近 30 天的全部任务')}
+              </Button>
+            ) : (
+              <Button type="primary" onClick={() => setFilterOpen(true)}>
+                {copy('调整筛选')}
+              </Button>
+            )}
+          </div>
+        }
       >
         {(data) => (
           <>
             {agent && !data.runs.length ? (
-              <div className="mon-empty" role="status">
+              <div className="monitor-blank" role="status">
                 {copy('已加载的任务中没有该智能体的记录')}
-                <Button type="link" onClick={() => go({ monitorAgent: null }, true)}>
-                  {copy('全部智能体')}
+                <Button type="link" onClick={() => go({ monitorAgent: null, days: null }, true)}>
+                  {copy('清除筛选')}
                 </Button>
               </div>
             ) : view === 'overview' ? (
               <MonitorOverview
-                key={JSON.stringify([days, agent])}
+                key={JSON.stringify([days, agent, calls])}
                 report={data}
+                callFilter={calls === 'model' || calls === 'tool' ? calls : undefined}
+                clearCallFilter={() => go({ calls: null }, true)}
                 onOpen={(run, filter) => (filter ? onTrace(run, filter) : open(run, 'detail'))}
               />
             ) : view === 'diagnostics' ? (
               <Diagnostics report={data} onTrace={onTrace} />
             ) : (
-              <Trends report={data} onTrace={onTrace} days={days} />
+              <Trends
+                report={data}
+                onTrace={onTrace}
+                days={days}
+                selected={dimension}
+                onCompare={(next, period) => {
+                  setDimension(next);
+                  if (period !== days) go({ days: String(period) }, true);
+                }}
+              />
             )}
             {(data.truncated ||
               data.summary.partial ||

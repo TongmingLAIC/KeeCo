@@ -20,14 +20,14 @@ const source = {
   sessionIds: ['019a77dc-57af-7000-8000-000000000002'],
   status: 'ready'
 };
-function page() {
+function page(workspace = false) {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <MemoryRouter>
         <App>
-          <ConnectedDataPage />
+          <ConnectedDataPage workspace={workspace} />
         </App>
       </MemoryRouter>
     </QueryClientProvider>
@@ -79,4 +79,33 @@ it('keeps read-only source details useful without offering removal', async () =>
   fireEvent.click(await screen.findByRole('button', { name: /产品说明.pdf/ }));
   expect(await screen.findByRole('link', { name: '产品发布讨论' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '移除资料' })).toBeNull();
+});
+
+it('opens the plugin workspace table and removes only the confirmed source from the refreshed list', async () => {
+  page(true);
+  fireEvent.click(await screen.findByRole('button', { name: /查看详情.*产品说明.pdf/ }));
+  await screen.findByRole('link', { name: '产品发布讨论' });
+  fireEvent.click(screen.getByRole('button', { name: '移除资料' }));
+  const dialog = await screen.findByRole('dialog', { name: '移除资料？' });
+  expect(mock.command).not.toHaveBeenCalled();
+  mock.get.mockResolvedValue({ items: [] });
+  fireEvent.click(within(dialog).getByRole('button', { name: '移除资料' }));
+  await screen.findByText('没有已接入资料');
+  expect(mock.command).toHaveBeenCalledWith('/api/v1/data/sources/remove', {
+    generationId: source.id
+  });
+});
+
+it('keeps the workspace table behind the drawer and restores the same details on cancel', async () => {
+  page(true);
+  const entry = await screen.findByRole('button', { name: /查看详情.*产品说明.pdf/ });
+  fireEvent.click(entry);
+  const details = await screen.findByRole('dialog', { name: source.name });
+  expect(entry.isConnected).toBe(true);
+  fireEvent.click(within(details).getByRole('button', { name: '移除资料' }));
+  const confirm = await screen.findByRole('dialog', { name: '移除资料？' });
+  fireEvent.click(within(confirm).getByRole('button', { name: '保留资料' }));
+  const restored = await screen.findByRole('dialog', { name: source.name });
+  await within(restored).findByRole('link', { name: '产品发布讨论' });
+  expect(mock.command).not.toHaveBeenCalled();
 });

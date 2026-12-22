@@ -16,16 +16,15 @@
 .mobile-home-composer
   .agent-input-composer[data-mobile-expanded]
   .agent-home-composer.agent-composer__surface {
-  min-height: min(141px, 24dvh);
-  padding: 8px 13px 13px;
-  column-gap: var(--keeco-space-1);
-  align-content: start;
+  min-height: 0;
+  padding: 8px 9px 9px;
+  column-gap: 0;
   border-radius: var(--keeco-mobile-composer-radius);
   box-shadow: var(--keeco-shadow-input);
 }
 
 .mobile-home-composer .agent-input-composer[data-mobile-expanded] .agent-composer__text-surface {
-  margin-bottom: 7px;
+  margin: 0 var(--keeco-space-1) var(--keeco-space-1);
 }
 
 .mobile-home-composer
@@ -64,53 +63,29 @@
   background: url('../../shared/assets/mobile/composer/plus.svg') center no-repeat;
 }
 
-.mobile-home-composer .agent-input-composer .agent-home-mobile-options .agent-home-model-config {
-  flex: 0 1 auto;
-  gap: 6px;
-  min-height: 37px;
-  width: max-content;
-  max-width: min(172px, 100%);
-  padding: var(--keeco-space-1) var(--keeco-space-3);
-  border-radius: var(--keeco-radius-pill);
-  background: var(--keeco-mobile-selected);
-  color: var(--keeco-mobile-accent);
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-medium);
-}
-
 .mobile-home-composer .agent-home-mobile-options {
-  container-type: inline-size;
+  gap: 0;
+  scrollbar-width: none;
 }
 
-@container (max-width: 276px) {
-  .mobile-home-composer
-    .agent-home-mobile-options:has(.agent-home-task-mode-selection)
-    .agent-home-model-config-name {
-    display: none;
+.mobile-home-composer .agent-input-composer[data-mobile] .agent-home-mobile-options button {
+  min-height: 44px;
+  min-width: var(--keeco-touch-target);
+  &:is(.agent-home-model-config, .agent-home-permission) {
+    width: var(--keeco-touch-target);
   }
-}
-
-.mobile-home-composer .agent-home-mobile-options .agent-home-model-config-name {
-  padding-inline-end: 2px;
 }
 
 .mobile-home-composer-model {
   flex: none;
-  width: 15px;
-  height: 15px;
-  mask: url('../../shared/assets/mobile/composer/sparkles.svg') center no-repeat;
+  width: 18px;
+  height: 18px;
+  mask: url('../../shared/assets/mobile/composer/sparkles.svg') center / contain no-repeat;
   background: currentColor;
 }
 
 html.theme-dark .mobile-home-composer .mobile-home-composer-plus {
   background-image: url('../../shared/assets/mobile/composer/plus-dark.svg');
-}
-
-.mobile-home-composer
-  .agent-input-composer[data-mobile]
-  .agent-home-composer-actions
-  .agent-composer__actions {
-  gap: 2px;
 }
 
 .mobile-home-composer
@@ -337,4 +312,30 @@ html.theme-dark .mobile-home-composer .mobile-home-composer-plus {
   font-size: inherit;
   font-weight: var(--keeco-weight-medium);
   color: var(--keeco-mobile-accent);
+}
+
+.mobile-session-home
+  .mobile-home-composer
+  .agent-input-composer[data-mobile]:not([data-mobile-expanded])
+  .agent-home-composer.agent-composer__surface {
+  min-height: 58px;
+  padding: 4px 6px;
+  box-shadow: var(--keeco-shadow-input);
+}
+
+.mobile-new-conversation .sess-project-context {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: var(--keeco-space-5);
+}
+
+.mobile-new-conversation .sess-project-trigger.keeco-button {
+  min-height: 44px;
+  max-width: 100%;
+  padding-inline: var(--keeco-space-4);
+  gap: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-mobile-canvas);
+  color: var(--keeco-mobile-body);
 }

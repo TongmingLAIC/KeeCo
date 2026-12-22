@@ -315,6 +315,20 @@
   height: 24px;
 }
 
+.ant-modal-root .ant-modal-wrap:has(> .keeco-overlay-floating) {
+  top: calc(var(--mobile-viewport-top, 0px) + max(12px, var(--keeco-safe-top)));
+  bottom: calc(var(--keeco-keyboard-inset) + max(12px, var(--keeco-safe-bottom)));
+}
+.keeco-overlay-floating.ant-modal .ant-modal-container {
+  max-height: calc(
+    var(--keeco-viewport-height) - max(12px, var(--keeco-safe-top)) -
+      max(12px, var(--keeco-safe-bottom))
+  );
+}
+.keeco-overlay-floating .ant-modal-body {
+  scroll-padding-block: var(--keeco-space-4);
+}
+
 /* Below the mobile breakpoint a dialog opens from the bottom, as tall as its
    content up to the top bar, and stays above the on-screen keyboard. */
 .ant-modal-root .ant-modal-wrap:has(> .keeco-overlay-sheet) {
@@ -386,7 +400,10 @@
 @media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .keeco-overlay-drawer .ant-drawer-mask,
   .ant-modal-root:has(.keeco-overlay-modal) .ant-modal-mask {
-    background: color-mix(in srgb, var(--keeco-color-media-backdrop) 24%, transparent);
+    background: var(
+      --keeco-overlay-mask,
+      color-mix(in srgb, var(--keeco-color-media-backdrop) 24%, transparent)
+    );
   }
 
   .keeco-overlay-drawer.keeco-sectioned-overlay:not(.keeco-overlay-bottom-sheet) {
@@ -466,6 +483,19 @@
   background: var(--keeco-color-success-soft);
 }
 
+.keeco-overlay-sheet .ant-modal-footer:has(> .keeco-decision-cancel:first-child:nth-last-child(2)) {
+  flex-wrap: nowrap;
+  & > .keeco-button {
+    min-width: 0;
+    min-height: 48px;
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
+    border-radius: var(--keeco-mobile-radius);
+    &:last-child {
+      flex-grow: 2;
+    }
+  }
+}
 .keeco-overlay-modal.keeco-overlay-sheet.keeco-mobile-confirm {
   .ant-modal-container {
     background: var(--keeco-mobile-paper);
@@ -499,22 +529,14 @@
     padding-block: var(--keeco-space-3);
   }
   .ant-modal-footer {
-    display: grid;
-    grid-template-columns: minmax(84px, 1fr) 3fr;
+    display: flex;
+    flex-wrap: nowrap;
     gap: var(--keeco-space-3);
     border: 0;
     padding-block: var(--keeco-space-3) 0;
     .keeco-button {
-      height: 46px;
-      border-radius: var(--keeco-mobile-radius);
       border: 0;
-      background: var(--keeco-mobile-selected);
-      color: var(--keeco-mobile-accent);
       font-weight: var(--keeco-weight-medium);
-      &:last-child {
-        background: var(--keeco-mobile-gradient);
-        color: var(--keeco-color-on-media);
-      }
     }
   }
   &:has(.keeco-confirm-symbol[data-tone='danger']) .ant-modal-footer .keeco-button:last-child {

@@ -1,5 +1,19 @@
 import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
-import { localPathSearchAccess } from '@keeco/plugins/workspace-files/local-path-search';
+import { localPathSearchAccess } from '@keeco/plugins/system-shared/local-path-search';
+import {
+  desktopFileTools,
+  isDesktopFileTool,
+  localFileDefinition,
+  projectFileDeclaration,
+  workspaceFileDeclaration
+} from '@keeco/plugins/workspace-files';
+import {
+  applicationPolicyCapability,
+  isBoundResourceRead,
+  supportsPeerProjectFileCall
+} from '../packages/execution-plane/src/application-permission-port.js';
+import { taskModeAllowsTool } from '../packages/execution-plane/src/harness/task-mode.js';
+import { isWebApplicationTool } from '../packages/execution-plane/src/web-application-call.js';
 import { localizedText, parseConnectorCapability } from '@keeco/contracts';
 import { expect, it, vi } from 'vitest';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
@@ -10,7 +24,9 @@ import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
 import { agentRuntimeTools, extendEvidencePageSchema } from '@keeco/plugins/sessions';
 import {
   CapabilityPermissions,
+  builtinCapabilityProvider,
   createRunToolApprovalPolicy,
+  createSessionApprovalPolicy,
   permissionDigest,
   type CapabilityPermissionStorage
 } from '@keeco/execution-plane';
@@ -76,14 +92,8 @@ async function fixture(
         }
       }))
     ),
-    policies: vi.fn(async (ids: string[]) =>
-      ids.map((id) => ({
-        capability: id,
-        tenant_id: 'tenant',
-        allow_use: !blocked.has(id),
-        allow_delegation: true,
-        allow_persistent: true
-      }))
+    resourceAccess: vi.fn(async (ids: string[]) =>
+      ids.filter((id) => !blocked.has(id)).map((capability) => ({ capability, tenantId: 'tenant' }))
     ),
     updateSettings: vi.fn(),
     executors: vi.fn(),
@@ -91,10 +101,14 @@ async function fixture(
     getRun: vi.fn()
   };
   const permissions = new CapabilityPermissions(storage, () => definitions);
+  const localSourceRoot = vi.fn(async (): Promise<string | null> => null);
+  const canUseDesktopFileTool = vi.fn((_id: string) => true);
   const native = new NativeAgentTools({
     store: new InMemoryRunStore(),
     permissions,
     sessionFileScope,
+    localSourceRoot,
+    canUseDesktopFileTool,
     canSearchLocalPaths,
     ...(sourceToolDeferral ? { sourceToolDeferral } : {})
   });
@@ -120,6 +134,8 @@ async function fixture(
     permissions,
     native,
     discover,
+    localSourceRoot,
+    canUseDesktopFileTool,
     tool,
     block: (...capabilities: string[]) => {
       for (const id of capabilities.length ? capabilities : definitions.map((item) => item.id))
@@ -127,6 +143,78 @@ async function fixture(
     }
   };
 }
+
+it('reads only the selected live domain once per search and rechecks authority on every call', async () => {
+  const { run } = await evidenceFixture();
+  const rows = (['agent', 'skill'] as const).map((kind) => ({
+    kind,
+    id: kind,
+    digest: 'digest-' + kind,
+    name: kind,
+    description: ''
+  }));
+  run.status = 'running';
+  run.barrier = { active: false } as typeof run.barrier;
+  run.binding = {
+    ...run.binding!,
+    catalogCandidates: rows,
+    workspaceSkillDiscovery: true,
+    skills: [],
+    tools: ['catalog.consult', 'skill.read'].map((capability) => ({
+      capability,
+      capabilityVersion: '1',
+      operations: [],
+      plugin: null
+    }))
+  };
+  const store = new InMemoryRunStore();
+  const revalidate = vi.spyOn(store, 'revalidateSessionRun').mockResolvedValue({ ok: true });
+  const workspace = vi.fn(async () => []);
+  const runtimeCatalog = vi.fn(async () => rows);
+  const discoverable = vi.fn(async (_run: unknown, ids: readonly string[]) => new Set(ids));
+  const native = new NativeAgentTools({
+    store,
+    runtimeCatalog,
+    workspaceSkills: () => workspace,
+    permissions: { discoverable } as unknown as CapabilityPermissions,
+    searchAssets: async () => ({ items: [], hasMore: false, unavailableSources: [] })
+  });
+  const tools = agentRuntimeTools({ store, catalog: native });
+  const search = (name: string) => tools.find((tool) => tool.id === name)!.run({}, run);
+  try {
+    expect(await search('agent.search')).toMatchObject({
+      items: [{ kind: 'agent', use: { tool: 'catalog.consult' } }]
+    });
+    expect(runtimeCatalog).toHaveBeenCalledExactlyOnceWith(
+      run.binding.principal,
+      run.binding.model,
+      'agent'
+    );
+    expect(workspace).not.toHaveBeenCalled();
+    expect(await search('skill.search')).toMatchObject({
+      items: [{ kind: 'skill', use: { tool: 'skill.read' } }]
+    });
+    expect(runtimeCatalog).toHaveBeenCalledTimes(2);
+    expect(runtimeCatalog).toHaveBeenLastCalledWith(
+      run.binding.principal,
+      run.binding.model,
+      'skill'
+    );
+    expect(workspace).toHaveBeenCalledTimes(1);
+    expect(discoverable).toHaveBeenCalledTimes(2);
+    runtimeCatalog.mockResolvedValueOnce(rows.map((row) => ({ ...row, digest: 'changed' })));
+    expect(await search('agent.search')).toMatchObject({ items: [] });
+    revalidate.mockResolvedValueOnce({
+      ok: false,
+      reason: 'session_authorization_revoked',
+      message: 'revoked'
+    });
+    await expect(search('agent.search')).rejects.toThrow('session_authorization_revoked');
+    expect(runtimeCatalog).toHaveBeenCalledTimes(3);
+  } finally {
+    await native.close();
+  }
+});
 
 it('requires the exact sealed evidence schema and a live grant at approval', async () => {
   const f = await fixture('agent.result');
@@ -219,6 +307,173 @@ it('offers workspace operations only while the session has an authorized directo
   }
 });
 
+function desktopOwner(f: Awaited<ReturnType<typeof fixture>>, ownerId: string) {
+  const principal = {
+    ...f.run.input.principal!,
+    source: 'trusted-local' as const,
+    localOwnerAuthentication: {
+      kind: 'local-owner' as const,
+      ownerId,
+      deviceId: 'device',
+      proof: {
+        kind: 'loopback' as const,
+        channel: 'trusted-host' as const,
+        verifiedAt: new Date().toISOString()
+      }
+    }
+  };
+  f.run.input.principal = principal;
+  f.run.binding = { ...f.run.binding!, principal };
+  return principal;
+}
+
+it('limits desktop file tools to a versioned workspace path and a trusted native dispatch', async () => {
+  const invoke = vi.fn(async () => ({ status: 'opened' }));
+  const tools = desktopFileTools(invoke);
+  expect(tools.map((tool) => tool.id)).toEqual([
+    'os.files.inspect',
+    'os.files.open',
+    'os.files.reveal',
+    'os.share.file'
+  ]);
+  expect(isDesktopFileTool('os.files.delete')).toBe(false);
+  const args = { path: '资料/报告.pdf', expectedVersion: 2 };
+  const f = await fixture('os.files.inspect', 'os.share.file');
+  try {
+    f.run.executionKind = 'harness';
+    const principal = desktopOwner(f, 'local-owner');
+    const dispatch = {
+      callId: 'item',
+      native: {
+        kind: 'native-tool' as const,
+        runId: f.run.id,
+        callId: 'tool:item',
+        attemptId: 'attempt',
+        generation: 1,
+        writerFence: 'writer',
+        bindingDigest: 'digest',
+        runtimeSessionId: 'runtime'
+      }
+    };
+    for (const tool of tools) {
+      const { id, schema } = tool;
+      const inspect = id === 'os.files.inspect';
+      expect(isDesktopFileTool(id)).toBe(true);
+      expect(tool.sideEffect).toBe(inspect ? 'none' : 'external-unknown');
+      expect(taskModeAllowsTool('plan', { sideEffect: tool.sideEffect })).toBe(inspect);
+      expect(builtinCapabilityOwner(id)).toBe('desktop-files');
+      expect(builtinCapabilityProvider({ name: id })?.id).toBe('@keeco/desktop-files');
+      expect(isWebApplicationTool(id)).toBe(false);
+      expect(supportsPeerProjectFileCall(id)).toBe(false);
+      expect(applicationPolicyCapability(id)).toBe('sessions.files.read');
+      expect(workspaceFileDeclaration(id)?.resourcePermission).toBe('projects.files.read');
+      expect(isBoundResourceRead(id)).toBe(inspect);
+      expect(schema.safeParse({ path: args.path }).success).toBe(true);
+      for (const invalid of [
+        { path: '../private' },
+        { path: '/etc/passwd' },
+        { path: 'C:/other' },
+        { expectedVersion: 0 },
+        { expectedVersion: 1.5 },
+        { sessionId: 'other' },
+        { projectId: 'other' },
+        { recipient: 'somebody' }
+      ])
+        expect(schema.safeParse({ ...args, ...invalid }).success).toBe(false);
+      await expect(tool.run(args, f.run)).rejects.toThrow('desktop_file_session_required');
+      await tool.run(args, f.run, undefined, dispatch);
+      expect(invoke).toHaveBeenLastCalledWith(id, args, f.run, undefined, dispatch);
+    }
+    invoke.mockClear();
+    const share = () => tools.at(-1)!.run(args, f.run, undefined, dispatch);
+    f.run.input.principal = { ...principal, source: 'http-session' };
+    await expect(share()).rejects.toThrow('desktop_file_session_required');
+    f.run.input.principal = {
+      ...principal,
+      peerAccess: {
+        pairingId: 'pair',
+        grantId: 'grant',
+        revision: 1,
+        deviceId: 'phone',
+        sessionId: 'session'
+      }
+    };
+    await expect(share()).rejects.toThrow('desktop_file_session_required');
+    f.run.input.principal = {
+      ...principal,
+      delegatedBy: { source: 'trusted-local', subject: principal.subject }
+    };
+    await expect(share()).rejects.toThrow('desktop_file_session_required');
+    f.run.input.principal = principal;
+    f.run.parentRunId = 'parent';
+    await expect(share()).rejects.toThrow('desktop_file_session_required');
+    expect(invoke).not.toHaveBeenCalled();
+  } finally {
+    await f.native.close();
+  }
+});
+
+it('loads desktop file tools only for a live local folder and an enabled OS provider', async () => {
+  const files = 'os.files.inspect',
+    share = 'os.share.file';
+  const f = await fixture(files, share);
+  try {
+    f.run.executionKind = 'harness';
+    f.enabled.add(share);
+    const request = { names: [files, share] };
+    await expect(f.discover(request)).rejects.toThrow('Only tools currently available');
+    desktopOwner(f, 'local-owner');
+    await expect(f.discover(request)).rejects.toThrow('Only tools currently available');
+    expect(f.canUseDesktopFileTool).not.toHaveBeenCalled();
+    f.localSourceRoot.mockResolvedValue('folder');
+    await expect(f.discover(request)).resolves.toMatchObject({ loadedTools: [files, share] });
+    f.canUseDesktopFileTool.mockImplementation((id) => id !== share);
+    await expect(f.discover({ names: [share] })).rejects.toThrow('Only tools currently available');
+    await expect(f.discover({ names: [files] })).resolves.toMatchObject({ loadedTools: [files] });
+    f.localSourceRoot.mockResolvedValue(null);
+    await expect(f.discover({ names: [files] })).rejects.toThrow('Only tools currently available');
+  } finally {
+    await f.native.close();
+  }
+});
+
+it('discovers definitions on demand only for a live local source folder', async () => {
+  const { id, schema } = localFileDefinition;
+  const args = { path: 'src/page.tsx', expectedVersion: 1, line: 4, column: 3 };
+  expect(schema.safeParse(args).success).toBe(true);
+  for (const extra of [
+    { path: '../page.tsx' },
+    { expectedVersion: 0 },
+    { line: 0 },
+    { column: 0 },
+    { projectId: 'other' }
+  ])
+    expect(schema.safeParse({ ...args, ...extra }).success).toBe(false);
+  expect(isWebApplicationTool(id)).toBe(false);
+  expect(supportsPeerProjectFileCall(id)).toBe(false);
+  expect(projectFileDeclaration('project.files.definition')).toBeUndefined();
+  let reason: string | undefined;
+  const f = await fixture(id, 'files.read', async () => reason);
+  const request = { names: [id] };
+  try {
+    f.run.executionKind = 'harness';
+    desktopOwner(f, 'local-owner');
+    await expect(f.discover(request)).rejects.toThrow('Only tools currently available');
+    f.localSourceRoot.mockResolvedValue('folder');
+    await expect(f.discover(request)).resolves.toMatchObject({ loadedTools: [id] });
+    reason = 'Complete the pending analysis.';
+    await expect(f.discover(request)).resolves.toMatchObject({
+      loadedTools: [],
+      nextAction: reason
+    });
+    reason = undefined;
+    f.run.parentRunId = 'parent';
+    await expect(f.discover(request)).rejects.toThrow('Only tools currently available');
+  } finally {
+    await f.native.close();
+  }
+});
+
 it('loads local name search only for the desktop owner or its resident installation in the private home session', async () => {
   const home = { ...AGENT_IDS, ownerId: 'local-owner', ownerUserId: 'owner' };
   const folders = { canSearchPaths: vi.fn(async () => true) };
@@ -226,6 +481,9 @@ it('loads local name search only for the desktop owner or its resident installat
     tenant === 'tenant' && session === 'session' ? home : null
   );
   const search = { names: ['local.paths.search'] };
+  expect(builtinCapabilityOwner(search.names[0]!)).toBe('desktop-files');
+  expect(isWebApplicationTool(search.names[0]!)).toBe(false);
+  expect(supportsPeerProjectFileCall(search.names[0]!)).toBe(false);
   const f = await fixture(
     search.names[0]!,
     'files.read',
@@ -234,22 +492,7 @@ it('loads local name search only for the desktop owner or its resident installat
     localPathSearchAccess(folders, residentFor)
   );
   try {
-    const principal = {
-      ...f.run.input.principal!,
-      source: 'trusted-local' as const,
-      localOwnerAuthentication: {
-        kind: 'local-owner' as const,
-        ownerId: home.ownerId,
-        deviceId: 'device',
-        proof: {
-          kind: 'loopback' as const,
-          channel: 'trusted-host' as const,
-          verifiedAt: new Date().toISOString()
-        }
-      }
-    };
-    f.run.input.principal = principal;
-    f.run.binding = { ...f.run.binding!, principal };
+    const principal = desktopOwner(f, home.ownerId);
     await expect(f.discover(search)).resolves.toMatchObject({ loadedTools: search.names });
     const agent = {
       ...AGENT_IDS,
@@ -260,7 +503,7 @@ it('loads local name search only for the desktop owner or its resident installat
       behaviorDigest: RELEASE_DIGESTS.behavior,
       compilerVersion: '1'
     };
-    f.run.binding = { ...f.run.binding, agent };
+    f.run.binding = { ...f.run.binding!, agent };
     await expect(f.discover(search)).resolves.toMatchObject({ loadedTools: search.names });
     for (const field of ['ownerId', 'ownerUserId', 'agentId', 'installationId'] as const) {
       residentFor.mockResolvedValueOnce({ ...home, [field]: 'other' });
@@ -437,8 +680,18 @@ it('continues searching after a denied best match without authorizing unrelated 
       loadedTools: ['workspace.files.read'],
       hasMore: false
     });
-    expect(f.storage.policies).toHaveBeenCalledWith(['files.read'], ['tenant']);
-    expect(f.storage.policies).toHaveBeenCalledWith(['workspace.files.read'], ['tenant']);
+    expect(f.storage.resourceAccess).toHaveBeenCalledWith(
+      ['files.read'],
+      ['tenant'],
+      'account',
+      f.run
+    );
+    expect(f.storage.resourceAccess).toHaveBeenCalledWith(
+      ['workspace.files.read'],
+      ['tenant'],
+      'account',
+      f.run
+    );
     expect(f.storage.settings).not.toHaveBeenCalled();
   } finally {
     await f.native.close();
@@ -610,6 +863,61 @@ it('allows interactive automation lookups without a grant and rechecks denial at
     await f.native.close();
   }
 });
+
+it.each([
+  { id: 'tools.load', args: { query: 'web search fetch public webpage' }, effect: 'none' },
+  { id: 'session.question', args: { question: '哪个集市？' }, effect: 'idempotent' },
+  { id: 'agent.plan', args: {}, effect: 'idempotent' },
+  { id: 'genui.publish', args: {}, effect: 'idempotent' }
+] as const)(
+  'allows bound $id in a live session without granting enterprise resource use',
+  async ({ id, args, effect }) => {
+    const f = await fixture(id, 'web.search');
+    try {
+      f.run.input.approvalMode = 'on_risk';
+      const definition = f.definitions[0]!;
+      definition.sideEffect = effect;
+      definition.provider = builtinCapabilityProvider({ name: id })!;
+      vi.mocked(f.storage.resourceAccess).mockResolvedValue([]);
+      vi.mocked(f.storage.getRun).mockResolvedValue(f.run);
+      const approve = createRunToolApprovalPolicy(
+        { getRun: f.storage.getRun, revalidateSessionRun: async () => ({ ok: true as const }) },
+        createSessionApprovalPolicy({}),
+        f.permissions,
+        permissionControl
+      );
+      const decide = () =>
+        approve({
+          runId: f.run.id,
+          tenantId: f.run.tenantId,
+          capabilityId: id,
+          toolName: id,
+          arguments: args,
+          toolSchema: definition.schema,
+          sideEffect: effect,
+          signal: new AbortController().signal
+        });
+      expect(await decide()).toMatchObject({ kind: 'allow' });
+      await expect(f.permissions.assertCall(f.run, id, args)).resolves.toMatchObject({
+        capability: id
+      });
+      expect(await f.permissions.discoverable(f.run, [id, 'web.search'])).toEqual(new Set([id]));
+      expect(await f.permissions.offer(f.run, 'web.search', {})).toBeNull();
+      await expect(f.discover({ names: ['web.search'] })).rejects.toThrow(
+        'Only tools currently available'
+      );
+
+      const binding = f.run.binding!;
+      f.run.binding = { ...binding, tools: [] };
+      expect(await decide()).toMatchObject({ kind: 'deny' });
+      f.run.binding = binding;
+      vi.mocked(f.storage.identity).mockResolvedValueOnce({ accountId: 'account', contexts: [] });
+      expect(await decide()).toMatchObject({ kind: 'deny' });
+    } finally {
+      await f.native.close();
+    }
+  }
+);
 
 it('keeps trusted conversation discovery available without a global grant despite a historical disable of session foundations', async () => {
   const f = await fixture();

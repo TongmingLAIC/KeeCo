@@ -111,7 +111,7 @@ writeFileSync(
     platform: 'ios',
     version: info.CFBundleShortVersionString,
     build: info.CFBundleVersion,
-    origin: info.KeeCoUpdateOrigin || 'https://platform.tlaic.ac.cn',
+    origin: info.KeeCoUpdateOrigin || 'https://keeco.tlaic.ac.cn',
     ...(info.KeeCoUpdateChannel && { channel: info.KeeCoUpdateChannel })
   }) + '\n'
 );

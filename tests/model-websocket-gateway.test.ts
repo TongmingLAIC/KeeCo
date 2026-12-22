@@ -131,7 +131,10 @@ async function fixture(pcm24k = false) {
       }
     }
   };
-  const keys = new GatewayKeyService(new InMemoryGatewayApiKeyStore());
+  const keys = new GatewayKeyService(new InMemoryGatewayApiKeyStore(), {
+    secrets: new SecretsBox({ masterKey: generateMasterKey() })
+  });
+  const modelId = 'atlas-live/atlas-1';
   const issue = (endpoint: string) =>
     keys.create({ ...actor, name: 'test', scopes: { models: [model.id], endpoints: [endpoint] } });
   const key = await issue('model.realtime');
@@ -139,7 +142,9 @@ async function fixture(pcm24k = false) {
   await app.register(websocket);
   registerRealtimeGateway(app, MODEL_REALTIME_KEY_PATH, {
     ...resources,
-    resolveActor: gatewayKeyAdmission(keys),
+    resolveActor: gatewayKeyAdmission(keys, async () => [
+      { id: model.id, modelId, name: model.name ?? modelId, provider: provider.name }
+    ]),
     dial
   });
   registerRealtimeGateway(app, MODEL_REALTIME_PATH, {
@@ -154,7 +159,9 @@ async function fixture(pcm24k = false) {
   });
   const connect = (token: string | null = key.token) =>
     app.injectWS(
-      (token === null ? MODEL_REALTIME_PATH : MODEL_REALTIME_KEY_PATH) + '?model=' + model.id,
+      token === null
+        ? MODEL_REALTIME_PATH + '?model=' + model.id
+        : MODEL_REALTIME_KEY_PATH + '?model=' + modelId,
       {
         headers: {
           'sec-websocket-protocol': MODEL_REALTIME_PROTOCOL,

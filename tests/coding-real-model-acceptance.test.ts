@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { codingScenarios, runCodingAcceptance } from '../scripts/acceptance/coding-real-model.js';
+import { manifestBoundaryProbe as probe } from '../scripts/acceptance/coding-manifest-scenario.js';
 import { manifestSolution } from './fixtures/coding-manifest-solution.js';
 import {
   discussionMarker,
@@ -46,7 +47,12 @@ it.each([
     let baselineCall: string | undefined;
     let requestedReview = false;
     let requestedSnapshotGit = false;
+    let planned = false,
+      incompleteAttempt = false;
     let submittedShortGoal = false;
+    const retryPatch = mode === 'metadata-only' || mode === 'stale-diff';
+    let patchStep = 0;
+    let behaviorStep = 0;
     let nextPatchRead: Record<string, unknown> | undefined;
     const calls: { tools: boolean; status: string; tokens: number | null }[] = [];
     const changed =
@@ -62,19 +68,17 @@ it.each([
   return result;
 }\n`;
     const stopped = new AbortController();
+    const hiddenSegment = "entry.path.split('/').some(part => part.startsWith('.'))";
+    const hiddenRoot = "entry.path.startsWith('.')";
     const implementations: Record<string, string> =
       scenarioId === 'ranges'
         ? { 'ranges.mjs': changed }
         : {
             ...manifestSolution,
-            ...(mode === 'manifest-partial'
-              ? {
-                  'src/manifest.mjs': manifestSolution['src/manifest.mjs']!.replace(
-                    "entry.path.split('/').some(part => part.startsWith('.'))",
-                    "entry.path.startsWith('.')"
-                  )
-                }
-              : {})
+            'src/manifest.mjs': manifestSolution['src/manifest.mjs']!.replace(
+              hiddenSegment,
+              hiddenRoot
+            )
           };
     const paths = scenario.mutablePaths;
     const indexStep = 4 + 3 * paths.length;
@@ -96,7 +100,10 @@ it.each([
           return;
         }
         calls.push({ tools: true, status: 'succeeded', tokens: 10 });
-        const emitPrelude = (operation?: [string, object]) => {
+        const emitPrelude = (
+          operation?: [string, object],
+          callId = `mixed-${officeStep}-${inspectStep}`
+        ) => {
           if (operation)
             expect(
               body.tools.map((t: { function: { name: string } }) => t.function.name)
@@ -106,7 +113,7 @@ it.each([
                 tool_calls: [
                   {
                     index: 0,
-                    id: `mixed-${officeStep}-${inspectStep}`,
+                    id: callId,
                     type: 'function',
                     function: {
                       name: operation[0].replaceAll('.', '_'),
@@ -147,7 +154,10 @@ it.each([
               return row as NonNullable<typeof officeVersion>;
             return Object.values(row).map(findVersion).find(Boolean);
           };
-          if (officeStep >= 2) officeVersion = findVersion(lastTool?.content) ?? officeVersion;
+          if (officeStep >= 2) {
+            officeVersion = findVersion(withoutToolReceipt(lastTool.content));
+            expect(officeVersion?.version).toBe(officeStep - 1);
+          }
           const operations: ([string, object] | undefined)[] = [
             ['tools.load', { names: ['office.use'] }],
             [
@@ -223,6 +233,94 @@ it.each([
         const last = body.messages
           .filter((message: { role: string }) => message.role === 'tool')
           .at(-1);
+        if (mode === 'manifest-correct' && step === 1 && !planned) {
+          planned = true;
+          emitPrelude(
+            [
+              'agent.plan',
+              {
+                steps: [
+                  {
+                    text: '联动修复清单生成逻辑并验证结果',
+                    status: 'in_progress',
+                    editPaths: paths
+                  }
+                ]
+              }
+            ],
+            'initial-plan'
+          );
+          return;
+        }
+        if (mode === 'manifest-correct' && step === 3 + paths.length) {
+          if (!incompleteAttempt) {
+            incompleteAttempt = true;
+            expect(JSON.stringify(body.messages)).toContain(
+              `Planned saves with receipts in this run: 1/${paths.length}`
+            );
+            emitPrelude(
+              [
+                'agent.finish',
+                { status: 'completed', completedStepIndexes: [0], summary: '已完成。' }
+              ],
+              'premature-finish'
+            );
+            return;
+          }
+          expect(last.content).toContain('No confirmed save for planned files');
+          expect(last.content).toContain(paths[1]);
+        }
+        if (mode === 'manifest-correct' && step === 3 + 2 * paths.length) {
+          const path = 'src/manifest.mjs';
+          const receipt = () => JSON.parse(withoutToolReceipt(last.content));
+          switch (behaviorStep++) {
+            case 0:
+              expect(receipt().result.exitCode).toBe(0);
+              expect(receipt().executionContext.note).toContain('verifyBehavior');
+              return emitPrelude(['project.process.run', probe], 'probe');
+            case 1:
+              expect(receipt().result.exitCode).toBe(1);
+              return emitPrelude(
+                [
+                  'agent.finish',
+                  { status: 'completed', completedStepIndexes: [0], summary: '公开测试通过。' }
+                ],
+                'probe-finish'
+              );
+            case 2:
+              expect(last.content).toContain('No passing test receipt');
+              return emitPrelude(['workspace.files.read', { path }], 'reread');
+            case 3:
+              return emitPrelude(
+                [
+                  'workspace.files.edit',
+                  {
+                    path,
+                    expectedVersion: receipt().file.version,
+                    oldString: hiddenRoot,
+                    newString: hiddenSegment
+                  }
+                ],
+                'fix-hidden'
+              );
+            case 4:
+              expect(receipt().replacements).toBe(1);
+              return emitPrelude(['project.process.run', probe], 'retry-probe');
+            case 5:
+              expect(receipt().retry).toMatchObject({ outcome: 'passed', inputsChanged: true });
+              return emitPrelude(
+                ['project.process.run', { command: scenario.testCommand, timeoutMs: 10000 }],
+                'retest'
+              );
+            case 6:
+              expect(receipt().result.exitCode).toBe(0);
+          }
+        }
+        if (mode === 'correct' && step === 3) {
+          const { nextReads } = JSON.parse(withoutToolReceipt(last.content)).executionContext;
+          expect(nextReads).toHaveLength(1);
+          expect(nextReads[0].arguments.path).toBe('ranges.test.mjs');
+        }
         if (mode === 'snapshot-git-recovery' && step === 5) {
           if (!requestedSnapshotGit) {
             requestedSnapshotGit = true;
@@ -273,7 +371,8 @@ it.each([
             )
             .map((entry: { callId: string }) => entry.callId);
         if (step === indexStep) {
-          expect(sourceCalls).toHaveLength(1 + paths.length);
+          if (mode === 'manifest-correct') sourceCalls = sourceCalls.slice(0, paths.length + 2);
+          expect(sourceCalls).toHaveLength((mode === 'manifest-correct' ? 2 : 1) + paths.length);
           // The index is newest first. The baseline test predates any later
           // failed Git command; do not relabel that failure as the baseline.
           baselineCall = JSON.parse(withoutToolReceipt(last.content)).calls.findLast(
@@ -287,6 +386,28 @@ it.each([
               entry.goalObservationEligible
           )?.callId;
           expect(baselineCall).toBeTruthy();
+        }
+        if (retryPatch && step === indexStep + 1 && patchStep > 0) {
+          if (patchStep === 1) {
+            expect(last.content).toContain('Git verification needs a complete git.diff');
+            patchStep++;
+            emitPrelude(['git.diff', { path: paths[0] }], 'inspect-patch');
+            return;
+          }
+          if (patchStep === 2) {
+            expect(JSON.parse(withoutToolReceipt(last.content)).patch).toContain('mergeRanges');
+            patchStep++;
+            emitPrelude(['agent.result', { part: 'index' }], 'inspect-receipts');
+            return;
+          }
+          const index = JSON.parse(withoutToolReceipt(last.content)).calls;
+          sourceCalls = ['project.process.run', 'git.diff'].map(
+            (tool) =>
+              index.find(
+                (entry: { tool: string; goalEvidenceEligible: boolean }) =>
+                  entry.tool === tool && entry.goalEvidenceEligible
+              ).callId
+          );
         }
         const operations = [
           [
@@ -325,7 +446,18 @@ it.each([
               : (['git.diff', nextPatchRead ?? { path }] as const)
           ),
           ['agent.result', { part: 'index' }],
-          ['agent.plan', { steps: [{ text: '交付已验收结果', status: 'in_progress' }] }],
+          [
+            'agent.plan',
+            {
+              steps: [
+                {
+                  text: '交付已验收结果',
+                  status: 'in_progress',
+                  ...(mode === 'manifest-correct' ? { editPaths: paths } : {})
+                }
+              ]
+            }
+          ],
           [
             'agent.finish',
             {
@@ -346,6 +478,11 @@ it.each([
           ]
         ] as const;
         const ordered: (readonly [string, unknown])[] = [...operations];
+        if (retryPatch && step === indexStep + 1 && patchStep === 0) {
+          patchStep++;
+          emitPrelude(['agent.finish', operations.at(-1)![1]], 'premature-git');
+          return;
+        }
         if (mode === 'stale-diff') {
           // Observe the real, empty initial diff, then edit. A tool name alone
           // must not prove that the final code changes were actually read.
@@ -421,9 +558,10 @@ it.each([
         {
           evidence,
           provenance: 'protocol-fixture',
+          ...(mode === 'correct' ? { maxWakes: 1 } : {}),
           // A Goal following an ordinary turn may wait for the normal 30s
           // busy-session retry; do not shorten the product scheduler here.
-          timeoutMs: mixed ? 60000 : 20000,
+          timeoutMs: mixed ? 60000 : mode === 'manifest-correct' ? 40000 : 20000,
           signal: stopped.signal,
           compactContext: mode.startsWith('compaction'),
           scenario: scenarioId,
@@ -444,24 +582,19 @@ it.each([
           'mixed',
           'review-then-diff',
           'snapshot-git-recovery',
+          'metadata-only',
+          'stale-diff',
           'goal-objective-retry'
         ].includes(mode)
       );
       expect(report.scenario).toBe(scenarioId);
-      if (mode === 'goal-objective-retry') {
+      if (mode === 'goal-objective-retry' || retryPatch || mode === 'manifest-correct') {
         expect(
           report.tools.filter((tool) => tool.name === 'agent.finish').map((tool) => tool.outcome)
-        ).toEqual(['failed', 'succeeded']);
-        expect(report.executions).toHaveLength(2);
-      }
-      if (mode === 'metadata-only' || mode === 'stale-diff') {
-        expect(report.goalStatus).toBe('complete');
-        expect(report.failure).toBe(
-          mode === 'metadata-only'
-            ? 'real file read, versioned edit and diff receipts'
-            : 'model inspected the complete final diff for ranges.mjs'
+        ).toEqual(
+          mode === 'manifest-correct' ? ['failed', 'failed', 'succeeded'] : ['failed', 'succeeded']
         );
-        expect(report.independentExitCode).toBeNull();
+        expect(report.executions).toHaveLength(mode === 'manifest-correct' ? 5 : 2);
       }
       if (mixed) {
         expect(report.stages).toHaveLength(2);

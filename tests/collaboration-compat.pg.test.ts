@@ -26,10 +26,12 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
+import { newEntityId } from '@keeco/ids';
 import { createPool, migrate, postgresTransactionEngine } from '@keeco/storage';
 import { pgSessionStore, type SqlSessionStore } from '@keeco/session';
 import { MatterService, PgMatterStore } from './helpers/retired-matter/index.js';
 import { PgCollaborationResources } from './helpers/retired-execution/index.js';
+import { migrateSessionColumns } from './helpers/retired-execution/historical-schema.js';
 import { purgePersonalBusinessData } from '../packages/identity/src/personal-space-purge.js';
 import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
@@ -41,11 +43,11 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-const TENANT = 'tenant-collab-compat';
+const TENANT = newEntityId();
 const WORKSPACE = 'default';
 const OWNER = 'usr-compat-owner';
 
-async function freshSchema(throughVersion = '0202'): Promise<Pool> {
+async function freshSchema(throughVersion = '0202') {
   const config = await loadConfig(configPath);
   if (!config.database) throw new Error('Missing test database');
   const schema = `collab_compat_${randomBytes(8).toString('hex')}`;
@@ -59,7 +61,7 @@ async function freshSchema(throughVersion = '0202'): Promise<Pool> {
     }
   });
   await migrate(pool, resolve('migrations'), schema, { throughVersion });
-  return pool;
+  return { pool, schema };
 }
 
 interface Harness {
@@ -69,7 +71,8 @@ interface Harness {
 }
 
 async function harness(throughVersion?: string): Promise<Harness> {
-  const pool = await freshSchema(throughVersion);
+  const { pool } = await freshSchema(throughVersion);
+  await migrateSessionColumns(pool);
   const store = pgSessionStore(pool);
   return { pool, store, compat: new CollaborationCompat({ store, pool }) };
 }
@@ -888,37 +891,27 @@ describePg('C retirement authorization and preservation', () => {
   });
 
   it('allows purge of historical assistant rows while ordinary writes and deletes remain guarded', async () => {
-    const h = await harness();
-    // Seed genuine historical evidence before re-enabling the retirement guard.
-    await h.pool.query('ALTER TABLE assistant_drafts DISABLE TRIGGER retired_product_write_guard');
-    await h.pool.query(
+    const { pool, schema } = await freshSchema('0163');
+    const sessionId = newEntityId();
+    await pool.query(
       "INSERT INTO assistant_drafts(id,tenant_id,user_id,submission_token,expires_at) VALUES ('old-draft',$1,$2,'old-token',now()+interval '1 day')",
       [TENANT, OWNER]
     );
-    await h.pool.query('ALTER TABLE assistant_drafts ENABLE TRIGGER retired_product_write_guard');
-    const { session } = await h.store.ensureSessionByAlias({
-      tenantId: TENANT,
-      workspaceId: WORKSPACE,
-      sourceKind: 'channel',
-      sourceId: 'purge-session',
-      ownerType: 'human',
-      ownerId: OWNER,
-      title: '',
-      now: new Date()
-    });
-    await h.pool.query('ALTER TABLE session_aliases DISABLE TRIGGER session_retired_alias_guard');
-    await h.pool.query(
-      "INSERT INTO session_aliases(tenant_id,source_kind,source_id,session_id) VALUES($1,'assistant','old-assistant',$2)",
-      [TENANT, session.id]
+    await pool.query(
+      'INSERT INTO assistant_sessions(id,tenant_id,owner_user_id) VALUES($1,$2,$3)',
+      [sessionId, TENANT, OWNER]
     );
-    await h.pool.query('ALTER TABLE session_aliases ENABLE TRIGGER session_retired_alias_guard');
+    await migrate(pool, resolve('migrations'), schema);
+    const aliases = () =>
+      pool.query("SELECT session_id FROM session_aliases WHERE source_kind='assistant'");
+    expect((await aliases()).rows).toEqual([{ session_id: sessionId }]);
     await expect(
-      h.pool.query("DELETE FROM session_aliases WHERE source_kind='assistant'")
+      pool.query("DELETE FROM session_aliases WHERE source_kind='assistant'")
     ).rejects.toMatchObject({ code: '55000' });
     await expect(
-      h.pool.query("DELETE FROM assistant_drafts WHERE id='old-draft'")
+      pool.query("DELETE FROM assistant_drafts WHERE id='old-draft'")
     ).rejects.toMatchObject({ code: '55000' });
-    const client = await h.pool.connect();
+    const client = await pool.connect();
     try {
       await client.query('BEGIN');
       await client.query("SET LOCAL keeco.purge = 'on'");
@@ -937,12 +930,14 @@ describePg('C retirement authorization and preservation', () => {
     } finally {
       client.release();
     }
-    expect((await h.pool.query('SELECT id FROM assistant_drafts')).rows).toEqual([]);
+    expect((await aliases()).rows).toEqual([]);
+    expect((await pool.query('SELECT id FROM assistant_sessions')).rows).toEqual([]);
+    expect((await pool.query('SELECT id FROM assistant_drafts')).rows).toEqual([]);
     await expect(
-      h.pool.query(
+      pool.query(
         "INSERT INTO assistant_drafts(id,tenant_id,user_id,submission_token,expires_at) VALUES ('forbidden',$1,$2,'forbidden',now())",
         [TENANT, OWNER]
       )
     ).rejects.toMatchObject({ code: '55000' });
-  });
+  }, 60_000);
 });

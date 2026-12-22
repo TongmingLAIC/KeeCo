@@ -80,6 +80,9 @@ const SERIAL_FILES = [
   'tests/published-api.pg.test.ts',
   // Full API composition imports each account's shipped plugin assets before use.
   'tests/api-artifacts.test.ts',
+  'tests/api-channel-binding.test.ts',
+  'tests/api-mcp-admin.test.ts',
+  'tests/web-plugin-first-use.pg.test.ts',
   'tests/document-host-membership.pg.test.ts',
   'tests/connections-legacy-migration-api.pg.test.ts',
   'tests/interaction/node-device-block-linkage.pg.test.ts',
@@ -119,6 +122,7 @@ const SERIAL_FILES = [
   'tests/meeting-research-native.test.ts',
   'tests/native-git-workbench.test.ts',
   'tests/notifications-application-declarations.test.ts',
+  'tests/personal-disk-policy-wiring.test.ts',
   'tests/peer-connectivity-cloud.pg.test.ts',
   'tests/peer-delegation-complete-native.test.ts',
   'tests/peer-delegation-native.test.ts',

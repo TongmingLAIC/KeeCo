@@ -20,6 +20,7 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { pgSessionStore, type SqlSessionStore } from '@keeco/session';
+import { migrateSessionColumns } from './helpers/retired-execution/historical-schema.js';
 import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
 import { registerCollaborationLegacyRoutes } from './helpers/retired-api/collaboration-legacy.js';
 
@@ -55,6 +56,7 @@ async function harness(): Promise<Harness> {
   });
   // Replay the historical contract before migration 0203 archives its tables and aliases.
   await migrate(pool, resolve('migrations'), schema, { throughVersion: '0202' });
+  await migrateSessionColumns(pool);
   const store = pgSessionStore(pool);
   const compat = new CollaborationCompat({ store, pool });
   const app = Fastify({ logger: false });

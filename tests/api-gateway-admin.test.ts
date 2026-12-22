@@ -93,10 +93,20 @@ describePg('gateway admin wiring (PostgreSQL)', () => {
   it('does not expose personal key management through the admin surface', async () => {
     const { server, cookie } = await appWithGateway();
     const headers = { cookie: await cookie('admin@example.com') };
+    const url = '/api/v1/gateway-keys';
     for (const method of ['GET', 'POST'] as const) {
-      expect(
-        (await server.inject({ method, headers, url: '/api/v1/gateway-keys' })).statusCode
-      ).toBe(404);
+      expect(server.hasRoute({ method, url })).toBe(false);
+      const denied = await server.inject({ method, headers, url });
+      expect(denied.statusCode).toBe(403);
+      expect(denied.json().error.code).toBe('management_session_required');
+      const response = await server.inject({
+        method,
+        headers: { ...headers, 'x-keeco-credential-audience': 'management' },
+        url
+      });
+      // An unregistered path has no route-bound principal to match the tenant grant.
+      expect(response.statusCode).toBe(403);
+      expect(response.json().error.code).toBe('management_scope_mismatch');
     }
   });
 

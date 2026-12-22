@@ -20,6 +20,7 @@ import {
   Select
 } from '@keeco/components/basic';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { ListRow, ListToolbar, PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import { apiQuery, apiCommand } from '@keeco/shared/api/client';
@@ -207,7 +208,7 @@ export default function PermissionActivity(props: ActivitySource) {
       {subject ? (
         <Activity key={subject} {...props} subject={subject} />
       ) : (
-        <ContentState title={copy('请先登录')} />
+        <GuestAccessEmpty description={copy('请先登录')} />
       )}
     </ProPageContainer>
   );

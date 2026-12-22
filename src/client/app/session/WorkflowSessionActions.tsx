@@ -11,6 +11,7 @@ import { WorkflowPendingActions } from '@keeco/plugins/authoring/client/agentWor
 import {
   buildWorkflowNodeRunDisplayLabels,
   workflowExecutionStatusPresentation,
+  workflowFailurePresentation,
   workflowNodeRuntimePresentation
 } from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
 import type { SessionViewState } from './sessionReducer';
@@ -97,15 +98,43 @@ export default function WorkflowSessionActions({
             {interfaceCopy(' 项记录')}
           </Disclosure.Summary>
           <ol aria-label={interfaceCopy('已记录的工作流步骤')}>
-            {data.nodeRuns.map((node) => (
-              <li key={node.id}>
-                {nodeLabels.byRunId.get(node.id)}：
-                {workflowNodeRuntimePresentation(node.status).label}
-                {node.attemptNumber > 1
-                  ? interfaceCopy('（第 {{v0}} 次尝试）', { v0: node.attemptNumber })
-                  : ''}
-              </li>
-            ))}
+            {data.nodeRuns.map((node) => {
+              const latency = (() => {
+                if (!node.startedAt || !node.completedAt) return undefined;
+                const started = Date.parse(node.startedAt);
+                const completed = Date.parse(node.completedAt);
+                if (!Number.isFinite(started) || !Number.isFinite(completed) || completed < started)
+                  return undefined;
+                const millis = completed - started;
+                if (millis < 1_000) return `${Math.round(millis)}ms`;
+                const seconds = millis / 1_000;
+                return seconds < 60 ? `${seconds.toFixed(1)}s` : `${(seconds / 60).toFixed(1)}m`;
+              })();
+              const failureCode = node.failureCode?.trim() || node.childFailureCode?.trim();
+              return (
+                <li key={node.id}>
+                  {nodeLabels.byRunId.get(node.id)}：
+                  {workflowNodeRuntimePresentation(node.status).label}
+                  {node.attemptNumber > 1
+                    ? interfaceCopy('（第 {{v0}} 次尝试）', { v0: node.attemptNumber })
+                    : ''}
+                  {latency && (
+                    <span>
+                      {' · '}
+                      {latency}
+                    </span>
+                  )}
+                  {failureCode && (
+                    // The observability page names the failure and shows each
+                    // node's latency; the session step list must not drop them.
+                    <span>
+                      {' · '}
+                      {workflowFailurePresentation(failureCode).title}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ol>
         </Disclosure>
       ) : null}

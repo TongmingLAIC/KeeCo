@@ -9,7 +9,7 @@ import {
   OFFICE_PUBLICATION_WINDOW_MS,
   type OfficeServiceOptions
 } from '@keeco/plugins/documents';
-import { localDataGateway, dataGenerationBody } from './local-data-models.js';
+import { localDataGateway, boundDataGenerationBody } from './local-data-models.js';
 
 const REVIEW_VERSION = 'office-source-review-v13';
 const REVIEW_BATCH_WINDOW_MS = 90_000;
@@ -399,9 +399,6 @@ export async function createLocalOfficePublicationReview(options: {
                   response_format: { type: 'json_object' },
                   max_tokens: 8192
                 };
-          const model = bound.modelCatalogId
-            ? await deps.catalog.getModel(run.tenantId, bound.modelCatalogId)
-            : null;
           const response = await (
             await localDataGateway(
               options.db,
@@ -426,15 +423,12 @@ export async function createLocalOfficePublicationReview(options: {
                   throw new Error('office_review_sources_changed');
                 requestSignal.throwIfAborted();
               },
-              body: dataGenerationBody({
-                protocol,
-                capabilities: model?.protocolCapabilities,
-                ...(bound.parameterProfileDigest
-                  ? { profileDigest: bound.parameterProfileDigest }
-                  : {}),
-                selections: bound.parameters,
+              body: await boundDataGenerationBody(
+                deps.catalog,
+                { tenantId: run.tenantId, userId: context.actor.userId },
+                bound,
                 body
-              })
+              )
             }
           });
           const reader = response.body.getReader();

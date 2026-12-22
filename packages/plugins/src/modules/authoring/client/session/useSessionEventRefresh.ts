@@ -4,27 +4,29 @@ import { useEffect, useRef } from 'react';
 export function useSessionEventRefresh(
   enabled: boolean,
   scope: string,
-  eventHead: number,
-  refresh: () => unknown
+  eventHead: number | string | undefined,
+  refresh: () => unknown,
+  fetching = false
 ) {
-  const latest = useRef(refresh);
-  latest.current = refresh;
-  const schedule = useRef<() => void>(() => {});
+  const latest = useRef({ refresh, fetching });
+  latest.current = { refresh, fetching };
+  const schedule = useRef<(changed: boolean) => void>(() => {});
   useEffect(() => {
     if (!enabled) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pending = false;
     const flush = () => {
-      if (!pending || timer || document.visibilityState === 'hidden') return;
+      if (!pending || timer || latest.current.fetching || document.visibilityState === 'hidden')
+        return;
       timer = setTimeout(() => {
         timer = undefined;
-        if (document.visibilityState === 'hidden') return;
+        if (latest.current.fetching || document.visibilityState === 'hidden') return;
         pending = false;
-        void latest.current();
+        void latest.current.refresh();
       }, 500);
     };
-    schedule.current = () => {
-      pending = true;
+    schedule.current = (changed) => {
+      pending ||= changed;
       flush();
     };
     document.addEventListener('visibilitychange', flush);
@@ -34,10 +36,14 @@ export function useSessionEventRefresh(
       document.removeEventListener('visibilitychange', flush);
     };
   }, [enabled, scope]);
-  const previous = useRef({ scope, eventHead });
+  const previous = useRef({ scope, eventHead, enabled });
   useEffect(() => {
-    const changed = previous.current.scope === scope && previous.current.eventHead !== eventHead;
-    previous.current = { scope, eventHead };
-    if (changed && enabled) schedule.current();
-  }, [enabled, scope, eventHead]);
+    const changed =
+      previous.current.enabled &&
+      previous.current.scope === scope &&
+      previous.current.eventHead !== eventHead;
+    previous.current = { scope, eventHead, enabled };
+    // A refetch during the first read would reuse that same, possibly stale, response.
+    if (enabled && (changed || !fetching)) schedule.current(changed);
+  }, [enabled, scope, eventHead, fetching]);
 }
