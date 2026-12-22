@@ -30,7 +30,8 @@ const timeline: WorkflowObservationTimelineEvent[] = [
 function renderPage(
   effects: WorkflowEffectJournalView[] = [],
   runs: WorkflowNodeRunView[] = [],
-  nodes: { id: string; label: string }[] = []
+  nodes: { id: string; label: string }[] = [],
+  timelineEvents: WorkflowObservationTimelineEvent[] = timeline
 ) {
   return render(
     <AntApp>
@@ -45,7 +46,7 @@ function renderPage(
           runs={runs}
           nodeIO={[]}
           outputs={[]}
-          timeline={timeline}
+          timeline={timelineEvents}
           effects={effects}
           inputText=""
           submittedInput=""
@@ -78,6 +79,27 @@ describe('WorkflowDebugPage', () => {
       .filter((value): value is string => Boolean(value));
     expect(times).toContain('2026-09-08T07:15:00Z');
     expect(times).toContain('2026-09-08T07:16:30Z');
+  });
+
+  it('names each timeline event by its real type instead of collapsing every row to the execution label', async () => {
+    renderPage(
+      [],
+      [],
+      [],
+      [
+        { kind: 'execution', type: 'run.started', at: '2026-09-08T07:15:00Z' },
+        { kind: 'execution', type: 'graph.transition', at: '2026-09-08T07:15:30Z' },
+        { kind: 'execution', type: 'run.succeeded', at: '2026-09-08T07:16:30Z' }
+      ]
+    );
+    fireEvent.click(screen.getByRole('tab', { name: '调用过程' }));
+    const rows = await screen.findAllByRole('listitem');
+    const text = rows.map((row) => row.textContent ?? '').join('\n');
+    // The server stamps every timeline row kind:'execution' and carries the
+    // real event type; rendering only kind+detail makes every row read
+    // 执行启动 · 已创建本次执行 and hides the run.succeeded/run.failed outcome.
+    expect(text).toMatch(/执行成功|执行结束|运行成功/);
+    expect(text).not.toMatch(/已创建本次执行[\s\S]*已创建本次执行[\s\S]*已创建本次执行/);
   });
 
   it('distinguishes an idempotent write from an external effect', async () => {
