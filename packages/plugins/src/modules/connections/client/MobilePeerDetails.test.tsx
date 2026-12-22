@@ -74,6 +74,39 @@ it('keeps the last successful path when the connection is healthy', () => {
   expect(screen.getByText('最近通过附近网络访问')).toBeTruthy();
 });
 
+function renderNetwork(pair: PeerConnectionView) {
+  return render(
+    <App>
+      <MemoryRouter>
+        <MobilePeerDetails
+          pair={pair}
+          disabled={false}
+          onCheck={() => {}}
+          onDisconnect={() => {}}
+          onNetwork={() => {}}
+          onClose={() => {}}
+        />
+      </MemoryRouter>
+    </App>
+  );
+}
+
+it('names the cross-network connection mode the desktop shows', () => {
+  const direct = pairWith('connected');
+  direct.connectionMode = 'direct-preferred';
+  direct.networkAutoRenew = true;
+  const { unmount } = renderNetwork(direct);
+  // The desktop grant row distinguishes 自动直连 from 通过连接服务 from the same
+  // connectionMode; the phone must not leave the reader guessing which path.
+  expect(screen.getByText(/自动直连/)).toBeTruthy();
+  unmount();
+  const relay = pairWith('connected');
+  relay.connectionMode = 'relay-only';
+  relay.networkAutoRenew = true;
+  renderNetwork(relay);
+  expect(screen.getByText(/通过连接服务/)).toBeTruthy();
+});
+
 it('keeps each shared grant’s expiry on the phone, matching the desktop grant list', () => {
   const pair = pairWith('connected');
   pair.grants = [
