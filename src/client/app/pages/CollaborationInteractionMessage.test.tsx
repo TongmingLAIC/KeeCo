@@ -217,6 +217,17 @@ describe('CollaborationInteractionMessage', () => {
     }
   });
 
+  it('dates an expired or cancelled input by when it was asked', () => {
+    for (const state of ['expired', 'cancelled'] as const) {
+      const { unmount } = render(<CollaborationInteractionMessage item={submittedInput(state)} />);
+      const card = screen.getByLabelText('信息收集结果');
+      // The pending card and the submitted history both carry a time; an
+      // unanswered receipt must keep when it was asked, not drop it entirely.
+      expect(card.querySelector('time')?.dateTime).toBe('2026-09-08T07:15:00Z');
+      unmount();
+    }
+  });
+
   it('decides a pending approval through its original action contract', () => {
     const onDecide = vi.fn();
     render(<CollaborationInteractionMessage item={pendingApproval} onDecide={onDecide} />);

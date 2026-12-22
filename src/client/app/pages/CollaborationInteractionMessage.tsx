@@ -188,7 +188,9 @@ function InputHistoryCard({
         who={history.agentName?.trim() || who}
         kind="input"
         state={history.state}
-        time={answered ? history.answeredAt : undefined}
+        // An answered receipt dates when it was answered; an expired or
+        // cancelled one still dates when it was asked rather than dropping time.
+        time={answered ? history.answeredAt : history.requestedAt}
       />
       <div className="collaboration-interaction-history-body">
         {parsed ? (
