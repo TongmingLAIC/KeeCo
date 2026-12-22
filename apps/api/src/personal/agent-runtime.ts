@@ -2721,19 +2721,26 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         ? async (
             actor: ModelPrincipal,
             input: {
-              protocol: 'volcengine.tts.http' | 'volcengine.tts-3.http';
+              protocol:
+                | 'volcengine.tts.http'
+                | 'volcengine.tts-3.http'
+                | 'dashscope.audio-tts.http'
+                | 'dashscope.tts.http';
               modelIdentifier: string;
               text: string;
               voice: string;
               signal?: AbortSignal;
             }
-          ) => {
+          ): Promise<{ audio: Uint8Array; mediaType: string }> => {
             return gatewayTtsMediaSynthesis(
               {
                 ...(await localModelGovernance(d.database)),
                 store: d.runtime.context.personalLocalModelCatalog.catalog,
                 credentials: new ProviderCredentialResolver(await secrets.box()),
-                principal: actor
+                principal: actor,
+                // A protocol whose audio is downloaded from a URL it names uses
+                // the host's own public-network channel.
+                fetchMedia: localProviderFetch
               },
               { ...input, signal: input.signal ?? new AbortController().signal }
             );

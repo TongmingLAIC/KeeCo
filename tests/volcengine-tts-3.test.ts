@@ -154,6 +154,8 @@ describe('3.0 synthesis', () => {
     );
     const result = await synthesizeVolcengineTts3(input(), options);
     expect(Array.from(result.audio)).toEqual([1, 2, 3]);
+    // The upstream was asked for MP3 and is labelled as such.
+    expect(result.mediaType).toBe('audio/mpeg');
     expect(result.words).toEqual([
       { text: '这是', startTime: 0.1, endTime: 0.4 },
       { text: '一段', startTime: 0.4, endTime: 0.7 }
