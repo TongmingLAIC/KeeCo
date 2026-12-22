@@ -9,7 +9,7 @@ import {
   type LucideIcon
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ownerItemDue,
   ownerItemQuietAfter,
@@ -223,18 +223,38 @@ function ItemHistory({ scope, item }: { scope: unknown[]; item: OwnerItem }) {
       </p>
     );
   return (
-    <ol className="kee-item-history" aria-label={copy('经过')}>
-      {detail.data.item.events.map((event) => (
-        <li key={event.seq}>
-          <time dateTime={event.at}>{time.format(new Date(event.at))}</time>
-          <span>
-            {copy(event.actor === 'owner' ? '你' : event.actor === 'keebot' ? 'KeeBot' : '系统')}
-            {' · '}
-            {copy(eventLabels[event.kind])}
-          </span>
-        </li>
-      ))}
-    </ol>
+    <>
+      {detail.data.item.links.length > 0 && (
+        <p className="kee-item-links">
+          {detail.data.item.links.map((link) => {
+            // A conversation item carries "sessionId:sourceInputSeq"; only a
+            // conversation has a place to open. Other evidence kinds stay text.
+            const sessionId =
+              link.targetKind === 'session_item' ? link.targetId.split(':')[0] : undefined;
+            return sessionId ? (
+              <Link
+                key={link.targetKind + link.targetId}
+                to={`/session/${encodeURIComponent(sessionId)}`}
+              >
+                {copy('来自会话')}
+              </Link>
+            ) : null;
+          })}
+        </p>
+      )}
+      <ol className="kee-item-history" aria-label={copy('经过')}>
+        {detail.data.item.events.map((event) => (
+          <li key={event.seq}>
+            <time dateTime={event.at}>{time.format(new Date(event.at))}</time>
+            <span>
+              {copy(event.actor === 'owner' ? '你' : event.actor === 'keebot' ? 'KeeBot' : '系统')}
+              {' · '}
+              {copy(eventLabels[event.kind])}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
