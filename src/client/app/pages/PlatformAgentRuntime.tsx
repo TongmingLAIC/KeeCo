@@ -16,6 +16,7 @@ import {
   useTriggerAgentExecution
 } from '@keeco/plugins/sessions/client/hooks/executions';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { DocumentPreviewLink } from '@keeco/components/basic/DocumentPreviewLink';
 import { Alert, Select as AntSelect, Button, Flex, Tag, Typography } from '@keeco/components/basic';
 import { Unplug } from 'lucide-react';
 import { useState } from 'react';
@@ -274,6 +275,19 @@ export function PlatformAgentRuntime({
               <pre className="platform-agent-runtime__output">
                 {readablePayload(result.data.payload)}
               </pre>
+              {result.data.reports?.length ? (
+                <ul
+                  className="platform-agent-runtime__reports"
+                  aria-label={interfaceCopy('已保存的报告')}
+                >
+                  {result.data.reports.map((report) => (
+                    <li key={report.artifactId}>
+                      <DocumentPreviewLink href={report.previewUrl} title={report.title} />
+                      <a href={report.downloadUrl}>{interfaceCopy('下载报告')}</a>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </Flex>
           </section>
         ) : null}
