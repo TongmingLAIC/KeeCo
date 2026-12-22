@@ -253,6 +253,10 @@ export function WorkflowDebugPage({
               ) : null}
               {timeline.map((event, index) => (
                 <li key={`${event.kind}:${event.at}:${index}`}>
+                  {/* Every server-built timeline event shares kind:'execution', so
+                      the timestamp is what tells consecutive events apart. */}
+                  <time dateTime={event.at}>{formatActivityDateTime(event.at)}</time>
+                  {' · '}
                   {workflowObservationTimelineKindLabel(event.kind)} ·{' '}
                   {workflowObservationTimelineDetail(event.kind, event.detail)}
                 </li>
