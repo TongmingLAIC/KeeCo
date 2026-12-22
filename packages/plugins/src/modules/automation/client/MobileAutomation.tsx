@@ -252,6 +252,21 @@ export function MobileTaskSettings({
             </small>
           </span>
         </div>
+        {task.updatedAt !== task.createdAt && (
+          <div className="mobile-automation-field">
+            <span>
+              <img src={plan} alt="" />
+            </span>
+            <span>
+              {/* The store bumps updatedAt on every write; the desktop detail
+                  surfaces 更新于, so the phone settings must not drop it. */}
+              <strong>{copy('更新于')}</strong>
+              <small>
+                <time dateTime={task.updatedAt}>{occurrenceTime(task.updatedAt)}</time>
+              </small>
+            </span>
+          </div>
+        )}
         <div className="mobile-automation-field">
           <span>
             <img src={plan} alt="" />
