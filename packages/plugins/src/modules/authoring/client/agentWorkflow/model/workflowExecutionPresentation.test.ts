@@ -8,6 +8,7 @@ import {
   workflowExecutionStatusPresentation,
   workflowFailurePresentation,
   workflowFieldPolicyLabel,
+  workflowEffectStatusLabel,
   workflowNodeRuntimePresentation,
   workflowObservationLinkageLabel,
   workflowObservationTimelineDetail,
@@ -440,6 +441,10 @@ describe('workflow execution presentation', () => {
       '不可自动重试的外部操作'
     );
     expect(workflowFieldPolicyLabel('digest_only')).toBe('仅显示校验码');
+    expect(workflowEffectStatusLabel('succeeded')).toBe('已执行');
+    expect(workflowEffectStatusLabel('unknown')).toBe('结果不确定');
+    expect(workflowEffectStatusLabel('confirmed_applied')).toBe('已核验发生');
+    expect(workflowEffectStatusLabel('custom_future_code')).toBe('custom_future_code');
   });
 
   it('names an execution-kind timeline row by its real ledger type', () => {
