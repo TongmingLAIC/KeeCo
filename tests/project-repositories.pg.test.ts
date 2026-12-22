@@ -258,7 +258,8 @@ testPg(
         ]
       });
       expect(grant.statusCode, grant.body).toBe(200);
-      expect((await query('push-review', {}, other.headers)).statusCode).toBe(404);
+      const foreign = await query('push-review', {}, other.headers);
+      expect(foreign.statusCode, foreign.body).toBe(404);
       const foreignProject = await post(
         '/api/v1/projects',
         { name: '另一个人的项目', commandKey: 'other' },

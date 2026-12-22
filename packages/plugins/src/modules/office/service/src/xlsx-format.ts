@@ -9268,6 +9268,11 @@ function patchWorkbookCalcMode(
     throw new OfficeError('packageInvalid', 'Workbook has multiple calculation settings.');
   const existing = settings[0];
   if (existing) {
+    if (existing.children.length > 0)
+      throw new OfficeError(
+        'operationInvalid',
+        'Workbook calculation settings contain unsupported content.'
+      );
     const removed = markDirty ? [] : ['fullCalcOnLoad', 'forceFullCalc'];
     const changes = markDirty
       ? { calcMode: mode, fullCalcOnLoad: '1', forceFullCalc: '1' }

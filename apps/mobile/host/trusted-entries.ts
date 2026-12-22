@@ -834,8 +834,10 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   return {
                     snapshot: uiSnapshot,
                     async host(bindings) {
-                      if (!pluginRegistry) throw new Error('plugin_registry_unavailable');
-                      await pluginRegistry.filterUI(bindings);
+                      if (bindings.length > 0) {
+                        if (!pluginRegistry) throw new Error('plugin_registry_unavailable');
+                        await pluginRegistry.filterUI(bindings);
+                      }
                       return undefined;
                     }
                   };

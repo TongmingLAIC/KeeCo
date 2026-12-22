@@ -2,7 +2,8 @@ import type { QueryClient } from '@tanstack/react-query';
 import { createPollSignal } from '@keeco/shared/hooks/useIdlePoll';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 
-const uiPluginsChanged = createPollSignal({ channelName: 'keeco-ui-plugins-changed' });
+const channelName = 'keeco-ui-plugins-changed';
+const uiPluginsChanged = createPollSignal({ channelName });
 let notifyingClient: QueryClient | undefined;
 
 async function invalidatePluginState(client: QueryClient) {

@@ -120,7 +120,7 @@ export function useGuides(enabled = true) {
   });
 }
 
-function catalogKey(pkg: PluginPackage) {
+export function catalogKey(pkg: PluginPackage) {
   return packageOrigin(pkg) === 'builtin' ? pluginCatalogKey(pkg) : undefined;
 }
 
@@ -191,14 +191,15 @@ function memberIcon(group: MemberGroup) {
 interface MemberGroup {
   label: string;
   origin: string;
-  items: (GuideItem & { child?: PluginGuide })[];
+  items: (GuideItem & { child?: PluginGuide; href?: string })[];
 }
 
 type Panel =
   | { kind: 'functions' }
   | { kind: 'usage' }
+  | { kind: 'examples' }
   | { kind: 'scope' }
-  | { kind: 'item'; item: GuideItem; group?: MemberGroup }
+  | { kind: 'item'; item: GuideItem & { href?: string }; group?: MemberGroup }
   | { kind: 'group'; group: MemberGroup };
 
 export function PluginGuideFeatures({ pkg }: { pkg: PluginPackage }) {
@@ -317,30 +318,34 @@ function FeatureCards({
   icons,
   count,
   openAll,
-  openItem
+  openItem,
+  action
 }: {
   features: readonly GuideItem[];
   icons: LucideIcon[];
   count: string;
-  openAll: () => void;
+  openAll?: () => void;
   openItem: (item: GuideItem) => void;
+  action?: (item: GuideItem, index: number) => { open: () => void } | undefined;
 }) {
   return (
     <section className="plugin-feature-overview" aria-label={copy('功能')}>
       <header>
         <h2>{copy('功能')}</h2>
         <span>{count}</span>
-        <Button
-          presentation="inline-link"
-          type="link"
-          className="plugin-all-features"
-          aria-haspopup="dialog"
-          icon={<ChevronRight size={15} />}
-          iconPlacement="end"
-          onClick={openAll}
-        >
-          {copy('全部功能')}
-        </Button>
+        {openAll && (
+          <Button
+            presentation="inline-link"
+            type="link"
+            className="plugin-all-features"
+            aria-haspopup="dialog"
+            icon={<ChevronRight size={15} />}
+            iconPlacement="end"
+            onClick={openAll}
+          >
+            {copy('全部功能')}
+          </Button>
+        )}
       </header>
       <ul>
         {features.map((item, i) => {
@@ -352,7 +357,7 @@ function FeatureCards({
                 variant="card"
                 className="plugin-feature-card"
                 aria-haspopup="dialog"
-                onClick={() => openItem(item)}
+                onClick={() => action?.(item, i)?.open() ?? openItem(item)}
               >
                 <strong>
                   <Icon size={19} aria-hidden />
@@ -479,10 +484,11 @@ export function WorkflowFeatures({
   );
 }
 
-function GuideContent({
+export function GuideContent({
   entry,
   guides,
   compact = false,
+  live,
   declaredCount,
   usageOpen = false,
   onCloseUsage
@@ -490,6 +496,14 @@ function GuideContent({
   entry: PluginGuide;
   guides: PluginGuide[];
   compact?: boolean;
+  live?: {
+    access?: React.ReactNode;
+    permissions?: React.ReactNode;
+    examples?: React.ReactNode;
+    skills?: (GuideItem & { href?: string })[];
+    links?: CatalogOverview['featureLinks'];
+    operations?: React.ReactNode;
+  };
   declaredCount?: number | undefined;
   usageOpen?: boolean;
   onCloseUsage?: () => void;
@@ -509,25 +523,33 @@ function GuideContent({
       origin: platform ? copy('宿主管理') : copy('随主插件提供'),
       items: children.map((child) => ({ title: child.name, description: child.summary, child }))
     });
-  if (entry.skills) groups.push({ label: copy('技能'), origin: memberOrigin, items: entry.skills });
+  const skills = live?.skills ?? entry.skills;
+  if (skills) groups.push({ label: copy('技能'), origin: memberOrigin, items: skills });
   if (entry.mcp) groups.push({ label: 'MCP', origin: memberOrigin, items: entry.mcp });
-  const functions = entry.functions ?? entry.features;
+  const functions = entry.functions ?? [];
+  const hasMore =
+    live?.operations ||
+    functions.some((item) => !entry.features.some((feature) => feature.title === item.title));
   const icons = guideIcons(entry);
   const AccessIcon = managed ? Layers : entry.section === 'device' ? Smartphone : ShieldCheck;
-  const count = entry.count
-    ? copy(
-        declaredCount !== undefined && declaredCount !== entry.count
-          ? '说明中列出 {{count}} 项操作'
-          : '{{count}} 项操作',
-        { count: entry.count }
-      )
-    : undefined;
+  const count =
+    live && declaredCount
+      ? copy('{{count}} 项操作', { count: declaredCount })
+      : entry.count
+        ? copy(
+            declaredCount !== undefined && declaredCount !== entry.count
+              ? '说明中列出 {{count}} 项操作'
+              : '{{count}} 项操作',
+            { count: entry.count }
+          )
+        : undefined;
   const all = copy('全部功能');
   const openItem = (item: GuideItem, group?: MemberGroup) => {
     show(group ? { kind: 'item', item, group } : { kind: 'item', item });
   };
   const openMember = (item: MemberGroup['items'][number], group: MemberGroup) => {
     if (item.child) go(guideHref(item.child.section, item.child.key));
+    else if (item.href && group.label !== copy('技能')) go(item.href);
     else openItem(item, group.items.length === 1 ? group : undefined);
   };
   const title =
@@ -547,7 +569,9 @@ function GuideContent({
         ? BookOpen
         : panel?.kind === 'item' && entry.skills?.includes(panel.item)
           ? Sparkles
-          : LayoutGrid;
+          : panel?.kind === 'examples'
+            ? MessageSquare
+            : LayoutGrid;
   const close = () => {
     show(undefined);
     onCloseUsage?.();
@@ -558,14 +582,16 @@ function GuideContent({
       <ListItemButton
         variant="card"
         className="plugin-guide-member"
-        key={item.title}
+        key={item.href ?? item.title}
         aria-haspopup={item.child ? undefined : 'dialog'}
         onClick={() => openMember(item, group)}
       >
         <img src={memberIcon(group)} alt="" />
         <span>
           <strong>{item.title}</strong>
-          <span>{item.description}</span>
+          <span>
+            {panel?.kind === 'group' ? item.description : (item.preview ?? item.description)}
+          </span>
         </span>
         {(panel?.kind !== 'group' || item.child) && <ChevronRight size={16} aria-hidden />}
       </ListItemButton>
@@ -577,31 +603,49 @@ function GuideContent({
         features={entry.features}
         icons={icons}
         count={count ?? (managed ? copy('运行说明') : copy('主要能力'))}
-        openAll={() => show({ kind: 'functions' })}
+        openAll={hasMore ? () => show({ kind: 'functions' }) : undefined}
         openItem={(item) => openItem(functions.find((row) => row.title === item.title) ?? item)}
+        action={(item, index) => {
+          const href = live?.links?.[index];
+          if (href) return { open: () => go(href) };
+          const detail = functions.find((row) => row.title === item.title);
+          if (detail && (detail.operations || detail.description !== item.description))
+            return { open: () => openItem(detail) };
+        }}
       />
       {!compact && (
         <>
-          <section className="plugin-feature-overview">
-            <header>
-              <h2>{copy('连接与授权')}</h2>
-            </header>
-            <div className="plugin-guide-access">
-              <AccessIcon size={23} aria-hidden />
-              <div>
-                <strong>{entry.scope}</strong>
-                <span className="plugin-guide-badge">{copy(entry.access)}</span>
-                <p>{entry.permission}</p>
+          {live?.access ? (
+            <section className="plugin-feature-overview">
+              <header>
+                <h2>{copy('连接与授权')}</h2>
+              </header>
+              {live.access}
+            </section>
+          ) : (
+            <section className="plugin-feature-overview">
+              <header>
+                <h2>{copy('连接与授权')}</h2>
+              </header>
+              <div className="plugin-guide-access">
+                <AccessIcon size={23} aria-hidden />
+                <div>
+                  <strong>{entry.scope}</strong>
+                  <span className="plugin-guide-badge">{copy(entry.access)}</span>
+                  <p>{entry.permission}</p>
+                </div>
+                {live?.permissions ?? (
+                  <Button
+                    presentation="secondary-surface"
+                    aria-haspopup="dialog"
+                    onClick={() => show({ kind: 'scope' })}
+                  >
+                    {copy('查看范围')}
+                  </Button>
+                )}
               </div>
-              <Button
-                presentation="secondary-surface"
-                aria-haspopup="dialog"
-                onClick={() => show({ kind: 'scope' })}
-              >
-                {copy('查看范围')}
-              </Button>
-            </div>
-          </section>
+            </section>
+          )}
           {groups.length > 0 && (
             <div className="plugin-guide-groups">
               {groups.map((group) => (
@@ -630,7 +674,16 @@ function GuideContent({
               ))}
             </div>
           )}
-          <GuideExample example={entry.example} />
+          <GuideExample
+            example={entry.example}
+            action={
+              live?.examples ? (
+                <Button type="link" onClick={() => show({ kind: 'examples' })}>
+                  {copy('更多使用示例')}
+                </Button>
+              ) : undefined
+            }
+          />
         </>
       )}
       <GuideModal
@@ -670,7 +723,9 @@ function GuideContent({
             {panel.group.items.map((item) => memberRow(item, panel.group))}
           </div>
         )}
-        {panel?.kind === 'functions' && <GuideOperations functions={functions} icons={icons} />}
+        {panel?.kind === 'functions' &&
+          (live?.operations || <GuideOperations functions={functions} icons={icons} />)}
+        {panel?.kind === 'examples' && live?.examples}
         {panel?.kind === 'usage' && (
           <ol className="plugin-guide-steps">
             {(entry.steps ?? [entry.permission, entry.example.description]).map((step, index) => (
@@ -687,6 +742,9 @@ function GuideContent({
             {member && <strong>{copy('用途')}</strong>}
             <p>{panel.item.description}</p>
             {panel.item.operations && <p>{panel.item.operations}</p>}
+            {member?.label === copy('技能') && panel.item.href && (
+              <Link to={panel.item.href}>{copy('查看技能详情')}</Link>
+            )}
           </div>
         )}
       </GuideModal>

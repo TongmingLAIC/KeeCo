@@ -8,6 +8,13 @@
   color: var(--keeco-color-text-secondary);
 }
 
+.tm-search-input.tm-search-input-mobile {
+  background: var(--keeco-mobile-paper, var(--keeco-color-bg-container));
+  &:focus-within {
+    box-shadow: var(--keeco-shadow-focus);
+  }
+}
+
 /* A suffix must fit the input line box instead of increasing the field height. */
 .tm-search-input .tm-search-input-action.ant-btn {
   flex: none;

@@ -767,15 +767,27 @@ export async function mountLocalDataChat(options: {
       let completed = false;
       try {
         signal.throwIfAborted();
-        const invocation = z
+        const suppliedInvocation = z
           .object({
             runId: z.string(),
-            callId: z.string(),
-            attemptId: z.string(),
+            callId: z.string().optional(),
+            attemptId: z.string().optional(),
             bindingDigest: z.string(),
             generation: z.number().int()
           })
           .parse(command.input.invocation);
+        if (
+          (suppliedInvocation.callId !== undefined &&
+            suppliedInvocation.callId !== command.callId) ||
+          (suppliedInvocation.attemptId !== undefined &&
+            suppliedInvocation.attemptId !== command.attemptId)
+        )
+          throw new Error('data_command_mismatch');
+        const invocation = {
+          ...suppliedInvocation,
+          callId: command.callId,
+          attemptId: command.attemptId
+        };
         const run = await runs.getRun(invocation.runId);
         if (!run?.binding) throw new Error('data_run_binding_missing');
         const actor = actorOf(run.binding.principal);

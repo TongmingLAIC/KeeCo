@@ -1257,9 +1257,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                 settlement: { settled: true }
               });
             const unsafe = mode === 'entered' || mode === 'provider';
-            expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(
-              base.hasTool && !truncatedOutput ? 1 : 0
-            );
+            expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(base.hasTool ? 1 : 0);
             expect(
               effects.filter((row) => row.kind === 'model'),
               JSON.stringify(result)
@@ -1270,11 +1268,14 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                   : 0
                 : responseCorrection
                   ? 3
-                  : earlierMaxTokens ||
-                      modelAdditional ||
-                      (base.hasTool && !concludes && !truncatedOutput)
-                    ? 2
-                    : 1
+                  : truncatedOutput && base.hasTool
+                    ? 3
+                    : truncatedOutput ||
+                        earlierMaxTokens ||
+                        modelAdditional ||
+                        (base.hasTool && !concludes && !truncatedOutput)
+                      ? 2
+                      : 1
             );
             if (unsafe) {
               expect(result.kind).toBe('refused');
@@ -1293,7 +1294,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
               kind: 'done',
               settlement: {
                 settled: true,
-                outcome: failedReceipt || truncatedOutput ? 'failed' : 'succeeded'
+                outcome: failedReceipt ? 'failed' : 'succeeded'
               }
             });
             if (failedReceipt) {
@@ -1301,7 +1302,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
               expect(inputs[0]!.processedAt).toBeUndefined();
             } else expect(inputs.every((row) => row.processedAt)).toBe(true);
             expect((await store.getRun(runId))?.status).toBe(
-              failedReceipt || truncatedOutput ? 'failed' : 'succeeded'
+              failedReceipt ? 'failed' : 'succeeded'
             );
             const lastEffect = effects.filter((row) => row.kind === 'model').at(-1)!;
             expect(lastEffect.pid).toBe(
@@ -1336,12 +1337,8 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
             );
             if (modelConsumed) {
               expect(events.filter((event) => event.type === 'assistant/message')).toHaveLength(
-                modelAdditional ? 2 : 1
+                modelAdditional ? 2 : truncatedOutput && base.hasTool ? 3 : truncatedOutput ? 2 : 1
               );
-              if (truncatedOutput)
-                expect(events.findLast((event) => event.type === 'turn/end')?.data).toMatchObject({
-                  reason: { kind: 'max-tokens' }
-                });
             }
             if (earlierMaxTokens)
               expect(events.findLast((event) => event.type === 'turn/end')?.data).toMatchObject({
@@ -1357,8 +1354,12 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                   }
                 ]
               });
-              expect(events.filter((event) => event.type === 'tool/call')).toHaveLength(0);
-              expect(calls.filter((call) => call.kind === 'tool')).toHaveLength(0);
+              expect(events.filter((event) => event.type === 'tool/call')).toHaveLength(
+                base.hasTool ? 1 : 0
+              );
+              expect(calls.filter((call) => call.kind === 'tool')).toHaveLength(
+                base.hasTool ? 1 : 0
+              );
             }
             if (toolReceipt) {
               const results = events.filter((event) => event.type === 'tool/result');
@@ -1413,7 +1414,9 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                 : earlierMaxTokens
                   ? 3
                   : truncatedOutput
-                    ? 1
+                    ? base.hasTool
+                      ? 4
+                      : 2
                     : concludes || modelAdditional
                       ? 2
                       : base.hasTool

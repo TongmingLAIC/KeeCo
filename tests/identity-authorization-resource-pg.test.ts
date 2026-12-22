@@ -93,7 +93,13 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
       ] as const) {
         await pool.query(`INSERT INTO identity_tenants (id, name) VALUES ('${id}', '${label}')`);
       }
-      await migrateIdentityStoreDependencies(pool, '0049');
+      await migrateIdentityStoreDependencies(pool, '0049', [
+        '0073',
+        '0076',
+        '0079',
+        '0110',
+        '0368'
+      ]);
       const users = new HistoricalIdentityStore(pool);
       const mkUser = (id: string, tenantId: string, roles: readonly string[]) =>
         users.createUser({

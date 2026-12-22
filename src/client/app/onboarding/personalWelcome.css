@@ -199,7 +199,6 @@
       gap: var(--keeco-space-3);
       & > button {
         gap: var(--keeco-space-3);
-        padding-inline: var(--keeco-space-3);
       }
     }
     .welcome-option {
@@ -275,8 +274,6 @@
       padding-top: var(--keeco-space-4);
       button {
         min-height: var(--keeco-space-12);
-        font-size: var(--keeco-font-body);
-        color: var(--keeco-mobile-secondary);
       }
     }
     .personal-welcome-ready,

@@ -51,7 +51,7 @@ function respondSse(
 }
 
 describe('OpenAIResponsesModelAdapter reasoning and stream fallback guards', () => {
-  it('extracts reasoningSummary and reasoning from non-streaming reasoning output items', async () => {
+  it('extracts the public summary and omits private non-streaming reasoning content', async () => {
     const { baseUrl } = await startLocalServer((_req, res) =>
       respondJson(res, {
         status: 'completed',
@@ -80,14 +80,13 @@ describe('OpenAIResponsesModelAdapter reasoning and stream fallback guards', () 
     });
     expect(result).toMatchObject({
       content: 'Answer',
-      reasoning: 'Private chain',
       reasoningSummary: 'Plan step',
       toolCalls: [],
       finishReason: 'stop'
     });
   });
 
-  it('streams reasoning deltas and preserves streamed text when response.completed carries empty output', async () => {
+  it('streams only public summary deltas and preserves text when completion output is empty', async () => {
     const { baseUrl } = await startLocalServer((_req, res) =>
       respondSse(res, [
         {
@@ -134,12 +133,10 @@ describe('OpenAIResponsesModelAdapter reasoning and stream fallback guards', () 
     expect(deltas).toEqual([
       { reasoningSummary: 'Check ' },
       { reasoningSummary: 'facts' },
-      { reasoning: 'internal trace' },
       { text: 'Final' }
     ]);
     expect(result).toMatchObject({
       content: 'Final',
-      reasoning: 'internal trace',
       reasoningSummary: 'Check facts',
       toolCalls: [],
       finishReason: 'stop'

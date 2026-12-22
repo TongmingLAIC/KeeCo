@@ -7,7 +7,6 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import {
   KnowledgePlanManager,
-  KnowledgeSettings,
   PlanLoadError,
   useKnowledgePlans
 } from './KnowledgeSubscriptionPlans';
@@ -115,12 +114,7 @@ export const knowledgeSubscriptionCatalogDetail: CatalogDetailProvider = ({
     ...(available &&
       enabledId && {
         ...(!management && search && { accounts: <KnowledgeAccess /> }),
-        body:
-          management || !search || search.get('knowledgeView') === 'sources' ? (
-            <KnowledgePlanManager />
-          ) : (
-            <KnowledgeSettings />
-          ),
+        body: <KnowledgePlanManager />,
         primaryAction: <OpenKnowledge />
       }),
     ...(available &&

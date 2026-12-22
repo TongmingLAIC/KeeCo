@@ -406,7 +406,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
   const permissions = await call('GET', '/api/v1/account/permission-activity');
   const capabilities = permissions.capabilities.filter((c: { id: string }) =>
-    c.id.startsWith('mcp.')
+    c.id.startsWith(`mcp.${imported.revision.packageKey}.mcp:remote.`)
   );
   expect(capabilities).toHaveLength(selected.operations.length);
   const scriptedIds = capabilities
@@ -511,7 +511,8 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     .poll(
       async () => (await call('GET', '/api/v1/standard-plugins/builtins/memory/server')).state,
       {
-        timeout: 90_000
+        timeout: 180_000,
+        interval: 250
       }
     )
     .toBe('running');

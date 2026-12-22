@@ -9,7 +9,7 @@ import { canReadClipboardText, readTextFromClipboard } from '@keeco/components/b
 import { MobileWelcomeChoices, MobileWelcomeModel } from './MobileWelcome';
 import { IconButton } from '@keeco/components/basic/Controls';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
-import wordmark from '@keeco/shared/assets/mobile/welcome/kee-co.svg';
+import { wordmarkUrl as wordmark } from '@keeco/shared/productBrand';
 import closeIcon from '@keeco/shared/assets/mobile/welcome/x.svg';
 import arrow from '@keeco/shared/assets/mobile/session/arrowLeft.svg';
 import chevron from '@keeco/shared/assets/mobile/session/back.svg';

@@ -1387,7 +1387,7 @@ describe('ConversionStore SQL and in-memory parity', () => {
     await store.replaceEvents('tenant-a', 'shared-id', [
       {
         seq: 2,
-        kind: 'tool_call',
+        kind: 'tool',
         runId: 'run-a',
         taskId: 'task-a',
         agentId: 'agent-1',
@@ -1399,7 +1399,7 @@ describe('ConversionStore SQL and in-memory parity', () => {
       },
       {
         seq: 1,
-        kind: 'progress',
+        kind: 'assistant',
         runId: 'run-a',
         taskId: 'task-a',
         agentId: 'agent-1',
@@ -1413,7 +1413,7 @@ describe('ConversionStore SQL and in-memory parity', () => {
     await store.replaceEvents('tenant-b', 'shared-id', [
       {
         seq: 1,
-        kind: 'progress',
+        kind: 'assistant',
         runId: 'run-b',
         taskId: 'task-b',
         agentId: 'agent-1',

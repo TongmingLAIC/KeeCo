@@ -46,7 +46,6 @@ function extractResponsesBody(
 ): ProviderTurn {
   const output = asArray(body['output']) ?? [];
   let content = '';
-  let reasoning = '';
   let reasoningSummary = '';
   const parts: import('@keeco/agent-protocol').ModelContentPart[] = [];
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
@@ -69,17 +68,7 @@ function extractResponsesBody(
           (partType === 'summary_text' || partType === 'text') &&
           typeof part['text'] === 'string'
         )
-          reasoningSummary += part['text'];
-      }
-      for (const rawContent of asArray(item['content']) ?? []) {
-        const part = asRecord(rawContent);
-        if (!part) continue;
-        const partType = typeof part['type'] === 'string' ? part['type'] : 'reasoning_text';
-        if (
-          (partType === 'reasoning_text' || partType === 'text') &&
-          typeof part['text'] === 'string'
-        )
-          reasoning += part['text'];
+          reasoningSummary += reasoningSummary ? `\n\n${part['text']}` : part['text'];
       }
       continue;
     }
@@ -124,7 +113,6 @@ function extractResponsesBody(
   return {
     content: content || null,
     ...(parts.some((part) => part.type !== 'text') ? { contentParts: parts } : {}),
-    ...(reasoning ? { reasoning } : {}),
     ...(reasoningSummary ? { reasoningSummary } : {}),
     toolCalls,
     finishReason,
@@ -147,8 +135,8 @@ async function consumeResponsesSse(
   restoreName: (name: string) => string
 ): Promise<ProviderTurn> {
   let content = '';
-  let reasoning = '';
   let reasoningSummary = '';
+  let discardStreamedText = false;
   const calls = new Map<number, { wire: string; id: string; name: string; arguments: string }>();
   const itemIds = new Map<number, string>();
   let nextIndex = 0;
@@ -182,15 +170,11 @@ async function consumeResponsesSse(
       onDelta?.({ reasoningSummary: payload['delta'] });
       continue;
     }
-    if (
-      type === 'response.reasoning_text.delta' &&
-      typeof payload['delta'] === 'string' &&
-      payload['delta']
-    ) {
-      reasoning += payload['delta'];
-      onDelta?.({ reasoning: payload['delta'] });
+    if (type === 'response.refusal.delta') {
+      discardStreamedText = true;
       continue;
     }
+    if (type === 'response.reasoning_text.delta') continue;
     if (type === 'response.output_text.delta' && typeof payload['delta'] === 'string') {
       content += payload['delta'];
       onDelta?.({ text: payload['delta'] as string });
@@ -234,6 +218,26 @@ async function consumeResponsesSse(
     if (type === 'response.output_item.done') {
       const index = payload.output_index;
       const item = asRecord(payload.item);
+      if (item?.type === 'reasoning') {
+        const summary = (asArray(item.summary) ?? [])
+          .map(asRecord)
+          .filter(
+            (part): part is Record<string, unknown> =>
+              !!part &&
+              (part.type === undefined || part.type === 'summary_text' || part.type === 'text') &&
+              typeof part.text === 'string'
+          )
+          .map((part) => part.text as string)
+          .join('\n\n');
+        if (summary.startsWith(reasoningSummary)) {
+          const delta = summary.slice(reasoningSummary.length);
+          if (delta) onDelta?.({ reasoningSummary: delta });
+          reasoningSummary = summary;
+        }
+        continue;
+      }
+      if (item?.type === 'function_call' && (typeof index !== 'number' || !calls.has(index)))
+        discardStreamedText = true;
       if (typeof index !== 'number' || item?.type !== 'function_call') continue;
       const call = calls.get(index);
       if (
@@ -293,15 +297,13 @@ async function consumeResponsesSse(
         restoreName
       );
       const settledUsage = nested.usage ?? usage;
-      const settledReasoning = nested.reasoning || reasoning || undefined;
       const settledReasoningSummary = nested.reasoningSummary || reasoningSummary || undefined;
       const toolCalls = nested.toolCalls.length ? nested.toolCalls : settledStreamedCalls();
       const finishReason =
         nested.finishReason === 'stop' && toolCalls.length > 0 ? 'tool_calls' : nested.finishReason;
       return settleTurn({
-        content: nested.content || content || null,
+        content: nested.content || (discardStreamedText ? null : content) || null,
         ...(nested.contentParts ? { contentParts: nested.contentParts } : {}),
-        ...(settledReasoning ? { reasoning: settledReasoning } : {}),
         ...(settledReasoningSummary ? { reasoningSummary: settledReasoningSummary } : {}),
         toolCalls,
         finishReason,
@@ -313,7 +315,6 @@ async function consumeResponsesSse(
   return settleTurn(
     {
       content: content || null,
-      ...(reasoning ? { reasoning } : {}),
       ...(reasoningSummary ? { reasoningSummary } : {}),
       toolCalls,
       finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),

@@ -335,7 +335,7 @@ export function GenericConnectionDialog({
       setError(null);
       if (!preserveDraftOnClose) setValues({});
       setBusy(false);
-      if (pending) void cancelConnectionAttempt(pending).catch(() => undefined);
+      if (pending) void Promise.resolve(cancelConnectionAttempt(pending)).catch(() => undefined);
       return;
     }
     const binding = JSON.stringify([

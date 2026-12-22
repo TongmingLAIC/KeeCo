@@ -31,7 +31,7 @@ async function startEmbeddingServer(
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(request.body),
-        signal: request.signal
+        ...(request.signal ? { signal: request.signal } : {})
       });
       return {
         status: res.status,

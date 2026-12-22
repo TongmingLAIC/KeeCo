@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NativeModelRequest, NativeModelResult } from '@keeco/agent-protocol';
-import {
-  ProviderHttpError,
-  translateProtocolResult
-} from '@keeco/model-adapters';
+import { ProviderHttpError, translateProtocolResult } from '@keeco/model-adapters';
 
 function jsonResult(body: unknown): NativeModelResult {
   return {
@@ -29,8 +26,6 @@ function sseResult(chunks: readonly string[]): NativeModelResult {
 function requestFor(protocol: string, stream: boolean): NativeModelRequest {
   return {
     protocol,
-    method: 'POST',
-    path: '/v1/test',
     body: { model: 'test-model', stream }
   };
 }
