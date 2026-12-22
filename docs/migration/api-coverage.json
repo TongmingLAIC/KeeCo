@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-21T09:09:16.640Z",
+  "updatedAt": "2026-12-22T05:31:43.597Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -15147,7 +15147,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connectors.ts:561",
+        "locator": "apps/api/src/connectors.ts:587",
         "route": "POST /api/v1/connections/:connectionId/disconnect"
       },
       "evidence": [
@@ -29629,7 +29629,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connectors.ts:443",
+        "locator": "apps/api/src/connectors.ts:469",
         "route": "POST /api/v1/repositories/fetch"
       },
       "evidence": [
@@ -29668,7 +29668,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connectors.ts:508",
+        "locator": "apps/api/src/connectors.ts:534",
         "route": "POST /api/v1/repositories/integrate"
       },
       "evidence": [
@@ -29899,7 +29899,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connectors.ts:416",
+        "locator": "apps/api/src/connectors.ts:442",
         "route": "POST /api/v1/repositories/pulls"
       },
       "evidence": [
@@ -30020,7 +30020,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connectors.ts:533",
+        "locator": "apps/api/src/connectors.ts:559",
         "route": "POST /api/v1/repositories/pushes"
       },
       "evidence": [
@@ -30059,7 +30059,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connectors.ts:475",
+        "locator": "apps/api/src/connectors.ts:501",
         "route": "POST /api/v1/repositories/pushes/verify"
       },
       "evidence": [
@@ -49186,7 +49186,7 @@
       "method": "POST",
       "path": "/api/v1/connections/:connectionId/refresh",
       "matchPath": "/api/v1/connections/{}/refresh",
-      "locator": "apps/api/src/connectors.ts:583"
+      "locator": "apps/api/src/connectors.ts:609"
     },
     {
       "method": "POST",

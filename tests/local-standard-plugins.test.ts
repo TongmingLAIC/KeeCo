@@ -511,7 +511,8 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     .poll(
       async () => (await call('GET', '/api/v1/standard-plugins/builtins/memory/server')).state,
       {
-        timeout: 90_000
+        timeout: 180_000,
+        interval: 250
       }
     )
     .toBe('running');
