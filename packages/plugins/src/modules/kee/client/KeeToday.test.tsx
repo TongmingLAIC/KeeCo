@@ -473,6 +473,54 @@ it('shows the conversation an item was captured from', async () => {
   expect(link.getAttribute('href')).toBe('/session/sess-1');
 });
 
+it('shows what each history event recorded, not just who and when', async () => {
+  const item = {
+    id: 'opened',
+    kind: 'commitment' as const,
+    title: '等法务确认合同条款',
+    outcome: null,
+    state: 'open' as const,
+    nextActor: 'owner' as const,
+    counterpartContactId: null,
+    reviewAt: null,
+    dueAt: null,
+    trust: 'owner' as const,
+    createdBy: 'conversation' as const,
+    ignored: 0,
+    remindedAt: null,
+    remindReason: null,
+    revision: 2,
+    createdAt: '2026-12-09T01:00:00Z',
+    updatedAt: '2026-12-09T02:00:00Z',
+    closedAt: null
+  };
+  api.get.mockImplementation(async (path: string) =>
+    path === '/api/v1/owner-items'
+      ? { items: [item] }
+      : {
+          item: {
+            ...item,
+            links: [],
+            events: [
+              {
+                seq: 2,
+                at: '2026-12-09T02:00:00Z',
+                actor: 'owner' as const,
+                kind: 'responded' as const,
+                runId: null,
+                // The owner answered a reminder; "回应提醒" alone hides whether
+                // they asked to be reminded later or waved it off.
+                detail: { response: 'later', until: '2026-12-09T03:00:00Z' }
+              }
+            ]
+          }
+        }
+  );
+  show(<KeeItems scope={[]} />);
+  fireEvent.click(await screen.findByRole('button', { name: '等法务确认合同条款' }));
+  expect(await screen.findByText(/稍后再看/)).toBeTruthy();
+});
+
 it('moves a bundled daily item to the device time zone before enabling it', async () => {
   vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
     timeZone: 'Asia/Shanghai'
