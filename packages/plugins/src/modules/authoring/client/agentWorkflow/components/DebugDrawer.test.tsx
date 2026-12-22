@@ -143,6 +143,60 @@ function prepareSucceededRuntime(answer = '工作流给出的最终回复') {
   }));
 }
 
+function prepareFailedRuntime(failureCode: string) {
+  runtimeExecution.mockImplementation((executionId?: string) => ({
+    data: executionId
+      ? {
+          id: executionId,
+          sessionId: 'runtime-session-1',
+          status: 'failed',
+          version: 2,
+          createdAt: '2026-07-30T12:00:00.000Z',
+          updatedAt: '2026-07-30T12:00:00.420Z',
+          failureCode
+        }
+      : undefined
+  }));
+  runtimeObservation.mockImplementation((executionId?: string) => ({
+    data: executionId
+      ? {
+          execution: { id: executionId, status: 'failed' },
+          summary: {
+            nodeCount: 3,
+            runningCount: 0,
+            waitingCount: 0,
+            failedCount: 1,
+            retryCount: 0,
+            checkpointCount: 0,
+            effectCount: 0,
+            selectedPathIds: [],
+            unifiedStatus: 'failed'
+          },
+          nodeRuns: [
+            {
+              id: 'run-model',
+              nodeId: 'model',
+              nodeKind: 'ModelCall',
+              pathId: 'path-model',
+              status: 'failed',
+              attemptNumber: 1,
+              failureCode,
+              startedAt: '2026-07-30T12:00:00.010Z',
+              completedAt: '2026-07-30T12:00:00.020Z',
+              version: 2
+            }
+          ],
+          tokens: [],
+          nodeIO: [],
+          overlay: [],
+          waits: [],
+          humanTasks: []
+        }
+      : undefined
+  }));
+  runtimeResult.mockImplementation(() => ({ data: undefined }));
+}
+
 function prepareWaitingRuntime(status = 'waiting') {
   runtimeExecution.mockImplementation((executionId?: string) => ({
     data: executionId
@@ -620,6 +674,24 @@ describe('DebugDrawer', () => {
       expect(status.textContent).toContain('req-debug-123');
     });
     expect(document.querySelector('.agent-workbench-debug-message.is-agent')).toBeNull();
+  });
+
+  it('names a node failure reason in the this-round execution list', async () => {
+    const onCreateSnapshot = prepareDebugAdmission('node-failure');
+    prepareFailedRuntime('model_provider_timeout');
+    renderDebugDrawer({ onCreateSnapshot });
+
+    fireEvent.change(screen.getByRole('textbox', { name: '调试消息' }), {
+      target: { value: '你好' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    // The session step list, observability evidence and trace panels all name
+    // the failure via workflowFailurePresentation; this debug list must not read
+    // a failed node as a bare status label.
+    const summary = await screen.findByText('本轮执行');
+    const list = summary.closest('details');
+    expect(list?.textContent).toContain('模型调用超时');
   });
 
   it.each(['waiting', 'running'])(
