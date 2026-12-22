@@ -5,6 +5,7 @@ import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { formatDateTime } from '@keeco/shared/dateTime';
+import { Link } from 'react-router-dom';
 import { TodoSharingDialog } from './TodoSharing';
 import { useTodoApi, type TodoItemFailure } from './TodoApi';
 import { useState } from 'react';
@@ -366,11 +367,17 @@ export function TodoDetail({
               </StatusNotice>
             )}
             <footer className="keeco-todo-meta">
-              {todo.sharing?.members.length
-                ? '已共享'
-                : todo.meetingAction
-                  ? '来自会议'
-                  : '仅自己可见'}
+              {todo.sharing?.members.length ? (
+                '已共享'
+              ) : todo.meetingAction ? (
+                // The footer names the meeting source; link to it so the person
+                // can open where the action came from instead of hunting for it.
+                <Link to={`/session/${encodeURIComponent(todo.meetingAction.sessionId)}`}>
+                  来自会议
+                </Link>
+              ) : (
+                '仅自己可见'
+              )}
               <span>
                 {interfaceCopy('创建于 ')}
                 <time dateTime={todo.createdAt}>{formatDateTime(todo.createdAt)}</time>
