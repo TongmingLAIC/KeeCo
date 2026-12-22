@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { parse } from 'yaml';
+
+const {
+  jobs: { scope }
+} = parse(readFileSync(new URL('../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
+const step = scope.steps[0];
+const approval = {
+  user: { type: 'User', login: 'reviewer' },
+  state: 'APPROVED',
+  commit_id: 'current'
+};
+
+function route({
+  wait = 60,
+  eventName = 'pull_request',
+  ref = 'refs/heads/main',
+  association = 'COLLABORATOR',
+  actor = 'author',
+  fork = false,
+  trusted = '',
+  permission = 'write',
+  reviewer = 'write',
+  reviews = [],
+  head = 'current',
+  online = true
+} = {}) {
+  const job = {
+    name: 'scope',
+    status: 'in_progress',
+    labels: ['ubuntu-latest'],
+    created_at: new Date(0).toISOString(),
+    started_at: new Date(wait * 1000).toISOString()
+  };
+  const context = {
+    eventName,
+    ref,
+    actor,
+    runId: 100,
+    repo: { owner: 'TongmingLAIC', repo: 'KeeCo' },
+    payload: {
+      repository: { id: 1 },
+      pull_request: {
+        number: 7,
+        author_association: association,
+        user: { type: 'User', login: 'author' },
+        head: { sha: 'current', repo: { id: fork ? 2 : 1 } }
+      }
+    }
+  };
+  const github = {
+    rest: {
+      actions: {
+        listJobsForWorkflowRunAttempt: ({ run_id, attempt_number }) => {
+          assert.equal(run_id, 100);
+          assert.equal(attempt_number, 2);
+          if (!online) throw Error('API unavailable');
+          return { data: { jobs: [job] } };
+        }
+      },
+      repos: {
+        getCollaboratorPermissionLevel: ({ username }) => ({
+          data: { permission: username === 'author' ? permission : reviewer }
+        })
+      },
+      pulls: { get: () => ({ data: { head: { sha: head }, state: 'open' } }), listReviews() {} }
+    },
+    paginate: () => reviews
+  };
+  return runInNewContext('(async () => {' + step.with.script + '})()', {
+    context,
+    github,
+    core: { info() {} },
+    process: { env: { GITHUB_RUN_ATTEMPT: '2', TRUSTED_MEMBERS: trusted } }
+  });
+}
+
+test('the current hosted gate measures queue time before checkout and defaults to hosted', async () => {
+  assert.equal(step.id, 'overflow');
+  assert.equal(step.if, "github.repository == 'TongmingLAIC/KeeCo'");
+  assert.equal(step['continue-on-error'], true);
+  assert.equal(
+    scope.outputs['build-runner'],
+    "${{ vars.HYGON_OVERFLOW == 'true' && steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}"
+  );
+  assert.equal(await route({ wait: 59.999 }), false);
+  assert.equal(await route(), true);
+  assert.equal(await route({ wait: 61 }), true);
+  await assert.rejects(route({ online: false }), /API unavailable/);
+});
+
+test('trusted branch and membership checks do not extend to arbitrary refs, actors or forks', async () => {
+  assert.equal(await route({ eventName: 'push' }), true);
+  assert.equal(await route({ eventName: 'workflow_dispatch', ref: 'refs/tags/main' }), false);
+  assert.equal(await route({ eventName: 'merge_group' }), false);
+  assert.equal(await route({ actor: 'other' }), false);
+  assert.equal(await route({ permission: 'read', trusted: 'author' }), false);
+  assert.equal(
+    await route({ association: 'MEMBER', permission: 'read', trusted: 'other, author' }),
+    true
+  );
+  assert.equal(await route({ association: 'MEMBER', permission: 'read' }), false);
+  assert.equal(await route({ fork: true }), false);
+});
+
+test('returning contributors need an independent current write review on this exact commit', async () => {
+  const external = {
+    fork: true,
+    association: 'CONTRIBUTOR',
+    permission: 'read',
+    reviews: [approval]
+  };
+  assert.equal(await route(external), true);
+  assert.equal(await route({ ...external, reviews: [] }), false);
+  assert.equal(await route({ ...external, reviewer: 'read' }), false);
+  assert.equal(await route({ ...external, head: 'newer' }), false);
+  assert.equal(await route({ ...external, reviews: [{ ...approval, commit_id: 'old' }] }), false);
+  for (const state of ['DISMISSED', 'CHANGES_REQUESTED'])
+    assert.equal(await route({ ...external, reviews: [approval, { ...approval, state }] }), false);
+  for (const association of ['FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'NONE'])
+    assert.equal(await route({ ...external, association }), false);
+});

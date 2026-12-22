@@ -15,7 +15,12 @@ jobs:
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     outputs:
+      build-runner: ${{ vars.HYGON_OVERFLOW == 'true' && steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}
       scope: ${{ steps.classify.outputs.scope }}
       prepare: ${{ steps.classify.outputs.prepare }}
       source-checks: ${{ steps.classify.outputs.source-checks }}
@@ -28,6 +33,66 @@ jobs:
       external-content-scanner: ${{ steps.classify.outputs.external-content-scanner }}
       backend-matrix: ${{ steps.classify.outputs.backend-matrix }}
     steps:
+      - id: overflow
+        if: github.repository == 'TongmingLAIC/KeeCo'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/github-script@v8
+        env:
+          TRUSTED_MEMBERS: ${{ vars.HYGON_TRUSTED_MEMBERS }}
+        with:
+          script: |
+            const repo = context.repo;
+            const { actions, repos, pulls } = github.rest;
+            const { data: { jobs } } = await actions.listJobsForWorkflowRunAttempt({
+              ...repo, run_id: context.runId, attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT), per_page: 100
+            });
+            const scope = jobs.find(job => job.name === 'scope' && job.status === 'in_progress'
+              && job.labels.includes('ubuntu-latest'));
+            if (!scope) return false;
+            const wait = Date.parse(scope.started_at) - Date.parse(scope.created_at);
+            core.info(`Hosted scope queue: ${wait} ms`);
+            if (!(wait >= 60000)) return false;
+
+            async function writer(username) {
+              const { data } = await repos.getCollaboratorPermissionLevel({ ...repo, username });
+              return ['admin', 'maintain', 'write'].includes(data.permission);
+            }
+            if (['push', 'workflow_dispatch'].includes(context.eventName)) {
+              return /^refs\/heads\/(main|dev|release|master)$/.test(context.ref) && await writer(context.actor);
+            }
+            if (context.eventName !== 'pull_request') return false;
+            const pr = context.payload.pull_request;
+            const author = pr.user.login;
+            const association = pr.author_association;
+            if (pr.user.type !== 'User' || ['FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR'].includes(association)) return false;
+            if (context.actor === author && pr.head.repo?.id === context.payload.repository.id) {
+              const trusted = (process.env.TRUSTED_MEMBERS || '').split(/[\s,]+/);
+              if (['MEMBER', 'OWNER'].includes(association) && trusted.includes(author)) return true;
+              if (await writer(author)) return true;
+            }
+
+            if (!['CONTRIBUTOR', 'COLLABORATOR', 'MEMBER', 'OWNER'].includes(association)) return false;
+
+            // Only a maintainer's current verdict on this exact head can authorize external code.
+            const params = { ...repo, pull_number: pr.number };
+            const { data: live } = await pulls.get(params);
+            if (live.head.sha !== pr.head.sha || live.state !== 'open') return false;
+            const reviews = await github.paginate(pulls.listReviews, { ...params, per_page: 100 });
+            const latest = new Map();
+            for (const review of reviews) {
+              if (review.user?.type === 'User' && review.user.login !== author &&
+                  ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)) {
+                latest.set(review.user.login, review);
+              }
+            }
+            let approved = false;
+            for (const [login, review] of latest) {
+              if (review.state === 'DISMISSED' || !(await writer(login))) continue;
+              if (review.state === 'CHANGES_REQUESTED') return false;
+              if (review.commit_id === pr.head.sha) approved = true;
+            }
+            return approved;
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
@@ -39,7 +104,7 @@ jobs:
   prepare:
     needs: scope
     if: needs.scope.outputs.prepare == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}
     timeout-minutes: 30
     outputs:
       node-version: ${{ steps.node.outputs.node-version }}
@@ -102,7 +167,7 @@ jobs:
   local-sqlite:
     needs: [scope, prepare]
     if: needs.scope.outputs.local-sqlite == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -142,7 +207,7 @@ jobs:
   source-checks:
     needs: [scope, prepare]
     if: needs.scope.outputs.source-checks == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -187,7 +252,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.client-tests == 'true'
     name: Client tests (${{ matrix.shard }})
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -212,7 +277,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.client-builds == 'true'
     name: Build client
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -229,7 +294,7 @@ jobs:
     needs: [scope, prepare, source-checks]
     if: needs.scope.outputs.backend-tests == 'true'
     name: Backend ${{ matrix.project }} (${{ matrix.shard }})
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.local/ci/pw-browsers
@@ -330,7 +395,7 @@ jobs:
     # Unblock every test shard before the independent image build occupies a runner.
     needs: [scope, prepare]
     if: needs.scope.outputs.deployment-image == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       DEPLOYMENT_IMAGE: keeco:ci-${{ github.run_id }}-${{ github.run_attempt }}
@@ -407,7 +472,7 @@ jobs:
   external-content-scanner:
     needs: [scope, prepare]
     if: needs.scope.outputs.external-content-scanner == 'true'
-    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
       postgres:
