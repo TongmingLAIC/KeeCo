@@ -17,7 +17,7 @@ const quota: TenantQuota = {
   monthlyCostLimitCents: 50_000,
   memberMonthlyTokenLimit: 0,
   memberMonthlyCostLimitCents: 0,
-  createdAt: '2026-11-01T00:00:00.000Z',
+  createdAt: '2026-09-01T00:00:00.000Z',
   updatedAt: '2026-11-01T00:00:00.000Z'
 };
 const state = vi.hoisted(() => ({
@@ -118,6 +118,14 @@ it('shows the billing-period consumption against the enterprise budget', () => {
   expect(screen.getByText('上限 1,000,000 Tokens · 已用 90%')).toBeTruthy();
   expect(screen.getByText('上限 ¥500.00 · 已用 24%')).toBeTruthy();
   expect(screen.getByText('12-01 — 12-31')).toBeTruthy();
+});
+
+it('dates the enterprise budget by creation and last update', () => {
+  open();
+  // TenantQuota carries createdAt and updatedAt; the footer showed only the last
+  // update and dropped when the budget was first set.
+  expect(screen.getByText(/2026\/9\/1/)).toBeTruthy();
+  expect(screen.getByText(/最近更新/)).toBeTruthy();
 });
 
 it('confirms and sends only the changed budget fields', async () => {
