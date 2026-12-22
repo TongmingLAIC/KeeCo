@@ -50,6 +50,26 @@ it('shows the location street address beneath the place name', async () => {
   expect(screen.getByText('北京市朝阳区建国路 1 号')).toBeTruthy();
 });
 
+it('shows the provider meeting number the event carries', async () => {
+  // A provider meeting (e.g. Tencent/Feishu) carries a dial-in meeting number;
+  // the detail must surface it so a person can join by number, not only by URL.
+  render(
+    <App>
+      <ScheduleDetail
+        event={{ ...event, joinUrl: 'https://meeting.example/join', meetingCode: '123-456-789' }}
+        due={false}
+        busy={false}
+        canOpenSession={false}
+        onClose={() => {}}
+        onEdit={() => {}}
+        onOpenSession={() => {}}
+        onChanged={async () => {}}
+      />
+    </App>
+  );
+  expect(await screen.findByText(/123-456-789/)).toBeTruthy();
+});
+
 it('marks a cancelled event in its detail, as the agenda card does', async () => {
   // The agenda card and list label a cancelled event 已取消; opening its detail
   // must not drop that status and read as if it were still scheduled.
