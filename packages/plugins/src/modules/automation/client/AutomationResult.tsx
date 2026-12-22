@@ -10,6 +10,7 @@ import { QueryState } from '@keeco/components/basic';
 import { DocumentPreviewLink } from '@keeco/components/basic/DocumentPreviewLink';
 import { formatScheduleCondition, type AutomationRunRecord } from './automationTaskModel';
 import { executionTime, occurrenceTime, RunStatus } from './AutomationDirectory';
+import { timezoneLabel } from './automationTimezones';
 import { useAutomationUIHost } from './host';
 import { MobileAutomationAction } from './MobileAutomation';
 import './AutomationResult.css';
@@ -150,6 +151,14 @@ export function AutomationRunDetail({
           <div>
             <dt>{interfaceCopy('触发条件')}</dt>
             <dd>{formatScheduleCondition(run.frequency)}</dd>
+          </div>
+        )}
+        {run.frequency && run.frequency.kind !== 'change' && (
+          // The task detail names 时区 for a timed task; the run detail must not
+          // drop the zone the schedule fired in.
+          <div>
+            <dt>{interfaceCopy('时区')}</dt>
+            <dd>{timezoneLabel(run.frequency.timezone)}</dd>
           </div>
         )}
       </dl>
