@@ -827,20 +827,23 @@ describe('rotation link §5 (memory)', () => {
       });
     }
 
-    await stack.keysStore.insert(
-      record({
-        id: 'gk_corrupt_expiry',
-        serviceAccountId: ACCOUNT,
-        scopes: { names: ['models.read'] },
-        expiresAt: 'not-a-timestamp'
-      })
-    );
-    await expect(
-      stack.governed.rotate(ACTOR, 'gk_corrupt_expiry', { overlapHours: 1 })
-    ).rejects.toMatchObject({
-      name: 'GatewayKeyError',
-      code: 'gateway_key_not_found'
-    });
+    for (const [id, expiresAt] of [
+      ['gk_corrupt_expiry', 'not-a-timestamp'],
+      ['gk_empty_expiry', '']
+    ] as const) {
+      await stack.keysStore.insert(
+        record({
+          id,
+          serviceAccountId: ACCOUNT,
+          scopes: { names: ['models.read'] },
+          expiresAt
+        })
+      );
+      await expect(stack.governed.rotate(ACTOR, id, { overlapHours: 1 })).rejects.toMatchObject({
+        name: 'GatewayKeyError',
+        code: 'gateway_key_not_found'
+      });
+    }
   });
 
   it('rejects nominations that are not the stored successor, and unknown or foreign rows', async () => {

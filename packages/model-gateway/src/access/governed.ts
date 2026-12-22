@@ -446,7 +446,7 @@ export class GovernedGatewayKeyService {
         // transactor rolls the insert back, preserving one-transaction
         // atomicity exactly as before.
         const held = await this.store.findKey(actor.tenantId, keyId, tx);
-        const heldExpiresAtMs = held?.expiresAt ? Date.parse(held.expiresAt) : null;
+        const heldExpiresAtMs = held?.expiresAt == null ? null : Date.parse(held.expiresAt);
         if (
           !held ||
           held.serviceAccountId !== serviceAccountId ||
