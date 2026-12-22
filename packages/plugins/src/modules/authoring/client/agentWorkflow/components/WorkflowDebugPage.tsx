@@ -259,12 +259,13 @@ export function WorkflowDebugPage({
               ) : null}
               {timeline.map((event, index) => (
                 <li key={`${event.kind}:${event.at}:${index}`}>
-                  {/* Every server-built timeline event shares kind:'execution', so
-                      the timestamp is what tells consecutive events apart. */}
+                  {/* Every server-built timeline event shares kind:'execution';
+                      the real ledger type distinguishes a start from a success
+                      or failure, and the timestamp orders consecutive events. */}
                   <time dateTime={event.at}>{formatActivityDateTime(event.at)}</time>
                   {' · '}
-                  {workflowObservationTimelineKindLabel(event.kind)} ·{' '}
-                  {workflowObservationTimelineDetail(event.kind, event.detail)}
+                  {workflowObservationTimelineKindLabel(event.kind, event.type)} ·{' '}
+                  {workflowObservationTimelineDetail(event.kind, event.detail, event.type)}
                 </li>
               ))}
               {effects.map((effect) => (

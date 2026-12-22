@@ -202,6 +202,9 @@ export interface WorkflowCheckpointObservationView {
 
 export interface WorkflowObservationTimelineEvent {
   kind: string;
+  /** Real ledger event type (`run.started`, `graph.transition`, `run.succeeded`, …). */
+  type?: string;
+  eventId?: string;
   at: string;
   nodeId?: string;
   nodeRunId?: string;
