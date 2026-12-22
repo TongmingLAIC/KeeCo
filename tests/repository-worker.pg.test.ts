@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { Context } from '@keeco/cordis';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
+import { createPool } from '@keeco/storage';
 import { PgRunStore, type ExecutionPrincipal, type ModelClient } from '@keeco/agent-runtime';
+import type { Pool } from 'pg';
 import type { RemoteRepositoryView } from '@keeco/contracts';
 import type { RepositoryHostingOptions } from '@keeco/repository-hosting';
 import {
@@ -254,18 +256,23 @@ testPg.each(
           });
         });
       restore = () => observed.mockRestore();
-      // Stop the accepting API so only the independent worker can execute.
-      await world.app.close();
+      // Keep the API-owned pool alive; no API requests are issued after this
+      // point, while the restarted worker uses its own independent pool.
       const config = configSchema.parse({ ...world.config, artifacts: null });
-      const openWorker = () =>
-        composeExecutionWorker({
+      let workerPool: Pool | undefined;
+      const openWorker = () => {
+        const pool = createPool(world.config.database!, () => {});
+        workerPool = pool;
+        cleanup.push(() => pool.end());
+        return composeExecutionWorker({
           context: new Context(),
           config,
-          pool: world.pool,
+          pool,
           permissionControl,
           modelClient,
           repositoryHosting: { [repositoryProvider]: { transport } }
         });
+      };
       worker = await openWorker();
       const submitted = await worker.service.submit(
         {
@@ -289,7 +296,7 @@ testPg.each(
       const runId = submitted.run.id;
       await worker.close();
       worker = await openWorker();
-      const store = new PgRunStore(world.pool);
+      const store = new PgRunStore(workerPool!);
       let failure: unknown = null;
       await expect
         .poll(
@@ -321,7 +328,7 @@ testPg.each(
         expect(calls.at(-1)?.error?.code).toBe('connector_effect_unknown');
       }
       expect(JSON.stringify(calls)).not.toContain(token);
-      const files = pgProjectFiles(world.pool);
+      const files = pgProjectFiles(workerPool!);
       const file = await files.read(actor, projectId, 'main.txt');
       expect('text' in file && file.text).toBe('remote content\n');
       await worker.close();
@@ -329,7 +336,9 @@ testPg.each(
       await worker.runOnce();
       expect(generations).toBe(outcome === 'complete' ? 5 : 4);
       expect(merges).toBe(1);
-      expect((await files.read(actor, projectId, 'main.txt')).file.version).toBe(file.file.version);
+      expect(
+        (await pgProjectFiles(workerPool!).read(actor, projectId, 'main.txt')).file.version
+      ).toBe(file.file.version);
     } finally {
       try {
         await worker?.close();
