@@ -1157,6 +1157,16 @@ function MeetingRecordContent({
                 {value?.sources.length ? '等待整理结果' : '暂无会议内容'}
               </StatusNotice>
             ) : null}
+            {tab === 'notes' &&
+            value &&
+            value.sources.length > 0 &&
+            value.processedThrough < value.sources.length ? (
+              // The export names 已整理 X/Y 段; the live notes must not imply the
+              // whole transcript is summarized while segments remain unprocessed.
+              <p className="sess-meeting-muted">
+                已整理 {value.processedThrough}/{value.sources.length} 段
+              </p>
+            ) : null}
             {section('notes', '核心内容', shownDigest?.overview ?? [], { core: true })}
             {section('decisions', '已定事项', shownDigest?.decisions ?? [], {
               core: true,
