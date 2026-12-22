@@ -459,6 +459,22 @@ it('shows the archived matter’s priority, stage and due date', () => {
   expect(screen.getByText('质量、追溯')).toBeTruthy();
 });
 
+it('shows a matter’s due date in the list, not only in its detail', () => {
+  mocks.data.data[0]!.workspace = {
+    priority: 'normal',
+    external: false,
+    tags: [],
+    dueAt: '2026-09-15T10:00:00Z',
+    stages: [],
+    stageKey: 'review'
+  };
+  // The read-only history detail names the due date; the list must surface it too
+  // so a person scanning matters can see which are due without opening each one.
+  page('/matters');
+  expect(screen.getByText(/截止/)).toBeTruthy();
+  expect(document.querySelector('time[datetime="2026-09-15T10:00:00Z"]')).not.toBeNull();
+});
+
 it('opens a direct historical link without starting or editing a workflow', () => {
   page('/matter?matterId=matter-1');
   expect(screen.getByText(/此事项已保留为只读历史/)).toBeTruthy();
