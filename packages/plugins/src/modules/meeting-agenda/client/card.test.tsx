@@ -27,3 +27,15 @@ it('keeps the location and participant count on the row layout, matching the hom
   expect(screen.getByText(/总部大楼/)).toBeTruthy();
   expect(screen.getByText(/3 位参与人/)).toBeTruthy();
 });
+
+it('marks an ended event in the home card layout, as the row and list do', () => {
+  const ended: AgendaEvent = {
+    ...event,
+    startsAt: '2020-01-01T02:00:00.000Z',
+    endsAt: '2020-01-01T03:00:00.000Z'
+  };
+  render(<AgendaEventCard event={ended} providers={[]} layout="home" assertActive={() => {}} />);
+  // The row, timeline and agenda list layouts label a past event 已结束; the home
+  // card used on the desktop home must not present a past event as upcoming.
+  expect(screen.getByText('已结束')).toBeTruthy();
+});
