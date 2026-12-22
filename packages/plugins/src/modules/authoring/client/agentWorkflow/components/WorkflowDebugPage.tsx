@@ -118,7 +118,10 @@ export function WorkflowDebugPage({
     trail.find((node) => node.nodeId === resultNodeId) ??
     trail[0];
   const failedRun = failed && runs.find((run) => run.id === failed.runId);
-  const reason = failedRun?.failureCode || failureCode;
+  // A sub-workflow node reports its child execution's failure through
+  // childFailureCode; the observability and session step lists fall back to it,
+  // so the debug summary must not read a failed child as healthy.
+  const reason = failedRun?.failureCode || failedRun?.childFailureCode || failureCode;
   const failureTitle = failed
     ? `${failed.label}：${reason ? workflowFailurePresentation(reason).title : '失败'}`
     : undefined;
@@ -379,7 +382,8 @@ function presentEvidence(
   if (io?.redacted || io?.policy === 'digest_only' || io?.policy === 'default_deny') {
     return workflowFieldPolicyLabel(io.policy);
   }
-  if (run?.failureCode) return workflowFailurePresentation(run.failureCode).title;
+  const failureCode = run?.failureCode || run?.childFailureCode;
+  if (failureCode) return workflowFailurePresentation(failureCode).title;
   if (!run) return '未运行';
   return '尚无可显示的输出';
 }
