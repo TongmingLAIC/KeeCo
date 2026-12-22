@@ -57,6 +57,33 @@ it('marks an ended event in the mobile agenda row, matching the desktop list', a
   expect(await screen.findByText('已结束')).toBeTruthy();
 });
 
+it('marks a calendar-missing event in the mobile agenda row, as the card and detail do', async () => {
+  const missing: AgendaEvent = { ...event, calendarMissing: true, location: undefined };
+  render(
+    <App>
+      <MobileAgendaList
+        day="2026-12-20"
+        today="2026-12-20"
+        zone="Asia/Shanghai"
+        groups={[['2026-12-20', [{ event: missing }]]]}
+        onEvent={() => {}}
+        onSources={() => {}}
+        onDate={() => {}}
+        canRead={false}
+        filter="all"
+        sources={[]}
+        failed={false}
+        onFilter={() => {}}
+        span={1}
+        loading={false}
+      />
+    </App>
+  );
+  // The agenda card and the schedule detail label an event whose calendar was
+  // removed 暂不可用; the mobile row must not read as if it were still reachable.
+  expect(await screen.findByText('暂不可用')).toBeTruthy();
+});
+
 it('shows the event end time in the mobile agenda row, matching the desktop list', async () => {
   render(
     <App>
