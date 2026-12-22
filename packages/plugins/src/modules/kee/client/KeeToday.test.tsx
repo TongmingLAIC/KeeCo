@@ -432,6 +432,46 @@ it('shows the recorded outcome of an item alongside its title', async () => {
   expect(await screen.findByText('已把季度数字发给了财务，等对方确认。')).toBeTruthy();
 });
 
+it('shows the conversation an item was captured from', async () => {
+  const item = {
+    id: 'opened',
+    kind: 'commitment' as const,
+    title: '等法务确认合同条款',
+    outcome: null,
+    state: 'open' as const,
+    nextActor: 'owner' as const,
+    counterpartContactId: null,
+    reviewAt: null,
+    dueAt: null,
+    trust: 'owner' as const,
+    createdBy: 'conversation' as const,
+    ignored: 0,
+    remindedAt: null,
+    remindReason: null,
+    revision: 1,
+    createdAt: '2026-12-09T01:00:00Z',
+    updatedAt: '2026-12-09T01:00:00Z',
+    closedAt: null
+  };
+  api.get.mockImplementation(async (path: string) =>
+    path === '/api/v1/owner-items'
+      ? { items: [item] }
+      : {
+          item: {
+            ...item,
+            events: [],
+            // A run proposes an item citing the conversation that produced it; the
+            // detail must show that provenance rather than dropping the links.
+            links: [{ targetKind: 'session_item', targetId: 'sess-1:3', role: 'evidence' }]
+          }
+        }
+  );
+  show(<KeeItems scope={[]} />);
+  fireEvent.click(await screen.findByRole('button', { name: '等法务确认合同条款' }));
+  const link = await screen.findByRole('link', { name: '来自会话' });
+  expect(link.getAttribute('href')).toBe('/session/sess-1');
+});
+
 it('moves a bundled daily item to the device time zone before enabling it', async () => {
   vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
     timeZone: 'Asia/Shanghai'
