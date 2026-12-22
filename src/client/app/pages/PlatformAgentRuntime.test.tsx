@@ -419,6 +419,39 @@ describe('PlatformAgentRuntime', () => {
     expect(screen.getByText('执行完成')).toBeTruthy();
   });
 
+  it('links the saved report artifacts a terminal execution returned', () => {
+    hookState.execution = succeededExecution;
+    hookState.result = {
+      ...executionResult,
+      reports: [
+        {
+          artifactId: 'report-1',
+          title: '周报',
+          previewUrl: '/api/v1/reports/report-1/preview',
+          downloadUrl: '/api/v1/reports/report-1/download'
+        }
+      ]
+    };
+    render(
+      <PlatformAgentRuntime
+        title="测试智能体"
+        runtimeRevisionId="runtime-revision-1"
+        runtimeRevisionDigest="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        runtimeSessionId="runtime-session-1"
+        triggerId="conversation-entry"
+        triggerKind="conversation"
+        surface={chatSurface}
+      />
+    );
+
+    // The result view carries saved report artifacts; the runtime page renders the
+    // payload but must not drop the reports the automation result already shows.
+    expect(screen.getByText('周报')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '下载报告' }).getAttribute('href')).toBe(
+      '/api/v1/reports/report-1/download'
+    );
+  });
+
   it('renders dead letters as terminal failures instead of an in-progress execution', () => {
     hookState.execution = {
       ...succeededExecution,
