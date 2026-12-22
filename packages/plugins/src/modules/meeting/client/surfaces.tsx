@@ -1115,9 +1115,11 @@ function MeetingRecordContent({
               }))}
             />
             {archived ? (
-              // The export names each revision's transcript coverage and
-              // interruptions; the history pane must not drop them either.
+              // The export names each revision's model, call and transcript
+              // coverage; the history pane must not drop them either.
               <p className="sess-meeting-muted">
+                {interfaceCopy('模型 {{v0}}', { v0: archived.modelId })}
+                {' · '}
                 {interfaceCopy('转写 1–{{v0}}', { v0: String(archived.through) })}
                 {archived.captureIssues.length
                   ? ' · ' +

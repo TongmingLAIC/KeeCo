@@ -373,6 +373,37 @@ it('shows an archived revision transcript coverage and capture interruptions', a
   expect(screen.getByText(/语音服务中断，转写可能缺失/)).toBeTruthy();
 });
 
+it('names the model that produced the archived revision', async () => {
+  const m = meeting();
+  m.record!.revisions = [
+    {
+      revision: 1,
+      at: '2026-10-24T10:00:00Z',
+      callId: 'call-one',
+      modelId: 'model-one',
+      through: 2,
+      final: false,
+      digest: structuredClone(m.record!.digest!),
+      captureIssues: []
+    },
+    {
+      revision: 2,
+      at: '2026-10-24T11:00:00Z',
+      callId: 'call-two',
+      modelId: 'model-two',
+      through: 3,
+      final: true,
+      digest: structuredClone(m.record!.digest!),
+      captureIssues: []
+    }
+  ];
+  render(<MeetingRecordPane meeting={m} embedded />);
+  fireEvent.click(await screen.findByRole('tab', { name: '整理记录' }));
+  // The export names the model behind each revision; the history pane must not
+  // drop which model produced the snapshot the owner is reading.
+  expect(await screen.findByText(/模型 model-two/)).toBeTruthy();
+});
+
 it('shows how much of the transcript the live notes have organized', async () => {
   const m = meeting();
   // Two organized segments of three saved: the export names 已整理 2/3 段, so the
