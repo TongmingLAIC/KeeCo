@@ -49,6 +49,18 @@ const journal = vi.hoisted(() => ({
     }
   ]
 }));
+const observation = vi.hoisted(() => ({
+  nodeRuns: [] as Array<{
+    id: string;
+    nodeId: string;
+    nodeKind: string;
+    pathId: string;
+    status: string;
+    attemptNumber: number;
+    iteration?: number;
+    version: number;
+  }>
+}));
 let queryError: Error | null = null;
 let executions: WorkflowExecutionView[] = [
   {
@@ -97,7 +109,7 @@ vi.mock('./useManagedWorkflowRuns', () => ({
     data: {
       execution: executions[0],
       effects: journal.effects,
-      nodeRuns: []
+      nodeRuns: observation.nodeRuns
     },
     isLoading: false,
     error: null
@@ -151,6 +163,7 @@ describe('AgentObservabilityPage', () => {
         updatedAt: '2026-07-29T00:01:00Z'
       }
     ];
+    observation.nodeRuns = [];
     refetch.mockReset();
     fetchNextPage.mockReset();
     nextPageError = false;
@@ -253,6 +266,34 @@ describe('AgentObservabilityPage', () => {
     expect(
       document.querySelector('time[datetime="2026-07-29T01:00:00Z"], [data-deadline]')
     ).not.toBeNull();
+  });
+
+  it('names which loop iteration each node run belongs to', () => {
+    observation.nodeRuns = [
+      {
+        id: 'run-loop',
+        nodeId: 'loop-body',
+        nodeKind: 'ModelCall',
+        pathId: 'path-loop',
+        status: 'succeeded',
+        attemptNumber: 1,
+        iteration: 2,
+        version: 1
+      }
+    ];
+    render(
+      <MemoryRouter
+        initialEntries={['/tenant/agent/observability?tid=tenant-1&execution=exec-failed-1']}
+      >
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    // A looped node repeats its run under the same name; without the iteration a
+    // third pass reads identically to the first. The activity projection carries
+    // iterationLabel and the evidence panel must render it.
+    expect(screen.getByText(/第 3 轮/)).toBeTruthy();
   });
 
   it('distinguishes my pending action from another approver and links to the existing debug execution', () => {
