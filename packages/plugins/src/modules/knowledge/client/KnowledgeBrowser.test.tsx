@@ -38,6 +38,15 @@ it('shows when a knowledge base was last updated, matching the desktop list', ()
   expect(screen.getByText('产品手册')).toBeTruthy();
 });
 
+it('marks a failed knowledge base in the catalog row, as the detail does', () => {
+  render(
+    <KnowledgeEntries items={[{ ...base, status: 'failed' }]} layout="list" onOpen={() => {}} />
+  );
+  // The desktop detail and the compact detail both surface a provisioning/failed
+  // status (配置中/失败); the catalog row must not present a failed base as healthy.
+  expect(screen.getByText(/失败/)).toBeTruthy();
+});
+
 it('keeps the last update time in the compact detail, matching the desktop detail', () => {
   queries.list.mockReturnValue({
     data: [base],

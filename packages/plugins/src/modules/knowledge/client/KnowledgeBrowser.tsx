@@ -61,6 +61,11 @@ export function KnowledgeEntries({
                   </>
                 )}
                 {!item.enabled ? interfaceCopy(' · 已停用') : ''}
+                {(item.status === 'provisioning' || item.status === 'failed') &&
+                  // The desktop and compact details surface a provisioning/failed
+                  // status; the catalog row must not present a failed base as
+                  // healthy.
+                  ` · ${baseStatusLabels[item.status]}`}
               </small>
             </span>
           </ControlButton>
