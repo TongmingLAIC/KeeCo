@@ -116,6 +116,18 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
         {interfaceCopy('此事项已保留为只读历史。后续工作请在会话或项目中继续。')}
       </StatusNotice>
       <p className="matter-history-muted">
+        {/* The list names the accountable owner; the detail must not drop who
+            the archived matter belongs to. */}
+        {(() => {
+          const owner = record.data.ownerDisplayName || names.get(record.data.accountableOwner.id);
+          return owner ? (
+            <>
+              {interfaceCopy('负责人：')}
+              <span>{owner}</span>
+              {' · '}
+            </>
+          ) : null;
+        })()}
         {interfaceCopy('创建于 {{time}}', {
           time: formatHistoryDate(record.data.createdAt)
         })}
