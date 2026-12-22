@@ -373,6 +373,19 @@ it('shows an archived revision transcript coverage and capture interruptions', a
   expect(screen.getByText(/语音服务中断，转写可能缺失/)).toBeTruthy();
 });
 
+it('shows how much of the transcript the live notes have organized', async () => {
+  const m = meeting();
+  // Two organized segments of three saved: the export names 已整理 2/3 段, so the
+  // live notes pane must not silently imply the whole transcript is summarized.
+  m.record!.sources = [
+    ...m.record!.sources,
+    { position: 3, elapsedMs: 8000, text: '离线格式以 PDF 和 Markdown 为主。' }
+  ];
+  render(<MeetingRecordPane meeting={m} embedded />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'AI 整理' }));
+  expect(await screen.findByText(/已整理 2\/3 段/)).toBeTruthy();
+});
+
 it('loads history on demand and retries a failed read without claiming an empty archive', async () => {
   const m = meeting();
   const archive = {
