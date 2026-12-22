@@ -1622,6 +1622,8 @@ function WorkflowTrace({
                   <strong>{node.title}</strong>
                   <p className="execution-monitor-sub">
                     {node.kindTitle} · {node.statusLabel}
+                    {node.iterationLabel && ' · ' + node.iterationLabel}
+                    {node.attemptNumber > 1 && ` · 第 ${node.attemptNumber} 次尝试`}
                     {node.failureCode &&
                       ' · ' + workflowFailurePresentation(node.failureCode).title}
                   </p>
