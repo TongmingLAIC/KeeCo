@@ -296,6 +296,44 @@ describe('AgentObservabilityPage', () => {
     expect(screen.getByText(/第 3 轮/)).toBeTruthy();
   });
 
+  it('keeps the retry count and loop iteration in the trace panel', () => {
+    observation.nodeRuns = [
+      {
+        id: 'run-loop',
+        nodeId: 'loop-body',
+        nodeKind: 'ModelCall',
+        pathId: 'path-loop',
+        status: 'succeeded',
+        attemptNumber: 3,
+        iteration: 2,
+        version: 1
+      }
+    ];
+    // The side trace panel is a second consumer of the same activity projection
+    // as the evidence panel; make it visible by reporting a wide layout.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class WideResizeObserver {
+        observe() {
+          this.callback([{ contentRect: { width: 1200 } } as ResizeObserverEntry]);
+        }
+        unobserve() {}
+        disconnect() {}
+        constructor(private callback: ResizeObserverCallback) {}
+      }
+    );
+    render(
+      <MemoryRouter initialEntries={['/tenant/agent/observability?tid=tenant-1']}>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    const trace = screen.getByRole('list', { name: '工作流执行节点' });
+    expect(trace.textContent).toContain('第 3 轮');
+    expect(trace.textContent).toContain('第 3 次尝试');
+  });
+
   it('distinguishes my pending action from another approver and links to the existing debug execution', () => {
     executions = [
       {
