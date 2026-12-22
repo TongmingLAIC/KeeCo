@@ -6,7 +6,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useRef, useState } from 'react';
 import { Button, Drawer, Dropdown, Modal } from '@keeco/components/basic';
 import { createClientIdempotencyKey } from '@keeco/shared/api';
-import { CalendarDays, Clock, MapPin, Repeat, Folder } from 'lucide-react';
+import { CalendarDays, Clock, MapPin, Repeat, Folder, Hash } from 'lucide-react';
 import type { AgendaEvent, AgendaSource, AgendaSeriesScope } from '@keeco/contracts';
 import { apiCommand } from '@keeco/shared/api/client';
 import { reminderLabel, repeatLabel } from './schedule-fields';
@@ -231,6 +231,15 @@ export function ScheduleDetail({
                 ) : null}
               </dd>
             </div>
+            {event.meetingCode && (
+              <div>
+                <dt>
+                  <Hash size={20} strokeWidth={1.75} aria-hidden />
+                  {interfaceCopy('会议号')}
+                </dt>
+                <dd>{event.meetingCode}</dd>
+              </div>
+            )}
             <div>
               <dt>
                 <Folder size={20} strokeWidth={1.75} aria-hidden />
