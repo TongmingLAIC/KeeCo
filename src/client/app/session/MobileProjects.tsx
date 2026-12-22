@@ -232,7 +232,13 @@ export function MobileProjectRow({ project, href }: { project: ProjectView; href
                 project.localFolder?.path ||
                 interfaceCopy('{{count}} 个会话', { count: project.sessionCount })}
             </span>
-            <time dateTime={project.updatedAt}>{mobileSessionTime(project.updatedAt)}</time>
+            <time dateTime={project.createdAt}>
+              {interfaceCopy('创建于 {{time}}', { time: mobileSessionTime(project.createdAt) })}
+            </time>
+            {' · '}
+            <time dateTime={project.updatedAt}>
+              {interfaceCopy('更新于 {{time}}', { time: mobileSessionTime(project.updatedAt) })}
+            </time>
           </small>
         </span>
         <img src={nextIcon} alt="" />
