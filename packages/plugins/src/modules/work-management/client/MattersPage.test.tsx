@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   facts: [] as Array<{
     factId: string;
     key: string;
+    kind?: string;
     summary: string;
     sourceRef: string;
     recordedAt: string;
@@ -341,6 +342,26 @@ it('names the fact that replaced a superseded one', () => {
   page('/matter?matterId=matter-1');
   expect(screen.getByText('已被替代')).toBeTruthy();
   expect(screen.getByText('已由「交付日期为 9 月 15 日」替代')).toBeTruthy();
+});
+
+it('names each fact’s kind, so a decision reads differently from a constraint', () => {
+  mocks.facts = [
+    {
+      factId: 'fact-1',
+      key: 'release_choice',
+      kind: 'decision',
+      summary: '确定采用方案 A',
+      sourceRef: 'message-3',
+      recordedAt: '2026-09-06T10:00:00Z',
+      occurredAt: '2026-09-05T08:00:00Z',
+      recordedById: 'owner',
+      validity: 'effective'
+    }
+  ];
+  // The section is titled 事实与决定; the read returns each fact's kind, which the
+  // detail must show so a decision is distinguishable from a constraint.
+  page('/matter?matterId=matter-1');
+  expect(screen.getByText('决定')).toBeTruthy();
 });
 
 it('shows a fact’s validity and where and when it was recorded', () => {
