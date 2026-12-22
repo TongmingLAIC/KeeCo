@@ -313,6 +313,16 @@ export function AutomationTaskDetail({
                   <time dateTime={task.createdAt}>{occurrenceTime(task.createdAt)}</time>
                 </dd>
               </div>
+              {task.updatedAt !== task.createdAt && (
+                // The store bumps updatedAt on every write; show it so a person
+                // reading a schedule knows whether it reflects a recent edit.
+                <div>
+                  <dt>{interfaceCopy('更新于')}</dt>
+                  <dd>
+                    <time dateTime={task.updatedAt}>{occurrenceTime(task.updatedAt)}</time>
+                  </dd>
+                </div>
+              )}
             </dl>
           </SystemCard>
           <SystemCard
