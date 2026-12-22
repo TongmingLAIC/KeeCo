@@ -59,6 +59,17 @@ function show(override: Partial<AutomationTask> = {}, runs: AutomationRunRecord[
 }
 afterEach(cleanup);
 
+it('shows when the task was last edited, not only when it was created', () => {
+  const { container } = show();
+  // createdAt alone hides whether the schedule a person is reading reflects a
+  // recent edit; the store bumps updatedAt on every write, so the detail must
+  // surface it once it differs from the creation time.
+  const term = [...container.querySelectorAll('dt')].find((node) => node.textContent === '更新于');
+  expect(term).toBeTruthy();
+  const time = term!.nextElementSibling?.querySelector('time');
+  expect(time?.getAttribute('datetime')).toBe(task.updatedAt);
+});
+
 it('shows when the task was created, as the directory list does', () => {
   const { container } = show();
   const term = [...container.querySelectorAll('dt')].find((node) => node.textContent === '创建于');
