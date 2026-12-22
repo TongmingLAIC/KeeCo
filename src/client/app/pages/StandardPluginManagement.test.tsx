@@ -225,6 +225,9 @@ it('shows actual handshake facts for an old pinned connection without any versio
   show();
   await screen.findByText('Calendar peer');
   expect(screen.getByText('7.2.0')).toBeTruthy();
+  // The SDK-negotiated protocol version is part of the handshake facts; an old
+  // pinned approval has no version controls, but the fact itself must be shown.
+  expect(screen.getByText('2025-06-18')).toBeTruthy();
   expect(screen.queryByLabelText('Calendar MCP 协议版本')).toBeNull();
   expect(screen.queryByText('高级兼容设置')).toBeNull();
   expect(screen.queryByRole('button', { name: '恢复自动协商' })).toBeNull();
