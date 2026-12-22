@@ -28,7 +28,7 @@ import { providerCatalogModel } from '@keeco/contracts/provider-catalog-model';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import {
   isSpeechSynthesisFormat,
-  isVolcengineSpeechProtocol,
+  isHostSpeechProtocol,
   SPEECH_SYNTHESIS_PROTOCOL,
   SPEECH_SYNTHESIS_FORMATS,
   type SpeechSynthesisFormat
@@ -194,7 +194,7 @@ export function ProviderModelDialog({
     !!editing ||
     (configurable ? options.languages.some(({ value }) => value === protocol) : !!operation);
   const manualOnly =
-    isVolcengineSpeechProtocol(route) ||
+    isHostSpeechProtocol(route) ||
     !discover ||
     !supported ||
     (!configurable && !!options.routes) ||

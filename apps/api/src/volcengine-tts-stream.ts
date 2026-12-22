@@ -37,6 +37,9 @@ export interface VolcengineStreamOptions extends VolcengineTransport {
   voice: string;
 }
 
+/** Protocol-neutral names for the shared stream layer; the Volcengine ones stay. */
+export type SpeechStreamOptions = VolcengineStreamOptions;
+
 /**
  * Resolves the operation URL from the address the person typed. The address
  * ends at a version segment, or at the operation under one. In both cases the
@@ -86,10 +89,15 @@ export function decodeAudioFrame(data: string): Uint8Array {
   return chunk;
 }
 
-/** Parses one JSON line; the empty, comment and SSE framing lines are skipped. */
+/**
+ * Parses one JSON line; the empty, comment and SSE framing lines are skipped.
+ * An SSE event may carry `id:` and `retry:` lines before its `data:` line
+ * (Alibaba Cloud numbers every event); those are framing, not payloads.
+ */
 export function parseJsonLine(line: string): Record<string, unknown> | undefined {
   const trimmed = line.trim();
-  if (!trimmed || trimmed.startsWith('event:') || trimmed.startsWith(':')) return undefined;
+  if (!trimmed || trimmed.startsWith(':')) return undefined;
+  if (/^(?:event|id|retry):/.test(trimmed)) return undefined;
   const payload = trimmed.startsWith('data:') ? trimmed.slice(5).trim() : trimmed;
   if (!payload) return undefined;
   let frame: unknown;
@@ -142,7 +150,11 @@ export interface VolcengineStreamState {
   words: TimedWord[];
   /** The upstream's own billed-character count, when its protocol reports one. */
   billedChars?: number;
+  /** The upstream's own token counts, when its protocol reports them. */
+  billedTokens?: { input: number; output: number };
 }
+
+export type SpeechStreamState = VolcengineStreamState;
 
 /**
  * Sends one synthesis request and assembles the stream. `read` consumes one
@@ -266,3 +278,5 @@ export async function readVolcengineStream(input: {
     throw failure('app_host_speech_upstream_invalid', { status: response.status });
   return state;
 }
+
+export const readSpeechStream = readVolcengineStream;

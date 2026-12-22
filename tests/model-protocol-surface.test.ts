@@ -84,13 +84,32 @@ describe('protocol catalog', () => {
     expect(lookupProtocol('openai.audio.speech')?.speechCues).toBe('segment-duration');
     expect(lookupProtocol('volcengine.tts.http')?.speechCues).toBe('word-timeline');
     expect(lookupProtocol('volcengine.tts-3.http')?.speechCues).toBe('word-timeline');
+    expect(lookupProtocol('dashscope.audio-tts.http')?.speechCues).toBe('word-timeline');
+    expect(lookupProtocol('dashscope.tts.http')?.speechCues).toBe('segment-duration');
     // Host-only: no gateway ingress, so nothing can be sent through the public gateway.
-    for (const id of ['volcengine.tts.http', 'volcengine.tts-3.http']) {
-      const volcengine = lookupProtocol(id)!;
-      expect(volcengine.ingress).toEqual([]);
-      expect(volcengine.operations).toEqual([]);
-      expect(volcengine.modelClient).toBe(false);
+    for (const id of [
+      'volcengine.tts.http',
+      'volcengine.tts-3.http',
+      'dashscope.audio-tts.http',
+      'dashscope.tts.http'
+    ]) {
+      const host = lookupProtocol(id)!;
+      expect(host.ingress).toEqual([]);
+      expect(host.operations).toEqual([]);
+      expect(host.modelClient).toBe(false);
+      expect(host.role).toBe('audio');
     }
+    // Qwen-Audio-TTS is read as an SSE stream; Qwen-TTS answers with one document.
+    expect(lookupProtocol('dashscope.audio-tts.http')).toMatchObject({
+      response: 'sse',
+      streaming: true,
+      nonStreaming: false
+    });
+    expect(lookupProtocol('dashscope.tts.http')).toMatchObject({
+      response: 'json',
+      streaming: false,
+      nonStreaming: true
+    });
     expect(lookupProtocol('openai.images.edits')?.encoding).toBe('multipart');
     expect(lookupProtocol('openai.chat')?.modelClient).toBe(true);
     expect(lookupProtocol('openai.embeddings')?.modelClient).toBe(false);

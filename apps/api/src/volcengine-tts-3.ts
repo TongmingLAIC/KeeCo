@@ -152,6 +152,8 @@ export async function synthesizeVolcengineTts3(
   });
   return {
     audio: Buffer.concat(state.audio),
+    // Both protocols ask the upstream for MP3 and label the answer as such.
+    mediaType: 'audio/mpeg',
     words: state.words,
     ...(state.billedChars !== undefined ? { billedChars: state.billedChars } : {})
   };
