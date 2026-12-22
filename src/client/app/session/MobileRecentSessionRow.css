@@ -31,6 +31,12 @@
   font-weight: var(--keeco-weight-medium);
   line-height: var(--keeco-leading-process);
 }
+.mobile-session-row > span .mobile-session-archived {
+  flex: none;
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  color: var(--keeco-mobile-secondary);
+}
 .mobile-session-row svg {
   flex: none;
   box-sizing: content-box;
