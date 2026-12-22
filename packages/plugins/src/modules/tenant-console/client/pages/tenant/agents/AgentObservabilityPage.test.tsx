@@ -58,6 +58,8 @@ const observation = vi.hoisted(() => ({
     status: string;
     attemptNumber: number;
     iteration?: number;
+    failureCode?: string;
+    childFailureCode?: string;
     version: number;
   }>
 }));
@@ -332,6 +334,46 @@ describe('AgentObservabilityPage', () => {
     const trace = screen.getByRole('list', { name: '工作流执行节点' });
     expect(trace.textContent).toContain('第 3 轮');
     expect(trace.textContent).toContain('第 3 次尝试');
+  });
+
+  it('names a child execution failure in the evidence and trace panels', () => {
+    observation.nodeRuns = [
+      {
+        id: 'run-child',
+        nodeId: 'child-call',
+        nodeKind: 'SubWorkflow',
+        pathId: 'path-child',
+        status: 'failed',
+        attemptNumber: 1,
+        childFailureCode: 'model_provider_timeout',
+        version: 1
+      }
+    ];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class WideResizeObserver {
+        observe() {
+          this.callback([{ contentRect: { width: 1200 } } as ResizeObserverEntry]);
+        }
+        unobserve() {}
+        disconnect() {}
+        constructor(private callback: ResizeObserverCallback) {}
+      }
+    );
+    render(
+      <MemoryRouter initialEntries={['/tenant/agent/observability?tid=tenant-1']}>
+        <App>
+          <AgentObservabilityPage />
+        </App>
+      </MemoryRouter>
+    );
+    // A sub-workflow node reports the failure of its child execution through
+    // childFailureCode; the session step list already falls back to it. The
+    // evidence and trace panels must name it too instead of reading the node as
+    // healthy.
+    const trace = screen.getByRole('list', { name: '工作流执行节点' });
+    expect(trace.textContent).toContain('模型调用超时');
+    expect(screen.getAllByText(/模型调用超时/).length).toBeGreaterThan(1);
   });
 
   it('distinguishes my pending action from another approver and links to the existing debug execution', () => {
