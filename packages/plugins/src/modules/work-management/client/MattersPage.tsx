@@ -284,6 +284,17 @@ function MattersPage() {
                             })}
                           </span>
                         )}
+                        {(item.workspace?.priority === 'urgent' ||
+                          item.workspace?.priority === 'high') && (
+                          <span
+                            className="matter-list-priority"
+                            data-priority={item.workspace.priority}
+                          >
+                            {interfaceCopy(
+                              item.workspace.priority === 'urgent' ? '紧急' : '高优先级'
+                            )}
+                          </span>
+                        )}
                         {item.workspace?.dueAt && (
                           <span>
                             <CalendarClock size={13} aria-hidden />

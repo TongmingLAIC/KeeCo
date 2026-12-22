@@ -475,6 +475,21 @@ it('shows a matter’s due date in the list, not only in its detail', () => {
   expect(document.querySelector('time[datetime="2026-09-15T10:00:00Z"]')).not.toBeNull();
 });
 
+it('shows a matter’s priority in the list, not only in its detail', () => {
+  mocks.data.data[0]!.workspace = {
+    priority: 'urgent',
+    external: false,
+    tags: [],
+    dueAt: null,
+    stages: [],
+    stageKey: 'review'
+  };
+  // The read-only history detail names 优先级; the list must surface it too so a
+  // person can tell an urgent matter from a normal one without opening each.
+  page('/matters');
+  expect(screen.getByText('紧急')).toBeTruthy();
+});
+
 it('opens a direct historical link without starting or editing a workflow', () => {
   page('/matter?matterId=matter-1');
   expect(screen.getByText(/此事项已保留为只读历史/)).toBeTruthy();
