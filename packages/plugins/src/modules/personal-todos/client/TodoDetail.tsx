@@ -112,6 +112,11 @@ export function TodoDetail({
         (todoRepeatLabel(d) || '不重复'),
       !!(d.reminders.length || d.recurrence)
     ],
+    // The repeat rule says it recurs; the series index says which occurrence this
+    // is, so a person can see how far the recurrence has actually run.
+    ...(todo.series && todo.series.index > 0
+      ? ([['重复进度', `第 ${todo.series.index + 1} 次`, true]] as [string, string, boolean][])
+      : []),
     [
       '项目 / 标签',
       [projectName, d.list, ...d.tags].filter(Boolean).join(' · ') || '无',
