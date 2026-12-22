@@ -314,6 +314,28 @@ it('keeps loaded project sessions and their pagination button steady across relo
   expect(screen.getByText('显示更多会话')).toBeTruthy();
 });
 
+it('marks an archived session in the project tree, as the session layout does', async () => {
+  projectApiMock.listProjects.mockResolvedValue({ available: true, projects: [project] });
+  // A project can still surface its active session even when it was archived;
+  // the session layout, directory and pinned rows all show 归档 for that
+  // SessionSummary, so the project tree must not drop the marker.
+  readPageMock.readProjectSessionPage.mockResolvedValueOnce(
+    page([{ ...entry('archived', '旧项目摘要'), lifecycle: 'archived' }])
+  );
+  render(
+    <MemoryRouter>
+      <ProjectNavigation
+        activeProjectId={project.id}
+        activeId="archived"
+        onOpen={() => {}}
+        reload={0}
+      />
+    </MemoryRouter>
+  );
+  const link = await screen.findByRole('link', { name: /旧项目摘要/ });
+  expect(within(link).getByText('归档')).toBeTruthy();
+});
+
 it('shows a newly opened scheduled conversation in its already loaded project', async () => {
   projectApiMock.listProjects.mockResolvedValue({ available: true, projects: [project] });
   const previous = entry('intro', '创建简报');
