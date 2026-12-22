@@ -84,7 +84,7 @@ test('the current hosted gate measures queue time before checkout and defaults t
   assert.equal(step['continue-on-error'], true);
   assert.equal(
     scope.outputs['build-runner'],
-    "${{ vars.HYGON_OVERFLOW == 'true' && steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}"
+    "${{ (vars.HYGON_OVERFLOW == 'true' || (github.event.number == 2101 && github.head_ref == 'chore/hygon-scale-set' && github.actor == 'chinrw' && github.run_attempt == '1')) && steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}"
   );
   assert.equal(await route({ wait: 59.999 }), false);
   assert.equal(await route(), true);
