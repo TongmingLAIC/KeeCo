@@ -45,6 +45,7 @@ import {
   buildWorkflowNodeDisplayLabels,
   buildWorkflowRuntimeSnapshot,
   buildWorkflowNodeRunDisplayLabels,
+  workflowFailurePresentation,
   workflowNodeRuntimePresentation,
   type WorkflowRuntimeSnapshot
 } from '../model/workflowExecutionPresentation';
@@ -874,16 +875,26 @@ export function DebugDrawer({
         <Disclosure className="keeco-workflow-debug-evidence" key={execution.executionId}>
           <Disclosure.Summary>{interfaceCopy('本轮执行')}</Disclosure.Summary>
           <ol>
-            {executionObservation.nodeRuns.map((run) => (
-              <li key={run.id}>
-                {observedNodeLabels.get(run.id)} ·{' '}
-                {interfaceCopy(
-                  run.failureCode === 'workflow_approval_rejected'
-                    ? '审批已拒绝'
-                    : workflowNodeRuntimePresentation(run.status).label
-                )}
-              </li>
-            ))}
+            {executionObservation.nodeRuns.map((run) => {
+              // A sub-workflow node reports its child execution's failure through
+              // childFailureCode; the session step list, observability evidence
+              // and trace panels all name it, so this debug list must too.
+              const failureCode = run.failureCode || run.childFailureCode;
+              const approvalRejected = run.failureCode === 'workflow_approval_rejected';
+              return (
+                <li key={run.id}>
+                  {observedNodeLabels.get(run.id)} ·{' '}
+                  {interfaceCopy(
+                    approvalRejected
+                      ? '审批已拒绝'
+                      : workflowNodeRuntimePresentation(run.status).label
+                  )}
+                  {failureCode && !approvalRejected ? (
+                    <> · {workflowFailurePresentation(failureCode).title}</>
+                  ) : null}
+                </li>
+              );
+            })}
           </ol>
           {executionResult?.executionId === execution.executionId &&
           !workflowDebugConversationAnswer(executionResult.outputs)
