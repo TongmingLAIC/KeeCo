@@ -324,6 +324,23 @@ export function workflowFieldPolicyLabel(policy?: string): string {
   return '已隐藏原始内容';
 }
 
+const EFFECT_STATUS_LABELS: Readonly<Record<string, string>> = {
+  succeeded: '已执行',
+  failed: '执行失败',
+  canceled: '已取消',
+  cancelled: '已取消',
+  intended: '待执行',
+  dispatched: '执行中',
+  unknown: '结果不确定',
+  confirmed_applied: '已核验发生',
+  confirmed_not_applied: '已核验未发生'
+};
+
+/** Effect status is a ledger enum; never print the raw code to the operator. */
+export function workflowEffectStatusLabel(status: string): string {
+  return EFFECT_STATUS_LABELS[status] ?? status;
+}
+
 export function workflowFailurePresentation(failureCode: string): WorkflowFailurePresentation {
   const code = failureCode.trim().toLowerCase();
 

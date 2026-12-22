@@ -102,6 +102,42 @@ describe('WorkflowDebugPage', () => {
     expect(text).not.toMatch(/已创建本次执行[\s\S]*已创建本次执行[\s\S]*已创建本次执行/);
   });
 
+  it('localizes an effect status instead of leaking the raw ledger code', async () => {
+    renderPage([
+      {
+        id: 'effect-succeeded',
+        nodeRunId: 'run-1',
+        class: 'idempotent',
+        status: 'succeeded',
+        requestDigest: 'digest-1',
+        attemptNumber: 1,
+        version: 1,
+        createdAt: '2026-09-08T07:15:00Z',
+        updatedAt: '2026-09-08T07:15:00Z'
+      },
+      {
+        id: 'effect-unknown',
+        nodeRunId: 'run-2',
+        class: 'external-unknown',
+        status: 'unknown',
+        requestDigest: 'digest-2',
+        attemptNumber: 1,
+        version: 1,
+        createdAt: '2026-09-08T07:16:00Z',
+        updatedAt: '2026-09-08T07:16:00Z'
+      }
+    ]);
+    fireEvent.click(screen.getByRole('tab', { name: '调用过程' }));
+    const rows = await screen.findAllByRole('listitem');
+    const text = rows.map((row) => row.textContent ?? '').join('\n');
+    // The observability page localizes the same effect status; the debug trace
+    // must not print the raw ledger code (succeeded / unknown).
+    expect(text).toMatch(/已执行/);
+    expect(text).toMatch(/结果不确定/);
+    expect(text).not.toMatch(/\bsucceeded\b/);
+    expect(text).not.toMatch(/\bunknown\b/);
+  });
+
   it('distinguishes an idempotent write from an external effect', async () => {
     renderPage([
       {
