@@ -666,6 +666,36 @@ it('dates a running goal on the today panel, as the follow-up page does', () => 
   expect(container.querySelector(`time[datetime="${goal.updatedAt}"]`)).not.toBeNull();
 });
 
+it('names the session a running goal belongs to on the today panel, as the follow-up page does', () => {
+  const goal = {
+    id: 'goal',
+    sessionId: 'session',
+    title: '季度规划会议',
+    status: 'active',
+    updatedAt: '2026-12-09T01:00:00Z',
+    objective: '推进季度目标'
+  };
+  function Today() {
+    return (
+      <KeeToday
+        resident={resident()}
+        running={{ value: 0 }}
+        waiting={{ value: 0 }}
+        waitingSessions={[]}
+        activity={{ runs: [], items: [], ratings: [], goals: [goal], nextCursor: null }}
+        activityFailed={false}
+        refreshActivity={vi.fn()}
+        items={[]}
+        changeItem={useOwnerItemChange([])}
+      />
+    );
+  }
+  show(<Today />);
+  // The follow-up page names each goal's session (goal.title); the today panel
+  // shows the same goal record and must keep that context instead of dropping it.
+  expect(screen.getByText('季度规划会议')).toBeTruthy();
+});
+
 it('shows who must act next on a live item', async () => {
   api.get.mockResolvedValue({
     items: [
