@@ -635,6 +635,9 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
           <div className="tenant-budget-footer">
             <span>当前显示 {rows.length} 条记录</span>
             <span>
+              {data.createdAt && (
+                <>创建 {new Date(data.createdAt).toLocaleString('zh-CN', { hour12: false })} · </>
+              )}
               最近更新 {new Date(data.updatedAt).toLocaleString('zh-CN', { hour12: false })}
             </span>
           </div>
