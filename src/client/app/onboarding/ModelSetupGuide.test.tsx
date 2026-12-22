@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { i18n } from '@keeco/shared/i18n';
+import { wordmarkUrl } from '@keeco/shared/productBrand';
 import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 import * as apiClient from '@keeco/shared/api/client';
 import { selfMaasProvidersApi } from '@keeco/shared/api';
@@ -153,6 +154,7 @@ it('keeps a mobile provider draft on back and rejects invalid organization invit
     removeEventListener: vi.fn()
   }));
   mount();
+  expect(screen.getByRole('img', { name: 'KeeCo' }).getAttribute('src')).toBe(wordmarkUrl);
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   click('个人使用');
   click('在本机配置模型');

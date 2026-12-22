@@ -3,8 +3,9 @@ import {
   loadDiscoveredSessionPlugins
 } from './deferred-session-plugins.js';
 import { nativeToolParameters } from './tool-parameters.js';
+import { loadCatalogFollowups } from './catalog-followups.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
-import { currentCapabilityId, localizedAssetField } from '@keeco/contracts';
+import { catalogDiscoveryTools, currentCapabilityId, localizedAssetField } from '@keeco/contracts';
 import {
   assertSessionToolNamespace,
   evidencePageDescription,
@@ -80,6 +81,7 @@ export interface NativeToolSpec {
   readonly streamingRead?: true;
   readonly display?: ToolDefinition['display'];
   readonly activity?: NonNullable<ToolDefinition['activity']>;
+  readonly presentationMeta?: NonNullable<ToolDefinition['output']['presentationMeta']>;
   readonly id: string;
   readonly description: string;
   /** JSON Schema for the arguments (already model-facing). */
@@ -392,6 +394,7 @@ export function defineNativeToolDefinitions(
       ),
       parameters: nativeToolParameters(spec.schema),
       output: {
+        ...(spec.presentationMeta ? { presentationMeta: spec.presentationMeta } : {}),
         schema: { type: 'object' } as ToolDefinition['output']['schema'],
         render: (_args: unknown, value: unknown): ContentBlock[] => [
           { type: 'text', text: safeText(value) },
@@ -408,7 +411,7 @@ export function defineNativeToolDefinitions(
           spec.sessionRole === 'humanInput' ||
           [
             'tools.load',
-            'catalog.search',
+            ...catalogDiscoveryTools,
             'agent.plan',
             'agent.finish',
             'agent.result',
@@ -505,7 +508,8 @@ export function defineNativeToolDefinitions(
           const signal = lease
             ? AbortSignal.any([exec.signal, lease.cancellation.signal])
             : exec.signal;
-          const lookup = spec.id === 'tools.load' || spec.id === 'catalog.search';
+          const catalog = catalogDiscoveryTools.includes(spec.id);
+          const lookup = spec.id === 'tools.load' || catalog;
           const toolCatalog = lookup && agent ? discoveryCatalog(agent, run) : undefined;
           const native = (input.dispatchOf ?? nativeToolDispatchOf)(exec);
           const waitForChild =
@@ -527,6 +531,26 @@ export function defineNativeToolDefinitions(
             return localSourcePage(result, exec.callId);
           if (spec.id === 'tools.load' && agent && toolCatalog && run.binding)
             return loadDiscoveredSessionPlugins(agent, run.binding, toolCatalog, result);
+          if (catalog) {
+            // Only the host can attest that the definitions were actually loaded.
+            const {
+              toolDiscovery: _discovery,
+              loadedTools: _loaded,
+              loadedPluginCapabilities: _capabilities,
+              ...listing
+            } = result;
+            return agent && !exec.parent && toolCatalog
+              ? await loadCatalogFollowups(
+                  agent,
+                  run,
+                  definition,
+                  record,
+                  toolCatalog,
+                  listing,
+                  signal
+                )
+              : listing;
+          }
           // A receipt can pause the loop only when the tool's binding allows it.
           if (
             spec.sessionRole === 'humanInput' &&

@@ -1,6 +1,10 @@
 import { historyContentDigest, type RunToolEvidence } from '@keeco/agent-runtime';
 import { ATTACHMENT_TURN_BYTES } from '@keeco/agent-runtime/portable';
-import { currentCapabilityId, SESSION_GOAL_CRITERION_CALL_LIMIT } from '@keeco/contracts';
+import {
+  catalogDiscoveryTools,
+  currentCapabilityId,
+  SESSION_GOAL_CRITERION_CALL_LIMIT
+} from '@keeco/contracts';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type {
   SessionGoalCompletionReport,
@@ -69,7 +73,7 @@ export async function goalCompletionEvidence(
     'agent.plan',
     'agent.finish',
     'tools.load',
-    'catalog.search',
+    ...catalogDiscoveryTools,
     'agent.result',
     'session.evidence.read'
   ]);

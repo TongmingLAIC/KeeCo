@@ -1,0 +1,122 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: macos-computer
+  version: 1.0.0
+  icon: icon.svg
+  title: macOS 电脑操作
+  description: 授权后可连接应用窗口。需要切换到前台操作时，须由你确认接管。你可以随时中断控制。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: macOS computer control
+      description: Connect application windows after approval. Foreground control requires your confirmation and can be interrupted at any time.
+  tags:
+    zh-CN:
+      - macOS
+      - 电脑操作
+      - 窗口
+      - 桌面
+    en:
+      - macOS
+      - Computer control
+      - Windows
+      - Desktop
+spec:
+  patches:
+    insert:
+      - id: keeco-system-macos-computer
+        name: '@keeco/plugins/macos-computer'
+  platforms:
+    - macos
+  operations:
+    computer.open:
+      kind: application
+      entry: keeco-system-macos-computer
+      version: 1.0.0
+      title: 连接电脑
+      description: 连接所选应用或窗口，按授权范围启动应用。
+      operation: computer.open
+      availability: host
+      effect: external-unknown
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.open
+    computer.observe:
+      kind: application
+      entry: keeco-system-macos-computer
+      version: 1.0.0
+      title: 查看窗口
+      description: 在已授权的控制会话内观察窗口状态。
+      operation: computer.observe
+      availability: host
+      effect: none
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.observe
+    computer.act:
+      kind: application
+      entry: keeco-system-macos-computer
+      version: 1.0.0
+      title: 操作窗口
+      description: 在已授权的窗口内执行输入或交互，用户可中断。
+      operation: computer.act
+      availability: host
+      effect: external-unknown
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.act
+    computer.close:
+      kind: application
+      entry: keeco-system-macos-computer
+      version: 1.0.0
+      title: 结束控制
+      description: 释放电脑操作会话和关联资源。
+      operation: computer.close
+      availability: host
+      effect: external-unknown
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.close
+  publicActions:
+    computer.open:
+      order: 1
+      requirements: 需要非商店版 macOS 14 或更高版本、本机控制驱动及系统授权。
+      metadata:
+        i18n:
+          en:
+            title: Connect computer
+            description: Connect the selected application or window and launch an application within its grant.
+            requirements: Requires macOS 14 or later, the non-App-Store build, the local driver and OS permissions.
+    computer.observe:
+      order: 2
+      requirements: 需要非商店版 macOS 14 或更高版本、本机控制驱动及系统授权。
+      metadata:
+        i18n:
+          en:
+            title: Inspect window
+            description: Observe window state within an authorized control session.
+            requirements: Requires macOS 14 or later, the non-App-Store build, the local driver and OS permissions.
+    computer.act:
+      order: 3
+      requirements: 需要非商店版 macOS 14 或更高版本、本机控制驱动及系统授权。
+      metadata:
+        i18n:
+          en:
+            title: Interact with a window
+            description: Perform input and interactions in an authorized window. You can interrupt.
+            requirements: Requires macOS 14 or later, the non-App-Store build, the local driver and OS permissions.
+    computer.close:
+      order: 4
+      requirements: 需要非商店版 macOS 14 或更高版本、本机控制驱动及系统授权。
+      metadata:
+        i18n:
+          en:
+            title: End control
+            description: Release a control session and its resources.
+            requirements: Requires macOS 14 or later, the non-App-Store build, the local driver and OS permissions.

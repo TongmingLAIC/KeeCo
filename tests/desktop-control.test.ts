@@ -1,15 +1,16 @@
-import { HostKeyProvider } from '../apps/api/src/host-key-provider.js';
+import { HostKeyProvider, SocketHostControlTransport } from '../apps/api/src/host-key-provider.js';
 import { newEntityId } from '@keeco/ids';
 import type {
   AgendaReminderBatch,
   AgendaReminderReceipt,
+  DesktopFileReceipt,
   SystemCalendarPort
 } from '@keeco/contracts';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   HostControlSession,
@@ -19,6 +20,7 @@ import {
   type ControlVaultStatus
 } from '../apps/desktop/src/control-core.js';
 import { HostControlServer } from '../apps/desktop/src/host-control.js';
+import { managedFileDelivery } from '../apps/desktop/src/managed-file-delivery.js';
 import type { ControlHostInfo } from '../apps/desktop/src/protocol.js';
 
 /**
@@ -542,6 +544,272 @@ describe('host-control server lifetime', () => {
       }
     }
   );
+});
+
+it('binds each short-lived confirmation to one request on the same connection', async () => {
+  const commit = vi.fn(async () => ({ status: 'opened' as const }));
+  const openManagedDocument = vi.fn(async () => 'opened' as const);
+  const connect = async () => {
+    const target = new HostControlSession({
+      nonce: NONCE,
+      hostInfo: HOST_INFO,
+      vault: fakeVault().port,
+      files: { resolve: () => null },
+      openManagedDocument,
+      managedFiles: { actions: () => ['open'], prepare: async () => commit }
+    });
+    await handshake(target);
+    return target;
+  };
+  const parts = ['note.txt'];
+  const prepare = request('prepare', 'file.deliverManaged', { parts, action: 'open' });
+  const confirm = (token: string) => request('commit', 'file.commitManaged', { token });
+  const first = await connect();
+  const other = await connect();
+  const tokenFor = async (target: HostControlSession) => {
+    const { result } = parse((await target.handleLine(prepare)).reply);
+    expect(result).toEqual({ status: 'prepared', token: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    return (result as { token: string }).token;
+  };
+  const ok = async (target: HostControlSession, line: string) =>
+    parse((await target.handleLine(line)).reply).ok;
+  const legacy = request('legacy', 'file.openManaged', { parts, reveal: false });
+  expect(await ok(first, legacy)).toBe(false);
+  expect(openManagedDocument).not.toHaveBeenCalled();
+  const token = await tokenFor(first);
+  expect(await ok(first, prepare)).toBe(false);
+  expect(await ok(other, confirm(token))).toBe(false);
+  expect(commit).not.toHaveBeenCalled();
+  expect(await ok(first, confirm(token))).toBe(true);
+  expect(await ok(first, confirm(token))).toBe(false);
+  const second = await tokenFor(first);
+  expect(second).not.toEqual(token);
+  expect(await ok(first, request('commit', 'file.commitManaged', { token: second, parts }))).toBe(
+    false
+  );
+  expect(await ok(first, confirm(second))).toBe(false);
+  const expired = await tokenFor(first);
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValueOnce(now + 31_000);
+  try {
+    expect(await ok(first, confirm(expired))).toBe(false);
+  } finally {
+    vi.restoreAllMocks();
+  }
+  const abandoned = await tokenFor(first);
+  first.close();
+  expect(await first.handleLine(confirm(abandoned))).toEqual({ reply: null, close: true });
+  expect(await ok(other, confirm(abandoned))).toBe(false);
+  expect(commit).toHaveBeenCalledOnce();
+});
+
+it('supports a legacy managed-file port only when the new port is absent', async () => {
+  const target = new HostControlSession({
+    nonce: NONCE,
+    hostInfo: HOST_INFO,
+    vault: fakeVault().port,
+    files: { resolve: () => null },
+    openManagedDocument: async () => 'revealed'
+  });
+  await handshake(target);
+  const legacy = request('legacy', 'file.openManaged', { parts: ['note.txt'], reveal: true });
+  expect(parse((await target.handleLine(legacy)).reply).result).toEqual({ result: 'revealed' });
+});
+
+it('accepts only structured workspace proofs on the private channel and never echoes their paths', async () => {
+  const prepare = vi.fn(async () => async () => ({ status: 'opened' as const }));
+  const target = new HostControlSession({
+    nonce: NONCE,
+    hostInfo: HOST_INFO,
+    vault: fakeVault().port,
+    files: { resolve: () => null },
+    managedFiles: { actions: () => ['open', 'export'], prepare }
+  });
+  await handshake(target);
+  const parts = ['report.txt'];
+  const workspace = {
+    root: '/private-folder',
+    dev: '4',
+    ino: '6',
+    fileDev: '4',
+    fileIno: '9',
+    size: '35',
+    mtimeNs: '10',
+    ctimeNs: '11'
+  };
+  const submit = async (proof: unknown, action = 'open') => {
+    const { reply } = await target.handleLine(
+      request('prepare', 'file.deliverManaged', { parts, action, workspace: proof })
+    );
+    expect(reply).not.toContain(workspace.root);
+    return parse(reply);
+  };
+  for (const proof of [
+    null,
+    { root: workspace.root },
+    { ...workspace, fileDev: 4 },
+    { ...workspace, destination: 'ignored' }
+  ])
+    expect((await submit(proof)).ok).toBe(false);
+  expect((await submit(workspace, 'export')).ok).toBe(false);
+  expect(prepare).not.toHaveBeenCalled();
+  expect((await submit(workspace)).result).toMatchObject({ status: 'prepared' });
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(
+    { action: 'open', parts, workspace },
+    expect.any(Function)
+  );
+  target.close();
+});
+
+it('delivers only advertised managed-file actions after reauthorization through the private socket', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'kc-delivery-'));
+  const socketPath =
+    process.platform === 'win32' ? '\\\\.\\pipe\\keeco-' + newEntityId() : join(root, 'host.sock');
+  const handshakePath = join(root, 'nonce');
+  const connect = () => new SocketHostControlTransport({ socketPath, handshakePath });
+  const transport = connect();
+  const provider = new HostKeyProvider({ transport, projectTransport: connect });
+  const calls: string[][] = [];
+  const commit = vi.fn(async (): Promise<DesktopFileReceipt> => ({ status: 'exported' }));
+  const server = await HostControlServer.start({
+    socketPath,
+    noncePath: handshakePath,
+    platform: process.platform,
+    hostInfo: HOST_INFO,
+    vault: fakeVault().port,
+    files: { resolve: () => null },
+    log() {},
+    managedFiles: {
+      actions: () => ['export'],
+      async prepare({ parts }) {
+        calls.push(parts);
+        if (parts[0] === 'bad') throw new Error('sensitive host information');
+        return parts[0] === 'cancel' ? null : commit;
+      }
+    }
+  });
+  try {
+    expect(await provider.managedFileActions()).toEqual(['export']);
+    const parts = ['报告.txt'];
+    const deny = vi.fn(async () => {
+      throw new Error('revoked');
+    });
+    await expect(
+      provider.deliverManagedFile({ action: 'export', parts: ['cancel'] }, deny)
+    ).resolves.toEqual({ status: 'cancelled' });
+    expect(deny).not.toHaveBeenCalled();
+    await expect(provider.deliverManagedFile({ action: 'export', parts }, deny)).rejects.toThrow(
+      'revoked'
+    );
+    expect(deny).toHaveBeenCalledOnce();
+    expect(commit).not.toHaveBeenCalled();
+    await expect(
+      provider.deliverManagedFile({ action: 'export', parts }, (run) => run())
+    ).resolves.toEqual({
+      status: 'exported'
+    });
+    await expect(
+      provider.deliverManagedFile({ action: 'share', parts }, (run) => run())
+    ).rejects.toThrow();
+    await expect(
+      transport.request(
+        'file.deliverManaged',
+        {
+          action: 'export',
+          parts,
+          destination: 'untrusted'
+        },
+        2000
+      )
+    ).rejects.toThrow();
+    await expect(
+      provider.deliverManagedFile({ action: 'export', parts: ['bad'] }, (run) => run())
+    ).rejects.not.toThrow('sensitive host information');
+    expect(calls).toEqual([['cancel'], parts, parts, ['bad']]);
+    expect(commit).toHaveBeenCalledOnce();
+    for (const status of ['changed', 'conflict'] as const) {
+      commit.mockResolvedValueOnce({ status });
+      await expect(
+        provider.deliverManagedFile({ action: 'export', parts }, (run) => run())
+      ).resolves.toEqual({ status });
+    }
+  } finally {
+    await provider.close();
+    await server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('preserves external file identity and local confirmation through the private socket', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'kc-ext-')));
+  const data = join(root, 'data');
+  const directory = join(root, 'project');
+  const parts = ['笔记.txt'];
+  const file = join(directory, ...parts);
+  const socketPath =
+    process.platform === 'win32' ? '\\\\.\\pipe\\keeco-' + newEntityId() : join(root, 'host.sock');
+  const handshakePath = join(root, 'nonce');
+  const connect = () => new SocketHostControlTransport({ socketPath, handshakePath });
+  const provider = new HostKeyProvider({ transport: connect(), projectTransport: connect });
+  const reveal = vi.fn();
+  const confirm = vi.fn(async () => true).mockResolvedValueOnce(false);
+  const server = await HostControlServer.start({
+    socketPath,
+    noncePath: handshakePath,
+    platform: process.platform,
+    hostInfo: HOST_INFO,
+    vault: fakeVault().port,
+    files: { resolve: () => null },
+    log() {},
+    managedFiles: managedFileDelivery({
+      root: data,
+      artifacts: join(data, 'artifacts'),
+      reveal,
+      confirm,
+      openDocument: async () => '',
+      chooseDestination: async () => null
+    })
+  });
+  try {
+    await mkdir(data);
+    await mkdir(directory);
+    await writeFile(file, 'original');
+    const folder = await lstat(directory, { bigint: true });
+    const info = await lstat(file, { bigint: true });
+    const input = {
+      action: 'reveal' as const,
+      parts,
+      workspace: {
+        root: directory,
+        dev: String(folder.dev),
+        ino: String(folder.ino),
+        fileDev: String(info.dev),
+        fileIno: String(info.ino),
+        size: String(info.size),
+        mtimeNs: String(info.mtimeNs),
+        ctimeNs: String(info.ctimeNs)
+      }
+    };
+    expect(await provider.deliverManagedFile(input, (commit) => commit())).toEqual({
+      status: 'cancelled'
+    });
+    expect(reveal).not.toHaveBeenCalled();
+    expect(await provider.deliverManagedFile(input, (commit) => commit())).toEqual({
+      status: 'revealed'
+    });
+    expect(
+      await provider.deliverManagedFile(input, async (commit) => {
+        await writeFile(file, 'different bytes');
+        return commit();
+      })
+    ).toEqual({ status: 'changed' });
+    expect(confirm).toHaveBeenCalledWith('reveal', file);
+    expect(reveal).toHaveBeenCalledExactlyOnceWith(file);
+  } finally {
+    await provider.close();
+    await server.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 it('keeps native project selection behind the authenticated host channel', async () => {

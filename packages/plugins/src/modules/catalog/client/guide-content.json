@@ -1708,57 +1708,83 @@
     "publisher": "KeeCo"
   },
   {
-    "key": "alarms",
+    "key": "ios-scheduled-notifications",
     "section": "device",
-    "name": "闹钟与通知",
-    "summary": "设闹钟、安排定时通知或启动倒计时",
+    "name": "iOS 定时通知",
+    "summary": "为当前账户安排一条 KeeCo 通知。实际显示和响铃取决于系统通知设置。",
     "features": [
       {
-        "title": "管理闹钟",
-        "description": "查看、新建或取消由 KeeCo 管理的闹钟。"
-      },
-      {
-        "title": "定时通知",
-        "description": "在指定时间向手机发送一条系统通知。"
-      },
-      {
-        "title": "开始计时",
-        "description": "在系统时钟中启动倒计时。"
+        "title": "定时发送 KeeCo 通知",
+        "description": "经你确认，在指定时间发送一条 KeeCo 通知。安排成功后是否显示和响铃取决于系统通知设置。"
       }
     ],
     "functions": [
       {
-        "title": "读取已设的闹钟",
-        "description": "列出 KeeCo 设的闹钟，由你在手机上确认。"
-      },
-      {
-        "title": "设闹钟",
-        "description": "设一个到点响铃的闹钟，由你在手机上确认。"
-      },
-      {
-        "title": "取消闹钟",
-        "description": "取消 KeeCo 设的一个闹钟，由你在手机上确认。"
-      },
-      {
-        "title": "定时发系统通知",
-        "description": "在指定时间发一条系统通知，由你在手机上确认。"
-      },
-      {
-        "title": "开始计时",
-        "description": "在系统“时钟”里开始一个倒计时。"
+        "title": "定时发送 KeeCo 通知",
+        "description": "经你确认，在指定时间发送一条 KeeCo 通知。安排成功后是否显示和响铃取决于系统通知设置。"
       }
     ],
-    "scope": "手机闹钟与通知",
+    "scope": "iOS 定时通知",
     "access": "按需授权",
-    "permission": "先在系统中允许相应权限，每次操作都在手机上确认。",
+    "permission": "需要系统通知权限。",
     "example": {
-      "title": "设置起床闹钟",
-      "description": "明天早上七点半叫我起床，再给我列一下已设的闹钟。"
+      "title": "定时通知",
+      "description": "明天上午十点给我发一条开会通知。"
     },
-    "about": "替你设到点响铃的闹钟，或在指定时间发一条系统通知。每一次都要你在手机上确认，并且先由你在系统里允许。闹钟由 KeeCo 管理，不出现在系统“时钟”里，可以让智能体列出或取消。",
+    "about": "在约定时间发送 KeeCo 通知，不会在系统时钟里创建闹钟。",
     "category": "任务与自动化",
-    "platform": "iOS、Android",
-    "count": 5,
+    "platform": "iOS",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-alarms",
+    "section": "device",
+    "name": "Android 定时通知与计时器",
+    "summary": "为当前账户安排一条 KeeCo 通知，或请系统时钟启动倒计时。还可查看、取消 KeeCo 以前设置的闹钟。",
+    "features": [
+      {
+        "title": "查看已有的 KeeCo 闹钟",
+        "description": "仅在 Android 上列出当前账户由 KeeCo 在本机设置的已有闹钟，无法查询系统时钟中的闹钟。"
+      },
+      {
+        "title": "取消已有的 KeeCo 闹钟",
+        "description": "仅在 Android 上取消当前账户由 KeeCo 设置的一个已有闹钟。请先核对时间和标签。"
+      },
+      {
+        "title": "定时发送 KeeCo 通知",
+        "description": "经你确认，在指定时间发送一条 KeeCo 通知。安排成功后是否显示和响铃取决于系统通知设置。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "查看已有的 KeeCo 闹钟",
+        "description": "仅在 Android 上列出当前账户由 KeeCo 在本机设置的已有闹钟，无法查询系统时钟中的闹钟。"
+      },
+      {
+        "title": "取消已有的 KeeCo 闹钟",
+        "description": "仅在 Android 上取消当前账户由 KeeCo 设置的一个已有闹钟。请先核对时间和标签。"
+      },
+      {
+        "title": "定时发送 KeeCo 通知",
+        "description": "经你确认，在指定时间发送一条 KeeCo 通知。安排成功后是否显示和响铃取决于系统通知设置。"
+      },
+      {
+        "title": "请 Android 系统时钟启动计时器",
+        "description": "将倒计时秒数和标签交给 Android 时钟应用。请在时钟中核对是否已开始计时。"
+      }
+    ],
+    "scope": "Android 定时通知与计时器",
+    "access": "按需授权",
+    "permission": "定时通知需要通知权限。倒计时交给系统时钟启动。",
+    "example": {
+      "title": "启动计时器",
+      "description": "请在系统时钟里启动 5 分钟倒计时。"
+    },
+    "about": "请在系统时钟里核对是否开始。只可查看或取消当前账号过去在 KeeCo 中建立的项目。",
+    "category": "任务与自动化",
+    "platform": "Android",
+    "count": 4,
     "publisher": "KeeCo"
   },
   {
@@ -1800,60 +1826,86 @@
     "publisher": "KeeCo"
   },
   {
-    "key": "bluetooth",
+    "key": "ios-bluetooth",
     "section": "device",
-    "name": "蓝牙设备",
-    "summary": "查看安卓手机已配对的蓝牙设备",
+    "name": "iOS 蓝牙设备",
+    "summary": "在前台选择一台附近的低功耗蓝牙设备，只返回所选设备的名称和信号强度。",
     "features": [
       {
-        "title": "查看配对列表",
-        "description": "列出手机已经配对的蓝牙设备。"
+        "title": "选择蓝牙设备",
+        "description": "在 iOS的前台选择一台低功耗蓝牙设备。只返回所选名称和信号强度，不配对或连接。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "选择蓝牙设备",
+        "description": "在 iOS的前台选择一台低功耗蓝牙设备。只返回所选名称和信号强度，不配对或连接。"
+      }
+    ],
+    "scope": "iOS 蓝牙设备",
+    "access": "按需授权",
+    "permission": "扫描附近的设备需蓝牙权限，扫描期间请让 KeeCo 保持在前台。",
+    "example": {
+      "title": "选择蓝牙设备",
+      "description": "查找附近的低功耗蓝牙设备，让我选一台查看信号。"
+    },
+    "about": "在 iOS的前台选择一台低功耗蓝牙设备。只返回所选名称和信号强度，不配对或连接。",
+    "category": "应用集成",
+    "platform": "iOS",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-bluetooth",
+    "section": "device",
+    "name": "Android 蓝牙设备",
+    "summary": "经你允许，查看已配对设备的名称和类型。Android 12 及以上还可在前台选择一台附近的低功耗蓝牙设备。",
+    "features": [
+      {
+        "title": "读取已配对的蓝牙设备",
+        "description": "仅在 Android 上列出已配对的蓝牙设备的名称和类型。"
       },
       {
-        "title": "核对名称",
-        "description": "按设备名称查找曾与这台手机配对的配件。"
-      },
-      {
-        "title": "区分类型",
-        "description": "根据设备类型区分耳机、手表和车机等配件。"
+        "title": "选择蓝牙设备",
+        "description": "在 Android 12 及以上版本的前台选择一台低功耗蓝牙设备。只返回所选名称和信号强度，不配对或连接。"
       }
     ],
     "functions": [
       {
         "title": "读取已配对的蓝牙设备",
-        "description": "列出手机已配对的蓝牙设备的名称和类型，每次读取都由你在手机上确认。"
+        "description": "仅在 Android 上列出已配对的蓝牙设备的名称和类型。"
+      },
+      {
+        "title": "选择蓝牙设备",
+        "description": "在 Android 12 及以上版本的前台选择一台低功耗蓝牙设备。只返回所选名称和信号强度，不配对或连接。"
       }
     ],
-    "scope": "安卓蓝牙设备",
+    "scope": "Android 蓝牙设备",
     "access": "按需授权",
-    "permission": "先允许访问附近的设备，每次读取都在手机上确认。",
+    "permission": "扫描附近的设备需蓝牙权限，扫描期间请让 KeeCo 保持在前台。",
     "example": {
-      "title": "查找配对过的耳机",
-      "description": "帮我列出这部手机配对过的蓝牙耳机，保留设备原名。"
+      "title": "选择蓝牙设备",
+      "description": "查找附近的低功耗蓝牙设备，让我选一台查看信号。"
     },
-    "about": "读取手机已经配对的蓝牙设备的名称和类型，例如耳机、手表、车机。每次读取都要你在手机上确认，并且先由你在系统里允许访问附近的设备。",
+    "about": "仅在 Android 上列出已配对的蓝牙设备的名称和类型。",
     "category": "应用集成",
     "platform": "Android",
-    "count": 1,
+    "count": 2,
     "publisher": "KeeCo"
   },
   {
     "key": "calendar",
     "section": "device",
     "name": "系统日历",
-    "summary": "查看系统日历，在设备上新建或删除日程",
+    "summary": "查看系统日历和日程。",
     "features": [
       {
-        "title": "选择日历",
-        "description": "查看设备上的可用日历和所属账户。"
+        "title": "查看系统日历",
+        "description": "列出 macOS 上可用的系统日历。"
       },
       {
-        "title": "查看安排",
-        "description": "按时间段查看日程、地点和备注。"
-      },
-      {
-        "title": "管理日程",
-        "description": "新建日程，或在核对具体条目后删除。"
+        "title": "读取系统日程",
+        "description": "读取 macOS 系统日历里指定范围的日程。"
       }
     ],
     "functions": [
@@ -1864,43 +1916,143 @@
       {
         "title": "读取系统日程",
         "description": "读取 macOS 系统日历里指定范围的日程。"
-      },
-      {
-        "title": "查看日程",
-        "description": "读取设备系统日历里指定范围的日程。"
-      },
+      }
+    ],
+    "scope": "macOS 系统日历",
+    "access": "按需授权",
+    "permission": "需要允许 KeeCo 访问系统日历。",
+    "example": {
+      "title": "查看明天的日程",
+      "description": "看看我明天有哪些安排，按时间列出每场会议的地点。"
+    },
+    "about": "查看本机日历与指定时间段的日程。",
+    "category": "任务与自动化",
+    "platform": "macOS",
+    "count": 2,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "ios-calendar",
+    "section": "device",
+    "name": "iOS 日历",
+    "summary": "在 iPhone 上查找、添加或调整日程。",
+    "features": [
       {
         "title": "新建日程",
-        "description": "在设备系统日历里新建一条日程。"
+        "description": "打开 iOS 日历编辑器并预填日程，由你确认保存或取消。"
       },
       {
         "title": "读取日程",
-        "description": "分页读取设备系统日历里指定时间段的日程，包括所属日历、地点和备注。每次读取都由你在设备上确认。"
+        "description": "允许 KeeCo 使用系统日历后，智能体可按你的要求查询指定时段内的日程，包括所属日历、标题、时间、地点和备注。"
       },
       {
         "title": "查看日历列表",
-        "description": "列出设备上的各个日历和所属账户。每次读取都由你在设备上确认。"
+        "description": "允许 KeeCo 使用系统日历后，智能体可按你的要求查询日历名称和所属账户。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "查看日程",
+        "description": "授予完整日历访问权限并确认后，按时间段查看日程标题、时间和地点。"
+      },
+      {
+        "title": "新建日程",
+        "description": "打开 iOS 日历编辑器并预填日程，由你确认保存或取消。"
+      },
+      {
+        "title": "读取日程",
+        "description": "允许 KeeCo 使用系统日历后，智能体可按你的要求查询指定时段内的日程，包括所属日历、标题、时间、地点和备注。"
+      },
+      {
+        "title": "查看日历列表",
+        "description": "允许 KeeCo 使用系统日历后，智能体可按你的要求查询日历名称和所属账户。"
       },
       {
         "title": "直接新建日程",
-        "description": "不打开系统编辑器，直接在默认日历里新建一条日程，由你在设备上确认。"
+        "description": "授权后直接在默认日历添加日程。你也可在 iPhone 上选择日历，拥有完整访问权限时可为非全天日程选择重复规则。"
+      },
+      {
+        "title": "修改日程",
+        "description": "在手机上核对后，修改系统日历中的一条单次日程。可改标题、地点、备注或起止时间。至少改一项，起止时间须同时提供，结束时间须晚于开始时间。"
       },
       {
         "title": "删除日程",
         "description": "删除系统日历里的一条日程。确认框里会显示要删的是哪一条。"
       }
     ],
-    "scope": "设备系统日历",
+    "scope": "iOS 日历",
     "access": "按需授权",
-    "permission": "允许访问系统日历，每次读写都需要你授权。",
+    "permission": "在 iOS 17 及以上版本，系统编辑器无需日历读取权限。直接添加可仅授权写入，查找和修改已有日程需要完整访问。",
     "example": {
       "title": "查看明天的日程",
       "description": "看看我明天有哪些安排，按时间列出每场会议的地点。"
     },
-    "about": "通过设备的系统日历读取和写入日程。启用后，智能体可以查看你指定范围内的日程安排，并把新建或修改后的日程保存到你选定的系统日历里。每次读写都需要你授权。",
+    "about": "在系统编辑器里亲自保存，或核对内容后直接添加。需要指定日历时可在手机上选择。只有写入权限时请在系统日历里核对结果。",
     "category": "任务与自动化",
-    "platform": "macOS、iOS、Android",
-    "count": 8,
+    "platform": "iOS",
+    "count": 7,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-calendar",
+    "section": "device",
+    "name": "Android 日历",
+    "summary": "在 Android 上查看日程，选择可写日历并保存。",
+    "features": [
+      {
+        "title": "新建日程",
+        "description": "打开日历应用并预填日程。打开编辑器不代表已保存，请在日历应用中确认。"
+      },
+      {
+        "title": "读取日程",
+        "description": "允许 KeeCo 使用系统日历后，智能体可按你的要求查询指定时段内的日程，包括所属日历、标题、时间、地点和备注。"
+      },
+      {
+        "title": "查看日历列表",
+        "description": "允许 KeeCo 使用系统日历后，智能体可按你的要求查询日历名称和所属账户。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "查看日程",
+        "description": "授予日历读取权限并确认后，按时间段查看日程标题、时间和地点。"
+      },
+      {
+        "title": "新建日程",
+        "description": "打开日历应用并预填日程。打开编辑器不代表已保存，请在日历应用中确认。"
+      },
+      {
+        "title": "读取日程",
+        "description": "允许 KeeCo 使用系统日历后，智能体可按你的要求查询指定时段内的日程，包括所属日历、标题、时间、地点和备注。"
+      },
+      {
+        "title": "查看日历列表",
+        "description": "允许 KeeCo 使用系统日历后，智能体可按你的要求查询日历名称和所属账户。"
+      },
+      {
+        "title": "直接新建日程",
+        "description": "授予日历读写权限后直接添加日程。有多个可写日历时，由你在手机上选择。"
+      },
+      {
+        "title": "修改日程",
+        "description": "在手机上核对后，修改系统日历中的一条单次日程。可改标题、地点、备注或起止时间。至少改一项，起止时间须同时提供，结束时间须晚于开始时间。"
+      },
+      {
+        "title": "删除日程",
+        "description": "删除系统日历里的一条日程。确认框里会显示要删的是哪一条。"
+      }
+    ],
+    "scope": "Android 日历",
+    "access": "按需授权",
+    "permission": "直接写入需要日历读写权限。使用编辑器时请在日历应用中确认保存。",
+    "example": {
+      "title": "查看明天的日程",
+      "description": "看看我明天有哪些安排，按时间列出每场会议的地点。"
+    },
+    "about": "可以把日程交给日历应用，或由 KeeCo 直接保存。出现多个可写日历时，在手机上核对名称和账号后选择。直接保存后会读回新建日程。",
+    "category": "任务与自动化",
+    "platform": "Android",
+    "count": 7,
     "publisher": "KeeCo"
   },
   {
@@ -1942,22 +2094,22 @@
     "publisher": "KeeCo"
   },
   {
-    "key": "contacts",
+    "key": "ios-contacts",
     "section": "device",
-    "name": "系统通讯录",
-    "summary": "从系统通讯录选取号码、查找和管理联系人",
+    "name": "iOS 通讯录",
+    "summary": "从手机的系统通讯录中选取号码。经你授权，还可查找、新建、更新或删除联系人。修改单位、追加号码和邮箱时会保留其他信息。",
     "features": [
       {
-        "title": "选取号码",
-        "description": "打开系统通讯录，只取回你选中的那条号码。"
+        "title": "选取联系人",
+        "description": "打开系统通讯录，由你选取一个联系人。"
       },
       {
         "title": "查找联系人",
-        "description": "按姓名或号码查找，也可以分页查看联系人。"
+        "description": "智能体可按你的要求查询已授权的联系人，包括姓名、单位、电话和邮箱。"
       },
       {
-        "title": "管理联系人",
-        "description": "新建联系人，或确认对方身份后删除。"
+        "title": "新建联系人",
+        "description": "在通讯录里新建一个联系人，由你在手机上确认。"
       }
     ],
     "functions": [
@@ -1967,78 +2119,108 @@
       },
       {
         "title": "查找联系人",
-        "description": "按姓名或号码查找设备系统通讯录里的联系人，或分页列出联系人。每次读取都由你在设备上确认。"
+        "description": "智能体可按你的要求查询已授权的联系人，包括姓名、单位、电话和邮箱。"
       },
       {
         "title": "新建联系人",
         "description": "在通讯录里新建一个联系人，由你在手机上确认。"
       },
       {
+        "title": "更新联系人",
+        "description": "在手机上核对后，更新系统通讯录中一位联系人的单位，或追加电话号码、邮箱地址。至少改一项，保留其他字段和已有号码、邮箱。"
+      },
+      {
         "title": "删除联系人",
         "description": "删除通讯录里的一个联系人。确认框里会显示要删的是谁。"
       }
     ],
-    "scope": "手机系统通讯录",
+    "scope": "iOS 通讯录",
     "access": "按需授权",
-    "permission": "选取时由你指定号码，查找和修改需授权并在手机上确认。",
+    "permission": "选择一个号码不需要读取整本通讯录。查找、添加、修改和删除需要授权。",
     "example": {
-      "title": "核对联系人号码",
-      "description": "在通讯录里找一下姓陈的联系人，列出姓名和号码让我核对。"
+      "title": "选择一个号码",
+      "description": "打开通讯录，让我选一个电话号码。"
     },
-    "about": "需要电话号码时，打开设备的系统通讯录让你选一个联系人，插件只拿到你选中的那一条号码。在支持的设备上，智能体还可以按姓名或号码查找联系人，每次读取都要你在设备上确认，并且先由你在系统里允许访问通讯录。",
+    "about": "发现联系人合并、账号有变或无法核对身份时，停止写入。保存结果不确定时请先查看系统通讯录。",
     "category": "应用集成",
-    "platform": "iOS、Android",
-    "count": 4,
+    "platform": "iOS",
+    "count": 5,
     "publisher": "KeeCo"
   },
   {
-    "key": "device-actions",
+    "key": "android-contacts",
     "section": "device",
-    "name": "系统操作",
-    "summary": "调用手机的文件、分享、拨号等系统操作",
+    "name": "Android 通讯录",
+    "summary": "从手机的系统通讯录中选取号码。经你授权，还可查找、新建、更新或删除联系人。修改单位、追加号码和邮箱时会保留其他信息。",
     "features": [
       {
-        "title": "处理文件",
-        "description": "选取或导出文件，也能调出系统分享面板。"
+        "title": "选取联系人",
+        "description": "打开系统通讯录，由你选取一个联系人。"
       },
       {
-        "title": "调用系统应用",
-        "description": "复制文字、请求打开链接或预填拨号号码。"
+        "title": "查找联系人",
+        "description": "智能体可按你的要求查询已授权的联系人，包括姓名、单位、电话和邮箱。"
       },
       {
-        "title": "查看设备状态",
-        "description": "查看电量、网络类型和系统授权状态。"
+        "title": "新建联系人",
+        "description": "在通讯录里新建一个联系人，由你在手机上确认。"
       }
     ],
     "functions": [
       {
-        "title": "选取文件",
-        "description": "打开系统文件选择器，由你选取一个文件。"
+        "title": "选取联系人",
+        "description": "打开系统通讯录，由你选取一个联系人。"
       },
       {
-        "title": "导出文件",
-        "description": "把文件交给系统导出，由你选择保存位置。"
+        "title": "查找联系人",
+        "description": "智能体可按你的要求查询已授权的联系人，包括姓名、单位、电话和邮箱。"
       },
       {
-        "title": "分享文件",
-        "description": "打开系统分享面板，由你选择分享到哪里。"
+        "title": "新建联系人",
+        "description": "在通讯录里新建一个联系人，由你在手机上确认。"
       },
       {
-        "title": "分享文字",
-        "description": "打开系统分享面板，由你选择把文字分享到哪里。"
+        "title": "更新联系人",
+        "description": "在手机上核对后，更新系统通讯录中一位联系人的单位，或追加电话号码、邮箱地址。至少改一项，保留其他字段和已有号码、邮箱。"
       },
       {
-        "title": "复制文字",
-        "description": "把指定文字写入系统剪贴板。"
+        "title": "删除联系人",
+        "description": "删除通讯录里的一个联系人。确认框里会显示要删的是谁。"
+      }
+    ],
+    "scope": "Android 通讯录",
+    "access": "按需授权",
+    "permission": "选择一个号码不需要读取整本通讯录。查找、添加、修改和删除需要授权。",
+    "example": {
+      "title": "选择一个号码",
+      "description": "打开通讯录，让我选一个电话号码。"
+    },
+    "about": "发现联系人合并、账号有变或无法核对身份时，停止写入。保存结果不确定时请先查看系统通讯录。",
+    "category": "应用集成",
+    "platform": "Android",
+    "count": 5,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "ios-device-actions",
+    "section": "device",
+    "name": "iOS 设备状态与权限",
+    "summary": "查看设备状态、系统授权和最近访问记录。你可在插件页面申请权限、调整数据访问范围。",
+    "features": [
+      {
+        "title": "读取手机状态",
+        "description": "读取电量、网络类型、时区和系统版本等手机状态。"
       },
       {
-        "title": "调出拨号界面",
-        "description": "打开系统拨号界面并填入号码，由你决定是否拨打。"
+        "title": "查看系统授权状态",
+        "description": "列出各项系统授权现在是否已经允许。只看状态，不会弹出系统授权。"
       },
       {
-        "title": "打开链接",
-        "description": "请求在系统浏览器里打开一个链接，由你确认。"
-      },
+        "title": "请求系统授权",
+        "description": "由你在插件页面上点按后，弹出系统授权，或打开对应的系统设置页。"
+      }
+    ],
+    "functions": [
       {
         "title": "读取手机状态",
         "description": "读取电量、网络类型、时区和系统版本等手机状态。"
@@ -2052,8 +2234,62 @@
         "description": "由你在插件页面上点按后，弹出系统授权，或打开对应的系统设置页。"
       },
       {
-        "title": "接收分享内容",
-        "description": "取用你从别的应用分享给 KeeCo 的文字或文件。"
+        "title": "查看读取范围",
+        "description": "查看你给各类手机数据设定的读取范围。"
+      },
+      {
+        "title": "设定读取范围",
+        "description": "由你在插件页面上设定各类手机数据的读取范围。智能体不能修改它。"
+      },
+      {
+        "title": "查看最近访问",
+        "description": "仅限你本人查看这台设备的近期操作结果和读取数量，不保存文件内容或分享正文。"
+      }
+    ],
+    "scope": "iOS 设备状态与权限",
+    "access": "按需授权",
+    "permission": "查看授权状态不申请新权限。申请授权、修改数据范围和查看操作记录须由本人发起。",
+    "example": {
+      "title": "检查设备状态",
+      "description": "帮我查看这台手机的电量和网络类型。"
+    },
+    "about": "可以按设备和插件查看操作记录。账户和应用的系统授权分别管理，启用插件不会自动授权。",
+    "category": "应用集成",
+    "platform": "iOS",
+    "count": 6,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-device-actions",
+    "section": "device",
+    "name": "Android 设备状态与权限",
+    "summary": "查看设备状态、系统授权和最近访问记录。你可在插件页面申请权限、调整数据访问范围。",
+    "features": [
+      {
+        "title": "读取手机状态",
+        "description": "读取电量、网络类型、时区和系统版本等手机状态。"
+      },
+      {
+        "title": "查看系统授权状态",
+        "description": "列出各项系统授权现在是否已经允许。只看状态，不会弹出系统授权。"
+      },
+      {
+        "title": "请求系统授权",
+        "description": "由你在插件页面上点按后，弹出系统授权，或打开对应的系统设置页。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "读取手机状态",
+        "description": "读取电量、网络类型、时区和系统版本等手机状态。"
+      },
+      {
+        "title": "查看系统授权状态",
+        "description": "列出各项系统授权现在是否已经允许。只看状态，不会弹出系统授权。"
+      },
+      {
+        "title": "请求系统授权",
+        "description": "由你在插件页面上点按后，弹出系统授权，或打开对应的系统设置页。"
       },
       {
         "title": "查看读取范围",
@@ -2064,29 +2300,501 @@
         "description": "由你在插件页面上设定各类手机数据的读取范围。智能体不能修改它。"
       },
       {
-        "title": "读取当前 Wi-Fi",
-        "description": "读取手机现在连接的 Wi-Fi 的名称，每次读取都由你在手机上确认。"
-      },
-      {
-        "title": "读取新到的短信、来电和通知",
-        "description": "读取你订阅的短信、未接来电和通知里新到的内容，读过的不再保留。"
-      },
-      {
-        "title": "查看最近的读取",
-        "description": "列出智能体最近读过哪些手机数据，供你在本机查看。智能体不能调用。"
+        "title": "查看最近访问",
+        "description": "仅限你本人查看这台设备的近期操作结果和读取数量，不保存文件内容或分享正文。"
       }
     ],
-    "scope": "手机系统服务",
+    "scope": "Android 设备状态与权限",
     "access": "按需授权",
-    "permission": "由你在系统界面确认分享、拨号或打开链接，读取范围由你设置。",
+    "permission": "查看授权状态不申请新权限。申请授权、修改数据范围和查看操作记录须由本人发起。",
     "example": {
-      "title": "分享会议材料",
-      "description": "帮我打开这份会议纪要的分享面板，我来选接收人。"
+      "title": "检查设备状态",
+      "description": "帮我查看这台手机的电量和网络类型。"
     },
-    "about": "调用手机系统的常用操作：选取、导出或分享文件，复制文字，打开链接，以及调出拨号界面。每一项都由你在系统界面里确认，智能体不能替你完成分享、拨号，也不能直接打开链接。",
+    "about": "可以按设备和插件查看操作记录。账户和应用的系统授权分别管理，启用插件不会自动授权。",
     "category": "应用集成",
-    "platform": "iOS、Android",
-    "count": 16,
+    "platform": "Android",
+    "count": 6,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "ios-clipboard",
+    "section": "device",
+    "name": "iOS 剪贴板",
+    "summary": "把指定文字写入本机剪贴板，不读取现有内容。",
+    "features": [
+      {
+        "title": "复制文字",
+        "description": "把指定文字写入系统剪贴板。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "复制文字",
+        "description": "把指定文字写入系统剪贴板。"
+      }
+    ],
+    "scope": "iOS 剪贴板",
+    "access": "按需授权",
+    "permission": "确认后只写入指定文字，不读取剪贴板内容。",
+    "example": {
+      "title": "复制文字",
+      "description": "把“明天下午三点见”复制到剪贴板。"
+    },
+    "about": "把指定文字写入系统剪贴板。",
+    "category": "应用集成",
+    "platform": "iOS",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-clipboard",
+    "section": "device",
+    "name": "Android 剪贴板",
+    "summary": "把指定文字写入本机剪贴板，不读取现有内容。",
+    "features": [
+      {
+        "title": "复制文字",
+        "description": "把指定文字写入系统剪贴板。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "复制文字",
+        "description": "把指定文字写入系统剪贴板。"
+      }
+    ],
+    "scope": "Android 剪贴板",
+    "access": "按需授权",
+    "permission": "确认后只写入指定文字，不读取剪贴板内容。",
+    "example": {
+      "title": "复制文字",
+      "description": "把“明天下午三点见”复制到剪贴板。"
+    },
+    "about": "把指定文字写入系统剪贴板。",
+    "category": "应用集成",
+    "platform": "Android",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "ios-dial",
+    "section": "device",
+    "name": "iOS 拨号",
+    "summary": "在系统拨号界面填入号码，由你决定是否拨打。",
+    "features": [
+      {
+        "title": "调出拨号界面",
+        "description": "打开系统拨号界面并填入号码，由你决定是否拨打。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "调出拨号界面",
+        "description": "打开系统拨号界面并填入号码，由你决定是否拨打。"
+      }
+    ],
+    "scope": "iOS 拨号",
+    "access": "按需授权",
+    "permission": "只预填号码，由你决定是否拨打。",
+    "example": {
+      "title": "核对号码",
+      "description": "请打开拨号界面并填入 2025550123。"
+    },
+    "about": "打开系统拨号界面并填入号码，由你决定是否拨打。",
+    "category": "应用集成",
+    "platform": "iOS",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-dial",
+    "section": "device",
+    "name": "Android 拨号",
+    "summary": "在系统拨号界面填入号码，由你决定是否拨打。",
+    "features": [
+      {
+        "title": "调出拨号界面",
+        "description": "打开系统拨号界面并填入号码，由你决定是否拨打。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "调出拨号界面",
+        "description": "打开系统拨号界面并填入号码，由你决定是否拨打。"
+      }
+    ],
+    "scope": "Android 拨号",
+    "access": "按需授权",
+    "permission": "只预填号码，由你决定是否拨打。",
+    "example": {
+      "title": "核对号码",
+      "description": "请打开拨号界面并填入 2025550123。"
+    },
+    "about": "打开系统拨号界面并填入号码，由你决定是否拨打。",
+    "category": "应用集成",
+    "platform": "Android",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "ios-browser",
+    "section": "device",
+    "name": "iOS 浏览器",
+    "summary": "由你确认后，请系统浏览器打开指定的 HTTPS 链接。",
+    "features": [
+      {
+        "title": "打开链接",
+        "description": "请求在系统浏览器里打开一个链接，由你确认。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "打开链接",
+        "description": "请求在系统浏览器里打开一个链接，由你确认。"
+      }
+    ],
+    "scope": "iOS 浏览器",
+    "access": "按需授权",
+    "permission": "在手机上确认要打开的 HTTPS 链接。",
+    "example": {
+      "title": "打开网页",
+      "description": "请用系统浏览器打开 https://example.org/ 。"
+    },
+    "about": "请求在系统浏览器里打开一个链接，由你确认。",
+    "category": "应用集成",
+    "platform": "iOS",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-browser",
+    "section": "device",
+    "name": "Android 浏览器",
+    "summary": "由你确认后，请系统浏览器打开指定的 HTTPS 链接。",
+    "features": [
+      {
+        "title": "打开链接",
+        "description": "请求在系统浏览器里打开一个链接，由你确认。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "打开链接",
+        "description": "请求在系统浏览器里打开一个链接，由你确认。"
+      }
+    ],
+    "scope": "Android 浏览器",
+    "access": "按需授权",
+    "permission": "在手机上确认要打开的 HTTPS 链接。",
+    "example": {
+      "title": "打开网页",
+      "description": "请用系统浏览器打开 https://example.org/ 。"
+    },
+    "about": "请求在系统浏览器里打开一个链接，由你确认。",
+    "category": "应用集成",
+    "platform": "Android",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "ios-mail",
+    "section": "device",
+    "name": "iOS 邮件",
+    "summary": "预填邮件草稿，由你核对收件人、正文和附件并决定是否发送。",
+    "features": [
+      {
+        "title": "撰写邮件",
+        "description": "在 iOS 上打开邮件编辑器，填入收件人、主题和正文。由你核对附件并决定是否发送。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "撰写邮件",
+        "description": "在 iOS 上打开邮件编辑器，填入收件人、主题和正文。由你核对附件并决定是否发送。"
+      }
+    ],
+    "scope": "iOS 邮件",
+    "access": "按需授权",
+    "permission": "请在邮件应用中核对收件人、正文和附件并决定是否发送。",
+    "example": {
+      "title": "起草邮件",
+      "description": "给 lin@example.org 起草一封邮件，主题是彩排，正文写明天下午三点见。"
+    },
+    "about": "在 iOS 上打开邮件编辑器，填入收件人、主题和正文。由你核对附件并决定是否发送。",
+    "category": "应用集成",
+    "platform": "iOS",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-mail",
+    "section": "device",
+    "name": "Android 邮件",
+    "summary": "预填邮件草稿，由你核对收件人、正文和附件并决定是否发送。",
+    "features": [
+      {
+        "title": "撰写邮件",
+        "description": "在 Android 上打开邮件编辑器，填入收件人、主题和正文。由你核对附件并决定是否发送。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "撰写邮件",
+        "description": "在 Android 上打开邮件编辑器，填入收件人、主题和正文。由你核对附件并决定是否发送。"
+      }
+    ],
+    "scope": "Android 邮件",
+    "access": "按需授权",
+    "permission": "请在邮件应用中核对收件人、正文和附件并决定是否发送。",
+    "example": {
+      "title": "起草邮件",
+      "description": "给 lin@example.org 起草一封邮件，主题是彩排，正文写明天下午三点见。"
+    },
+    "about": "在 Android 上打开邮件编辑器，填入收件人、主题和正文。由你核对附件并决定是否发送。",
+    "category": "应用集成",
+    "platform": "Android",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "ios-nfc-reader",
+    "section": "device",
+    "name": "iOS NFC 读取",
+    "summary": "由你扫描 NFC 标签，读取 NDEF 文字或网址，不写入标签。",
+    "features": [
+      {
+        "title": "读取 NFC 标签",
+        "description": "在支持 NFC 的 iOS 设备上，由你扫描 NDEF 标签，仅读取文本或网址。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "读取 NFC 标签",
+        "description": "在支持 NFC 的 iOS 设备上，由你扫描 NDEF 标签，仅读取文本或网址。"
+      }
+    ],
+    "scope": "iOS NFC 读取",
+    "access": "按需授权",
+    "permission": "需要 NFC 硬件和系统支持。请在前台将手机靠近标签。",
+    "example": {
+      "title": "读取标签",
+      "description": "帮我读取这枚 NFC 标签中的文字。"
+    },
+    "about": "在支持 NFC 的 iOS 设备上，由你扫描 NDEF 标签，仅读取文本或网址。",
+    "category": "应用集成",
+    "platform": "iOS",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-nfc-reader",
+    "section": "device",
+    "name": "Android NFC 读取",
+    "summary": "由你扫描 NFC 标签，读取 NDEF 文字或网址，不写入标签。",
+    "features": [
+      {
+        "title": "读取 NFC 标签",
+        "description": "在支持 NFC 的 Android 设备上，由你扫描 NDEF 标签，仅读取文本或网址。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "读取 NFC 标签",
+        "description": "在支持 NFC 的 Android 设备上，由你扫描 NDEF 标签，仅读取文本或网址。"
+      }
+    ],
+    "scope": "Android NFC 读取",
+    "access": "按需授权",
+    "permission": "需要 NFC 硬件和系统支持。请在前台将手机靠近标签。",
+    "example": {
+      "title": "读取标签",
+      "description": "帮我读取这枚 NFC 标签中的文字。"
+    },
+    "about": "在支持 NFC 的 Android 设备上，由你扫描 NDEF 标签，仅读取文本或网址。",
+    "category": "应用集成",
+    "platform": "Android",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "ios-wifi-info",
+    "section": "device",
+    "name": "iOS Wi-Fi 信息",
+    "summary": "经你确认后查看 Wi-Fi 状态。仅在系统允许时返回网络名称，不更改连接。",
+    "features": [
+      {
+        "title": "读取当前 Wi-Fi",
+        "description": "经你确认后检查 Wi-Fi 状态。仅当系统允许时返回当前网络名称，只使用已有授权。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "读取当前 Wi-Fi",
+        "description": "经你确认后检查 Wi-Fi 状态。仅当系统允许时返回当前网络名称，只使用已有授权。"
+      }
+    ],
+    "scope": "iOS Wi-Fi 信息",
+    "access": "按需授权",
+    "permission": "系统可能隐藏网络名称。仅查看信息，不修改连接。",
+    "example": {
+      "title": "查看 Wi-Fi",
+      "description": "帮我查看当前 Wi-Fi 的连接信息。"
+    },
+    "about": "经你确认后检查 Wi-Fi 状态。仅当系统允许时返回当前网络名称，只使用已有授权。",
+    "category": "应用集成",
+    "platform": "iOS",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-wifi-info",
+    "section": "device",
+    "name": "Android Wi-Fi 信息",
+    "summary": "经你确认后查看 Wi-Fi 状态。仅在系统允许时返回网络名称，不更改连接。",
+    "features": [
+      {
+        "title": "读取当前 Wi-Fi",
+        "description": "经你确认后检查 Wi-Fi 状态。仅当系统允许时返回当前网络名称。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "读取当前 Wi-Fi",
+        "description": "经你确认后检查 Wi-Fi 状态。仅当系统允许时返回当前网络名称。"
+      }
+    ],
+    "scope": "Android Wi-Fi 信息",
+    "access": "按需授权",
+    "permission": "系统可能隐藏网络名称。仅查看信息，不修改连接。",
+    "example": {
+      "title": "查看 Wi-Fi",
+      "description": "帮我查看当前 Wi-Fi 的连接信息。"
+    },
+    "about": "经你确认后检查 Wi-Fi 状态。仅当系统允许时返回当前网络名称。",
+    "category": "应用集成",
+    "platform": "Android",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "ios-reading-list",
+    "section": "device",
+    "name": "iOS 阅读列表",
+    "summary": "经你确认后将指定的 HTTPS 网页加入 Safari 阅读列表。",
+    "features": [
+      {
+        "title": "添加到阅读列表",
+        "description": "确认后将指定的 HTTPS 网页加入 Safari 阅读列表。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "添加到阅读列表",
+        "description": "确认后将指定的 HTTPS 网页加入 Safari 阅读列表。"
+      }
+    ],
+    "scope": "iOS 阅读列表",
+    "access": "按需授权",
+    "permission": "由本人确认要加入的 HTTPS 网页。",
+    "example": {
+      "title": "稍后阅读",
+      "description": "把 https://example.org/ 加入 Safari 阅读列表。"
+    },
+    "about": "确认后将指定的 HTTPS 网页加入 Safari 阅读列表。",
+    "category": "应用集成",
+    "platform": "iOS",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "ios-document-scanner",
+    "section": "device",
+    "name": "iOS 文稿扫描",
+    "summary": "使用相机扫描文稿，按你的选择返回 PDF 或识别出的文字。",
+    "features": [
+      {
+        "title": "扫描文稿",
+        "description": "在支持的 iOS 设备上使用相机扫描文稿，按你的选择返回 PDF 或识别出的文字。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "扫描文稿",
+        "description": "在支持的 iOS 设备上使用相机扫描文稿，按你的选择返回 PDF 或识别出的文字。"
+      }
+    ],
+    "scope": "iOS 文稿扫描",
+    "access": "按需授权",
+    "permission": "需相机权限，只返回本次扫描并确认的内容。",
+    "example": {
+      "title": "扫描纸质文件",
+      "description": "打开文稿扫描，把本次扫描结果保存为 PDF 附件。"
+    },
+    "about": "在支持的 iOS 设备上使用相机扫描文稿，按你的选择返回 PDF 或识别出的文字。",
+    "category": "应用集成",
+    "platform": "iOS",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "ios-translation",
+    "section": "device",
+    "name": "iOS 翻译",
+    "summary": "使用系统翻译指定文字，语言包由你决定是否下载。",
+    "features": [
+      {
+        "title": "翻译文本",
+        "description": "在支持的 iOS 设备上使用系统翻译，将指定文本从源语言翻译成目标语言。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "翻译文本",
+        "description": "在支持的 iOS 设备上使用系统翻译，将指定文本从源语言翻译成目标语言。"
+      }
+    ],
+    "scope": "iOS 翻译",
+    "access": "按需授权",
+    "permission": "需要系统支持对应语言对。语言包由本人决定是否下载。",
+    "example": {
+      "title": "翻译文字",
+      "description": "请用系统翻译把“明天见”从中文翻成英语。"
+    },
+    "about": "在支持的 iOS 设备上使用系统翻译，将指定文本从源语言翻译成目标语言。",
+    "category": "应用集成",
+    "platform": "iOS",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-signals",
+    "section": "device",
+    "name": "Android 新到消息",
+    "summary": "只接收你订阅的新短信、未接来电和通知。疑似验证码内容会被遮盖。读取后从待收队列移除，任务记录可能保留已读取的内容。",
+    "features": [
+      {
+        "title": "读取新到的短信、来电和通知",
+        "description": "读取已订阅的新短信、未接来电和通知。读取后从待收队列移除，任务记录可能保留已读取的内容。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "读取新到的短信、来电和通知",
+        "description": "读取已订阅的新短信、未接来电和通知。读取后从待收队列移除，任务记录可能保留已读取的内容。"
+      }
+    ],
+    "scope": "Android 新到消息",
+    "access": "按需授权",
+    "permission": "仅交付你已订阅且来源插件仍启用的数据，需要相应系统授权。",
+    "example": {
+      "title": "核对新消息",
+      "description": "检查新收到的、已经订阅的未接来电。"
+    },
+    "about": "通知还受已选应用限制。系统角色和来源发生变化时会重新核对。疑似验证码内容会被遮盖。",
+    "category": "应用集成",
+    "platform": "Android",
+    "count": 1,
     "publisher": "KeeCo"
   },
   {
@@ -2186,41 +2894,91 @@
     "publisher": "KeeCo"
   },
   {
-    "key": "location",
+    "key": "ios-location",
     "section": "device",
-    "name": "位置",
-    "summary": "读取手机当前位置和地名，便于查询附近信息",
+    "name": "iOS 位置",
+    "summary": "获准后读取手机当前位置和地名，可选择仅提供大致位置。可在 Apple 地图搜索地点、估算路线或查看目的地。",
     "features": [
       {
-        "title": "获取位置",
-        "description": "读取本次请求时手机所在的位置。"
+        "title": "读取当前位置",
+        "description": "读取手机当前的位置和地名，每次读取都由你在手机上确认。"
       },
       {
-        "title": "查看地名",
-        "description": "获取当前位置对应的地名。"
+        "title": "搜索地图地点",
+        "description": "在 iOS 上将地名或地址交给 Apple 地图搜索，返回最多 5 个地点的名称、地址和坐标，供你核对。"
       },
       {
-        "title": "限定精度",
-        "description": "在系统中选择只提供大致位置。"
+        "title": "估算路线",
+        "description": "在 iOS 上使用 Apple 地图估算从当前位置驾车或步行到指定坐标的距离和耗时。"
       }
     ],
     "functions": [
       {
         "title": "读取当前位置",
         "description": "读取手机当前的位置和地名，每次读取都由你在手机上确认。"
+      },
+      {
+        "title": "搜索地图地点",
+        "description": "在 iOS 上将地名或地址交给 Apple 地图搜索，返回最多 5 个地点的名称、地址和坐标，供你核对。"
+      },
+      {
+        "title": "估算路线",
+        "description": "在 iOS 上使用 Apple 地图估算从当前位置驾车或步行到指定坐标的距离和耗时。"
+      },
+      {
+        "title": "打开地图路线",
+        "description": "将目的地交给 Apple 地图，由你确认路线和是否开始导航。"
       }
     ],
-    "scope": "手机定位服务",
+    "scope": "iOS 位置",
     "access": "按需授权",
-    "permission": "允许访问位置，可只提供大致位置，每次读取都需在手机上确认。",
+    "permission": "读取位置需系统授权，可以只提供大致位置。",
     "example": {
-      "title": "确认所在区域",
-      "description": "用大致位置看一下，我现在在哪个区？"
+      "title": "打开地图",
+      "description": "请在地图中打开上海虹桥站。"
     },
-    "about": "读取手机当前的位置和地名，交给智能体查询附近或当地的信息。每次读取都要你在手机上确认，并且先由你在系统里允许访问位置；你可以只给大致位置。",
+    "about": "读取手机当前的位置和地名，每次读取都由你在手机上确认。",
     "category": "应用集成",
-    "platform": "iOS、Android",
-    "count": 1,
+    "platform": "iOS",
+    "count": 4,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-location",
+    "section": "device",
+    "name": "Android 位置",
+    "summary": "获准后读取手机当前位置和地名，可选择仅提供大致位置。可将目的地交给地图应用。",
+    "features": [
+      {
+        "title": "读取当前位置",
+        "description": "读取手机当前的位置和地名，每次读取都由你在手机上确认。"
+      },
+      {
+        "title": "打开地图路线",
+        "description": "将目的地交给 可用的地图应用，由你确认路线和是否开始导航。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "读取当前位置",
+        "description": "读取手机当前的位置和地名，每次读取都由你在手机上确认。"
+      },
+      {
+        "title": "打开地图路线",
+        "description": "将目的地交给 可用的地图应用，由你确认路线和是否开始导航。"
+      }
+    ],
+    "scope": "Android 位置",
+    "access": "按需授权",
+    "permission": "读取位置需系统授权，可以只提供大致位置。",
+    "example": {
+      "title": "打开地图",
+      "description": "请在地图中打开上海虹桥站。"
+    },
+    "about": "读取手机当前的位置和地名，每次读取都由你在手机上确认。",
+    "category": "应用集成",
+    "platform": "Android",
+    "count": 2,
     "publisher": "KeeCo"
   },
   {
@@ -2262,40 +3020,78 @@
     "publisher": "KeeCo"
   },
   {
-    "key": "music",
+    "key": "ios-music",
     "section": "device",
-    "name": "音乐库",
-    "summary": "查看手机音乐库的曲目信息，不读取音频文件",
+    "name": "iOS 音乐库",
+    "summary": "经你允许，查询本机音乐库、查看系统音乐播放状态、控制播放或将歌曲加入队列。",
     "features": [
       {
-        "title": "浏览歌曲",
-        "description": "列出手机音乐库中的歌曲标题。"
+        "title": "读取音乐库",
+        "description": "在你允许访问的音乐库中查询歌曲信息。"
       },
       {
-        "title": "查看歌手",
-        "description": "查看每首歌对应的歌手和专辑。"
+        "title": "检查系统音乐播放状态",
+        "description": "在 iOS 上查看系统“音乐”的播放状态，不返回歌曲信息。"
       },
       {
-        "title": "核对时长",
-        "description": "查看曲目时长，方便挑选合适的歌曲。"
+        "title": "控制音乐播放",
+        "description": "在 iOS 上播放、暂停、切换曲目，或指定音乐库曲目。操作后核对状态。加入播放队列仅确认提交。"
       }
     ],
     "functions": [
       {
         "title": "读取音乐库",
-        "description": "列出手机音乐库里的歌曲信息，每次读取都由你在手机上确认。"
+        "description": "在你允许访问的音乐库中查询歌曲信息。"
+      },
+      {
+        "title": "检查系统音乐播放状态",
+        "description": "在 iOS 上查看系统“音乐”的播放状态，不返回歌曲信息。"
+      },
+      {
+        "title": "控制音乐播放",
+        "description": "在 iOS 上播放、暂停、切换曲目，或指定音乐库曲目。操作后核对状态。加入播放队列仅确认提交。"
       }
     ],
-    "scope": "手机音乐库",
+    "scope": "iOS 音乐库",
     "access": "按需授权",
-    "permission": "允许访问媒体与音乐，每次读取都在手机上确认。",
+    "permission": "读取音乐库前请允许媒体访问。",
     "example": {
-      "title": "挑选短曲目",
-      "description": "帮我从音乐库里找五首不到三分钟的歌，列出歌名和歌手。"
+      "title": "查看音乐库",
+      "description": "帮我找出手机音乐库里的钢琴曲。"
     },
-    "about": "读取手机音乐库里的歌曲信息：标题、歌手、专辑和时长。只读信息，不读音频文件。每次读取都要你在手机上确认，并且先由你在系统里允许访问媒体与音乐。",
+    "about": "在你允许访问的音乐库中查询歌曲信息。",
     "category": "应用集成",
-    "platform": "iOS、Android",
+    "platform": "iOS",
+    "count": 3,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-music",
+    "section": "device",
+    "name": "Android 音乐库",
+    "summary": "经你允许，查询本机音乐库中的歌曲信息。",
+    "features": [
+      {
+        "title": "读取音乐库",
+        "description": "在你允许访问的音乐库中查询歌曲信息。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "读取音乐库",
+        "description": "在你允许访问的音乐库中查询歌曲信息。"
+      }
+    ],
+    "scope": "Android 音乐库",
+    "access": "按需授权",
+    "permission": "读取音乐库前请允许媒体访问。",
+    "example": {
+      "title": "查看音乐库",
+      "description": "帮我找出手机音乐库里的钢琴曲。"
+    },
+    "about": "在你允许访问的音乐库中查询歌曲信息。",
+    "category": "应用集成",
+    "platform": "Android",
     "count": 1,
     "publisher": "KeeCo"
   },
@@ -2315,7 +3111,7 @@
       },
       {
         "title": "保护验证码",
-        "description": "通知中的验证码不会交给智能体。"
+        "description": "疑似验证码通知会被遮盖。"
       }
     ],
     "functions": [
@@ -2335,81 +3131,105 @@
       "title": "整理工作通知",
       "description": "把通知栏里工作应用的消息按来源分组，帮我找出需要回复的内容。"
     },
-    "about": "读取通知栏里别的应用发来的通知：来源应用、标题和正文。要你先在系统设置里给 KeeCo 打开“通知使用权”，每次读取还要你在手机上确认。通知里的验证码不会交给智能体。",
+    "about": "读取通知栏里别的应用发来的通知：来源应用、标题和正文。要你先在系统设置里给 KeeCo 打开“通知使用权”，每次读取还要你在手机上确认。疑似验证码通知会被遮盖。",
     "category": "应用集成",
     "platform": "Android",
     "count": 2,
     "publisher": "KeeCo"
   },
   {
-    "key": "phone-settings",
+    "key": "ios-phone-settings",
     "section": "device",
-    "name": "手机设置",
-    "summary": "查看和调整手机支持的系统设置",
+    "name": "iOS 手机设置",
+    "summary": "查看系统允许读取的设置。经你确认后只能调整屏幕亮度。",
     "features": [
       {
-        "title": "查看当前值",
-        "description": "查看亮度、音量、响铃模式和网络开关状态。"
+        "title": "读取系统设置",
+        "description": "仅返回这台设备上可读取的设置值，无法获取的项会标为未知。"
       },
       {
-        "title": "调整设置",
-        "description": "在设备支持的范围内修改一项设置。"
-      },
-      {
-        "title": "打开设置页",
-        "description": "需手动调整时，打开对应的系统设置页面。"
+        "title": "修改系统设置",
+        "description": "确认后调整一项可写设置。仅可调整亮度。"
       }
     ],
     "functions": [
       {
         "title": "读取系统设置",
-        "description": "读取目录里各项设置的当前值。"
+        "description": "仅返回这台设备上可读取的设置值，无法获取的项会标为未知。"
       },
       {
         "title": "修改系统设置",
-        "description": "修改目录里的一项设置，由你在手机上确认。"
-      },
-      {
-        "title": "打开系统设置页",
-        "description": "打开一项设置对应的系统页面，由你自己操作。"
+        "description": "确认后调整一项可写设置。仅可调整亮度。"
       }
     ],
-    "scope": "手机系统设置",
+    "scope": "iOS 手机设置",
     "access": "按需授权",
-    "permission": "仅操作支持的设置项，修改要在手机上确认，受限项需手动切换。",
+    "permission": "仅操作系统允许的设置，修改前在本机核对。",
     "example": {
-      "title": "调低屏幕亮度",
-      "description": "看看屏幕现在有多亮，帮我把亮度调到三成。"
+      "title": "调整亮度",
+      "description": "把手机屏幕亮度调到 50%。"
     },
-    "about": "读取和修改手机的系统设置：屏幕亮度、自动锁屏时间、音量、响铃模式、勿扰模式，以及 Wi-Fi、蓝牙、移动数据、飞行模式、省电模式和深色模式的开关状态。智能体只能用这份固定目录里的设置项。修改要你在手机上确认；系统不允许应用直接改的项，会打开对应的系统页面由你自己切换。",
+    "about": "仅返回这台设备上可读取的设置值，无法获取的项会标为未知。",
     "category": "应用集成",
-    "platform": "iOS、Android",
-    "count": 3,
+    "platform": "iOS",
+    "count": 2,
     "publisher": "KeeCo"
   },
   {
-    "key": "photos",
+    "key": "android-phone-settings",
     "section": "device",
-    "name": "相册",
-    "summary": "选取照片或视频，把生成的图片保存到相册",
+    "name": "Android 手机设置",
+    "summary": "查看系统设置，授权后调整亮度、息屏时间、音量、响铃和勿扰。连接 Shizuku 后，还可逐次确认切换 Wi-Fi、蓝牙、移动数据、飞行模式、省电和深色模式。",
     "features": [
       {
-        "title": "选取媒体",
-        "description": "打开系统相册，由你选择照片或视频。"
+        "title": "读取系统设置",
+        "description": "仅返回这台设备上可读取的设置值，无法获取的项会标为未知。"
       },
       {
-        "title": "查看相册",
-        "description": "列出相簿和照片数量，查看拍摄时间与尺寸。"
+        "title": "修改系统设置",
+        "description": "确认后调整一项可写设置。可调项目取决于设备和系统授权。"
       },
       {
-        "title": "取用与保存",
-        "description": "将确认过的照片用于任务，或保存生成的图片。"
+        "title": "打开系统设置页",
+        "description": "在 Android 上打开相应的系统设置页，由你手动调整。打开页面无法确认开关已更改。"
       }
     ],
     "functions": [
       {
+        "title": "读取系统设置",
+        "description": "仅返回这台设备上可读取的设置值，无法获取的项会标为未知。"
+      },
+      {
+        "title": "修改系统设置",
+        "description": "确认后调整一项可写设置。可调项目取决于设备和系统授权。"
+      },
+      {
+        "title": "打开系统设置页",
+        "description": "在 Android 上打开相应的系统设置页，由你手动调整。打开页面无法确认开关已更改。"
+      }
+    ],
+    "scope": "Android 手机设置",
+    "access": "按需授权",
+    "permission": "仅操作系统允许的设置，修改前在本机核对。",
+    "example": {
+      "title": "调整亮度",
+      "description": "把手机屏幕亮度调到 50%。"
+    },
+    "about": "仅返回这台设备上可读取的设置值，无法获取的项会标为未知。",
+    "category": "应用集成",
+    "platform": "Android",
+    "count": 3,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "ios-photos",
+    "section": "device",
+    "name": "iOS 相册",
+    "summary": "选取照片或视频，或将图片保存到系统相册。授权后可列出相册内容。每次由你在手机上核对后，才能将照片或视频的当前版本交给任务。",
+    "features": [
+      {
         "title": "选取照片或视频",
-        "description": "打开系统相册，由你选取照片或视频。"
+        "description": "从系统相册一次选取最多 8 项照片或视频，合计不超过 16 MiB。只导入你选取的内容。"
       },
       {
         "title": "保存图片到相册",
@@ -2417,7 +3237,75 @@
       },
       {
         "title": "读取相册",
-        "description": "列出相册里照片的拍摄时间和尺寸，每次读取都由你在手机上确认。"
+        "description": "按授权范围统计或列出照片和视频。只需数量时使用 countOnly，查询返回 totalCount。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "选取照片或视频",
+        "description": "从系统相册一次选取最多 8 项照片或视频，合计不超过 16 MiB。只导入你选取的内容。"
+      },
+      {
+        "title": "保存图片到相册",
+        "description": "把一张图片保存到系统相册。"
+      },
+      {
+        "title": "读取相册",
+        "description": "按授权范围统计或列出照片和视频。只需数量时使用 countOnly，查询返回 totalCount。"
+      },
+      {
+        "title": "取用照片或视频",
+        "description": "由你在手机上核对后，将一张照片或一段视频的当前版本交给本次任务。无法确认当前版本时不导入。"
+      },
+      {
+        "title": "查看相簿",
+        "description": "智能体可按你的要求查询已授权的相簿名称和项目数量。取用照片或视频需要另行确认。"
+      }
+    ],
+    "scope": "iOS 相册",
+    "access": "按需授权",
+    "permission": "选择照片或视频无需开放整个相册。检索仅限系统允许查看的内容。仅保存图片只需添加权限。",
+    "example": {
+      "title": "选取照片",
+      "description": "让我从相册中选两张照片添加到当前会话。"
+    },
+    "about": "可在系统面板一次选择最多 8 项，合计不超过 16 MiB。查找按时间、相簿或类型进行，取用前在手机预览。",
+    "category": "内容协作",
+    "platform": "iOS",
+    "count": 5,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-photos",
+    "section": "device",
+    "name": "Android 相册",
+    "summary": "从设备相册里选取照片或视频交给智能体处理，也可以把生成的图片保存到系统相册。授权后，智能体可按你的要求查看照片和视频的信息。取用原文件需要你确认。",
+    "features": [
+      {
+        "title": "选取照片或视频",
+        "description": "从系统相册一次选取最多 8 项照片或视频，合计不超过 16 MiB。只导入你选取的内容。"
+      },
+      {
+        "title": "保存图片到相册",
+        "description": "把一张图片保存到系统相册。"
+      },
+      {
+        "title": "读取相册",
+        "description": "按授权范围统计或列出照片和视频。只需数量时使用 countOnly，查询返回 totalCount。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "选取照片或视频",
+        "description": "从系统相册一次选取最多 8 项照片或视频，合计不超过 16 MiB。只导入你选取的内容。"
+      },
+      {
+        "title": "保存图片到相册",
+        "description": "把一张图片保存到系统相册。"
+      },
+      {
+        "title": "读取相册",
+        "description": "按授权范围统计或列出照片和视频。只需数量时使用 countOnly，查询返回 totalCount。"
       },
       {
         "title": "取用相册照片",
@@ -2425,19 +3313,19 @@
       },
       {
         "title": "查看相簿",
-        "description": "列出相册里的相簿和各自的数量。每次读取都由你在手机上确认。"
+        "description": "智能体可按你的要求查询已授权的相簿名称和项目数量。取用照片或视频需要另行确认。"
       }
     ],
-    "scope": "手机系统相册",
+    "scope": "Android 相册",
     "access": "按需授权",
-    "permission": "由你选取媒体，列出或取用照片需先授权并逐次确认。",
+    "permission": "选择照片或视频无需开放整个相册。检索仅限系统允许查看的内容。保存图片副本不需要读取其他照片。",
     "example": {
-      "title": "挑选一张照片",
-      "description": "帮我打开相册，我来选一张旅行照，再帮我写一句配文。"
+      "title": "选取照片",
+      "description": "让我从相册中选两张照片添加到当前会话。"
     },
-    "about": "从设备相册里选取照片或视频交给智能体处理，也可以把生成的图片保存到系统相册。在你允许访问相册的设备上，智能体还可以列出照片并取用其中一张，每次都由你在手机上确认。",
+    "about": "可在系统面板一次选择最多 8 项，合计不超过 16 MiB。查找按时间、相簿或类型进行，取用前在手机预览。",
     "category": "内容协作",
-    "platform": "iOS、Android",
+    "platform": "Android",
     "count": 5,
     "publisher": "KeeCo"
   },
@@ -2463,7 +3351,7 @@
     "functions": [
       {
         "title": "读取提醒事项",
-        "description": "列出系统“提醒事项”里的条目，每次读取都由你在手机上确认。"
+        "description": "允许 KeeCo 使用提醒事项后，智能体可按你的要求查询列表、标题、备注、到期时间和完成状态。"
       },
       {
         "title": "新建提醒事项",
@@ -2488,52 +3376,82 @@
     "publisher": "KeeCo"
   },
   {
-    "key": "sms",
+    "key": "ios-sms",
     "section": "device",
-    "name": "短信",
-    "summary": "预填短信，在安卓手机上查看短信和彩信",
+    "name": "iOS 信息",
+    "summary": "在“信息”编辑器中核对并发送。",
     "features": [
       {
         "title": "填写短信",
-        "description": "填好收件人和正文，交给你在系统里发送。"
-      },
-      {
-        "title": "查看短信",
-        "description": "安卓可读取短信，验证码不会交给智能体。"
-      },
-      {
-        "title": "查看彩信",
-        "description": "查看彩信号码、主题、文字和附件数量。"
+        "description": "在 iOS 信息编辑器中预填收件人和正文。由你本人提交，系统接受不代表送达。"
       }
     ],
     "functions": [
       {
         "title": "填写短信",
-        "description": "打开系统短信界面并填好收件人和正文，由你决定是否发送。"
-      },
-      {
-        "title": "读取短信",
-        "description": "列出手机里的短信，每次读取都由你在手机上确认。"
-      },
-      {
-        "title": "读取彩信",
-        "description": "列出手机里的彩信：对方号码、主题、文字部分和附件数量。每次读取都由你在手机上确认。"
-      },
-      {
-        "title": "复制验证码",
-        "description": "由你点按，把一条短信或通知里的验证码复制到剪贴板。验证码不会交给智能体。"
+        "description": "在 iOS 信息编辑器中预填收件人和正文。由你本人提交，系统接受不代表送达。"
       }
     ],
-    "scope": "手机短信应用",
+    "scope": "本次信息草稿",
     "access": "按需授权",
-    "permission": "发送由你操作，安卓读取短信和彩信需先授权并逐次确认。",
+    "permission": "由本人发送，不读取历史消息。",
     "example": {
       "title": "准备迟到短信",
       "description": "帮我给刚才提供的号码写条短信，说我会晚到十分钟，我自己发。"
     },
-    "about": "让智能体把收件人和短信正文填好，再由你在系统短信界面里发送，插件不会自己发出短信。在 Android 上，智能体还可以读取手机里的短信，每次读取都要你在手机上确认，并且先由你在系统里允许访问短信；短信里的验证码不会交给智能体。",
+    "about": "预填收件人和内容。系统会返回取消、提交或失败。提交后 KeeCo 无法确认对方是否收到。需要设备支持撰写信息。",
     "category": "应用集成",
-    "platform": "iOS、Android",
+    "platform": "iOS",
+    "count": 1,
+    "publisher": "KeeCo"
+  },
+  {
+    "key": "android-sms",
+    "section": "device",
+    "name": "Android 短信",
+    "summary": "交给短信应用撰写，也可按授权范围查看短信和彩信。",
+    "features": [
+      {
+        "title": "填写短信",
+        "description": "预填收件人和正文，由你在短信应用中发送。打开短信应用不代表已发送或已送达。"
+      },
+      {
+        "title": "读取短信",
+        "description": "仅在 Android 上列出获准读取的短信，每次读取都由你在手机上确认。"
+      },
+      {
+        "title": "读取彩信",
+        "description": "仅在 Android 上列出彩信的对方号码、主题、正文和附件数量，每次读取都由你在手机上确认。"
+      }
+    ],
+    "functions": [
+      {
+        "title": "填写短信",
+        "description": "预填收件人和正文，由你在短信应用中发送。打开短信应用不代表已发送或已送达。"
+      },
+      {
+        "title": "读取短信",
+        "description": "仅在 Android 上列出获准读取的短信，每次读取都由你在手机上确认。"
+      },
+      {
+        "title": "读取彩信",
+        "description": "仅在 Android 上列出彩信的对方号码、主题、正文和附件数量，每次读取都由你在手机上确认。"
+      },
+      {
+        "title": "复制验证码",
+        "description": "仅在 Android 上由你本人点按复制短信、彩信或通知里的验证码，不向智能体提供验证码。"
+      }
+    ],
+    "scope": "Android 短信应用与已授权记录",
+    "access": "按需授权",
+    "permission": "撰写无需读取历史记录。读取短信和彩信需系统允许，并由你核对范围。",
+    "example": {
+      "title": "准备迟到短信",
+      "description": "帮我给刚才提供的号码写条短信，说我会晚到十分钟，我自己发。"
+    },
+    "about": "本人在手机上决定是否发送。KeeCo 仅确认打开撰写界面。读取记录时仅提供授权范围内的内容，疑似验证码消息会被遮盖。",
+    "category": "应用集成",
+    "platform": "Android",
     "count": 4,
     "publisher": "KeeCo"
   },

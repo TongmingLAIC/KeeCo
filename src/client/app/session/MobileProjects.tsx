@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import type { ProjectView } from '@keeco/contracts';
 import {
   Button,
@@ -9,7 +9,7 @@ import {
   IconButton,
   ListItemButton
 } from '@keeco/components/basic';
-import { ChevronLeft, House } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
 import { MobileActionBar } from '@keeco/components/mobile/MobileActionBar';
@@ -26,7 +26,9 @@ import { ProjectReferencePreview } from '@keeco/plugins/projects/client/workspac
 import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import { useAuth } from '@keeco/shared/auth';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import openIcon from '@keeco/shared/assets/mobile/arrowUpRight.svg';
 import nextIcon from '@keeco/shared/assets/mobile/chevronRight.svg';
@@ -38,7 +40,7 @@ import moreIcon from '@keeco/shared/assets/mobile/search/more.svg';
 import { mobileSessionTime } from '../desktop/mobileSessionTime';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { ProjectMark } from './ProjectAppearance';
-import { useSharedSessionLayout } from './SessionLayoutContext';
+import { MobileReturnHome } from '../workspace/MobileReturnHome';
 import { projectNavigationKey, readProjectNavigation } from './projectNavigationPreferences';
 import './MobileProjects.css';
 
@@ -94,6 +96,13 @@ function ProjectBanner({
         <strong title={project.name}>{project.name}</strong>
         {project.description && <span title={project.description}>{project.description}</span>}
         <MobileProjectProgress todos={todos} sessionCount={project.sessionCount} />
+        {project.updatedAt && (
+          // The desktop project heading dates the project with updatedAt; the
+          // phone banner must keep when the project last changed.
+          <time className="mobile-project-updated" dateTime={project.updatedAt}>
+            {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
+          </time>
+        )}
       </Link>
       {closeTodos && (
         <BottomSheet title={interfaceCopy('待办')} open={todosOpen} onClose={closeTodos}>
@@ -154,24 +163,10 @@ export function MobileProjectListTools({
   disabled: boolean;
 }) {
   const pinned = usePinnedProjects();
-  const layout = useSharedSessionLayout();
-  const navigate = useNavigate();
   const featured = projects.find((project) => pinned.includes(project.id)) ?? projects[0];
   return (
     <>
-      <MobileProjectHeader
-        title={interfaceCopy('项目')}
-        actions={
-          <IconButton
-            label={interfaceCopy('返回首页')}
-            icon={<House size={21} strokeWidth={1.8} aria-hidden />}
-            onClick={() => {
-              if (layout?.beforeNavigate?.() !== false)
-                navigate(layout?.recentHistory?.home?.href ?? '/', { replace: true });
-            }}
-          />
-        }
-      />
+      <MobileProjectHeader title={interfaceCopy('项目')} actions={<MobileReturnHome />} />
       {featured && !archived && !search.trim() && (
         <ProjectBanner
           project={featured}
@@ -436,6 +431,17 @@ function MobileProjectMaterials({ projectId }: { projectId: string }) {
                   })}{' '}
                   · {materialStatus(material).label}
                 </small>
+                {material.addedAt && (
+                  // The desktop reference list dates each reference with addedAt;
+                  // the phone must keep when it was pinned, not just its version.
+                  <small>
+                    <time dateTime={material.addedAt}>
+                      {interfaceCopy('加入于 {{time}}', {
+                        time: new Date(material.addedAt).toLocaleDateString(interfaceLocale())
+                      })}
+                    </time>
+                  </small>
+                )}
               </span>
               {material.source !== 'missing' && <img src={nextIcon} alt="" />}
             </ListItemButton>

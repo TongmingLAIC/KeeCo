@@ -5,6 +5,7 @@ import {
   ChannelRateLimitError,
   channelProviderFromName,
   type ChannelAdmissionLimiter,
+  type ChannelInteraction,
   type ChannelProvider,
   type ChannelRegistry,
   type MessagingBotLinkResolver,
@@ -55,6 +56,14 @@ export interface ChannelRouteOptions {
    *  identity (the store lockout remains the brute-force bound of record);
    *  null = limiter-free profile, exactly like admission without Redis. */
   bindingLimiter?: ChannelAdmissionLimiter | null;
+  interaction?: (input: {
+    provider: ChannelProvider;
+    tenantId: string;
+    authorizationKey: string;
+    credentialRevisionKey: string;
+    interaction: ChannelInteraction;
+    assertActive(): Promise<void>;
+  }) => Promise<Record<string, unknown>>;
 }
 
 /** Legacy HostBinder shape (identity.ChannelBinder via the integration adapter). */
@@ -211,7 +220,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
       }
       return reply.send({ accepted: true, provider, status: 'bound' });
     }
-    if (!outcome.message)
+    if (!outcome.message && !outcome.interaction)
       return fail(reply, request, 400, 'invalid_channel_event', 'Invalid channel event payload.');
     const inbound = options.resolveInbound ? options.resolveInbound() : options.inbound;
     if (inbound === null)
@@ -223,6 +232,29 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
         'Channel message admission is unavailable.'
       );
     try {
+      if (outcome.interaction) {
+        if (
+          !options.interaction ||
+          !outcome.assertActive ||
+          !outcome.credentialTenantId ||
+          !outcome.credentialRevisionKey ||
+          !outcome.authorizationKey
+        )
+          throw new ChannelError('channel_unavailable', 'Channel interaction is unavailable.');
+        await options.bindingLimiter?.allowChannelInbound(
+          provider,
+          outcome.interaction.providerUserId
+        );
+        const result = await options.interaction({
+          provider,
+          tenantId: outcome.credentialTenantId,
+          authorizationKey: outcome.authorizationKey,
+          credentialRevisionKey: outcome.credentialRevisionKey,
+          interaction: outcome.interaction,
+          assertActive: outcome.assertActive
+        });
+        return reply.send(result);
+      }
       const receipt = await inbound.admitChannel(
         outcome.credentialTenantId ?? '',
         outcome.message,
@@ -242,7 +274,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
         return reply.send({
           accepted: true,
           provider,
-          eventId: outcome.message.providerEventId,
+          eventId: (outcome.message ?? outcome.interaction).providerEventId,
           status: 'ignored',
           reason: 'identity_unbound'
         });

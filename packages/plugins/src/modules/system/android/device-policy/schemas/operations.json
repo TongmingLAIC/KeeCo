@@ -1,0 +1,25 @@
+{
+  "$defs": {
+    "devicePolicy.status": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "devicePolicy.capture": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": ["device", "work"]
+        },
+        "blocked": {
+          "type": "boolean"
+        }
+      },
+      "required": ["scope", "blocked"],
+      "additionalProperties": false
+    }
+  }
+}

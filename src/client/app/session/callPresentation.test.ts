@@ -42,6 +42,158 @@ import {
   presentCall
 } from './callPresentation';
 
+it('restricts the expanded download call to the public origin and destination name', () => {
+  const tool = 'device.downloads.start';
+  const name = 'report.pdf';
+  const view = (url: string) =>
+    presentCall({
+      tool,
+      status: 'intended',
+      receipt: { parameters: JSON.stringify({ url, name }) }
+    });
+  const download = view('https://example.org/private/report');
+  expect(download.label).toBe('从公开链接下载文件');
+  expect(download.inputPresentation).toEqual({
+    origin: 'https://example.org',
+    name
+  });
+  expect(view('https://example.org/private/report?token=secret').inputPresentation).toBeUndefined();
+});
+
+it('sanitizes the download subject and description in both hydrated activities and old snapshots', () => {
+  const url = 'https://example.org/private-id/report';
+  const payload = {
+    tool: 'device.downloads.start',
+    status: 'succeeded',
+    receipt: { parameters: { url, name: 'report.pdf' } }
+  };
+  const current = deriveSessionActivity(payload);
+  const historical = { ...current, target: url };
+  for (const activity of [current, historical]) {
+    const view = presentCall({ ...payload, activity });
+    expect(view.subject).toBe('https://example.org');
+    expect(view.activity?.target).toBe('https://example.org');
+    expect(JSON.stringify(view.inputPresentation)).not.toContain('private-id');
+  }
+  expect(historical.target).toBe(url);
+  const incomplete = presentCall({ tool: payload.tool, activity: historical });
+  expect(incomplete.activity?.target).toBeUndefined();
+  expect(incomplete.subject).not.toContain('private-id');
+});
+
+const jobRef = '019f0000-0000-7000-8000-0000abcde012';
+const job = { ref: jobRef, name: 'private.pdf', createdAt: '2026-12-18T05:45:00Z' };
+const downloadInput = { url: 'https://example.org/private-id/report', name: job.name };
+it.each([
+  ['device.weather.read', 'failed', 'failed', '执行失败'],
+  ['device.location.read', 'cancelled', 'cancelled', '已取消'],
+  ['device.share.text', 'opened', 'succeeded', '已交给系统处理'],
+  ['device.file.pick', 'pending', 'unknown', '结果待核对']
+])(
+  'shows the native outcome of %s without changing its receipt',
+  (tool, outcome, status, label) => {
+    const value = { status: outcome };
+    for (const output of [value, { isError: false, value, content: [{ text: 'completed' }] }]) {
+      const receipt = { output };
+      const payload = { tool, status: 'succeeded', receipt };
+      const view = presentCall({ ...payload, activity: deriveSessionActivity(payload) });
+      expect(view).toMatchObject({ status, statusLabel: label, output: value, callResult: value });
+      if (outcome === 'opened')
+        expect(view).toMatchObject({ resultUnconfirmed: true, showsCompletionStatus: true });
+      expect(view.technical).toEqual(receipt);
+      expect(value.status).toBe(outcome);
+    }
+  }
+);
+
+it('reads only a registered phone tool’s own receipt after successful dispatch', () => {
+  const tool = 'device.music.status';
+  const receipt = { output: { status: 'cancelled' } };
+  const base = { tool, status: 'succeeded', receipt };
+  for (const payload of [
+    { ...base, tool: 'device.unknown.read' },
+    { ...base, tool: 'other.read', receipt: { ...receipt, parameters: { operation: tool } } },
+    { ...base, kind: 'model' },
+    { ...base, externalActivity: { provider: 'codex' } },
+    { ...base, receipt: { output: { status: 'completed', data: { state: 'failed' } } } },
+    { ...base, receipt: { output: { isError: false, content: [{ text: '{"status":"failed"}' }] } } }
+  ])
+    expect(presentCall(payload).status).toBe('succeeded');
+  expect(presentCall({ ...base, status: 'failed' }).status).toBe('failed');
+  expect(presentCall({ ...base, status: 'running' }).status).toBe('running');
+});
+
+it.each([
+  [
+    'downloads.start',
+    downloadInput,
+    { status: 'completed', data: { ref: jobRef, state: 'queued' } },
+    '已排队'
+  ],
+  ['downloads.start', downloadInput, { status: 'failed', code: 'download_limit' }, '操作失败'],
+  [
+    'downloads.list',
+    { ref: jobRef },
+    {
+      status: 'completed',
+      data: { jobs: [{ ...job, state: 'running', receivedBytes: 23 }], truncated: false }
+    },
+    '正在下载'
+  ],
+  ['downloads.cancel', { ref: jobRef }, { status: 'cancelled' }, '未提交取消请求'],
+  [
+    'downloads.cancel',
+    { ref: jobRef },
+    { status: 'completed', data: { ref: jobRef, state: 'cancel_requested' } },
+    '已申请取消'
+  ],
+  ['print.pdf', { attachmentId: jobRef }, { status: 'completed' }, '已提交'],
+  ['print.pdf', { attachmentId: jobRef }, { status: 'cancelled' }, '已取消'],
+  ['print.pdf', { attachmentId: jobRef }, { status: 'failed', code: 'print_failed' }, '操作失败'],
+  [
+    'print.jobs',
+    { ref: jobRef },
+    { status: 'completed', data: { jobs: [{ ...job, state: 'blocked' }], truncated: false } },
+    '已暂停，等待处理'
+  ],
+  [
+    'print.cancel',
+    { ref: jobRef },
+    { status: 'completed', data: { ref: jobRef, state: 'cancelled' } },
+    '已取消'
+  ],
+  [
+    'print.cancel',
+    { ref: '019f0000-0000-7000-8000-000000000003' },
+    { status: 'completed', data: { ref: jobRef, state: 'cancelled' } },
+    '结果待核对'
+  ]
+] as const)(
+  'separates native %s outcome from successful dispatch (%s)',
+  (action, input, value, label) => {
+    const payload = {
+      tool: 'device.' + action,
+      status: 'succeeded',
+      toolDisplay: { provider: '手机', operation: action },
+      detail: JSON.stringify({
+        parameters: JSON.stringify(input),
+        output: JSON.stringify({
+          isError: false,
+          value,
+          content: [{ type: 'text', text: JSON.stringify(value) }]
+        })
+      })
+    };
+    const view = presentCall({ ...payload, activity: deriveSessionActivity(payload) });
+    expect(view).toMatchObject({
+      showsCompletionStatus: true,
+      status: 'succeeded',
+      statusLabel: label,
+      output: value
+    });
+  }
+);
+
 it.each([
   { reason: 'native_tool_pin_required' },
   {
@@ -2150,6 +2302,73 @@ it('names Word ruby, range, TOC, shape and page-layout edits instead of leaking 
   });
 });
 
+it('names Word table cell and row styling edits instead of leaking raw command and field names', () => {
+  const receipt = {
+    parameters: {
+      operation: 'transact',
+      arguments: {
+        documentId: 'internal-document',
+        baseVersion: 1,
+        commands: JSON.stringify([
+          {
+            type: 'setTableCellStyle',
+            blockId: 'p1',
+            background: '#EEEEEE',
+            verticalAlign: 'center',
+            horizontalAlign: 'right',
+            noWrap: true,
+            textDirection: 'tbRl'
+          },
+          { type: 'setTableShading', blockId: 'p1', background: '#DDDDDD' },
+          {
+            type: 'setTableRowStyle',
+            blockId: 'p1',
+            repeatHeader: true,
+            rowHeightPt: 24,
+            heightRule: 'exact'
+          },
+          { type: 'setTableBorders', blockId: 'p1', border: 'box', color: '#000000' },
+          { type: 'setTableWidth', blockId: 'p1', percent: 80, mode: 'full' }
+        ])
+      }
+    }
+  };
+  const view = presentCall({ tool: 'office.use', receipt });
+  for (const raw of [
+    'setTableCellStyle',
+    'setTableShading',
+    'setTableRowStyle',
+    'setTableBorders',
+    'setTableWidth',
+    'horizontalAlign',
+    'noWrap',
+    'textDirection',
+    'tbRl',
+    'repeatHeader',
+    'rowHeightPt',
+    'heightRule',
+    'percent'
+  ])
+    expect(JSON.stringify(view.input)).not.toContain(raw);
+  expect(view.input).toEqual({
+    基于版本: 1,
+    修改内容: [
+      {
+        操作: '设置表格单元格样式',
+        背景: '#EEEEEE',
+        垂直对齐: '居中',
+        水平对齐: '右对齐',
+        不换行: true,
+        文字方向: '从上到下（右）'
+      },
+      { 操作: '设置表格底纹', 背景: '#DDDDDD' },
+      { 操作: '设置表格行样式', 重复标题行: true, 行高: 24, 高度规则: '固定值' },
+      { 操作: '设置表格边框', 边框: '全部边框', 颜色: '#000000' },
+      { 操作: '设置表格宽度', 百分比: 80, 模式: '通栏' }
+    ]
+  });
+});
+
 it('names cell style and hyperlink spreadsheet edits instead of leaking raw command and field names', () => {
   const receipt = {
     parameters: {
@@ -2950,6 +3169,9 @@ it.each([
     '5 个工具'
   ],
   ['catalog.search', { items: [{ id: 'internal.id' }], hasMore: true }, '1+ 个匹配'],
+  ['workflow.search', { items: [{ id: 'internal.id' }] }, '1 个匹配'],
+  ['model.read', { items: [{ name: 'Atlas', detail: { pricing: { currency: 'USD' } } }] }, 'Atlas'],
+  ['workflow.read', { items: [], revisionChanged: true }, '资源版本已变更'],
   ['catalog.search', { items: [{ admissionReason: 'enterprise_grant_required' }] }, '企业未授权'],
   [
     'catalog.search',

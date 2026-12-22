@@ -267,7 +267,11 @@ public final class KeeTrustedAbiEngine {
   ) {
     self.sqlite = sqlite
     self.nativeVault = nativeVault
+    #if KEECO_ISOLATED_ACCEPTANCE
+    self.peerNamespace = "native-tests." + peerNamespace
+    #else
     self.peerNamespace = peerNamespace
+    #endif
     self.networkConfiguration = networkConfiguration
     self.socketTrustAnchor = socketTrustAnchor
     self.clock = clock

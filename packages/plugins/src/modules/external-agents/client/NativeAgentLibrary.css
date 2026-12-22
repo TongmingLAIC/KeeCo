@@ -63,6 +63,13 @@
   overflow-wrap: anywhere;
 }
 
+.native-agent-session-time {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-variant-numeric: tabular-nums;
+}
+
 @container native-agent-project (max-width: 480px) {
   .native-agent-project-content {
     margin-inline-start: var(--keeco-space-4);

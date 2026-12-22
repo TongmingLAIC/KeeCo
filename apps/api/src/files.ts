@@ -14,6 +14,7 @@ import {
 import { RouteError } from '@keeco/contracts/host-route';
 import { mountHostRoutes } from './host-routes.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { DesktopFileDelivery, DesktopFileReceipt, DesktopFileRecord } from '@keeco/contracts';
 import { z } from 'zod';
 
 type Actor = { tenantId: string; userId: string };
@@ -28,10 +29,13 @@ const placement = z.object({
 const entry = fileEntrySchema;
 const nativeEntry = entry
   .extend({
-    kind: z.enum([...entry.shape.kind.options, 'folder']).default('document'),
-    reveal: z.boolean()
+    kind: z.enum([...entry.shape.kind.options, 'folder']).default('document')
   })
   .strict();
+const nativeOperation = z.union([
+  nativeEntry.extend({ reveal: z.boolean() }),
+  nativeEntry.extend({ action: z.enum(['export', 'share']) })
+]);
 
 export { FileError } from '@keeco/files';
 
@@ -51,9 +55,17 @@ export function registerFileRoutes(
     nativeOpen?: (
       request: FastifyRequest,
       actor: Actor,
-      entry: Omit<z.infer<typeof nativeEntry>, 'reveal'>,
-      reveal: boolean
-    ) => Promise<'opened' | 'revealed'>;
+      entry: z.infer<typeof nativeEntry>,
+      action: DesktopFileDelivery['action']
+    ) => Promise<DesktopFileReceipt & { callId?: string }>;
+    nativeDelivery?: {
+      available(): Promise<{ platform: string; actions: DesktopFileDelivery['action'][] }>;
+      history(
+        request: FastifyRequest,
+        actor: Actor,
+        entry: z.infer<typeof nativeEntry>
+      ): Promise<{ items: DesktopFileRecord[] }>;
+    };
     localContent?: (
       request: FastifyRequest,
       actor: Actor,
@@ -161,7 +173,10 @@ export function registerFileRoutes(
               action({
                 list: async (input) => ({
                   ...(await catalog.list(actor, input)),
-                  ...(options.nativeOpen ? { nativeOpen: true } : {})
+                  ...(options.nativeOpen ? { nativeOpen: true } : {}),
+                  ...(options.nativeDelivery
+                    ? { nativeDelivery: await options.nativeDelivery.available() }
+                    : {})
                 }),
                 get: (input) => catalog.get(actor, input)
               }),
@@ -173,10 +188,29 @@ export function registerFileRoutes(
     if (openNative) {
       routes.post('/api/v1/files/open-native', async (request) => {
         const actor = await options.resolveActor(request);
-        const { reveal, ...target } = nativeEntry.parse(request.body);
-        return { result: await openNative(request, actor, target, reveal) };
+        const input = nativeOperation.parse(request.body);
+        const action = 'reveal' in input ? (input.reveal ? 'reveal' : 'open') : input.action;
+        if (!options.nativeDelivery && 'action' in input)
+          throw new FileError(409, '此设备不支持该文件操作。');
+        const { status, callId } = await openNative(
+          request,
+          actor,
+          { kind: input.kind, id: input.id },
+          action
+        );
+        return { result: status, ...(callId ? { callId } : {}) };
       });
     }
+    const delivery = options.nativeDelivery;
+    if (delivery)
+      routes.get('/api/v1/files/native-history', async (request, reply) => {
+        reply.header('Cache-Control', 'no-store');
+        return delivery.history(
+          request,
+          await options.resolveActor(request),
+          nativeEntry.parse(request.query)
+        );
+      });
     const localContent = options.localContent;
     if (localContent) {
       routes.get('/api/v1/files/local-content', async (request, reply) => {

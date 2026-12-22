@@ -12,6 +12,7 @@ vi.mock('@keeco/shared/auth', () => ({
 
 const load = vi.fn();
 const navigate = vi.fn();
+const pins = 'keeco.session.pins.personal:test';
 function History({
   scope = 'recent',
   ids = ['a', 'b'],
@@ -37,6 +38,7 @@ function History({
   return (
     <MobileSessionListContext value={list}>
       {list.header}
+      {!list.selecting && <button onClick={list.startSelecting}>多选</button>}
       {list.sessions.map((row) => (
         <MobileSessionRow id={row.id} key={row.id}>
           <button onClick={navigate}>{row.title}</button>
@@ -48,20 +50,82 @@ function History({
   );
 }
 const button = (name: string) => screen.getByRole('button', { name });
-function start() {
+function enterSelection() {
   fireEvent.keyDown(button('a'), { key: 'F10', shiftKey: true });
   fireEvent.click(screen.getByText('多选会话'));
+}
+function selectAll() {
+  enterSelection();
   fireEvent.click(button('全选'));
 }
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem(pins);
   vi.clearAllMocks();
+});
+
+it('starts selection with no implicit targets and keeps row gestures from navigating', () => {
+  render(<History more={false} />);
+  fireEvent.click(button('多选'));
+  expect(screen.getAllByRole('checkbox', { checked: false })).toHaveLength(2);
+  expect(button('删除').hasAttribute('disabled')).toBe(true);
+  fireEvent.keyDown(screen.getByRole('checkbox', { name: 'b' }), { key: 'Enter' });
+  expect(screen.getByRole('checkbox', { name: 'b', checked: true })).toBeTruthy();
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+it('omits the bulk toggle for a single conversation and lets cancel exit selection', () => {
+  render(<History ids={['a']} more={false} />);
+  enterSelection();
+  expect(screen.getByRole('checkbox', { checked: true })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /全选|清空选择/ })).toBeNull();
+  fireEvent.click(button('取消'));
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+it('clears all checks without leaving selection and disables actions until a row is checked', () => {
+  render(<History more={false} />);
+  selectAll();
+  fireEvent.click(button('清空选择'));
+  expect(screen.getByText('选择会话')).toBeTruthy();
+  expect(screen.getAllByRole('checkbox', { checked: false })).toHaveLength(2);
+  expect(button('置顶').hasAttribute('disabled')).toBe(true);
+  expect(button('删除').hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'b' }));
+  expect(button('置顶').hasAttribute('disabled')).toBe(false);
+  expect(button('删除').hasAttribute('disabled')).toBe(false);
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+it('pins a mixed selection and offers unpin only when every selected row is pinned', () => {
+  localStorage.setItem(pins, JSON.stringify(['a', 'other']));
+  render(<History more={false} />);
+  selectAll();
+  expect(screen.getByRole('checkbox', { name: /已置顶/, checked: true })).toBeTruthy();
+  fireEvent.click(button('置顶'));
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  selectAll();
+  expect(screen.getAllByRole('checkbox', { name: /已置顶/, checked: true })).toHaveLength(2);
+  fireEvent.click(button('取消置顶'));
+  expect(JSON.parse(localStorage.getItem(pins)!)).toEqual(['other']);
+});
+
+it('keeps the selection while a refresh temporarily clears rows and discards missing IDs afterwards', () => {
+  const { rerender } = render(<History more={false} />);
+  selectAll();
+  rerender(<History ids={[]} loading />);
+  expect(screen.getByText('正在读取会话…')).toBeTruthy();
+  expect(button('删除').hasAttribute('disabled')).toBe(true);
+  rerender(<History ids={['b', 'c']} more={false} />);
+  expect(screen.getByRole('checkbox', { name: 'b', checked: true })).toBeTruthy();
+  expect(screen.getByRole('checkbox', { name: 'c', checked: false })).toBeTruthy();
 });
 
 it('keeps the old selection on a failed page, freezes a successful retry and resets on scope changes', () => {
   const { rerender } = render(<History />);
-  start();
+  selectAll();
   expect(load).toHaveBeenCalledOnce();
   rerender(<History loading />);
   expect(button('删除').hasAttribute('disabled')).toBe(true);
@@ -84,7 +148,7 @@ it('keeps the old selection on a failed page, freezes a successful retry and res
 
 it('never resumes a cancelled select-all when a pending history page arrives', () => {
   const { rerender } = render(<History />);
-  start();
+  selectAll();
   rerender(<History loading />);
   fireEvent.click(button('取消'));
   rerender(<History ids={['a', 'b', 'c']} />);

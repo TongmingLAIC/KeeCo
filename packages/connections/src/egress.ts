@@ -37,7 +37,12 @@ export interface EgressAuditEntry {
   readonly tenantId: string;
   readonly connectionId: string | null;
   readonly activity:
-    'agent-call' | 'application-read' | 'authentication' | 'refresh' | 'revocation';
+    | 'agent-call'
+    | 'application-read'
+    | 'application-sync'
+    | 'authentication'
+    | 'refresh'
+    | 'revocation';
   readonly activityId: string;
   readonly runId: string | null;
   readonly callId: string | null;
@@ -89,7 +94,8 @@ export interface EgressBindInput {
   readonly credential: EgressCredentialSource;
   readonly signal?: AbortSignal;
   readonly refresh?: EgressRefreshCoordinator | false;
-  readonly activity?: 'application-read' | 'authentication' | 'refresh' | 'revocation';
+  readonly activity?:
+    'application-read' | 'application-sync' | 'authentication' | 'refresh' | 'revocation';
   readonly authorizationDecisionId?: string;
   /** Called at the actual network-send boundary, before fetch yields. */
   readonly markEffectStarted?: () => void;
@@ -196,7 +202,15 @@ export class EgressService extends Service {
 
   /** 签发一个只能访问提供方来源的 fetch；凭据对调用方不可见。 */
   bind(input: EgressBindInput): AuthorizedFetch {
-    if ((input.call.runId === null) !== (input.activity === 'application-read'))
+    if (
+      (input.call.runId === null) !==
+        (input.activity === 'application-read' || input.activity === 'application-sync') ||
+      (input.activity === 'application-sync' &&
+        (!input.markEffectStarted ||
+          !input.authorizationDecisionId ||
+          !input.call.idempotencyKey ||
+          input.operation.effect === 'none'))
+    )
       throw new EgressError('egress_request_failed', '出站调用类型与审计依据不一致');
     const origins = input.provider.endpoints.origins.map((origin) => originOf(origin));
     for (const egressCheck of input.obligations) {

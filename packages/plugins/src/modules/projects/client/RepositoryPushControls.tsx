@@ -434,6 +434,14 @@ export function RepositoryPushControls({
             <div className="repository-submission" key={item.id}>
               <strong>{item.branch}</strong>
               <code>{item.sourceCommit.slice(0, 10)}</code>
+              {item.remoteCommit && item.remoteCommit !== item.sourceCommit && (
+                // The recorded receipt keeps the base the push was checked
+                // against; without it the row only shows where the commit went.
+                <>
+                  {' → '}
+                  <code title={item.remoteCommit}>{item.remoteCommit.slice(0, 10)}</code>
+                </>
+              )}
               <span>
                 {item.verification && interfaceCopy('原请求：')}
                 {labels[item.status]}

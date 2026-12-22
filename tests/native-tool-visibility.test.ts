@@ -10,7 +10,7 @@ import {
   capabilityContexts
 } from '../packages/execution-plane/src/harness/capability-context.js';
 import { buildExecutionBinding, type BoundTool } from '@keeco/agent-runtime';
-import type { SessionCatalogItem } from '@keeco/contracts';
+import { catalogSearchTools, type SessionCatalogItem } from '@keeco/contracts';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 
 const schema = (name: string) => ({ name, description: name, parameters: {} });
@@ -18,6 +18,18 @@ const definition = (name: string): ToolDefinition => ({
   ...schema(name),
   output: { schema: { type: 'object' }, render: () => [] },
   execute: async () => ({})
+});
+
+it('exposes the aggregate first and adds only the requested resource search', () => {
+  const visibility = new NativeToolVisibility();
+  const all = ['catalog.search', 'tools.load', ...catalogSearchTools].map(schema);
+  const names = () => visibility.project(all).map((entry) => entry.name);
+  expect(names()).toEqual(['catalog.search', 'tools.load']);
+  visibility.observe('tools.load', undefined, {
+    toolDiscovery: 'catalog-v2',
+    loadedTools: ['model.search']
+  });
+  expect(names()).toEqual(['catalog.search', 'tools.load', 'model.search']);
 });
 
 it('shows requested initial definitions only when present in the current authorized registry', () => {

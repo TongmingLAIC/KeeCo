@@ -15,9 +15,15 @@ import { createFeishuSheetsConnector } from './sheets.js';
 import { createFeishuBaseConnector } from './base.js';
 import { createFeishuTaskConnector } from './task.js';
 import { createFeishuMinutesConnector } from './minutes.js';
-import { automaticModule, feishuMcpCatalog, catalogScopeClasses } from './catalog.js';
+import {
+  automaticModule,
+  defaultModuleParent,
+  feishuMcpCatalog,
+  catalogScopeClasses
+} from './catalog.js';
 import { feishuMcpModules, feishuMcpTools } from './mcp-tools.js';
 import { createFeishuMcpConnector } from './mcp.js';
+import { createFeishuBotConnector } from './bot-attachment.js';
 import { createFeishuWhiteboardConnector } from './whiteboard.js';
 import { createFeishuCalendarPlugin } from './calendar.js';
 import { FEISHU_TOKEN_URL, parseFeishuOAuthToken, refreshFeishuCredential } from './oauth.js';
@@ -104,6 +110,11 @@ export function feishuProviderDefinition(
     ? { systemProxy: { origins, resolve: resolveSystemProxy } }
     : {};
   const api = createPublicHttpsTransport(network);
+  const files = createPublicHttpsTransport({
+    ...network,
+    maxRequestBytes: 20 * 1024 * 1024 + 8192,
+    maxResponseBytes: 20 * 1024 * 1024
+  });
   // fetch-file can return a 5 MiB attachment encoded as base64 in the JSON-RPC result.
   const media = createPublicHttpsTransport({ ...network, maxResponseBytes: 8 * 1024 * 1024 });
   return {
@@ -120,6 +131,12 @@ export function feishuProviderDefinition(
     redirectPolicy: 'manual',
     transport: {
       prepare(request) {
+        if (
+          /^https:\/\/open\.feishu\.cn\/open-apis\/(?:drive\/v1\/files\/(?:upload_all|[\w-]+\/download)|im\/v1\/(?:images|files))$/.test(
+            request.url
+          )
+        )
+          return files.prepare(request);
         const download =
           request.url === feishuMcpEndpoint &&
           request.headers.get('x-lark-mcp-allowed-tools') === 'fetch-file';
@@ -157,6 +174,24 @@ export function feishuProviderDefinition(
         title: '以用户身份发送消息',
         dataClasses: ['personal-write', 'enterprise-write', 'external-write']
       },
+      'im:message:send_as_bot': {
+        title: '以应用身份发送消息',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'im:resource:upload': {
+        title: '上传消息图片或文件',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'im:resource': {
+        title: '获取与上传消息图片或文件',
+        dataClasses: [
+          'personal-read',
+          'enterprise-read',
+          'personal-write',
+          'enterprise-write',
+          'external-write'
+        ]
+      },
       'im:message': {
         title: '获取与发送单聊和群聊消息',
         dataClasses: ['personal-write', 'enterprise-write', 'external-write']
@@ -174,6 +209,14 @@ export function feishuProviderDefinition(
         dataClasses: ['personal-read', 'enterprise-read']
       },
       'search:message': { title: '搜索消息', dataClasses: ['personal-read', 'enterprise-read'] },
+      'base:table:create': {
+        title: '新增多维表格数据表',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'base:field:create': {
+        title: '新增多维表格字段',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
       'base:record:create': {
         title: '创建多维表格记录',
         dataClasses: ['personal-write', 'enterprise-write', 'external-write']
@@ -218,6 +261,22 @@ export function feishuProviderDefinition(
         title: '添加文档评论',
         dataClasses: ['personal-write', 'enterprise-write', 'external-write']
       },
+      'vc:meeting.meetingid:read': {
+        title: '按会议号查询会议',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'vc:meeting.search:read': {
+        title: '搜索视频会议',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'vc:record:readonly': {
+        title: '查看会议录制',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'vc:note:read': {
+        title: '查看会议纪要',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
       'board:whiteboard:node:create': {
         title: '创建画板节点',
         dataClasses: ['personal-write', 'enterprise-write', 'external-write']
@@ -232,6 +291,10 @@ export function feishuProviderDefinition(
       },
       'docs:document.comment:read': {
         title: '读取文档评论',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'docs:event:subscribe': {
+        title: '订阅云文档事件',
         dataClasses: ['personal-read', 'enterprise-read']
       },
       'docs:document.media:download': {
@@ -308,6 +371,14 @@ export function feishuProviderDefinition(
           'external-write'
         ]
       },
+      'drive:file:download': {
+        title: '下载云盘文件',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'drive:file:readonly': {
+        title: '查看和下载云盘文件',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
       'drive:drive:readonly': {
         title: '查看、评论和下载云空间文件',
         dataClasses: ['personal-read', 'enterprise-read']
@@ -361,6 +432,10 @@ export function feishuProviderDefinition(
       },
       'base:record:update': {
         title: '修改多维表格记录',
+        dataClasses: ['personal-write', 'enterprise-write', 'external-write']
+      },
+      'base:record:delete': {
+        title: '删除多维表格记录',
         dataClasses: ['personal-write', 'enterprise-write', 'external-write']
       },
       'base:field:read': {
@@ -450,8 +525,7 @@ export function feishuProviderDefinition(
         ...feishuMcpModules,
         ...feishuMcpCatalog.map((tool) => tool.id)
       ],
-      defaultModuleParent: (module) =>
-        module.startsWith('mcp-') && module !== automaticModule ? automaticModule : undefined,
+      defaultModuleParent,
       permissionModule: (operation, connectorId) =>
         connectorId === 'feishu-mcp'
           ? feishuMcpTools.find((tool) => tool.id === operation)?.module
@@ -596,6 +670,7 @@ function feishuHostProvider(
       ctx.connections.connector(createFeishuMinutesConnector());
       ctx.connections.connector(createFeishuWhiteboardConnector());
       ctx.connections.connector(createFeishuMcpConnector(resolveSystemProxy));
+      ctx.connections.connector(createFeishuBotConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };

@@ -4,7 +4,6 @@ import EventKit
 import Photos
 import UIKit
 import UniformTypeIdentifiers
-import CoreLocation
 
 /// One bounded page of system data for a read the person confirmed on this device.
 /// The trusted realm validates every record again before it leaves the device owner.
@@ -12,11 +11,13 @@ final class KeeDeviceData: KeeDeviceOperation {
   enum Access { case granted, undetermined, refused }
   /// `refused` carries the result code the caller is told; `invalid` never says why.
   enum Failure: Error { case invalid, refused(String) }
-  static let actions = ["calendar.read", "calendars.read", "event.create", "event.delete", "contacts.read", "contact.create", "contact.delete",
+  static let actions = ["calendar.read", "calendars.read", "event.create", "event.update", "event.delete", "contacts.read", "contact.create", "contact.update", "contact.delete",
     "photos.read", "albums.read", "photo.fetch"]
   private static let paged: Set<String> = ["calendar.read", "calendars.read", "contacts.read", "photos.read", "albums.read"]
 
   let action: String
+  let calendarPlan: KeeCalendarPlan?
+  private let update: KeeDeviceUpdate?
   private let limit: Int
   private let offset: Int
   private let start: Date?
@@ -42,6 +43,7 @@ final class KeeDeviceData: KeeDeviceOperation {
 
   init(_ action: String, _ input: [String: Any]) throws {
     guard KeeDeviceData.actions.contains(action) else { throw Failure.invalid }
+    update = try ["event.update", "contact.update", "contact.delete"].contains(action) ? KeeDeviceUpdate(action, input) : nil
     if let flag = input["countOnly"] {
       guard action == "photos.read", let value = flag as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID(),
         !value.boolValue || input["cursor"] == nil else { throw Failure.invalid }
@@ -67,8 +69,22 @@ final class KeeDeviceData: KeeDeviceOperation {
     if let endMs { guard endMs >= 0, endMs <= 4102444800000 else { throw Failure.invalid } }
     if let startMs, let endMs { guard endMs > startMs else { throw Failure.invalid } }
     let timed = ["calendar.read", "photos.read", "event.create"].contains(action)
-    start = timed ? startMs.map { Date(timeIntervalSince1970: $0 / 1000) } : nil
-    end = timed ? endMs.map { Date(timeIntervalSince1970: $0 / 1000) } : nil
+    if action == "event.create", let flag = input["allDay"] {
+      guard let value = flag as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID() else { throw Failure.invalid }
+    }
+    allDay = input["allDay"] as? Bool ?? false
+    calendarPlan = action == "event.create" ? try KeeCalendarPlan(.event, timed: !allDay, input: input) : nil
+    if allDay, let calendarPlan, let startMs, let endMs {
+      start = try KeeCalendarPlan.day(input["startAt"], instant: Date(timeIntervalSince1970: startMs / 1000), timeZone: calendarPlan.timeZone)
+      end = try KeeCalendarPlan.day(input["endAt"], instant: Date(timeIntervalSince1970: endMs / 1000), timeZone: calendarPlan.timeZone)
+      var calendar = Calendar(identifier: .gregorian)
+      calendar.timeZone = calendarPlan.timeZone
+      guard let start, let end, let days = calendar.dateComponents([.day], from: start, to: end).day,
+        (1...31).contains(days) else { throw Failure.invalid }
+    } else {
+      start = timed ? startMs.map { Date(timeIntervalSince1970: $0 / 1000) } : nil
+      end = timed ? endMs.map { Date(timeIntervalSince1970: $0 / 1000) } : nil
+    }
     name = action == "contacts.read" || action == "contact.create" ? input["name"] as? String : nil
     phoneNumber = action == "contacts.read" ? input["phoneNumber"] as? String : nil
     ref = ["photo.fetch", "event.delete", "contact.delete"].contains(action) ? input["ref"] as? String : action == "photos.read" ? input["album"] as? String : nil
@@ -77,7 +93,6 @@ final class KeeDeviceData: KeeDeviceOperation {
     text = input["title"] as? String ?? ""
     notes = input["notes"] as? String
     place = input["location"] as? String
-    allDay = input["allDay"] as? Bool ?? false
     organization = input["organization"] as? String
     phoneNumbers = input["phoneNumbers"] as? [String] ?? []
     emailAddresses = input["emailAddresses"] as? [String] ?? []
@@ -85,7 +100,9 @@ final class KeeDeviceData: KeeDeviceOperation {
     if action == "calendar.read" || action == "event.create" { guard let startMs, let endMs, endMs - startMs <= 31 * 86400000 else { throw Failure.invalid } }
     if ["photo.fetch", "event.delete", "contact.delete"].contains(action) { guard let ref, !ref.isEmpty, ref.utf16.count <= 512 else { throw Failure.invalid } }
     if let kind { guard kind == "photo" || kind == "video" else { throw Failure.invalid } }
-    if let calendars { guard calendars.count <= 50 else { throw Failure.invalid } }
+    if action == "calendar.read", input["calendars"] != nil {
+      guard let calendars, calendars.count <= 50 else { throw Failure.invalid }
+    }
     if action == "event.create" { guard !text.isEmpty, text.utf16.count <= 500, (notes?.utf16.count ?? 0) <= 2000, (place?.utf16.count ?? 0) <= 500 else { throw Failure.invalid } }
     if action == "contact.create" {
       guard let name, !name.isEmpty, name.utf16.count <= 200, (organization?.utf16.count ?? 0) <= 200, phoneNumbers.count <= 5, phoneNumbers.allSatisfy(phone),
@@ -101,8 +118,10 @@ final class KeeDeviceData: KeeDeviceOperation {
     case "contacts.read": return "查看联系人"
     case "calendars.read": return "查看日历列表"
     case "event.create": return "新建日程"
+    case "event.update": return "修改日程"
     case "event.delete": return "删除日程"
     case "contact.create": return "新建联系人"
+    case "contact.update": return "修改联系人"
     case "contact.delete": return "删除联系人"
     case "photos.read":
       if includeAlbums { return kind == nil ? "统计照片、视频和相簿" : "统计\(mediaLabel)和相簿" }
@@ -114,12 +133,31 @@ final class KeeDeviceData: KeeDeviceOperation {
   private var domain: String { action.hasPrefix("calendar") || action.hasPrefix("event.") ? "calendar" : action.hasPrefix("contact") ? "contacts" : "photos" }
   private var needsFullCalendarAccess: Bool { action != "event.create" }
   var subject: String { domain == "calendar" ? "日历" : domain == "contacts" ? "通讯录" : "相册" }
-  var identifies: Bool { action == "event.delete" || action == "contact.delete" }
+  var identifies: Bool { update != nil || action == "event.delete" }
+
+  func prepare(_ then: @escaping (String?) -> Void) {
+    guard let update, access == .granted else { then(nil); return }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let refusal: String?
+      do { _ = try update.prepare(); refusal = nil }
+      catch Failure.refused(let code) { refusal = code }
+      catch { refusal = "data_unavailable" }
+      DispatchQueue.main.async { then(refusal) }
+    }
+  }
   var available: Bool {
     guard identifies, access == .granted else { return true }
-    return action == "event.delete" ? event != nil : contact != nil
+    if let update { return update.review != nil }
+    return event != nil
   }
   var review: KeeDeviceReview {
+    if let update {
+      if action == "contact.delete", update.review == nil {
+        return .init("允许访问通讯录后，再确认要删除的联系人。", symbol: "person", action: "继续")
+      }
+      return update.review ?? .init("授权后会显示原记录和本次修改内容。", symbol: "person.badge.shield.checkmark",
+        action: "继续", hint: "你确认修改后才会保存。")
+    }
     let format = KeeDeviceData.reviewDate()
     switch action {
     case "photo.fetch": return .init("当前所选照片或视频", symbol: "photo", action: "添加附件")
@@ -128,24 +166,32 @@ final class KeeDeviceData: KeeDeviceOperation {
     case "albums.read":
       return .query("已授权的相簿", symbol: "rectangle.stack", fields: [("可见信息", "相簿名称、照片和视频数量")])
     case "event.create":
-      let period = start.flatMap { from in end.map { (allDay ? "全天 · " : "") + format.string(from: from) + " — " + format.string(from: $0) } }
+      var fields = [(String, String?)]()
+      if let start, let end, let calendarPlan {
+        if allDay {
+          fields.append(("全天", KeeCalendarPlan.dayRange(from: start, to: end)))
+        } else if Calendar.current.isDate(start, inSameDayAs: end), calendarPlan.reviewed, !calendarPlan.writeOnly {
+          fields.append(("开始与结束", calendarPlan.time(start) + " – " + calendarPlan.time(end, day: false)))
+        } else {
+          fields.append(("开始", calendarPlan.time(start)))
+          fields.append(("结束", calendarPlan.time(end)))
+        }
+      }
       return .init(text, symbol: "calendar.badge.plus", action: "添加日程",
-        fields: [("时间", period), ("地点", place), ("备注", notes)])
+        fields: fields + [("地点", place), ("备注", notes)], source: "系统日历")
     case "event.delete":
-      guard access == .granted, let event else {
+      guard access == .granted, let event, let end = KeeCalendarPlan.exclusiveEnd(of: event.item) else {
         return .init("允许访问日历后，再确认要删除的日程。", symbol: "calendar", action: "继续")
       }
-      let period = format.string(from: event.item.startDate) + " — " + format.string(from: event.item.endDate)
+      let period = event.item.isAllDay
+        ? KeeCalendarPlan.dayRange(from: event.item.startDate, to: end) + "（全天）"
+        : format.string(from: event.item.startDate) + " — " + format.string(from: event.item.endDate)
       let calendar = Self.reviewName(event.item.calendar?.title, id: event.item.calendar?.calendarIdentifier)
-      return .init(event.title, symbol: "calendar.badge.minus", action: "删除日程", fields: [("时间", period), ("日历", calendar)])
+      return .init(event.title, symbol: "calendar.badge.minus", action: "删除日程", fields: [("时间", period), ("日历", calendar)],
+        hint: event.item.hasRecurrenceRules ? "仅删除这一次日程，其他日期不变。" : nil)
     case "contact.create":
       return .init(name ?? "", symbol: "person.badge.plus", action: "添加联系人",
         fields: [("单位", organization), ("电话", phoneNumbers.joined(separator: "\n")), ("邮箱", emailAddresses.joined(separator: "\n"))])
-    case "contact.delete":
-      guard access == .granted, let contact else {
-        return .init("允许访问通讯录后，再确认要删除的联系人。", symbol: "person", action: "继续")
-      }
-      return .init(contact.summary, symbol: "person.badge.minus", action: "删除联系人")
     case "photos.read":
       let albumName = album.flatMap { Self.reviewName($0.localizedTitle, id: $0.localIdentifier) }
       let source = ref == nil ? "已授权的\(mediaLabel)" : (albumName.map { "“\($0)”中的\(mediaLabel)" } ?? "指定相簿中的\(mediaLabel)")
@@ -155,24 +201,62 @@ final class KeeDeviceData: KeeDeviceOperation {
           ("拍摄时间", period), ("相簿信息", includeAlbums ? "名称和项目数量（最多 100 个相簿）" : nil)
         ], hint: includeAlbums ? "仅统计数量，不提供单项信息或内容。" : "只返回数量，不提供单项信息或内容。")
       }
-      let details = kind == "photo" ? "拍摄时间、地点、尺寸、收藏和截屏标记" : "拍摄时间、地点、尺寸、时长、收藏和截屏标记"
+      let details = kind == "photo" ? "拍摄时间、尺寸、收藏和截屏标记" : "拍摄时间、尺寸、时长、收藏和截屏标记"
       return .query(source, symbol: "photo.on.rectangle", fields: [("拍摄时间", period),
         ("可见信息", "总数、" + details), ("媒体内容", "添加为附件时另行确认")])
     default: break
     }
     if let start, let end {
-      let source = calendars.map { ids -> String in
-        if access == .granted, !ids.isEmpty {
-          let names = ids.compactMap { Self.reviewName(events.calendar(withIdentifier: $0)?.title, id: $0) }
-          if names.count == ids.count { return names.joined(separator: "、") }
-        }
-        return "选定的 \(ids.count) 个日历"
-      } ?? "已授权的日历"
+      let source = Self.calendarScope(calendars, in: events)
       return .query(format.string(from: start) + " — " + format.string(from: end), symbol: "calendar",
         fields: [("范围", source), ("可见信息", "日程标题、时间、地点和备注")])
     }
     let filter = name.map { "姓名匹配“\($0)”的联系人" } ?? phoneNumber.map { "号码为 \($0) 的联系人" } ?? "已授权的联系人"
     return .query(filter, symbol: "person.2", fields: [("可见信息", "姓名、单位、电话和邮箱")])
+  }
+
+  static func calendarScope(_ ids: [String]?, in store: EKEventStore) -> String {
+    guard let ids else { return "已授权的日历" }
+    if KeeCalendarPlan.fullAccess(.event), !ids.isEmpty {
+      let names = ids.compactMap { reviewName(store.calendar(withIdentifier: $0)?.title, id: $0) }
+      if names.count == ids.count { return names.joined(separator: "、") }
+    }
+    return "选定的 \(ids.count) 个日历"
+  }
+
+  var emptyCalendarScope: Bool { action == "calendar.read" && calendars?.isEmpty == true }
+
+  // iOS can keep reporting .limited after a person replaces the whole selection.
+  private static var revisions: [String: UUID] = [:]
+  static func invalidateSelection(_ permission: String) {
+    locked { revisions[permission] = UUID() }
+  }
+
+  static func selectionLease(_ permission: String) -> () -> Bool {
+    let version = locked { revisions[permission] }
+    return { locked { revisions[permission] == version } }
+  }
+
+  // Keep the read bound to the original system grant through the final poll or file chunk.
+  // A picker selection is an independent system grant and never enters this branch.
+  static func readGrant(_ action: String) -> (() -> Bool)? {
+    switch action {
+    case "calendar.list", "calendar.read", "calendars.read":
+      return { KeeCalendarPlan.fullAccess(.event) }
+    case "reminders.read":
+      return { KeeCalendarPlan.fullAccess(.reminder) }
+    case "photos.read", "albums.read", "photo.fetch":
+      let initial = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+      let current = selectionLease("photos")
+      return { (initial == .authorized || initial == .limited) && PHPhotoLibrary.authorizationStatus(for: .readWrite) == initial
+        && (initial == .authorized || current()) }
+    case "contacts.read":
+      let initial = CNContactStore.authorizationStatus(for: .contacts)
+      let current = selectionLease("contacts")
+      return { contactAccess(initial) == .granted && CNContactStore.authorizationStatus(for: .contacts) == initial
+        && (initial == .authorized || current()) }
+    default: return nil
+    }
   }
 
   /// The system's own answer. A write-only calendar grant cannot read, so it still needs a request.
@@ -190,7 +274,10 @@ final class KeeDeviceData: KeeDeviceOperation {
       let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
       return status == .authorized || status == .limited ? .granted : status == .notDetermined ? .undetermined : .refused
     }
-    let status = CNContactStore.authorizationStatus(for: .contacts)
+    return Self.contactAccess(CNContactStore.authorizationStatus(for: .contacts))
+  }
+
+  static func contactAccess(_ status: CNAuthorizationStatus) -> Access {
     if status == .authorized { return .granted }
     if #available(iOS 18.0, *), status == .limited { return .granted }
     return status == .notDetermined ? .undetermined : .refused
@@ -208,72 +295,108 @@ final class KeeDeviceData: KeeDeviceOperation {
 
   var confirms: Bool { true }
   func perform() throws -> [String: Any] {
-    guard access == .granted, action != "photo.fetch" else { throw Failure.invalid }
+    try perform(willCommit: { true })
+  }
+  func perform(willCommit: () -> Bool) throws -> [String: Any] {
+    if emptyCalendarScope { return ["records": [[String: Any]]()] }
+    guard access == .granted else { throw Failure.refused("permission_denied") }
+    guard action != "photo.fetch" else { throw Failure.invalid }
+    if let update {
+      let ref = try update.save(willCommit: willCommit)
+      return action == "contact.delete" ? [:] : ["ref": ref]
+    }
+    let grant = Self.readGrant(action)
     switch action {
-    case "photos.read": return try readPhotos()
-    case "event.create": return ["ref": try createEvent()]
+    case "photos.read":
+      let records = try readPhotos()
+      guard grant?() == true else { throw Failure.refused("permission_denied") }
+      return records
+    case "event.create": return ["ref": try createEvent(willCommit: willCommit)]
     case "event.delete":
       guard let event else { throw Failure.invalid }
+      guard access == .granted else { throw Failure.refused("permission_denied") }
+      guard willCommit() else { throw Failure.invalid }
       // One occurrence. The rest of a repeating event stays.
       try events.remove(event.item, span: .thisEvent, commit: true)
       return [:]
-    case "contact.create": return ["ref": try createContact()]
-    case "contact.delete":
-      guard let contact, let removed = contact.item.mutableCopy() as? CNMutableContact else { throw Failure.invalid }
-      let request = CNSaveRequest(); request.delete(removed)
-      try contacts.execute(request)
-      return [:]
+    case "contact.create": return ["ref": try createContact(willCommit: willCommit)]
     default: break
     }
     let all = action == "calendar.read" ? readEvents() : action == "calendars.read" ? readCalendars() : action == "albums.read" ? readAlbums() : try readContacts()
+    guard grant?() == true else { throw Failure.refused("permission_denied") }
     guard offset <= all.count else { throw Failure.invalid }
     var result: [String: Any] = ["records": Array(all[offset..<min(offset + limit, all.count)])]
     if offset + limit < all.count { result["cursor"] = String(offset + limit) }
     return result
   }
 
-  private static func eventRef(_ event: EKEvent) -> String {
+  static func eventRef(_ event: EKEvent) -> String {
     clip(event.calendarItemIdentifier + "|" + String(Int64(event.startDate.timeIntervalSince1970 * 1000)), 512)
   }
   /// The one occurrence a ref names.
   private var event: (item: EKEvent, title: String)? {
-    guard let ref, let cut = ref.lastIndex(of: "|"), let ms = Double(ref[ref.index(after: cut)...]), ms >= 0, ms <= 4102444800000 else { return nil }
+    ref.flatMap(Self.event)
+  }
+
+  static func event(_ ref: String) -> (item: EKEvent, title: String)? {
+    guard let cut = ref.lastIndex(of: "|"), let ms = Double(ref[ref.index(after: cut)...]), ms >= 0, ms <= 4102444800000 else { return nil }
     let id = String(ref[..<cut]), at = Date(timeIntervalSince1970: ms / 1000)
     let window = events.predicateForEvents(withStart: at.addingTimeInterval(-1), end: at.addingTimeInterval(1), calendars: nil)
-    guard let item = events.events(matching: window).first(where: { $0.calendarItemIdentifier == id && Self.eventRef($0) == ref }),
+    let matches = events.events(matching: window).filter { $0.calendarItemIdentifier == id && Self.eventRef($0) == ref }
+    guard matches.count == 1, let item = matches.first,
       let title = Self.reviewName(item.title, id: id), title != ref else { return nil }
     return (item, title)
   }
-  private static let contactKeys: [CNKeyDescriptor] = [
+  static let contactKeys: [CNKeyDescriptor] = [
     CNContactFormatter.descriptorForRequiredKeys(for: .fullName), CNContactOrganizationNameKey as CNKeyDescriptor,
     CNContactPhoneNumbersKey as CNKeyDescriptor, CNContactEmailAddressesKey as CNKeyDescriptor
   ]
-  private var contact: (item: CNContact, summary: String)? {
-    guard let ref, let item = try? contacts.unifiedContact(withIdentifier: ref, keysToFetch: Self.contactKeys) else { return nil }
-    var fields = [CNContactFormatter.string(from: item, style: .fullName), item.organizationName]
-      .compactMap { Self.reviewName($0, id: item.identifier) }
-    let numbers = item.phoneNumbers.lazy.compactMap { Self.reviewName($0.value.stringValue, id: item.identifier) }.prefix(3)
-    fields += numbers
-    if numbers.isEmpty, let email = item.emailAddresses.lazy.compactMap({ Self.reviewName($0.value as String, id: item.identifier) }).first { fields.append(email) }
-    let summary = fields.joined(separator: "\n")
-    return summary.isEmpty ? nil : (item, summary)
-  }
-  private func createEvent() throws -> String {
-    guard let start, let end, let calendar = events.defaultCalendarForNewEvents else { throw Failure.invalid }
+  func createEvent(willCommit: () -> Bool = { true }) throws -> String {
+    guard let start, let end, let calendarPlan else { throw Failure.invalid }
+    let calendar = try calendarPlan.resolve()
     let event = EKEvent(eventStore: events)
     event.calendar = calendar; event.title = text; event.startDate = start; event.endDate = end
+    if !allDay { event.timeZone = calendarPlan.timeZone }
     event.isAllDay = allDay; event.notes = notes; event.location = place
-    try events.save(event, span: .thisEvent, commit: true)
-    return KeeDeviceData.eventRef(event)
+    calendarPlan.apply(to: event)
+    guard access == .granted else { throw Failure.refused("permission_denied") }
+    guard willCommit() else { throw Failure.invalid }
+    do {
+      try events.save(event, span: calendarPlan.frequency == .once ? .thisEvent : .futureEvents, commit: true)
+    } catch let error as EKError {
+      switch error.code {
+      case .eventStoreNotAuthorized: throw Failure.refused("permission_denied")
+      case .calendarReadOnly, .calendarHasNoSource, .calendarDoesNotAllowEvents: throw Failure.refused("target_changed")
+      default: throw error
+      }
+    }
+    try calendarPlan.verify(event, destination: calendar, title: text, expected: .init(
+      start: start, end: end, allDay: allDay, notes: notes, location: place))
+    let ref = KeeDeviceData.eventRef(event)
+    guard ref == event.calendarItemIdentifier + "|" + String(Int64(start.timeIntervalSince1970 * 1000)) else {
+      throw Failure.refused("write_unverified")
+    }
+    return ref
   }
-  private func createContact() throws -> String {
+  private func createContact(willCommit: () -> Bool) throws -> String {
     let contact = CNMutableContact()
     contact.givenName = name ?? ""; contact.organizationName = organization ?? ""
     contact.phoneNumbers = phoneNumbers.map { CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: $0)) }
     contact.emailAddresses = emailAddresses.map { CNLabeledValue(label: CNLabelOther, value: $0 as NSString) }
     let request = CNSaveRequest(); request.add(contact, toContainerWithIdentifier: nil)
-    try contacts.execute(request)
-    return KeeDeviceData.clip(contact.identifier, 512)
+    guard access == .granted else { throw Failure.refused("permission_denied") }
+    guard willCommit() else { throw Failure.invalid }
+    do { try contacts.execute(request) }
+    catch let error as CNError where error.code == .authorizationDenied { throw Failure.refused("permission_denied") }
+    let id = contact.identifier
+    guard !id.isEmpty, id.utf16.count <= 512,
+      let rows = try? KeeDeviceUpdate.rawContacts(contacts, id: id, keys: Self.contactKeys + [CNContactGivenNameKey as CNKeyDescriptor]),
+      rows.count == 1, let saved = rows.first, saved.identifier == id, saved.givenName == name,
+      saved.organizationName == organization ?? "", saved.phoneNumbers.map({ $0.value.stringValue }) == phoneNumbers,
+      saved.emailAddresses.map({ $0.value as String }) == emailAddresses else {
+      throw Failure.refused("write_unverified")
+    }
+    return id
   }
   private func readCalendars() -> [[String: Any]] {
     events.calendars(for: .event).sorted { ($0.title, $0.calendarIdentifier) < ($1.title, $1.calendarIdentifier) }.map {
@@ -290,11 +413,12 @@ final class KeeDeviceData: KeeDeviceOperation {
     return events.events(matching: events.predicateForEvents(withStart: start, end: end, calendars: chosen))
       .sorted { $0.startDate == $1.startDate ? $0.calendarItemIdentifier < $1.calendarItemIdentifier : $0.startDate < $1.startDate }
       .prefix(offset + limit + 1)
-      .map { event in
-        [
+      .compactMap { event in
+        guard let exclusive = KeeCalendarPlan.exclusiveEnd(of: event) else { return nil }
+        return [
           "ref": KeeDeviceData.eventRef(event),
           "calendar": KeeDeviceData.clip(event.calendar?.title, 500), "title": KeeDeviceData.clip(event.title, 500),
-          "startsAt": format.string(from: event.startDate), "endsAt": format.string(from: event.endDate), "allDay": event.isAllDay,
+          "startsAt": format.string(from: event.startDate), "endsAt": format.string(from: exclusive), "allDay": event.isAllDay,
           "location": KeeDeviceData.clip(event.location, 500), "notes": KeeDeviceData.clip(event.notes, 2000)
         ]
       }
@@ -375,10 +499,6 @@ final class KeeDeviceData: KeeDeviceOperation {
         "kind": asset.mediaType == .video ? "video" : "photo"
       ]
       if asset.mediaType == .video { record["durationSeconds"] = min(864000, max(0, Int(asset.duration.rounded()))) }
-      if let place = asset.location?.coordinate, CLLocationCoordinate2DIsValid(place) {
-        record["latitude"] = (place.latitude * 1_000_000).rounded() / 1_000_000
-        record["longitude"] = (place.longitude * 1_000_000).rounded() / 1_000_000
-      }
       return record
     }]
     if offset + limit < found.count { result["cursor"] = String(offset + limit) }
@@ -433,6 +553,8 @@ final class KeeDeviceData: KeeDeviceOperation {
     func currentAsset() throws -> PHAsset {
       guard let asset = self.asset, asset.localIdentifier == reviewed.asset.localIdentifier,
         asset.mediaType == reviewed.asset.mediaType, asset.modificationDate == reviewed.asset.modificationDate,
+        asset.hasAdjustments == reviewed.asset.hasAdjustments, asset.duration == reviewed.asset.duration,
+        !asset.hasAdjustments || asset.modificationDate != nil,
         asset.pixelWidth == reviewed.asset.pixelWidth, asset.pixelHeight == reviewed.asset.pixelHeight
       else { throw Failure.refused("target_changed") }
       return asset
@@ -442,31 +564,33 @@ final class KeeDeviceData: KeeDeviceOperation {
     if asset.mediaType == .video { file = try video(asset, limit) }
     else {
       guard asset.mediaType == .image else { throw Failure.invalid }
-      let image: UIImage
-      if asset.modificationDate != nil, let pixels = reviewed.preview.cgImage,
-        max(pixels.width, pixels.height) == Self.imageEdge(asset) {
-        image = reviewed.preview
-      } else { image = try photo(asset) }
-      guard let data = image.jpegData(compressionQuality: 0.85), !data.isEmpty else { throw Failure.invalid }
+      // Encode the reviewed pixels. A second fetch may deliver a different rendition.
+      guard let pixels = reviewed.preview.cgImage, max(pixels.width, pixels.height) <= 2048,
+        let data = reviewed.preview.jpegData(compressionQuality: 0.85), !data.isEmpty else { throw Failure.invalid }
       file = (data, "image/jpeg", "photo.jpg")
     }
     _ = try currentAsset()
     return file
   }
 
-  private func photo(_ asset: PHAsset) throws -> UIImage {
-    let options = PHImageRequestOptions(); options.isSynchronous = true; options.deliveryMode = .highQualityFormat
-    options.resizeMode = .exact; options.isNetworkAccessAllowed = true
-    let edge = CGFloat(Self.imageEdge(asset))
-    var image: UIImage?
-    PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: edge, height: edge), contentMode: .aspectFit, options: options) { result, _ in image = result }
-    guard let image else { throw Failure.invalid }
-    return image
+  static func videoIndex(adjusted: Bool, resources: [PHAssetResourceType]) -> Int? {
+    // The original can contain footage that the person trimmed out of the reviewed version.
+    if !adjusted && resources.contains(where: { [.fullSizeVideo, .adjustmentData, .adjustmentBaseVideo].contains($0) }) { return nil }
+    let expected: PHAssetResourceType = adjusted ? .fullSizeVideo : .video
+    let matches = resources.indices.filter { resources[$0] == expected }
+    return matches.count == 1 ? matches.first : nil
   }
 
-  /// Blocking. The original file of a video, refused when it is larger than the limit.
   private func video(_ asset: PHAsset, _ limit: Int) throws -> (Data, String, String) {
-    guard let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.type == .video || $0.type == .fullSizeVideo }) else { throw Failure.invalid }
+    let resources = PHAssetResource.assetResources(for: asset)
+    guard let index = Self.videoIndex(adjusted: asset.hasAdjustments, resources: resources.map(\.type)) else {
+      throw Failure.refused("media_unavailable_or_too_large")
+    }
+    let resource = resources[index]
+    let names = ["video/mp4": "video.mp4", "video/quicktime": "video.mov", "video/3gpp": "video.3gp", "video/webm": "video.webm"]
+    guard let media = UTType(resource.uniformTypeIdentifier)?.preferredMIMEType, let name = names[media] else {
+      throw Failure.refused("media_unavailable_or_too_large")
+    }
     let options = PHAssetResourceRequestOptions(); options.isNetworkAccessAllowed = true
     var bytes = Data(), failed = false
     let done = DispatchSemaphore(value: 0)
@@ -474,10 +598,12 @@ final class KeeDeviceData: KeeDeviceOperation {
     request = PHAssetResourceManager.default().requestData(for: resource, options: options, dataReceivedHandler: { chunk in
       if bytes.count + chunk.count > limit { failed = true; PHAssetResourceManager.default().cancelDataRequest(request) } else { bytes.append(chunk) }
     }, completionHandler: { error in if error != nil { failed = true }; done.signal() })
-    guard done.wait(timeout: .now() + 120) == .success, !failed, !bytes.isEmpty else { throw Failure.refused("media_unavailable_or_too_large") }
-    let type = UTType(resource.uniformTypeIdentifier)
-    let media = type?.preferredMIMEType == "video/mp4" ? "video/mp4" : "video/quicktime"
-    return (bytes, media, media == "video/mp4" ? "video.mp4" : "video.mov")
+    guard done.wait(timeout: .now() + 120) == .success else {
+      PHAssetResourceManager.default().cancelDataRequest(request)
+      throw Failure.refused("media_unavailable_or_too_large")
+    }
+    guard !failed, !bytes.isEmpty else { throw Failure.refused("media_unavailable_or_too_large") }
+    return (bytes, media, name)
   }
 
   // Photo-library identifiers stay in this process. A record carries an opaque ref that lasts until the app exits.
@@ -564,14 +690,14 @@ final class KeePhotoConfirm: UIViewController {
     title.font = .preferredFont(forTextStyle: .title2)
     title.accessibilityTraits = .header
     caption.font = .preferredFont(forTextStyle: .subheadline)
-    caption.textColor = .secondaryLabel
+    caption.textColor = KeeDeviceConfirm.secondaryText
     for label in [title, caption] {
       label.textAlignment = .center
       label.numberOfLines = 0
       label.adjustsFontForContentSizeCategory = true
     }
     image.contentMode = .scaleAspectFit
-    image.setContentHuggingPriority(.defaultLow, for: .vertical)
+    image.setContentHuggingPriority(.init(UILayoutPriority.defaultLow.rawValue - 1), for: .vertical)
     image.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
     image.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     image.isAccessibilityElement = true
@@ -601,6 +727,7 @@ final class KeePhotoConfirm: UIViewController {
     accept.configuration?.title = video ? "添加视频" : "添加照片"
     accept.isEnabled = false
     let options = PHImageRequestOptions()
+    options.version = .current
     options.isNetworkAccessAllowed = true
     options.deliveryMode = .opportunistic
     options.resizeMode = .exact
@@ -635,7 +762,7 @@ final class KeePhotoConfirm: UIViewController {
           return
         }
         self.image.image = result
-        self.caption.text = self.video ? "视频原件将作为附件发送到当前会话（最多 16 MB）。" : "照片将作为 JPEG 附件发送到当前会话。"
+        self.caption.text = self.video ? "当前版本的视频将作为本次请求的附件（最多 16 MB）。" : "当前照片将作为本次请求的 JPEG 附件。"
         self.previewReady = true
         self.accept.isEnabled = true
       }

@@ -7,6 +7,7 @@ import {
   type CatalogOperation
 } from '../catalog/operations.generated.js';
 import { feishuMcpTools } from './mcp-tools.js';
+import { localCatalog } from './local-catalog.js';
 
 // A second name for an existing endpoint must not bypass its narrower argument or consent rules.
 const specialized = new Set([
@@ -88,6 +89,8 @@ export const automaticModule = 'mcp-auto';
 function endpoint(op: CatalogOperation) {
   return op.method + ' ' + op.path.replace(/\{\w+\}/g, '{}');
 }
+const localOperations = Array.from(localCatalog.values(), ({ operation }) => operation);
+const localRoutes = new Set(localOperations.map(endpoint));
 const originals = new Map(catalogOperations.map((op) => [op.name, endpoint(op)]));
 const reserved = new Map(catalogOperations.map((op) => [endpoint(op), op.name]));
 
@@ -102,11 +105,21 @@ export function buildCatalog(
   services: Record<string, string>,
   base?: CatalogSnapshot
 ): CatalogSnapshot {
+  services = {
+    ...services,
+    sheets: '电子表格',
+    bitable: '多维表格',
+    mail: '邮箱',
+    im: '即时通讯',
+    drive: '云空间',
+    board: '画板'
+  };
   const tools: CatalogTool[] = [];
   const endpoints = new Set<string>();
   for (const operation of operations) {
     const { name, title, service } = operation;
     const route = endpoint(operation);
+    if (localCatalog.has(name) || localRoutes.has(route)) continue;
     if (endpoints.has(route)) throw Error('Ambiguous Feishu endpoint');
     endpoints.add(route);
     // An upstream rename must not lift an existing local denial or change the target of a known tool.
@@ -124,6 +137,10 @@ export function buildCatalog(
       .filter((group) => risk === 'read' || !group.every(isReadScope))
       .sort(([a], [b]) => score(b!) - score(a!));
     if (specialized.has(name) || !scopes.length) continue;
+    tools.push(descriptor({ operation, name, title, service, risk, scopes, remote: false }));
+  }
+  for (const operation of localOperations) {
+    const { name, title, service, risk, scopes } = operation;
     tools.push(descriptor({ operation, name, title, service, risk, scopes, remote: false }));
   }
   for (const [name, title, source] of remoteMessages) {
@@ -161,11 +178,46 @@ export const bundledCatalog = buildCatalog(catalogOperations, catalogServices);
 export const feishuMcpCatalog = bundledCatalog.items;
 export const catalogByName = bundledCatalog.byName;
 
-const domains = [...new Set(feishuMcpCatalog.map((t) => catalogServices[t.service] ?? t.service))];
+// A changed contract gets a new opt-in. A previous explicit denial must still block
+// automatic discovery until the owner explicitly enables the new contract.
+const priorModules = new Map(
+  Object.entries({
+    'drive.user.subscription_status': 'mcp-catalog-85263d5d9c25f3c16d1be5a15b7a740c',
+    'vc.meeting.get': 'mcp-catalog-6cfbeba26aae9886c94932eb2a3ad8ea',
+    'mail.user_mailbox.draft.get': 'mcp-catalog-511824cc6417df1de4d5c98c711513d5',
+    'mail.user_mailbox.draft.send': 'mcp-catalog-ed7a49da1bf3c9dde877af562bb9dd8e',
+    'okr.cycle.objectives.create': 'mcp-catalog-20408f4329eccd6068808d18b1fd281a',
+    'okr.objective.key_results.create': 'mcp-catalog-ea999645ce620978657d17915f347272',
+    'okr.objectives.get': 'mcp-catalog-8bee09fa85d22c4686f7f47a5e46888d',
+    'okr.key_results.get': 'mcp-catalog-54b158d9b21536e347b42bd5ff5d000c',
+    'okr.objectives.patch': 'mcp-catalog-f951eaa2dc8085544e706a4435f7ec4e',
+    'okr.key_results.patch': 'mcp-catalog-f6d8114d39a784621f948ce366e260ff',
+    'slides.xml_presentation.history.revert': 'mcp-catalog-4fb423af890bab8345650489b92d35a1',
+    'slides.xml_presentation.history.revert_status': 'mcp-catalog-365e7449760a881dcaac6f38f98c866b'
+  }).map(([name, previous]) => [catalogByName.get(name)!.id, previous])
+);
+
+export function defaultModuleParent(module: string, disabledModules: readonly string[]) {
+  if (!module.startsWith('mcp-') || module === automaticModule) return;
+  if (module === catalogByName.get('drive.files.get_subscribe')!.id) return;
+  const previous = priorModules.get(module);
+  if (!previous || !disabledModules.includes(previous)) return automaticModule;
+}
+
+const domains = [...new Set(feishuMcpCatalog.map((t) => t.serviceTitle ?? t.service))];
 export const discoveryDescription =
   '按当前账号授权发现飞书 MCP 工具，覆盖' +
   domains.join('、') +
   '等领域。传 query 搜索任务分组、参会人、云盘权限等，省略参数分页列出。传 name 查看参数定义，再按 capability 调用。';
+
+const draftReader = catalogByName.get('mail.user_mailbox.draft.get')!;
+const draftSender = catalogByName.get('mail.user_mailbox.draft.send')!;
+function allowsRoute(enabled: readonly string[], route: string, module: string) {
+  return (
+    !enabled.length ||
+    (enabled.includes(route) && (module !== draftSender.id || enabled.includes(catalogRoutes.read)))
+  );
+}
 
 export function granted(
   exec: ConnectorExec,
@@ -178,7 +230,8 @@ export function granted(
     !!grant &&
     (!grant.enabledOperations.length || grant.enabledOperations.includes('discover')) &&
     !grant.disabledModules.includes(module) &&
-    (!grant.enabledOperations.length || grant.enabledOperations.includes(operation)) &&
+    (module !== draftSender.id || !grant.disabledModules.includes(draftReader.id)) &&
+    allowsRoute(grant.enabledOperations, operation, module) &&
     scopes.some(
       (group) => group.length > 0 && group.every((scope) => grant.grantedScopes.includes(scope))
     )
@@ -202,8 +255,8 @@ export function authorizedCatalogTool(
 
 export function availableCatalog(enabledOperations: readonly string[], catalog = bundledCatalog) {
   if (enabledOperations.length && !enabledOperations.includes('discover')) return [];
-  return catalog.items.filter(
-    (tool) => !enabledOperations.length || enabledOperations.includes(catalogRoutes[tool.risk])
+  return catalog.items.filter((tool) =>
+    allowsRoute(enabledOperations, catalogRoutes[tool.risk], tool.id)
   );
 }
 
@@ -216,7 +269,7 @@ export const catalogScopeClasses = new Map<
 for (const tool of catalogByName.values()) {
   for (const scope of tool.scopes.flat()) {
     const classes = catalogScopeClasses.get(scope) ?? new Set();
-    if (tool.write) {
+    if (tool.write && !isReadScope(scope)) {
       classes.add('personal-write');
       classes.add('enterprise-write');
       classes.add('external-write');

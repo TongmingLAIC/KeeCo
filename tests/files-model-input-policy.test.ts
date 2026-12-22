@@ -565,6 +565,24 @@ it.each(['file', 'document', 'attachment'] as const)(
   }
 );
 
+it('skips empty metadata batches but checks text-only inputs again after finalizers', async () => {
+  const many = vi.fn(async () => []);
+  let changed = false;
+  const f = fixture(true, false, {
+    metadataMany: many,
+    attachments: async (_actor, _ids, action) => {
+      const result = await action();
+      if (changed) f.run.barrier.active = true;
+      return result;
+    }
+  });
+  f.getInput.mockResolvedValue({ id: 'admitted', inputSeq: 1, attachmentVersionIds: [] });
+  await f.validate(actor, f.invocation);
+  changed = true;
+  await expect(f.validate(actor, f.invocation)).rejects.toThrow('file_model_dispatch_invalid');
+  expect(many).not.toHaveBeenCalled();
+});
+
 it('reads admitted attachment metadata in fresh complete batches without per-file policy reentry', async () => {
   const ids = ['original-version', 'second', 'third', 'fourth'];
   const one = vi.fn(async () => {

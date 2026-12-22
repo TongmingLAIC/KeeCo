@@ -77,6 +77,7 @@ export function MobilePeerDetails({
     !stopped && group?.state === 'available'
       ? group.sessions.filter((session) => (session.pairingId ?? group.pairingId) === pair.id)
       : [];
+  const grants = new Map(pair.grants.map((grant) => [grant.id, grant]));
   const status = stopped ? '请先恢复跨网络连接' : group && peerSessionStatus(group);
   return (
     <Modal
@@ -127,21 +128,39 @@ export function MobilePeerDetails({
                 </span>
                 {copy('可用授权')}
               </Disclosure.Summary>
-              {sessions.map((session) => (
-                <div key={session.grantId + ':' + session.id} className="peer-mobile-grant">
-                  {session.title || copy('新会话')}
-                  <small>
-                    {[
-                      session.actions.includes('input.submit') ? copy('发送消息') : copy('只读'),
-                      session.actions.includes('attachment.submit') && copy('发送附件'),
-                      session.actions.includes('control.stop') && copy('停止运行'),
-                      session.actions.includes('approval.respond') && copy('响应审批')
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </small>
-                </div>
-              ))}
+              {sessions.map((session) => {
+                const grant = grants.get(session.grantId);
+                return (
+                  <div key={session.grantId + ':' + session.id} className="peer-mobile-grant">
+                    {session.title || copy('新会话')}
+                    <small>
+                      {[
+                        session.actions.includes('input.submit') ? copy('发送消息') : copy('只读'),
+                        session.actions.includes('attachment.submit') && copy('发送附件'),
+                        session.actions.includes('control.stop') && copy('停止运行'),
+                        session.actions.includes('approval.respond') && copy('响应审批')
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </small>
+                    {grant && (
+                      <small>
+                        {grant.revoked ? (
+                          copy('已撤销')
+                        ) : Date.parse(grant.expiresAt) <= Date.now() ? (
+                          copy('已到期')
+                        ) : (
+                          <time dateTime={grant.expiresAt}>
+                            {copy('有效至 {{v0}}', {
+                              v0: new Date(grant.expiresAt).toLocaleString()
+                            })}
+                          </time>
+                        )}
+                      </small>
+                    )}
+                  </div>
+                );
+              })}
             </Disclosure>
           )}
         </div>

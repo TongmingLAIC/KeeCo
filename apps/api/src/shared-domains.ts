@@ -156,7 +156,15 @@ const domains = {
     app: FastifyInstance,
     host: Host,
     options: Omit<Options<typeof registerSessionPluginRoutes>, 'resolveActor'>
-  ) => registerSessionPluginRoutes(app, { ...options, resolveActor: host.actor }),
+  ) =>
+    registerSessionPluginRoutes(app, {
+      ...options,
+      resolveActor: (request) => {
+        const actor = host.actor(request);
+        const authentication = host.principal(request)?.accountAuthentication;
+        return actor && authentication ? { ...actor, authentication } : actor;
+      }
+    }),
   sessionMonitor: (
     app: FastifyInstance,
     host: Host,

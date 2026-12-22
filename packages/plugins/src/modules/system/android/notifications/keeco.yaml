@@ -1,0 +1,60 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-notifications
+  version: 1.0.0
+  icon: icon.svg
+  title: Android KeeCo 待发通知
+  description: 查看或取消 KeeCo 为当前账户在这台设备上安排的待发送通知。待办提醒和闹钟另行管理。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: Android pending KeeCo notifications
+      description: Review or cancel pending notifications that KeeCo scheduled for your current account on this device. To-do reminders and alarms are managed separately.
+  tags:
+    zh-CN:
+      - Android
+      - 通知
+      - 定时通知
+    en:
+      - Android
+      - Notifications
+      - Scheduled notifications
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-notifications
+        name: '@keeco/plugins/android-notifications'
+  platforms: [android]
+  operations:
+    notifications.read:
+      kind: application
+      entry: keeco-system-android-notifications
+      version: 1.0.0
+      title: 查看 KeeCo 待发通知
+      description: 仅列出 KeeCo 为当前账户在本机安排的待发送通知，不含待办提醒和闹钟。
+      operation: notifications.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/notifications.read
+      permissions:
+        device:
+          resourceType: device
+          action: notifications.read
+    notification.cancel:
+      kind: application
+      entry: keeco-system-android-notifications
+      version: 1.0.0
+      title: 取消一条 KeeCo 待发通知
+      description: 按引用取消 KeeCo 为当前账户在本机安排的一条待发送通知。
+      operation: notification.cancel
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/notification.cancel
+      permissions:
+        device:
+          resourceType: device
+          action: notification.cancel

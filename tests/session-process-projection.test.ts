@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SessionItemView } from '@keeco/contracts';
+import { catalogDiscoveryTools, type SessionItemView } from '@keeco/contracts';
 import { sessionTaskEvent, type SessionEventRow } from '@keeco/session';
 import { projectSessionProcess } from '@keeco/session/process-projection';
 
@@ -38,7 +38,7 @@ describe('lookup visibility in the conversation', () => {
     expect(sessionTaskEvent(row, access)?.process).toEqual({ ...settled, runId: 'run' });
     expect(sessionTaskEvent(row, { ...access, historyFromInputSeq: 2 })).toBeNull();
   });
-  it.each(['tools.load', 'catalog.search'])('keeps %s in the process', (tool) => {
+  it.each(['tools.load', ...catalogDiscoveryTools])('keeps %s in the process', (tool) => {
     for (const status of ['running', 'succeeded']) {
       const checkpoint = { ...settled, title: tool, status, runId: 'committed-run', inputSeq: 2 };
       expect(projectSessionProcess(call({ tool, status })).visibility).toBeUndefined();

@@ -439,3 +439,28 @@ it('commits the retained child binding under a held queue and keeps the stop fen
   await backend.control(parent.sessionId, { action: 'stop' });
   await expect(submitChildRun(parent, current, true)).rejects.toThrow();
 });
+
+it('projects delivery identity and routing without the admitted tool closure', async () => {
+  const { sessionId, inputId } = await backend.queue();
+  const delivery = {
+    questionResponseMode: 'respond',
+    continuationRunId: newEntityId(),
+    trigger: 'companion-greeting',
+    modelRoute: { source: 'automatic' }
+  };
+  const full = { ...delivery, executionBinding: { instructions: 'x'.repeat(128000) } };
+  await database.query('UPDATE session_inputs SET authority_ceiling=? WHERE id=?', [
+    JSON.stringify(full),
+    inputId
+  ]);
+  let bytes = 0;
+  const stop = database.observeOperations((event) => {
+    bytes += event.readBytes;
+  });
+  const row = await admission.getDeliveryInput(scope, sessionId, inputId);
+  stop();
+  expect(row?.authorityCeiling).toEqual(delivery);
+  expect(bytes).toBeLessThan(10000);
+  expect((await admission.getInput(scope, sessionId, inputId))?.authorityCeiling).toEqual(full);
+  expect(await admission.getDeliveryInput({ tenantId: 'other' }, sessionId, inputId)).toBeNull();
+});

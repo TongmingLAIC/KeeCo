@@ -16,6 +16,7 @@ import {
 } from '@keeco/contracts';
 import { Button, Drawer } from '@keeco/components/basic';
 import { apiGet, ApiError } from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/format';
 import { useAuth } from '@keeco/shared/auth';
 import { Plus, ChevronRight } from 'lucide-react';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -490,6 +491,13 @@ function HomeDashboard({
             {!running.isError && (
               <span>{interfaceCopy('{{count}} 项任务正在运行', { count: taskCount })}</span>
             )}
+            {running.data && (
+              <time dateTime={running.data.observedAt}>
+                {interfaceCopy('更新于 {{time}}', {
+                  time: formatFullDateTime(running.data.observedAt)
+                })}
+              </time>
+            )}
             <Button
               ref={recordsTrigger}
               color="primary"
@@ -605,6 +613,13 @@ function HomeDashboard({
         }}
       >
         <HomeRunningAgentScope originalApps={running.data?.originalApps ?? []} />
+        {running.data && (
+          <time className="home-running-observed" dateTime={running.data.observedAt}>
+            {interfaceCopy('更新于 {{time}}', {
+              time: formatFullDateTime(running.data.observedAt)
+            })}
+          </time>
+        )}
         {error(running, '执行状态读取失败')}
         {!running.isError && <HomeRunningAgents agents={activeAgents} inline />}
       </Drawer>

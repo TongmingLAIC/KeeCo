@@ -216,7 +216,18 @@ export function registerManagementCredentials<A>(
         const explicitTarget =
           enterpriseManagementTarget(path, request.method) &&
           new URL(request.url, 'http://request.local').searchParams.has('enterpriseId');
-        if ((managementOperation(path) || explicitTarget) && !context.scope) {
+        // The loopback host has no management console. Only its authenticated
+        // owner can change their own computer grant, rechecked by the route.
+        const localComputerGrant =
+          request.method === 'POST' &&
+          path === '/api/v1/interactions/computer-use/enabled' &&
+          !!request.localActor?.ownerId &&
+          sameOrigin(request);
+        if (
+          (managementOperation(path) || explicitTarget) &&
+          !context.scope &&
+          !localComputerGrant
+        ) {
           // Preserve authentication-before-authorization for anonymous requests.
           const account = await principal(request);
           await reply.code(account ? 403 : 401).send({

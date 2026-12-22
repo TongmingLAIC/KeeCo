@@ -148,6 +148,99 @@ describe('P11 BridgeApprovalService — ask mapping (in-memory)', () => {
       recheck: async () => ({ kind: 'ask', approvalReason: 'delegation-required' })
     });
 
+  it('checks a native cancellation before asking or dispatching the same device action again', async () => {
+    const localPort = new ScriptedApprovals();
+    const policy = vi.fn(async () => ({ kind: 'ask' as const }));
+    const localService = new BridgeApprovalService(holds, { port: localPort, policy });
+    const name = 'device.music.control';
+    const args = { command: 'queue', ref: '119' };
+    const user = { type: 'user/message', data: { source: { kind: 'user' } } };
+    const events: unknown[] = [
+      user,
+      {
+        type: 'tool/call',
+        data: { callId: 'first', name, arguments: JSON.stringify(args) }
+      },
+      {
+        type: 'tool/result',
+        data: { message: { toolCallId: 'first', isError: false }, meta: { deviceCancelled: true } }
+      },
+      { type: 'user/message', data: { source: { kind: 'runtime-context' } } }
+    ];
+    const agent = {
+      id: SessionId('sess-p11s'),
+      ctx: { get: () => undefined },
+      session: { workingEvents: () => events }
+    } as unknown as Agent;
+    const check = (input: Record<string, unknown>, tool = name, callId = 'retry') =>
+      localService.check(
+        {
+          agent,
+          name: tool,
+          arguments: input,
+          callId: ToolCallId(callId),
+          signal: new AbortController().signal
+        } as never,
+        {
+          executionPin: { capability: tool },
+          parameters: {},
+          sideEffect: 'external-unknown'
+        } as never
+      );
+    expect(await check({ ref: '119', command: 'queue' })).toMatchObject({
+      kind: 'deny',
+      info: { code: 'DEVICE_ACTION_CANCELLED' }
+    });
+    expect(policy).not.toHaveBeenCalled();
+    expect(await check({ ...args, ref: '120' })).toEqual({ kind: 'ask' });
+    expect(await check({ command: 'pause' })).toEqual({ kind: 'ask' });
+    expect(await check({}, 'device.music.status')).toEqual({ kind: 'ask' });
+    expect(await check(args, name, 'first')).toEqual({ kind: 'ask' });
+    localPort.records = [{ ...recordOf('approved'), toolName: name, callId: 'retry' }];
+    expect(await check(args)).toEqual({ kind: 'ask' });
+    localPort.records = [];
+    events.push(user);
+    expect(await check(args)).toEqual({ kind: 'ask' });
+  });
+
+  it.each([
+    [
+      { message: { isError: false, content: [{ type: 'text', text: '{"status":"cancelled"}' }] } },
+      'ask'
+    ],
+    [{ message: { isError: true }, error: { code: 'TOOL_APPROVAL_EXPIRED' } }, 'ask'],
+    [{ message: { isError: true }, error: { code: 'TOOL_APPROVAL_REJECTED' } }, 'deny']
+  ] as const)('only treats recorded device decisions as refusals (%s)', async (data, kind) => {
+    const name = 'device.appAlarms.read';
+    const service = new BridgeApprovalService(holds, {
+      port: new ScriptedApprovals(),
+      policy: async () => ({ kind: 'ask' })
+    });
+    const agent = {
+      id: SessionId('sess-p11s'),
+      ctx: { get: () => undefined },
+      session: {
+        workingEvents: () => [
+          { type: 'user/message', data: { source: { kind: 'user' } } },
+          { type: 'tool/call', data: { name, callId: 'id', arguments: '{}' } },
+          { type: 'tool/result', data: { ...data, message: { ...data.message, toolCallId: 'id' } } }
+        ]
+      }
+    };
+    expect(
+      await service.check(
+        {
+          agent,
+          name,
+          arguments: {},
+          callId: ToolCallId('retry'),
+          signal: new AbortController().signal
+        } as never,
+        { executionPin: { capability: name }, parameters: {}, sideEffect: 'none' } as never
+      )
+    ).toMatchObject({ kind });
+  });
+
   it('does not ask again for the same rejected automation until another user message', async () => {
     const localPort = new ScriptedApprovals();
     const localService = new BridgeApprovalService(holds, { port: localPort });

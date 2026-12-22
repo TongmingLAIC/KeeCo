@@ -129,7 +129,7 @@ object TrustedHostHolder {
                     "model.check", "model.provider.discover", "model.provider.importGateway",
                     "plugin.packages.list", "plugin.installations.list" ->
                         owner.invoke(entry, payload, 35_000L)
-                    "account.resources" -> owner.invoke(entry, payload, 130_000L)
+                    "feishu.personal", "account.resources" -> owner.invoke(entry, payload, 130_000L)
                     "peer.command" -> {
                         val command = JSONObject(payload ?: "{}")
                         val input = command.optJSONObject("input")

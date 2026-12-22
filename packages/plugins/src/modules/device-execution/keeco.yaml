@@ -4,21 +4,23 @@ metadata:
   name: computer
   version: 1.0.0
   icon: icon.svg
-  title: 设备操作
-  description: 让智能体操作一台 Android 设备：查看当前屏幕，识别界面元素，并执行你授权的点击、输入和滑动。每次操作都通过受信宿主执行，可以随时停止；智能体只能看到和操作你允许的范围。
+  title: Android 设备信息
+  description: 在本机授权连接 Shizuku 后，你可以查看 Android 版本、SDK 版本和安全补丁日期，或按包名查询指定应用的安装、启用和版本信息。此处仅供本人查询。手机设置插件也可通过此连接调整系统开关，每次都需要你在手机上确认。
   purpose: integrations
   section: builtin
   i18n:
     en:
-      title: Device control
-      description: 'Lets an agent operate an Android device: view the current screen, read interface elements and perform the taps, typing and swipes you authorize. Every action runs through the trusted host and can be stopped at any time; the agent only sees and touches what you allow.'
+      title: Android device information
+      description: Connect to Shizuku on this device to check the Android version, SDK level and security patch date or look up installation status, enabled state and versions for specific app packages. Only you can run these queries. The phone settings plugin can also use this connection to change system switches with your confirmation on the phone each time.
   tags:
     zh-CN:
-      - 设备控制
-      - 屏幕
+      - 系统版本
+      - 应用信息
+      - Shizuku
     en:
-      - Device control
-      - Screen
+      - System version
+      - App information
+      - Shizuku
 spec:
   patches:
     insert:
@@ -26,56 +28,12 @@ spec:
         name: '@keeco/plugins/computer'
   platforms: [android]
   operations:
-    computer.open:
-      kind: session
-      entry: keeco-device-execution
-      version: 1.0.0
-      title: 开启设备控制
-      description: 在宿主支持时，连接指定的前台应用并开始设备会话。 Start a session with the specified foreground app on supported devices.
-      availability: host
-      permissions:
-        computer:
-          resourceType: computer
-          action: computer.open
-    computer.observe:
-      kind: session
-      entry: keeco-device-execution
-      version: 1.0.0
-      title: 查看当前屏幕
-      description: 获取当前屏幕截图，查看可见控件。 Inspect the current screen and visible controls in a screenshot.
-      availability: host
-      permissions:
-        computer:
-          resourceType: computer
-          action: computer.observe
-    computer.act:
-      kind: session
-      entry: keeco-device-execution
-      version: 1.0.0
-      title: 操作界面元素
-      description: 在已观察的界面上请求一次宿主支持且已授权的操作。 Request one authorized action supported by the device on the observed interface.
-      availability: host
-      permissions:
-        computer:
-          resourceType: computer
-          action: computer.act
-    computer.close:
-      kind: session
-      entry: keeco-device-execution
-      version: 1.0.0
-      title: 停止设备控制
-      description: 结束会话并释放对设备的控制。 End the session and release control of the device.
-      availability: host
-      permissions:
-        computer:
-          resourceType: computer
-          action: computer.close
     computer.query:
       kind: application
       entry: keeco-device-execution
       version: 1.0.0
-      title: 查询设备状态
-      description: 查询设备操作会话的当前状态。
+      title: 查询系统和应用信息
+      description: 读取本机 Android 版本、SDK 和安全补丁日期，或查询最多 16 个指定应用的安装、启用和版本信息。 Read the Android version, SDK level and security patch date or check installation, enabled state and versions of up to 16 specified apps.
       operation: computer.query
       availability: host
       permissions:

@@ -67,6 +67,16 @@ import {
   StandardResourceDrainPending
 } from './standard-types.js';
 
+type ComponentKindFilter = StandardComponent['kind'] | readonly StandardComponent['kind'][];
+function matchesComponent(revision: StandardRevision, filter?: ComponentKindFilter) {
+  return (
+    filter === undefined ||
+    revision.components.some(({ kind }) =>
+      typeof filter === 'string' ? kind === filter : filter.includes(kind)
+    )
+  );
+}
+
 const hash = (bytes: Uint8Array | string): string =>
   `sha256:${typeof bytes === 'string' ? sha256Hex(bytes) : sha256BytesHex(bytes)}`;
 const fail = (code: StandardPluginError['code'], message: string): never => {
@@ -86,6 +96,8 @@ function assertCurrentPackageName(name: string) {
     );
   if (name === '@keeco/h2h' || name === 'h2h' || name === 'keeco-h2h')
     fail('invalid_package', 'The personal companion plugin was retired.');
+  if (current === '@keeco/plugins/ios-wallet')
+    fail('invalid_package', 'This device plugin has been retired.');
   if (current === '@keeco/plugins/http-request')
     fail(
       'invalid_package',
@@ -1211,7 +1223,7 @@ export class StandardPluginService {
     return [...packages].sort();
   }
   /** Scoped discovery facts only: no permission decision, resource acquisition or execution grant. */
-  async installationContext(actor: StandardActor, componentKind?: StandardComponent['kind']) {
+  async installationContext(actor: StandardActor, componentKind?: ComponentKindFilter) {
     return await this.readStandard(actor.tenantId, (state) =>
       state.installations.flatMap((row) => {
         const installed = revision(state, row.packageId);
@@ -1220,11 +1232,7 @@ export class StandardPluginService {
           !standardInstallationInScope(row, actor, this.options.workspaceId)
         )
           return [];
-        if (
-          componentKind &&
-          !installed.components.some((component) => component.kind === componentKind)
-        )
-          return [];
+        if (!matchesComponent(installed, componentKind)) return [];
         const control =
           state.controls.find((value) => value.installationId === row.id) ??
           fail('not_found', 'Standard control not found');
@@ -1270,7 +1278,7 @@ export class StandardPluginService {
   }
   async listInstallations(
     actor: StandardActor,
-    componentKind?: StandardComponent['kind'],
+    componentKind?: ComponentKindFilter,
     builtinPackageKey?: string
   ): Promise<
     {
@@ -1290,11 +1298,7 @@ export class StandardPluginService {
           storedBuiltinPackageName(installed.packageKey) !== builtinPackageKey
         )
           return [];
-        if (
-          componentKind &&
-          !installed.components.some((component) => component.kind === componentKind)
-        )
-          return [];
+        if (!matchesComponent(installed, componentKind)) return [];
         const control =
           state.controls.find((value) => value.installationId === row.id) ??
           fail('not_found', 'Standard control not found');

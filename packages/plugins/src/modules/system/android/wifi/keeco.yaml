@@ -1,0 +1,75 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-wifi
+  version: 1.0.0
+  icon: icon.svg
+  title: Android Wi-Fi 网络
+  description: 在系统面板选择 Wi-Fi，或由你在手机上添加个人网络。保存和连接状态分别核对。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Wi-Fi networks
+      description: Choose a Wi-Fi network in Android or add a personal network on this phone. Check the saved configuration and connection separately.
+  tags:
+    zh-CN:
+      - Android
+      - 无线局域网
+      - 网络设置
+    en:
+      - Android
+      - Wi-Fi
+      - Network settings
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-wifi
+        name: '@keeco/plugins/android-wifi'
+  platforms: [android]
+  operations:
+    wifiSetup.status:
+      kind: application
+      entry: keeco-system-android-wifi
+      version: 1.0.0
+      title: 检查默认网络
+      description: 只核对当前默认网络是否使用 Wi-Fi 及系统是否已验证互联网连接，不读取网络名称。
+      operation: wifiSetup.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/wifiSetup.status
+      permissions:
+        device:
+          resourceType: device
+          action: wifiSetup.status
+    wifiSetup.settings:
+      kind: application
+      entry: keeco-system-android-wifi
+      version: 1.0.0
+      title: 打开 Wi-Fi 选择面板
+      description: 只记录系统面板已打开。由你选择网络，返回后核实状态。
+      operation: wifiSetup.settings
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/wifiSetup.settings
+      permissions:
+        device:
+          resourceType: device
+          action: wifiSetup.settings
+    wifiSetup.save:
+      kind: application
+      entry: keeco-system-android-wifi
+      version: 1.0.0
+      title: 添加 Wi-Fi 网络
+      description: Android 11 及以上。本人在原生页面填写网络名称和密码，交由系统确认。返回保存结果和可核实的目标连接状态。
+      operation: wifiSetup.save
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/wifiSetup.save
+      permissions:
+        device:
+          resourceType: device
+          action: wifiSetup.save

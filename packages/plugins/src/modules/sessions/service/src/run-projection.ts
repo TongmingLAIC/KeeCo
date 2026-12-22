@@ -104,9 +104,10 @@ export class SessionRunProjection {
         !['runtime_received', 'applied', 'processed', 'failed', 'canceled'].includes(listed.status)
       )
         continue;
-      // The event identity reads the ceiling's continuation/greeting markers;
-      // hydrate the full row only for the inputs this run actually claimed.
-      const input = (await this.admission.getInput(scope, sessionId, listed.id)) ?? listed;
+      const input =
+        (await (this.admission.getDeliveryInput
+          ? this.admission.getDeliveryInput(scope, sessionId, listed.id)
+          : this.admission.getInput(scope, sessionId, listed.id))) ?? listed;
       const eventId = `input:${input.id}:delivered`;
       const events: AppendEventInput[] = [
         {

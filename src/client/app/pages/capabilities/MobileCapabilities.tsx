@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Button, IconButton } from '@keeco/components/basic';
+import { Button, IconButton, ListItemButton } from '@keeco/components/basic';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
+import { MobileReturnHome } from '../../workspace/MobileReturnHome';
 import { MobileTopBar } from '@keeco/components/mobile/MobileTopBar';
 import type { AgendaSnapshot } from '@keeco/contracts';
 import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
@@ -20,6 +21,7 @@ import { useApplicationDownloads } from '@keeco/shared/host/useApplicationDownlo
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { marketRootPath, marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
+import { feishuLogoUrl } from '@keeco/shared/assets/logos';
 import sparkles from '@keeco/shared/assets/mobile/capabilities/catalog/sparkles.svg';
 import agent from '@keeco/shared/assets/mobile/capabilities/catalog/agent.svg';
 import plugin from '@keeco/shared/assets/mobile/capabilities/catalog/plugin.svg';
@@ -42,6 +44,9 @@ import search from '@keeco/shared/assets/mobile/searchHome.svg';
 import { ApplicationDownloadDialog } from '../../workspace/WorkspaceApplicationMenu';
 import { useMobileCapabilitySections } from '../../workspace/useMobileCapabilitySections';
 import { MobileCapabilityBanner } from './MobileCapabilityBanner';
+import { BottomSheet } from '@keeco/components/mobile/BottomSheet';
+import { FeishuMobile } from '@keeco/plugins/feishu/client/catalogDetail';
+import { MobileWebPluginSheet } from './MobileWebPluginSheet';
 import './MobileCapabilities.css';
 
 const marks = {
@@ -59,13 +64,36 @@ function Tool({
   icon,
   title,
   to,
+  onClick,
   children
 }: {
   icon: string;
   title: string;
-  to: string;
   children: ReactNode;
-}) {
+} & ({ to: string; onClick?: never } | { to?: never; onClick: () => void })) {
+  const content = (
+    <>
+      <span>
+        <img alt="" src={icon} />
+      </span>
+      <span>
+        <strong>{title}</strong>
+        <small>{children}</small>
+      </span>
+      <img alt="" src={next} />
+    </>
+  );
+  if (onClick)
+    return (
+      <ListItemButton
+        variant="detail"
+        className="mobile-capability-tool"
+        aria-haspopup="dialog"
+        onClick={onClick}
+      >
+        {content}
+      </ListItemButton>
+    );
   return (
     <Link
       className="mobile-capability-tool"
@@ -79,14 +107,7 @@ function Tool({
             : undefined
       }
     >
-      <span>
-        <img alt="" src={icon} />
-      </span>
-      <span>
-        <strong>{title}</strong>
-        <small>{children}</small>
-      </span>
-      <img alt="" src={next} />
+      {content}
     </Link>
   );
 }
@@ -136,8 +157,8 @@ function MobileTools() {
           .filter((item) => !item.completed && item.details?.status !== 'cancelled').length
       : 0;
   const defaults = useUserDefaultModel();
-  const [open, setOpen] = useState(false);
-  const downloads = useApplicationDownloads(open);
+  const [panel, setPanel] = useState<'downloads' | 'feishu' | 'feishuSite'>();
+  const downloads = useApplicationDownloads(panel === 'downloads');
   return (
     <>
       <header>
@@ -168,7 +189,7 @@ function MobileTools() {
       <header>
         <h2>{copy('更多工具')}</h2>
         {hostCapability('applicationDownloads') && (
-          <Button type="link" inline onClick={() => setOpen(true)}>
+          <Button type="link" inline onClick={() => setPanel('downloads')}>
             {copy('应用程序')}
             <img alt="" src={more} />
           </Button>
@@ -181,6 +202,25 @@ function MobileTools() {
         <Tool icon={starmap} title={copy('KeeCo 链图')} to={starmapPath}>
           {copy('查看设备与智能体群')}
         </Tool>
+        {hostCapability('keeApplication') && (
+          <Tool icon={agent} title={applicationCatalog.kee.name} to={applicationCatalog.kee.href}>
+            {applicationCatalog.kee.description}
+          </Tool>
+        )}
+        {hostCapability('automationTasks') && (
+          <Tool
+            icon={workflow}
+            title={applicationCatalog.automation.name}
+            to={applicationCatalog.automation.href}
+          >
+            {applicationCatalog.automation.description}
+          </Tool>
+        )}
+        {hostCapability('mobileRuntime') && (
+          <Tool icon={feishuLogoUrl} title={copy('飞书')} onClick={() => setPanel('feishu')}>
+            {copy('连接本机账号，在会话中查询日程、任务和协作内容')}
+          </Tool>
+        )}
         <Tool
           icon={voice}
           title={copy('友声')}
@@ -189,7 +229,31 @@ function MobileTools() {
           {copy('实时倾听与会议回顾')}
         </Tool>
       </div>
-      {open && <ApplicationDownloadDialog catalog={downloads} onClose={() => setOpen(false)} />}
+      {panel === 'downloads' && (
+        <ApplicationDownloadDialog catalog={downloads} onClose={() => setPanel(undefined)} />
+      )}
+      {panel === 'feishu' && (
+        <BottomSheet
+          open
+          title={copy('飞书')}
+          className="keeco-sheet-actions"
+          onClose={() => setPanel(undefined)}
+          footer={
+            <Button type="link" block onClick={() => setPanel('feishuSite')}>
+              {copy('飞书（网页版）')}
+            </Button>
+          }
+        >
+          <FeishuMobile key={identity} />
+        </BottomSheet>
+      )}
+      {panel === 'feishuSite' && (
+        <MobileWebPluginSheet
+          title={copy('飞书')}
+          packageKey="@keeco/plugins/feishu"
+          onClose={() => setPanel(undefined)}
+        />
+      )}
     </>
   );
 }
@@ -235,14 +299,17 @@ export function MobileCapabilities() {
       </span>
     ),
     actions: (
-      <IconButton
-        htmlType="button"
-        label={copy('搜索能力')}
-        icon={<img src={search} alt="" />}
-        onClick={() =>
-          window.dispatchEvent(new CustomEvent('keeco:open-search', { detail: 'capabilities' }))
-        }
-      />
+      <>
+        <IconButton
+          htmlType="button"
+          label={copy('搜索能力')}
+          icon={<img src={search} alt="" />}
+          onClick={() =>
+            window.dispatchEvent(new CustomEvent('keeco:open-search', { detail: 'capabilities' }))
+          }
+        />
+        <MobileReturnHome />
+      </>
     )
   };
   const { hoisted, chrome } = useMobilePageChrome(parts);

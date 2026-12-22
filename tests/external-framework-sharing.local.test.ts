@@ -606,6 +606,21 @@ it('imports two LinkeeMem entries and opens each memory library with its own app
     const { plugins } = registered.json<McpRegistrationResult>();
     expect(plugins.map((row) => row.name)).toEqual(entries.map(([name]) => name));
     expect(new Set(plugins.map((row) => row.installationId)).size).toBe(2);
+    const readyMcp = async (kinds: string[]) => {
+      const response = await f.post('/api/v1/session-catalog/search', {
+        kinds,
+        query: 'LinkeeMem'
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.body).not.toMatch(/Bearer fixture-|127\.0\.0\.1/);
+      expect(response.json().unavailableSources).toEqual([]);
+      return response
+        .json<{ items: { kind: string; status: string; id: string }[] }>()
+        .items.filter((row) => row.kind === 'mcp' && row.status === 'ready')
+        .map((row) => row.id)
+        .sort();
+    };
+    expect(await readyMcp(['mcp'])).toEqual([]);
     expect(await list()).toEqual(
       expect.arrayContaining(
         plugins.map((row) =>
@@ -683,6 +698,10 @@ it('imports two LinkeeMem entries and opens each memory library with its own app
       ]);
     }
     const [guide] = await guides();
+    expect(await readyMcp(['plugin', 'mcp'])).toEqual(
+      plugins.map((row) => row.installationId).sort()
+    );
+    expect(await readyMcp(['plugin'])).toEqual([]);
     const enabled = await f.post(controls, {
       key: engine.key,
       enabled: true,
@@ -745,6 +764,9 @@ it('imports two LinkeeMem entries and opens each memory library with its own app
       expect(revoked.statusCode, revoked.body).toBe(200);
       expect(await memoryActive('keeco.memory')).toBe(true);
       expect(await guides()).toEqual(index === 0 ? [guide] : []);
+      expect(await readyMcp(['mcp'])).toEqual(
+        plugins.slice(index + 1).map((row) => row.installationId)
+      );
     }
   } finally {
     await f.close();

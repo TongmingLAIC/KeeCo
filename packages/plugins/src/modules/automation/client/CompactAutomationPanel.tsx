@@ -4,11 +4,13 @@ import { Link } from 'react-router-dom';
 import { CalendarClock } from 'lucide-react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
+import { presentKeeTaskRequirement } from '@keeco/plugins/kee/client/taskRequirement';
 import { useAutomationTasks, useAutomationRuns } from '@keeco/plugins/automation/client/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { automationSectionHref, automationSections, type AutomationSection } from './sections';
 import { formatFrequency, fromAutomationTaskWire } from './automationTaskModel';
+import { executionTime, nextOccurrenceText, occurrenceTime } from './AutomationDirectory';
 import { useAutomationUIHost } from './host';
 export function CompactAutomationPanel({
   onLocationChange
@@ -85,16 +87,29 @@ export function CompactAutomationPanel({
                 </strong>
                 <StatusNotice as="p" tone="error">
                   {
-                    {
-                      pending: interfaceCopy('等待执行'),
-                      running: interfaceCopy('正在执行'),
-                      succeeded: interfaceCopy('已完成'),
-                      failed: interfaceCopy('失败'),
-                      skipped: interfaceCopy('已跳过')
-                    }[run.status]
+                    // A run waiting on the owner outranks its execution status,
+                    // matching the desktop RunStatus and the mobile run list.
+                    run.pendingInteraction
+                      ? interfaceCopy('待你处理')
+                      : {
+                          pending: interfaceCopy('等待执行'),
+                          running: interfaceCopy('正在执行'),
+                          succeeded: interfaceCopy('已完成'),
+                          failed: interfaceCopy('失败'),
+                          skipped: interfaceCopy('已跳过')
+                        }[run.status]
                   }{' '}
                   · {new Date(run.scheduledAt).toLocaleString(interfaceLocale())}
                 </StatusNotice>
+                {run.startedAt && (
+                  // The desktop run table has an 执行时间 column from
+                  // startedAt/finishedAt; the compact runs list must not drop
+                  // when the run actually executed.
+                  <small>
+                    {interfaceCopy('执行于 ')}
+                    <time dateTime={run.startedAt}>{executionTime(run)}</time>
+                  </small>
+                )}
                 {run.sessionId ? (
                   <Link to={'/session/' + encodeURIComponent(run.sessionId)}>
                     {interfaceCopy(run.pendingInteraction ? '前往处理' : '打开会话')}
@@ -113,7 +128,38 @@ export function CompactAutomationPanel({
               {formatFrequency(fromAutomationTaskWire(selected).frequency)} ·{' '}
               {selected.enabled ? interfaceCopy('已开启') : interfaceCopy('已暂停')}
             </small>
-            <p>{selected.prompt}</p>
+            {selected.enabled && (
+              // The list row and the desktop detail both surface the next
+              // occurrence; the selected detail must not drop it.
+              <small>
+                {interfaceCopy('下次执行 ')}
+                <span>{nextOccurrenceText(fromAutomationTaskWire(selected))}</span>
+              </small>
+            )}
+            {/* The desktop detail and mobile list both date the last run; the
+                compact detail must not drop when the task last executed. */}
+            <small>
+              {selected.lastRunAt ? (
+                <time dateTime={selected.lastRunAt}>
+                  {interfaceCopy('上次执行 {{time}}', { time: occurrenceTime(selected.lastRunAt) })}
+                </time>
+              ) : (
+                interfaceCopy('尚未执行')
+              )}
+            </small>
+            {/* The desktop detail and mobile list both surface 创建于; the compact
+                detail must not drop when the task was created. */}
+            {selected.createdAt && (
+              <small>
+                <time dateTime={selected.createdAt}>
+                  {interfaceCopy('创建于 {{time}}', { time: occurrenceTime(selected.createdAt) })}
+                </time>
+              </small>
+            )}
+            {/* The desktop detail and mobile manage sheet present the requirement
+                so the Kee attention template boilerplate is stripped; the compact
+                preview must show the same text, not the raw prompt. */}
+            <p>{presentKeeTaskRequirement(selected.prompt)}</p>
           </div>
         ) : (
           <div className="compact-automation-list">
@@ -126,6 +172,11 @@ export function CompactAutomationPanel({
                     {formatFrequency(fromAutomationTaskWire(task).frequency)} ·{' '}
                     {task.enabled ? interfaceCopy('已开启') : interfaceCopy('已暂停')}
                   </small>
+                  {task.enabled && (
+                    // The home panel and desktop table both surface the next
+                    // occurrence; the compact row must not leave it out.
+                    <small>{nextOccurrenceText(fromAutomationTaskWire(task))}</small>
+                  )}
                 </span>
               </ControlButton>
             ))}

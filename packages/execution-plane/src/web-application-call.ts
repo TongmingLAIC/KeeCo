@@ -11,6 +11,7 @@ import type { NativeToolDispatchReference, NativeToolPreparationReference } from
 import { permissionDigest } from '@keeco/plugin-permissions';
 import { workManagementSpecs } from '@keeco/plugins/work-management';
 import {
+  isDesktopFileTool,
   localFileDefinition,
   projectFileDeclaration,
   workspaceFileDeclaration
@@ -33,7 +34,7 @@ const isFileWrite = (id: string) => id === 'workspace.files.write' || id === 'pr
 const fileDeclaration = (id: string) => workspaceFileDeclaration(id) ?? projectFileDeclaration(id);
 
 function webToolSchema(capability: string) {
-  if (capability === localFileDefinition.id) return;
+  if (capability === localFileDefinition.id || isDesktopFileTool(capability)) return;
   const file = fileDeclaration(capability);
   // The web mutation adapter currently implements only the fenced single-file write.
   if (file?.resourcePermission === 'projects.files.read' || isFileWrite(capability))

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shiftCalendar } from '../src/client/components/advanced/calendar-shift.ts';
+import { shiftCalendar } from '../src/client/components/advanced/calendar-shift.js';
 
 describe('shiftCalendar', () => {
   it('keeps a day that exists in the target month', () => {

@@ -216,6 +216,14 @@ it('reads the live working identity without transferring the tool closure', asyn
   expect((await runs.getWorkingQuery(runId))?.run).toStrictEqual(expected);
   expect((await runs.getWorkingSnapshot(runId))?.run).toStrictEqual(expected);
   const scope = await runs.getRunHistoryScope(runId);
+  const session = await runs.getRunSession(runId);
+  expect(session).toMatchObject({
+    tenantId: expected.tenantId,
+    status: 'running',
+    runRole: 'root',
+    input: { principal, sessionContext: { sections: [] } }
+  });
+  expect(session).not.toHaveProperty('binding');
   expect(scope?.binding).toStrictEqual(expected.binding);
   expect(scope?.input.principal).toStrictEqual(principal);
   expect(scope?.input.sessionContext?.sections).toEqual([]);

@@ -1,0 +1,75 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: ios-screen-time
+  version: 1.0.0
+  icon: icon.svg
+  title: iOS 屏幕使用时间
+  description: 在本机选择应用、类别或网站，设置每日使用时长提醒。需要系统授权和支持的扩展。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: iOS Screen Time
+      description: Choose apps, categories or websites on this device and set one daily usage reminder. Requires system authorization and the monitoring extension.
+  tags:
+    zh-CN:
+      - iOS
+      - 屏幕使用时间
+      - 使用提醒
+    en:
+      - iOS
+      - Screen Time
+      - Usage reminder
+spec:
+  patches:
+    insert:
+      - id: keeco-system-ios-screen-time
+        name: '@keeco/plugins/ios-screen-time'
+  platforms: [ios]
+  operations:
+    screenTime.status:
+      kind: application
+      entry: keeco-system-ios-screen-time
+      version: 1.0.0
+      title: 查看每日使用提醒
+      description: 查看本人授权、通知和当前提醒状态。仅在手机上显示，不能获取应用名称或使用明细。
+      operation: screenTime.status
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/screenTime.status
+      permissions:
+        device:
+          resourceType: device
+          action: screenTime.status
+    screenTime.configure:
+      kind: application
+      entry: keeco-system-ios-screen-time
+      version: 1.0.0
+      title: 设置每日使用提醒
+      description: 本人授权后在系统中选择应用、类别或网站，设置 1 至 1439 分钟的每日提醒。仅在允许通知时发送提醒。
+      operation: screenTime.configure
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/screenTime.configure
+      permissions:
+        device:
+          resourceType: device
+          action: screenTime.configure
+    screenTime.stop:
+      kind: application
+      entry: keeco-system-ios-screen-time
+      version: 1.0.0
+      title: 停用每日使用提醒
+      description: 停用当前账号在本机设置的提醒，保留系统授权。
+      operation: screenTime.stop
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/screenTime.stop
+      permissions:
+        device:
+          resourceType: device
+          action: screenTime.stop

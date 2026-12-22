@@ -1,13 +1,12 @@
 import CoreLocation
 import MapKit
 import MessageUI
-import PassKit
 import SafariServices
 import UIKit
 
 final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDelegate,
-  MFMailComposeViewControllerDelegate, PKAddPassesViewControllerDelegate {
-  static let actions = ["maps.search", "maps.route", "maps.open", "mail.compose", "print.pdf", "wallet.add", "readingList.add"]
+  MFMailComposeViewControllerDelegate {
+  static let actions = ["maps.search", "maps.route", "maps.open", "mail.compose", "print.pdf", "readingList.add", "shortcut.run"]
 
   static func availableActions() -> [String] {
     actions.filter { unavailable($0) == nil }
@@ -17,7 +16,6 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
     switch action {
     case "mail.compose": return MFMailComposeViewController.canSendMail() ? nil : "mail_unavailable"
     case "print.pdf": return UIPrintInteractionController.isPrintingAvailable ? nil : "print_unavailable"
-    case "wallet.add": return PKAddPassesViewController.canAddPasses() ? nil : "wallet_unavailable"
     case "readingList.add": return SSReadingList.default() == nil ? "reading_list_unavailable" : nil
     default: return nil
     }
@@ -27,6 +25,7 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
   private var search: MKLocalSearch?
   private var location: CLLocationManager?
   private var locating = false
+  private var approximateOrigin = false
   private var route: MKDirections.Request?
   private var directions: MKDirections?
   private var printer: UIPrintInteractionController?
@@ -43,8 +42,8 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
     case "maps.route", "maps.open": maps()
     case "mail.compose": mail()
     case "print.pdf": printPDF()
-    case "wallet.add": wallet()
     case "readingList.add": readingList()
+    case "shortcut.run": runShortcut()
     default: request.finish("failed", "invalid_request")
     }
   }
@@ -58,6 +57,38 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
     directions = nil
     printer?.dismiss(animated: false)
     clearPrinter()
+  }
+
+  static func shortcutURL(_ input: [String: Any]) -> URL? {
+    guard Set(input.keys).isSubset(of: ["name", "text"]), let name = input["name"] as? String,
+      !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.utf16.count <= 128,
+      name.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+    var link = URLComponents()
+    link.scheme = "shortcuts"
+    link.host = "run-shortcut"
+    var items = [URLQueryItem(name: "name", value: name)]
+    if let text = input["text"] {
+      guard let text = text as? String, text.utf16.count <= 4000 else { return nil }
+      items += [URLQueryItem(name: "input", value: "text"), URLQueryItem(name: "text", value: text)]
+    }
+    link.queryItems = items
+    link.percentEncodedQuery = link.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    return link.url
+  }
+
+  private func runShortcut() {
+    guard let name = request.input["name"] as? String, let url = Self.shortcutURL(request.input) else {
+      request.finish("failed", "invalid_request"); return
+    }
+    let review = KeeDeviceReview(name, symbol: "square.stack.3d.up", action: "打开快捷指令",
+      fields: [("输入文本", request.input["text"] as? String)],
+      hint: "此快捷指令可能立即执行已配置的操作。KeeCo 只能确认系统是否打开了快捷指令。")
+    request.confirm("运行快捷指令", review) { [weak self] in
+      guard let self, self.active else { return }
+      UIApplication.shared.open(url, options: [:]) { [weak self] opened in
+        self?.request.finish(opened ? "opened" : "failed", opened ? nil : "handler_unavailable")
+      }
+    }
   }
 
   private func searchPlaces() {
@@ -116,7 +147,9 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
     guard CLLocationCoordinate2DIsValid(coordinate) else { request.finish("failed", "invalid_request"); return }
     let destination = Self.mapItem(coordinate)
     let opens = request.action == "maps.open", drives = mode == "drive"
-    let origin = !opens && request.input["approximate"] as? Bool == true ? "当前大致位置" : "当前位置"
+    approximateOrigin = !opens && (request.input["approximate"] as? Bool == true ||
+      KeeDeviceAccess.state("location", location: CLLocationManager()) == "limited")
+    let origin = approximateOrigin ? "当前大致位置" : "当前位置"
     let route = KeeDeviceReview(drives ? "驾车" : "步行", symbol: "map", action: opens ? "打开地图" : "估算路程",
       fields: [("起点", origin), ("终点", "纬度 \(coordinate.latitude) · 经度 \(coordinate.longitude)")])
     request.confirm(opens ? "在地图中查看路线" : "估算路程和时间", route) { [weak self] in
@@ -153,10 +186,10 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
       clearOrigin()
       request.finish("failed", "permission_denied"); return
     }
-    guard request.input["approximate"] as? Bool == true else {
+    guard !locating else { return }
+    guard approximateOrigin || manager.accuracyAuthorization == .reducedAccuracy else {
       calculateETA(from: .forCurrentLocation()); return
     }
-    guard !locating else { return }
     locating = true
     manager.desiredAccuracy = kCLLocationAccuracyKilometer
     manager.requestLocation()
@@ -164,16 +197,15 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
 
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
     guard active, manager === location, locating else { return }
-    guard let fix = locations.last, fix.horizontalAccuracy >= 0, CLLocationCoordinate2DIsValid(fix.coordinate) else {
+    guard manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways else {
+      clearOrigin()
+      request.finish("failed", "permission_denied"); return
+    }
+    guard let fix = locations.last, let scoped = KeeDeviceSystem.scopedLocation(fix, approximate: true) else {
       clearOrigin()
       request.finish("failed", "route_unavailable"); return
     }
-    // Round the origin before routing. Rounding the distance alone can disclose a precise fix.
-    let coordinate = CLLocationCoordinate2D(
-      latitude: (fix.coordinate.latitude * 100).rounded() / 100,
-      longitude: (fix.coordinate.longitude * 100).rounded() / 100
-    )
-    calculateETA(from: Self.mapItem(coordinate))
+    calculateETA(from: Self.mapItem(scoped.coordinate))
   }
 
   func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
@@ -183,7 +215,8 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
   }
 
   private func calculateETA(from origin: MKMapItem) {
-    guard active, let route else { return }
+    guard active, let route, let manager = location else { return }
+    let coarse = locating
     clearOrigin()
     route.source = origin
     let directions = MKDirections(request: route)
@@ -192,6 +225,10 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
       DispatchQueue.main.async {
         guard let self, self.active else { return }
         self.directions = nil
+        guard manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways,
+          coarse || manager.accuracyAuthorization == .fullAccuracy else {
+          self.request.finish("failed", "permission_denied"); return
+        }
         guard error == nil, let response, response.distance.isFinite, response.distance >= 0,
           response.expectedTravelTime.isFinite, response.expectedTravelTime >= 0
         else { self.request.finish("failed", "route_unavailable"); return }
@@ -200,14 +237,32 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
     }
   }
 
-  private var hasAttachment: Bool {
-    guard let id = request.input["attachmentId"] as? String else { return false }
-    return UUID(uuidString: id) != nil && !request.bytes.isEmpty
+  struct Attachment {
+    let bytes: Data
+    let type: String
+    let name: String
   }
 
-  private var fileName: String {
-    KeeDeviceData.attachmentName(request.input["name"] as? String, id: request.input["attachmentId"] as? String,
-      mediaType: request.action == "print.pdf" ? "application/pdf" : request.input["mediaType"] as? String)
+  static func attachments(_ input: [String: Any], parts: [KeeIncomingFiles.File], bytes: Data) throws -> [Attachment] {
+    guard let first = input["attachmentId"] as? String else { throw KeeIncomingFiles.Failure.invalid }
+    let ids = [first] + (input["additionalAttachmentIds"] as? [String] ?? [])
+    let files = parts.isEmpty ? [KeeIncomingFiles.File(bytes.count,
+      mediaType: input["mediaType"] as? String, name: input["name"] as? String)] : parts
+    guard ids.allSatisfy({ $0.utf8.count == 36 }), Set(ids.compactMap(UUID.init(uuidString:))).count == ids.count,
+      ids.count == files.count else { throw KeeIncomingFiles.Failure.invalid }
+    let plan = try KeeBatchExport(KeeIncomingFiles(files: files, bytes: bytes), ids: ids)
+    var start = 0
+    return zip(files, plan.names).map { file, name in
+      defer { start += file.sizeBytes }
+      return Attachment(bytes: bytes.subdata(in: start..<(start + file.sizeBytes)), type: file.mediaType, name: name)
+    }
+  }
+
+  static func printable(_ file: Attachment) -> Bool {
+    guard file.type == "application/pdf" || file.name.lowercased().hasSuffix(".pdf"),
+      let source = CGDataProvider(data: file.bytes as CFData), let pdf = CGPDFDocument(source),
+      pdf.isUnlocked, pdf.allowsPrinting, pdf.numberOfPages > 0 else { return false }
+    return UIPrintInteractionController.canPrint(file.bytes)
   }
 
   private func mail() {
@@ -222,10 +277,9 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
     composer.setSubject(subject)
     composer.setMessageBody(body, isHTML: false)
     if request.input["attachmentId"] != nil {
-      guard hasAttachment else { request.finish("failed", "invalid_request"); return }
-      let type = request.input["mediaType"] as? String ?? "application/octet-stream"
-      guard type.rangeOfCharacter(from: .controlCharacters) == nil else { request.finish("failed", "invalid_request"); return }
-      composer.addAttachmentData(request.bytes, mimeType: type, fileName: fileName)
+      guard let files = try? Self.attachments(request.input, parts: request.fileParts, bytes: request.bytes)
+      else { request.finish("failed", "invalid_request"); return }
+      for file in files { composer.addAttachmentData(file.bytes, mimeType: file.type, fileName: file.name) }
     }
     request.present(composer)
   }
@@ -243,16 +297,16 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
   }
 
   private func printPDF() {
-    guard hasAttachment, let source = CGDataProvider(data: request.bytes as CFData),
-      let document = CGPDFDocument(source), document.isUnlocked, document.allowsPrinting,
-      document.numberOfPages > 0, UIPrintInteractionController.canPrint(request.bytes)
+    guard let files = try? Self.attachments(request.input, parts: request.fileParts, bytes: request.bytes),
+      files.allSatisfy(Self.printable)
     else { request.finish("failed", "invalid_pdf"); return }
     guard let view = request.host?.viewIfLoaded, view.window != nil else { request.finish("failed", "foreground_required"); return }
     let panel = UIPrintInteractionController.shared
     let info = UIPrintInfo(dictionary: nil)
-    info.jobName = fileName
+    info.jobName = files.count == 1 ? files[0].name : String(localized: "打印 \(files.count) 份 PDF")
     panel.printInfo = info
-    panel.printingItem = request.bytes
+    if files.count == 1 { panel.printingItem = files[0].bytes }
+    else { panel.printingItems = files.map(\.bytes) }
     printer = panel
     let done: UIPrintInteractionController.CompletionHandler = { [weak self] _, completed, error in
       guard let self, self.active else { return }
@@ -272,22 +326,9 @@ final class KeeDeviceHandoff: NSObject, KeeDeviceExtension, CLLocationManagerDel
 
   private func clearPrinter() {
     printer?.printingItem = nil
+    printer?.printingItems = nil
     printer?.printInfo = nil
     printer = nil
-  }
-
-  private func wallet() {
-    guard hasAttachment, let pass = try? PKPass(data: request.bytes),
-      let controller = PKAddPassesViewController(pass: pass)
-    else { request.finish("failed", "invalid_pass"); return }
-    controller.delegate = self
-    request.present(controller)
-  }
-
-  func addPassesViewControllerDidFinish(_ controller: PKAddPassesViewController) {
-    controller.dismiss(animated: true)
-    // PassKit reports dismissal without revealing whether the user added the pass.
-    if active { request.finish("opened") }
   }
 
   private func readingList() {

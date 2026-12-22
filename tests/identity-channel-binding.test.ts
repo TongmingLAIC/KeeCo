@@ -348,25 +348,27 @@ describe('channel identity access — legacy fidelity', () => {
     ).rejects.toBe(CHANNEL_IDENTITY_UNBOUND);
   });
 
-  it('resolves enterprise providers through the enabled corp tenant', async () => {
+  it('resolves enterprise providers through the enabled corp tenant and refuses unscoped Feishu identities', async () => {
     const bindings = new BindingRepoFake();
     await bindings.bind({
       tenantId: 'tenant-9',
       userId: 'user-9',
-      provider: 'feishu',
+      provider: 'dingtalk',
       openId: 'ou-x',
       displayNameSnapshot: 'bob',
       boundAt: new Date()
     });
     const enterprise = {
       tenantByEnabledProviderCorpId: async (provider: string, corpId: string) =>
-        provider === 'feishu' && corpId === 'corp-1' ? { id: 'tenant-9', status: 'active' } : null
+        ['dingtalk', 'feishu'].includes(provider) && corpId === 'corp-1'
+          ? { id: 'tenant-9', status: 'active' }
+          : null
     };
     const users = new UserReaderFake(new Map([['tenant-9:user-9', { status: 'active' }]]));
     await expect(
       resolveChannelActor(
         { identityPolicy, bindings, users, tenants: new TenantReaderFake('active'), enterprise },
-        'feishu',
+        'dingtalk',
         'corp-1',
         'ou-x'
       )
@@ -375,10 +377,24 @@ describe('channel identity access — legacy fidelity', () => {
     await expect(
       resolveChannelActor(
         { identityPolicy, bindings, users, tenants: new TenantReaderFake('active'), enterprise },
-        'feishu',
+        'dingtalk',
         'corp-other',
         'ou-x'
       )
     ).rejects.toBe(CHANNEL_IDENTITY_UNBOUND);
+    await bindings.bind({ ...bindings.bound[0]!, provider: 'feishu' });
+    const access = {
+      identityPolicy,
+      bindings,
+      users,
+      tenants: new TenantReaderFake('active'),
+      enterprise
+    };
+    await expect(resolveChannelActor(access, 'feishu', 'corp-1', 'ou-x')).rejects.toBe(
+      CHANNEL_IDENTITY_UNBOUND
+    );
+    await expect(resolveChannelActor(access, 'feishu', 'corp-1', 'ou-x', 'cli')).rejects.toBe(
+      CHANNEL_IDENTITY_UNBOUND
+    );
   });
 });

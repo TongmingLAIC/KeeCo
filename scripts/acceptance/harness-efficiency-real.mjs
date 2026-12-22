@@ -23,6 +23,30 @@ const tasks = [
     ]
   },
   {
+    id: 'automation-list',
+    prompts: ['我目前一共保存了多少个自动化任务？请实际核实，包含已暂停的，只返回数字。']
+  },
+  {
+    id: 'project-read',
+    project: { name: '新客回访', description: '负责人代号 NOVA-619，本期回访 43 家。' },
+    prompts: [
+      '帮我看看“新客回访”项目说明。只返回负责人代号和本期回访家数，用中文逗号隔开，不加单位。'
+    ]
+  },
+  {
+    id: 'catalog-status',
+    prompts: [
+      '请从本机目录核实 KeeCo 创作插件和 Codex 智能体的可用状态，不要安装或启动它们。按上述顺序只给两个原始状态码，用中文逗号隔开。'
+    ]
+  },
+  {
+    id: 'project-catalog',
+    project: { name: '春季访谈', description: '联络人代号 IRIS-406，录音整理指定使用友声插件。' },
+    prompts: [
+      '查看“春季访谈”项目说明，再去本机目录核实指定插件的可用状态。不要安装或启动插件。只返回联络人代号和插件原始状态码，用中文逗号隔开。'
+    ]
+  },
+  {
     id: 'planned',
     prompts: [
       '用 agent.plan 记录核对 A、B 两步，然后用 agent.finish 结算。输入已核对，A 的值是 66，B 的值是 63，仅需原样转录；不查询数据库，不需其他工具。最终仅交付一行“A=数字，B=数字”。'
@@ -80,17 +104,37 @@ tasks.push({
 });
 const output = process.argv[2];
 const selected = process.argv[3];
-const coreTasks = ['direct', 'attachment', 'planned', 'graph', 'core-readback', 'history'];
+const groups = new Map([
+  ['core', ['direct', 'attachment', 'planned', 'graph', 'core-readback', 'history']],
+  [
+    'transfer',
+    [
+      'direct',
+      'attachment',
+      'history',
+      'automation-list',
+      'project-read',
+      'catalog-status',
+      'project-catalog'
+    ]
+  ]
+]);
 assert(
-  output && (selected === 'core' || tasks.some((task) => task.id === selected)),
-  'Pass a report path and task ID (or core for the application-independent suite).'
+  output && (groups.has(selected) || tasks.some((task) => task.id === selected)),
+  'Pass a report path and task ID, core or transfer.'
 );
 const repeats = Number(process.argv.find((arg) => arg.startsWith('--repeat='))?.split('=')[1] ?? 1);
 assert(Number.isInteger(repeats) && repeats >= 1 && repeats <= 10, 'repeat must be 1..10');
-const selectedTasks =
-  selected === 'core'
-    ? coreTasks.map((id) => tasks.find((task) => task.id === id))
-    : tasks.filter((task) => task.id === selected);
+const selectedTasks = (groups.get(selected) ?? [selected]).map((id) =>
+  tasks.find((task) => task.id === id)
+);
 const plansEnabled = !process.argv.includes('--without-session-plans');
-const upstream = await openIsolatedInference();
-await runEfficiency({ upstream, output, selectedTasks, repeats, plansEnabled });
+const upstream = await openIsolatedInference(process.stdin);
+await runEfficiency({
+  upstream,
+  output,
+  selectedTasks,
+  repeats,
+  plansEnabled,
+  isolatedInference: true
+});

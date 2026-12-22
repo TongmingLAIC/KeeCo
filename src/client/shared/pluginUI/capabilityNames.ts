@@ -1,4 +1,5 @@
 import { currentCapabilityId } from '@keeco/contracts';
+import { mobileDeviceLabels } from '@keeco/contracts/mobile-device';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 export const capabilityNames: Record<string, string> = {
@@ -6,6 +7,17 @@ export const capabilityNames: Record<string, string> = {
   'model.generate': '生成回复',
   'agent.plan': '更新计划',
   'catalog.search': '查找能力',
+  'agent.search': '查找智能体',
+  'skill.search': '查找技能',
+  'mcp.search': '查找 MCP 连接',
+  'workflow.search': '查找工作流',
+  'model.search': '查找模型',
+  'plugins.search': '查找插件',
+  'agent.read': '读取智能体详情',
+  'mcp.read': '读取 MCP 服务详情',
+  'workflow.read': '读取工作流详情',
+  'model.read': '读取模型详情',
+  'plugins.read': '读取插件详情',
   'tools.load': '查看可用能力',
   'capabilities.search': '查看可用能力',
   'agent.result': '读取完整结果',
@@ -27,6 +39,12 @@ export const capabilityNames: Record<string, string> = {
   'skills-admin.get_skill_revision': '读取技能版本',
   'web.search': '搜索网页',
   'web.fetch': '阅读网页',
+  'device.print.pdf': mobileDeviceLabels['print.pdf'],
+  'device.print.jobs': mobileDeviceLabels['print.jobs'],
+  'device.print.cancel': mobileDeviceLabels['print.cancel'],
+  'device.downloads.start': mobileDeviceLabels['downloads.start'],
+  'device.downloads.list': mobileDeviceLabels['downloads.list'],
+  'device.downloads.cancel': mobileDeviceLabels['downloads.cancel'],
   'files.scan': '查找文件',
   'files.read': '读取文件',
   'files.write': '编辑文件',

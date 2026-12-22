@@ -206,7 +206,11 @@ export function localSearchSources(input: {
       async search(query, take) {
         const rows: SearchRow[] = [];
         if (automation)
-          for (const task of await automation.list(actor, LIST_LIMIT, true))
+          for (const task of await automation.list(
+            { tenantId: actor.tenantId, userId: actor.userId },
+            LIST_LIMIT,
+            true
+          ))
             if (contains(task.name + ' ' + task.prompt, query))
               rows.push({
                 id: task.id,

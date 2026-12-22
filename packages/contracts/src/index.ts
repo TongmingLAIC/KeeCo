@@ -650,3 +650,4 @@ export * from './session-plan.js';
 export * from './keeco-creation.js';
 export * from './native-browser.js';
 export * from './browser-network-policy.js';
+export { actionText as capabilityActionText } from './capability-query.js';

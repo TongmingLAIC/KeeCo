@@ -6,6 +6,8 @@ import { Link } from 'react-router-dom';
 
 import type { KnowledgeBase } from '@keeco/shared/api/types/knowledge';
 import { useAuth } from '@keeco/shared/auth';
+import { formatMaterialTime } from '@keeco/shared/domain/fileMetadata';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import { useKnowledgeBases } from './hooks';
 
 import type { KnowledgeUIHost, KnowledgeSection } from './host';
@@ -51,6 +53,12 @@ export function KnowledgeEntries({
               <strong>{item.name}</strong>
               <small>
                 {item.itemCount} {interfaceCopy(' 篇文档')}
+                {item.updatedAt && (
+                  <>
+                    {' · '}
+                    <time dateTime={item.updatedAt}>{formatMaterialTime(item.updatedAt)}</time>
+                  </>
+                )}
                 {!item.enabled ? interfaceCopy(' · 已停用') : ''}
               </small>
             </span>
@@ -118,7 +126,30 @@ export function CompactKnowledgePanel({
             <p>{selected.description || interfaceCopy('这个知识库还没有描述。')}</p>
             <small>
               {selected.itemCount} {interfaceCopy(' 篇文档')}
+              {!selected.enabled ? interfaceCopy(' · 已停用') : ''}
             </small>
+            {selected.updatedAt && (
+              // The desktop detail dates the base with 更新时间; the compact
+              // detail must not drop when it last changed.
+              <small>
+                <time dateTime={selected.updatedAt}>
+                  {interfaceCopy('更新于 {{time}}', {
+                    time: formatFullDateTime(selected.updatedAt)
+                  })}
+                </time>
+              </small>
+            )}
+            {selected.createdAt && (
+              // The desktop detail shows 创建时间; the compact detail must not
+              // drop when the base was created.
+              <small>
+                <time dateTime={selected.createdAt}>
+                  {interfaceCopy('创建于 {{time}}', {
+                    time: formatFullDateTime(selected.createdAt)
+                  })}
+                </time>
+              </small>
+            )}
           </div>
         ) : (
           <KnowledgeEntries items={query.data ?? []} layout={layout} onOpen={setSelected} />

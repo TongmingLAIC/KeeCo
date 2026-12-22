@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SESSION_SUMMARY_PROVENANCE_LIMITS } from '@keeco/agent-protocol';
 import { sessionToolEvidence } from '@keeco/agent-runtime';
+import { desktopFileToolIds } from '@keeco/plugins/workspace-files';
 import {
   createMemorySessionCore,
   InMemorySessionStore,
@@ -10,7 +11,10 @@ import {
   SessionItemProjection
 } from '@keeco/session';
 import { SessionContextService } from '../packages/plugins/src/modules/sessions/service/src/context.js';
-import { sessionSummaryProvenance } from '../packages/plugins/src/modules/sessions/service/src/summary-provenance.js';
+import {
+  codingReceiptForCompaction,
+  sessionSummaryProvenance
+} from '../packages/plugins/src/modules/sessions/service/src/summary-provenance.js';
 
 async function fixture() {
   const core = createMemorySessionCore();
@@ -115,6 +119,37 @@ it('persists only covered tool references, leaving original content in its ledge
     fingerprint: expect.any(String)
   });
   expect(sessionToolEvidence(after.sections).map((e) => e.reference)).toEqual([tail]);
+});
+
+it('keeps desktop file paths and metadata out of summary input while retaining receipt IDs', async () => {
+  const f = await fixture();
+  const path = 'private/quarterly-report.pdf';
+  const expected = [];
+  for (const tool of desktopFileToolIds) {
+    const reference = await f.add(tool);
+    const trace = f.traces.get(reference.slice('call:'.length)) as {
+      invocation: { arguments: string };
+      result: unknown;
+    };
+    trace.invocation.arguments = JSON.stringify({ path, expectedVersion: 1 });
+    trace.result = {
+      name: 'quarterly-report.pdf',
+      version: 1,
+      status: tool === 'os.files.inspect' ? 'inspected' : 'opened'
+    };
+    expected.push({ codingOperation: tool, receiptItemId: reference });
+  }
+  const through = await f.store.eventHead(f.scope, f.sessionId);
+  const snapshot = await f.compact(through);
+  const receipts = snapshot.sections.filter((section) => section.role === 'notice');
+  expect(
+    receipts.map(codingReceiptForCompaction).map((section) => JSON.parse(section.text))
+  ).toEqual(expected);
+  expect(receipts.every((section) => section.text.includes(path))).toBe(true);
+  const events = await f.store.listEvents(f.scope, f.sessionId, { limit: 100 });
+  const event = events.events.find((entry) => entry.type === 'context.compacted')!;
+  expect(event.payload).toMatchObject({ summaryProvenance: { sources: [] } });
+  expect(JSON.stringify(event.payload)).not.toContain('quarterly-report.pdf');
 });
 
 it('retains the exact original ledger result encoding used by the evidence reader', async () => {

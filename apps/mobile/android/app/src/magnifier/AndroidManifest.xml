@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Keep the projection type visible to the per-source-manifest foreground-service check. -->
+        <service android:name=".KeecoProjectionService" android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+        <service
+            android:name=".KeecoMagnifierService"
+            android:enabled="@bool/keeco_magnifier_available"
+            android:exported="true"
+            android:label="@string/keeco_magnifier_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/keeco_magnifier" />
+        </service>
+    </application>
+</manifest>

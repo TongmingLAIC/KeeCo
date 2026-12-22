@@ -23,7 +23,7 @@ export async function readDisabledConnectionModules(
   connectionId: string,
   reader?: CredentialReader,
   defaultDisabled: readonly string[] = [],
-  defaultModuleParent?: (module: string) => string | undefined
+  defaultModuleParent?: (module: string, disabledModules: readonly string[]) => string | undefined
 ) {
   const policy = modulePolicy(
     await store.readRecord(
@@ -36,7 +36,7 @@ export async function readDisabledConnectionModules(
   const enabled = new Set(policy.enabledModules.filter((id) => !disabled.has(id)));
   for (const id of defaultDisabled) {
     if (disabled.has(id) || enabled.has(id)) continue;
-    const parent = defaultModuleParent?.(id);
+    const parent = defaultModuleParent?.(id, policy.disabledModules);
     if (!parent || !enabled.has(parent)) disabled.add(id);
   }
   return [...disabled].sort();

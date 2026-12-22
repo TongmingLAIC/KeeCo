@@ -6,7 +6,9 @@ const uiPluginsChanged = createPollSignal({ channelName: 'keeco-ui-plugins-chang
 let notifyingClient: QueryClient | undefined;
 
 async function invalidatePluginState(client: QueryClient) {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(channelName));
   await Promise.all([
+    client.invalidateQueries({ queryKey: ['mobile-device'] }),
     client.invalidateQueries({ queryKey: ['ui-plugin-state'] }),
     client.invalidateQueries({ queryKey: ['plugin-installations'] }),
     client.invalidateQueries({ queryKey: queryKeys.selfMaas.modelServices }),

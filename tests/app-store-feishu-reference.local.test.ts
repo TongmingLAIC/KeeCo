@@ -147,7 +147,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       providerAppId: app.appId,
       externalAccountId: account.id,
       authMethod: 'oauth-pkce',
-      grantedScopes: ['calendar:calendar:read', 'calendar:calendar.event:read'],
+      grantedScopes: ['calendar:calendar:read', 'calendar:calendar.event:read', 'offline_access'],
       enabledOperations: [],
       status: 'active',
       credentialRevision: 1,
@@ -392,7 +392,11 @@ it('installs Feishu through the real local ledger, isolates containers and resto
         connectionId: row.connectionId,
         providerAppId: app.appId,
         identityKind: 'user',
-        requestedScopes: ['calendar:calendar:read', 'calendar:calendar.event:read'],
+        requestedScopes: [
+          'calendar:calendar:read',
+          'calendar:calendar.event:read',
+          'offline_access'
+        ],
         missingScopes: []
       });
       for (const operation of ['update', 'delete']) {
@@ -404,7 +408,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
           connectionId: row.connectionId,
           providerAppId: app.appId,
           identityKind: 'user',
-          requestedScopes: [`calendar:calendar.event:${operation}`],
+          requestedScopes: [`calendar:calendar.event:${operation}`, 'offline_access'],
           missingScopes: [`calendar:calendar.event:${operation}`]
         });
       }

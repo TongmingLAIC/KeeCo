@@ -1,8 +1,8 @@
 // Shipped plugin platform guard, runnable with plain node.
 //
 // A shipped plugin's keeco.yaml declares the systems it runs on in the root
-// resource's spec.platforms. Without that field it runs on desktop and Web
-// hosts only. Every other declaration has to agree with the manifest:
+// resource's spec.platforms. Only plugins outside system/ may omit the field
+// and default to desktop and Web. Other declarations must agree with it:
 //   runtime-family  plugin.package.json keeco.runtime.bundle.platforms
 //   mobile-entry    a "./<name>/mobile" package export
 //   host-roster     each host lists exactly the generated roster for its systems
@@ -20,6 +20,7 @@ const FAMILY = {
   android: 'mobile',
   web: 'web'
 };
+const SYSTEMS = Object.keys(FAMILY).filter((system) => system !== 'web');
 const GROUP_KIND = {
   plugins: 'Plugin',
   agents: 'Agent',
@@ -66,14 +67,72 @@ export function admits(plugin, system) {
 }
 
 export async function readShippedPlugins(rootDir) {
+  return scanShippedPlugins(rootDir, (file, line, rule, message) => {
+    throw new Error(renderViolation({ file, line, rule, message }));
+  });
+}
+
+async function scanShippedPlugins(rootDir, report) {
   const modules = resolve(rootDir, MODULES);
   const paths = await Array.fromAsync(
-    glob(['*/plugin.package.json', '*/*/plugin.package.json'], { cwd: modules })
+    glob(
+      [
+        '*/plugin.package.json',
+        '*/*/plugin.package.json',
+        'system/**/{plugin.package.json,keeco.yaml}'
+      ],
+      { cwd: modules }
+    )
   );
+  const files = new Set(paths.map((path) => path.replaceAll('\\', '/')));
+  const directories = new Set([...files].map((file) => dirname(file)));
   const plugins = [];
-  for (const path of paths.sort()) {
-    const packageFile = `${MODULES}/${path.replaceAll('\\', '/')}`;
-    const manifestFile = `${dirname(packageFile)}/keeco.yaml`;
+  for (const directory of directories) {
+    const path = `${directory}/plugin.package.json`;
+    const manifest = `${directory}/keeco.yaml`;
+    const packageFile = `${MODULES}/${path}`;
+    const manifestFile = `${MODULES}/${manifest}`;
+    const parts = directory.split('/');
+    const [group, platform] = parts;
+    const system = group === 'system';
+    if (
+      system &&
+      (parts.length !== 3 ||
+        !SYSTEMS.includes(platform) ||
+        !files.has(path) ||
+        !files.has(manifest))
+    ) {
+      report(
+        files.has(manifest) ? manifestFile : packageFile,
+        0,
+        'system-layout',
+        `expected keeco.yaml and plugin.package.json in system/<os>/<plugin>/ with os in [${SYSTEMS.join(', ')}]`
+      );
+      continue;
+    }
+    const source = await readFile(resolve(rootDir, manifestFile), 'utf8');
+    let root;
+    try {
+      root = rootPlatforms(source, manifestFile, system);
+    } catch (error) {
+      if (!system) throw error;
+      report(manifestFile, error.linePos?.[0]?.line ?? 1, 'system-platform', error.message);
+      continue;
+    }
+    if (
+      system &&
+      (!Array.isArray(root.platforms) ||
+        root.platforms.length !== 1 ||
+        root.platforms[0] !== platform)
+    ) {
+      report(
+        manifestFile,
+        root.manifestLine,
+        'system-platform',
+        `root spec.platforms must be [${platform}] to match the system directory`
+      );
+      continue;
+    }
     const packageSource = await readFile(resolve(rootDir, packageFile), 'utf8');
     const packageJson = JSON.parse(packageSource);
     const bundle = packageJson.keeco?.runtime?.bundle ?? {};
@@ -83,18 +142,26 @@ export async function readShippedPlugins(rootDir) {
       name,
       packageFile,
       manifestFile,
+      // Use the package identity for stable source labels and roster order across layout changes.
+      sourcePrefix: system ? `${MODULES}/system-${name}/` : `${MODULES}/${directory}/`,
       families: bundle.platforms ?? [],
       familyLine: familyLine + 1,
       mobileEntry: Object.hasOwn(packageJson.exports ?? {}, `./${name}/mobile`),
-      ...rootPlatforms(await readFile(resolve(rootDir, manifestFile), 'utf8'), manifestFile)
+      ...root
     });
   }
-  return plugins;
+  return plugins.sort((a, b) =>
+    a.sourcePrefix < b.sourcePrefix ? -1 : a.sourcePrefix > b.sourcePrefix ? 1 : 0
+  );
 }
 
-function rootPlatforms(source, file) {
+function rootPlatforms(source, file, system) {
   const lineCounter = new LineCounter();
   const documents = parseAllDocuments(source, { lineCounter }).filter((doc) => doc.contents);
+  if (system) {
+    const [error] = documents.flatMap((doc) => doc.errors);
+    if (error) throw error;
+  }
   const resources = documents.map((doc) => ({ doc, value: doc.toJS() }));
   const owned = new Set();
   for (const { value } of resources)
@@ -126,9 +193,9 @@ export function hostRoster(plugins, { systems, skips }) {
 }
 
 export async function runPluginPlatformCheck(rootDir) {
-  const plugins = await readShippedPlugins(rootDir);
   const violations = [];
   const report = (file, line, rule, message) => violations.push({ file, line, rule, message });
+  const plugins = await scanShippedPlugins(rootDir, report);
   for (const plugin of plugins) {
     const declared = plugin.platforms?.join(', ');
     const expected = plugin.platforms && [

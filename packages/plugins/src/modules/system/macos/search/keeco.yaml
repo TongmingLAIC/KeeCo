@@ -1,0 +1,56 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: macos-search
+  version: 1.0.0
+  icon: icon.svg
+  title: macOS 本机搜索
+  description: 按名称查找本机主目录内的可见文件和文件夹，仅返回路径与类型。打开文件和读取内容需要单独授权。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: macOS local search
+      description: Find visible files and folders by name under your home directory. Returns paths and types only. Opening files or reading content requires a separate grant.
+  tags:
+    zh-CN:
+      - macOS
+      - 搜索
+      - 文件名
+      - 路径
+    en:
+      - macOS
+      - Search
+      - Filename
+      - Path
+spec:
+  patches:
+    insert:
+      - id: keeco-system-macos-search
+        name: '@keeco/plugins/macos-search'
+  platforms:
+    - macos
+  operations:
+    local.paths.search:
+      kind: session
+      entry: keeco-system-macos-search
+      version: 1.0.0
+      title: 查找本机路径
+      description: 查找主目录内允许检索的文件和目录名称。
+      operation: local.paths.search
+      availability: host
+      effect: none
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sessions.files.read
+  publicActions:
+    local.paths.search:
+      order: 1
+      requirements: 仅限本机所有者未选择目录的独立会话。需要会话和项目文件读取权限。
+      metadata:
+        i18n:
+          en:
+            title: Find local paths
+            description: Find visible files or folders by name in the device owner’s home directory.
+            requirements: Requires an independent device-owner session without a selected directory and both session and project file read access.

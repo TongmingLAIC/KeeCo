@@ -665,7 +665,7 @@ it('selects across phone search pages and refreshes the same query after deletio
   const row = await results().findByRole('option', { name: /发布计划/ });
   fireEvent(row, new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 40 }));
   fireEvent.click(await screen.findByRole('button', { name: '全选' }));
-  await screen.findByRole('button', { name: '取消全选' });
+  await screen.findByRole('button', { name: '清空选择' });
   expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: '删除' }));
   const confirm = await screen.findByRole('dialog', { name: /删除 2 个会话/ });

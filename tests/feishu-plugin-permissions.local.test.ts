@@ -55,6 +55,30 @@ it(
       const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
       const { ownerId, tenantId, userId, deviceId } = (await host.owners.current())!;
       const installation = await hostPluginBinding(host, 'feishu');
+      const skills = await host.app.inject({
+        url: '/api/v1/skill/installed',
+        headers: {
+          host: '127.0.0.1',
+          origin: 'http://127.0.0.1',
+          cookie: 'isolated_permissions=' + boot.token
+        }
+      });
+      expect(skills.statusCode, skills.body).toBe(200);
+      const installed = skills
+        .json()
+        .data.filter(
+          (entry: { source: { installationId?: string } }) =>
+            entry.source.installationId === installation.installationId
+        );
+      expect(
+        installed.map((entry: { source: { slug: string } }) => entry.source.slug).sort()
+      ).toEqual([
+        'feishu-inbox-review',
+        'feishu-knowledge-review',
+        'feishu-minutes-follow-up',
+        'feishu-todo-sync'
+      ]);
+      for (const entry of installed) expect(entry.versions).toHaveLength(1);
       const registry = host.runtime.context.connections.registry;
       const declared: string[] = [];
       for (const cap of shippedDeclaration('feishu').capabilities) {
@@ -207,7 +231,14 @@ it(
           expect(active.json()).toMatchObject({
             mcpAuto: true,
             mcpCatalogStatus: { source: 'builtin' },
-            account: { disabledModules: ['document-writing', 'documents', 'drive'] }
+            account: {
+              disabledModules: [
+                'document-writing',
+                'documents',
+                'drive',
+                feishuMcpCatalog.find((tool) => tool.name === 'drive.files.get_subscribe')!.id
+              ]
+            }
           });
           expect(catalogSend).toHaveBeenCalledTimes(1);
           expect(
@@ -282,6 +313,23 @@ it(
             operationId: 'get-wiki-node'
           })
         ).rejects.toMatchObject({ code: 'connection_forbidden' });
+        const prepareBot = (connectionId: string) =>
+          access.prepare({
+            principal,
+            connectionId,
+            connectorId: 'feishu-bot',
+            operationId: 'send-attachment'
+          });
+        await expect(prepareBot(user.connectionId)).rejects.toMatchObject({
+          code: 'connection_forbidden'
+        });
+        await expect(prepareBot(appConnection.connectionId)).resolves.toMatchObject({
+          kind: 'required',
+          requirement: {
+            reason: 'scope',
+            requestedScopes: ['im:resource:upload', 'im:message:send_as_bot']
+          }
+        });
 
         expect((await get(accountView)).json().account.disabledModules).toEqual([
           'drive',
@@ -311,6 +359,11 @@ it(
             ]
           },
           features: expect.arrayContaining([
+            expect.objectContaining({
+              id: 'feishu-bot/send-attachment',
+              appAuthorization: true,
+              userAuthorization: false
+            }),
             expect.objectContaining({
               id: 'feishu-application-calendar-write/delete-event',
               title: '删除日程',
@@ -358,6 +411,7 @@ it(
             '读取飞书妙记产物',
             '查看画板内容',
             '提取图表源码',
+            '以飞书机器人身份发送附件',
             ...feishuMcpTools.map((tool) => tool.title)
           ].sort()
         );
@@ -563,6 +617,8 @@ it(
             code: 0,
             token_type: 'Bearer',
             access_token: 'private-renewed',
+            refresh_token: 'private-replacement',
+            refresh_token_expires_in: 86400,
             expires_in: 3600,
             scope: renewedScopes.join(' ')
           })

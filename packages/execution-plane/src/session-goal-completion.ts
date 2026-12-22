@@ -8,6 +8,7 @@ import {
   type RunToolEvidence
 } from '@keeco/agent-runtime';
 import {
+  catalogDiscoveryTools,
   sessionGoalCompletionReportSchema,
   sessionTaskHandoffSchema,
   type SessionGoalCompletion,
@@ -150,7 +151,7 @@ const FRAMING_TOOLS = new Set([
   'agent.finish',
   'agent.result',
   'tools.load',
-  'catalog.search',
+  ...catalogDiscoveryTools,
   'catalog.result',
   'office.capabilities',
   'session.evidence.read',

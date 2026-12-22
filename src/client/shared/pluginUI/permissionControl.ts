@@ -45,13 +45,15 @@ export interface ApprovalRequest {
   reviewIdentifiers?: { label: string; value: string }[];
   device?: {
     operation?: MobileDeviceAction;
+    readAccess?: { capability: string; pageSize?: number };
     clock?: { time: string; caption: string; handoff?: boolean };
     settingsPermission?: MobilePermission;
+    captureKind?: 'photo' | 'video';
     reviewNote?: string;
     icon: 'chat' | 'profile' | 'calendar' | 'mobile';
     confirmLabel?: string;
     message?: string;
-    fields: { label: string; value: string; masked?: string; clock?: true }[];
+    fields: { label: string; value: string; masked?: string; clock?: true; returnedData?: true }[];
     hint: string;
   };
   fileChange?: { before: string | null; after: string };

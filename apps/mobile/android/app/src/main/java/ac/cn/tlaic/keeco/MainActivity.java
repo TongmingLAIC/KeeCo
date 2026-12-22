@@ -70,6 +70,7 @@ public class MainActivity extends BridgeActivity {
     private boolean imeInsetsObserved = false;
     private boolean webViewCapable = false;
     private boolean compatibilityNoticeShown = false;
+    private boolean shareReceiverReady = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -81,7 +82,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(KeecoBridgePlugin.class);
         super.onCreate(savedInstanceState);
         KeecoDeviceFacilities.attach(this);
-        KeecoDeviceFacilities.share(this, getIntent());
+        // BridgeActivity.load already invokes onNewIntent with the launch intent, even on recreation.
+        shareReceiverReady = bridge != null;
+        if (shareReceiverReady && savedInstanceState == null) KeecoDeviceFacilities.share(this, getIntent());
         ac.cn.tlaic.keeco.trusted.TodoReminders.captureOpen(this, getIntent());
         if (!webViewCapable || bridge == null) {
             // load() normally swaps in the notice during super.onCreate(),
@@ -240,7 +243,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        KeecoDeviceFacilities.share(this, intent);
+        if (shareReceiverReady) KeecoDeviceFacilities.share(this, intent);
         ac.cn.tlaic.keeco.trusted.TodoReminders.captureOpen(this, intent);
     }
 
@@ -249,6 +252,9 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         observeImeInsets();
         if (webViewCapable && bridge != null) TrustedHostHolder.requestResume(this);
+        KeecoDeviceFacilities.resumeShares();
+        KeecoDeviceFacilities.resumeAssistant();
+        KeecoLauncher.resume(this);
     }
 
     @Override

@@ -208,10 +208,17 @@ export class LocalPluginCredentialAuthority {
   }
   private refreshable(row: ConnectionIndexRecord) {
     const provider = this.options.registry?.providerOf(row.providerId);
+    // Metadata can rule out a renewal without opening the credential. Only
+    // the refresh coordinator may verify the sealed grant at consumption.
+    const required =
+      provider?.authorizationScopesByMethod?.[row.authMethod] ??
+      provider?.authorizationScopes ??
+      [];
     return (
       !!this.options.refresh &&
       provider?.hooks.credentialSourceAllowed?.({ authMethod: row.authMethod }) === true &&
-      typeof provider.hooks.refresh === 'function'
+      typeof provider.hooks.refresh === 'function' &&
+      required.every((scope) => row.grantedScopes.includes(scope))
     );
   }
   async list(principal: Principal, itemId: string, configurationKey = 'credential') {

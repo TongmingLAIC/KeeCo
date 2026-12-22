@@ -153,6 +153,9 @@ it('lists unanswered background reminders and records the owner response in one 
   expect(dueRows).toHaveLength(2);
   expect(dueRows[0]!.textContent).toContain('已逾期');
   expect(dueRows[1]!.textContent).toContain('要不要记下');
+  // A candidate carries no due or review time; the items list dates it by
+  // createdAt, so the today panel must not leave it undated.
+  expect(dueRows[1]!.querySelector('time')?.getAttribute('datetime')).toBe(candidate.createdAt);
   fireEvent.click(within(due).getByRole('button', { name: '忽略' }));
   await waitFor(() =>
     expect(api.command).toHaveBeenCalledWith('/api/v1/owner-items/due/respond', {
@@ -246,6 +249,27 @@ it('renders a saved memory as Markdown in preview and expanded views', async () 
   );
   fireEvent.click(collapse);
   expect(screen.getByRole('button', { name: '展开全文', expanded: false })).toBeTruthy();
+});
+
+it('keeps the memory write time visible after a correction advances the update time', async () => {
+  vi.spyOn(scopedMemoryApi, 'entries').mockResolvedValue([
+    {
+      id: '01920612-1000-7000-8000-000000000002',
+      kind: 'workflow',
+      text: '更正后的内容',
+      revision: 2,
+      createdAt: '2026-12-01T01:00:00Z',
+      updatedAt: '2026-12-09T01:00:00Z'
+    }
+  ]);
+  function Memories() {
+    return <KeeMemories entries={useKeeMemoryEntries(['owner'], true)} />;
+  }
+  const { container } = show(<Memories />);
+  await screen.findByText('更正后的内容');
+  // A correction bumps updatedAt but keeps createdAt; the card must not drop
+  // when the memory was first written.
+  expect(container.querySelector('time[datetime="2026-12-01T01:00:00Z"]')).not.toBeNull();
 });
 
 it('saves a scenario preference only on confirmation and edits or revokes the same entry', async () => {
@@ -456,6 +480,39 @@ it('moves a bundled daily item to the device time zone before enabling it', asyn
   ]);
 });
 
+it('shows a bundled skill description in the settings instructions', async () => {
+  show(
+    <KeeSettings
+      resident={{
+        ...resident(),
+        skills: [
+          {
+            name: 'daily-brief',
+            title: '每日简报',
+            description: '从待处理目标、等待所有者确认的事项和今天的日程生成简报。',
+            instruction: '核对当前未完成目标。'
+          }
+        ]
+      }}
+      modelLabel=""
+      ratings={[]}
+      changeStatus={vi.fn()}
+      savingStatus={false}
+      failedStatus={false}
+      saveQuietHours={vi.fn()}
+      savingQuietHours={false}
+      failedQuietHours={false}
+      refresh={vi.fn()}
+    />
+  );
+  // The resident binding carries a skill's description alongside its
+  // instruction; settings must show what the skill is for, not only its body.
+  fireEvent.click(screen.getByText('每日简报'));
+  expect(
+    await screen.findByText('从待处理目标、等待所有者确认的事项和今天的日程生成简报。')
+  ).toBeTruthy();
+});
+
 it('edits stored workflows as ordinary memories without a plugin', async () => {
   const entry = {
     id: '01920612-1000-7000-8000-000000000003',
@@ -533,6 +590,36 @@ it('flags a due item in 该看的事 that is waiting for the owner to answer a r
   // carry the same flag instead of hiding that the owner owes an answer.
   const due = screen.getByRole('region', { name: '该看的事' });
   expect(within(due).getByText('待回应提醒')).toBeTruthy();
+});
+
+it('dates a running goal on the today panel, as the follow-up page does', () => {
+  const goal = {
+    id: 'goal',
+    sessionId: 'session',
+    title: '会话',
+    status: 'active',
+    updatedAt: '2026-12-09T01:00:00Z',
+    objective: '推进季度目标'
+  };
+  function Today() {
+    return (
+      <KeeToday
+        resident={resident()}
+        running={{ value: 0 }}
+        waiting={{ value: 0 }}
+        waitingSessions={[]}
+        activity={{ runs: [], items: [], ratings: [], goals: [goal], nextCursor: null }}
+        activityFailed={false}
+        refreshActivity={vi.fn()}
+        items={[]}
+        changeItem={useOwnerItemChange([])}
+      />
+    );
+  }
+  const { container } = show(<Today />);
+  // The follow-up page dates each goal by updatedAt; the today panel must not
+  // drop that fact.
+  expect(container.querySelector(`time[datetime="${goal.updatedAt}"]`)).not.toBeNull();
 });
 
 it('shows who must act next on a live item', async () => {

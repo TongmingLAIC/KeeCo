@@ -2,7 +2,25 @@ import { ConnectorInvokeError } from '@keeco/connections';
 import { createMcpInputValidator } from '@keeco/protocol-mcp/sdk';
 import { z } from 'zod';
 import type { CatalogOperation } from '../catalog/operations.generated.js';
-import type { RegisterFeishuOfficeTool } from './office-mcp.js';
+import type { OfficeLookup, OfficePlan, RegisterFeishuOfficeTool } from './office-mcp.js';
+
+export function localTool<S extends z.ZodObject>(
+  spec: Omit<CatalogOperation, 'inputSchema'>,
+  description: string,
+  schema: S,
+  plan: (
+    args: z.output<S>,
+    requestId: () => string,
+    get: OfficeLookup
+  ) => OfficePlan | Promise<OfficePlan>
+) {
+  return {
+    operation: { ...spec, inputSchema: z.toJSONSchema(schema) },
+    register(register: RegisterFeishuOfficeTool, requestId: () => string) {
+      register(spec.name, description, schema, (args, get) => plan(args, requestId, get));
+    }
+  };
+}
 
 const request = z.strictObject({
   path: z.record(z.string(), z.union([z.string(), z.number().int()])).optional(),

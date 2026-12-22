@@ -247,7 +247,12 @@ export function openComposition(
         ? (fibers.get(entry.id)?.ctx.get(projection.uiService as never) as
             { available?: boolean; [symbols.original]?: object } | undefined)
         : undefined;
-    const owner = service?.available ? (service[symbols.original] ?? service) : undefined;
+    const owner =
+      active && projection?.uiLifecycle === 'activation'
+        ? fibers.get(entry.id)
+        : service?.available
+          ? (service[symbols.original] ?? service)
+          : undefined;
     if (projection?.uiService) active = active && !!owner;
     return { active, owner };
   };
@@ -310,7 +315,7 @@ export function openComposition(
                   key: projection.key,
                   version: projection.version,
                   ...(projection.management ? { management: { ...projection.management } } : {}),
-                  ...(projection.uiService
+                  ...(projection.uiService || projection.uiLifecycle
                     ? {
                         ui: {
                           active,

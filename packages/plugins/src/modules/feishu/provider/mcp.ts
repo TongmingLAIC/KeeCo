@@ -24,6 +24,7 @@ import {
 import { feishuMcpEndpoint } from './mcp-credential.js';
 import { feishuMcpTools } from './mcp-tools.js';
 import { connectFeishuOfficeMcp } from './office-mcp.js';
+import { attachmentDownload } from './attachment-mcp.js';
 
 const inputSchema = {
   type: 'object',
@@ -124,11 +125,13 @@ export function createFeishuMcpConnector(
       : bundledCatalog;
   return {
     publicCatalog: publicCatalogSource(resolve),
+    attachmentDownload,
     feishuCatalog,
     id: 'feishu-mcp',
     provider: 'feishu',
     version: '1.0.0',
     includeGrant: true,
+    applicationSyncOperations: ['task-v2-task-patch'],
     operations: [
       ...discoveryOperations,
       ...feishuMcpTools.map<ConnectorDefinition['operations'][number]>((tool) => ({

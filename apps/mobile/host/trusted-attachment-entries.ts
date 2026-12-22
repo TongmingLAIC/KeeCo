@@ -1,6 +1,7 @@
 import type { ModelMediaReader } from '@keeco/model-gateway/portable';
 import { BundleArtifactBlobs, withBundleArtifactReads } from './bundle-artifacts.js';
 import { newEntityId } from '@keeco/ids';
+import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import { sha256BytesHex } from '@keeco/contracts/sha256';
 import {
   ArtifactService,
@@ -55,7 +56,11 @@ export async function openTrustedAttachments(
   driver: Parameters<typeof openSqliteArtifactMetaStore>[0],
   files: TrustedFileFacility,
   resolveCurrent: () => Promise<TrustedLocalOwnerView | null>,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  understand?: (
+    actor: DocumentActor,
+    id: string
+  ) => Promise<import('@keeco/plugins/documents').AttachmentUnderstanding>
 ) {
   const meta = await openSqliteArtifactMetaStore(driver);
   const blobs = new MobileArtifactBlobStore(files);
@@ -161,6 +166,46 @@ export async function openTrustedAttachments(
     read.touched = now();
     return read;
   };
+  const inputMetadata = async (current: Actor, id: string) => {
+    const saved = await attachments.metadata(current, id);
+    const mime = saved.mediaType.split(';')[0]!.trim().toLowerCase();
+    const nativeInputReady = /^(image|audio|video)\//u.test(mime) || mime === 'application/pdf';
+    let textExtractionStatus: 'ready' | 'failed' | 'not_required' = nativeInputReady
+      ? 'not_required'
+      : 'failed';
+    let characters = 0;
+    let truncated = false;
+    // The mobile host has no background parser. Only report readiness for paths
+    // also consumed by the session input adapter, never a permanently pending job.
+    if (!nativeInputReady) {
+      try {
+        if (mime.startsWith('text/') || mime === 'application/json') {
+          const file = await attachments.read(current, id);
+          characters = decodeUtf8Bytes(file.content).length;
+          textExtractionStatus = 'ready';
+        } else if (understand && /\.(docx|pptx|xlsx)$/iu.test(saved.name)) {
+          const result = await understand(current, id);
+          if (result.contentDigest === saved.digest && result.coverage !== 'no-extractable-text') {
+            characters = result.text.length;
+            truncated = result.coverage === 'partial';
+            textExtractionStatus = 'ready';
+          }
+        }
+      } catch {
+        textExtractionStatus = 'failed';
+      }
+    }
+    await revalidate(current);
+    return {
+      ...saved,
+      nativeInputReady,
+      status: textExtractionStatus === 'failed' ? 'failed' : 'ready',
+      textExtractionStatus,
+      extractedCharacters: characters,
+      storedCharacters: characters,
+      truncated
+    };
+  };
   register('attachment.begin', async (raw, current) => {
     const input = mobileAttachmentPayloads['attachment.begin'].parse(raw);
     if ([...uploads.values()].filter((upload) => !upload.receipt).length >= 2)
@@ -221,21 +266,19 @@ export async function openTrustedAttachments(
         content: upload.bytes
       });
       await revalidate(current);
-      const saved = await attachments.metadata(current, published.artifactId!);
-      const nativeInputReady =
-        /^(image|audio|video)\//u.test(saved.mediaType) || saved.mediaType === 'application/pdf';
+      const saved = await inputMetadata(current, published.artifactId!);
       upload.receipt = {
         id: saved.artifactId,
         name: saved.name,
         mediaType: saved.mediaType,
         sizeBytes: saved.sizeBytes,
         contentDigest: saved.digest,
-        storedCharacters: 0,
-        extractedCharacters: 0,
-        truncated: false,
-        status: nativeInputReady ? 'ready' : 'pending',
-        nativeInputReady,
-        textExtractionStatus: 'not_required',
+        storedCharacters: saved.storedCharacters,
+        extractedCharacters: saved.extractedCharacters,
+        truncated: saved.truncated,
+        status: saved.status,
+        nativeInputReady: saved.nativeInputReady,
+        textExtractionStatus: saved.textExtractionStatus,
         createdAt: new Date(now()).toISOString()
       };
       upload.bytes = new Uint8Array();
@@ -252,7 +295,7 @@ export async function openTrustedAttachments(
     return { canceled: true };
   });
   register('attachment.metadata', async (raw, current) =>
-    attachments.metadata(current, mobileAttachmentPayloads['attachment.metadata'].parse(raw).id)
+    inputMetadata(current, mobileAttachmentPayloads['attachment.metadata'].parse(raw).id)
   );
   register('attachment.read.open', async (raw, current) => {
     if (reads.size >= 4) refusal(429, 'attachment_read_limit', '请关闭其他附件后重试。');
@@ -343,6 +386,7 @@ export async function openTrustedAttachments(
   return {
     entries,
     readMedia,
+    understand,
     artifacts: artifactService,
     attachments,
     publishDeviceFrame(

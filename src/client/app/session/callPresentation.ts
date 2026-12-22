@@ -1,4 +1,9 @@
+import { desktopFileFailure } from '@keeco/plugins/system-shared/desktop-file-copy';
 import { capabilityNames as names } from '@keeco/shared/pluginUI/capabilityNames';
+import {
+  deviceJobOutcome,
+  recordedDeviceInput
+} from '@keeco/plugins/system-shared/recorded-device';
 export { capabilityName } from '@keeco/shared/pluginUI/capabilityNames';
 import { clip, record, decodeCallValue } from '@keeco/shared/pluginUI/callValues';
 export { record, decodeCallValue } from '@keeco/shared/pluginUI/callValues';
@@ -19,7 +24,8 @@ export {
   officeTargetName,
   savedPageMessages
 } from '@keeco/plugins/documents/client/sessionCall';
-import { localizedAssetField } from '@keeco/contracts';
+import { catalogDiscoveryTools, catalogDetailTools, localizedAssetField } from '@keeco/contracts';
+import { mobileDeviceActions } from '@keeco/contracts/mobile-device';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { authoringOperationLabel } from '@keeco/shared/authoringOperationLabel';
@@ -314,7 +320,11 @@ function callPermissionNotice(
 }
 
 export function isDiscoveryTool(tool: string | undefined): boolean {
-  return tool === 'tools.load' || tool === 'catalog.search' || tool === 'capabilities.search';
+  return (
+    tool === 'tools.load' ||
+    tool === 'capabilities.search' ||
+    (tool !== undefined && catalogDiscoveryTools.includes(tool))
+  );
 }
 
 function discoveryResult(output: unknown, language: string): string | undefined {
@@ -390,6 +400,12 @@ export function presentCall(value: unknown, language = i18n.language) {
   const discovery = isDiscoveryTool(identity);
   const recordedActivity = parsedActivity.success ? parsedActivity.data : undefined;
   const activity = discovery ? undefined : recordedActivity;
+  const args = record(operation ? decode(envelope?.arguments) : parameters);
+  const safeInput = recordedDeviceInput([tool, identity, activity?.identity], args);
+  if (safeInput && activity) {
+    activity.target = safeInput.target;
+    delete activity.query;
+  }
   const activityTitle = localizedAssetField(activity, 'name', language);
   const activityName =
     opaqueTool && activityTitle.includes(opaqueTool)
@@ -406,7 +422,6 @@ export function presentCall(value: unknown, language = i18n.language) {
   const recordedAction =
     activity?.action === 'tool' ? sealedAction : (activity?.action ?? sealedAction);
   const activityAction = recordedAction ?? legacyWebActivities.get(identity);
-  const args = record(operation ? decode(envelope?.arguments) : parameters);
   const webTarget = args?.url ?? activity?.target;
   const raw = typeof payload.status === 'string' ? payload.status.toLowerCase() : '';
   const reportedSuccess = ['succeeded', 'completed', 'ok'].includes(raw);
@@ -507,7 +522,7 @@ export function presentCall(value: unknown, language = i18n.language) {
   const browserOpenFailed = activityAction === 'webOpen' && producerValue?.opened === false;
   const knowledge = identity === 'knowledge.brief' || identity === 'knowledge.video';
   const incompleteKnowledge = knowledge && producerValue?.status === 'incomplete';
-  const status: CallStatus = exited
+  const dispatchStatus: CallStatus = exited
     ? 'completed'
     : raw === 'superseded'
       ? 'superseded'
@@ -530,10 +545,33 @@ export function presentCall(value: unknown, language = i18n.language) {
                     payload.lastEventType === 'call.started'
                   ? 'running'
                   : 'unknown';
+  const deviceJob =
+    dispatchStatus === 'succeeded'
+      ? deviceJobOutcome(tool, producerValue, args?.ref, language)
+      : undefined;
+  // Successful dispatch can return a cancellation or failure. Only the registered
+  // phone tool's own receipt describes this operation, never a queried object's state.
+  const deviceStatus =
+    dispatchStatus === 'succeeded' &&
+    !deviceJob &&
+    !payload.externalActivity &&
+    tool === identity &&
+    tool.startsWith('device.') &&
+    Object.hasOwn(mobileDeviceActions, tool.slice('device.'.length))
+      ? producerValue?.status
+      : undefined;
+  const status: CallStatus =
+    deviceStatus === 'failed' || deviceStatus === 'cancelled'
+      ? deviceStatus
+      : deviceStatus === 'pending'
+        ? 'unknown'
+        : dispatchStatus;
+  const handedOff = deviceStatus === 'opened';
   let input =
     operation && envelope && Object.hasOwn(envelope, 'arguments')
       ? decode(envelope.arguments)
       : parameters;
+  if (safeInput) input = safeInput.input;
   let output = officeReceipt ? officeReceipt.output : decodedOutput;
   const nativeError =
     nativeOutput?.isError === true ? record(nativeOutput.error)?.message : undefined;
@@ -545,12 +583,10 @@ export function presentCall(value: unknown, language = i18n.language) {
   const errorInfo = record(record(nativeOutput?.error)?.info);
   const errorCode = errorInfo?.code;
   const failureCode = typeof errorCode === 'string' ? errorCode : undefined;
-  const localSearchDenied =
-    identity === 'local.paths.search' &&
-    status === 'failed' &&
-    (isApplicationAuthorizationFailure(error, failureCode) ||
-      error === 'local_path_search_desktop_owner_required' ||
-      failureCode === 'local_path_search_desktop_owner_required');
+  const fileFailure =
+    status === 'failed'
+      ? desktopFileFailure(identity, error, failureCode, isApplicationAuthorizationFailure)
+      : undefined;
   const toolUnavailable =
     identity !== 'model.generate' &&
     (errorCode === 'UNKNOWN_TOOL' ||
@@ -566,8 +602,16 @@ export function presentCall(value: unknown, language = i18n.language) {
   // Discovery receipts include callable schemas and instructions for the next model step.
   const query = discovery ? (recordedActivity?.query ?? args?.query) : undefined;
   const discoveryQuery = typeof query === 'string' ? clip(query, 200) : undefined;
+  const detail = catalogDetailTools.includes(identity) ? record(output) : undefined;
+  const name = Array.isArray(detail?.items) ? record(detail.items[0])?.name : undefined;
   const discoverySummary =
-    discovery && status === 'succeeded' ? discoveryResult(output, language) : undefined;
+    discovery && status === 'succeeded'
+      ? detail?.revisionChanged === true
+        ? interfaceCopy('资源版本已变更', {}, language)
+        : typeof name === 'string'
+          ? clip(name, 120)
+          : discoveryResult(output, language)
+      : undefined;
   if (discovery) {
     input = discoveryQuery ? { query: discoveryQuery } : undefined;
     output = discoverySummary;
@@ -741,7 +785,7 @@ export function presentCall(value: unknown, language = i18n.language) {
       }
     }
   }
-  const verdict = status === 'succeeded' ? reportedVerdict : undefined;
+  const verdict = status === 'succeeded' && !handedOff ? reportedVerdict : undefined;
   const shortResult =
     typeof output === 'string'
       ? output
@@ -768,7 +812,10 @@ export function presentCall(value: unknown, language = i18n.language) {
     officeOperation: office ? operation : undefined,
     rowDisplay,
     showsCompletionStatus:
-      !!verdict || (category === 'tool' && (office || !!toolDisplay || !!mcpLabel)),
+      handedOff ||
+      !!deviceJob ||
+      !!verdict ||
+      (category === 'tool' && (office || !!toolDisplay || !!mcpLabel)),
     renderPreview,
     activity,
     activityAction: semanticAction,
@@ -806,8 +853,12 @@ export function presentCall(value: unknown, language = i18n.language) {
       : fileActivity
         ? matchSummary
         : (discoverySummary ?? activity?.result),
-    resultTone: verdict?.tone,
-    resultUnconfirmed: verdict?.tone === 'warning' || producerValue?.ok === false,
+    resultTone: deviceJob?.tone ?? verdict?.tone,
+    resultUnconfirmed:
+      handedOff ||
+      deviceJob?.tone === 'warning' ||
+      verdict?.tone === 'warning' ||
+      producerValue?.ok === false,
     permissionNotice:
       role === 'call' && identity !== 'model.generate'
         ? callPermissionNotice(payload, receipt, language)
@@ -816,6 +867,8 @@ export function presentCall(value: unknown, language = i18n.language) {
     identity,
     status,
     statusLabel:
+      deviceJob?.label ||
+      (handedOff && interfaceCopy('已交给系统处理', {}, language)) ||
       (verdict && localizedAssetField(verdict, 'label', language)) ||
       (exited
         ? interfaceCopy(
@@ -850,11 +903,11 @@ export function presentCall(value: unknown, language = i18n.language) {
     // Translate known refusals; keep the raw receipt for diagnostics and do
     // not infer a failure from the requested tool name or its arguments.
     failureCode,
-    localSearchDenied,
+    localFileAction: fileFailure?.localFileAction,
     // The verified producer writes a public reason on line one. The remaining
     // lines may contain partial download links and guidance for the model.
-    publicFailure: localSearchDenied
-      ? interfaceCopy('KeeCo 未能确认这次查找的权限，我还没查到文件的位置。', {}, language)
+    publicFailure: fileFailure
+      ? interfaceCopy(fileFailure.message, {}, language)
       : (requestFailure ??
         (knowledge && errorInfo?.name === 'ReportedToolFailure' && typeof nativeError === 'string'
           ? nativeError.split('\n', 1)[0]

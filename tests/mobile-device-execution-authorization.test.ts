@@ -21,9 +21,10 @@ import { createDeviceExecutionAuthorizer } from '../apps/mobile/host/device-exec
 import type { DeviceExecutionRequest } from '../apps/mobile/src/trusted-device-execution.js';
 import { DeviceExecutionProvider } from '../apps/mobile/host/device-execution-provider.js';
 
-it('maps device observation and input separately and never broadens unrelated system APIs', () => {
-  expect(applicationDomain('computer.observe')).toBe('computer');
-  expect(applicationDomain('computer.act')).toBe('computer');
+it('maps only the read-only query to Android and never inherits desktop controls', () => {
+  expect(applicationDomain('computer.query')).toBe('computer');
+  for (const name of ['computer.open', 'computer.observe', 'computer.act', 'computer.close'])
+    expect(applicationDomain(name)).toBeUndefined();
   expect(applicationDomain('computer.shell')).toBeUndefined();
   expect(applicationDomain('agenda.events.read')).toBe('agenda');
 });
@@ -146,15 +147,10 @@ it('requires the real application authority and refuses an undeclared run even w
       { ownerId: owner.ownerId, itemId, domain: 'computer' }
     );
     permissions.attachApplications(declarations);
-    expect(permissions.applicationPolicyKey('computer.observe')).toBe(`application:${itemId}`);
+    expect(permissions.applicationPolicyKey('computer.query')).toBe(`application:${itemId}`);
+    expect(permissions.applicationPolicyKey('computer.observe')).toBeUndefined();
     expect(declarations.policyFor(newEntityId(), itemId)).toBeNull();
-    expect(declarations.policyFor(owner.ownerId, itemId)?.capabilities).toEqual([
-      'computer.act',
-      'computer.close',
-      'computer.observe',
-      'computer.open',
-      'computer.query'
-    ]);
+    expect(declarations.policyFor(owner.ownerId, itemId)?.capabilities).toEqual(['computer.query']);
     await expect(
       permissions.assertApplicationCall(
         run,
@@ -165,7 +161,7 @@ it('requires the real application authority and refuses an undeclared run even w
     ).rejects.toThrow('permission_request_stale');
     await expect(
       permissions.assertApplicationCall(run, 'computer.act', {}, 'tool:device')
-    ).rejects.toThrow('permission_request_stale');
+    ).rejects.toThrow('application_policy_unavailable');
     await expect(
       permissions.assertApplicationCall(run, 'computer.shell', {}, 'tool:device')
     ).rejects.toThrow('application_policy_unavailable');

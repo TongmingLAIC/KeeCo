@@ -29,7 +29,8 @@ export function formatFileSize(bytes: number) {
   const units: ReadonlyArray<readonly [number, string, number]> = [
     [1, 'B', 0],
     [1024, 'KB', 1],
-    [1024 * 1024, 'MB', 1]
+    [1024 * 1024, 'MB', 1],
+    [1024 ** 3, 'GB', 1]
   ];
   let index = 0;
   for (let cursor = 0; cursor < units.length; cursor += 1) {

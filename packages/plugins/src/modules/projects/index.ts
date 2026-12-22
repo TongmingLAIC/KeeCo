@@ -22,7 +22,7 @@ export function projectManagementTools(
 export { projectContextTools };
 export type { ProjectCall } from './tools.js';
 export { LocalProjectFolders, createLocalProjectFoldersPlugin } from './local-folders.js';
-export { localPathSearchTool } from '../workspace-files/local-path-search.js';
+export { localPathSearchTool } from '../system-shared/local-path-search.js';
 
 export { PROJECT_APPLICATION_PERMISSIONS } from './application-policy.js';
 export type {

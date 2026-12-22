@@ -1,0 +1,47 @@
+.feishu-mobile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-3);
+  color: var(--keeco-color-text);
+  overflow-wrap: anywhere;
+}
+.feishu-mobile h3,
+.feishu-mobile p {
+  margin: 0;
+}
+.feishu-mobile h3 {
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-text-heading);
+}
+.feishu-mobile p,
+.feishu-mobile time,
+.feishu-mobile-code {
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.feishu-mobile-header,
+.feishu-mobile-pair,
+.feishu-mobile-code {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+  flex-wrap: wrap;
+}
+.feishu-mobile-pair > * {
+  flex: 1;
+}
+.feishu-mobile-code {
+  padding: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-layout);
+}
+.feishu-mobile-code strong {
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-text-heading);
+  letter-spacing: 0.08em;
+}
+.feishu-mobile-event {
+  display: grid;
+  gap: var(--keeco-space-1);
+}

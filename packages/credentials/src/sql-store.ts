@@ -36,7 +36,8 @@ export const credentialRecordsTable = defineTable({
 });
 
 /** A live host resolver preserves lock and rotation semantics at every crypto operation. */
-export type CredentialSecretsSource = SecretsBox | (() => Promise<SecretsBox>);
+type CredentialBox = Pick<SecretsBox, 'encrypt' | 'decrypt'>;
+export type CredentialSecretsSource = CredentialBox | (() => Promise<CredentialBox>);
 
 /**
  * What the host requires to still be so when a `modifyRecord` ends: the
@@ -52,8 +53,8 @@ export interface CredentialCommitChecks {
 const COLUMNS = 'tenant_id, scope, record_id, sealed_payload';
 const ADDRESS = 'tenant_id = ? AND scope = ? AND record_id = ?';
 
-function aad(tenantId: string, key: CredentialKey): Buffer {
-  return Buffer.from(`credential-record\0${tenantId}\0${key}`, 'utf8');
+function aad(tenantId: string, key: CredentialKey): Uint8Array {
+  return new TextEncoder().encode(`credential-record\0${tenantId}\0${key}`);
 }
 
 function address(tenantId: string, key: CredentialKey): string[] {
@@ -84,7 +85,7 @@ export class SqlCredentialStore implements CredentialStore {
     private readonly checks?: CredentialCommitChecks
   ) {}
 
-  private box(): Promise<SecretsBox> {
+  private box(): Promise<CredentialBox> {
     return typeof this.source === 'function' ? this.source() : Promise.resolve(this.source);
   }
 
@@ -92,7 +93,7 @@ export class SqlCredentialStore implements CredentialStore {
     tenantId: string,
     key: CredentialKey,
     payload: unknown,
-    box?: SecretsBox
+    box?: CredentialBox
   ): Promise<string> {
     return (box ?? (await this.box())).encrypt(
       JSON.stringify(assertGrantPayload(payload)),
@@ -100,7 +101,7 @@ export class SqlCredentialStore implements CredentialStore {
     );
   }
 
-  private async open(row: Record<string, EngineValue>, box?: SecretsBox): Promise<unknown> {
+  private async open(row: Record<string, EngineValue>, box?: CredentialBox): Promise<unknown> {
     try {
       const key = credentialKey(String(row['scope']), String(row['record_id']));
       return assertGrantPayload(

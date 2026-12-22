@@ -1,8 +1,7 @@
-import { DeviceWeather } from '../genui/DeviceWeather';
+import { CallSummaries, RecordedCallDetail } from '../plugins/recordedCalls';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { BranchEvidence } from './ExecutionRelation';
 import { ApprovalResult } from '../genui/ApprovalResult';
-import { ClockResultsContext } from '../genui/DeviceClockResult';
 import { ProcessGroupContext } from '@keeco/components/advanced/conversation/dsh/groupContext';
 import { localizedAssetField, projectFileActivity } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -18,7 +17,6 @@ import { useContext, useId, useState, type JSX, type ReactNode } from 'react';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import type { SessionCallOwner } from '@keeco/client-ui';
-import { DeviceCodeCopy } from '../genui/DeviceCodeCopy';
 import type { SessionItemView } from './types';
 import {
   callFamily,
@@ -143,7 +141,7 @@ function ToolCallTree({
   const failureId = useId();
   const { i18n } = useTranslation();
   const grouped = useContext(ProcessGroupContext);
-  const clock = useContext(ClockResultsContext)?.get(item.itemId);
+  const summary = useContext(CallSummaries)?.get(item.itemId);
   const view = presentCall(item.payload, i18n.language);
   const enterpriseProvided = record(item.payload)?.enterpriseProvided === true;
   const linkedFile = callFile(item, descendants);
@@ -278,13 +276,14 @@ function ToolCallTree({
           ...(typeof payload.tool === 'string' ? { tool: payload.tool } : {}),
           ...(typeof installationId === 'string' ? { installationId } : {}),
           identity: view.identity,
+          expanded,
           status: view.status,
           ...(openBrowserResource ? { openBrowserResource } : {}),
           ...(view.callResult != null ? { result: view.callResult } : {})
         }
       : undefined;
   const pending = hasPendingApproval(item.payload);
-  const statusLabel = pending ? interfaceCopy('等待确认') : (clock?.status ?? view.statusLabel);
+  const statusLabel = pending ? interfaceCopy('等待确认') : (summary?.status ?? view.statusLabel);
   const activity = view.activity;
   const errorText = summaryOnly
     ? (view.publicFailure ??
@@ -294,8 +293,8 @@ function ToolCallTree({
     : view.error == null
       ? undefined
       : formatCallValue(view.error);
-  const outputText = clock
-    ? (clock.note ?? clock.status)
+  const outputText = summary
+    ? (summary.note ?? summary.status)
     : (activity?.result ?? (view.hasOutput ? callOutputText(view.output) : undefined));
   const inputFields = record(view.input);
   const command =
@@ -366,7 +365,7 @@ function ToolCallTree({
     file && plainSuccess && view.resultSummary === `${file.name} ${statusLabel}`;
   // What else the call says: what it found, or how it ended.
   const found =
-    !clock &&
+    !summary &&
     !completionSummary &&
     view.resultSummary !== subject &&
     view.resultSummary !== named &&
@@ -438,7 +437,7 @@ function ToolCallTree({
         errorSummary={
           failedFile || (view.rowDisplay?.structured && expanded) ? undefined : errorText
         }
-        resultTone={clock?.tone === 'warning' ? 'warning' : view.resultTone}
+        resultTone={summary?.tone === 'warning' ? 'warning' : view.resultTone}
         failed={view.status === 'failed'}
         stopped={view.status === 'cancelled' || view.status === 'waiting'}
         summary={failedFile ? undefined : found}
@@ -447,7 +446,7 @@ function ToolCallTree({
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
-        status={clock?.status ?? rowStatus}
+        status={summary?.status ?? rowStatus}
         grouped={grouped}
         subject={file ? undefined : subjectNode}
         fileLink={
@@ -467,17 +466,13 @@ function ToolCallTree({
         </p>
       ) : null}
       {callOwner ? <SlotOutlet name="session.call" owner={callOwner} /> : null}
-      {!clock && (
+      {!summary && (
         <div hidden={!expanded}>
           <ApprovalResult item={item} items={descendants} />
         </div>
       )}
       {expanded && view.status === 'succeeded' ? (
-        payload.tool === 'device.weather.read' ? (
-          <DeviceWeather result={view.callResult} />
-        ) : (
-          <DeviceCodeCopy tool={payload.tool} result={view.callResult} />
-        )
+        <RecordedCallDetail tool={payload.tool} result={view.callResult} />
       ) : null}
       {expanded ? (
         <div className={css.bodyWrap}>

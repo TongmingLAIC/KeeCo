@@ -1,0 +1,58 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: android-location
+  version: 1.0.0
+  icon: icon.svg
+  title: Android 位置
+  description: 获准后读取手机当前位置和地名，可选择仅提供大致位置。可将目的地交给地图应用。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Android Location
+      description: Read an exact or approximate location with permission and open destinations in a map app.
+  tags:
+    zh-CN:
+      - Android
+      - 位置
+    en:
+      - Android
+      - Location
+spec:
+  patches:
+    insert:
+      - id: keeco-system-android-location
+        name: '@keeco/plugins/android-location'
+  platforms: [android]
+  operations:
+    location.read:
+      kind: application
+      entry: keeco-system-android-location
+      version: 1.0.0
+      title: 读取当前位置
+      description: 读取手机当前的位置和地名，每次读取都由你在手机上确认。
+      operation: location.read
+      availability: host
+      effect: none
+      input:
+        $ref: schemas/operations.json#/$defs/location.read
+      permissions:
+        device:
+          resourceType: device
+          action: location.read
+    maps.open:
+      kind: application
+      entry: keeco-system-android-location
+      version: 1.0.0
+      title: 打开地图路线
+      description: 将目的地交给 可用的地图应用，由你确认路线和是否开始导航。
+      operation: maps.open
+      availability: host
+      effect: external-unknown
+      input:
+        $ref: schemas/operations.json#/$defs/maps.open
+      permissions:
+        device:
+          resourceType: device
+          action: maps.open

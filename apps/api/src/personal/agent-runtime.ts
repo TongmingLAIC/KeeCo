@@ -11,7 +11,7 @@ import {
 } from '@keeco/plugins/model-routing';
 import { sessionHumanInputTool } from '@keeco/plugins/interactions';
 import { sessionAttachmentReader } from '@keeco/plugins/sessions';
-import { localPathSearchAccess } from '@keeco/plugins/workspace-files/local-path-search';
+import { localPathSearchAccess } from '@keeco/plugins/system-shared/local-path-search';
 import { coreFilePermissions } from '../core-file-permissions.js';
 import { ownerItemSessionOwnedTools, ownerItemTools } from '../owner-item-tools.js';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
@@ -59,6 +59,7 @@ import { LocalArtifactHandoff } from '../local-artifact-handoff.js';
 import { LocalDocumentHandoff } from '../local-document-handoff.js';
 import { isPersonalFileArtifact } from '../local-file-ownership.js';
 import { createLocalFileSessionAttachmentReader } from '../local-file-session-attachments.js';
+import { feishuAttachments } from '../feishu-attachments.js';
 import { calendarDecisionGuard } from '../local-goal-calendar.js';
 import { LocalMemoryHandoff } from '../local-memory-handoff.js';
 import { LocalPeerHandoff } from '../local-peer-handoff.js';
@@ -81,7 +82,11 @@ import { createAuthoringPluginExecution, runtimeDecisionPlugin } from '@keeco/ex
 import { modelRoutingStore } from '../model-routing.js';
 import { ResumableMaterialTransfer } from '@keeco/artifacts';
 import { automationCreatorNativeTools, createAutomationCreatorPlugin } from '@keeco/automation';
-import type { Principal, SessionPluginSelection } from '@keeco/contracts';
+import {
+  catalogDiscoveryTools,
+  type Principal,
+  type SessionPluginSelection
+} from '@keeco/contracts';
 import {
   AgentRunOrchestrator,
   CapabilityPermissions,
@@ -237,11 +242,7 @@ type Later = {
     query: import('@keeco/contracts').SessionCatalogQuery,
     purpose?: 'context'
   ) => Promise<import('@keeco/contracts').SessionCatalogResult>;
-  localDelegates: (
-    principal: import('@keeco/agent-protocol').ExecutionPrincipal,
-    wanted?: import('@keeco/contracts').SessionCatalogTarget,
-    model?: import('@keeco/agent-runtime').ExecutionBinding['model']
-  ) => Promise<import('../session-catalog.js').CatalogDelegate[]>;
+  localDelegates: Parameters<typeof sessionRuntimeSummaries>[0];
   sessionSkills: import('@keeco/plugins/skills').SessionSkillProviders;
   bridge:
     | {
@@ -344,8 +345,14 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
   const later = d as unknown as Later;
   if (d.runtime.context.personalLocalRuns && meetingSkillService) {
     const runs = d.runtime.context.personalLocalRuns;
-    const canSearchLocalPaths = localFolders
-      ? localPathSearchAccess(localFolders, residentAgentStore?.byHome)
+    const paths = d.desktopFilePlugins?.pathSearch;
+    const canSearchPaths =
+      localFolders && paths
+        ? (actor: { tenantId: string; userId: string }, id: string) =>
+            paths.enabled() ? localFolders.canSearchPaths(actor, id) : Promise.resolve(false)
+        : undefined;
+    const canSearchLocalPaths = canSearchPaths
+      ? localPathSearchAccess({ canSearchPaths }, residentAgentStore?.byHome)
       : undefined;
     const linkedWorkspace = sqliteProjectFiles(d.database);
     const workspaceOf = async (actor: { tenantId: string; userId: string }, sessionId: string) => {
@@ -802,10 +809,12 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       workspaceOf,
       canSearchLocalPaths,
       ...(nativeBrowser ? { nativeBrowser } : {}),
-      ...(d.nativeComputer
+      ...(d.desktopFilePlugins ? { desktopFilePlugins: d.desktopFilePlugins } : {}),
+      ...(d.nativeComputer && d.desktopSystem.computer
         ? {
             nativeComputer: {
               binary: d.nativeComputer,
+              gate: d.desktopSystem.computer,
               ownerId: applicationOwner.ownerId,
               composition: d.runtime.composition
             }
@@ -971,9 +980,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         d.runtime.agentContext.addContributor(
           projectContextContributor(
             localProjectContextSource({
-              ...(localFolders
-                ? { canSearchPaths: (actor, id) => localFolders.canSearchPaths(actor, id) }
-                : {}),
+              ...(canSearchPaths ? { canSearchPaths } : {}),
               sessionCheckpoint: async (actor, rootId, sessionId, additional) =>
                 d.runtime.context
                   .get('workspaceExecution')
@@ -1307,6 +1314,23 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     });
     d.localFileAdmission = fileAuthority.admission;
     d.localFileInput = fileAuthority.input;
+    if (d.connectorRuns)
+      d.connectorFiles.attachmentsFor = feishuAttachments({
+        store: d.connectorRuns.store,
+        inputs: sessions.admission,
+        files: d.sessionAttachments,
+        async guard(run, actor, capability, validate, task) {
+          const live = async () => {
+            await validate();
+            if (!run.input.principal || !(await d.connectionActorActive(run.input.principal)))
+              throw new Error('file_owner_required');
+          };
+          if (capability === 'files.import')
+            return fileAuthority.input(actor, live, task, capability);
+          // Session reads already hold the file, meeting and whiteboard material guards.
+          return documentAccess(actor, 'read', live, task);
+        }
+      });
     const documentsAuthority = localDocumentsAuthority({
       beforePublish: async (id) => {
         if (!d.revisionTasks) return;
@@ -1338,11 +1362,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
               root: layout.artifactsDir,
               templates: layout.templatesDir,
               owner: resolveActor,
-              ...(options.hostKey?.openManagedDocument
-                ? {
-                    open: options.hostKey.openManagedDocument.bind(options.hostKey)
-                  }
-                : {})
+              ...(d.desktopFilePlugins?.hasDelivery ? { plugins: d.desktopFilePlugins } : {})
             }
           }
         : {}),
@@ -2817,7 +2837,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       withBindingCommitGuard: withLocalBindingCommitGuard,
       permissions: d.localPermissions,
       coreToolIds: [
-        'catalog.search',
+        ...catalogDiscoveryTools,
         'catalog.consult',
         'catalog.result',
         'tools.load',
@@ -2856,6 +2876,8 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       workspaceSkills: (authorize) => workspaceSkillProvider(localBuiltins.projectFiles, authorize),
       sessionFileScope: localBuiltins.sessionFileScope,
       localSourceRoot: localBuiltins.codingRoot,
+      canUseDesktopFileTool: d.desktopFilePlugins?.canUseTool,
+      canUseDesktopTool: d.desktopSystem.canUseTool,
       canSearchLocalPaths,
       sourceToolDeferral: async (run) =>
         kleinAnalysisPending(
@@ -2867,8 +2889,8 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       availableAutomaticTools: (binding, capabilities) =>
         d.localBindingAuthority?.availableAutomaticTools(binding, capabilities) ??
         Promise.resolve(new Set()),
-      runtimeCatalog: (principal, model) =>
-        sessionRuntimeSummaries(later.localDelegates, principal, model),
+      runtimeCatalog: (principal, model, kind) =>
+        sessionRuntimeSummaries(later.localDelegates, principal, model, kind),
       installedSkillCatalog: async (run) => {
         const actor = await resolveActor();
         if (

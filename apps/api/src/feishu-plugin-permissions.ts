@@ -37,6 +37,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { readFeishuChannelResponse } from './feishu-channel-delivery-authority.js';
 import { PluginUnavailableError } from './plugin-errors.js';
+import { registerFeishuTodoSync, type BackgroundTodos } from './feishu-todo-sync.js';
 
 type Owner = Extract<Principal, { kind: 'account' | 'local-owner' }>;
 type Source = FeishuPermissionIdentity & {
@@ -55,6 +56,7 @@ type Options = {
   core: ConnectionCoreStore;
   credentials: CredentialStore;
   egress: EgressService;
+  backgroundTodos?: BackgroundTodos;
   authorization: AuthorizationPortService;
   channel?: (principal: Owner) => Promise<boolean>;
   directory?: ReturnType<
@@ -396,6 +398,29 @@ function matching<T>(rows: T[]) {
 export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options) {
   registerFeishuPersonalAppRoute(app, o);
   const actions = publishedConnectorActions();
+  registerFeishuTodoSync(app, {
+    ...o,
+    async authorize(principal, installationId, hostname, connectionId) {
+      const account = (await readSources(o, principal, installationId, hostname, false)).find(
+        (row) => row.id === connectionId && row.kind === 'user'
+      );
+      if (
+        !account?.binding ||
+        !account.externalAccountId ||
+        !o.connections.management ||
+        !actions.has('feishu-task/read-task') ||
+        !actions.has('feishu-mcp/task-v2-task-patch')
+      )
+        throw unavailable();
+      await o.connections.management.authorizeConnection(
+        principal,
+        connectionId,
+        'connection.update'
+      );
+      return account.externalAccountId;
+    },
+    disabled: (tenantId, connectionId) => disabledModules(o, tenantId, connectionId)
+  });
   const path = '/api/v1/standard-plugins/installations/:id/feishu-permissions';
   app.patch(path, async (request, reply) => {
     const principal = o.principalOf(request);

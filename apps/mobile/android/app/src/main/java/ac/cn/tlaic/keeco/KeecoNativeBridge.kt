@@ -104,7 +104,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 33L
+    private const val PROTOCOL_MINOR = 34L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -201,6 +201,7 @@ object KeecoNativeBridge {
         "result.read",
         "result.release",
         "runtime.ui.snapshot",
+        "feishu.personal",
         "plugin.packages.list",
         "plugin.packages.code-approval",
         "plugin.installations.list",
@@ -294,11 +295,7 @@ object KeecoNativeBridge {
         "device.execution.permission.request" to "device.execution.permission.request",
         "device.execution.disconnect" to "device.execution.disconnect",
         "device.execution.query" to "device.execution.query",
-        "device.execution.describe" to "device.execution.describe",
-        "device.execution.open" to "device.execution.open",
-        "device.execution.observe" to "device.execution.observe",
-        "device.execution.act" to "device.execution.act",
-        "device.execution.close" to "device.execution.close",
+        // Display inspection is confined to the native acceptance host.
         "device.describe" to "device.describe",
         "device.start" to "device.start",
         "device.poll" to "device.poll",
@@ -341,6 +338,7 @@ object KeecoNativeBridge {
         "result.read" to "result.read",
         "result.release" to "result.release",
         "runtime.ui.snapshot" to "runtime.ui.snapshot",
+        "feishu.personal" to "feishu.personal",
         "plugin.packages.list" to "plugin.packages.list",
         "plugin.packages.code-approval" to "plugin.packages.code-approval",
         "plugin.installations.list" to "plugin.installations.list",
@@ -640,7 +638,7 @@ object KeecoNativeBridge {
                 }
                 TrustedWire.write(payload)
             }
-            "plugin.installations.inspect", "plugin.installations.control", "plugin.packages.code-approval" -> {
+            "feishu.personal", "plugin.installations.inspect", "plugin.installations.control", "plugin.packages.code-approval" -> {
                 if (payload == null || !validPluginPayload(operation, payload)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
                 }
@@ -684,8 +682,7 @@ object KeecoNativeBridge {
                 TrustedWire.write(payload)
             }
             "device.execution.status", "device.execution.permission.request", "device.execution.disconnect", "device.execution.query",
-        "device.execution.describe", "device.execution.open", "device.execution.observe", "device.execution.act", "device.execution.close",
-        "office.read", "device.describe", "device.start", "device.poll", "device.cancel",
+            "office.read", "device.describe", "device.start", "device.poll", "device.cancel",
             "attachment.begin", "attachment.append", "attachment.commit", "attachment.cancel", "attachment.metadata", "attachment.read.open", "attachment.read", "attachment.read.close" -> {
                 if (payload == null) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
                 TrustedWire.write(payload)
@@ -1352,8 +1349,35 @@ object KeecoNativeBridge {
     }
 
     private fun validPluginPayload(operation: String, payload: Map<*, *>): Boolean {
+        if (operation == "feishu.personal") {
+            val keys = payload.keys
+            if (payload["action"] == "status") return keys == setOf("action")
+            if (payload["action"] == "connect") {
+                val basic = payload["access"] in setOf("tasks", "calendar", "both")
+                if (keys == setOf("action", "access")) return basic
+                val groups = payload["groups"] as? List<*> ?: return false
+                val allowed = setOf("docs", "wiki", "drive", "sheets", "base", "meetings", "minutes",
+                    "contacts", "im", "mail", "approval", "okr", "attendance")
+                return keys == setOf("action", "access", "groups") && (basic || payload["access"] == "extra") &&
+                    groups.size in 1..allowed.size && groups.distinct().size == groups.size && groups.all { it in allowed }
+            }
+            if ((payload["id"] as? String)?.matches(sessionEntityId) != true) return false
+            fun text(key: String, max: Int) = ((payload[key] as? String)?.length ?: 0) in 1..max
+            return when (payload["action"]) {
+                "poll", "disconnect" -> keys == setOf("action", "id")
+                "calendars" -> keys == setOf("action", "id") ||
+                    (keys == setOf("action", "id", "offset") && (payload["offset"] as? Long ?: -1L) in 0L..999L)
+                "tasks" -> keys == setOf("action", "id") ||
+                    (keys == setOf("action", "id", "cursor") && text("cursor", 1024))
+                "events" -> keys == setOf("action", "id", "calendarId", "from", "to") &&
+                    text("calendarId", 1024) && text("from", 64) && text("to", 64)
+                else -> false
+            }
+        }
         if (operation == "plugin.installations.control" && payload["action"] == "install")
-            return payload.keys == setOf("action", "builtin", "digest") &&
+            return (payload.keys == setOf("action", "builtin", "digest") ||
+                (payload.keys == setOf("action", "builtin", "digest", "reinstallAfter") &&
+                    (payload["reinstallAfter"] as? String)?.matches(sessionEntityId) == true)) &&
                 (payload["builtin"] as? String)?.matches(Regex("^[a-z][a-z0-9-]{0,63}$")) == true &&
                 (payload["digest"] as? String)?.matches(Regex("^sha256:[a-f0-9]{64}$")) == true
         val id = payload["id"] as? String ?: return false

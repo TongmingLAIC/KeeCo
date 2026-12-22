@@ -26,7 +26,7 @@ export class NativeComputerClient {
   constructor(
     private readonly binary: { binaryPath: string; sha256: string; controllerPid: number },
     private readonly os: 'macos' | 'windows',
-    private readonly authorized: () => Promise<boolean>
+    private readonly authorized: (tool: string) => Promise<boolean>
   ) {}
 
   async stageDir() {
@@ -132,13 +132,16 @@ export class NativeComputerClient {
           !['check_permissions', 'request_permissions', 'list_apps', 'launch_app'].includes(tool)
         )
           return disconnected();
+        const cleanup = tool === 'kill_app' || tool === 'detach_desktop';
+        const refused = {
+          ok: false,
+          kind: 'permission_pending',
+          message: '电脑操作授权已撤销。'
+        } as const;
+        if (!this.child && !(await this.authorized(tool))) return refused;
         const child = this.child ?? (await this.start());
         const { screenshot_out_file: stage, ...input } = args;
-        if (
-          !['check_permissions', 'kill_app', 'detach_desktop'].includes(tool) &&
-          !(await this.authorized())
-        )
-          return { ok: false, kind: 'permission_pending', message: '电脑操作授权已撤销。' };
+        if (!cleanup && !(await this.authorized(tool))) return refused;
         if (this.child !== child) return disconnected();
         return new Promise<CuaCallResult>((resolve) => {
           this.pending = {

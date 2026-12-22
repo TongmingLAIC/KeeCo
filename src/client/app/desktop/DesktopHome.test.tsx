@@ -154,10 +154,10 @@ function Destination() {
     </>
   );
 }
-function setup(unified = true, withDock = false, client = new QueryClient()) {
+function setup(unified = true, withDock = false, client = new QueryClient(), path = '/') {
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/" element={<DesktopHome unified={unified} />} />
           <Route path="*" element={<Destination />} />
@@ -389,18 +389,17 @@ it('keeps the brand, device switcher and add menu above the existing composer', 
   expect(screen.queryByRole('button', { name: '理清一个想法' })).toBeNull();
 });
 
-it('opens the native scanner from the add menu and returns to the draft', async () => {
+it('opens the native scanner from the home header and returns to the draft', async () => {
   const scan = vi.fn().mockResolvedValue({ status: 'cancelled' });
   vi.stubGlobal('__keecoCodeScanner', { scan, cancel: vi.fn() });
   try {
-    mocks.compact = true;
+    mobileHomeLayout();
     mocks.value = '未发送';
     const { container } = setup();
     const header = within(container.querySelector('.home-mobile-header') as HTMLElement);
-    const button = header.getByRole('button', { name: '添加' });
-    fireEvent.click(button);
+    const button = header.getByRole('button', { name: '扫一扫' });
     expect(scan).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole('menuitem', { name: '扫一扫' }));
+    fireEvent.click(button);
     expect(scan).toHaveBeenCalledOnce();
     await waitFor(() => expect(document.activeElement).toBe(button));
     expect(mocks.startFresh).not.toHaveBeenCalled();
@@ -445,27 +444,44 @@ function mobileHomeLayout() {
   };
   return mocks.sessionLayout;
 }
-it('groups phone actions without duplicating edit and search or bypassing the draft guard', async () => {
-  mobileHomeLayout();
-  const requestNewSession = vi.fn();
-  mocks.sessionLayout!.requestNewSession = requestNewSession;
+it('exposes creation and four mobile destinations without bypassing the draft guard', () => {
+  const layout = mobileHomeLayout();
+  layout.requestNewSession = vi.fn();
+  layout.recentHistory!.sessions = [];
   setup();
+  const shortcuts = screen.getByRole('navigation', { name: '首页快捷入口' });
   expect(
-    screen.queryByRole('button', { name: /^(新会话|新建会话|搜索全部内容|搜索)$/ })
-  ).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '添加' }));
-  const items = await screen.findAllByRole('menuitem');
-  expect(items.map((item) => item.textContent)).toEqual(['扫一扫', '新建项目', '新建会话', '搜索']);
-  expect(screen.queryByRole('dialog')).toBeNull();
-  fireEvent.click(screen.getByRole('menuitem', { name: '新建会话' }));
-  expect(requestNewSession.mock.calls).toEqual([[]]);
+    within(shortcuts)
+      .getAllByRole('link')
+      .map((link) => [link.textContent, link.getAttribute('href')])
+  ).toEqual([
+    ['项目', '/projects'],
+    ['文件', '/files'],
+    ['知识', '/knowledge'],
+    ['能力中心', '/market']
+  ]);
+  expect(screen.getByText('还没有会话')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '多选' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '添加' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '新会话' }));
+  expect(layout.requestNewSession).toHaveBeenCalledOnce();
 });
 
-it('opens the existing project creation dialog from the phone add menu', async () => {
+it('selects recent sessions without a long press and restores the composer on cancel', () => {
+  mobileHomeLayout();
+  const { container } = setup();
+  fireEvent.click(screen.getByRole('button', { name: '多选' }));
+  expect(screen.getByText('选择会话')).toBeTruthy();
+  expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(false);
+  expect(screen.getByRole('link', { name: '会议笔记' })).toBeTruthy();
+});
+
+it('opens the existing project creation dialog from the phone homepage', async () => {
   mobileHomeLayout();
   setup();
-  fireEvent.click(screen.getByRole('button', { name: '添加' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '新建项目' }));
+  fireEvent.click(screen.getByRole('button', { name: '新建项目' }));
   expect(await screen.findByPlaceholderText('项目名称')).toBeTruthy();
 });
 
@@ -482,7 +498,7 @@ it('keeps mobile shortcuts and composition available while reading the first loc
   expect(
     screen.getByRole('region', { name: '本机会话' }).querySelectorAll('.loading-logo')
   ).toHaveLength(1);
-  expect(screen.getByRole('button', { name: '会话筛选' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '新建项目' }).hasAttribute('disabled')).toBe(true);
   expect(
     screen.getByRole('region', { name: '本机会话' }).querySelector('[aria-busy="true"]')
   ).toBeTruthy();
@@ -550,7 +566,7 @@ it('identifies untitled history by the visible user input without renaming or re
   expect(recent.getByRole('link', { name: /已有标题\s*已整理完毕/ })).toBeTruthy();
   expect(entry.title).toBe('新的会话');
 });
-it('features a live pinned project and respects the navigation guard for shortcuts', async () => {
+it('shows pinned progress in grouped history and respects the navigation guard for shortcuts', async () => {
   const layout = mobileHomeLayout();
   layout.beforeNavigate = vi.fn(() => false);
   const project = { description: '', revision: 1, sessionCount: 3, createdAt: '', updatedAt: '' };
@@ -572,7 +588,7 @@ it('features a live pinned project and respects the navigation guard for shortcu
     { id: 'other', completed: false, details: { projectId: 'recent' } }
   ];
   client.setQueryData(key, { pages: [{ todos, nextCursor: 'more' }], pageParams: [undefined] });
-  setup(true, false, client);
+  setup(true, false, client, '/?homeView=grouped');
   expect(
     screen.getByRole('link', { name: /置顶项目.*当前迭代.*3 个会话/ }).getAttribute('href')
   ).toBe('/projects?project=pinned');
@@ -583,14 +599,38 @@ it('features a live pinned project and respects the navigation guard for shortcu
   expect(screen.queryByLabelText('目标地址')).toBeNull();
 });
 
+it('returns to all sessions after resolving the last waiting run', () => {
+  mobileHomeLayout();
+  setup(true, false, new QueryClient(), '/?homeView=waiting');
+  expect(screen.getByText('已处理所有待确认的会话')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '会议笔记' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '查看全部会话' }));
+  expect(screen.getByRole('link', { name: '会议笔记' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /等你确认/ })).toBeNull();
+});
+
 it('scopes the session filter and seeds a suggestion without submitting or replacing the draft', () => {
   const layout = mobileHomeLayout();
   layout.reportHomeDraft = vi.fn();
+  const history = layout.recentHistory!;
+  const entry = history.sessions[0]!;
+  history.sessions.push({
+    ...entry,
+    id: 'pending',
+    title: '确认发布',
+    liveRun: { runId: 'run', status: 'waiting' }
+  });
+  history.home!.hasMore = true;
+  history.home!.loadMore = vi.fn();
   setup();
-  fireEvent.click(screen.getByRole('button', { name: '会话筛选' }));
-  expect(screen.getByRole('button', { name: '会话筛选', pressed: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /等你确认.*1/ }));
+  expect(screen.getByRole('button', { name: /等你确认/, pressed: true })).toBeTruthy();
   expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '会话筛选' }));
+  expect(screen.queryByRole('link', { name: '会议笔记' })).toBeNull();
+  expect(screen.getByRole('link', { name: /确认发布/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '更多会话' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect(screen.getByRole('link', { name: '会议笔记' })).toBeTruthy();
   mocks.value = '已有文字';
   fireEvent.click(screen.getByRole('link', { name: '新会话' }));
   expect(layout.reportHomeDraft).toHaveBeenLastCalledWith(true);
@@ -632,13 +672,12 @@ it('hides the history entry when no shared session layout context exists', () =>
   expect(within(header).getByRole('button', { name: '添加' })).toBeTruthy();
 });
 it('opens global search without a separate mobile session search or hiding the composer', async () => {
-  mocks.compact = true;
+  mobileHomeLayout();
   const open = vi.fn();
   window.addEventListener('keeco:open-search', open);
   try {
     const { container } = setup();
-    fireEvent.click(screen.getByRole('button', { name: '添加' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: '搜索' }));
+    fireEvent.click(screen.getByRole('button', { name: '搜索 KeeCo' }));
     expect(open).toHaveBeenCalledOnce();
     expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(false);
     expect(container.querySelector('.mobile-inline-search')).toBeNull();
@@ -839,17 +878,15 @@ it('shows every session in the same phone list and groups scheduled tasks in pla
     scheduledTaskName: '会议笔记',
     scheduledAt: `2026-11-1${i}T06:00:00.000Z`
   }));
-  setup();
+  setup(true, false, new QueryClient(), '/?homeView=grouped');
   const recent = within(screen.getByRole('region', { name: '最近会话' }));
-  expect(recent.getAllByRole('link')).toHaveLength(7);
   expect(screen.queryByText('查看全部会话')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '会话筛选' }));
   const tasks = within(screen.getByRole('region', { name: '定时任务运行记录' }));
   expect(tasks.getAllByRole('link')).toHaveLength(5);
   fireEvent.click(tasks.getByRole('button', { name: '显示更多' }));
   expect(tasks.getAllByRole('link')).toHaveLength(7);
   expect(tasks.getAllByRole('link')[0]?.getAttribute('href')).toBe('/session/entry-6');
-  fireEvent.click(screen.getByRole('button', { name: '会话筛选' }));
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
   expect(screen.queryByRole('region', { name: '定时任务运行记录' })).toBeNull();
   expect(recent.getAllByRole('link')).toHaveLength(7);
 });

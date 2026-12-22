@@ -12,7 +12,7 @@ const token = z
   .min(1)
   .max(100)
   .regex(/^[A-Za-z0-9_-]+$/);
-const selectionSchema = z
+export const selectionSchema = z
   .strictObject({
     fileToken: token.describe('要移动的文件 token，来自文件列表读取结果。'),
     fileType: z
@@ -153,7 +153,7 @@ async function waitForAuthority<T>(work: Promise<T>, signal: AbortSignal): Promi
   }
 }
 
-/** Unregistered. Official drive-v1/file/move does not support concurrent calls.
+/** Official drive-v1/file/move does not support concurrent calls.
  * New files/folders, root defaults and delete/copy are not implied by moving.
  * No automatic replay is safe for this external-unknown operation; the original
  * EgressService binding must disable refresh replay and use manual redirects.
@@ -208,6 +208,7 @@ export function createFeishuFileWriter(options: FeishuFileWriteBinding): Connect
             `https://open.feishu.cn/open-apis/drive/v1/files/${encodeURIComponent(selected.fileToken)}/move`,
             {
               method: 'POST',
+              redirect: 'manual',
               signal,
               headers: {
                 accept: 'application/json',
@@ -306,7 +307,12 @@ export function createFeishuFileMoveReader(
         if (!selectionSchema.safeParse(selection).success) throw denied();
         const response = await exec.fetch(
           `https://open.feishu.cn/open-apis/drive/v1/files/task_check?task_id=${encodeURIComponent(receipt.taskId)}`,
-          { method: 'GET', signal: exec.signal, headers: { accept: 'application/json' } }
+          {
+            method: 'GET',
+            redirect: 'manual',
+            signal: exec.signal,
+            headers: { accept: 'application/json' }
+          }
         );
         const result = z
           .object({ status: z.enum(['success', 'fail', 'process']) })

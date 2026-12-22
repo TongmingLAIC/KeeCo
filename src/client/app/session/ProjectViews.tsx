@@ -3,6 +3,7 @@ import { memoryScopeHref } from '@keeco/plugins/memory/client/sections';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { formatDateTime } from '@keeco/shared/dateTime';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
@@ -586,6 +587,16 @@ export function ProjectDetails({
                   !native &&
                   project.lifecycle === 'active' && <FolderAccessBadge access="write" />}
                 <NativeAgentBadge source={project.externalAgent} />
+                {view !== 'files' && (
+                  <span className="project-detail-count">
+                    {interfaceCopy('{{count}} 个会话', { count: project.sessionCount })}
+                  </span>
+                )}
+                {view !== 'files' && (
+                  <time className="project-detail-updated" dateTime={project.updatedAt}>
+                    {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
+                  </time>
+                )}
               </div>
             )}
             <ViewTabs
@@ -917,6 +928,12 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
                   : state.lastCommand.exitCode
             })
           : ''}
+        {state?.lastCommand?.at && (
+          <>
+            {' · '}
+            <time dateTime={state.lastCommand.at}>{formatDateTime(state.lastCommand.at)}</time>
+          </>
+        )}
       </p>
       <div className="sess-project-workspace-actions">
         <TextButton

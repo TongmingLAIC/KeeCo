@@ -7,7 +7,7 @@ export interface MobilePluginFacilities {
 }
 
 /** The native bridge owns OS access. The Cordis installation owns its activation. */
-export function mobileHostPlugin(name: string) {
+export function nativeHostPlugin(name: string) {
   return (facilities: MobilePluginFacilities): Plugin.Object => ({
     name,
     async apply(ctx) {
@@ -18,3 +18,5 @@ export function mobileHostPlugin(name: string) {
     }
   });
 }
+
+export { nativeHostPlugin as mobileHostPlugin };

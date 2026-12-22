@@ -1,10 +1,11 @@
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { FeishuPhoneAuthorization } from './FeishuPhoneAuthorization';
 import { Modal } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { GenericConnectionDialog } from '@keeco/plugins/connections/client/GenericConnectionDialog';
 import type { ConnectionIndexView } from '@keeco/contracts';
 
 // Installation binds an identity; business scopes require their own explicit grant.
-const userScopes: string[] = [];
 const applicationScopes = ['tenant:tenant:readonly'];
 const scopeNames: Record<string, string> = {
   offline_access: '保持飞书授权',
@@ -32,6 +33,8 @@ export function ExternalAuthorization({
   appId?: string;
   connectionId?: string;
 }) {
+  const mobile = useMobileForm();
+  const personal = authMethod !== 'client-credentials';
   return (
     <Modal
       open
@@ -48,14 +51,18 @@ export function ExternalAuthorization({
         authMethod={authMethod}
         appId={appId}
         connectionId={connectionId}
+        includeGrantedScopes={personal && !!connectionId}
         requestedScopes={
-          requestedScopes ?? (authMethod === 'client-credentials' ? applicationScopes : userScopes)
+          personal
+            ? [...new Set([...(requestedScopes ?? []), 'offline_access'])]
+            : (requestedScopes ?? applicationScopes)
         }
         scopeTitles={Object.fromEntries(
           Object.entries(scopeNames).map(([scope, name]) => [scope, interfaceCopy(name)])
         )}
         allowAppSetup={false}
-        autoOpenAuthorization
+        autoOpenAuthorization={!mobile}
+        renderBrowserAlternative={(url) => <FeishuPhoneAuthorization url={url} />}
         returnToKind="plugin-detail"
         onClose={onClose}
         onConnected={onAuthorized}

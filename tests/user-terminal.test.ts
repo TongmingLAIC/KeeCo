@@ -7,16 +7,21 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { UserTerminalService } from '@keeco/plugins/user-terminal';
 import type { UserTerminalFrame } from '@keeco/contracts';
+import { terminalTestPlugin } from '../packages/plugins/src/modules/user-terminal/tests/plugin.js';
 describe.skipIf(process.platform === 'win32')('POSIX native terminal', () => {
   let root: string, db: SqliteDatabase, service: UserTerminalService, shell: string;
+  let plugin: ReturnType<typeof terminalTestPlugin>;
   const actor = { ownerId: newEntityId(), tenantId: newEntityId(), userId: newEntityId() };
   let allowed = true;
   beforeAll(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-terminal-test-')));
     db = await SqliteDatabase.open(join(root, 'data.sqlite'));
-    Object.assign(actor, await ensureTestLocalOwner(db));
+    const owner = await ensureTestLocalOwner(db);
+    Object.assign(actor, owner);
+    plugin = terminalTestPlugin(owner);
     service = new UserTerminalService({
       db,
+      plugin,
       homeDirectory: root,
       available: async () => true,
       authorize: async () => ({
@@ -55,6 +60,8 @@ describe.skipIf(process.platform === 'win32')('POSIX native terminal', () => {
     throw new Error('Timed out');
   };
   it('runs a real PTY, recovers screen, keeps one controller and never repeats creation', async () => {
+    plugin.operations.length = 0;
+    await service.environment(actor, {});
     const input = { requestKey: 'once', shell };
     const [info, again] = await Promise.all([
       service.create(actor, input),
@@ -62,6 +69,8 @@ describe.skipIf(process.platform === 'win32')('POSIX native terminal', () => {
     ]);
     expect(again.id).toBe(info.id);
     expect(info.id).toMatch(/^[\da-f-]{14}7/);
+    await service.operate(actor, info.id, { action: 'rename', title: 'shell' });
+    expect((await service.list(actor, {})).terminals[0]?.title).toBe('shell');
     const lease = await attach(info.id);
     expect(await attach(info.id)).toBeNull();
     await service.operate(actor, info.id, {
@@ -93,6 +102,18 @@ describe.skipIf(process.platform === 'win32')('POSIX native terminal', () => {
     expect((await read(info.id)).info.state).toBe('running');
     await service.operate(actor, info.id, { action: 'close' });
     await expect(service.create(actor, input)).rejects.toMatchObject({ code: 'terminal_closed' });
+    expect(new Set(plugin.operations)).toEqual(
+      new Set([
+        'terminal.environment',
+        'terminal.create',
+        'terminal.rename',
+        'terminal.list',
+        'terminal.attach',
+        'terminal.write',
+        'terminal.read',
+        'terminal.resize'
+      ])
+    );
   });
   it.for(['bash', 'zsh'] as const)(
     'closes %s job-control children and permits cleanup after revocation',
@@ -146,11 +167,28 @@ describe.skipIf(process.platform === 'win32')('POSIX native terminal', () => {
     const audit = await db.query('SELECT event FROM user_terminal_events');
     expect(audit.rows.some((row) => row.event === 'closed')).toBe(true);
   });
+  it('refuses control and cached output from a previous installation revision', async () => {
+    const input = { requestKey: 'revision', shell };
+    const info = await service.create(actor, input);
+    const lease = await attach(info.id);
+    plugin.binding.controlVersion++;
+    expect((await service.list(actor, {})).terminals).toEqual([]);
+    await expect(service.create(actor, input)).rejects.toMatchObject({
+      code: 'terminal_plugin_unavailable'
+    });
+    await expect(read(info.id)).rejects.toMatchObject({ code: 'terminal_plugin_unavailable' });
+    await expect(
+      service.operate(actor, info.id, { action: 'write', lease, data: 'echo denied\r' })
+    ).rejects.toMatchObject({ code: 'terminal_plugin_unavailable' });
+    await service.operate(actor, info.id, { action: 'detach', lease });
+    await service.operate(actor, info.id, { action: 'close' });
+  });
   it('keeps audit context but does not resurrect a shell after service restart', async () => {
     const info = await service.create(actor, { requestKey: 'restart-boundary', shell });
     await service.dispose();
     const restarted = new UserTerminalService({
       db,
+      plugin,
       homeDirectory: root,
       available: async () => true,
       authorize: async () => ({ directory: root, validate: async () => {} })
@@ -168,7 +206,9 @@ describe.skipIf(process.platform === 'win32')('POSIX native terminal', () => {
       expect(JSON.parse(String(events.rows[0]!.context_json))).toMatchObject({
         shell,
         directory: root,
-        pluginVersion: '0.1.0'
+        pluginVersion: '0.1.0',
+        installationId: plugin.binding.installationId,
+        controlVersion: plugin.binding.controlVersion
       });
     } finally {
       await restarted.dispose();

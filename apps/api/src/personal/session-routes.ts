@@ -70,6 +70,7 @@ import {
 } from '@keeco/execution-plane';
 import { applyResidentBackgroundFence } from '@keeco/local-schema';
 import { openLocalAutomation } from '../local-automation.js';
+import { readFeishuInbox } from './feishu-inbox-review.js';
 import { isConnectedModel } from '../local-connected-models.js';
 import { createLocalDataHistoryRefresh } from '../local-data-history-refresh.js';
 import { localModelGovernance } from '../local-data-models.js';
@@ -1212,6 +1213,9 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
       d.localAutomation = await openLocalAutomation({
         routes: d.product.automation,
         ...(residentAgentStore ? { signals: localAutomationSignals } : {}),
+        ...(residentAgentStore && d.options.hostProfile !== 'mobile'
+          ? { readFeishuInbox: (work) => readFeishuInbox(d, work) }
+          : {}),
         ...(ownerItems ? { reviewTools: ownerItemReviewTools } : {}),
         projects,
         composition: d.runtime.composition,

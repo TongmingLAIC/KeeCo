@@ -28,6 +28,8 @@ export function ApprovalCard({
     taskOffer === approvalOptionsKey(request.runId, request.callId, request.requestDigest);
   const mobile = useMobileForm();
   const clock = request.device?.clock;
+  const read = request.device?.readAccess;
+  const data = read && request.device?.fields.find((field) => field.returnedData);
   const deviceFields = request.device?.fields.filter((field) => !clock || !field.clock);
   const decisions = (
     <>
@@ -162,10 +164,15 @@ export function ApprovalCard({
           )}
         </span>
         <div className="sess-dock-title">
-          <strong>{request.action}</strong>
+          <strong>
+            {read
+              ? interfaceCopy('KeeCo 申请使用{{capability}}', { capability: read.capability })
+              : request.action}
+          </strong>
+          {read && <span className="device-read-action">{request.action}</span>}
           {request.target && <span className="sess-dock-target">{request.target}</span>}
         </div>
-        <span className="sess-decision-status">{interfaceCopy('待确认')}</span>
+        <span className="sess-decision-status">{interfaceCopy(read ? '待授权' : '待确认')}</span>
         {pager}
       </header>
       {request.executor && <p>{interfaceCopy('申请执行者：{{v0}}', { v0: request.executor })}</p>}
@@ -179,6 +186,12 @@ export function ApprovalCard({
             </p>
           )}
           <dl className="device-review" aria-label={interfaceCopy('操作范围与参数')}>
+            {data && (
+              <div className="device-read-content">
+                <dt>{data.label}</dt>
+                <dd>{data.value}</dd>
+              </div>
+            )}
             {clock && (
               <div className="device-clock-review">
                 <dt>{clock.caption}</dt>
@@ -188,25 +201,33 @@ export function ApprovalCard({
                 </dd>
               </div>
             )}
-            {deviceFields?.map(({ label, value, masked }, index) => (
-              <div key={index}>
-                <dt>{label}</dt>
-                <dd>
-                  {masked && masked !== value ? (
-                    <Disclosure>
-                      <Disclosure.Summary aria-label={interfaceCopy('核对完整号码')}>
-                        <bdi className="device-masked" dir="ltr">
-                          {masked}
-                        </bdi>
-                      </Disclosure.Summary>
-                      <bdi dir="ltr">{value}</bdi>
-                    </Disclosure>
-                  ) : (
-                    <bdi>{value}</bdi>
-                  )}
-                </dd>
+            {deviceFields
+              ?.filter((field) => field !== data)
+              .map(({ label, value, masked }, index) => (
+                <div key={index}>
+                  <dt>{label}</dt>
+                  <dd>
+                    {masked && masked !== value ? (
+                      <Disclosure>
+                        <Disclosure.Summary aria-label={interfaceCopy('核对完整号码')}>
+                          <bdi className="device-masked" dir="ltr">
+                            {masked}
+                          </bdi>
+                        </Disclosure.Summary>
+                        <bdi dir="ltr">{value}</bdi>
+                      </Disclosure>
+                    ) : (
+                      <bdi>{value}</bdi>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            {read?.pageSize && (
+              <div>
+                <dt>{interfaceCopy('每页最多')}</dt>
+                <dd>{interfaceCopy('{{count}} 条', { count: read.pageSize })}</dd>
               </div>
-            ))}
+            )}
           </dl>
           <div className="device-notes">
             <p className="device-hint">{request.device.hint}</p>

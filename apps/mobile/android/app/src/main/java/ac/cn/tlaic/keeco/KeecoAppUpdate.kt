@@ -112,6 +112,8 @@ internal object KeecoAppUpdate {
     @MainThread fun handle(
         host: ComponentActivity, action: String, currentFrame: () -> Boolean, respond: (Map<String, Any>) -> Unit
     ) {
+        // The public update feed only distributes the standard application identity.
+        if (KeecoDevicePolicy.managed) return respond(State("error", error = "unavailable").view())
         val previous = state
         if (installing || previous.phase == "checking" || previous.phase == "downloading") return respond(previous.view())
         when (action) {

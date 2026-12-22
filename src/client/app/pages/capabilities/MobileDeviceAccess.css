@@ -11,6 +11,10 @@
     margin-inline-start: auto;
     text-align: end;
   }
+  .mobile-directory-facts .mobile-device-selection small {
+    display: block;
+    overflow: visible;
+  }
   .mobile-directory-facts small[data-state='granted'],
   .mobile-directory-facts small[data-state='limited'] {
     color: var(--keeco-color-success);
@@ -23,6 +27,30 @@
   margin: var(--keeco-space-2) var(--keeco-space-1) 0;
   font-size: var(--keeco-mobile-label);
   color: var(--keeco-mobile-secondary);
+}
+.mobile-device-receipt {
+  flex: 1 0 100%;
+  min-width: 0;
+  font-size: var(--keeco-mobile-label);
+  dl {
+    display: grid;
+    grid-template-columns: fit-content(35%) minmax(0, 1fr);
+    gap: var(--keeco-space-2) var(--keeco-space-3);
+    margin: 0;
+    padding: var(--keeco-space-3);
+    border-radius: var(--keeco-radius-md);
+    background: var(--keeco-color-bg-layout);
+    overflow-wrap: anywhere;
+  }
+  .mobile-device-digest {
+    word-break: break-all;
+    text-wrap: balance;
+  }
+  dd {
+    margin: 0;
+    color: var(--keeco-mobile-body);
+    user-select: text;
+  }
 }
 .mobile-device-calendars {
   display: grid;
