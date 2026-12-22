@@ -882,6 +882,7 @@ describe('ProfilePage', () => {
       expect(copy).toHaveBeenCalledTimes(attempt);
       expect(writeText).toHaveBeenLastCalledWith('isolated-test-token');
       expect(document.body.textContent).not.toContain('isolated-test-token');
+      await waitFor(() => expect(button).not.toHaveProperty('disabled', true));
     }
     copy.mockRestore();
   });

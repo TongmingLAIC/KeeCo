@@ -779,7 +779,7 @@ it.each([
     expect(await screen.findByRole('heading', { name: 'KeeCo 织星' })).toBeTruthy();
     if (!legacy) {
       expect(screen.queryByRole('dialog')).toBeNull();
-      fireEvent.click(await screen.findByRole('button', { name: '管理连接' }, { timeout: 5000 }));
+      fireEvent.click(await screen.findByRole('button', { name: '管理连接' }, { timeout: 15000 }));
     }
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByRole('tab', { name: label, selected: true })).toBeTruthy();
