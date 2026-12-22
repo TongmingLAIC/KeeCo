@@ -27,6 +27,7 @@ import {
   workflowExecutionStatusPresentation,
   workflowFailurePresentation,
   workflowFieldPolicyLabel,
+  workflowEffectStatusLabel,
   workflowObservationTimelineDetail,
   workflowObservationTimelineKindLabel
 } from '../model/workflowExecutionPresentation';
@@ -270,7 +271,7 @@ export function WorkflowDebugPage({
               ))}
               {effects.map((effect) => (
                 <li key={effect.id}>
-                  {effectClassLabel(effect.class)} · {effect.status}
+                  {effectClassLabel(effect.class)} · {workflowEffectStatusLabel(effect.status)}
                   {effect.failureCode
                     ? ` · ${workflowFailurePresentation(effect.failureCode).title}`
                     : ''}
